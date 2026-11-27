@@ -13,6 +13,8 @@ import {
   Text,
   TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
@@ -76,7 +78,9 @@ export function ChatHistoryContent({
   topInset = 0,
   drawerHeader,
   onSeeAll,
+  contentTopInset = 0,
   contentBottomInset = 0,
+  onScroll,
 }: {
   readonly onOpenChat: (chatId: string) => void;
   readonly search?: ReturnType<typeof useStackSearch>;
@@ -86,8 +90,13 @@ export function ChatHistoryContent({
   /** Scrolls with the list (drawer brand / nav / Recent chats). */
   readonly drawerHeader?: ReactNode;
   readonly onSeeAll?: () => void;
+  /** Top padding so rows clear an absolute frosted header. */
+  readonly contentTopInset?: number;
   /** Extra list bottom padding so rows clear a sticky footer. */
   readonly contentBottomInset?: number;
+  readonly onScroll?: (
+    event: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => void;
 }) {
   const { deleteChat, renameChat, setChatProject, reloadChats } = useChatList();
   const inlineSearch = useStackSearch();
@@ -351,7 +360,9 @@ export function ChatHistoryContent({
           chrome={chrome}
           onSeeAll={onSeeAll}
           listHeader={scrollingHeader}
+          contentTopInset={contentTopInset}
           contentBottomInset={contentBottomInset}
+          onScroll={onScroll}
         />
       )}
       <ThreadCostDrawer
@@ -392,7 +403,9 @@ export function ChatHistoryListAndroid({
   chrome = "page",
   onSeeAll,
   listHeader,
+  contentTopInset = 0,
   contentBottomInset = 0,
+  onScroll,
 }: {
   readonly onOpenChat: (chatId: string) => void;
   readonly actions: HistoryChatActionHandlers;
@@ -400,7 +413,11 @@ export function ChatHistoryListAndroid({
   readonly chrome?: "page" | "drawer";
   readonly onSeeAll?: () => void;
   readonly listHeader?: ReactNode;
+  readonly contentTopInset?: number;
   readonly contentBottomInset?: number;
+  readonly onScroll?: (
+    event: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => void;
 }) {
   const isDrawer = chrome === "drawer";
   const { signedIn } = useAuth();
@@ -493,11 +510,14 @@ export function ChatHistoryListAndroid({
         className="flex-1"
         contentContainerClassName={isDrawer ? "pt-0" : "px-4 pt-0"}
         contentContainerStyle={{
+          paddingTop: contentTopInset,
           paddingBottom: 32 + contentBottomInset,
           flexGrow: 1,
           ...(isDrawer ? { paddingHorizontal: DRAWER_EDGE } : null),
         }}
         data={rows}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         extraData={`${activeChatId}:${search.active}:${rows.map((chat) => chat.presence ?? (chat.waitingForInput ? "waiting" : "idle")).join("")}`}
         keyExtractor={(chat) => chat.id}
