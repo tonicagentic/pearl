@@ -14,10 +14,12 @@ import {
 } from "@/components/ui/sheet";
 import {
   fetchAccounts,
+  fetchContacts,
   fetchTransactions,
   patchTransaction,
   type FilterOptions,
   type FinanceAccount,
+  type FinanceContact,
   type RegisterTransaction,
   type TransactionFilters,
 } from "@/components/finances/api";
@@ -104,6 +106,9 @@ export function TransactionsRegister({
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RegisterTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
+  const [detailContactId, setDetailContactId] = useState("");
+  const [detailWhy, setDetailWhy] = useState("");
+  const [contacts, setContacts] = useState<FinanceContact[]>([]);
   const [localFilters, setLocalFilters] = useState<TransactionFilters>({});
   const [searchDraft, setSearchDraft] = useState(filters.q ?? "");
 
@@ -329,6 +334,23 @@ export function TransactionsRegister({
   useEffect(() => {
     if (!detail) return;
     setDetailCategoryId(detail.category?.id ?? "");
+    setDetailContactId(detail.contact?.id ?? "");
+    setDetailWhy(detail.why ?? "");
+  }, [detail]);
+
+  useEffect(() => {
+    if (!detail) return;
+    let cancelled = false;
+    void fetchContacts()
+      .then((payload) => {
+        if (!cancelled) setContacts(payload.contacts);
+      })
+      .catch(() => {
+        /* picker still usable with empty list */
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [detail]);
 
   const sections = useMemo(() => groupByDay(items), [items]);
@@ -366,6 +388,8 @@ export function TransactionsRegister({
     try {
       const result = await patchTransaction(detail.id, {
         categoryId: detailCategoryId || null,
+        contactId: detailContactId || null,
+        why: detailWhy.trim() || null,
       });
       applyLocalPatch(detail.id, {
         category: result.item.category
@@ -376,6 +400,9 @@ export function TransactionsRegister({
               groupName: result.item.category.groupName ?? null,
             }
           : null,
+        contact: result.item.contact ?? null,
+        merchant: result.item.merchant ?? null,
+        why: result.item.why ?? null,
         status:
           detail.status === "cleared"
             ? "cleared"
@@ -385,12 +412,18 @@ export function TransactionsRegister({
       });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not update category.",
+        err instanceof Error ? err.message : "Could not update classification.",
       );
     } finally {
       setBusyId(null);
     }
   };
+
+  const detailDirty =
+    detail !== null &&
+    (detailCategoryId !== (detail.category?.id ?? "") ||
+      detailContactId !== (detail.contact?.id ?? "") ||
+      detailWhy.trim() !== (detail.why ?? "").trim());
 
   const onReconcileToggle = async (row: RegisterTransaction) => {
     setBusyId(row.id);
@@ -584,7 +617,12 @@ export function TransactionsRegister({
                           {row.memo || "Untitled"}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {row.category?.name ?? statusLabel(row.status)}
+                          {row.contact?.name
+                            ? `Who ${row.contact.name}`
+                            : statusLabel(row.status)}
+                          {row.category?.name
+                            ? ` · What ${row.category.name}`
+                            : ""}
                           {!accountId && row.account?.name
                             ? ` · ${row.account.name}`
                             : ""}
@@ -665,11 +703,30 @@ export function TransactionsRegister({
                     Status
                   </div>
                   <div className="text-sm">{statusLabel(detail.status)}</div>
+                  {detail.merchant?.name ? (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      Merchant {detail.merchant.name}
+                    </div>
+                  ) : null}
                 </div>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">
-                    Category
-                  </span>
+                  <span className="text-xs text-muted-foreground">Who</span>
+                  <select
+                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                    value={detailContactId}
+                    disabled={busyId === detail.id}
+                    onChange={(e) => setDetailContactId(e.target.value)}
+                  >
+                    <option value="">No contact</option>
+                    {contacts.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">What</span>
                   <select
                     className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailCategoryId}
@@ -684,6 +741,18 @@ export function TransactionsRegister({
                     ))}
                   </select>
                 </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">
+                    Why (optional)
+                  </span>
+                  <textarea
+                    className="min-h-[4.5rem] rounded-md border bg-background px-3 py-2 text-sm"
+                    value={detailWhy}
+                    disabled={busyId === detail.id}
+                    onChange={(e) => setDetailWhy(e.target.value)}
+                    placeholder="Short note about this charge"
+                  />
+                </label>
               </div>
               <SheetFooter>
                 <Button
@@ -696,13 +765,10 @@ export function TransactionsRegister({
                   {detail.status === "cleared" ? "Uncleared" : "Clear"}
                 </Button>
                 <Button
-                  disabled={
-                    busyId === detail.id ||
-                    detailCategoryId === (detail.category?.id ?? "")
-                  }
+                  disabled={busyId === detail.id || !detailDirty}
                   onClick={() => void onSaveDetail()}
                 >
-                  {busyId === detail.id ? "Saving…" : "Save category"}
+                  {busyId === detail.id ? "Saving…" : "Save"}
                 </Button>
               </SheetFooter>
             </>

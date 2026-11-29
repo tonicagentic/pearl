@@ -36,6 +36,7 @@ export type FinancesTransaction = {
   type: string;
   balanceAfter?: number;
   balanceAfterLabel?: string;
+  why?: string | null;
   pending?: boolean;
   reconciledAt?: string | null;
   status?: "pending" | "inbox" | "categorized" | "cleared";
@@ -47,6 +48,41 @@ export type FinancesTransaction = {
     code?: string | null;
     groupName?: string | null;
   } | null;
+  contact?: { id: string; name: string; kind?: string } | null;
+  merchant?: { id: string; name: string } | null;
+};
+
+export type FinanceContact = {
+  id: string;
+  name: string;
+  kind: string;
+  notes: string | null;
+};
+
+export type FinanceMerchant = {
+  id: string;
+  name: string;
+  defaultContactId: string | null;
+  defaultContact: { id: string; name: string } | null;
+  defaultCategoryId: string | null;
+  defaultCategory: { id: string; name: string; slug: string } | null;
+  keys: Array<{ id: string; key: string }>;
+};
+
+export type FinanceBankRule = {
+  id: string;
+  name: string;
+  matchType: string;
+  pattern: string;
+  merchantId: string | null;
+  merchant: { id: string; name: string } | null;
+  contactId: string | null;
+  contact: { id: string; name: string } | null;
+  categoryId: string | null;
+  category: { id: string; name: string; slug: string } | null;
+  why: string | null;
+  enabled: boolean;
+  sortOrder: number;
 };
 
 export type FinancesTransactionsPayload = {
@@ -161,6 +197,7 @@ export async function fetchFinancesTransactions(
       type: string;
       balanceAfter?: number;
       balanceAfterLabel?: string;
+      why?: string | null;
       pending?: boolean;
       reconciledAt?: string | null;
       status?: FinancesTransaction["status"];
@@ -172,6 +209,8 @@ export async function fetchFinancesTransactions(
         code?: string | null;
         groupName?: string | null;
       } | null;
+      contact?: { id: string; name: string; kind?: string } | null;
+      merchant?: { id: string; name: string } | null;
     }>;
     nextCursor?: string | null;
     hasMore?: boolean;
@@ -189,11 +228,14 @@ export async function fetchFinancesTransactions(
       balanceAfter:
         row.balanceAfter === undefined ? undefined : Number(row.balanceAfter),
       balanceAfterLabel: row.balanceAfterLabel,
+      why: row.why ?? null,
       pending: row.pending,
       reconciledAt: row.reconciledAt ?? null,
       status: row.status,
       account: row.account ?? null,
       category: row.category ?? null,
+      contact: row.contact ?? null,
+      merchant: row.merchant ?? null,
     })),
     nextCursor: payload.nextCursor ?? null,
     hasMore: payload.hasMore,
@@ -203,7 +245,13 @@ export async function fetchFinancesTransactions(
 
 export async function patchFinanceTransaction(
   id: string,
-  input: { categoryId?: string | null; reconcile?: boolean },
+  input: {
+    categoryId?: string | null;
+    contactId?: string | null;
+    merchantId?: string | null;
+    why?: string | null;
+    reconcile?: boolean;
+  },
 ) {
   const response = await fetch(`${AGENT_URL}/api/v1/transactions/${id}`, {
     method: "PATCH",
@@ -211,6 +259,158 @@ export async function patchFinanceTransaction(
     body: JSON.stringify(input),
   });
   return readJson<{ item: FinancesTransaction }>(response);
+}
+
+export async function fetchFinanceContacts() {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ contacts: FinanceContact[] }>(response);
+}
+
+export async function createFinanceContact(input: {
+  name: string;
+  kind?: string;
+  notes?: string | null;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ contacts: FinanceContact[]; createdId: string }>(response);
+}
+
+export async function patchFinanceContact(
+  id: string,
+  input: { name?: string; kind?: string; notes?: string | null },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ contacts: FinanceContact[] }>(response);
+}
+
+export async function deleteFinanceContact(id: string) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts/${id}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  return readJson<{ contacts: FinanceContact[] }>(response);
+}
+
+export async function fetchFinanceMerchants() {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ merchants: FinanceMerchant[] }>(response);
+}
+
+export async function createFinanceMerchant(input: {
+  name: string;
+  defaultContactId?: string | null;
+  defaultCategoryId?: string | null;
+  keys?: string[];
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ merchants: FinanceMerchant[]; createdId: string }>(
+    response,
+  );
+}
+
+export async function patchFinanceMerchant(
+  id: string,
+  input: {
+    name?: string;
+    defaultContactId?: string | null;
+    defaultCategoryId?: string | null;
+    keys?: string[];
+  },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ merchants: FinanceMerchant[] }>(response);
+}
+
+export async function deleteFinanceMerchant(id: string) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants/${id}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  return readJson<{ merchants: FinanceMerchant[] }>(response);
+}
+
+export async function fetchFinanceBankRules() {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ rules: FinanceBankRule[] }>(response);
+}
+
+export async function createFinanceBankRule(input: {
+  name: string;
+  matchType?: string;
+  pattern: string;
+  merchantId?: string | null;
+  contactId?: string | null;
+  categoryId?: string | null;
+  why?: string | null;
+  enabled?: boolean;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ rules: FinanceBankRule[]; createdId: string }>(response);
+}
+
+export async function patchFinanceBankRule(
+  id: string,
+  input: {
+    name?: string;
+    matchType?: string;
+    pattern?: string;
+    merchantId?: string | null;
+    contactId?: string | null;
+    categoryId?: string | null;
+    why?: string | null;
+    enabled?: boolean;
+    sortOrder?: number;
+  },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ rules: FinanceBankRule[] }>(response);
+}
+
+export async function deleteFinanceBankRule(id: string) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules/${id}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
+  return readJson<{ rules: FinanceBankRule[] }>(response);
+}
+
+export async function reorderFinanceBankRules(orderedIds: string[]) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ orderedIds }),
+  });
+  return readJson<{ rules: FinanceBankRule[] }>(response);
 }
 
 export async function fetchFinanceAccounts() {

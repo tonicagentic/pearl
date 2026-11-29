@@ -785,7 +785,13 @@ export async function upsertBudgetPlanWithConfidence(input: {
 }
 
 export async function categorizeWithConfidence(input: {
-  updates: { transactionId: string; categoryId: string }[];
+  updates: Array<{
+    transactionId: string;
+    categoryId?: string | null;
+    contactId?: string | null;
+    merchantId?: string | null;
+    why?: string | null;
+  }>;
   confidence: number;
   reason: string;
   runId?: string;
@@ -820,7 +826,12 @@ export async function categorizeWithConfidence(input: {
       !txn.categoryId ||
       txn.categoryId === uncategorized?.id ||
       txn.category?.slug === "uncategorized";
-    if (!isInbox) {
+    const onlyWhoWhy =
+      !u.categoryId &&
+      (u.contactId !== undefined ||
+        u.merchantId !== undefined ||
+        u.why !== undefined);
+    if (!isInbox && !onlyWhoWhy) {
       skipped.push(u.transactionId);
       continue;
     }
@@ -829,39 +840,50 @@ export async function categorizeWithConfidence(input: {
         transactionId: txn.id,
         previousCategoryId: txn.categoryId,
       });
+      const nextCategoryId =
+        u.categoryId === undefined ? undefined : u.categoryId;
       await prisma.transaction.update({
         where: { id: txn.id },
-        data: { categoryId: u.categoryId },
-      });
-      const cat = await prisma.category.findUnique({
-        where: { id: u.categoryId },
-        select: { id: true, name: true },
+        data: {
+          ...(nextCategoryId !== undefined
+            ? { categoryId: nextCategoryId }
+            : {}),
+          ...(u.contactId !== undefined ? { contactId: u.contactId } : {}),
+          ...(u.merchantId !== undefined ? { merchantId: u.merchantId } : {}),
+          ...(u.why !== undefined ? { why: u.why } : {}),
+        },
       });
       appliedIds.push(txn.id);
-      if (cat) {
-        appliedDetails.push({
-          transactionId: txn.id,
-          categoryId: cat.id,
-          categoryName: cat.name,
+      if (nextCategoryId) {
+        const cat = await prisma.category.findUnique({
+          where: { id: nextCategoryId },
+          select: { id: true, name: true },
+        });
+        if (cat) {
+          appliedDetails.push({
+            transactionId: txn.id,
+            categoryId: cat.id,
+            categoryName: cat.name,
+          });
+        }
+        const fp = fingerprintMemo(txn.memo);
+        await prisma.agentCategoryMemory.upsert({
+          where: { fingerprint: fp },
+          create: {
+            fingerprint: fp,
+            categoryId: nextCategoryId,
+            hitCount: 1,
+            lastConfidence: input.confidence,
+            sampleMemo: txn.memo,
+          },
+          update: {
+            categoryId: nextCategoryId,
+            hitCount: { increment: 1 },
+            lastConfidence: input.confidence,
+            sampleMemo: txn.memo,
+          },
         });
       }
-      const fp = fingerprintMemo(txn.memo);
-      await prisma.agentCategoryMemory.upsert({
-        where: { fingerprint: fp },
-        create: {
-          fingerprint: fp,
-          categoryId: u.categoryId,
-          hitCount: 1,
-          lastConfidence: input.confidence,
-          sampleMemo: txn.memo,
-        },
-        update: {
-          categoryId: u.categoryId,
-          hitCount: { increment: 1 },
-          lastConfidence: input.confidence,
-          sampleMemo: txn.memo,
-        },
-      });
     }
   }
 
@@ -1036,7 +1058,64 @@ export async function runDailyCategorizePass(
   const memory = await prisma.agentCategoryMemory.findMany();
   const byFp = new Map(memory.map((m) => [m.fingerprint, m]));
 
-  const updates: { transactionId: string; categoryId: string }[] = [];
+  const [bankRules, merchantKeyRows] = await Promise.all([
+    prisma.bankRule.findMany({
+      where: { enabled: true },
+      orderBy: [{ sortOrder: "asc" }],
+      select: {
+        id: true,
+        matchType: true,
+        pattern: true,
+        merchantId: true,
+        contactId: true,
+        categoryId: true,
+        why: true,
+        enabled: true,
+        sortOrder: true,
+      },
+    }),
+    prisma.merchantKey.findMany({
+      include: {
+        merchant: {
+          select: {
+            id: true,
+            defaultContactId: true,
+            defaultCategoryId: true,
+          },
+        },
+      },
+    }),
+  ]);
+  const {
+    matchBankRule,
+    matchMerchantDefaults,
+  } = await import("@/lib/finance/classify-match");
+  const merchantDefaults = merchantKeyRows.map((k) => ({
+    key: k.key,
+    merchantId: k.merchantId,
+    defaultContactId: k.merchant.defaultContactId,
+    defaultCategoryId: k.merchant.defaultCategoryId,
+  }));
+
+  type ClassifyUpdate = {
+    transactionId: string;
+    categoryId?: string | null;
+    contactId?: string | null;
+    merchantId?: string | null;
+    why?: string | null;
+  };
+  const byTxn = new Map<string, ClassifyUpdate>();
+  const setUpdate = (partial: ClassifyUpdate) => {
+    const cur = byTxn.get(partial.transactionId) ?? {
+      transactionId: partial.transactionId,
+    };
+    byTxn.set(partial.transactionId, {
+      ...cur,
+      ...Object.fromEntries(
+        Object.entries(partial).filter(([, v]) => v !== undefined),
+      ),
+    });
+  };
   const typeUpdates: { transactionId: string; type: string }[] = [];
   let confidence = 1;
   const reasons: string[] = [];
@@ -1044,6 +1123,39 @@ export async function runDailyCategorizePass(
   const matchedIds = new Set<string>();
 
   for (const t of inboxRows) {
+    const ruleHit = matchBankRule(t.memo, bankRules);
+    if (ruleHit) {
+      setUpdate({
+        transactionId: t.id,
+        categoryId: ruleHit.categoryId ?? undefined,
+        contactId: ruleHit.contactId ?? undefined,
+        merchantId: ruleHit.merchantId ?? undefined,
+        why: ruleHit.why ?? undefined,
+      });
+      confidence = Math.min(confidence, 1);
+      if (reasons.length < 8) reasons.push(ruleHit.reason);
+      if (ruleHit.categoryId) {
+        matchedIds.add(t.id);
+        continue;
+      }
+    }
+
+    const merchantHit = matchMerchantDefaults(t.memo, merchantDefaults);
+    if (merchantHit) {
+      setUpdate({
+        transactionId: t.id,
+        categoryId: merchantHit.categoryId ?? undefined,
+        contactId: merchantHit.contactId ?? undefined,
+        merchantId: merchantHit.merchantId ?? undefined,
+      });
+      confidence = Math.min(confidence, 1);
+      if (reasons.length < 8) reasons.push(merchantHit.reason);
+      if (merchantHit.categoryId) {
+        matchedIds.add(t.id);
+        continue;
+      }
+    }
+
     const fp = fingerprintMemo(t.memo);
     const mem = byFp.get(fp);
     if (mem && mem.hitCount >= 1 && mem.lastConfidence >= CONFIDENCE_AUTO) {
@@ -1053,7 +1165,10 @@ export async function runDailyCategorizePass(
         memSlug === "transfers" ||
         memSlug === "credit-card-payments";
       if (!transferMem || looksLikeTransferMemo(t.memo)) {
-        updates.push({ transactionId: t.id, categoryId: mem.categoryId });
+        setUpdate({
+          transactionId: t.id,
+          categoryId: mem.categoryId,
+        });
         matchedIds.add(t.id);
         confidence = Math.min(confidence, mem.lastConfidence);
         continue;
@@ -1070,7 +1185,7 @@ export async function runDailyCategorizePass(
       matched?.categoryId &&
       matched.confidence >= CONFIDENCE_AUTO
     ) {
-      updates.push({
+      setUpdate({
         transactionId: t.id,
         categoryId: matched.categoryId,
       });
@@ -1082,6 +1197,8 @@ export async function runDailyCategorizePass(
       if (reasons.length < 8) reasons.push(matched.reason);
     }
   }
+
+  const updates = [...byTxn.values()];
 
   // Cheap LLM fallback for leftover unique merchants (one batched call).
   const leftover = inboxRows.filter((t) => !matchedIds.has(t.id));

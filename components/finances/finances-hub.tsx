@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
 import { ChartOfAccountsPanel } from "@/components/finances/chart-of-accounts-panel";
+import { ClassifyPanel } from "@/components/finances/classify-panel";
 import { ConnectionsPanel } from "@/components/finances/connections-panel";
 import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
@@ -22,6 +23,7 @@ export type FinancesTab =
   | "spend"
   | "transactions"
   | "reconcile"
+  | "classify"
   | "connections"
   | "accounts"
   | "tasks";
@@ -30,6 +32,7 @@ const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
   { key: "transactions", label: "Transactions" },
   { key: "reconcile", label: "Reconcile" },
+  { key: "classify", label: "Classify" },
   { key: "connections", label: "Connections" },
   { key: "accounts", label: "Chart of accounts" },
   { key: "tasks", label: "Tasks" },
@@ -246,6 +249,8 @@ export function FinancesHub({
           onAccountIdChange={setReconcileAccountId}
         />
       ) : null}
+
+      {tab === "classify" ? <ClassifyPanel /> : null}
 
       {tab === "connections" ? (
         <ConnectionsPanel onReconcileAccount={openReconcile} />

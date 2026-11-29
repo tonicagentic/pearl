@@ -10,6 +10,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesAccountsPanel } from "@/components/finances/finances-accounts-screen";
+import { FinancesClassifyScreen } from "@/components/finances/finances-classify-screen";
 import { FinancesConnectionsPanel } from "@/components/finances/finances-connections-screen";
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-screen";
 import {
@@ -130,6 +131,11 @@ export function FinancesScreen({
             filters={txnFilters}
             onFiltersChange={setTxnFilters}
           />
+        </View>
+      ) : tab === "classify" ? (
+        <View style={{ flex: 1, backgroundColor }}>
+          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>{subnav}</View>
+          <FinancesClassifyScreen />
         </View>
       ) : (
         <ScrollView

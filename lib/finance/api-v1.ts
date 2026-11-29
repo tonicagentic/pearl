@@ -172,6 +172,13 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
             groupName: t.category.group?.name ?? null,
           }
         : null,
+      contact: t.contact
+        ? { id: t.contact.id, name: t.contact.name, kind: t.contact.kind }
+        : null,
+      merchant: t.merchant
+        ? { id: t.merchant.id, name: t.merchant.name }
+        : null,
+      why: t.why ?? null,
       trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
       pending: t.pending,
       reconciledAt: t.reconciledAt?.toISOString() ?? null,

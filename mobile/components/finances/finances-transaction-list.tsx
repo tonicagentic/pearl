@@ -23,9 +23,11 @@ import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
   fetchFinanceCategories,
+  fetchFinanceContacts,
   fetchFinancesTransactions,
   patchFinanceTransaction,
   type FinanceAccount,
+  type FinanceContact,
   type FinancesTransaction,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -116,6 +118,8 @@ export function FinancesTransactionList({
   >({});
   const [detail, setDetail] = useState<FinancesTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
+  const [detailContactId, setDetailContactId] = useState("");
+  const [detailWhy, setDetailWhy] = useState("");
   const [localOverridesFilters, setLocalOverridesFilters] = useState<{
     q?: string;
     from?: string;
@@ -176,6 +180,13 @@ export function FinancesTransactionList({
     enabled: !showAccountPicker,
   });
 
+  const contactsQuery = useQuery({
+    queryKey: ["finances-contacts"],
+    queryFn: fetchFinanceContacts,
+    staleTime: 60_000,
+    enabled: detail !== null,
+  });
+
   useEffect(() => {
     setLocalOverridesFilters({});
   }, [
@@ -207,6 +218,8 @@ export function FinancesTransactionList({
   useEffect(() => {
     if (!detail) return;
     setDetailCategoryId(detail.category?.id ?? "");
+    setDetailContactId(detail.contact?.id ?? "");
+    setDetailWhy(detail.why ?? "");
   }, [detail]);
 
   const buildParams = useCallback(
@@ -283,6 +296,7 @@ export function FinancesTransactionList({
     () => (categoriesQuery.data?.groups ?? []).flatMap((g) => g.categories),
     [categoriesQuery.data],
   );
+  const contacts: FinanceContact[] = contactsQuery.data?.contacts ?? [];
 
   const accounts = accountsQuery.data?.accounts ?? [];
   const selectedAccount =
@@ -336,12 +350,15 @@ export function FinancesTransactionList({
     }
   };
 
-  const onSaveCategory = async (row: FinancesTransaction) => {
+  const onSaveClassify = async (row: FinancesTransaction) => {
     setBusyId(row.id);
     try {
       const cat = categories.find((c) => c.id === detailCategoryId);
-      await patchFinanceTransaction(row.id, {
+      const contact = contacts.find((c) => c.id === detailContactId);
+      const result = await patchFinanceTransaction(row.id, {
         categoryId: detailCategoryId || null,
+        contactId: detailContactId || null,
+        why: detailWhy.trim() || null,
       });
       const patch: Partial<FinancesTransaction> = {
         category: detailCategoryId
@@ -349,9 +366,19 @@ export function FinancesTransactionList({
             ? { id: cat.id, name: cat.name, slug: cat.slug }
             : row.category
           : null,
-        status: row.status === "cleared" ? "cleared" : detailCategoryId
-          ? "categorized"
-          : "inbox",
+        contact: detailContactId
+          ? contact
+            ? { id: contact.id, name: contact.name, kind: contact.kind }
+            : row.contact
+          : null,
+        merchant: result.item.merchant ?? row.merchant,
+        why: detailWhy.trim() || null,
+        status:
+          row.status === "cleared"
+            ? "cleared"
+            : detailCategoryId
+              ? "categorized"
+              : "inbox",
       };
       setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
@@ -359,6 +386,12 @@ export function FinancesTransactionList({
       setBusyId(null);
     }
   };
+
+  const detailDirty =
+    detail !== null &&
+    (detailCategoryId !== (detail.category?.id ?? "") ||
+      detailContactId !== (detail.contact?.id ?? "") ||
+      detailWhy.trim() !== (detail.why ?? "").trim());
 
   const filterBar = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
@@ -517,10 +550,55 @@ export function FinancesTransactionList({
                   Status
                 </Text>
                 <Text variant="body">{statusLabel(detail.status)}</Text>
+                {detail.merchant?.name ? (
+                  <Text variant="caption" tone="muted">
+                    Merchant {detail.merchant.name}
+                  </Text>
+                ) : null}
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  Category
+                  Who
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Pressable
+                      disabled={busyId === detail.id}
+                      onPress={() => setDetailContactId("")}
+                      style={{
+                        borderWidth: 1,
+                        borderColor,
+                        borderRadius: 999,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        opacity: detailContactId ? 0.7 : 1,
+                      }}
+                    >
+                      <Text variant="caption">No contact</Text>
+                    </Pressable>
+                    {contacts.map((c) => (
+                      <Pressable
+                        key={c.id}
+                        disabled={busyId === detail.id}
+                        onPress={() => setDetailContactId(c.id)}
+                        style={{
+                          borderWidth: 1,
+                          borderColor,
+                          borderRadius: 999,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          opacity: detailContactId === c.id ? 1 : 0.7,
+                        }}
+                      >
+                        <Text variant="caption">{c.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text variant="caption" tone="muted">
+                  What
                 </Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: "row", gap: 8 }}>
@@ -558,6 +636,27 @@ export function FinancesTransactionList({
                   </View>
                 </ScrollView>
               </View>
+              <View style={{ gap: 6 }}>
+                <Text variant="caption" tone="muted">
+                  Why (optional)
+                </Text>
+                <TextInput
+                  value={detailWhy}
+                  onChangeText={setDetailWhy}
+                  placeholder="Short note"
+                  placeholderTextColor={mutedColor}
+                  multiline
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    minHeight: 72,
+                    color: foregroundColor,
+                  }}
+                />
+              </View>
             </ScrollView>
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Pressable
@@ -577,11 +676,8 @@ export function FinancesTransactionList({
                 </Text>
               </Pressable>
               <Pressable
-                disabled={
-                  busyId === detail.id ||
-                  detailCategoryId === (detail.category?.id ?? "")
-                }
-                onPress={() => void onSaveCategory(detail)}
+                disabled={busyId === detail.id || !detailDirty}
+                onPress={() => void onSaveClassify(detail)}
                 style={{
                   flex: 1,
                   borderWidth: 1,
@@ -589,14 +685,11 @@ export function FinancesTransactionList({
                   borderRadius: 10,
                   paddingVertical: 12,
                   alignItems: "center",
-                  opacity:
-                    detailCategoryId === (detail.category?.id ?? "")
-                      ? 0.5
-                      : 1,
+                  opacity: detailDirty ? 1 : 0.5,
                 }}
               >
                 <Text variant="body" weight="medium">
-                  {busyId === detail.id ? "Saving…" : "Save category"}
+                  {busyId === detail.id ? "Saving…" : "Save"}
                 </Text>
               </Pressable>
             </View>
@@ -800,8 +893,12 @@ export function FinancesTransactionList({
                 {item.memo?.trim() || "Untitled"}
               </Text>
               <Text variant="secondary" tone="muted" numberOfLines={1}>
-                {item.category?.name ??
-                  (item.status ? statusLabel(item.status) : "")}
+                {item.contact?.name
+                  ? `Who ${item.contact.name}`
+                  : item.status
+                    ? statusLabel(item.status)
+                    : ""}
+                {item.category?.name ? ` · What ${item.category.name}` : ""}
                 {!effectiveFilters.accountId && item.account?.name
                   ? ` · ${item.account.name}`
                   : ""}

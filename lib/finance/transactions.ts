@@ -35,6 +35,8 @@ export type TransactionListItem = ModelRow<"transaction"> & {
         group: Pick<ModelRow<"categoryGroup">, "id" | "name" | "kind" | "code">;
       })
     | null;
+  contact: Pick<ModelRow<"contact">, "id" | "name" | "kind"> | null;
+  merchant: Pick<ModelRow<"merchant">, "id" | "name"> | null;
   trip: Pick<ModelRow<"trip">, "id" | "name"> | null;
   /** Running balance after this txn when `accountId` filter is set; else 0. */
   balanceAfter: number;
@@ -136,6 +138,8 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
           group: { select: { id: true, name: true, kind: true, code: true } },
         },
       },
+      contact: { select: { id: true, name: true, kind: true } },
+      merchant: { select: { id: true, name: true } },
       trip: { select: { id: true, name: true } },
     },
   });

@@ -867,6 +867,97 @@ export const financeTripOptions = finance.table(
   ]
 );
 
+// --- Classify: Who (contact) / merchant / bank rules ---
+
+export const financeContacts = finance.table(
+  "contacts",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("org"), // person | org
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("contacts_user_name_idx").on(t.userId, t.name),
+  ]
+);
+
+export const financeMerchants = finance.table(
+  "merchants",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    defaultContactId: text("default_contact_id").references(
+      () => financeContacts.id,
+      { onDelete: "set null" },
+    ),
+    defaultCategoryId: text("default_category_id").references(
+      () => financeCategories.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("merchants_user_name_idx").on(t.userId, t.name),
+    index("merchants_default_contact_id_idx").on(t.defaultContactId),
+    index("merchants_default_category_id_idx").on(t.defaultCategoryId),
+  ]
+);
+
+export const financeMerchantKeys = finance.table(
+  "merchant_keys",
+  {
+    id: id(),
+    userId: userId(),
+    merchantId: text("merchant_id")
+      .notNull()
+      .references(() => financeMerchants.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("merchant_keys_user_key_unique").on(t.userId, t.key),
+    index("merchant_keys_merchant_id_idx").on(t.merchantId),
+  ]
+);
+
+export const financeBankRules = finance.table(
+  "bank_rules",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    matchType: text("match_type").notNull().default("contains"), // contains | starts_with | exact
+    pattern: text("pattern").notNull(),
+    merchantId: text("merchant_id").references(() => financeMerchants.id, {
+      onDelete: "set null",
+    }),
+    contactId: text("contact_id").references(() => financeContacts.id, {
+      onDelete: "set null",
+    }),
+    categoryId: text("category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
+    why: text("why"),
+    enabled: boolean("enabled").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("bank_rules_user_sort_idx").on(t.userId, t.sortOrder),
+    index("bank_rules_merchant_id_idx").on(t.merchantId),
+    index("bank_rules_contact_id_idx").on(t.contactId),
+    index("bank_rules_category_id_idx").on(t.categoryId),
+  ]
+);
+
 // --- Cashflow ---
 
 export const financeTransactions = finance.table(
@@ -887,6 +978,13 @@ export const financeTransactions = finance.table(
     categoryId: text("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
+    contactId: text("contact_id").references(() => financeContacts.id, {
+      onDelete: "set null",
+    }),
+    merchantId: text("merchant_id").references(() => financeMerchants.id, {
+      onDelete: "set null",
+    }),
+    why: text("why"),
     billId: text("bill_id").references(() => financeBills.id, { onDelete: "set null" }),
     tripId: text("trip_id").references(() => financeTrips.id, { onDelete: "set null" }),
     transferPairId: text("transfer_pair_id"),
@@ -902,6 +1000,8 @@ export const financeTransactions = finance.table(
     index("transactions_user_date_type_idx").on(t.userId, t.date, t.type),
     index("transactions_entity_id_idx").on(t.entityId),
     index("transactions_category_id_idx").on(t.categoryId),
+    index("transactions_contact_id_idx").on(t.contactId),
+    index("transactions_merchant_id_idx").on(t.merchantId),
     index("transactions_account_date_idx").on(t.accountId, t.date),
     index("transactions_trip_id_idx").on(t.tripId),
     index("transactions_bill_id_idx").on(t.billId),

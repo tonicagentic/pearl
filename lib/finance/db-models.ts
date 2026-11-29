@@ -49,6 +49,10 @@ export const MODEL_TABLES = {
   agentInsight: s.financeAgentInsights,
   agentCategoryMemory: s.financeAgentCategoryMemory,
   futurePlan: s.financeFuturePlans,
+  contact: s.financeContacts,
+  merchant: s.financeMerchants,
+  merchantKey: s.financeMerchantKeys,
+  bankRule: s.financeBankRules,
 } as const satisfies Record<string, PgTable>;
 
 export type ModelName = keyof typeof MODEL_TABLES;

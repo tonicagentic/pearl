@@ -194,6 +194,9 @@ export async function createManualTransaction(input: CreateTransactionInput) {
 
 export type PatchTransactionInput = {
   categoryId?: string | null;
+  contactId?: string | null;
+  merchantId?: string | null;
+  why?: string | null;
   type?: string;
   billId?: string | null;
   tripId?: string | null;
@@ -203,6 +206,30 @@ export type PatchTransactionInput = {
 export async function patchTransaction(id: string, input: PatchTransactionInput) {
   const categoryId =
     input.categoryId === undefined ? undefined : input.categoryId?.trim() || null;
+  const contactId =
+    input.contactId === undefined ? undefined : input.contactId?.trim() || null;
+  let merchantId =
+    input.merchantId === undefined ? undefined : input.merchantId?.trim() || null;
+  const why =
+    input.why === undefined ? undefined : input.why?.trim() || null;
+
+  const existing = await prisma.transaction.findUnique({
+    where: { id },
+    select: { id: true, memo: true, date: true, accountId: true },
+  });
+  if (!existing) throw new Error("Transaction not found");
+
+  if (merchantId === undefined && contactId) {
+    const { ensureMerchantForContact } = await import(
+      "@/lib/finance/api-v1-classify"
+    );
+    merchantId = await ensureMerchantForContact(contactId, existing.memo);
+  } else if (merchantId) {
+    const { ensureMerchantKeyForMemo } = await import(
+      "@/lib/finance/api-v1-classify"
+    );
+    await ensureMerchantKeyForMemo(merchantId, existing.memo);
+  }
 
   const updated = await prisma.transaction.update({
     where: { id },
@@ -211,14 +238,38 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
       ...(input.billId !== undefined ? { billId: input.billId?.trim() || null } : {}),
       ...(input.tripId !== undefined ? { tripId: input.tripId?.trim() || null } : {}),
       ...(categoryId !== undefined ? { categoryId } : {}),
+      ...(contactId !== undefined ? { contactId } : {}),
+      ...(merchantId !== undefined ? { merchantId } : {}),
+      ...(why !== undefined ? { why } : {}),
       ...(input.reconcile === true
         ? { reconciledAt: new Date() }
         : input.reconcile === false
           ? { reconciledAt: null }
           : {}),
     },
-    select: { id: true, accountId: true, date: true },
+    select: { id: true, accountId: true, date: true, memo: true, categoryId: true },
   });
+
+  if (categoryId) {
+    const { fingerprintMemo } = await import("@/lib/finance/merchant-categorize");
+    const fp = fingerprintMemo(updated.memo);
+    await prisma.agentCategoryMemory.upsert({
+      where: { fingerprint: fp },
+      create: {
+        fingerprint: fp,
+        categoryId,
+        hitCount: 1,
+        lastConfidence: 1,
+        sampleMemo: updated.memo,
+      },
+      update: {
+        categoryId,
+        hitCount: { increment: 1 },
+        lastConfidence: 1,
+        sampleMemo: updated.memo,
+      },
+    });
+  }
 
   // Category / type changes affect spend rollups; reconcile-only does not.
   if (categoryId !== undefined || Boolean(input.type?.trim())) {

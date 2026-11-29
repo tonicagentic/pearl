@@ -61,6 +61,7 @@ export type RegisterTransaction = {
   type: string;
   balanceAfter?: number;
   balanceAfterLabel?: string;
+  why?: string | null;
   pending: boolean;
   reconciledAt: string | null;
   status: "pending" | "inbox" | "categorized" | "cleared";
@@ -72,6 +73,41 @@ export type RegisterTransaction = {
     slug?: string;
     groupName: string | null;
   } | null;
+  contact?: { id: string; name: string; kind: string } | null;
+  merchant?: { id: string; name: string } | null;
+};
+
+export type FinanceContact = {
+  id: string;
+  name: string;
+  kind: string;
+  notes: string | null;
+};
+
+export type FinanceMerchant = {
+  id: string;
+  name: string;
+  defaultContactId: string | null;
+  defaultContact: { id: string; name: string } | null;
+  defaultCategoryId: string | null;
+  defaultCategory: { id: string; name: string; slug: string } | null;
+  keys: Array<{ id: string; key: string }>;
+};
+
+export type FinanceBankRule = {
+  id: string;
+  name: string;
+  matchType: string;
+  pattern: string;
+  merchantId: string | null;
+  merchant: { id: string; name: string } | null;
+  contactId: string | null;
+  contact: { id: string; name: string } | null;
+  categoryId: string | null;
+  category: { id: string; name: string; slug: string } | null;
+  why: string | null;
+  enabled: boolean;
+  sortOrder: number;
 };
 
 export type TransactionFilters = {
@@ -228,31 +264,169 @@ export async function fetchTransactions(params: URLSearchParams) {
 
 export async function patchTransaction(
   id: string,
-  input: { categoryId?: string | null; reconcile?: boolean },
+  input: {
+    categoryId?: string | null;
+    contactId?: string | null;
+    merchantId?: string | null;
+    why?: string | null;
+    reconcile?: boolean;
+  },
 ) {
   return readJson<{
-    item: {
-      id: string;
-      date: string;
-      memo: string | null;
-      amount: number;
-      amountLabel: string;
-      type: string;
-      pending: boolean;
-      account: { id: string; name: string; type: string } | null;
-      category: {
-        id: string;
-        name: string;
-        code: string | null;
-        groupName: string | null;
-      } | null;
-      trip: { id: string; name: string } | null;
-    };
+    item: RegisterTransaction;
   }>(
     await fetch(`/api/v1/transactions/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function fetchContacts() {
+  return readJson<{ contacts: FinanceContact[] }>(
+    await fetch("/api/v1/finances/contacts", { cache: "no-store" }),
+  );
+}
+
+export async function createContact(input: {
+  name: string;
+  kind?: string;
+  notes?: string | null;
+}) {
+  return readJson<{ contacts: FinanceContact[]; createdId: string }>(
+    await fetch("/api/v1/finances/contacts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function patchContact(
+  id: string,
+  input: { name?: string; kind?: string; notes?: string | null },
+) {
+  return readJson<{ contacts: FinanceContact[] }>(
+    await fetch(`/api/v1/finances/contacts/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function deleteContact(id: string) {
+  return readJson<{ contacts: FinanceContact[] }>(
+    await fetch(`/api/v1/finances/contacts/${id}`, { method: "DELETE" }),
+  );
+}
+
+export async function fetchMerchants() {
+  return readJson<{ merchants: FinanceMerchant[] }>(
+    await fetch("/api/v1/finances/merchants", { cache: "no-store" }),
+  );
+}
+
+export async function createMerchant(input: {
+  name: string;
+  defaultContactId?: string | null;
+  defaultCategoryId?: string | null;
+  keys?: string[];
+}) {
+  return readJson<{ merchants: FinanceMerchant[]; createdId: string }>(
+    await fetch("/api/v1/finances/merchants", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function patchMerchant(
+  id: string,
+  input: {
+    name?: string;
+    defaultContactId?: string | null;
+    defaultCategoryId?: string | null;
+    keys?: string[];
+  },
+) {
+  return readJson<{ merchants: FinanceMerchant[] }>(
+    await fetch(`/api/v1/finances/merchants/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function deleteMerchant(id: string) {
+  return readJson<{ merchants: FinanceMerchant[] }>(
+    await fetch(`/api/v1/finances/merchants/${id}`, { method: "DELETE" }),
+  );
+}
+
+export async function fetchBankRules() {
+  return readJson<{ rules: FinanceBankRule[] }>(
+    await fetch("/api/v1/finances/bank-rules", { cache: "no-store" }),
+  );
+}
+
+export async function createBankRule(input: {
+  name: string;
+  matchType?: string;
+  pattern: string;
+  merchantId?: string | null;
+  contactId?: string | null;
+  categoryId?: string | null;
+  why?: string | null;
+  enabled?: boolean;
+}) {
+  return readJson<{ rules: FinanceBankRule[]; createdId: string }>(
+    await fetch("/api/v1/finances/bank-rules", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function patchBankRule(
+  id: string,
+  input: {
+    name?: string;
+    matchType?: string;
+    pattern?: string;
+    merchantId?: string | null;
+    contactId?: string | null;
+    categoryId?: string | null;
+    why?: string | null;
+    enabled?: boolean;
+    sortOrder?: number;
+  },
+) {
+  return readJson<{ rules: FinanceBankRule[] }>(
+    await fetch(`/api/v1/finances/bank-rules/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function deleteBankRule(id: string) {
+  return readJson<{ rules: FinanceBankRule[] }>(
+    await fetch(`/api/v1/finances/bank-rules/${id}`, { method: "DELETE" }),
+  );
+}
+
+export async function reorderBankRules(orderedIds: string[]) {
+  return readJson<{ rules: FinanceBankRule[] }>(
+    await fetch("/api/v1/finances/bank-rules", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ orderedIds }),
     }),
   );
 }

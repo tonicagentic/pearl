@@ -167,10 +167,32 @@ export const RELATIONS: Record<string, Record<string, RelationDef>> = {
     homeLine: { target: "homeLine", kind: "one", local: "id", foreign: "billId" },
     healthPlan: { target: "healthPlan", kind: "one", local: "id", foreign: "billId" },
   },
+  contact: {
+    transactions: { target: "transaction", kind: "many", local: "id", foreign: "contactId" },
+    merchants: { target: "merchant", kind: "many", local: "id", foreign: "defaultContactId" },
+    bankRules: { target: "bankRule", kind: "many", local: "id", foreign: "contactId" },
+  },
+  merchant: {
+    defaultContact: { target: "contact", kind: "one", local: "defaultContactId", foreign: "id" },
+    defaultCategory: { target: "category", kind: "one", local: "defaultCategoryId", foreign: "id" },
+    keys: { target: "merchantKey", kind: "many", local: "id", foreign: "merchantId" },
+    transactions: { target: "transaction", kind: "many", local: "id", foreign: "merchantId" },
+    bankRules: { target: "bankRule", kind: "many", local: "id", foreign: "merchantId" },
+  },
+  merchantKey: {
+    merchant: { target: "merchant", kind: "one", local: "merchantId", foreign: "id" },
+  },
+  bankRule: {
+    merchant: { target: "merchant", kind: "one", local: "merchantId", foreign: "id" },
+    contact: { target: "contact", kind: "one", local: "contactId", foreign: "id" },
+    category: { target: "category", kind: "one", local: "categoryId", foreign: "id" },
+  },
   transaction: {
     account: { target: "account", kind: "one", local: "accountId", foreign: "id" },
     entity: { target: "entity", kind: "one", local: "entityId", foreign: "id" },
     category: { target: "category", kind: "one", local: "categoryId", foreign: "id" },
+    contact: { target: "contact", kind: "one", local: "contactId", foreign: "id" },
+    merchant: { target: "merchant", kind: "one", local: "merchantId", foreign: "id" },
     bill: { target: "bill", kind: "one", local: "billId", foreign: "id" },
     trip: { target: "trip", kind: "one", local: "tripId", foreign: "id" },
   },
@@ -363,10 +385,32 @@ export type RelationTypes = {
     homeLine: { target: "homeLine"; many: false; optional: true };
     healthPlan: { target: "healthPlan"; many: false; optional: true };
   };
+  contact: {
+    transactions: { target: "transaction"; many: true; optional: false };
+    merchants: { target: "merchant"; many: true; optional: false };
+    bankRules: { target: "bankRule"; many: true; optional: false };
+  };
+  merchant: {
+    defaultContact: { target: "contact"; many: false; optional: true };
+    defaultCategory: { target: "category"; many: false; optional: true };
+    keys: { target: "merchantKey"; many: true; optional: false };
+    transactions: { target: "transaction"; many: true; optional: false };
+    bankRules: { target: "bankRule"; many: true; optional: false };
+  };
+  merchantKey: {
+    merchant: { target: "merchant"; many: false; optional: false };
+  };
+  bankRule: {
+    merchant: { target: "merchant"; many: false; optional: true };
+    contact: { target: "contact"; many: false; optional: true };
+    category: { target: "category"; many: false; optional: true };
+  };
   transaction: {
     account: { target: "account"; many: false; optional: false };
     entity: { target: "entity"; many: false; optional: false };
     category: { target: "category"; many: false; optional: true };
+    contact: { target: "contact"; many: false; optional: true };
+    merchant: { target: "merchant"; many: false; optional: true };
     bill: { target: "bill"; many: false; optional: true };
     trip: { target: "trip"; many: false; optional: true };
   };

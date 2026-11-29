@@ -7,6 +7,7 @@ export type FinancesTab =
   | "spend"
   | "transactions"
   | "reconcile"
+  | "classify"
   | "connections"
   | "accounts"
   | "tasks";
@@ -18,6 +19,7 @@ export const FINANCES_TABS: readonly {
   { key: "spend", label: "Spend" },
   { key: "transactions", label: "Transactions" },
   { key: "reconcile", label: "Reconcile" },
+  { key: "classify", label: "Classify" },
   { key: "connections", label: "Connections" },
   { key: "accounts", label: "Accounts" },
   { key: "tasks", label: "Tasks" },

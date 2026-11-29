@@ -31,6 +31,8 @@ export async function PATCH(request: Request, context: RouteContext) {
               group: { select: { name: true } },
             },
           },
+          contact: { select: { id: true, name: true, kind: true } },
+          merchant: { select: { id: true, name: true } },
           trip: { select: { id: true, name: true } },
         },
       });
@@ -45,6 +47,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         amount: t.amount,
         amountLabel: formatMoney(t.amount, { signed: true }),
         type: t.type,
+        why: t.why ?? null,
         account: t.account
           ? { id: t.account.id, name: t.account.name, type: t.account.type }
           : null,
@@ -55,6 +58,12 @@ export async function PATCH(request: Request, context: RouteContext) {
               code: t.category.code,
               groupName: t.category.group?.name ?? null,
             }
+          : null,
+        contact: t.contact
+          ? { id: t.contact.id, name: t.contact.name, kind: t.contact.kind }
+          : null,
+        merchant: t.merchant
+          ? { id: t.merchant.id, name: t.merchant.name }
           : null,
         trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
         pending: t.pending,
