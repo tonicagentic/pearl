@@ -155,7 +155,17 @@ async function ResolvedCategory({
       </div>
 
       <Suspense fallback={<FinancesLoading label="Loading transactions…" />}>
-        <TransactionsRegister />
+        <TransactionsRegister
+          filters={{
+            year: String(year),
+            month: String(month),
+            from,
+            to,
+            ...(isUncategorized
+              ? { inboxOnly: true }
+              : { categoryId: id }),
+          }}
+        />
       </Suspense>
     </>
   );

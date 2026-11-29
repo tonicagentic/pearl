@@ -72,6 +72,19 @@ export type RegisterTransaction = {
   } | null;
 };
 
+export type TransactionFilters = {
+  q?: string;
+  accountId?: string;
+  categoryId?: string;
+  inboxOnly?: boolean;
+  groupId?: string;
+  groupName?: string;
+  year?: string;
+  month?: string;
+  from?: string;
+  to?: string;
+};
+
 export type FilterOptions = {
   accounts: Array<{
     id: string;
@@ -182,6 +195,18 @@ export async function patchCategoryGroup(
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function fetchSpendSummary(year: number, month: number) {
+  const p = new URLSearchParams({
+    year: String(year),
+    month: String(month),
+  });
+  return readJson<import("@/lib/finance/spend-summary").MonthSpendSummary>(
+    await fetch(`/api/v1/finances/spend-summary?${p.toString()}`, {
+      cache: "no-store",
     }),
   );
 }

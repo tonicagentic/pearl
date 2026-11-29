@@ -1,10 +1,6 @@
-import { FinancesTasksScreen } from "@/components/finances/finances-tasks-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
-export default function FinancesTasksRoute() {
-  return (
-    <RequireSignedIn>
-      <FinancesTasksScreen />
-    </RequireSignedIn>
-  );
+/** Tab routes folded into the Finances hub. */
+export default function FinancesTasksRedirect() {
+  return <Redirect href="/finances" />;
 }

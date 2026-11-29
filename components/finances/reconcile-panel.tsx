@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -25,12 +24,13 @@ type UnclearedItem = {
   category: { id: string; name: string; slug: string } | null;
 };
 
-export function ReconcilePanel() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const accountId = searchParams.get("accountId") ?? "";
-
+export function ReconcilePanel({
+  accountId = "",
+  onAccountIdChange,
+}: {
+  readonly accountId?: string;
+  readonly onAccountIdChange?: (id: string) => void;
+} = {}) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [groups, setGroups] = useState<CategoryGroup[]>([]);
   const [items, setItems] = useState<UnclearedItem[]>([]);
@@ -45,7 +45,8 @@ export function ReconcilePanel() {
   );
 
   const categories = useMemo(
-    () => groups.flatMap((g) => g.categories.map((c) => ({ ...c, groupName: g.name }))),
+    () =>
+      groups.flatMap((g) => g.categories.map((c) => ({ ...c, groupName: g.name }))),
     [groups],
   );
 
@@ -76,9 +77,7 @@ export function ReconcilePanel() {
           acc.accounts[0]?.id ||
           "";
         if (nextId && nextId !== accountId) {
-          const p = new URLSearchParams(searchParams.toString());
-          p.set("accountId", nextId);
-          router.replace(`${pathname}?${p.toString()}`);
+          onAccountIdChange?.(nextId);
           return;
         }
         await reload(nextId);
@@ -93,13 +92,10 @@ export function ReconcilePanel() {
     return () => {
       cancelled = true;
     };
-  }, [accountId, pathname, reload, router, searchParams]);
+  }, [accountId, onAccountIdChange, reload]);
 
   const setAccount = (id: string) => {
-    const p = new URLSearchParams(searchParams.toString());
-    if (id) p.set("accountId", id);
-    else p.delete("accountId");
-    router.replace(`${pathname}?${p.toString()}`);
+    onAccountIdChange?.(id);
   };
 
   const toggle = (id: string) => {
@@ -128,7 +124,7 @@ export function ReconcilePanel() {
       await patchTransaction(id, { categoryId: categoryId || null });
       await reload(accountId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not assign category.");
+      setError(err instanceof Error ? err.message : "Could not categorize.");
     } finally {
       setBusy(false);
     }
@@ -139,13 +135,7 @@ export function ReconcilePanel() {
     setBusy(true);
     setError(null);
     try {
-      const result = await reconcileAccount(accountId, [...selected], true);
-      const skipped = selected.size - result.updated;
-      if (skipped > 0) {
-        setError(
-          `Cleared ${result.updated}; skipped ${skipped} (categorize inbox lines first).`,
-        );
-      }
+      await reconcileAccount(accountId, [...selected], true);
       await reload(accountId);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not clear.");
@@ -153,15 +143,6 @@ export function ReconcilePanel() {
       setBusy(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
-        Loading reconcile…
-      </div>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -178,123 +159,129 @@ export function ReconcilePanel() {
         </p>
       ) : null}
 
-      <section className="rounded-lg border bg-card p-4">
-        <label className="text-sm font-medium">Account</label>
-        <select
-          className="mt-2 h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm"
-          value={accountId}
-          onChange={(e) => setAccount(e.target.value)}
-        >
-          {accounts.length === 0 ? (
-            <option value="">No accounts</option>
-          ) : (
-            accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-                {a.needsReconcile ? ` (${a.unclearedCount} uncleared)` : ""}
-              </option>
-            ))
-          )}
-        </select>
-
-        {account ? (
-          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-            <div>
-              <dt className="text-muted-foreground">Statement</dt>
-              <dd className="font-medium tabular-nums">{account.balanceLabel}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Books</dt>
-              <dd className="font-medium tabular-nums">
-                {account.booksBalanceLabel}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Uncleared</dt>
-              <dd className="font-medium tabular-nums">{account.unclearedCount}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Inbox</dt>
-              <dd className="font-medium tabular-nums">{account.inboxCount}</dd>
-            </div>
-          </dl>
-        ) : null}
-      </section>
-
-      <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy || items.length === 0}
-          onClick={selectClearable}
-        >
-          Select categorized
-        </Button>
-        <Button
-          size="sm"
-          disabled={busy || selected.size === 0}
-          onClick={() => void onClearSelected()}
-        >
-          Clear selected ({selected.size})
-        </Button>
-      </div>
-
-      {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {accountId
-            ? "No uncleared transactions for this account."
-            : "Link a bank in Connections to start reconciling."}
-        </p>
+      {loading ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+          Loading reconcile…
+        </div>
       ) : (
-        <ul className="divide-y rounded-lg border bg-card">
-          {items.map((row) => {
-            const inbox =
-              !row.category || row.category.slug === "uncategorized";
-            return (
-              <li
-                key={row.id}
-                className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <label className="flex min-w-0 flex-1 items-start gap-3">
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={selected.has(row.id)}
-                    disabled={busy || inbox}
-                    onChange={() => toggle(row.id)}
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-medium">
-                      {row.memo || "Untitled"}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {new Date(row.date).toLocaleDateString("en-US")}
-                      {inbox ? " · needs category" : ` · ${row.category?.name}`}
-                    </span>
-                  </span>
-                </label>
-                <div className="flex flex-wrap items-center gap-2 pl-7 sm:pl-0">
-                  <select
-                    className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-xs"
-                    value={row.category?.id ?? ""}
-                    disabled={busy}
-                    onChange={(e) => void onAssignCategory(row.id, e.target.value)}
-                  >
-                    <option value="">Uncategorized</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="min-w-[5.5rem] text-right text-sm font-medium tabular-nums">
-                    {row.amountLabel}
-                  </span>
+        <>
+          <div className="rounded-lg border bg-card p-4">
+            <label className="text-sm font-medium">Account</label>
+            <select
+              className="mt-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
+              value={accountId}
+              onChange={(e) => setAccount(e.target.value)}
+            >
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.needsReconcile ? ` (${a.unclearedCount} uncleared)` : ""}
+                </option>
+              ))}
+            </select>
+            {account ? (
+              <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                <div>
+                  <div className="text-xs text-muted-foreground">Statement</div>
+                  <div className="font-medium tabular-nums">{account.balanceLabel}</div>
                 </div>
-              </li>
-            );
-          })}
-        </ul>
+                <div>
+                  <div className="text-xs text-muted-foreground">Books</div>
+                  <div className="font-medium tabular-nums">
+                    {account.booksBalanceLabel}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Uncleared</div>
+                  <div className="font-medium tabular-nums">{account.unclearedCount}</div>
+                </div>
+                <div>
+                  <div className="text-xs text-muted-foreground">Inbox</div>
+                  <div className="font-medium tabular-nums">{account.inboxCount}</div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={selectClearable}
+              disabled={busy || items.length === 0}
+            >
+              Select categorized
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void onClearSelected()}
+              disabled={busy || selected.size === 0}
+            >
+              Clear selected ({selected.size})
+            </Button>
+          </div>
+
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {accountId
+                ? "No uncleared transactions for this account."
+                : "Pick an account to reconcile."}
+            </p>
+          ) : (
+            <ul className="divide-y rounded-lg border bg-card">
+              {items.map((row) => {
+                const needsCategory =
+                  !row.category || row.category.slug === "uncategorized";
+                return (
+                  <li
+                    key={row.id}
+                    className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <label className="flex min-w-0 flex-1 items-start gap-3">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={selected.has(row.id)}
+                        disabled={needsCategory}
+                        onChange={() => toggle(row.id)}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-medium">
+                          {row.memo || "Untitled"}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(row.date).toLocaleDateString("en-US")}
+                          {needsCategory ? " · needs category" : ""}
+                        </span>
+                      </span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2 pl-7 sm:pl-0">
+                      <select
+                        className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-xs"
+                        value={row.category?.id ?? ""}
+                        disabled={busy}
+                        onChange={(e) =>
+                          void onAssignCategory(row.id, e.target.value)
+                        }
+                      >
+                        <option value="">Uncategorized</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="min-w-[5.5rem] text-right text-sm font-medium tabular-nums">
+                        {row.amountLabel}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
-import { FinancesReconcileScreen } from "@/components/finances/finances-reconcile-screen";
+import { Redirect } from "expo-router";
 
-export default function FinancesReconcileRoute() {
-  return <FinancesReconcileScreen />;
+/** Tab routes folded into the Finances hub. */
+export default function FinancesReconcileRedirect() {
+  return <Redirect href="/finances" />;
 }

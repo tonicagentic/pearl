@@ -1,46 +1,65 @@
 import { Pressable, ScrollView, View } from "react-native";
-import { usePathname, useRouter } from "expo-router";
 
 import { Text } from "@/components/ui/text";
+import { cn } from "@/lib/utils";
 
-const ITEMS = [
-  { href: "/finances", label: "Spend" },
-  { href: "/finances/transactions", label: "Transactions" },
-  { href: "/finances/reconcile", label: "Reconcile" },
-  { href: "/finances/connections", label: "Connections" },
-  { href: "/finances/accounts", label: "Accounts" },
-  { href: "/finances/tasks", label: "Tasks" },
+export type FinancesTab =
+  | "spend"
+  | "transactions"
+  | "reconcile"
+  | "connections"
+  | "accounts"
+  | "tasks";
+
+export const FINANCES_TABS: readonly {
+  readonly key: FinancesTab;
+  readonly label: string;
+}[] = [
+  { key: "spend", label: "Spend" },
+  { key: "transactions", label: "Transactions" },
+  { key: "reconcile", label: "Reconcile" },
+  { key: "connections", label: "Connections" },
+  { key: "accounts", label: "Accounts" },
+  { key: "tasks", label: "Tasks" },
 ] as const;
 
-export function FinancesSubnav() {
-  const pathname = usePathname();
-  const router = useRouter();
-
+/** In-view Finances tabs — same pill pattern as project / goal / chat empty. */
+export function FinancesSubnav({
+  tab,
+  onTabChange,
+}: {
+  readonly tab: FinancesTab;
+  readonly onTabChange: (tab: FinancesTab) => void;
+}) {
   return (
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       className="mb-3"
-      contentContainerClassName="flex-row gap-2"
+      contentContainerClassName="flex-row items-center gap-1.5"
     >
-      {ITEMS.map((item) => {
-        const active =
-          item.href === "/finances"
-            ? pathname === "/finances" || pathname === "/finances/"
-            : pathname?.startsWith(item.href);
+      {FINANCES_TABS.map(({ key, label }) => {
+        const selected = tab === key;
         return (
           <Pressable
-            key={item.href}
+            key={key}
             accessibilityRole="button"
-            onPress={() => router.navigate(item.href)}
-            className={
-              active
-                ? "rounded-full bg-secondary px-3 py-1.5"
-                : "rounded-full border border-border px-3 py-1.5"
-            }
+            accessibilityState={{ selected }}
+            onPress={() => onTabChange(key)}
+            className={cn(
+              "shrink-0 rounded-full px-3 py-1.5",
+              selected
+                ? "border border-border/50 bg-muted"
+                : "border border-transparent",
+            )}
           >
-            <Text variant="caption" weight={active ? "medium" : "regular"}>
-              {item.label}
+            <Text
+              className={cn(
+                "text-sm font-medium",
+                selected ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {label}
             </Text>
           </Pressable>
         );

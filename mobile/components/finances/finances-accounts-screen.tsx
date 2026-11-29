@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from "react-native";
@@ -10,8 +9,6 @@ import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { FinancesSubnav } from "@/components/finances/finances-subnav";
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
@@ -23,7 +20,7 @@ import {
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
 
-export function FinancesAccountsScreen() {
+export function FinancesAccountsPanel() {
   const { offline } = useNetworkStatus();
   const [newGroupName, setNewGroupName] = useState("");
   const [newCategoryByGroup, setNewCategoryByGroup] = useState<
@@ -49,9 +46,7 @@ export function FinancesAccountsScreen() {
   const groups = categoriesQuery.data?.groups ?? [];
 
   return (
-    <ScreenChrome>
-      <ScrollView className="flex-1 px-4" contentContainerClassName="pb-10">
-        <FinancesSubnav />
+    <View className="gap-0 pb-2">
         <Text variant="title" className="mb-1">
           Chart of accounts
         </Text>
@@ -181,7 +176,6 @@ export function FinancesAccountsScreen() {
             </View>
           ))
         )}
-      </ScrollView>
-    </ScreenChrome>
+    </View>
   );
 }

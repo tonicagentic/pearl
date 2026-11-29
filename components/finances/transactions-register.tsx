@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import {
   patchTransaction,
   type FilterOptions,
   type RegisterTransaction,
+  type TransactionFilters,
 } from "@/components/finances/api";
 
 function statusLabel(status: RegisterTransaction["status"]) {
@@ -25,11 +25,13 @@ function statusLabel(status: RegisterTransaction["status"]) {
   }
 }
 
-export function TransactionsRegister() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
+export function TransactionsRegister({
+  filters = {},
+  onFiltersChange,
+}: {
+  readonly filters?: TransactionFilters;
+  readonly onFiltersChange?: (next: TransactionFilters) => void;
+} = {}) {
   const [items, setItems] = useState<RegisterTransaction[]>([]);
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -39,16 +41,16 @@ export function TransactionsRegister() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const q = searchParams.get("q") ?? "";
-  const accountId = searchParams.get("accountId") ?? "";
-  const categoryId = searchParams.get("categoryId") ?? "";
-  const inboxOnly = searchParams.get("inboxOnly") === "1";
-  const groupId = searchParams.get("groupId") ?? "";
-  const groupName = searchParams.get("groupName") ?? "";
-  const year = searchParams.get("year") ?? "";
-  const month = searchParams.get("month") ?? "";
-  const from = searchParams.get("from") ?? "";
-  const to = searchParams.get("to") ?? "";
+  const q = filters.q ?? "";
+  const accountId = filters.accountId ?? "";
+  const categoryId = filters.categoryId ?? "";
+  const inboxOnly = Boolean(filters.inboxOnly);
+  const groupId = filters.groupId ?? "";
+  const groupName = filters.groupName ?? "";
+  const year = filters.year ?? "";
+  const month = filters.month ?? "";
+  const from = filters.from ?? "";
+  const to = filters.to ?? "";
 
   const queryKey = useMemo(
     () =>
@@ -109,17 +111,27 @@ export function TransactionsRegister() {
     ],
   );
 
-  const setParam = (key: string, value: string) => {
-    const p = new URLSearchParams(searchParams.toString());
-    if (value) p.set(key, value);
-    else p.delete(key);
-    // Changing filters resets pagination; drop Sankey-only keys when using account/q.
-    if (key === "accountId" || key === "q" || key === "inboxOnly" || key === "categoryId") {
-      p.delete("groupId");
-      p.delete("groupName");
-      p.delete("cursor");
+  const setParam = (key: keyof TransactionFilters | "inboxOnly", value: string) => {
+    if (!onFiltersChange) return;
+    const next: TransactionFilters = { ...filters };
+    if (key === "inboxOnly") {
+      if (value === "1") next.inboxOnly = true;
+      else delete next.inboxOnly;
+    } else if (value) {
+      next[key] = value;
+    } else {
+      delete next[key];
     }
-    router.replace(`${pathname}?${p.toString()}`);
+    if (
+      key === "accountId" ||
+      key === "q" ||
+      key === "inboxOnly" ||
+      key === "categoryId"
+    ) {
+      delete next.groupId;
+      delete next.groupName;
+    }
+    onFiltersChange(next);
   };
 
   useEffect(() => {

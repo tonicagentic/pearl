@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { usePlaidLink } from "react-plaid-link";
 import { Loader2Icon } from "lucide-react";
 
@@ -20,7 +19,11 @@ import {
   type FinanceEntity,
 } from "@/components/finances/api";
 
-export function ConnectionsPanel() {
+export function ConnectionsPanel({
+  onReconcileAccount,
+}: {
+  readonly onReconcileAccount?: (accountId: string) => void;
+} = {}) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [feeds, setFeeds] = useState<BankFeed[]>([]);
   const [entities, setEntities] = useState<FinanceEntity[]>([]);
@@ -430,10 +433,12 @@ export function ConnectionsPanel() {
                     </div>
                   </div>
                   {a.needsReconcile ? (
-                    <Button size="xs" variant="outline" asChild>
-                      <Link href={`/finances/reconcile?accountId=${a.id}`}>
-                        Reconcile
-                      </Link>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onReconcileAccount?.(a.id)}
+                    >
+                      Reconcile
                     </Button>
                   ) : null}
                 </div>

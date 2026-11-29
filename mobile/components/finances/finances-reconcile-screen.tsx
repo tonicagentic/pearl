@@ -1,16 +1,14 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { FinancesSubnav } from "@/components/finances/finances-subnav";
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
@@ -23,20 +21,26 @@ import {
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
 
-function firstParam(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-export function FinancesReconcileScreen() {
-  const params = useLocalSearchParams<{ accountId?: string }>();
+export function FinancesReconcilePanel({
+  initialAccountId = "",
+}: {
+  readonly initialAccountId?: string;
+} = {}) {
   const { offline } = useNetworkStatus();
-  const [accountId, setAccountId] = useState(firstParam(params.accountId) ?? "");
+  const [accountId, setAccountId] = useState(initialAccountId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+
+  useEffect(() => {
+    if (initialAccountId) {
+      setAccountId(initialAccountId);
+      setSelected(new Set());
+    }
+  }, [initialAccountId]);
 
   const accountsQuery = useQuery({
     queryKey: ["finances-accounts"],
@@ -90,9 +94,7 @@ export function FinancesReconcileScreen() {
   const items = unclearedQuery.data?.items ?? [];
 
   return (
-    <ScreenChrome>
-      <ScrollView className="flex-1 px-4" contentContainerClassName="pb-10">
-        <FinancesSubnav />
+    <View className="gap-0 pb-2">
         <Text variant="title" className="mb-1">
           Reconcile
         </Text>
@@ -254,7 +256,6 @@ export function FinancesReconcileScreen() {
             );
           })
         )}
-      </ScrollView>
-    </ScreenChrome>
+    </View>
   );
 }

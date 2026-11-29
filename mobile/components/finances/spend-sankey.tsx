@@ -41,10 +41,23 @@ function nodeFill(
   }
 }
 
+function filtersFromHref(href: string): Record<string, string> {
+  const q = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
+  const out: Record<string, string> = {};
+  for (const [key, value] of new URLSearchParams(q)) {
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
 export function SpendSankey({
   graph,
+  onOpenTransactions,
 }: {
   readonly graph: SpendSankeyGraph;
+  readonly onOpenTransactions?: (
+    filters: Record<string, string>,
+  ) => void;
 }) {
   const { width: windowWidth } = useWindowDimensions();
   const width = Math.max(320, Math.min(windowWidth - 32, 720));
@@ -55,6 +68,18 @@ export function SpendSankey({
     "#737373";
   const border =
     (useCSSVariable("--color-border") as string | undefined) ?? "#E5E5E5";
+
+  const onNodePress = (node: SpendSankeyNode) => {
+    if (!node.href) return;
+    if (
+      onOpenTransactions &&
+      (node.kind === "spent" || node.href.includes("/transactions"))
+    ) {
+      onOpenTransactions(filtersFromHref(node.href));
+      return;
+    }
+    router.push(node.href as never);
+  };
 
   const layout = useMemo(() => {
     if (graph.nodes.length === 0 || graph.links.length === 0) return null;
@@ -131,9 +156,7 @@ export function SpendSankey({
                 fill={fill}
                 opacity={node.kind === "group" ? 0.7 : 1}
                 rx={2}
-                onPress={() => {
-                  if (node.href) router.push(node.href as never);
-                }}
+                onPress={() => onNodePress(node)}
               />
               <SvgText
                 x={labelX}
@@ -143,9 +166,7 @@ export function SpendSankey({
                 fontWeight="500"
                 alignmentBaseline="middle"
                 textAnchor={labelOnRight ? "start" : "end"}
-                onPress={() => {
-                  if (node.href) router.push(node.href as never);
-                }}
+                onPress={() => onNodePress(node)}
               >
                 {`${node.label} ${node.amountLabel}`}
               </SvgText>

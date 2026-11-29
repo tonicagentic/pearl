@@ -1,11 +1,6 @@
-import { FinancesTransactionsScreen } from "@/components/finances/finances-transactions-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
-/** Finances Sankey drilldown list. */
-export default function FinancesTransactions() {
-  return (
-    <RequireSignedIn>
-      <FinancesTransactionsScreen />
-    </RequireSignedIn>
-  );
+/** Tab routes folded into the Finances hub. */
+export default function FinancesTransactionsRedirect() {
+  return <Redirect href="/finances" />;
 }

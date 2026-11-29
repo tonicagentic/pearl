@@ -3,16 +3,13 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from "react-native";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { FinancesSubnav } from "@/components/finances/finances-subnav";
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
@@ -29,8 +26,11 @@ import { openPlaidLink } from "@/src/plaid-link";
 import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
 import { useNetworkStatus } from "@/src/network-status";
 
-export function FinancesConnectionsScreen() {
-  const router = useRouter();
+export function FinancesConnectionsPanel({
+  onReconcileAccount,
+}: {
+  readonly onReconcileAccount?: (accountId: string) => void;
+} = {}) {
   const { offline } = useNetworkStatus();
   const [entityId, setEntityId] = useState("");
   const [newEntityName, setNewEntityName] = useState("");
@@ -162,9 +162,7 @@ export function FinancesConnectionsScreen() {
     error;
 
   return (
-    <ScreenChrome>
-      <ScrollView className="flex-1 px-4" contentContainerClassName="pb-10">
-        <FinancesSubnav />
+    <View className="gap-0 pb-2">
         <Text variant="title" className="mb-1">
           Connections
         </Text>
@@ -319,11 +317,8 @@ export function FinancesConnectionsScreen() {
                 key={a.id}
                 className="gap-1 border-t border-border pt-3"
                 onPress={() =>
-                  a.needsReconcile
-                    ? router.navigate({
-                        pathname: "/finances/reconcile",
-                        params: { accountId: a.id },
-                      })
+                  a.needsReconcile && onReconcileAccount
+                    ? onReconcileAccount(a.id)
                     : undefined
                 }
               >
@@ -340,7 +335,6 @@ export function FinancesConnectionsScreen() {
             ))
           )}
         </View>
-      </ScrollView>
-    </ScreenChrome>
+    </View>
   );
 }

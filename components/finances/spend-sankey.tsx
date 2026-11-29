@@ -40,11 +40,25 @@ function nodeFill(kind: SpendSankeyNode["kind"]) {
 export function SpendSankey({
   graph,
   className,
+  onOpenTransactions,
 }: {
   readonly graph: SpendSankeyGraph;
   readonly className?: string;
+  readonly onOpenTransactions?: (href: string) => void;
 }) {
   const router = useRouter();
+
+  const onNodePress = (node: SpendSankeyNode) => {
+    if (!node.href) return;
+    if (
+      onOpenTransactions &&
+      (node.kind === "spent" || node.href.includes("/transactions"))
+    ) {
+      onOpenTransactions(node.href);
+      return;
+    }
+    router.push(node.href);
+  };
 
   const layout = useMemo(() => {
     if (graph.nodes.length === 0 || graph.links.length === 0) return null;
@@ -130,9 +144,7 @@ export function SpendSankey({
               fill={nodeFill(node.kind)}
               rx={2}
               className={cn(clickable && "cursor-pointer opacity-90 hover:opacity-100")}
-              onClick={() => {
-                if (node.href) router.push(node.href);
-              }}
+              onClick={() => onNodePress(node)}
             >
               <title>
                 {node.label}: {node.amountLabel}
@@ -147,9 +159,7 @@ export function SpendSankey({
                 "fill-foreground text-[11px]",
                 clickable && "cursor-pointer",
               )}
-              onClick={() => {
-                if (node.href) router.push(node.href);
-              }}
+              onClick={() => onNodePress(node)}
             >
               <tspan className="font-medium">{node.label}</tspan>
               <tspan className="fill-muted-foreground">

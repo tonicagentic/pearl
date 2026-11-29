@@ -1,5 +1,6 @@
-import { FinancesAccountsScreen } from "@/components/finances/finances-accounts-screen";
+import { Redirect } from "expo-router";
 
-export default function FinancesAccountsRoute() {
-  return <FinancesAccountsScreen />;
+/** Tab routes folded into the Finances hub. */
+export default function FinancesAccountsRedirect() {
+  return <Redirect href="/finances" />;
 }
