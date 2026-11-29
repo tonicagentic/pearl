@@ -1,22 +1,37 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { MoneySettingsFrame } from "@/components/settings/money/money-settings-frame";
 import { VehicleDetailPanel } from "@/components/settings/money/vehicle-detail-panel";
 
 export const metadata: Metadata = { title: "Vehicle" };
 
-export default async function MoneyVehicleDetailPage({
+export default function MoneyVehicleDetailPage({
   params,
 }: {
-  params: Promise<{ id: string }>;
+  readonly params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
   return (
     <MoneySettingsFrame
       title="Vehicle"
       description="Ownership, value, and auto insurance."
     >
-      <VehicleDetailPanel vehicleId={id} />
+      <Suspense
+        fallback={
+          <p className="text-sm text-muted-foreground">Loading vehicle…</p>
+        }
+      >
+        <ResolvedVehicleDetail params={params} />
+      </Suspense>
     </MoneySettingsFrame>
   );
+}
+
+async function ResolvedVehicleDetail({
+  params,
+}: {
+  readonly params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <VehicleDetailPanel vehicleId={id} />;
 }
