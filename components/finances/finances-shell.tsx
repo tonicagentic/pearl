@@ -3,12 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Loader2Icon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/finances", label: "Spend", match: (p: string) => p === "/finances" },
+  {
+    href: "/finances",
+    label: "Spend",
+    match: (p: string) =>
+      p === "/finances" ||
+      p.startsWith("/finances/categories") ||
+      p.startsWith("/finances/group"),
+  },
   {
     href: "/finances/transactions",
     label: "Transactions",
@@ -36,36 +43,60 @@ const NAV = [
   },
 ] as const;
 
-export function FinancesShell({ children }: { readonly children: ReactNode }) {
+function FinancesNavFallback() {
+  return (
+    <nav
+      className="flex flex-wrap gap-1 border-b pb-2"
+      aria-label="Finances"
+    >
+      {NAV.map((item) => (
+        <Link
+          key={item.href}
+          href={item.href}
+          className="rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function FinancesNav() {
   const pathname = usePathname() ?? "/finances";
 
+  return (
+    <nav className="flex flex-wrap gap-1 border-b pb-2" aria-label="Finances">
+      {NAV.map((item) => {
+        const active = item.match(pathname);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={cn(
+              "rounded-md px-3 py-1.5 text-sm transition-colors",
+              active
+                ? "bg-muted font-medium text-foreground"
+                : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+            )}
+            aria-current={active ? "page" : undefined}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function FinancesShell({ children }: { readonly children: ReactNode }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="h-full overflow-y-auto px-4 pt-14 pb-8">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
-          <nav
-            className="flex flex-wrap gap-1 border-b pb-2"
-            aria-label="Finances"
-          >
-            {NAV.map((item) => {
-              const active = item.match(pathname);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-sm transition-colors",
-                    active
-                      ? "bg-muted font-medium text-foreground"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                  )}
-                  aria-current={active ? "page" : undefined}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          <Suspense fallback={<FinancesNavFallback />}>
+            <FinancesNav />
+          </Suspense>
           {children}
         </div>
       </div>
