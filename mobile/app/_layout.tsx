@@ -31,6 +31,14 @@ import {
   saveVectorModelSelection,
 } from "@/src/model-preferences";
 import {
+  configureThemePreferencePersistence,
+  restoreThemePreference,
+} from "@/src/theme-preference";
+import {
+  loadSavedThemePreference,
+  saveThemePreference,
+} from "@/src/theme-preferences";
+import {
   usePearlHeaderTint,
   usePearlNavigationTheme,
   usePearlScreenBackground,
@@ -69,6 +77,11 @@ export const unstable_settings = {
   initialRouteName: "(drawer)",
 };
 
+// Apply saved theme before the first painted frame when possible (splash still
+// covers auth restore). Default stays system until SecureStore resolves.
+configureThemePreferencePersistence(saveThemePreference);
+void restoreThemePreference(loadSavedThemePreference).catch(() => {});
+
 /** Root stack: auth gates, then drawer-first app destinations. */
 export default function RootLayout() {
   return (
@@ -93,9 +106,11 @@ function AuthenticatedLayout() {
   const headerStyle =
     Platform.OS === "ios" ? undefined : { backgroundColor };
   useEffect(() => {
+    configureThemePreferencePersistence(saveThemePreference);
     configureModelSelectionPersistence(saveModelSelection);
     configureImageModelSelectionPersistence(saveImageModelSelection);
     configureVectorModelSelectionPersistence(saveVectorModelSelection);
+    void restoreThemePreference(loadSavedThemePreference).catch(() => {});
     void restoreModelSelection(loadSavedModelSelection).catch(() => {});
     void restoreImageModelSelection(loadSavedImageModelSelection).catch(
       () => {},

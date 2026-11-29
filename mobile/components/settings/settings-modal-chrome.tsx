@@ -27,6 +27,7 @@ import {
 const TITLE_BY_SEGMENT: Record<string, string> = {
   index: "Settings",
   account: "Account",
+  appearance: "Appearance",
   identity: "Identity",
   memory: "Memory",
   capabilities: "Capabilities",

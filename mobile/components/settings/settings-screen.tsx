@@ -20,6 +20,7 @@ import {
   LogOutIcon,
   MailIcon,
   MessageCircleIcon,
+  MoonIcon,
   NotebookPenIcon,
   ScanSearchIcon,
   ShapesIcon,
@@ -69,6 +70,11 @@ import {
   getModelSelection,
   subscribeModelSelection,
 } from "@/src/model-selection";
+import {
+  getThemePreference,
+  subscribeThemePreference,
+  themePreferenceLabel,
+} from "@/src/theme-preference";
 import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
 import { useStackSearch } from "@/src/use-stack-search";
 
@@ -87,6 +93,12 @@ export function SettingsScreen() {
     getModelSelection,
     getModelSelection,
   );
+  const themePreference = useSyncExternalStore(
+    subscribeThemePreference,
+    getThemePreference,
+    getThemePreference,
+  );
+  const themeDetail = themePreferenceLabel(themePreference);
   const agentUrl = useSyncExternalStore(
     subscribeAgentUrlBinding,
     getAgentUrl,
@@ -233,6 +245,14 @@ export function SettingsScreen() {
     viewerName,
     viewerEmail,
   );
+  const showAppearance = search.matches(
+    "Appearance",
+    "Theme",
+    "System",
+    "Light",
+    "Dark",
+    themeDetail,
+  );
   const showEmail = search.matches("Email", emailDetail);
   const showCalendar = search.matches("Calendar", calendarRowDetail);
   const showBanking = search.matches(
@@ -314,7 +334,11 @@ export function SettingsScreen() {
   );
 
   const showAccountSection =
-    showAccount || showEmail || showCalendar || showNotifications;
+    showAccount ||
+    showAppearance ||
+    showEmail ||
+    showCalendar ||
+    showNotifications;
   const showMoneySection =
     showBanking || showBooks || showMoneyTax || showLifestyle;
   const showThink = showChat || showResearch;
@@ -338,6 +362,21 @@ export function SettingsScreen() {
                 name={viewerName}
                 email={viewerEmail}
                 onPress={() => router.push("/settings/account")}
+                showSeparator={
+                  showAppearance ||
+                  showEmail ||
+                  showCalendar ||
+                  showNotifications
+                }
+              />
+            ) : null}
+            {showAppearance ? (
+              <SettingsRow
+                icon={<Icon as={MoonIcon} className="size-5 text-indigo-500" />}
+                label="Appearance"
+                detail={themeDetail}
+                onPress={() => router.push("/settings/appearance")}
+                showSeparator={showEmail || showCalendar || showNotifications}
               />
             ) : null}
             {showEmail ? (
@@ -699,10 +738,12 @@ function AccountRow({
   name,
   email,
   onPress,
+  showSeparator = true,
 }: {
   readonly name: string | null;
   readonly email: string | null;
   readonly onPress: () => void;
+  readonly showSeparator?: boolean;
 }) {
   const title = accountTitle(name, email);
   const mark = initials(name, email);
@@ -736,10 +777,12 @@ function AccountRow({
           ›
         </Text>
       </Pressable>
-      <View
-        className="ml-[84px] bg-border"
-        style={accountStyles.separatorHairline}
-      />
+      {showSeparator ? (
+        <View
+          className="ml-[84px] bg-border"
+          style={accountStyles.separatorHairline}
+        />
+      ) : null}
     </View>
   );
 }
