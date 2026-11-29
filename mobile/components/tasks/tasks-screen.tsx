@@ -90,6 +90,7 @@ export function TasksScreen({
     busyId,
     actionError,
     setActionError,
+    patchIssue,
     prependIssue,
     setResolved,
     deleteTask,
@@ -221,6 +222,7 @@ export function TasksScreen({
                     busy={busyId === issue.id}
                     onResolve={setResolved}
                     onDelete={deleteTask}
+                    onUpdated={patchIssue}
                   />
                 ))
               )}
@@ -278,6 +280,7 @@ export function TasksScreen({
                         busy={busyId === issue.id}
                         onResolve={setResolved}
                         onDelete={deleteTask}
+                        onUpdated={patchIssue}
                       />
                     ))}
                   </View>

@@ -81,7 +81,7 @@ export function TrackScreen() {
     void loadTrackShowFinance();
   }, []);
 
-  const { busyId, setResolved, deleteTask } = useTasksActions();
+  const { busyId, setResolved, deleteTask, patchIssue } = useTasksActions();
 
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks,
@@ -249,6 +249,7 @@ export function TrackScreen() {
                   busy={busyId === issue.id}
                   onResolve={setResolved}
                   onDelete={deleteTask}
+                  onUpdated={patchIssue}
                 />
               ))}
             </OverviewBeat>

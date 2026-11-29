@@ -691,6 +691,19 @@ export function ProjectDetailScreen({
     [],
   );
 
+  const updateIssue = useCallback((updated: IssueDto) => {
+    setWorkspace((current) =>
+      current
+        ? {
+            ...current,
+            issues: current.issues.map((row) =>
+              row.id === updated.id ? { ...row, ...updated } : row,
+            ),
+          }
+        : current,
+    );
+  }, []);
+
   const deleteIssue = useCallback((issue: IssueDto) => {
     void deleteIssueRequest(issue.id)
       .then(() => {
@@ -1365,6 +1378,7 @@ export function ProjectDetailScreen({
                         busy={busyIssueId === issue.id}
                         onResolve={resolveIssue}
                         onDelete={deleteIssue}
+                        onUpdated={updateIssue}
                       />
                     ))}
                   </View>

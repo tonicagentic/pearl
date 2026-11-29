@@ -61,6 +61,7 @@ export function TaskListScreen({
     busyId,
     actionError,
     setActionError,
+    patchIssue,
     prependIssue,
     setResolved,
     deleteTask,
@@ -153,6 +154,7 @@ export function TaskListScreen({
                   busy={busyId === issue.id}
                   onResolve={setResolved}
                   onDelete={deleteTask}
+                  onUpdated={patchIssue}
                 />
               ))}
             </View>

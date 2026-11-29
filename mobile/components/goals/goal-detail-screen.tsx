@@ -59,6 +59,7 @@ import {
 } from "@/src/issues-client";
 import {
   createNoteRequest,
+  deleteNoteRequest,
   fetchAllNotes,
   updateNoteRequest,
 } from "@/src/notes-client";
@@ -332,24 +333,62 @@ export function GoalDetailScreen({
     [invalidate],
   );
 
+  const updateTask = useCallback((updated: IssueDto) => {
+    setWorkspace((current) =>
+      current
+        ? {
+            ...current,
+            tasks: current.tasks.map((row) =>
+              row.id === updated.id ? updated : row,
+            ),
+          }
+        : current,
+    );
+    invalidate();
+  }, [invalidate]);
+
   const deleteTask = useCallback(
     (issue: IssueDto) => {
-      Alert.alert("Delete task?", issue.title, [
+      setBusyTaskId(issue.id);
+      void deleteIssueRequest(issue.id)
+        .then(() => {
+          setWorkspace((current) =>
+            current
+              ? {
+                  ...current,
+                  tasks: current.tasks.filter((row) => row.id !== issue.id),
+                }
+              : current,
+          );
+          invalidate();
+        })
+        .catch((cause) => {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : "Could not delete the task.",
+          );
+        })
+        .finally(() => setBusyTaskId(null));
+    },
+    [invalidate],
+  );
+
+  const deleteNote = useCallback(
+    (note: GoalNoteSummaryDto) => {
+      Alert.alert("Delete note?", note.title || "Untitled", [
         { text: "Cancel", style: "cancel" },
         {
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            setBusyTaskId(issue.id);
-            void deleteIssueRequest(issue.id)
+            void deleteNoteRequest(note.id)
               .then(() => {
                 setWorkspace((current) =>
                   current
                     ? {
                         ...current,
-                        tasks: current.tasks.filter(
-                          (row) => row.id !== issue.id,
-                        ),
+                        notes: current.notes.filter((row) => row.id !== note.id),
                       }
                     : current,
                 );
@@ -359,10 +398,9 @@ export function GoalDetailScreen({
                 setError(
                   cause instanceof Error
                     ? cause.message
-                    : "Could not delete the task.",
+                    : "Could not delete the note.",
                 );
-              })
-              .finally(() => setBusyTaskId(null));
+              });
           },
         },
       ]);
@@ -792,6 +830,7 @@ export function GoalDetailScreen({
                       busy={busyTaskId === issue.id}
                       onResolve={resolveTask}
                       onDelete={deleteTask}
+                      onUpdated={updateTask}
                     />
                   ))}
                 </View>
@@ -820,6 +859,7 @@ export function GoalDetailScreen({
                           },
                         })
                       }
+                      onLongPress={() => deleteNote(note)}
                     />
                   ))}
                 </View>
@@ -948,18 +988,22 @@ function LinkRow({
   title,
   subtitle,
   onPress,
+  onLongPress,
   first,
 }: {
   readonly title: string;
   readonly subtitle?: string;
   readonly onPress: () => void;
+  readonly onLongPress?: () => void;
   readonly first?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityHint={onLongPress ? "Long press to delete" : undefined}
       className={`min-h-11 justify-center px-3.5 py-3.5 active:opacity-80 ${first ? "" : "border-t border-border/40"}`}
       onPress={onPress}
+      onLongPress={onLongPress}
     >
       <Text variant="body" weight="medium" numberOfLines={1}>
         {title}
