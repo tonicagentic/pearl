@@ -20,7 +20,6 @@ import {
   useDrawerNavHeaderInset,
 } from "@/components/navigation/drawer-nav-header";
 import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links";
-import { DrawerProjectsSection } from "@/components/navigation/drawer-projects-section";
 import {
   DRAWER_EDGE,
   DrawerLinkRow,
@@ -131,7 +130,6 @@ export function DrawerPanel({
   const scrollingHeader = (
     <View style={styles.navBlock}>
       <DrawerPrimaryLinks onHome={openHome} onNavigate={go} />
-      <DrawerProjectsSection closeDrawer={closeDrawer} onNavigate={go} />
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
   );

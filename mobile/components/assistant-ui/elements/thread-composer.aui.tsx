@@ -250,7 +250,7 @@ const COMPOSER_PLACEHOLDER_NAME_MAX = 28;
 
 function composerPlaceholderForProject(name: string | null | undefined): string {
   const trimmed = name?.trim();
-  if (!trimmed) return "Ask anything";
+  if (!trimmed) return "Ask Pearl";
   const label =
     trimmed.length > COMPOSER_PLACEHOLDER_NAME_MAX
       ? `${trimmed.slice(0, COMPOSER_PLACEHOLDER_NAME_MAX - 1)}…`
@@ -271,7 +271,7 @@ const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({ autoFocus }) => {
     staleTime: 30_000,
   });
   const placeholder = useMemo(() => {
-    if (!activeProjectId) return "Ask anything";
+    if (!activeProjectId) return "Ask Pearl";
     const name = projectsQuery.data?.find(
       (project) => project.id === activeProjectId,
     )?.name;

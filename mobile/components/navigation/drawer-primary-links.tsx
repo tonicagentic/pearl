@@ -1,7 +1,6 @@
 import {
   HomeIcon,
   LibraryIcon,
-  TargetIcon,
   WalletIcon,
   ZapIcon,
 } from "lucide-react-native";
@@ -19,11 +18,6 @@ const PRIMARY_ROWS = [
     label: "Automations",
     href: "/automations",
     Icon: ZapIcon,
-  },
-  {
-    label: "Goals",
-    href: "/goals",
-    Icon: TargetIcon,
   },
   {
     label: "Library",
@@ -48,7 +42,7 @@ export function DrawerPrimaryLinks({
   const pathname = usePathname();
   const { activeChatId } = useActiveChat();
   // Home lights only on an empty home/chat session — not while a thread
-  // is open, and not on Goals/Automations/… destinations.
+  // is open, and not on Automations/Library/… destinations.
   const homeSelected =
     isDrawerHrefActive(pathname, "/") && activeChatId == null;
 
