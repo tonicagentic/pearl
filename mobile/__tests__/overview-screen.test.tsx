@@ -53,13 +53,6 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/notes/notes-hub-body", () => {
-  const { Text } = require("react-native");
-  return {
-    NotesHubBody: () => <Text>No notes yet.</Text>,
-  };
-});
-
 jest.mock("@/components/project-mark", () => {
   const { View } = require("react-native");
   return {
@@ -138,7 +131,7 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders greeting, Tasks hub by default, and no Automations", async () => {
+  it("renders greeting, Projects hub by default, and no Automations", async () => {
     render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -149,18 +142,19 @@ describe("Overview screen UI", () => {
       expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     });
 
-    expect(screen.getByText("Tasks")).toBeTruthy();
     expect(screen.getByText("Projects")).toBeTruthy();
     expect(screen.getByText("Goals")).toBeTruthy();
-    expect(screen.getByText("Notes")).toBeTruthy();
-    expect(screen.getByText("Inbox")).toBeTruthy();
+    expect(screen.getByText("Tasks")).toBeTruthy();
+    expect(screen.queryByText("Notes")).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByText("2 projects.")).toBeTruthy();
+    });
+    expect(screen.queryByText("Inbox")).toBeNull();
     expect(screen.queryByText("Tracking")).toBeNull();
-    expect(screen.queryByText("2 projects.")).toBeNull();
-    expect(screen.queryByText("No notes yet.")).toBeNull();
     expect(screen.queryByText("Automations")).toBeNull();
   });
 
-  it("switches Goals, Projects, and Notes tabs", async () => {
+  it("switches Goals and Tasks tabs", async () => {
     render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -168,24 +162,19 @@ describe("Overview screen UI", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Inbox")).toBeTruthy();
+      expect(screen.getByText("2 projects.")).toBeTruthy();
     });
+    expect(screen.getByText("Personal")).toBeTruthy();
+    expect(screen.getByText("test")).toBeTruthy();
 
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
       expect(screen.getByText("Tracking")).toBeTruthy();
     });
 
-    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
     await waitFor(() => {
-      expect(screen.getByText("2 projects.")).toBeTruthy();
-    });
-    expect(screen.getByText("Personal")).toBeTruthy();
-    expect(screen.getByText("test")).toBeTruthy();
-
-    fireEvent.press(screen.getByRole("button", { name: "Notes" }));
-    await waitFor(() => {
-      expect(screen.getByText("No notes yet.")).toBeTruthy();
+      expect(screen.getByText("Inbox")).toBeTruthy();
     });
   });
 
@@ -196,11 +185,6 @@ describe("Overview screen UI", () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
-    });
-
-    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
     await waitFor(() => {
       expect(screen.getByText("Personal")).toBeTruthy();
     });

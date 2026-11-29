@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
-import { NotesHubBody } from "@/components/notes/notes-hub-body";
 import { ProjectMark } from "@/components/project-mark";
 import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
 import { Text } from "@/components/ui/text";
@@ -39,20 +38,19 @@ import {
 } from "@/src/overview-ui";
 import { cn } from "@/lib/utils";
 
-type TrackTab = "tasks" | "projects" | "goals" | "notes";
+type TrackTab = "projects" | "goals" | "tasks";
 
 const TRACK_TABS: readonly {
   readonly key: TrackTab;
   readonly label: string;
 }[] = [
-  { key: "tasks", label: "Tasks" },
   { key: "projects", label: "Projects" },
   { key: "goals", label: "Goals" },
-  { key: "notes", label: "Notes" },
+  { key: "tasks", label: "Tasks" },
 ];
 
 /**
- * Empty new-chat welcome: greeting + Tasks / Projects / Goals / Notes panels.
+ * Empty new-chat welcome: greeting + Projects / Goals / Tasks panels.
  */
 export function ChatEmptyOverview() {
   return <TrackScreen variant="welcome" />;
@@ -76,7 +74,7 @@ export function TrackScreen({
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const [tab, setTab] = useState<TrackTab>("tasks");
+  const [tab, setTab] = useState<TrackTab>("projects");
   const welcome = variant === "welcome";
   const welcomeTopPad =
     headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
@@ -177,8 +175,6 @@ export function TrackScreen({
         </Pressable>
       ) : null}
 
-      {tab === "tasks" ? <TasksHubBody inlineLists /> : null}
-
       {tab === "projects" ? (
         projectsLoading ? (
           <ActivityIndicator color={placeholderColor ?? undefined} />
@@ -196,7 +192,7 @@ export function TrackScreen({
 
       {tab === "goals" ? <GoalsHubBody /> : null}
 
-      {tab === "notes" ? <NotesHubBody /> : null}
+      {tab === "tasks" ? <TasksHubBody inlineLists /> : null}
     </>
   );
 
