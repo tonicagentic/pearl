@@ -4,54 +4,60 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { Alert, AppState, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { MoreHorizontalIcon, SquarePenIcon } from "lucide-react-native";
+import {
+  MoreHorizontalIcon,
+  PlusIcon,
+  SquarePenIcon,
+} from "lucide-react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { ChatScreen } from "@/components/chat-screen";
-import { useHistorySidebar } from "@/components/navigation/drawer-context";
+import {
+  useHistorySidebar,
+  usePearlDrawerOptional,
+} from "@/components/navigation/drawer-context";
 import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
-import type { HomeTab } from "@/components/home/home-tab";
-import { HomeTabSwitcher } from "@/components/home/home-tab-switcher";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
-import { TrackScreen } from "@/components/home/track-screen";
 import { ProjectPickerModal } from "@/components/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
+import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import { ThreadCostDrawer } from "@/components/thread-cost-drawer";
 import {
   PEARL_IDENTITY_ACCENT,
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
 } from "@/components/thread-identity-menu";
+import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
 import { useAuth } from "@/src/auth";
 import { useChats } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
+import { createNoteRequest } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
+import { overviewProjectHref } from "@/src/overview-ui";
+import { queryKeys } from "@/src/query-client";
+import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
-import {
-  getTrackShowFinance,
-  loadTrackShowFinance,
-  setTrackShowFinance,
-  subscribeTrackShowFinance,
-} from "@/src/track-finance-pref";
 
 /**
- * Mail-style home: history sidebar button left; Chat|Overview switcher on the
- * empty Pearl / Overview tabs. An active Pearl chat drops the switcher and shows
- * New chat + thread details on the right. Profile lives in the drawer dock.
+ * Mail-style home: history sidebar left; empty new chat shows Tasks / Projects /
+ * Goals / Notes in the thread welcome. An active Pearl chat shows New chat +
+ * thread details on the right. Profile lives in the drawer dock.
  */
 export function MailHomeScreen() {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
+  const queryClient = useQueryClient();
   const { billingReady, isAnonymous, markBillingReady } = useAuth();
   const { setHomeChatHandler } = useHistorySidebar();
+  const drawer = usePearlDrawerOptional();
   const {
     activeChatId,
     activeCustomAgent,
@@ -62,18 +68,18 @@ export function MailHomeScreen() {
     deleteChat,
     newChat,
     reloadChats,
+    startNewChatWithMessage,
   } = useChats();
 
-  const [homeTab, setHomeTab] = useState<HomeTab>("pearl");
   const [costOpen, setCostOpen] = useState(false);
   const [costEvents, setCostEvents] = useState<readonly ThreadTraceEvent[]>(
     [],
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
   const homeFocusedRef = useRef(false);
-  const homeTabRef = useRef(homeTab);
-  homeTabRef.current = homeTab;
   const billingReadyRef = useRef(billingReady);
   billingReadyRef.current = billingReady;
   const reloadChatsRef = useRef(reloadChats);
@@ -82,26 +88,14 @@ export function MailHomeScreen() {
   newChatRef.current = newChat;
   const activeChatIdRef = useRef(activeChatId);
   activeChatIdRef.current = activeChatId;
-  // Pearl tab = fresh compose + keyboard. Armed while the draft is live so
-  // callback identity churn does not wipe mid-compose.
+  // Fresh compose + keyboard. Armed while the draft is live so callback
+  // identity churn does not wipe mid-compose.
   const pearlComposeArmedRef = useRef(false);
-
-  const showFinance = useSyncExternalStore(
-    subscribeTrackShowFinance,
-    getTrackShowFinance,
-    getTrackShowFinance,
-  );
-
-  useEffect(() => {
-    void loadTrackShowFinance();
-  }, []);
 
   // A live Pearl thread takes the trailing slot for New chat + details.
   const pearlThreadActive =
-    homeTab === "pearl" && activeChatId != null && activeCustomAgent == null;
+    activeChatId != null && activeCustomAgent == null;
   const showPearlThreadChrome = pearlThreadActive;
-  const showTabSwitcher = !pearlThreadActive;
-  const showTrackMenu = homeTab === "track" && !isAnonymous;
 
   const armPearlCompose = useCallback(() => {
     if (pearlComposeArmedRef.current) return;
@@ -115,9 +109,8 @@ export function MailHomeScreen() {
   }, []);
 
   useEffect(() => {
-    setHomeChatHandler((options) => {
-      setHomeTab(options?.tab ?? "pearl");
-    });
+    // Drawer / project hops still notify home; Overview tab is gone.
+    setHomeChatHandler(() => {});
     return () => setHomeChatHandler(null);
   }, [setHomeChatHandler]);
 
@@ -126,11 +119,7 @@ export function MailHomeScreen() {
       homeFocusedRef.current = true;
       void reloadChatsRef.current({ silent: true });
       // Fresh draft only when nothing is selected (history picks keep their chat).
-      if (
-        homeTabRef.current === "pearl" &&
-        billingReadyRef.current &&
-        activeChatIdRef.current == null
-      ) {
+      if (billingReadyRef.current && activeChatIdRef.current == null) {
         pearlComposeArmedRef.current = false;
         armPearlCompose();
       }
@@ -151,15 +140,14 @@ export function MailHomeScreen() {
     return () => subscription.remove();
   }, []);
 
-  // Overview → Pearl while home stays focused (focus effect does not re-fire).
   useEffect(() => {
-    if (homeTab !== "pearl" || !billingReady) {
+    if (!billingReady) {
       pearlComposeArmedRef.current = false;
       return;
     }
     if (!homeFocusedRef.current) return;
     armPearlCompose();
-  }, [armPearlCompose, billingReady, homeTab]);
+  }, [armPearlCompose, billingReady]);
 
   const guestHasThread = isAnonymous && chats.length > 0;
 
@@ -273,9 +261,55 @@ export function MailHomeScreen() {
     projectLabel,
   ]);
 
-  const toggleFinance = useCallback(() => {
-    void setTrackShowFinance(!showFinance);
-  }, [showFinance]);
+  const showEmptyCreateMenu = !showPearlThreadChrome && !isAnonymous;
+
+  const createTask = useCallback(() => {
+    setCreateTaskOpen(true);
+  }, []);
+
+  const createGoal = useCallback(() => {
+    startGoalChat({
+      isAnonymous,
+      startNewChatWithMessage,
+      notifyChatSelectedFromDrawer:
+        drawer?.notifyChatSelectedFromDrawer ?? (() => {}),
+    });
+  }, [
+    drawer?.notifyChatSelectedFromDrawer,
+    isAnonymous,
+    startNewChatWithMessage,
+  ]);
+
+  const createProject = useCallback(() => {
+    setCreateProjectOpen(true);
+  }, []);
+
+  const createNote = useCallback(() => {
+    void createNoteRequest()
+      .then((note) => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
+        router.push({
+          pathname: "/notes/[id]",
+          params: { id: note.id, returnTo: "/" },
+        });
+      })
+      .catch((cause) => {
+        Alert.alert(
+          "Could not create note",
+          cause instanceof Error ? cause.message : "Try again.",
+        );
+      });
+  }, [queryClient]);
+
+  const openEmptyCreateMenu = useCallback(() => {
+    Alert.alert("New", undefined, [
+      { text: "Task", onPress: createTask },
+      { text: "Goal", onPress: createGoal },
+      { text: "Project", onPress: createProject },
+      { text: "Note", onPress: createNote },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, [createGoal, createNote, createProject, createTask]);
 
   // Project-linked Pearl thread: title is the project (identity menu owns
   // change/remove/cost/delete). Unlinked Pearl keeps the ellipsis menu.
@@ -314,6 +348,36 @@ export function MailHomeScreen() {
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
+      {
+        type: "menu",
+        label: "Create",
+        systemImage: "plus",
+        icon: PlusIcon,
+        hidden: !showEmptyCreateMenu,
+        onPress: openEmptyCreateMenu,
+        items: [
+          {
+            label: "Task",
+            systemImage: "checkmark.circle",
+            onPress: createTask,
+          },
+          {
+            label: "Goal",
+            systemImage: "target",
+            onPress: createGoal,
+          },
+          {
+            label: "Project",
+            systemImage: "folder",
+            onPress: createProject,
+          },
+          {
+            label: "Note",
+            systemImage: "note.text",
+            onPress: createNote,
+          },
+        ],
+      },
       {
         label: "New chat",
         systemImage: "square.and.pencil",
@@ -358,36 +422,24 @@ export function MailHomeScreen() {
           },
         ],
       },
-      {
-        type: "menu",
-        label: "Overview options",
-        systemImage: "ellipsis",
-        icon: MoreHorizontalIcon,
-        hidden: !showTrackMenu,
-        onPress: toggleFinance,
-        items: [
-          {
-            label: showFinance ? "Hide Finance" : "Show Finance",
-            systemImage: showFinance ? "eye.slash" : "eye",
-            onPress: toggleFinance,
-          },
-        ],
-      },
     ];
   }, [
     activeProjectId,
     clearProject,
     confirmDelete,
+    createGoal,
+    createNote,
+    createProject,
+    createTask,
     openCost,
+    openEmptyCreateMenu,
     openNewChat,
     openProjectPicker,
     openThreadDetails,
     projectAsTitle,
     projectLabel,
-    showFinance,
+    showEmptyCreateMenu,
     showPearlThreadChrome,
-    showTrackMenu,
-    toggleFinance,
   ]);
 
   return (
@@ -395,28 +447,18 @@ export function MailHomeScreen() {
       <ScreenChrome
         wrapBody={false}
         leading="history"
-        titleSlot={
-          showTabSwitcher ? (
-            <HomeTabSwitcher tab={homeTab} onChange={setHomeTab} />
-          ) : (
-            projectTitleSlot
-          )
-        }
+        titleSlot={projectTitleSlot}
         actions={chromeActions}
       >
         <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
           {!billingReady ? (
             <BillingGateScreen onReady={markBillingReady} />
-          ) : homeTab === "pearl" ? (
-            <ChatScreen embedded />
           ) : (
-            <TrackScreen />
+            <ChatScreen embedded />
           )}
         </View>
 
-        {billingReady && homeTab === "pearl" && guestHasThread ? (
-          <SignInForNewChatCard />
-        ) : null}
+        {billingReady && guestHasThread ? <SignInForNewChatCard /> : null}
 
         <ThreadCostDrawer
           open={costOpen}
@@ -441,6 +483,25 @@ export function MailHomeScreen() {
                 "Check your connection and try again.",
               );
             });
+          }}
+        />
+        <CreateTaskModal
+          open={createTaskOpen}
+          onClose={() => setCreateTaskOpen(false)}
+          onCreated={() => {
+            setCreateTaskOpen(false);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+          }}
+        />
+        <CreateProjectModal
+          open={createProjectOpen}
+          onClose={() => setCreateProjectOpen(false)}
+          onCreated={(project) => {
+            setCreateProjectOpen(false);
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.projects,
+            });
+            router.push(overviewProjectHref(project.id));
           }}
         />
       </ScreenChrome>

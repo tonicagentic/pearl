@@ -1,15 +1,17 @@
 import { useState } from "react";
-import { Modal, Platform, Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
+import { BottomSheet, RNHostView } from "@expo/ui";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { useCSSVariable } from "uniwind";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Text } from "@/components/ui/text";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 function formatDay(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** Due / review date chip with an inline or dialog picker. */
+/** Due / review / start / target date chip with a native sheet or dialog picker. */
 export function TaskDateField({
   label,
   value,
@@ -20,23 +22,10 @@ export function TaskDateField({
   readonly onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
+  const insets = useSafeAreaInsets();
+  const backgroundColor = usePearlScreenBackground();
   const selected = value ? new Date(`${value}T12:00:00`) : new Date();
-  const picker = open ? (
-    <DateTimePicker
-      value={selected}
-      mode="date"
-      display={Platform.OS === "ios" ? "inline" : "default"}
-      presentation={Platform.OS === "ios" ? "inline" : "dialog"}
-      onValueChange={(_event, date) => {
-        onChange(formatDay(date));
-        if (Platform.OS !== "ios") setOpen(false);
-      }}
-      onDismiss={() => setOpen(false)}
-    />
-  ) : null;
+  const close = () => setOpen(false);
 
   return (
     <View className="flex-1">
@@ -51,47 +40,66 @@ export function TaskDateField({
           {value || "None"}
         </Text>
       </Pressable>
+
+      {Platform.OS === "android" && open ? (
+        <DateTimePicker
+          value={selected}
+          mode="date"
+          display="default"
+          presentation="dialog"
+          onValueChange={(_event, date) => {
+            onChange(formatDay(date));
+            setOpen(false);
+          }}
+          onDismiss={close}
+        />
+      ) : null}
+
       {Platform.OS === "ios" ? (
-        <Modal
-          visible={open}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setOpen(false)}
+        <BottomSheet
+          isPresented={open}
+          onDismiss={close}
+          snapPoints={["60%"]}
+          containerColor={backgroundColor}
+          contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
         >
-          <View className="flex-1 justify-end bg-foreground/40">
+          <RNHostView>
             <View
-              style={{ backgroundColor }}
-              className="rounded-t-3xl px-4 pb-8 pt-4"
+              className="px-4 pt-1"
+              style={{ paddingBottom: Math.max(insets.bottom, 16) }}
             >
-              <Text variant="title" className="mb-2">
-                {label}
-              </Text>
-              {picker}
-              <View className="mt-2 flex-row justify-between">
+              <View className="mb-2 flex-row items-center justify-between">
                 <Pressable
                   accessibilityRole="button"
-                  className="min-h-11 justify-center px-4"
+                  className="min-h-11 justify-center px-1"
                   onPress={() => {
                     onChange("");
-                    setOpen(false);
+                    close();
                   }}
                 >
                   <Text>Clear</Text>
                 </Pressable>
+                <Text variant="title">{label}</Text>
                 <Pressable
                   accessibilityRole="button"
-                  className="min-h-11 justify-center px-4"
-                  onPress={() => setOpen(false)}
+                  className="min-h-11 justify-center px-1"
+                  onPress={close}
                 >
                   <Text weight="medium">Done</Text>
                 </Pressable>
               </View>
+              <DateTimePicker
+                value={selected}
+                mode="date"
+                display="inline"
+                onValueChange={(_event, date) => {
+                  onChange(formatDay(date));
+                }}
+              />
             </View>
-          </View>
-        </Modal>
-      ) : (
-        picker
-      )}
+          </RNHostView>
+        </BottomSheet>
+      ) : null}
     </View>
   );
 }

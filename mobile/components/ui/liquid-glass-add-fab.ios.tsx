@@ -14,19 +14,23 @@ const EDGE = 16;
 const FAB_SIZE = 56;
 
 /** List padding so rows clear the Add FAB. */
-export const GOAL_ADD_FAB_CLEARANCE = FAB_SIZE + 28;
+export const LIQUID_GLASS_ADD_FAB_CLEARANCE = FAB_SIZE + 28;
 
-/** Bottom-right liquid-glass + that opens a native menu (update / task / note). */
-export function GoalAddFab({
-  onAddUpdate,
-  onAddTask,
-  onAddNote,
+export type LiquidGlassAddFabItem = {
+  readonly label: string;
+  readonly systemImage: string;
+  readonly onPress: () => void;
+};
+
+/** Bottom-right liquid-glass + that opens a native SwiftUI menu. */
+export function LiquidGlassAddFab({
+  items,
   hidden = false,
+  accessibilityName = "Add",
 }: {
-  readonly onAddUpdate: () => void;
-  readonly onAddTask: () => void;
-  readonly onAddNote: () => void;
+  readonly items: readonly LiquidGlassAddFabItem[];
   readonly hidden?: boolean;
+  readonly accessibilityName?: string;
 }) {
   const insets = useSafeAreaInsets();
   const cardColor = usePearlCardBackground();
@@ -35,7 +39,7 @@ export function GoalAddFab({
     | undefined;
   const restingPad = Math.max(insets.bottom, 12) + 4;
 
-  if (hidden) return null;
+  if (hidden || items.length === 0) return null;
 
   return (
     <View pointerEvents="box-none" style={styles.host}>
@@ -66,23 +70,16 @@ export function GoalAddFab({
                 </View>
               </RNHostView>
             }
-            modifiers={[accessibilityLabel("Add")]}
+            modifiers={[accessibilityLabel(accessibilityName)]}
           >
-            <Button
-              label="Add update"
-              systemImage="text.badge.plus"
-              onPress={onAddUpdate}
-            />
-            <Button
-              label="Add task"
-              systemImage="checklist"
-              onPress={onAddTask}
-            />
-            <Button
-              label="Add note"
-              systemImage="note.text"
-              onPress={onAddNote}
-            />
+            {items.map((item) => (
+              <Button
+                key={item.label}
+                label={item.label}
+                systemImage={item.systemImage}
+                onPress={item.onPress}
+              />
+            ))}
           </Menu>
         </Host>
       </View>

@@ -1,8 +1,7 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
-  useSyncExternalStore,
+  useState,
   type ReactNode,
 } from "react";
 import {
@@ -12,16 +11,18 @@ import {
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { useQuery } from "@tanstack/react-query";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { GoalsHubBody } from "@/components/goals/goals-hub-body";
+import { NotesHubBody } from "@/components/notes/notes-hub-body";
+import { ProjectMark } from "@/components/project-mark";
+import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
 import { Text } from "@/components/ui/text";
-import { TaskRow } from "@/components/tasks/task-row";
-import { useTasksActions } from "@/components/tasks/use-tasks-actions";
+import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
 import { useAuth } from "@/src/auth";
-import { fetchMonthSpendSummary } from "@/src/finances-client";
-import { fetchAllGoals, type GoalDto } from "@/src/goals-client";
-import { fetchIssues } from "@/src/issues-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import {
@@ -29,131 +30,69 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
-import { progressStatusLabel } from "@/components/activity-updates-section";
-import {
-  fetchRecentUpdates,
-  type ProjectUpdateDto,
-} from "@/src/updates-client";
 import {
   firstNameFrom,
   overviewDateLabel,
-  overviewGoalsLead,
   overviewGreeting,
   overviewProjectHref,
   overviewProjectsLead,
-  overviewTasksLead,
 } from "@/src/overview-ui";
-import {
-  getTrackShowFinance,
-  loadTrackShowFinance,
-  subscribeTrackShowFinance,
-} from "@/src/track-finance-pref";
-import {
-  issuesForSmartBucket,
-  smartListCounts,
-} from "@/src/task-smart-lists";
+import { cn } from "@/lib/utils";
 
-function currentYearMonth(d = new Date()) {
-  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+type TrackTab = "tasks" | "projects" | "goals" | "notes";
+
+const TRACK_TABS: readonly {
+  readonly key: TrackTab;
+  readonly label: string;
+}[] = [
+  { key: "tasks", label: "Tasks" },
+  { key: "projects", label: "Projects" },
+  { key: "goals", label: "Goals" },
+  { key: "notes", label: "Notes" },
+];
+
+/**
+ * Empty new-chat welcome: greeting + Tasks / Projects / Goals / Notes panels.
+ */
+export function ChatEmptyOverview() {
+  return <TrackScreen variant="welcome" />;
 }
 
 /**
- * Home Overview tab: greeting + narrative summary of tasks, goals, projects,
- * and optional finance. Lead sentences jump to the full drawer hubs.
+ * Overview body used as the chat empty Welcome and (in tests) as a page.
  */
-export function TrackScreen() {
+export function TrackScreen({
+  variant = "page",
+}: {
+  readonly variant?: "page" | "welcome";
+} = {}) {
   const { offline } = useNetworkStatus();
   const { viewerName } = useAuth();
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const [tab, setTab] = useState<TrackTab>("tasks");
+  const welcome = variant === "welcome";
+  const welcomeTopPad =
+    headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
 
-  const showFinance = useSyncExternalStore(
-    subscribeTrackShowFinance,
-    getTrackShowFinance,
-    getTrackShowFinance,
-  );
-
-  useEffect(() => {
-    void loadTrackShowFinance();
-  }, []);
-
-  const { busyId, setResolved, deleteTask, patchIssue } = useTasksActions();
-
-  const tasksQuery = useQuery({
-    queryKey: queryKeys.tasks,
-    queryFn: fetchIssues,
-  });
-  const goalsQuery = useQuery({
-    queryKey: queryKeys.goals,
-    queryFn: fetchAllGoals,
-  });
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
   });
-  const updatesQuery = useQuery({
-    queryKey: queryKeys.updates,
-    queryFn: () => fetchRecentUpdates(12),
-  });
 
-  const now = currentYearMonth();
-  const financeQuery = useQuery({
-    queryKey: queryKeys.financesMonth(now.year, now.month),
-    queryFn: () =>
-      fetchMonthSpendSummary({ year: now.year, month: now.month }),
-    enabled: showFinance,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-
-  const refetchTasks = tasksQuery.refetch;
-  const refetchGoals = goalsQuery.refetch;
   const refetchProjects = projectsQuery.refetch;
-  const refetchUpdates = updatesQuery.refetch;
-  const refetchFinance = financeQuery.refetch;
 
   useFocusEffect(
     useCallback(() => {
-      void refetchTasks();
-      void refetchGoals();
       void refetchProjects();
-      void refetchUpdates();
-      if (showFinance) void refetchFinance();
-    }, [
-      refetchFinance,
-      refetchGoals,
-      refetchProjects,
-      refetchTasks,
-      refetchUpdates,
-      showFinance,
-    ]),
+    }, [refetchProjects]),
   );
-
-  const issues = useMemo(
-    () => tasksQuery.data?.issues ?? [],
-    [tasksQuery.data?.issues],
-  );
-  const counts = useMemo(() => smartListCounts(issues), [issues]);
-  const todayTasks = useMemo(
-    () => issuesForSmartBucket(issues, "today"),
-    [issues],
-  );
-
-  const activeGoals = useMemo(() => {
-    const rows = (goalsQuery.data ?? []).filter((g) => g.status === "active");
-    return [...rows].sort((a, b) => {
-      if (a.targetDate && b.targetDate) {
-        return a.targetDate.localeCompare(b.targetDate);
-      }
-      if (a.targetDate) return -1;
-      if (b.targetDate) return 1;
-      return b.updatedAt.localeCompare(a.updatedAt);
-    });
-  }, [goalsQuery.data]);
 
   const projects = useMemo(() => {
     return [...(projectsQuery.data ?? [])].sort((a, b) =>
@@ -161,42 +100,119 @@ export function TrackScreen() {
     );
   }, [projectsQuery.data]);
 
-  const openTaskCountByProject = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const issue of issues) {
-      if (issue.status !== "open" || !issue.projectId) continue;
-      map.set(issue.projectId, (map.get(issue.projectId) ?? 0) + 1);
-    }
-    return map;
-  }, [issues]);
-
-  const loading =
-    (tasksQuery.isPending && !tasksQuery.data) ||
-    (goalsQuery.isPending && !goalsQuery.data) ||
-    (projectsQuery.isPending && !projectsQuery.data);
+  const projectsLoading =
+    tab === "projects" && projectsQuery.isPending && !projectsQuery.data;
 
   const bannerError =
-    showQueryErrorBanner(offline, tasksQuery.error) ||
-    showQueryErrorBanner(offline, goalsQuery.error) ||
-    showQueryErrorBanner(offline, projectsQuery.error)
-      ? tasksQuery.error ?? goalsQuery.error ?? projectsQuery.error
+    tab === "projects" && showQueryErrorBanner(offline, projectsQuery.error)
+      ? projectsQuery.error
       : null;
 
   const clock = useMemo(() => new Date(), []);
   const greeting = overviewGreeting(clock, firstNameFrom(viewerName));
   const dateLabel = overviewDateLabel(clock);
+  const projectsLead = overviewProjectsLead(projects.length);
 
-  const tasksLead = useMemo(
-    () =>
-      overviewTasksLead({
-        dueToday: todayTasks.length,
-        inbox: counts.inbox,
-      }),
-    [counts.inbox, todayTasks.length],
+  const body = (
+    <>
+      <View className="mb-4">
+        <Text variant="title">{greeting}</Text>
+        <Text variant="secondary" className="mt-1">
+          {dateLabel}
+        </Text>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="mb-3"
+        contentContainerClassName="flex-row items-center gap-1.5"
+      >
+        {TRACK_TABS.map(({ key, label }) => {
+          const selected = tab === key;
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              className={cn(
+                "shrink-0 rounded-full px-3 py-1.5",
+                selected
+                  ? "border border-border/50 bg-muted"
+                  : "border border-transparent",
+              )}
+              onPress={() => setTab(key)}
+            >
+              <Text
+                className={cn(
+                  "text-sm font-medium",
+                  selected ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {bannerError ? (
+        <Pressable
+          accessibilityRole="button"
+          className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
+          onPress={() => {
+            void projectsQuery.refetch();
+          }}
+        >
+          <Text variant="secondary" tone="destructive">
+            {queryErrorMessage(bannerError, "Failed to load Overview.")}
+          </Text>
+          <Text
+            variant="caption"
+            tone="destructive"
+            className="mt-1 opacity-80"
+          >
+            Tap to retry
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {tab === "tasks" ? <TasksHubBody inlineLists /> : null}
+
+      {tab === "projects" ? (
+        projectsLoading ? (
+          <ActivityIndicator color={placeholderColor ?? undefined} />
+        ) : (
+          <OverviewBeat
+            lead={projectsLead}
+            onPress={() => router.navigate("/workspaces")}
+          >
+            {projects.map((project) => (
+              <ProjectPreviewRow key={project.id} project={project} />
+            ))}
+          </OverviewBeat>
+        )
+      ) : null}
+
+      {tab === "goals" ? <GoalsHubBody /> : null}
+
+      {tab === "notes" ? <NotesHubBody /> : null}
+    </>
   );
 
-  const goalsLead = overviewGoalsLead(activeGoals.length);
-  const projectsLead = overviewProjectsLead(projects.length);
+  if (welcome) {
+    return (
+      <View
+        className="w-full px-5"
+        style={{
+          paddingTop: welcomeTopPad,
+          paddingBottom: 8,
+        }}
+      >
+        {body}
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor }}>
@@ -206,126 +222,7 @@ export function TrackScreen() {
         contentContainerStyle={{ paddingBottom: 32 }}
         contentInsetAdjustmentBehavior="automatic"
       >
-        {bannerError ? (
-          <Pressable
-            accessibilityRole="button"
-            className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
-            onPress={() => {
-              void tasksQuery.refetch();
-              void goalsQuery.refetch();
-              void projectsQuery.refetch();
-            }}
-          >
-            <Text variant="secondary" tone="destructive">
-              {queryErrorMessage(bannerError, "Failed to load Overview.")}
-            </Text>
-            <Text
-              variant="caption"
-              tone="destructive"
-              className="mt-1 opacity-80"
-            >
-              Tap to retry
-            </Text>
-          </Pressable>
-        ) : null}
-
-        {loading ? (
-          <ActivityIndicator color={placeholderColor ?? undefined} />
-        ) : (
-          <>
-            <View className="mb-6">
-              <Text variant="title">{greeting}</Text>
-              <Text variant="secondary" className="mt-1">
-                {dateLabel}
-              </Text>
-            </View>
-
-            <OverviewBeat lead={tasksLead}>
-              {todayTasks.map((issue, index) => (
-                <TaskRow
-                  key={issue.id}
-                  issue={issue}
-                  index={index}
-                  busy={busyId === issue.id}
-                  onResolve={setResolved}
-                  onDelete={deleteTask}
-                  onUpdated={patchIssue}
-                />
-              ))}
-            </OverviewBeat>
-
-            <OverviewBeat
-              lead={goalsLead}
-              onPress={() => router.navigate("/goals")}
-            >
-              {activeGoals.map((goal, index) => (
-                <GoalPreviewRow
-                  key={goal.id}
-                  goal={goal}
-                  first={index === 0}
-                />
-              ))}
-            </OverviewBeat>
-
-            <OverviewBeat
-              lead={projectsLead}
-              onPress={() => router.navigate("/workspaces")}
-            >
-              {projects.map((project, index) => (
-                <ProjectPreviewRow
-                  key={project.id}
-                  project={project}
-                  openTasks={openTaskCountByProject.get(project.id) ?? 0}
-                  first={index === 0}
-                />
-              ))}
-            </OverviewBeat>
-
-            {showFinance ? (
-              <OverviewBeat
-                lead={
-                  financeQuery.isPending && !financeQuery.data
-                    ? "This month’s spend."
-                    : financeQuery.error
-                      ? queryErrorMessage(
-                          financeQuery.error,
-                          "Couldn’t load spend.",
-                        )
-                      : financeQuery.data
-                        ? `${financeQuery.data.totalSpentLabel} this month.`
-                        : "No spend this month."
-                }
-                onPress={() => router.navigate("/finances")}
-              >
-                {financeQuery.data ? (
-                  <FinanceCaption summary={financeQuery.data} />
-                ) : financeQuery.isPending ? (
-                  <View className="py-2">
-                    <ActivityIndicator
-                      color={placeholderColor ?? undefined}
-                    />
-                  </View>
-                ) : null}
-              </OverviewBeat>
-            ) : null}
-
-            <OverviewBeat
-              lead={
-                (updatesQuery.data?.length ?? 0) > 0
-                  ? "Recent activity."
-                  : "No updates yet."
-              }
-            >
-              {(updatesQuery.data ?? []).map((row, index) => (
-                <ActivityPreviewRow
-                  key={row.id}
-                  update={row}
-                  first={index === 0}
-                />
-              ))}
-            </OverviewBeat>
-          </>
-        )}
+        {body}
       </ScrollView>
     </View>
   );
@@ -366,133 +263,35 @@ function OverviewBeat({
   );
 }
 
-function GoalPreviewRow({
-  goal,
-  first,
-}: {
-  readonly goal: GoalDto;
-  readonly first: boolean;
-}) {
-  const meta = [
-    goal.projectName,
-    goal.targetDate ? `Target ${goal.targetDate}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={goal.title}
-      className={`py-2 active:opacity-80 ${first ? "" : "border-t border-border/40"}`}
-      onPress={() =>
-        router.push(`/goals/${encodeURIComponent(goal.id)}`)
-      }
-    >
-      <Text variant="body">{goal.title}</Text>
-      {meta ? (
-        <Text variant="caption" className="mt-0.5">
-          {meta}
-        </Text>
-      ) : null}
-    </Pressable>
-  );
-}
-
 function ProjectPreviewRow({
   project,
-  openTasks,
-  first,
 }: {
   readonly project: ProjectDto;
-  readonly openTasks: number;
-  readonly first: boolean;
 }) {
-  const openLabel =
-    openTasks === 0
-      ? "No open tasks"
-      : openTasks === 1
-        ? "1 open task"
-        : `${String(openTasks)} open tasks`;
-
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${project.name}, ${openLabel}`}
-      className={`flex-row items-center gap-3 py-2 active:opacity-80 ${first ? "" : "border-t border-border/40"}`}
+      accessibilityLabel={project.name}
+      className="min-h-12 flex-row items-center gap-3 py-2.5 active:opacity-80"
       onPress={() => router.push(overviewProjectHref(project.id))}
     >
-      <Text variant="body" weight="medium" className="min-w-0 flex-1" numberOfLines={1}>
-        {project.name}
-      </Text>
-      <Text variant="caption">{openLabel}</Text>
+      <ProjectMark name={project.name} />
+      <View className="min-w-0 flex-1">
+        <Text variant="body" weight="medium" numberOfLines={1}>
+          {project.name}
+        </Text>
+        {project.labels.length > 0 ? (
+          <View className="mt-1.5 flex-row flex-wrap gap-1.5">
+            {project.labels.map((label) => (
+              <ProjectLabelChip key={label.id} label={label} />
+            ))}
+          </View>
+        ) : project.instructions.trim() ? (
+          <Text variant="secondary" className="mt-0.5" numberOfLines={1}>
+            {project.instructions.trim()}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
-  );
-}
-
-function ActivityPreviewRow({
-  update,
-  first,
-}: {
-  readonly update: ProjectUpdateDto;
-  readonly first: boolean;
-}) {
-  const parent =
-    update.goalTitle ?? update.projectName ?? "Update";
-  const href = update.goalId
-    ? `/goals/${encodeURIComponent(update.goalId)}`
-    : update.projectId
-      ? overviewProjectHref(update.projectId)
-      : null;
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${parent}: ${update.body}`}
-      className={`py-2 active:opacity-80 ${first ? "" : "border-t border-border/40"}`}
-      disabled={!href}
-      onPress={() => {
-        if (href) router.push(href);
-      }}
-    >
-      <Text variant="body" numberOfLines={2}>
-        {update.body}
-      </Text>
-      <Text variant="caption" className="mt-0.5" numberOfLines={1}>
-        {[
-          progressStatusLabel(update.progressStatus),
-          parent,
-          new Date(update.createdAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          }),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </Text>
-    </Pressable>
-  );
-}
-
-function FinanceCaption({
-  summary,
-}: {
-  readonly summary: {
-    readonly totalSpentLabel: string;
-    readonly groups: readonly { readonly name: string; readonly amount: number }[];
-  };
-}) {
-  const top = [...summary.groups].sort((a, b) => b.amount - a.amount)[0];
-  if (!top) {
-    return (
-      <Text variant="caption" className="py-1">
-        No groups yet
-      </Text>
-    );
-  }
-  return (
-    <Text variant="caption" className="py-1">
-      Top: {top.name}
-    </Text>
   );
 }

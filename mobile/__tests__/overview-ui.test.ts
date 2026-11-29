@@ -1,4 +1,3 @@
-import { HOME_TAB_LABEL } from "@/components/home/home-tab";
 import {
   drawerProjectHref,
   firstNameFrom,
@@ -11,12 +10,7 @@ import {
   projectChromeLeading,
 } from "@/src/overview-ui";
 
-describe("Overview home tab contracts", () => {
-  it("labels the home switcher Overview (not Track)", () => {
-    expect(HOME_TAB_LABEL.pearl).toBe("Chat");
-    expect(HOME_TAB_LABEL.track).toBe("Overview");
-  });
-
+describe("Overview home contracts", () => {
   it("greets by time of day and first name", () => {
     expect(firstNameFrom("Alex Rivera")).toBe("Alex");
     expect(firstNameFrom("  ")).toBeNull();

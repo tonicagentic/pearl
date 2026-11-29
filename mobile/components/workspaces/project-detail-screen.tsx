@@ -7,25 +7,27 @@ import {
 } from "react";
 import {
   Alert,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   TextInput,
   View,
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
+import { BottomSheet, RNHostView } from "@expo/ui";
+import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import {
   CheckIcon,
+  FolderIcon,
   MoreHorizontalIcon,
-  PlusIcon,
+  SquarePenIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { ActivityUpdatesSection } from "@/components/activity-updates-section";
+import { EntityChatComposeSheet } from "@/components/chat/entity-chat-compose-sheet";
 import { revealChatThread } from "@/components/chat-history-push";
 import {
   ScreenChrome,
@@ -37,12 +39,16 @@ import {
 } from "@/components/navigation/drawer-rows";
 import { ProjectMark } from "@/components/project-mark";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
-import { TaskDateField } from "@/components/tasks/task-date-field";
 import { TaskRow } from "@/components/tasks/task-row";
 import { Icon } from "@/components/ui/icon";
+import {
+  LIQUID_GLASS_ADD_FAB_CLEARANCE,
+  LiquidGlassAddFab,
+} from "@/components/ui/liquid-glass-add-fab";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { listArtifacts } from "@/src/artifacts-client";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { useAuth } from "@/src/auth";
@@ -52,11 +58,6 @@ import {
   type ChatListItem,
 } from "@/src/chats-client";
 import { updateGoalRequest } from "@/src/goals-client";
-import { KeyboardStickyView } from "@/src/keyboard-controller";
-import {
-  usePearlCardBackground,
-  usePearlHairlineBorder,
-} from "@/src/navigation-theme";
 import { startGoalChat } from "@/src/start-goal-chat";
 import {
   deleteIssueRequest,
@@ -99,19 +100,27 @@ import { fetchWorkbenchPins } from "@/src/workbench-client";
 
 export type { ProjectEntryFrom };
 
-type ProjectTab = "chats" | "sources";
+type ProjectTab =
+  | "details"
+  | "updates"
+  | "tasks"
+  | "goals"
+  | "notes"
+  | "chats"
+  | "sources";
 
 const PROJECT_TABS: readonly {
   readonly key: ProjectTab;
   readonly label: string;
 }[] = [
+  { key: "details", label: "Details" },
+  { key: "updates", label: "Updates" },
+  { key: "tasks", label: "Tasks" },
+  { key: "goals", label: "Goals" },
+  { key: "notes", label: "Notes" },
   { key: "chats", label: "Chats" },
   { key: "sources", label: "Sources" },
 ];
-
-const MESSAGE_DOCK_HEIGHT = 52;
-/** List padding so the last chat row clears the floating Message dock. */
-const MESSAGE_DOCK_CLEARANCE = MESSAGE_DOCK_HEIGHT + 28;
 
 const STATUS_OPTIONS: readonly {
   readonly value: ProjectStatus;
@@ -167,6 +176,14 @@ function formatDatePill(
   return `${startText} → ${targetText}`;
 }
 
+function formatDay(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function parseDay(ymd: string): Date {
+  return new Date(`${ymd}T12:00:00`);
+}
+
 /** Project hub: chats first, sources for instructions and linked work. */
 export function ProjectDetailScreen({
   projectId,
@@ -193,21 +210,21 @@ export function ProjectDetailScreen({
   const [saving, setSaving] = useState(false);
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
-  const [tab, setTab] = useState<ProjectTab>("chats");
-  const [draftMessage, setDraftMessage] = useState("");
+  const [chatComposeOpen, setChatComposeOpen] = useState(false);
+  const [tab, setTab] = useState<ProjectTab>("details");
   const [datesOpen, setDatesOpen] = useState(false);
   const [draftStartDate, setDraftStartDate] = useState("");
   const [draftTargetDate, setDraftTargetDate] = useState("");
+  const [dateField, setDateField] = useState<"start" | "target">("start");
+  const insets = useSafeAreaInsets();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
+  const backgroundColor = usePearlScreenBackground();
   const mutedDot = borderColor ?? "#3A3A3C";
 
   /**
@@ -333,33 +350,40 @@ export function ProjectDetailScreen({
       .finally(() => setSaving(false));
   }, [dirty, instructions, invalidateProject, name, projectId, saving, workspace]);
 
-  const sendProjectMessage = useCallback(() => {
-    const text = draftMessage.trim();
-    if (!text) return;
+  const openChatCompose = useCallback(() => {
     if (isAnonymous) {
       router.push("/sign-in");
       return;
     }
-    setDraftMessage("");
-    // newChat clears the attached project, so re-attach after seeding.
-    startNewChatWithMessage(text);
-    setActiveProjectId(projectId);
-    revealChatThread({ returnProjectId: projectId, entryFrom });
-  }, [
-    draftMessage,
-    entryFrom,
-    isAnonymous,
-    projectId,
-    setActiveProjectId,
-    startNewChatWithMessage,
-  ]);
+    setChatComposeOpen(true);
+  }, [isAnonymous]);
+
+  const sendProjectChat = useCallback(
+    async (message: string) => {
+      if (isAnonymous) {
+        router.push("/sign-in");
+        throw new Error("Sign in to chat.");
+      }
+      // newChat clears the attached project, so re-attach after seeding.
+      startNewChatWithMessage(message);
+      setActiveProjectId(projectId);
+      revealChatThread({ returnProjectId: projectId, entryFrom });
+    },
+    [
+      entryFrom,
+      isAnonymous,
+      projectId,
+      setActiveProjectId,
+      startNewChatWithMessage,
+    ],
+  );
 
   /** Drawer entry uses the menu control; stack entries use system back. */
   const chromeLeading = projectChromeLeading(entryFrom);
 
   const leaveProject = useCallback(() => {
     if (entryFrom === "overview") {
-      drawer?.notifyChatSelectedFromDrawer({ tab: "track" });
+      drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
       if (router.canGoBack()) {
         router.back();
       } else {
@@ -426,7 +450,13 @@ export function ProjectDetailScreen({
     void createNoteRequest({ projectId })
       .then((note) => {
         invalidateProject();
-        router.push(`/notes/${encodeURIComponent(note.id)}`);
+        router.push({
+          pathname: "/notes/[id]",
+          params: {
+            id: note.id,
+            returnTo: `/workspaces/projects/${encodeURIComponent(projectId)}`,
+          },
+        });
       })
       .catch((cause) => {
         setError(
@@ -443,6 +473,30 @@ export function ProjectDetailScreen({
     },
     [projectId, queryClient, reload],
   );
+
+  const promptNewUpdate = useCallback(() => {
+    const publish = (text: string | undefined) => {
+      const body = text?.trim();
+      if (!body) return;
+      void postUpdate(body).catch((cause) => {
+        setError(
+          cause instanceof Error ? cause.message : "Could not post update.",
+        );
+      });
+    };
+    if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
+      Alert.prompt("New update", undefined, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Post", onPress: publish },
+      ]);
+      return;
+    }
+    Alert.alert(
+      "New update",
+      "Open Updates to post an update.",
+      [{ text: "OK", onPress: () => setTab("updates") }],
+    );
+  }, [postUpdate]);
 
   const createFile = useCallback(() => {
     void createProjectFileRequest(projectId, {
@@ -607,17 +661,6 @@ export function ProjectDetailScreen({
     ]);
   }, [chats, projectId, reload, workspace?.chats]);
 
-  const openPlusMenu = useCallback(() => {
-    Alert.alert("New", undefined, [
-      { text: "New task", onPress: () => setCreateTaskOpen(true) },
-      { text: "New goal", onPress: promptNewGoal },
-      { text: "New note", onPress: createNote },
-      { text: "New file", onPress: createFile },
-      { text: "Link library item", onPress: linkLibraryArtifact },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [createFile, createNote, linkLibraryArtifact, promptNewGoal]);
-
   const openOverflow = useCallback(() => {
     Alert.alert(name.trim() || "Project", undefined, [
       {
@@ -628,6 +671,32 @@ export function ProjectDetailScreen({
       { text: "Cancel", style: "cancel" },
     ]);
   }, [confirmDelete, name]);
+
+  const projectAddItems = useMemo(
+    () => [
+      {
+        label: "Add update",
+        systemImage: "text.badge.plus",
+        onPress: promptNewUpdate,
+      },
+      {
+        label: "Add task",
+        systemImage: "checklist",
+        onPress: () => setCreateTaskOpen(true),
+      },
+      {
+        label: "Add goal",
+        systemImage: "target",
+        onPress: promptNewGoal,
+      },
+      {
+        label: "Add note",
+        systemImage: "note.text",
+        onPress: createNote,
+      },
+    ],
+    [createNote, promptNewGoal, promptNewUpdate],
+  );
 
   const toggleGoal = useCallback(
     (goal: ProjectGoalDto) => {
@@ -727,19 +796,28 @@ export function ProjectDetailScreen({
     if (!workspace && !error) return [];
     return [
       {
-        label: "Add",
-        systemImage: "plus",
-        icon: PlusIcon,
-        onPress: openPlusMenu,
+        label: "New chat",
+        systemImage: "square.and.pencil",
+        icon: SquarePenIcon,
+        onPress: openChatCompose,
       },
       {
+        type: "menu",
         label: "More",
         systemImage: "ellipsis",
         icon: MoreHorizontalIcon,
         onPress: openOverflow,
+        items: [
+          {
+            label: "Delete project",
+            systemImage: "trash",
+            destructive: true,
+            onPress: confirmDelete,
+          },
+        ],
       },
     ];
-  }, [error, openOverflow, openPlusMenu, workspace]);
+  }, [confirmDelete, error, openChatCompose, openOverflow, workspace]);
 
   const patchProjectFields = useCallback(
     (
@@ -882,10 +960,56 @@ export function ProjectDetailScreen({
   }, [applyLabels, projectId, workspace?.project.labels]);
 
   const openDatesSheet = useCallback(() => {
-    setDraftStartDate(workspace?.project.startDate ?? "");
-    setDraftTargetDate(workspace?.project.targetDate ?? "");
+    const start = workspace?.project.startDate ?? "";
+    const target = workspace?.project.targetDate ?? "";
+    const ongoing = workspace?.project.status === "ongoing";
+    setDraftStartDate(start);
+    setDraftTargetDate(target);
+
+    if (Platform.OS === "android") {
+      Alert.alert("Project dates", undefined, [
+        {
+          text: "Set start",
+          onPress: () => {
+            setDateField("start");
+            setDatesOpen(true);
+          },
+        },
+        ...(ongoing
+          ? []
+          : [
+              {
+                text: "Set target",
+                onPress: () => {
+                  setDateField("target");
+                  setDatesOpen(true);
+                },
+              },
+            ]),
+        {
+          text: "Clear",
+          style: "destructive" as const,
+          onPress: () => {
+            patchProjectFields({ startDate: null, targetDate: null });
+          },
+        },
+        { text: "Cancel", style: "cancel" as const },
+      ]);
+      return;
+    }
+
+    setDateField(ongoing ? "start" : "target");
     setDatesOpen(true);
-  }, [workspace?.project.startDate, workspace?.project.targetDate]);
+  }, [
+    patchProjectFields,
+    workspace?.project.startDate,
+    workspace?.project.status,
+    workspace?.project.targetDate,
+  ]);
+
+  const closeDatesSheet = useCallback(() => {
+    setDatesOpen(false);
+  }, []);
 
   const saveDatesSheet = useCallback(() => {
     setDatesOpen(false);
@@ -900,6 +1024,13 @@ export function ProjectDetailScreen({
     patchProjectFields,
     workspace?.project.status,
   ]);
+
+  const activeDraftDate =
+    dateField === "start" ? draftStartDate : draftTargetDate;
+  const activePickerDate = activeDraftDate
+    ? parseDay(activeDraftDate)
+    : new Date();
+  const datesOngoing = workspace?.project.status === "ongoing";
 
   const promptAddUrl = useCallback(() => {
     const create = (title: string, url: string) => {
@@ -1071,13 +1202,6 @@ export function ProjectDetailScreen({
   const hasResources =
     files.length > 0 || links.length > 0 || pins.length > 0;
 
-  const projectLabel = name.trim() || "project";
-  const messagePlaceholder = `Message ${
-    projectLabel.length > 28
-      ? `${projectLabel.slice(0, 27)}…`
-      : projectLabel
-  }`;
-
   return (
     <ScreenChrome
       title={workspace?.project.name || "Project"}
@@ -1141,7 +1265,12 @@ export function ProjectDetailScreen({
             </View>
           ) : null}
 
-          <View className="flex-row gap-1.5 pb-1">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="pb-1"
+            contentContainerClassName="flex-row items-center gap-1.5"
+          >
             {PROJECT_TABS.map(({ key, label }) => {
               const selected = tab === key;
               return (
@@ -1150,7 +1279,7 @@ export function ProjectDetailScreen({
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   className={cn(
-                    "rounded-full px-3 py-1.5",
+                    "shrink-0 rounded-full px-3 py-1.5",
                     selected
                       ? "border border-border/50 bg-muted"
                       : "border border-transparent",
@@ -1168,23 +1297,137 @@ export function ProjectDetailScreen({
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
 
         <ScrollView
           className="flex-1"
           contentContainerClassName={cn(
             "gap-3",
-            tab === "chats" ? undefined : "px-5 pb-10",
+            tab === "chats" ? undefined : "px-5",
           )}
           contentContainerStyle={{
             paddingTop: 12,
-            paddingBottom: tab === "chats" ? MESSAGE_DOCK_CLEARANCE : undefined,
+            paddingBottom: 24 + LIQUID_GLASS_ADD_FAB_CLEARANCE,
             paddingHorizontal: tab === "chats" ? DRAWER_EDGE : undefined,
           }}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
         >
+          {tab === "details" ? (
+            <View className="gap-2">
+              <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Instructions
+              </Text>
+              <TextInput
+                className="min-h-28 text-sm text-foreground"
+                multiline
+                onBlur={saveIfDirty}
+                onChangeText={setInstructions}
+                placeholder="Instructions for every chat in this project"
+                placeholderTextColor={placeholderColor}
+                style={{ color: foregroundColor }}
+                textAlignVertical="top"
+                value={instructions}
+              />
+              {saving ? <Text variant="caption">Saving…</Text> : null}
+            </View>
+          ) : null}
+
+          {tab === "updates" ? (
+            <ActivityUpdatesSection
+              updates={workspace?.updates ?? []}
+              onPost={postUpdate}
+              showGoalLabel
+            />
+          ) : null}
+
+          {tab === "tasks" ? (
+            <SourceSection
+              title="Tasks"
+              onAdd={() => setCreateTaskOpen(true)}
+            >
+              {issues.length === 0 ? (
+                <EmptyRow text="No tasks yet." />
+              ) : (
+                <View className="overflow-hidden rounded-2xl bg-muted/35">
+                  {issues.map((issue, index) => (
+                    <TaskRow
+                      key={issue.id}
+                      issue={issue as IssueDto}
+                      index={index}
+                      busy={busyIssueId === issue.id}
+                      onResolve={resolveIssue}
+                      onDelete={deleteIssue}
+                      onUpdated={updateIssue}
+                    />
+                  ))}
+                </View>
+              )}
+            </SourceSection>
+          ) : null}
+
+          {tab === "goals" ? (
+            <SourceSection title="Goals" onAdd={promptNewGoal}>
+              {goals.length === 0 ? (
+                <EmptyRow text="No goals yet." />
+              ) : (
+                goals.map((goal) => (
+                  <GoalRow
+                    goal={goal}
+                    key={goal.id}
+                    onDelete={() => {
+                      Alert.alert("Delete goal?", goal.title, [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                          text: "Delete",
+                          style: "destructive",
+                          onPress: () => {
+                            void deleteProjectGoalRequest(projectId, goal.id)
+                              .then(() => reload())
+                              .catch((cause) => {
+                                setError(
+                                  cause instanceof Error
+                                    ? cause.message
+                                    : "Could not delete goal.",
+                                );
+                              });
+                          },
+                        },
+                      ]);
+                    }}
+                    onToggle={() => toggleGoal(goal)}
+                  />
+                ))
+              )}
+            </SourceSection>
+          ) : null}
+
+          {tab === "notes" ? (
+            <SourceSection title="Notes" onAdd={createNote}>
+              {notes.length === 0 ? (
+                <EmptyRow text="No notes yet." />
+              ) : (
+                notes.map((note) => (
+                  <LinkRow
+                    key={note.id}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/notes/[id]",
+                        params: {
+                          id: note.id,
+                          returnTo: `/workspaces/projects/${encodeURIComponent(projectId)}`,
+                        },
+                      })
+                    }
+                    subtitle={new Date(note.updatedAt).toLocaleDateString()}
+                    title={note.title}
+                  />
+                ))
+              )}
+            </SourceSection>
+          ) : null}
+
           {tab === "chats" ? (
             projectChatRows.length === 0 ? (
               <Text className="px-3 py-4 text-sm text-muted-foreground">
@@ -1212,29 +1455,6 @@ export function ProjectDetailScreen({
 
           {tab === "sources" ? (
             <View className="gap-6">
-              <View className="gap-2">
-                <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Instructions
-                </Text>
-                <TextInput
-                  className="min-h-28 text-sm text-foreground"
-                  multiline
-                  onBlur={saveIfDirty}
-                  onChangeText={setInstructions}
-                  placeholder="Instructions for every chat in this project"
-                  placeholderTextColor={placeholderColor}
-                  style={{ color: foregroundColor }}
-                  textAlignVertical="top"
-                  value={instructions}
-                />
-              </View>
-
-              <ActivityUpdatesSection
-                updates={workspace?.updates ?? []}
-                onPost={postUpdate}
-                showGoalLabel
-              />
-
               <View className="gap-2">
                 <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   Sandbox
@@ -1361,92 +1581,11 @@ export function ProjectDetailScreen({
                   )}
                 </View>
               </View>
-
-              <SourceSection
-                title="Tasks"
-                onAdd={() => setCreateTaskOpen(true)}
-              >
-                {issues.length === 0 ? (
-                  <EmptyRow text="No tasks yet." />
-                ) : (
-                  <View className="overflow-hidden rounded-2xl bg-muted/35">
-                    {issues.map((issue, index) => (
-                      <TaskRow
-                        key={issue.id}
-                        issue={issue as IssueDto}
-                        index={index}
-                        busy={busyIssueId === issue.id}
-                        onResolve={resolveIssue}
-                        onDelete={deleteIssue}
-                        onUpdated={updateIssue}
-                      />
-                    ))}
-                  </View>
-                )}
-              </SourceSection>
-
-              <SourceSection title="Goals" onAdd={promptNewGoal}>
-                {goals.length === 0 ? (
-                  <EmptyRow text="No goals yet." />
-                ) : (
-                  goals.map((goal) => (
-                    <GoalRow
-                      goal={goal}
-                      key={goal.id}
-                      onDelete={() => {
-                        Alert.alert("Delete goal?", goal.title, [
-                          { text: "Cancel", style: "cancel" },
-                          {
-                            text: "Delete",
-                            style: "destructive",
-                            onPress: () => {
-                              void deleteProjectGoalRequest(projectId, goal.id)
-                                .then(() => reload())
-                                .catch((cause) => {
-                                  setError(
-                                    cause instanceof Error
-                                      ? cause.message
-                                      : "Could not delete goal.",
-                                  );
-                                });
-                            },
-                          },
-                        ]);
-                      }}
-                      onToggle={() => toggleGoal(goal)}
-                    />
-                  ))
-                )}
-              </SourceSection>
-
-              <SourceSection title="Notes" onAdd={createNote}>
-                {notes.length === 0 ? (
-                  <EmptyRow text="No notes yet." />
-                ) : (
-                  notes.map((note) => (
-                    <LinkRow
-                      key={note.id}
-                      onPress={() =>
-                        router.push(`/notes/${encodeURIComponent(note.id)}`)
-                      }
-                      subtitle={new Date(note.updatedAt).toLocaleDateString()}
-                      title={note.title}
-                    />
-                  ))
-                )}
-              </SourceSection>
             </View>
           ) : null}
         </ScrollView>
 
-        {tab === "chats" ? (
-          <ProjectMessageDock
-            onChangeText={setDraftMessage}
-            onSubmit={sendProjectMessage}
-            placeholder={messagePlaceholder}
-            value={draftMessage}
-          />
-        ) : null}
+        <LiquidGlassAddFab items={projectAddItems} />
       </View>
 
       <CreateTaskModal
@@ -1459,56 +1598,112 @@ export function ProjectDetailScreen({
         projectId={projectId}
       />
 
-      <Modal
-        visible={datesOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setDatesOpen(false)}
-      >
-        <View className="flex-1 justify-end bg-foreground/40">
-          <View
-            style={{ backgroundColor }}
-            className="gap-3 rounded-t-3xl px-4 pb-8 pt-4"
-          >
-            <Text className="text-base font-semibold text-foreground">
-              Project dates
-            </Text>
-            <View className="flex-row gap-3">
-              <TaskDateField
-                label="Start"
-                onChange={setDraftStartDate}
-                value={draftStartDate}
-              />
-              {workspace?.project.status === "ongoing" ? null : (
-                <TaskDateField
-                  label="Target"
-                  onChange={setDraftTargetDate}
-                  value={draftTargetDate}
-                />
-              )}
-            </View>
-            <View className="mt-1 flex-row justify-between">
-              <Pressable
-                accessibilityRole="button"
-                className="min-h-11 justify-center px-2"
-                onPress={() => {
-                  setDraftStartDate("");
-                  setDraftTargetDate("");
+      <EntityChatComposeSheet
+        open={chatComposeOpen}
+        onClose={() => setChatComposeOpen(false)}
+        entityTitle={name}
+        entityKind="project"
+        chipIcon={FolderIcon}
+        onSend={sendProjectChat}
+      />
+
+      {Platform.OS === "android" && datesOpen ? (
+        <DateTimePicker
+          value={activePickerDate}
+          mode="date"
+          display="default"
+          presentation="dialog"
+          onValueChange={(_event, date) => {
+            const next = formatDay(date);
+            if (dateField === "start") setDraftStartDate(next);
+            else setDraftTargetDate(next);
+            saveDatesSheet();
+          }}
+          onDismiss={closeDatesSheet}
+        />
+      ) : null}
+
+      {Platform.OS === "ios" ? (
+        <BottomSheet
+          isPresented={datesOpen}
+          onDismiss={closeDatesSheet}
+          snapPoints={["65%"]}
+          containerColor={backgroundColor}
+          contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
+        >
+          <RNHostView>
+            <View
+              className="px-4 pt-1"
+              style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+            >
+              <View className="mb-2 flex-row items-center justify-between">
+                <Pressable
+                  accessibilityRole="button"
+                  className="min-h-11 justify-center px-1"
+                  onPress={() => {
+                    setDraftStartDate("");
+                    setDraftTargetDate("");
+                  }}
+                >
+                  <Text>Clear</Text>
+                </Pressable>
+                <Text variant="title">Project dates</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  className="min-h-11 justify-center px-1"
+                  onPress={saveDatesSheet}
+                >
+                  <Text weight="medium">Done</Text>
+                </Pressable>
+              </View>
+
+              <View className="mb-3 flex-row gap-2">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: dateField === "start" }}
+                  className={cn(
+                    "min-h-12 flex-1 justify-center rounded-2xl px-3",
+                    dateField === "start" ? "bg-muted" : "bg-muted/40",
+                  )}
+                  onPress={() => setDateField("start")}
+                >
+                  <Text variant="caption">Start</Text>
+                  <Text variant="body" className="mt-0.5">
+                    {draftStartDate || "None"}
+                  </Text>
+                </Pressable>
+                {datesOngoing ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: dateField === "target" }}
+                    className={cn(
+                      "min-h-12 flex-1 justify-center rounded-2xl px-3",
+                      dateField === "target" ? "bg-muted" : "bg-muted/40",
+                    )}
+                    onPress={() => setDateField("target")}
+                  >
+                    <Text variant="caption">Target</Text>
+                    <Text variant="body" className="mt-0.5">
+                      {draftTargetDate || "None"}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+
+              <DateTimePicker
+                value={activePickerDate}
+                mode="date"
+                display="inline"
+                onValueChange={(_event, date) => {
+                  const next = formatDay(date);
+                  if (dateField === "start") setDraftStartDate(next);
+                  else setDraftTargetDate(next);
                 }}
-              >
-                <Text className="text-foreground">Clear</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                className="min-h-11 justify-center px-2"
-                onPress={saveDatesSheet}
-              >
-                <Text className="font-medium text-foreground">Done</Text>
-              </Pressable>
+              />
             </View>
-          </View>
-        </View>
-      </Modal>
+          </RNHostView>
+        </BottomSheet>
+      ) : null}
     </ScreenChrome>
   );
 }
@@ -1558,85 +1753,6 @@ function SourceSection({
     </View>
   );
 }
-
-/** One-line “Message {project}” dock; submit opens a seeded project chat. */
-function ProjectMessageDock({
-  value,
-  onChangeText,
-  onSubmit,
-  placeholder,
-}: {
-  readonly value: string;
-  readonly onChangeText: (text: string) => void;
-  readonly onSubmit: () => void;
-  readonly placeholder: string;
-}) {
-  const insets = useSafeAreaInsets();
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
-  const cardColor = usePearlCardBackground();
-  const hairline = usePearlHairlineBorder();
-
-  return (
-    <KeyboardStickyView
-      offset={{ closed: 0, opened: 0 }}
-      style={[
-        messageDockStyles.sticky,
-        { paddingBottom: Math.max(insets.bottom, 12) },
-      ]}
-    >
-      <View
-        style={[
-          messageDockStyles.pill,
-          {
-            backgroundColor: cardColor,
-            borderColor: hairline,
-          },
-        ]}
-      >
-        <TextInput
-          accessibilityLabel={placeholder}
-          enablesReturnKeyAutomatically
-          onChangeText={onChangeText}
-          onSubmitEditing={onSubmit}
-          placeholder={placeholder}
-          placeholderTextColor={placeholderColor}
-          returnKeyType="send"
-          blurOnSubmit
-          style={[messageDockStyles.input, { color: foregroundColor }]}
-          value={value}
-        />
-      </View>
-    </KeyboardStickyView>
-  );
-}
-
-const messageDockStyles = StyleSheet.create({
-  sticky: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    zIndex: 20,
-  },
-  pill: {
-    height: MESSAGE_DOCK_HEIGHT,
-    borderRadius: MESSAGE_DOCK_HEIGHT / 2,
-    borderWidth: StyleSheet.hairlineWidth,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  input: {
-    fontSize: 17,
-    paddingVertical: 0,
-  },
-});
 
 function EmptyRow({ text }: { readonly text: string }) {
   return (

@@ -1,5 +1,5 @@
 /**
- * @deprecated Prefer `AgentsScreen` and `TrackScreen` (home Track tab).
+ * @deprecated Prefer `AgentsScreen`. Overview now lives on the new-chat empty state.
  * Re-export kept so accidental imports still resolve to the parked agents list.
  */
 export { AgentsScreen as HomeTabBody } from "@/components/home/agents-screen";

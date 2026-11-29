@@ -41,7 +41,7 @@ export const DRAWER_ICON_GAP = 12;
 type LucideIcon = ComponentType<LucideProps>;
 
 /**
- * Destination / action row (New Chat, Goals, …). Icon slot matches chat rows
+ * Destination / action row (Home, Goals, …). Icon slot matches chat rows
  * so the column rhythm stays one vertical line.
  */
 export function DrawerLinkRow({

@@ -1,17 +1,12 @@
-import { Alert } from "react-native";
-
 import {
-  TASK_MAGIC_PLUS_CLEARANCE,
-  TaskMagicPlusFab,
-} from "@/components/tasks/task-magic-plus-fab";
+  LIQUID_GLASS_ADD_FAB_CLEARANCE,
+  LiquidGlassAddFab,
+} from "@/components/ui/liquid-glass-add-fab";
 
 /** List padding so rows clear the Add FAB. */
-export const GOAL_ADD_FAB_CLEARANCE = TASK_MAGIC_PLUS_CLEARANCE;
+export const GOAL_ADD_FAB_CLEARANCE = LIQUID_GLASS_ADD_FAB_CLEARANCE;
 
-/**
- * Android / default: glass + opens an action sheet for update / task / note.
- * iOS uses the native Menu implementation in `goal-add-fab.ios.tsx`.
- */
+/** Goal detail Add FAB: update / task / note. */
 export function GoalAddFab({
   onAddUpdate,
   onAddTask,
@@ -24,17 +19,25 @@ export function GoalAddFab({
   readonly hidden?: boolean;
 }) {
   return (
-    <TaskMagicPlusFab
+    <LiquidGlassAddFab
       hidden={hidden}
-      accessibilityLabel="Add"
-      onPress={() => {
-        Alert.alert("New", undefined, [
-          { text: "Add update", onPress: onAddUpdate },
-          { text: "Add task", onPress: onAddTask },
-          { text: "Add note", onPress: onAddNote },
-          { text: "Cancel", style: "cancel" },
-        ]);
-      }}
+      items={[
+        {
+          label: "Add update",
+          systemImage: "text.badge.plus",
+          onPress: onAddUpdate,
+        },
+        {
+          label: "Add task",
+          systemImage: "checklist",
+          onPress: onAddTask,
+        },
+        {
+          label: "Add note",
+          systemImage: "note.text",
+          onPress: onAddNote,
+        },
+      ]}
     />
   );
 }

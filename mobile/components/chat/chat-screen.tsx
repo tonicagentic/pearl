@@ -25,6 +25,7 @@ import {
 import { dismissKeyboard } from "@/components/dismiss-keyboard";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { EveAuthorization } from "@/components/assistant-ui/elements/authorization";
+import { ChatEmptyOverview } from "@/components/home/track-screen";
 import { useHistorySidebarOptional } from "@/components/navigation/drawer-context";
 import {
   ScreenChrome,
@@ -1590,17 +1591,12 @@ export function ChatScreen({
                     <EveAuthorization />
                     <OfflineBanner />
                     <Thread
-                      autoFocus={
-                        (embedded || Platform.OS === "ios") &&
-                        activeChatId === null &&
-                        chromeRevealed &&
-                        navSettled &&
-                        !needsSignup
-                      }
+                      autoFocus={false}
                       chromeRevealed={chromeRevealed}
                       conversationId={activeChatId}
                       contentPaddingTop={embeddedContentPaddingTop}
                       focusNewChatKey={newChatEntry}
+                      components={{ Welcome: ChatEmptyOverview }}
                       notice={notice}
                       waitingAction={waitingAction}
                       textReplyPending={onlyTextQuestionsPending}

@@ -1,4 +1,4 @@
-/** Pure Overview tab copy + project navigation contracts (home vs drawer). */
+/** Pure empty-chat overview copy + project navigation contracts (home vs drawer). */
 
 export type ProjectEntryFrom = "overview" | "drawer" | undefined;
 

@@ -11,9 +11,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
-  MessageSquareIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SquarePenIcon,
 } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
@@ -618,9 +618,9 @@ export function GoalDetailScreen({
     if (workspace === null && !error) return [];
     return [
       {
-        label: "Chat about goal",
-        systemImage: "message",
-        icon: MessageSquareIcon,
+        label: "New chat",
+        systemImage: "square.and.pencil",
+        icon: SquarePenIcon,
         onPress: openChatCompose,
         disabled: busy,
       },

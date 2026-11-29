@@ -1,6 +1,6 @@
 import {
+  HomeIcon,
   LibraryIcon,
-  SquarePenIcon,
   TargetIcon,
   WalletIcon,
   ZapIcon,
@@ -13,7 +13,7 @@ import {
 } from "@/components/navigation/drawer-rows";
 import { useActiveChat } from "@/src/chat-context";
 
-/** Primary destinations after New Chat. */
+/** Primary destinations after Home. */
 const PRIMARY_ROWS = [
   {
     label: "Automations",
@@ -37,28 +37,28 @@ const PRIMARY_ROWS = [
   },
 ] as const;
 
-/** New Chat + primary drawer destinations. */
+/** Home + primary drawer destinations. */
 export function DrawerPrimaryLinks({
-  onNewChat,
+  onHome,
   onNavigate,
 }: {
-  readonly onNewChat: () => void;
+  readonly onHome: () => void;
   readonly onNavigate: (href: string) => void;
 }) {
   const pathname = usePathname();
   const { activeChatId } = useActiveChat();
-  // New Chat lights only on an empty home/chat session — not while a thread
+  // Home lights only on an empty home/chat session — not while a thread
   // is open, and not on Goals/Automations/… destinations.
-  const newChatSelected =
+  const homeSelected =
     isDrawerHrefActive(pathname, "/") && activeChatId == null;
 
   return (
     <>
       <DrawerLinkRow
-        label="New Chat"
-        icon={SquarePenIcon}
-        onPress={onNewChat}
-        selected={newChatSelected}
+        label="Home"
+        icon={HomeIcon}
+        onPress={onHome}
+        selected={homeSelected}
       />
       {PRIMARY_ROWS.map((row) => (
         <DrawerLinkRow

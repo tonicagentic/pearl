@@ -6,6 +6,7 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { router } from "expo-router";
+import { SquarePenIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSharedValue } from "react-native-reanimated";
 
@@ -22,11 +23,14 @@ import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links
 import { DrawerProjectsSection } from "@/components/navigation/drawer-projects-section";
 import {
   DRAWER_EDGE,
+  DrawerLinkRow,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
+
+const DRAWER_NEW_CHAT_FOOTER_HEIGHT = 52;
 
 type DrawerPanelNav = {
   closeDrawer?: () => void;
@@ -67,7 +71,8 @@ export function DrawerPanel({
   const { newChat } = useActiveChat();
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
-  const listBottomInset = Math.max(insets.bottom, 12);
+  const listBottomInset =
+    DRAWER_NEW_CHAT_FOOTER_HEIGHT + Math.max(insets.bottom, 12);
   const scrollY = useSharedValue(0);
   const onListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -90,7 +95,7 @@ export function DrawerPanel({
     [closeDrawer],
   );
 
-  const openNewChat = useCallback(() => {
+  const openHome = useCallback(() => {
     closeDrawer();
     if (isAnonymous) {
       requestAnimationFrame(() => {
@@ -98,13 +103,14 @@ export function DrawerPanel({
       });
       return;
     }
-    // Force the Chat tab (Overview is only via the home switcher).
     notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
     requestAnimationFrame(() => {
       router.navigate("/");
     });
   }, [closeDrawer, isAnonymous, newChat, notifyChatSelectedFromDrawer]);
+
+  const openNewChat = openHome;
 
   const openProfile = useCallback(() => {
     if (isAnonymous) {
@@ -124,7 +130,7 @@ export function DrawerPanel({
 
   const scrollingHeader = (
     <View style={styles.navBlock}>
-      <DrawerPrimaryLinks onNewChat={openNewChat} onNavigate={go} />
+      <DrawerPrimaryLinks onHome={openHome} onNavigate={go} />
       <DrawerProjectsSection closeDrawer={closeDrawer} onNavigate={go} />
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
@@ -143,6 +149,24 @@ export function DrawerPanel({
         onScroll={onListScroll}
       />
       <DrawerNavHeader onProfilePress={openProfile} scrollY={scrollY} />
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.footer,
+          {
+            backgroundColor: drawerBackground,
+            paddingBottom: Math.max(insets.bottom, 12),
+          },
+        ]}
+      >
+        <View style={styles.footerInner}>
+          <DrawerLinkRow
+            label="New Chat"
+            icon={SquarePenIcon}
+            onPress={openNewChat}
+          />
+        </View>
+      </View>
     </View>
   );
 }
@@ -152,5 +176,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: DRAWER_EDGE,
     paddingBottom: 4,
     gap: 1,
+  },
+  footer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 11,
+    elevation: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(127,127,127,0.28)",
+  },
+  footerInner: {
+    paddingHorizontal: DRAWER_EDGE,
+    paddingTop: 4,
   },
 });

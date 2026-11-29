@@ -15,7 +15,6 @@ import { usePearlCardBackground } from "@/src/navigation-theme";
 import { useCSSVariable } from "uniwind";
 import { File } from "@/components/assistant-ui/elements/file";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
-import { ThreadSuggestedPrompts } from "@/components/assistant-ui/elements/suggested-prompts.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
 import {
   IosKeyboardLayout,
@@ -138,6 +137,7 @@ import {
   type NativeSyntheticEvent,
   Platform,
   Pressable,
+  ScrollView,
   Share,
   useColorScheme,
   View,
@@ -725,9 +725,7 @@ export const Thread: FC<ThreadProps> = ({
           {followsKeyboard ? (
             <IosWelcome />
           ) : (
-            <View className="flex-1 justify-center">
-              <WelcomeSlot />
-            </View>
+            <AndroidWelcome />
           )}
         </View>
       </AuiIf>
@@ -803,7 +801,6 @@ export const Thread: FC<ThreadProps> = ({
           style={{ overflow: "visible" }}
         >
           <ThreadFollowupSuggestions />
-          <ThreadSuggestedPrompts />
           <View className="relative" pointerEvents="box-none">
             <ThreadScrollToBottom />
             <ComposerDock
@@ -858,22 +855,42 @@ export const Thread: FC<ThreadProps> = ({
 
 const DefaultWelcome: FC = () => null;
 
+const AndroidWelcome: FC = () => {
+  const insets = useSafeAreaInsets();
+  const bottomClearance = Math.max(insets.bottom, 12) + 140;
+  return (
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingBottom: bottomClearance,
+      }}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator
+    >
+      <WelcomeSlot />
+    </ScrollView>
+  );
+};
+
 const IosWelcome: FC = () => {
+  const insets = useSafeAreaInsets();
   const keyboardHeight = useContext(KeyboardHeightContext)!;
   const chromeApi = useContext(ComposerChromeContext);
-  const dismissScrollY = useSharedValue(0);
+  // Only rubber-band overscroll (negative Y) — positive offsets must not be
+  // re-applied as translateY or the overview cannot scroll.
+  const overscrollY = useSharedValue(0);
   const fadeStyle = useAnimatedStyle(() => ({
     // Fade any custom welcome content before the shrinking viewport moves it.
     opacity: interpolate(keyboardHeight.value, [0, 100], [1, 0], Extrapolation.CLAMP),
   }));
-  const pinStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: dismissScrollY.value }],
-    flex: 1,
-    justifyContent: "center" as const,
+  const overscrollStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: overscrollY.value }],
   }));
   const onDismissScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
-      dismissScrollY.value = event.contentOffset.y;
+      overscrollY.value = Math.min(0, event.contentOffset.y);
     },
   });
   const onDismissScrollEndDrag = useCallback(
@@ -887,22 +904,28 @@ const IosWelcome: FC = () => {
     },
     [chromeApi],
   );
+  // Clear the floating composer (+ a little air) so Goals / Tasks lists can
+  // scroll all the way past Ask anything.
+  const bottomClearance = Math.max(insets.bottom, 12) + 140;
   // Empty new-chat has no message FlatList — this bounce scroll owns interactive
   // keyboard dismiss over the transcript area (composer has its own twin).
   return (
     <Animated.ScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={{ flexGrow: 1 }}
+      contentContainerStyle={{
+        flexGrow: 1,
+        paddingBottom: bottomClearance,
+      }}
       keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="always"
+      keyboardShouldPersistTaps="handled"
       alwaysBounceVertical
       bounces
-      showsVerticalScrollIndicator={false}
+      showsVerticalScrollIndicator
       scrollEventThrottle={16}
       onScroll={onDismissScroll}
       onScrollEndDrag={onDismissScrollEndDrag}
     >
-      <Animated.View style={[pinStyle, fadeStyle]}>
+      <Animated.View style={[overscrollStyle, fadeStyle]}>
         <WelcomeSlot />
       </Animated.View>
     </Animated.ScrollView>
