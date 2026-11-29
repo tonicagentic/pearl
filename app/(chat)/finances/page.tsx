@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
+import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
 import {
   FinancesCard,
@@ -146,17 +147,26 @@ async function ResolvedFinances({
         </nav>
       </header>
 
-      <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
-        <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 className="text-sm font-medium text-muted-foreground">
-            Spend by category
-          </h2>
-          <p className="text-base font-semibold tabular-nums">
-            {summary.totalSpentLabel}
-          </p>
-        </div>
-        <SpendSankey graph={graph} />
-      </section>
+      {graph.nodes.length > 0 ? (
+        <>
+          <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 className="text-sm font-medium text-muted-foreground">
+                Spend by category
+              </h2>
+              <p className="text-base font-semibold tabular-nums">
+                {summary.totalSpentLabel}
+              </p>
+            </div>
+            <SpendSankey graph={graph} />
+          </section>
+          <SpendCategoryList summary={summary} />
+        </>
+      ) : (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          No spending this month.
+        </p>
+      )}
     </>
   );
 }

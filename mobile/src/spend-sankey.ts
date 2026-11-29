@@ -26,6 +26,7 @@ export type SpendSankeyGraph = {
 };
 
 const SPENT_ID = "spent";
+export const FINANCES_UNCATEGORIZED_ID = "uncategorized";
 
 function moneyLabel(amount: number) {
   return new Intl.NumberFormat("en-US", {
@@ -40,19 +41,42 @@ function txnHref(opts: {
   to: string;
   year: number;
   month: number;
-  categoryId?: string | null;
-  groupId?: string | null;
-  groupName?: string | null;
 }) {
   const p = new URLSearchParams();
   p.set("from", opts.from.slice(0, 10));
   p.set("to", opts.to.slice(0, 10));
   p.set("year", String(opts.year));
   p.set("month", String(opts.month));
-  if (opts.categoryId) p.set("categoryId", opts.categoryId);
+  return `/finances/transactions?${p.toString()}`;
+}
+
+export function financesCategoryHref(opts: {
+  categoryId: string | null | undefined;
+  year: number;
+  month: number;
+}) {
+  const id =
+    opts.categoryId && opts.categoryId.trim()
+      ? opts.categoryId.trim()
+      : FINANCES_UNCATEGORIZED_ID;
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
+  return `/finances/categories/${encodeURIComponent(id)}?${p.toString()}`;
+}
+
+export function financesGroupHref(opts: {
+  year: number;
+  month: number;
+  groupId?: string | null;
+  groupName?: string | null;
+}) {
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
   if (opts.groupId) p.set("groupId", opts.groupId);
   if (opts.groupName) p.set("groupName", opts.groupName);
-  return `/finances/transactions?${p.toString()}`;
+  return `/finances/group?${p.toString()}`;
 }
 
 export function buildSpendSankeyGraph(
@@ -98,9 +122,7 @@ export function buildSpendSankeyGraph(
       amount: g.amount,
       amountLabel: moneyLabel(g.amount),
       kind: "group",
-      href: txnHref({
-        from,
-        to,
+      href: financesGroupHref({
         year: summary.year,
         month: summary.month,
         groupId: g.groupId,
@@ -124,12 +146,10 @@ export function buildSpendSankeyGraph(
       amount: c.amount,
       amountLabel: moneyLabel(c.amount),
       kind: "category",
-      href: txnHref({
-        from,
-        to,
+      href: financesCategoryHref({
+        categoryId: c.categoryId,
         year: summary.year,
         month: summary.month,
-        categoryId: c.categoryId,
       }),
     });
     links.push({ source: groupNodeId, target: id, value: c.amount });

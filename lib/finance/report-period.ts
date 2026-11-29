@@ -73,3 +73,43 @@ export function financesTransactionsHref(opts: {
   const base = opts.basePath ?? "/finances/transactions";
   return `${base}?${p.toString()}`;
 }
+
+/** Sentinel path segment for null-category spend on category hub routes. */
+export const FINANCES_UNCATEGORIZED_ID = "uncategorized";
+
+/** Category hub (month total + share + transactions). */
+export function financesCategoryHref(opts: {
+  categoryId: string | null | undefined;
+  year: number;
+  month: number;
+  /** Defaults to `/finances/categories`. */
+  basePath?: string;
+}) {
+  const id =
+    opts.categoryId && opts.categoryId.trim()
+      ? opts.categoryId.trim()
+      : FINANCES_UNCATEGORIZED_ID;
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
+  const base = opts.basePath ?? "/finances/categories";
+  return `${base}/${encodeURIComponent(id)}?${p.toString()}`;
+}
+
+/** Group index: categories in a spend group for the month. */
+export function financesGroupHref(opts: {
+  year: number;
+  month: number;
+  groupId?: string | null;
+  groupName?: string | null;
+  /** Defaults to `/finances/group`. */
+  basePath?: string;
+}) {
+  const p = new URLSearchParams();
+  p.set("year", String(opts.year));
+  p.set("month", String(opts.month));
+  if (opts.groupId) p.set("groupId", opts.groupId);
+  if (opts.groupName) p.set("groupName", opts.groupName);
+  const base = opts.basePath ?? "/finances/group";
+  return `${base}?${p.toString()}`;
+}

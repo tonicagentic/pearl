@@ -1,6 +1,10 @@
 import { formatMoney } from "@/lib/finance/money";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
-import { financesTransactionsHref } from "@/lib/finance/report-period";
+import {
+  financesCategoryHref,
+  financesGroupHref,
+  financesTransactionsHref,
+} from "@/lib/finance/report-period";
 
 export type SpendSankeyNodeKind = "spent" | "group" | "category";
 
@@ -31,7 +35,11 @@ const SPENT_ID = "spent";
 
 export function buildSpendSankeyGraph(
   summary: MonthSpendSummary,
-  opts?: { readonly transactionsBasePath?: string },
+  opts?: {
+    readonly transactionsBasePath?: string;
+    readonly categoriesBasePath?: string;
+    readonly groupBasePath?: string;
+  },
 ): SpendSankeyGraph {
   const from = new Date(summary.from);
   const to = new Date(summary.to);
@@ -77,14 +85,12 @@ export function buildSpendSankeyGraph(
       amount: g.amount,
       amountLabel: formatMoney(g.amount),
       kind: "group",
-      href: financesTransactionsHref({
-        from,
-        to,
+      href: financesGroupHref({
         year: summary.year,
         month: summary.month,
         groupId: g.groupId ?? undefined,
         groupName: g.groupId ? undefined : g.name,
-        basePath,
+        basePath: opts?.groupBasePath,
       }),
     });
     links.push({ source: SPENT_ID, target: id, value: g.amount });
@@ -105,13 +111,11 @@ export function buildSpendSankeyGraph(
       amount: c.amount,
       amountLabel: formatMoney(c.amount),
       kind: "category",
-      href: financesTransactionsHref({
-        from,
-        to,
+      href: financesCategoryHref({
+        categoryId: c.categoryId,
         year: summary.year,
         month: summary.month,
-        categoryId: c.categoryId,
-        basePath,
+        basePath: opts?.categoriesBasePath,
       }),
     });
     links.push({ source: groupNodeId, target: id, value: c.amount });

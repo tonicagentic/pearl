@@ -1,16 +1,16 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesSubnav } from "@/components/finances/finances-subnav";
+import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
@@ -40,7 +40,7 @@ function monthLabel(year: number, month: number) {
   }).format(new Date(year, month - 1, 1));
 }
 
-/** Drawer → Finances: month spend Sankey with drilldown. */
+/** Drawer → Finances: month spend Sankey + category list with drilldown. */
 export function FinancesScreen() {
   const now = currentYearMonth();
   const { offline } = useNetworkStatus();
@@ -58,13 +58,8 @@ export function FinancesScreen() {
     queryKey: queryKeys.financesMonth(year, month),
     queryFn: () => fetchMonthSpendSummary({ year, month }),
     placeholderData: keepPreviousData,
+    staleTime: 60_000,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void summaryQuery.refetch();
-    }, [summaryQuery.refetch]),
-  );
 
   const summary = summaryQuery.data;
   const loading = summaryQuery.isPending && summary === undefined;
@@ -159,33 +154,40 @@ export function FinancesScreen() {
               )}
             </Text>
           </Pressable>
-        ) : summary && graph ? (
-          <View
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 12,
-              padding: 14,
-              gap: 12,
-            }}
-          >
+        ) : summary && graph && graph.nodes.length > 0 ? (
+          <View style={{ gap: 20 }}>
             <View
               style={{
-                flexDirection: "row",
-                alignItems: "baseline",
-                justifyContent: "space-between",
+                borderWidth: 1,
+                borderColor,
+                borderRadius: 12,
+                padding: 14,
                 gap: 12,
               }}
             >
-              <Text variant="secondary" tone="muted">
-                Spend by category
-              </Text>
-              <Text variant="title" weight="semibold">
-                {summary.totalSpentLabel}
-              </Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "baseline",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <Text variant="secondary" tone="muted">
+                  Spend by category
+                </Text>
+                <Text variant="title" weight="semibold">
+                  {summary.totalSpentLabel}
+                </Text>
+              </View>
+              <SpendSankey graph={graph} />
             </View>
-            <SpendSankey graph={graph} />
+            <SpendCategoryList summary={summary} />
           </View>
+        ) : summary ? (
+          <Text variant="body" tone="muted" className="py-8 text-center">
+            No spending this month.
+          </Text>
         ) : summaryQuery.isFetching ? (
           <View style={{ paddingVertical: 40, alignItems: "center" }}>
             <ActivityIndicator />
