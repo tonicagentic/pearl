@@ -89,7 +89,7 @@ export function ReconcilePanel({
   const sections = useMemo(() => groupByRule(items), [items]);
 
   const reload = useCallback(async (id: string) => {
-    const [acc, cats, uncleared] = await Promise.all([
+    const [acc, cats, uncleared, billsPayload] = await Promise.all([
       fetchAccounts(),
       fetchCategories(),
       id ? fetchUncleared(id) : Promise.resolve({ items: [] as UnclearedItem[] }),
