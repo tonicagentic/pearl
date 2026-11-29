@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { InsurancePanel } from "@/components/settings/money/insurance-panel";
 import { MoneySettingsFrame } from "@/components/settings/money/money-settings-frame";
@@ -11,7 +12,13 @@ export default function MoneyInsurancePage() {
       title="Insurance"
       description="Health plans, plus links to auto and home insurance."
     >
-      <InsurancePanel />
+      <Suspense
+        fallback={
+          <p className="text-sm text-muted-foreground">Loading insurance…</p>
+        }
+      >
+        <InsurancePanel />
+      </Suspense>
     </MoneySettingsFrame>
   );
 }

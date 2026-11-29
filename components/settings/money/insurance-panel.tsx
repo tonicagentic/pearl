@@ -18,7 +18,8 @@ import {
 
 /** Settings → Money → Insurance hub. */
 export function InsurancePanel() {
-  const year = new Date().getFullYear();
+  // Defer current year off the prerender path (Cache Components).
+  const [year, setYear] = useState<number | null>(null);
   const [plans, setPlans] = useState<HealthPlan[]>([]);
   const [vehicles, setVehicles] = useState<FinanceVehicleListItem[]>([]);
   const [homes, setHomes] = useState<FinanceHomeListItem[]>([]);
@@ -30,7 +31,12 @@ export function InsurancePanel() {
   const [coverageType, setCoverageType] = useState("medical");
   const [premiumMonthly, setPremiumMonthly] = useState("");
 
+  useEffect(() => {
+    setYear(new Date().getFullYear());
+  }, []);
+
   const load = useCallback(async () => {
+    if (year == null) return;
     setLoading(true);
     setError(null);
     try {
@@ -56,7 +62,7 @@ export function InsurancePanel() {
   }, [load]);
 
   const onCreate = async () => {
-    if (!carrier.trim() || !planName.trim()) return;
+    if (year == null || !carrier.trim() || !planName.trim()) return;
     setBusy(true);
     setError(null);
     try {
