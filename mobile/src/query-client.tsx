@@ -83,8 +83,8 @@ export const queryKeys = {
   projects: ["projects"] as const,
   project: (id: string) => ["projects", id] as const,
   updates: ["updates"] as const,
-  financesMonth: (year: number, month: number) =>
-    ["finances", year, month] as const,
+  financesMonth: (year: number, month: number, accountId?: string) =>
+    ["finances", year, month, accountId ?? "all"] as const,
   financesTransactions: (params: string) =>
     ["finances-transactions", params] as const,
 };

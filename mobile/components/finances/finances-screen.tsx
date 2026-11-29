@@ -28,7 +28,10 @@ import { TasksScreen } from "@/components/tasks/tasks-screen";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { FINANCES_AREA_ROOT } from "@/src/finance-tasks";
-import { fetchMonthSpendSummary } from "@/src/finances-client";
+import {
+  fetchFinanceAccounts,
+  fetchMonthSpendSummary,
+} from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
@@ -66,6 +69,7 @@ export function FinancesScreen({
   const [month, setMonth] = useState(now.month);
   const [txnFilters, setTxnFilters] = useState<FinancesTxnListFilters>({});
   const [reconcileAccountId, setReconcileAccountId] = useState("");
+  const [spendAccountId, setSpendAccountId] = useState("");
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -73,10 +77,26 @@ export function FinancesScreen({
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const foregroundColor = useCSSVariable("--color-foreground") as
+    | string
+    | undefined;
+
+  const accountsQuery = useQuery({
+    queryKey: ["finances-accounts"],
+    queryFn: fetchFinanceAccounts,
+    staleTime: 60_000,
+    enabled: tab === "spend",
+  });
+  const spendAccounts = accountsQuery.data?.accounts ?? [];
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.financesMonth(year, month),
-    queryFn: () => fetchMonthSpendSummary({ year, month }),
+    queryKey: queryKeys.financesMonth(year, month, spendAccountId || undefined),
+    queryFn: () =>
+      fetchMonthSpendSummary({
+        year,
+        month,
+        accountId: spendAccountId || undefined,
+      }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     enabled: tab === "spend",
@@ -88,8 +108,13 @@ export function FinancesScreen({
     showQueryErrorBanner(offline, summaryQuery.error) && !summary;
 
   const graph = useMemo(
-    () => (summary ? buildSpendSankeyGraph(summary) : null),
-    [summary],
+    () =>
+      summary
+        ? buildSpendSankeyGraph(summary, {
+            accountId: spendAccountId || null,
+          })
+        : null,
+    [summary, spendAccountId],
   );
 
   const prev = shiftMonth(year, month, -1);
@@ -205,6 +230,55 @@ export function FinancesScreen({
                   />
                 </Pressable>
               </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginBottom: 16 }}
+                contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+              >
+                <Pressable
+                  onPress={() => setSpendAccountId("")}
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 999,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    opacity: spendAccountId ? 0.7 : 1,
+                  }}
+                >
+                  <Text
+                    variant="caption"
+                    weight="medium"
+                    style={{ color: foregroundColor }}
+                  >
+                    All accounts
+                  </Text>
+                </Pressable>
+                {spendAccounts.map((a) => (
+                  <Pressable
+                    key={a.id}
+                    onPress={() => setSpendAccountId(a.id)}
+                    style={{
+                      borderWidth: 1,
+                      borderColor,
+                      borderRadius: 999,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      opacity: spendAccountId === a.id ? 1 : 0.7,
+                    }}
+                  >
+                    <Text
+                      variant="caption"
+                      weight="medium"
+                      style={{ color: foregroundColor }}
+                    >
+                      {a.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
 
               {loading ? (
                 <View style={{ paddingVertical: 40, alignItems: "center" }}>

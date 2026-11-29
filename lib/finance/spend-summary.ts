@@ -36,24 +36,28 @@ export async function getMonthSpendSummary(input: {
   userId: string;
   year: number;
   month: number;
+  accountId?: string | null;
 }): Promise<MonthSpendSummary> {
   return withUserDb(input.userId, () =>
-    computeMonthSpendSummary(input.year, input.month),
+    computeMonthSpendSummary(input.year, input.month, input.accountId),
   );
 }
 
 async function computeMonthSpendSummary(
   year: number,
   month: number,
+  accountId?: string | null,
 ): Promise<MonthSpendSummary> {
   const { start, end } = monthBounds(year, month);
   const label = `${year}-${String(month).padStart(2, "0")}`;
+  const scopedAccountId = accountId?.trim() || undefined;
 
   const rows = await prisma.transaction.groupBy({
     by: ["categoryId", "type"],
     where: {
       date: { gte: start, lt: end },
       type: { in: ["expense", "tax_payment"] },
+      ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
     },
     _sum: { amount: true },
   });

@@ -22,11 +22,14 @@ export async function GET(request: Request) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
 
-  const { year, month } = parseYearMonth(new URL(request.url).searchParams);
+  const url = new URL(request.url);
+  const { year, month } = parseYearMonth(url.searchParams);
+  const accountId = url.searchParams.get("accountId")?.trim() || null;
   const summary = await getMonthSpendSummaryCached(
     session.user.id,
     year,
     month,
+    accountId,
   );
   return Response.json(summary);
 }

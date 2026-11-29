@@ -23,11 +23,13 @@ export async function PATCH(request: Request, context: RouteContext) {
         where: { id },
         include: {
           account: { select: { id: true, name: true, type: true } },
+          counterpartyAccount: { select: { id: true, name: true, type: true } },
           category: {
             select: {
               id: true,
               name: true,
               code: true,
+              slug: true,
               group: { select: { name: true } },
             },
           },
@@ -51,11 +53,19 @@ export async function PATCH(request: Request, context: RouteContext) {
         account: t.account
           ? { id: t.account.id, name: t.account.name, type: t.account.type }
           : null,
+        counterpartyAccount: t.counterpartyAccount
+          ? {
+              id: t.counterpartyAccount.id,
+              name: t.counterpartyAccount.name,
+              type: t.counterpartyAccount.type,
+            }
+          : null,
         category: t.category
           ? {
               id: t.category.id,
               name: t.category.name,
               code: t.category.code,
+              slug: t.category.slug,
               groupName: t.category.group?.name ?? null,
             }
           : null,

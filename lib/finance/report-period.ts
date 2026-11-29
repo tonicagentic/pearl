@@ -59,6 +59,7 @@ export function financesTransactionsHref(opts: {
   categoryId?: string | null;
   groupId?: string | null;
   groupName?: string | null;
+  accountId?: string | null;
   /** Defaults to web `/finances/transactions`; mobile passes the same path. */
   basePath?: string;
 }) {
@@ -70,6 +71,7 @@ export function financesTransactionsHref(opts: {
   if (opts.categoryId) p.set("categoryId", opts.categoryId);
   if (opts.groupId) p.set("groupId", opts.groupId);
   if (opts.groupName) p.set("groupName", opts.groupName);
+  if (opts.accountId) p.set("accountId", opts.accountId);
   const base = opts.basePath ?? "/finances/transactions";
   return `${base}?${p.toString()}`;
 }

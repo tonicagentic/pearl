@@ -990,6 +990,11 @@ export const financeTransactions = finance.table(
     billId: text("bill_id").references(() => financeBills.id, { onDelete: "set null" }),
     tripId: text("trip_id").references(() => financeTrips.id, { onDelete: "set null" }),
     transferPairId: text("transfer_pair_id"),
+    /** Soft transfer mark: other Pearl account (no paired opposite leg yet). */
+    counterpartyAccountId: text("counterparty_account_id").references(
+      () => financeAccounts.id,
+      { onDelete: "set null" },
+    ),
     plaidTxnId: text("plaid_txn_id"),
     pending: boolean("pending").notNull().default(false),
     reconciledAt: timestamp("reconciled_at"),
@@ -1005,6 +1010,7 @@ export const financeTransactions = finance.table(
     index("transactions_contact_id_idx").on(t.contactId),
     index("transactions_merchant_id_idx").on(t.merchantId),
     index("transactions_account_date_idx").on(t.accountId, t.date),
+    index("transactions_counterparty_account_id_idx").on(t.counterpartyAccountId),
     index("transactions_trip_id_idx").on(t.tripId),
     index("transactions_bill_id_idx").on(t.billId),
   ]

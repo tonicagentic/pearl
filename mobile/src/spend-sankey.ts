@@ -41,12 +41,14 @@ function txnHref(opts: {
   to: string;
   year: number;
   month: number;
+  accountId?: string | null;
 }) {
   const p = new URLSearchParams();
   p.set("from", opts.from.slice(0, 10));
   p.set("to", opts.to.slice(0, 10));
   p.set("year", String(opts.year));
   p.set("month", String(opts.month));
+  if (opts.accountId) p.set("accountId", opts.accountId);
   return `/finances/transactions?${p.toString()}`;
 }
 
@@ -81,6 +83,7 @@ export function financesGroupHref(opts: {
 
 export function buildSpendSankeyGraph(
   summary: MonthSpendSummary,
+  opts?: { readonly accountId?: string | null },
 ): SpendSankeyGraph {
   if (summary.totalSpent < 0.0001) {
     return {
@@ -94,6 +97,7 @@ export function buildSpendSankeyGraph(
 
   const from = summary.from;
   const to = summary.to;
+  const accountId = opts?.accountId?.trim() || null;
   const nodes: SpendSankeyNode[] = [
     {
       id: SPENT_ID,
@@ -106,6 +110,7 @@ export function buildSpendSankeyGraph(
         to,
         year: summary.year,
         month: summary.month,
+        accountId,
       }),
     },
   ];

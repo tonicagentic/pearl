@@ -108,6 +108,7 @@ export function TransactionsRegister({
   const [detailCategoryId, setDetailCategoryId] = useState("");
   const [detailContactId, setDetailContactId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
+  const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
   const [contacts, setContacts] = useState<FinanceContact[]>([]);
   const [localFilters, setLocalFilters] = useState<TransactionFilters>({});
   const [searchDraft, setSearchDraft] = useState(filters.q ?? "");
@@ -336,6 +337,7 @@ export function TransactionsRegister({
     setDetailCategoryId(detail.category?.id ?? "");
     setDetailContactId(detail.contact?.id ?? "");
     setDetailWhy(detail.why ?? "");
+    setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
   }, [detail]);
 
   useEffect(() => {
@@ -390,26 +392,33 @@ export function TransactionsRegister({
         categoryId: detailCategoryId || null,
         contactId: detailContactId || null,
         why: detailWhy.trim() || null,
+        counterpartyAccountId: detailCounterpartyId || null,
       });
       applyLocalPatch(detail.id, {
+        type: result.item.type,
         category: result.item.category
           ? {
               id: result.item.category.id,
               name: result.item.category.name,
               code: result.item.category.code ?? null,
+              slug: result.item.category.slug,
               groupName: result.item.category.groupName ?? null,
             }
           : null,
         contact: result.item.contact ?? null,
         merchant: result.item.merchant ?? null,
+        counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
           detail.status === "cleared"
             ? "cleared"
-            : detailCategoryId
+            : result.item.category
               ? "categorized"
               : "inbox",
       });
+      if (result.item.category?.id) {
+        setDetailCategoryId(result.item.category.id);
+      }
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update classification.",
@@ -423,7 +432,8 @@ export function TransactionsRegister({
     detail !== null &&
     (detailCategoryId !== (detail.category?.id ?? "") ||
       detailContactId !== (detail.contact?.id ?? "") ||
-      detailWhy.trim() !== (detail.why ?? "").trim());
+      detailWhy.trim() !== (detail.why ?? "").trim() ||
+      detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
   const onReconcileToggle = async (row: RegisterTransaction) => {
     setBusyId(row.id);
@@ -617,10 +627,12 @@ export function TransactionsRegister({
                           {row.memo || "Untitled"}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {row.contact?.name
-                            ? `Who ${row.contact.name}`
-                            : statusLabel(row.status)}
-                          {row.category?.name
+                          {row.counterpartyAccount?.name
+                            ? `Transfer → ${row.counterpartyAccount.name}`
+                            : row.contact?.name
+                              ? `Who ${row.contact.name}`
+                              : statusLabel(row.status)}
+                          {!row.counterpartyAccount?.name && row.category?.name
                             ? ` · What ${row.category.name}`
                             : ""}
                           {!accountId && row.account?.name
@@ -739,6 +751,26 @@ export function TransactionsRegister({
                         {c.groupName} · {c.name}
                       </option>
                     ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">
+                    Transfer to…
+                  </span>
+                  <select
+                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                    value={detailCounterpartyId}
+                    disabled={busyId === detail.id}
+                    onChange={(e) => setDetailCounterpartyId(e.target.value)}
+                  >
+                    <option value="">Not a transfer</option>
+                    {(filterOptions?.accounts ?? [])
+                      .filter((a) => a.id !== detail.account?.id)
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 <label className="flex flex-col gap-1.5">

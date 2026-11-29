@@ -50,6 +50,7 @@ export type FinancesTransaction = {
   } | null;
   contact?: { id: string; name: string; kind?: string } | null;
   merchant?: { id: string; name: string } | null;
+  counterpartyAccount?: { id: string; name: string; type: string } | null;
 };
 
 export type FinanceContact = {
@@ -169,11 +170,13 @@ async function readJson<T>(response: Response): Promise<T> {
 export async function fetchMonthSpendSummary(input: {
   year: number;
   month: number;
+  accountId?: string;
 }): Promise<MonthSpendSummary> {
   const params = new URLSearchParams({
     year: String(input.year),
     month: String(input.month),
   });
+  if (input.accountId) params.set("accountId", input.accountId);
   const response = await fetch(
     `${AGENT_URL}/api/v1/finances/spend-summary?${params}`,
     { headers: authHeaders() },
@@ -212,6 +215,11 @@ export async function fetchFinancesTransactions(
       } | null;
       contact?: { id: string; name: string; kind?: string } | null;
       merchant?: { id: string; name: string } | null;
+      counterpartyAccount?: {
+        id: string;
+        name: string;
+        type: string;
+      } | null;
     }>;
     nextCursor?: string | null;
     hasMore?: boolean;
@@ -237,6 +245,7 @@ export async function fetchFinancesTransactions(
       category: row.category ?? null,
       contact: row.contact ?? null,
       merchant: row.merchant ?? null,
+      counterpartyAccount: row.counterpartyAccount ?? null,
     })),
     nextCursor: payload.nextCursor ?? null,
     hasMore: payload.hasMore,
@@ -251,6 +260,8 @@ export async function patchFinanceTransaction(
     contactId?: string | null;
     merchantId?: string | null;
     why?: string | null;
+    type?: string;
+    counterpartyAccountId?: string | null;
     reconcile?: boolean;
   },
 ) {

@@ -12,7 +12,9 @@ import { SpendSankey } from "@/components/finances/spend-sankey";
 import { FinancesTasksPanel } from "@/components/finances/finances-tasks-panel";
 import { TransactionsRegister } from "@/components/finances/transactions-register";
 import {
+  fetchAccounts,
   fetchSpendSummary,
+  type FinanceAccount,
   type TransactionFilters,
 } from "@/components/finances/api";
 import { buildSpendSankeyGraph } from "@/lib/finance/spend-sankey";
@@ -86,30 +88,55 @@ export function FinancesHub({
   const [summary, setSummary] = useState<MonthSpendSummary | null>(null);
   const [loadingSpend, setLoadingSpend] = useState(false);
   const [spendError, setSpendError] = useState<string | null>(null);
+  const [spendAccountId, setSpendAccountId] = useState("");
+  const [spendAccounts, setSpendAccounts] = useState<FinanceAccount[]>([]);
 
-  const loadSpend = useCallback(async (y: number, m: number) => {
-    setLoadingSpend(true);
-    setSpendError(null);
-    try {
-      const data = await fetchSpendSummary(y, m);
-      setSummary(data);
-    } catch (err) {
-      setSpendError(
-        err instanceof Error ? err.message : "Could not load spend.",
-      );
-    } finally {
-      setLoadingSpend(false);
-    }
-  }, []);
+  const loadSpend = useCallback(
+    async (y: number, m: number, accountId: string) => {
+      setLoadingSpend(true);
+      setSpendError(null);
+      try {
+        const data = await fetchSpendSummary(y, m, accountId || undefined);
+        setSummary(data);
+      } catch (err) {
+        setSpendError(
+          err instanceof Error ? err.message : "Could not load spend.",
+        );
+      } finally {
+        setLoadingSpend(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (tab !== "spend") return;
-    void loadSpend(year, month);
-  }, [tab, year, month, loadSpend]);
+    let cancelled = false;
+    void fetchAccounts()
+      .then((payload) => {
+        if (!cancelled) setSpendAccounts(payload.accounts);
+      })
+      .catch(() => {
+        /* picker still usable empty */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "spend") return;
+    void loadSpend(year, month, spendAccountId);
+  }, [tab, year, month, spendAccountId, loadSpend]);
 
   const graph = useMemo(
-    () => (summary ? buildSpendSankeyGraph(summary) : null),
-    [summary],
+    () =>
+      summary
+        ? buildSpendSankeyGraph(summary, {
+            accountId: spendAccountId || null,
+          })
+        : null,
+    [summary, spendAccountId],
   );
 
   const prev = shiftMonth(year, month, -1);
@@ -167,38 +194,56 @@ export function FinancesHub({
                 {summary ? ` · spent ${summary.totalSpentLabel}` : null}
               </p>
             </div>
-            <nav
-              className="flex items-center gap-1"
-              aria-label="Month navigation"
-            >
-              <button
-                type="button"
-                aria-label="Previous month"
-                onClick={() => {
-                  setYear(prev.year);
-                  setMonth(prev.month);
-                }}
-                className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground"
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                <span className="sr-only">Account</span>
+                <select
+                  className="h-8 max-w-[14rem] rounded-md border bg-background px-2 text-sm"
+                  value={spendAccountId}
+                  onChange={(e) => setSpendAccountId(e.target.value)}
+                  aria-label="Filter spend by account"
+                >
+                  <option value="">All accounts</option>
+                  {spendAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <nav
+                className="flex items-center gap-1"
+                aria-label="Month navigation"
               >
-                <ChevronLeftIcon className="size-4" />
-              </button>
-              <span className="min-w-[8.5rem] text-center text-sm font-medium tabular-nums">
-                {monthLabel(year, month)}
-              </span>
-              <button
-                type="button"
-                aria-label="Next month"
-                disabled={nextDisabled}
-                onClick={() => {
-                  if (nextDisabled) return;
-                  setYear(next.year);
-                  setMonth(next.month);
-                }}
-                className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
-              >
-                <ChevronRightIcon className="size-4" />
-              </button>
-            </nav>
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  onClick={() => {
+                    setYear(prev.year);
+                    setMonth(prev.month);
+                  }}
+                  className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <ChevronLeftIcon className="size-4" />
+                </button>
+                <span className="min-w-[8.5rem] text-center text-sm font-medium tabular-nums">
+                  {monthLabel(year, month)}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  disabled={nextDisabled}
+                  onClick={() => {
+                    if (nextDisabled) return;
+                    setYear(next.year);
+                    setMonth(next.month);
+                  }}
+                  className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+                >
+                  <ChevronRightIcon className="size-4" />
+                </button>
+              </nav>
+            </div>
           </header>
 
           {loadingSpend && !summary ? (

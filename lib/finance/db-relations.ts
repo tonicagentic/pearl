@@ -189,6 +189,12 @@ export const RELATIONS: Record<string, Record<string, RelationDef>> = {
   },
   transaction: {
     account: { target: "account", kind: "one", local: "accountId", foreign: "id" },
+    counterpartyAccount: {
+      target: "account",
+      kind: "one",
+      local: "counterpartyAccountId",
+      foreign: "id",
+    },
     entity: { target: "entity", kind: "one", local: "entityId", foreign: "id" },
     category: { target: "category", kind: "one", local: "categoryId", foreign: "id" },
     contact: { target: "contact", kind: "one", local: "contactId", foreign: "id" },
@@ -407,6 +413,7 @@ export type RelationTypes = {
   };
   transaction: {
     account: { target: "account"; many: false; optional: false };
+    counterpartyAccount: { target: "account"; many: false; optional: true };
     entity: { target: "entity"; many: false; optional: false };
     category: { target: "category"; many: false; optional: true };
     contact: { target: "contact"; many: false; optional: true };

@@ -30,6 +30,10 @@ export type TransactionListFilters = {
 
 export type TransactionListItem = ModelRow<"transaction"> & {
   account: Pick<ModelRow<"account">, "id" | "name" | "type">;
+  counterpartyAccount: Pick<
+    ModelRow<"account">,
+    "id" | "name" | "type"
+  > | null;
   category:
     | (Pick<ModelRow<"category">, "id" | "name" | "code" | "slug"> & {
         group: Pick<ModelRow<"categoryGroup">, "id" | "name" | "kind" | "code">;
@@ -129,6 +133,7 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
     take: limit + 1,
     include: {
       account: { select: { id: true, name: true, type: true } },
+      counterpartyAccount: { select: { id: true, name: true, type: true } },
       category: {
         select: {
           id: true,

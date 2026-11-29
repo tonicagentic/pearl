@@ -39,11 +39,13 @@ export function buildSpendSankeyGraph(
     readonly transactionsBasePath?: string;
     readonly categoriesBasePath?: string;
     readonly groupBasePath?: string;
+    readonly accountId?: string | null;
   },
 ): SpendSankeyGraph {
   const from = new Date(summary.from);
   const to = new Date(summary.to);
   const basePath = opts?.transactionsBasePath;
+  const accountId = opts?.accountId?.trim() || null;
 
   if (summary.totalSpent < 0.0001) {
     return {
@@ -67,6 +69,7 @@ export function buildSpendSankeyGraph(
         to,
         year: summary.year,
         month: summary.month,
+        accountId,
         basePath,
       }),
     },

@@ -200,11 +200,29 @@ export type PatchTransactionInput = {
   type?: string;
   billId?: string | null;
   tripId?: string | null;
+  /** Soft transfer: other Pearl account; null clears the mark. */
+  counterpartyAccountId?: string | null;
   reconcile?: boolean;
 };
 
+async function transferCategoryIdForCounterparty(
+  counterpartyAccountId: string,
+): Promise<string | null> {
+  const counterparty = await prisma.account.findUnique({
+    where: { id: counterpartyAccountId },
+    select: { type: true },
+  });
+  const slug =
+    counterparty?.type === "credit" ? "credit-card-payments" : "transfers";
+  const cat = await prisma.category.findUnique({
+    where: { slug },
+    select: { id: true },
+  });
+  return cat?.id ?? null;
+}
+
 export async function patchTransaction(id: string, input: PatchTransactionInput) {
-  const categoryId =
+  let categoryId =
     input.categoryId === undefined ? undefined : input.categoryId?.trim() || null;
   const contactId =
     input.contactId === undefined ? undefined : input.contactId?.trim() || null;
@@ -212,12 +230,52 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     input.merchantId === undefined ? undefined : input.merchantId?.trim() || null;
   const why =
     input.why === undefined ? undefined : input.why?.trim() || null;
+  const counterpartyAccountId =
+    input.counterpartyAccountId === undefined
+      ? undefined
+      : input.counterpartyAccountId?.trim() || null;
 
   const existing = await prisma.transaction.findUnique({
     where: { id },
-    select: { id: true, memo: true, date: true, accountId: true },
+    select: { id: true, memo: true, date: true, accountId: true, type: true },
   });
   if (!existing) throw new Error("Transaction not found");
+
+  if (
+    counterpartyAccountId &&
+    counterpartyAccountId === existing.accountId
+  ) {
+    throw new Error("Transfer counterparty cannot be the same account");
+  }
+
+  let nextType = input.type?.trim() || undefined;
+
+  // Soft transfer mark: setting a counterparty forces type=transfer and a
+  // transfer category (unless the client already chose transfers / CC payments).
+  if (counterpartyAccountId) {
+    nextType = "transfer";
+    const defaultCatId =
+      await transferCategoryIdForCounterparty(counterpartyAccountId);
+    if (categoryId) {
+      const chosen = await prisma.category.findUnique({
+        where: { id: categoryId },
+        select: { slug: true },
+      });
+      if (
+        chosen?.slug !== "transfers" &&
+        chosen?.slug !== "credit-card-payments"
+      ) {
+        categoryId = defaultCatId;
+      }
+    } else {
+      categoryId = defaultCatId;
+    }
+  } else if (counterpartyAccountId === null && nextType === undefined) {
+    // Unmarking transfer → treat as expense unless client sets type.
+    if (existing.type === "transfer") {
+      nextType = "expense";
+    }
+  }
 
   if (categoryId || contactId || merchantId) {
     const { learnMerchantFromTxn } = await import(
@@ -236,13 +294,16 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
   const updated = await prisma.transaction.update({
     where: { id },
     data: {
-      ...(input.type?.trim() ? { type: input.type.trim() } : {}),
+      ...(nextType ? { type: nextType } : {}),
       ...(input.billId !== undefined ? { billId: input.billId?.trim() || null } : {}),
       ...(input.tripId !== undefined ? { tripId: input.tripId?.trim() || null } : {}),
       ...(categoryId !== undefined ? { categoryId } : {}),
       ...(contactId !== undefined ? { contactId } : {}),
       ...(merchantId !== undefined ? { merchantId } : {}),
       ...(why !== undefined ? { why } : {}),
+      ...(counterpartyAccountId !== undefined
+        ? { counterpartyAccountId }
+        : {}),
       ...(input.reconcile === true
         ? { reconciledAt: new Date() }
         : input.reconcile === false
@@ -273,8 +334,12 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     });
   }
 
-  // Category / type changes affect spend rollups; reconcile-only does not.
-  if (categoryId !== undefined || Boolean(input.type?.trim())) {
+  // Category / type / counterparty changes affect spend rollups.
+  if (
+    categoryId !== undefined ||
+    Boolean(nextType) ||
+    counterpartyAccountId !== undefined
+  ) {
     revalidateFinanceSpend(getUserId(), [updated.date]);
   }
 

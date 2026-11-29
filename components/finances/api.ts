@@ -75,6 +75,7 @@ export type RegisterTransaction = {
   } | null;
   contact?: { id: string; name: string; kind: string } | null;
   merchant?: { id: string; name: string } | null;
+  counterpartyAccount?: { id: string; name: string; type: string } | null;
 };
 
 export type FinanceContact = {
@@ -238,11 +239,16 @@ export async function patchCategoryGroup(
   );
 }
 
-export async function fetchSpendSummary(year: number, month: number) {
+export async function fetchSpendSummary(
+  year: number,
+  month: number,
+  accountId?: string,
+) {
   const p = new URLSearchParams({
     year: String(year),
     month: String(month),
   });
+  if (accountId) p.set("accountId", accountId);
   return readJson<import("@/lib/finance/spend-summary").MonthSpendSummary>(
     await fetch(`/api/v1/finances/spend-summary?${p.toString()}`, {
       cache: "no-store",
@@ -270,6 +276,8 @@ export async function patchTransaction(
     contactId?: string | null;
     merchantId?: string | null;
     why?: string | null;
+    type?: string;
+    counterpartyAccountId?: string | null;
     reconcile?: boolean;
   },
 ) {

@@ -15,24 +15,36 @@ export function financeSpendMonthTag(
   return `finance-spend:${userId}:${year}-${String(month).padStart(2, "0")}`;
 }
 
+export function financeSpendAccountTag(
+  userId: string,
+  year: number,
+  month: number,
+  accountId: string | null | undefined,
+) {
+  const scope = accountId?.trim() || "all";
+  return `${financeSpendMonthTag(userId, year, month)}:${scope}`;
+}
+
 function yearMonthKey(d: Date) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
 /**
  * Cached lean month spend for Finances Sankey.
- * Keyed by userId + year + month; busted via revalidateFinanceSpend on ledger writes.
+ * Keyed by userId + year + month + account scope; busted via revalidateFinanceSpend.
  */
 export async function getMonthSpendSummaryCached(
   userId: string,
   year: number,
   month: number,
+  accountId?: string | null,
 ): Promise<MonthSpendSummary> {
   "use cache: remote";
   cacheLife("hours");
   cacheTag(financeSpendUserTag(userId));
   cacheTag(financeSpendMonthTag(userId, year, month));
-  return getMonthSpendSummary({ userId, year, month });
+  cacheTag(financeSpendAccountTag(userId, year, month, accountId));
+  return getMonthSpendSummary({ userId, year, month, accountId });
 }
 
 /**

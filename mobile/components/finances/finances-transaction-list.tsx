@@ -120,6 +120,7 @@ export function FinancesTransactionList({
   const [detailCategoryId, setDetailCategoryId] = useState("");
   const [detailContactId, setDetailContactId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
+  const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
   const [localOverridesFilters, setLocalOverridesFilters] = useState<{
     q?: string;
     from?: string;
@@ -220,6 +221,7 @@ export function FinancesTransactionList({
     setDetailCategoryId(detail.category?.id ?? "");
     setDetailContactId(detail.contact?.id ?? "");
     setDetailWhy(detail.why ?? "");
+    setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
   }, [detail]);
 
   const buildParams = useCallback(
@@ -353,35 +355,31 @@ export function FinancesTransactionList({
   const onSaveClassify = async (row: FinancesTransaction) => {
     setBusyId(row.id);
     try {
-      const cat = categories.find((c) => c.id === detailCategoryId);
-      const contact = contacts.find((c) => c.id === detailContactId);
       const result = await patchFinanceTransaction(row.id, {
         categoryId: detailCategoryId || null,
         contactId: detailContactId || null,
         why: detailWhy.trim() || null,
+        counterpartyAccountId: detailCounterpartyId || null,
       });
       const patch: Partial<FinancesTransaction> = {
-        category: detailCategoryId
-          ? cat
-            ? { id: cat.id, name: cat.name, slug: cat.slug }
-            : row.category
-          : null,
-        contact: detailContactId
-          ? contact
-            ? { id: contact.id, name: contact.name, kind: contact.kind }
-            : row.contact
-          : null,
+        type: result.item.type,
+        category: result.item.category ?? null,
+        contact: result.item.contact ?? null,
         merchant: result.item.merchant ?? row.merchant,
-        why: detailWhy.trim() || null,
+        counterpartyAccount: result.item.counterpartyAccount ?? null,
+        why: result.item.why ?? null,
         status:
           row.status === "cleared"
             ? "cleared"
-            : detailCategoryId
+            : result.item.category
               ? "categorized"
               : "inbox",
       };
       setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
+      if (result.item.category?.id) {
+        setDetailCategoryId(result.item.category.id);
+      }
     } finally {
       setBusyId(null);
     }
@@ -391,7 +389,8 @@ export function FinancesTransactionList({
     detail !== null &&
     (detailCategoryId !== (detail.category?.id ?? "") ||
       detailContactId !== (detail.contact?.id ?? "") ||
-      detailWhy.trim() !== (detail.why ?? "").trim());
+      detailWhy.trim() !== (detail.why ?? "").trim() ||
+      detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
   const filterBar = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
@@ -633,6 +632,48 @@ export function FinancesTransactionList({
                         <Text variant="caption">{c.name}</Text>
                       </Pressable>
                     ))}
+                  </View>
+                </ScrollView>
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text variant="caption" tone="muted">
+                  Transfer to…
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Pressable
+                      disabled={busyId === detail.id}
+                      onPress={() => setDetailCounterpartyId("")}
+                      style={{
+                        borderWidth: 1,
+                        borderColor,
+                        borderRadius: 999,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        opacity: detailCounterpartyId ? 0.7 : 1,
+                      }}
+                    >
+                      <Text variant="caption">Not a transfer</Text>
+                    </Pressable>
+                    {accounts
+                      .filter((a) => a.id !== detail.account?.id)
+                      .map((a) => (
+                        <Pressable
+                          key={a.id}
+                          disabled={busyId === detail.id}
+                          onPress={() => setDetailCounterpartyId(a.id)}
+                          style={{
+                            borderWidth: 1,
+                            borderColor,
+                            borderRadius: 999,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            opacity: detailCounterpartyId === a.id ? 1 : 0.7,
+                          }}
+                        >
+                          <Text variant="caption">{a.name}</Text>
+                        </Pressable>
+                      ))}
                   </View>
                 </ScrollView>
               </View>
@@ -893,12 +934,16 @@ export function FinancesTransactionList({
                 {item.memo?.trim() || "Untitled"}
               </Text>
               <Text variant="secondary" tone="muted" numberOfLines={1}>
-                {item.contact?.name
-                  ? `Who ${item.contact.name}`
-                  : item.status
-                    ? statusLabel(item.status)
-                    : ""}
-                {item.category?.name ? ` · What ${item.category.name}` : ""}
+                {item.counterpartyAccount?.name
+                  ? `Transfer → ${item.counterpartyAccount.name}`
+                  : item.contact?.name
+                    ? `Who ${item.contact.name}`
+                    : item.status
+                      ? statusLabel(item.status)
+                      : ""}
+                {!item.counterpartyAccount?.name && item.category?.name
+                  ? ` · What ${item.category.name}`
+                  : ""}
                 {!effectiveFilters.accountId && item.account?.name
                   ? ` · ${item.account.name}`
                   : ""}
