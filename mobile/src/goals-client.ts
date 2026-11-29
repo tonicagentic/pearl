@@ -58,6 +58,20 @@ export async function fetchGoalWorkspace(
   return { ...data, updates: data.updates ?? [] };
 }
 
+export type GoalStatusSummaryDto = {
+  readonly progressStatus: GoalProgressStatus | null;
+  readonly overview: string;
+};
+
+/** Latest progress status + LLM overview of recent activity. */
+export async function fetchGoalStatusSummary(
+  goalId: string,
+): Promise<GoalStatusSummaryDto> {
+  return authedJson<GoalStatusSummaryDto>(
+    `/api/goals/${encodeURIComponent(goalId)}/status-summary`,
+  );
+}
+
 export async function createGoalRequest(input: {
   readonly title: string;
   readonly projectId?: string | null;

@@ -5,7 +5,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { EllipsisIcon, ShareIcon } from "lucide-react-native";
 import Animated, {
@@ -64,6 +64,14 @@ export function NoteEditorScreen({
   readonly noteId: string;
 }) {
   const navigation = useNavigation();
+  const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
+  const returnToRaw = params.returnTo;
+  const returnTo =
+    typeof returnToRaw === "string"
+      ? returnToRaw
+      : Array.isArray(returnToRaw)
+        ? returnToRaw[0]
+        : undefined;
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
@@ -383,9 +391,23 @@ export function NoteEditorScreen({
       ? "Saving…"
       : null;
 
+  const goBack = useCallback(() => {
+    if (returnTo?.startsWith("/")) {
+      router.replace(returnTo);
+      return;
+    }
+    if (router.canGoBack()) router.back();
+    else router.replace("/notes");
+  }, [returnTo]);
+
   if (!note) {
     return (
-      <ScreenChrome title="Note" leading="back" contentPaddingTop={0}>
+      <ScreenChrome
+        title="Note"
+        leading="back"
+        onBack={goBack}
+        contentPaddingTop={0}
+      >
         {error ? (
           <View className="flex-1 items-center justify-center px-5">
             <Text className="text-center text-sm text-destructive">{error}</Text>
@@ -403,6 +425,7 @@ export function NoteEditorScreen({
     <ScreenChrome
       title=""
       leading="back"
+      onBack={goBack}
       contentPaddingTop={0}
       actions={headerActions}
     >

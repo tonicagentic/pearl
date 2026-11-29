@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
+import { LiquidGlassShell } from "@/components/ui/liquid-glass";
+import { usePearlCardBackground } from "@/src/navigation-theme";
 
 const EDGE = 16;
 const FAB_SIZE = 56;
@@ -12,7 +14,7 @@ const FAB_SIZE = 56;
 /** List padding so rows clear the Magic Plus FAB. */
 export const TASK_MAGIC_PLUS_CLEARANCE = FAB_SIZE + 28;
 
-/** Bottom-right + control for Tasks home / smart lists. */
+/** Bottom-right liquid-glass + control for Tasks / Goals. */
 export function TaskMagicPlusFab({
   onPress,
   accessibilityLabel = "New task",
@@ -24,8 +26,8 @@ export function TaskMagicPlusFab({
   readonly hidden?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const primaryColor = useCSSVariable("--color-primary") as string | undefined;
-  const primaryForeground = useCSSVariable("--color-primary-foreground") as
+  const cardColor = usePearlCardBackground();
+  const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
   const restingPad = Math.max(insets.bottom, 12) + 4;
@@ -43,23 +45,24 @@ export function TaskMagicPlusFab({
           );
           onPress();
         }}
-        style={[styles.fab, { bottom: restingPad, right: EDGE }]}
+        style={({ pressed }) => [
+          styles.fab,
+          { bottom: restingPad, right: EDGE },
+          pressed ? styles.pressed : null,
+        ]}
       >
-        <View
-          style={[
-            styles.shell,
-            {
-              borderRadius: FAB_SIZE / 2,
-              backgroundColor: primaryColor ?? "#111111",
-            },
-          ]}
+        <LiquidGlassShell
+          interactive
+          fallbackColor={cardColor}
+          style={styles.shell}
+          contentStyle={styles.content}
         >
           <Icon
             as={PlusIcon}
             size={26}
-            color={primaryForeground ?? "#FFFFFF"}
+            color={foregroundColor ?? "#111111"}
           />
-        </View>
+        </LiquidGlassShell>
       </Pressable>
     </View>
   );
@@ -76,7 +79,15 @@ const styles = StyleSheet.create({
   shell: {
     width: FAB_SIZE,
     height: FAB_SIZE,
+    borderRadius: FAB_SIZE / 2,
+  },
+  content: {
+    width: FAB_SIZE,
+    height: FAB_SIZE,
     alignItems: "center",
     justifyContent: "center",
+  },
+  pressed: {
+    opacity: 0.85,
   },
 });
