@@ -1,11 +1,12 @@
-import { MoneyScreen } from "@/components/settings/money-screen";
+import { Redirect } from "expo-router";
+
 import { RequireSignedIn } from "@/src/require-signed-in";
 
-/** Settings → Money index. */
+/** Legacy Money hub → Banking (settings now lists Money sections directly). */
 export default function MoneyRoute() {
   return (
     <RequireSignedIn>
-      <MoneyScreen />
+      <Redirect href="/settings/money/bank-feeds" />
     </RequireSignedIn>
   );
 }

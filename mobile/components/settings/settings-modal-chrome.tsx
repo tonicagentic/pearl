@@ -42,6 +42,7 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   "connected-agents": "Connected agents",
   "self-host": "Self-host",
   money: "Finances",
+  chat: "Chat",
   answers: "Answers",
   drafting: "Drafting",
   research: "Research",

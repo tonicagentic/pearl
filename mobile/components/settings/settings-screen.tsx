@@ -6,22 +6,21 @@ import {
   BotIcon,
   BrainIcon,
   CalendarIcon,
-  CircleDollarSignIcon,
-  ClipboardListIcon,
+  Building2Icon,
   CloudIcon,
   Code2Icon,
   CoinsIcon,
-  FileSearchIcon,
-  FolderIcon,
   HardDriveIcon,
+  HomeIcon,
   ImageIcon,
   IdCardIcon,
+  LandmarkIcon,
   LayoutTemplateIcon,
+  ListTreeIcon,
   LogOutIcon,
   MailIcon,
-  MessageCircleQuestionIcon,
+  MessageCircleIcon,
   NotebookPenIcon,
-  PenLineIcon,
   ScanSearchIcon,
   ShapesIcon,
   SparklesIcon,
@@ -236,16 +235,48 @@ export function SettingsScreen() {
   );
   const showEmail = search.matches("Email", emailDetail);
   const showCalendar = search.matches("Calendar", calendarRowDetail);
-  const showWorkspaces = search.matches(
-    "Projects",
-    "Projects for chats",
+  const showBanking = search.matches(
+    "Banking",
+    "Bank feeds",
+    "Plaid",
+    "Money",
+    "Finances",
   );
-  const showMoney = search.matches("Money", "Finances", "Pearl Money");
-  const showAnswers = search.matches("Answers", "Web and connected accounts");
+  const showBooks = search.matches(
+    "Books",
+    "Chart of accounts",
+    "Merchants",
+    "Bank rules",
+    "Money",
+    "Finances",
+  );
+  const showMoneyTax = search.matches(
+    "Tax",
+    "Tax profile",
+    "Entities",
+    "Money",
+    "Finances",
+  );
+  const showLifestyle = search.matches(
+    "Lifestyle",
+    "Homes",
+    "Vehicles",
+    "Insurance",
+    "Money",
+    "Finances",
+  );
+  const showChat = search.matches(
+    "Chat",
+    "Answers",
+    "Plan",
+    "Drafting",
+    "Analysis",
+    "Web and connected accounts",
+    "Travel and how you plan",
+    "Writing and style",
+    "PDF, images, tables, text",
+  );
   const showResearch = search.matches("Research", "Deep research with citations");
-  const showPlan = search.matches("Plan", "Travel and how you plan");
-  const showDrafting = search.matches("Drafting", "Writing and style");
-  const showAnalysis = search.matches("Analysis", "PDF, images, tables, text");
   const showCoder = search.matches("Coder", "Build, PR, deploy");
   const showVisualize = search.matches(
     "Visualize",
@@ -284,9 +315,9 @@ export function SettingsScreen() {
 
   const showAccountSection =
     showAccount || showEmail || showCalendar || showNotifications;
-  const showAppsCard = showWorkspaces || showMoney;
-  const showThink =
-    showAnswers || showResearch || showPlan || showDrafting || showAnalysis;
+  const showMoneySection =
+    showBanking || showBooks || showMoneyTax || showLifestyle;
+  const showThink = showChat || showResearch;
   const showMake = showCoder || showVisualize || showDesign;
   const showAgent =
     showModels ||
@@ -363,51 +394,63 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {showAppsCard ? (
-          <SettingsCard>
-            {showWorkspaces ? (
+        {showMoneySection ? (
+          <Section title="Money">
+            {showBanking ? (
               <SettingsRow
                 icon={
-                  <Icon as={FolderIcon} className="size-5 text-amber-600" />
+                  <Icon as={LandmarkIcon} className="size-5 text-emerald-600" />
                 }
-                label="Projects"
-                detail="Organize chats"
-                onPress={() => router.navigate("/workspaces")}
-                showSeparator={showMoney}
+                label="Banking"
+                detail="Plaid and linked accounts"
+                onPress={() => router.push("/settings/money/bank-feeds")}
+                showSeparator={showBooks || showMoneyTax || showLifestyle}
               />
             ) : null}
-            {showMoney ? (
+            {showBooks ? (
               <SettingsRow
                 icon={
-                  <Icon
-                    as={CircleDollarSignIcon}
-                    className="size-5 text-emerald-500"
-                  />
+                  <Icon as={ListTreeIcon} className="size-5 text-sky-600" />
                 }
-                label="Money"
-                detail="Banks, chart of accounts, tax, and lifestyle"
-                onPress={() => router.push("/settings/money")}
+                label="Books"
+                detail="Chart of accounts, merchants, rules"
+                onPress={() => router.push("/settings/money/books")}
+                showSeparator={showMoneyTax || showLifestyle}
               />
             ) : null}
-          </SettingsCard>
+            {showMoneyTax ? (
+              <SettingsRow
+                icon={
+                  <Icon as={Building2Icon} className="size-5 text-rose-600" />
+                }
+                label="Tax"
+                detail="Filing profile and entities"
+                onPress={() => router.push("/settings/money/taxes")}
+                showSeparator={showLifestyle}
+              />
+            ) : null}
+            {showLifestyle ? (
+              <SettingsRow
+                icon={<Icon as={HomeIcon} className="size-5 text-teal-600" />}
+                label="Lifestyle"
+                detail="Homes, vehicles, insurance"
+                onPress={() => router.push("/settings/money/lifestyle")}
+              />
+            ) : null}
+          </Section>
         ) : null}
 
         {showThink ? (
           <Section title="Think">
-            {showAnswers ? (
+            {showChat ? (
               <SettingsRow
                 icon={
-                  <Icon
-                    as={MessageCircleQuestionIcon}
-                    className="size-5 text-sky-500"
-                  />
+                  <Icon as={MessageCircleIcon} className="size-5 text-sky-500" />
                 }
-                label="Answers"
-                detail="Web and connected accounts"
-                onPress={() => router.push("/settings/answers")}
-                showSeparator={
-                  showResearch || showPlan || showDrafting || showAnalysis
-                }
+                label="Chat"
+                detail="Answers, plan, drafting, analysis"
+                onPress={() => router.push("/settings/chat")}
+                showSeparator={showResearch}
               />
             ) : null}
             {showResearch ? (
@@ -418,42 +461,6 @@ export function SettingsScreen() {
                 label="Research"
                 detail="Deep research with citations"
                 onPress={() => router.push("/settings/research")}
-                showSeparator={showPlan || showDrafting || showAnalysis}
-              />
-            ) : null}
-            {showPlan ? (
-              <SettingsRow
-                icon={
-                  <Icon
-                    as={ClipboardListIcon}
-                    className="size-5 text-amber-500"
-                  />
-                }
-                label="Plan"
-                detail="Travel and how you plan"
-                onPress={() => router.push("/settings/plan")}
-                showSeparator={showDrafting || showAnalysis}
-              />
-            ) : null}
-            {showDrafting ? (
-              <SettingsRow
-                icon={
-                  <Icon as={PenLineIcon} className="size-5 text-indigo-500" />
-                }
-                label="Drafting"
-                detail="Writing and style"
-                onPress={() => router.push("/settings/drafting")}
-                showSeparator={showAnalysis}
-              />
-            ) : null}
-            {showAnalysis ? (
-              <SettingsRow
-                icon={
-                  <Icon as={FileSearchIcon} className="size-5 text-sky-600" />
-                }
-                label="Analysis"
-                detail="PDF, images, tables, text"
-                onPress={() => router.push("/settings/analysis")}
               />
             ) : null}
           </Section>

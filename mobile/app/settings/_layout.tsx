@@ -42,7 +42,13 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="money/index" options={{ title: "Money" }} />
         <Stack.Screen
           name="money/bank-feeds"
-          options={{ title: "Bank feeds" }}
+          options={{ title: "Banking" }}
+        />
+        <Stack.Screen name="money/books" options={{ title: "Books" }} />
+        <Stack.Screen name="money/taxes" options={{ title: "Tax" }} />
+        <Stack.Screen
+          name="money/lifestyle"
+          options={{ title: "Lifestyle" }}
         />
         <Stack.Screen
           name="money/chart-of-accounts"
@@ -73,6 +79,7 @@ export default function SettingsStackLayout() {
           options={{ title: "Vehicle" }}
         />
         <Stack.Screen name="money/insurance" options={{ title: "Insurance" }} />
+        <Stack.Screen name="chat" options={{ title: "Chat" }} />
         <Stack.Screen name="answers" options={{ title: "Answers" }} />
         <Stack.Screen name="drafting" options={{ title: "Drafting" }} />
         <Stack.Screen name="research" options={{ title: "Research" }} />
