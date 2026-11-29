@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { del, list } from "@vercel/blob";
 import { artifactsPrefix } from "@/agent/lib/artifacts";
-import { listUserProjectArtifactLinks } from "@/lib/db/project-artifacts";
+import {
+  deleteProjectArtifactLinksByPathname,
+  listUserProjectArtifactLinks,
+} from "@/lib/db/project-artifacts";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -108,6 +111,7 @@ export async function DELETE(request: Request) {
 
   try {
     await del(pathname);
+    await deleteProjectArtifactLinksByPathname(viewer.id, pathname);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

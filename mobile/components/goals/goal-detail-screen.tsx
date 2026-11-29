@@ -497,7 +497,12 @@ export function GoalDetailScreen({
   }, [goalId, reload, workspace?.goal.projectId]);
 
   const linkExistingNote = useCallback(() => {
-    void fetchAllNotes()
+    void queryClient
+      .fetchQuery({
+        queryKey: queryKeys.notes,
+        queryFn: fetchAllNotes,
+        staleTime: 60_000,
+      })
       .then((all) => {
         const linked = new Set((workspace?.notes ?? []).map((n) => n.id));
         const available = all.filter((note) => !linked.has(note.id));
@@ -514,7 +519,15 @@ export function GoalDetailScreen({
                 projectId:
                   workspace?.goal.projectId ?? note.projectId ?? null,
               })
-                .then(() => reload())
+                .then(() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.notes,
+                  });
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.note(note.id),
+                  });
+                  return reload();
+                })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -532,7 +545,7 @@ export function GoalDetailScreen({
           cause instanceof Error ? cause.message : "Could not load notes.",
         );
       });
-  }, [goalId, reload, workspace?.goal.projectId, workspace?.notes]);
+  }, [goalId, queryClient, reload, workspace?.goal.projectId, workspace?.notes]);
 
   const openNoteMenu = useCallback(() => {
     Alert.alert("Notes", undefined, [

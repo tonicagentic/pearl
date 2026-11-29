@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
@@ -15,7 +15,7 @@ import {
 
 /**
  * Notes hub body: list by updatedAt.
- * Used by the drawer Notes screen and the home empty-chat Notes tab.
+ * Used by the home empty-chat Notes tab (drawer Notes redirects to Library).
  */
 export function NotesHubBody({
   showCreateRow = false,
@@ -34,13 +34,8 @@ export function NotesHubBody({
   const notesQuery = useQuery({
     queryKey: queryKeys.notes,
     queryFn: fetchAllNotes,
+    staleTime: 60_000,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      void notesQuery.refetch();
-    }, [notesQuery.refetch]),
-  );
 
   const createNote = useCallback(() => {
     if (creating) return;
@@ -53,7 +48,7 @@ export function NotesHubBody({
           pathname: "/notes/[id]",
           params: {
             id: created.id,
-            returnTo: "/",
+            returnTo: "/library?kind=notes",
           },
         });
       })
@@ -129,7 +124,7 @@ export function NotesHubBody({
                     pathname: "/notes/[id]",
                     params: {
                       id: note.id,
-                      returnTo: "/",
+                      returnTo: "/library?kind=notes",
                     },
                   })
                 }

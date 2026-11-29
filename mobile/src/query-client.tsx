@@ -12,7 +12,9 @@ function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 15_000,
+        // Library / notes / quotes set 60s per-query; keep a modest default
+        // for hubs that still want relatively fresh lists.
+        staleTime: 30_000,
         retry: 1,
         refetchOnWindowFocus: true,
       },

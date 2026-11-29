@@ -16,12 +16,14 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import {
   BookmarkIcon,
   FileIcon,
+  FileTextIcon,
   ImageIcon,
+  PlusIcon,
   Trash2Icon,
 } from "lucide-react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,21 +37,29 @@ import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
-import { router } from "expo-router";
+import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
   artifactAuthHeaders,
   artifactContentUrl,
   deleteArtifact,
   downloadArtifactToCache,
   listArtifacts,
+  useArtifactImageUri,
   type ArtifactDto,
   type ProjectArtifactLinkDto,
 } from "@/src/artifacts-client";
+import { fetchAllGoals } from "@/src/goals-client";
 import {
   usePearlMutedBackground,
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
+import {
+  createNoteRequest,
+  fetchAllNotes,
+  type NoteSummaryDto,
+} from "@/src/notes-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { fetchProjects } from "@/src/projects-client";
 import {
   queryErrorMessage,
   queryKeys,
@@ -63,18 +73,49 @@ import {
 import { setPendingQuoteScroll } from "@/src/pending-quote-scroll";
 import { useStackSearch } from "@/src/use-stack-search";
 
-type KindFilter = "all" | "files" | "images" | "quotes" | "templates";
-type ProjectFilter = "all" | "unlinked" | { readonly projectId: string };
+type KindFilter =
+  | "all"
+  | "notes"
+  | "files"
+  | "images"
+  | "quotes"
+  | "templates";
 
-/** Principal Library: durable agent files, images, Quotes, and templates. */
+type ScopeFilter =
+  | "all"
+  | "unlinked"
+  | { readonly projectId: string }
+  | { readonly goalId: string };
+
+const LIBRARY_STALE_MS = 60_000;
+
+function parseKindParam(raw: string | string[] | undefined): KindFilter {
+  const value = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
+  if (
+    value === "notes" ||
+    value === "files" ||
+    value === "images" ||
+    value === "quotes" ||
+    value === "templates"
+  ) {
+    return value;
+  }
+  return "all";
+}
+
+/** Principal Library: notes, durable files/images, quotes, and templates. */
 export function LibraryScreen() {
   const queryClient = useQueryClient();
   const { onSelectChatFromDrawer } = usePearlDrawer();
   const { offline } = useNetworkStatus();
-  const [filter, setFilter] = useState<KindFilter>("all");
-  const [projectFilter, setProjectFilter] = useState<ProjectFilter>("all");
+  const params = useLocalSearchParams<{ kind?: string | string[] }>();
+  const [filter, setFilter] = useState<KindFilter>(() =>
+    parseKindParam(params.kind),
+  );
+  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [busyQuoteId, setBusyQuoteId] = useState<string | null>(null);
+  const [creatingNote, setCreatingNote] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [viewerOrigin, setViewerOrigin] = useState<ViewerOrigin | null>(null);
   const tileRefs = useRef(new Map<string, ElementRef<typeof View> | null>());
@@ -86,27 +127,48 @@ export function LibraryScreen() {
   const libraryQuery = useQuery({
     queryKey: queryKeys.library,
     queryFn: listArtifacts,
+    staleTime: LIBRARY_STALE_MS,
   });
 
   const quotesQuery = useQuery({
     queryKey: queryKeys.quotes,
     queryFn: () => listQuotes(),
+    staleTime: LIBRARY_STALE_MS,
   });
 
-  useFocusEffect(
-    useCallback(() => {
-      void libraryQuery.refetch();
-      void quotesQuery.refetch();
-    }, [libraryQuery.refetch, quotesQuery.refetch]),
-  );
+  const notesQuery = useQuery({
+    queryKey: queryKeys.notes,
+    queryFn: fetchAllNotes,
+    staleTime: LIBRARY_STALE_MS,
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: fetchProjects,
+    staleTime: LIBRARY_STALE_MS,
+  });
+
+  const goalsQuery = useQuery({
+    queryKey: queryKeys.goals,
+    queryFn: fetchAllGoals,
+    staleTime: LIBRARY_STALE_MS,
+  });
 
   const items = libraryQuery.data?.artifacts ?? null;
   const quotes = quotesQuery.data ?? null;
+  const notes = notesQuery.data ?? null;
   const projectLinks = libraryQuery.data?.projectLinks ?? [];
-  const showError = showQueryErrorBanner(
-    offline,
-    libraryQuery.error ?? quotesQuery.error,
-  );
+  const loadError =
+    libraryQuery.error ??
+    quotesQuery.error ??
+    notesQuery.error ??
+    projectsQuery.error ??
+    goalsQuery.error;
+  const showError = showQueryErrorBanner(offline, loadError);
+  const pending =
+    (items === null && libraryQuery.isPending) ||
+    (quotes === null && quotesQuery.isPending) ||
+    (notes === null && notesQuery.isPending);
 
   const deleteMutation = useMutation({
     mutationFn: deleteArtifact,
@@ -124,6 +186,9 @@ export function LibraryScreen() {
 
   const projectOptions = useMemo(() => {
     const byId = new Map<string, string>();
+    for (const project of projectsQuery.data ?? []) {
+      byId.set(project.id, project.name);
+    }
     for (const link of projectLinks) {
       if (!byId.has(link.projectId)) {
         byId.set(link.projectId, link.projectName);
@@ -132,7 +197,17 @@ export function LibraryScreen() {
     return [...byId.entries()]
       .map(([projectId, projectName]) => ({ projectId, projectName }))
       .sort((a, b) => a.projectName.localeCompare(b.projectName));
-  }, [projectLinks]);
+  }, [projectLinks, projectsQuery.data]);
+
+  const goalOptions = useMemo(() => {
+    return [...(goalsQuery.data ?? [])]
+      .map((goal) => ({
+        goalId: goal.id,
+        title: goal.title,
+        projectId: goal.projectId,
+      }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }, [goalsQuery.data]);
 
   const linkedPathnames = useMemo(() => {
     const set = new Set<string>();
@@ -140,27 +215,60 @@ export function LibraryScreen() {
     return set;
   }, [projectLinks]);
 
-  const pathnamesForProject = useMemo(() => {
-    if (typeof projectFilter !== "object") return null;
+  const pathnamesForScope = useMemo(() => {
+    if (scopeFilter === "all" || scopeFilter === "unlinked") return null;
+    if ("projectId" in scopeFilter) {
+      const set = new Set<string>();
+      for (const link of projectLinks) {
+        if (link.projectId === scopeFilter.projectId) {
+          set.add(link.pathname);
+        }
+      }
+      return set;
+    }
+    const goal = goalOptions.find((row) => row.goalId === scopeFilter.goalId);
+    if (!goal?.projectId) return new Set<string>();
     const set = new Set<string>();
     for (const link of projectLinks) {
-      if (link.projectId === projectFilter.projectId) {
-        set.add(link.pathname);
-      }
+      if (link.projectId === goal.projectId) set.add(link.pathname);
     }
     return set;
-  }, [projectFilter, projectLinks]);
+  }, [goalOptions, projectLinks, scopeFilter]);
+
+  const scopedNotes = useMemo(() => {
+    if (filter === "files" || filter === "images" || filter === "quotes" || filter === "templates") {
+      return [];
+    }
+    const rows = notes ?? [];
+    return rows.filter((note) => {
+      if (scopeFilter === "unlinked") {
+        if (note.projectId != null || note.goalId != null) return false;
+      } else if (typeof scopeFilter === "object" && "projectId" in scopeFilter) {
+        if (note.projectId !== scopeFilter.projectId) return false;
+      } else if (typeof scopeFilter === "object" && "goalId" in scopeFilter) {
+        if (note.goalId !== scopeFilter.goalId) return false;
+      }
+      if (!search.active) return true;
+      return search.matches(note.title, note.projectName);
+    });
+  }, [filter, notes, scopeFilter, search.active, search.matches]);
 
   const visible = useMemo(() => {
-    if (filter === "quotes" || filter === "templates") return [];
+    if (
+      filter === "quotes" ||
+      filter === "templates" ||
+      filter === "notes"
+    ) {
+      return [];
+    }
     const rows = items ?? [];
     return rows.filter((item) => {
       if (filter === "images" && item.kind !== "image") return false;
       if (filter === "files" && item.kind !== "file") return false;
-      if (projectFilter === "unlinked") {
+      if (scopeFilter === "unlinked") {
         if (linkedPathnames.has(item.pathname)) return false;
-      } else if (pathnamesForProject) {
-        if (!pathnamesForProject.has(item.pathname)) return false;
+      } else if (pathnamesForScope) {
+        if (!pathnamesForScope.has(item.pathname)) return false;
       }
       if (!search.active) return true;
       return search.matches(item.basename);
@@ -168,22 +276,30 @@ export function LibraryScreen() {
   }, [
     items,
     filter,
-    projectFilter,
+    scopeFilter,
     linkedPathnames,
-    pathnamesForProject,
+    pathnamesForScope,
     search.active,
     search.matches,
   ]);
 
   const visibleQuotes = useMemo(() => {
-    if (filter === "files" || filter === "images" || filter === "templates") {
+    if (scopeFilter !== "all") return [];
+    if (
+      filter === "files" ||
+      filter === "images" ||
+      filter === "templates" ||
+      filter === "notes"
+    ) {
       return [];
     }
     const rows = quotes ?? [];
     return rows.filter((quote) =>
       search.matches(quote.text, quote.chatTitle),
     );
-  }, [quotes, filter, search.matches]);
+  }, [quotes, filter, scopeFilter, search.matches]);
+
+  const showTemplates = filter === "templates" && scopeFilter === "all";
 
   const images = useMemo(
     () => visible.filter((item) => item.kind === "image"),
@@ -194,28 +310,82 @@ export function LibraryScreen() {
     [visible],
   );
 
-  const openItem = useCallback(async (item: ArtifactDto) => {
-    setBusyPath(item.pathname);
-    try {
-      const file = await downloadArtifactToCache(item);
-      if (Platform.OS === "ios") {
-        await Share.share({ url: file.uri, title: item.basename });
-        return;
-      }
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(file.uri, { dialogTitle: item.basename });
-        return;
-      }
-      await Share.share({ message: item.basename, title: item.basename });
-    } catch (cause) {
-      Alert.alert(
-        "Could not open",
-        cause instanceof Error ? cause.message : "Try again.",
-      );
-    } finally {
-      setBusyPath(null);
+  const openFile = useCallback((item: ArtifactDto) => {
+    if (item.kind === "image") return;
+    if (isEditableCanvasPath(item.basename)) {
+      router.push({
+        pathname: "/library/file",
+        params: { pathname: item.pathname },
+      });
+      return;
     }
+    void (async () => {
+      setBusyPath(item.pathname);
+      try {
+        const file = await downloadArtifactToCache(item);
+        if (Platform.OS === "ios") {
+          await Share.share({ url: file.uri, title: item.basename });
+          return;
+        }
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(file.uri, { dialogTitle: item.basename });
+          return;
+        }
+        await Share.share({ message: item.basename, title: item.basename });
+      } catch (cause) {
+        Alert.alert(
+          "Could not open",
+          cause instanceof Error ? cause.message : "Try again.",
+        );
+      } finally {
+        setBusyPath(null);
+      }
+    })();
   }, []);
+
+  const openNote = useCallback((note: NoteSummaryDto) => {
+    router.push({
+      pathname: "/notes/[id]",
+      params: {
+        id: note.id,
+        returnTo: "/library",
+      },
+    });
+  }, []);
+
+  const createNote = useCallback(() => {
+    if (creatingNote) return;
+    setCreatingNote(true);
+    const projectId =
+      typeof scopeFilter === "object" && "projectId" in scopeFilter
+        ? scopeFilter.projectId
+        : undefined;
+    const goalId =
+      typeof scopeFilter === "object" && "goalId" in scopeFilter
+        ? scopeFilter.goalId
+        : undefined;
+    void createNoteRequest({
+      ...(projectId ? { projectId } : {}),
+      ...(goalId ? { goalId } : {}),
+    })
+      .then((created) => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
+        router.push({
+          pathname: "/notes/[id]",
+          params: {
+            id: created.id,
+            returnTo: "/library",
+          },
+        });
+      })
+      .catch((cause) => {
+        Alert.alert(
+          "Could not create note",
+          cause instanceof Error ? cause.message : "Try again.",
+        );
+      })
+      .finally(() => setCreatingNote(false));
+  }, [creatingNote, queryClient, scopeFilter]);
 
   const openImageViewer = useCallback(
     async (item: ArtifactDto, index: number) => {
@@ -339,10 +509,25 @@ export function LibraryScreen() {
   const cols = width >= 700 ? 3 : 2;
   const tile = (width - pad * 2 - gap * (cols - 1)) / cols;
 
+  const empty =
+    scopedNotes.length === 0 &&
+    visible.length === 0 &&
+    visibleQuotes.length === 0 &&
+    !showTemplates;
+
   return (
     <ScreenChrome
       title="Library"
       leading="drawer"
+      actions={[
+        {
+          label: "New note",
+          systemImage: "plus",
+          icon: PlusIcon,
+          onPress: createNote,
+          disabled: creatingNote,
+        },
+      ]}
       search={{
         placeholder: "Search library",
         hideWhenScrolling: true,
@@ -356,6 +541,7 @@ export function LibraryScreen() {
           {(
             [
               ["all", "All"],
+              ["notes", "Notes"],
               ["files", "Files"],
               ["images", "Images"],
               ["quotes", "Quotes"],
@@ -383,7 +569,7 @@ export function LibraryScreen() {
           })}
         </View>
 
-        {filter !== "quotes" ? (
+        {filter !== "quotes" && filter !== "templates" ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -391,26 +577,39 @@ export function LibraryScreen() {
             contentContainerClassName="gap-1.5 px-5 pb-3"
           >
             <FilterChip
-              label="All projects"
-              selected={projectFilter === "all"}
-              onPress={() => setProjectFilter("all")}
+              label="All"
+              selected={scopeFilter === "all"}
+              onPress={() => setScopeFilter("all")}
             />
             <FilterChip
               label="Unlinked"
-              selected={projectFilter === "unlinked"}
-              onPress={() => setProjectFilter("unlinked")}
+              selected={scopeFilter === "unlinked"}
+              onPress={() => setScopeFilter("unlinked")}
             />
             {projectOptions.map((project) => (
               <FilterChip
-                key={project.projectId}
+                key={`project:${project.projectId}`}
                 label={project.projectName}
                 selected={
-                  typeof projectFilter === "object" &&
-                  projectFilter.projectId === project.projectId
+                  typeof scopeFilter === "object" &&
+                  "projectId" in scopeFilter &&
+                  scopeFilter.projectId === project.projectId
                 }
                 onPress={() =>
-                  setProjectFilter({ projectId: project.projectId })
+                  setScopeFilter({ projectId: project.projectId })
                 }
+              />
+            ))}
+            {goalOptions.map((goal) => (
+              <FilterChip
+                key={`goal:${goal.goalId}`}
+                label={goal.title}
+                selected={
+                  typeof scopeFilter === "object" &&
+                  "goalId" in scopeFilter &&
+                  scopeFilter.goalId === goal.goalId
+                }
+                onPress={() => setScopeFilter({ goalId: goal.goalId })}
               />
             ))}
           </ScrollView>
@@ -422,21 +621,19 @@ export function LibraryScreen() {
             onPress={() => {
               void libraryQuery.refetch();
               void quotesQuery.refetch();
+              void notesQuery.refetch();
+              void projectsQuery.refetch();
+              void goalsQuery.refetch();
             }}
           >
             <Text variant="secondary" tone="destructive">
-              {queryErrorMessage(
-                libraryQuery.error ?? quotesQuery.error,
-                "Failed to load library.",
-              )}{" "}
-              Tap to retry.
+              {queryErrorMessage(loadError, "Failed to load library.")} Tap to
+              retry.
             </Text>
           </Pressable>
         ) : null}
 
-        {items === null &&
-        quotes === null &&
-        (libraryQuery.isPending || quotesQuery.isPending) ? (
+        {pending ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator />
           </View>
@@ -447,7 +644,7 @@ export function LibraryScreen() {
             contentContainerStyle={{ paddingBottom: 24 }}
             contentInsetAdjustmentBehavior="automatic"
           >
-            {filter === "templates" ? (
+            {showTemplates ? (
               <View className="py-2">
                 <Text variant="secondary" tone="muted" className="mb-3">
                   Add a ready-made role into one of your projects.
@@ -462,20 +659,62 @@ export function LibraryScreen() {
               </View>
             ) : null}
 
-            {filter !== "templates" &&
-            visible.length === 0 &&
-            visibleQuotes.length === 0 ? (
+            {empty ? (
               <Text variant="body" tone="muted" className="py-8 text-center">
-                {(items?.length ?? 0) > 0 || (quotes?.length ?? 0) > 0
+                {(items?.length ?? 0) > 0 ||
+                (quotes?.length ?? 0) > 0 ||
+                (notes?.length ?? 0) > 0
                   ? "No matches."
-                  : "Nothing in your library yet. When Pearl saves a file or generates an image, it shows up here. You can also highlight text in a chat reply and save it as a quote."}
+                  : "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here."}
               </Text>
             ) : null}
 
-            {visibleQuotes.length > 0 &&
-            filter !== "files" &&
-            filter !== "images" &&
-            filter !== "templates" ? (
+            {scopedNotes.length > 0 ? (
+              <View className="mb-6">
+                {filter === "all" ? (
+                  <Text
+                    variant="secondary"
+                    weight="medium"
+                    className="mb-2.5 uppercase tracking-wide"
+                  >
+                    Notes · {scopedNotes.length}
+                  </Text>
+                ) : null}
+                <View className="overflow-hidden rounded-2xl bg-muted/35">
+                  {scopedNotes.map((note, index) => (
+                    <View key={note.id}>
+                      {index > 0 ? (
+                        <View className="mx-4 h-px bg-border" />
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={note.title}
+                        className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
+                        onPress={() => openNote(note)}
+                      >
+                        <View className="size-8 items-center justify-center rounded-lg bg-muted">
+                          <Icon
+                            as={FileTextIcon}
+                            className="size-4 text-muted-foreground"
+                          />
+                        </View>
+                        <View className="min-w-0 flex-1">
+                          <Text variant="label" numberOfLines={1}>
+                            {note.title}
+                          </Text>
+                          <Text variant="caption" tone="muted">
+                            {formatSynced(note.updatedAt)}
+                            {note.projectName ? ` · ${note.projectName}` : ""}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {visibleQuotes.length > 0 ? (
               <View className="mb-6">
                 {filter === "all" ? (
                   <Text
@@ -550,7 +789,7 @@ export function LibraryScreen() {
               </View>
             ) : null}
 
-            {images.length > 0 && filter !== "files" && filter !== "quotes" ? (
+            {images.length > 0 ? (
               <View className="mb-6">
                 {filter === "all" ? (
                   <Text
@@ -569,45 +808,23 @@ export function LibraryScreen() {
                   }}
                 >
                   {images.map((item, index) => (
-                    <View
+                    <LibraryImageTile
                       key={item.pathname}
-                      ref={(node) => {
+                      item={item}
+                      tile={tile}
+                      mutedColor={mutedColor}
+                      onOpen={() => void openImageViewer(item, index)}
+                      onDelete={() => confirmDelete(item)}
+                      onRef={(node) => {
                         tileRefs.current.set(item.pathname, node);
                       }}
-                      style={{
-                        width: tile,
-                        borderRadius: 12,
-                        overflow: "hidden",
-                        backgroundColor: mutedColor,
-                      }}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={item.basename}
-                        onPress={() => void openImageViewer(item, index)}
-                        onLongPress={() => confirmDelete(item)}
-                      >
-                        <Image
-                          source={{
-                            uri: artifactContentUrl(item.pathname),
-                            headers: artifactAuthHeaders(),
-                          }}
-                          style={{ width: tile, height: tile }}
-                          resizeMode="cover"
-                        />
-                        <View className="px-2 py-1.5">
-                          <Text variant="caption" numberOfLines={1}>
-                            {item.basename}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    </View>
+                    />
                   ))}
                 </View>
               </View>
             ) : null}
 
-            {files.length > 0 && filter !== "images" && filter !== "quotes" ? (
+            {files.length > 0 ? (
               <View className="mb-4">
                 {filter === "all" ? (
                   <Text
@@ -626,7 +843,7 @@ export function LibraryScreen() {
                         accessibilityRole="button"
                         accessibilityLabel={item.basename}
                         className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
-                        onPress={() => void openItem(item)}
+                        onPress={() => openFile(item)}
                         disabled={busyPath === item.pathname}
                       >
                         <View className="size-8 items-center justify-center rounded-lg bg-muted">
@@ -680,6 +897,60 @@ export function LibraryScreen() {
         ) : null}
       </View>
     </ScreenChrome>
+  );
+}
+
+function LibraryImageTile({
+  item,
+  tile,
+  mutedColor,
+  onOpen,
+  onDelete,
+  onRef,
+}: {
+  readonly item: ArtifactDto;
+  readonly tile: number;
+  readonly mutedColor: string;
+  readonly onOpen: () => void;
+  readonly onDelete: () => void;
+  readonly onRef: (node: ElementRef<typeof View> | null) => void;
+}) {
+  const uri = useArtifactImageUri(item.pathname);
+  return (
+    <View
+      ref={onRef}
+      style={{
+        width: tile,
+        borderRadius: 12,
+        overflow: "hidden",
+        backgroundColor: mutedColor,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.basename}
+        onPress={onOpen}
+        onLongPress={onDelete}
+      >
+        <Image
+          source={
+            uri.startsWith("file:")
+              ? { uri }
+              : {
+                  uri: artifactContentUrl(item.pathname),
+                  headers: artifactAuthHeaders(),
+                }
+          }
+          style={{ width: tile, height: tile }}
+          resizeMode="cover"
+        />
+        <View className="px-2 py-1.5">
+          <Text variant="caption" numberOfLines={1}>
+            {item.basename}
+          </Text>
+        </View>
+      </Pressable>
+    </View>
   );
 }
 

@@ -6,7 +6,7 @@ import {
   View,
 } from "react-native";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EllipsisIcon, ShareIcon } from "lucide-react-native";
 import Animated, {
   runOnJS,
@@ -35,6 +35,7 @@ import {
   fetchNote,
   updateNoteRequest,
   type NoteDto,
+  type NoteSummaryDto,
 } from "@/src/notes-client";
 import { queryKeys } from "@/src/query-client";
 
@@ -78,7 +79,6 @@ export function NoteEditorScreen({
     | string
     | undefined;
 
-  const [note, setNote] = useState<NoteDto | null>(null);
   const [title, setTitle] = useState("");
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +86,7 @@ export function NoteEditorScreen({
   const [styleState, setStyleState] = useState<StyleState | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [hydratedId, setHydratedId] = useState<string | null>(null);
 
   const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
@@ -95,6 +96,14 @@ export function NoteEditorScreen({
   const savingRef = useRef(false);
   const flushGenerationRef = useRef(0);
   const keyboardHeight = useSharedValue(0);
+
+  const noteQuery = useQuery({
+    queryKey: queryKeys.note(noteId),
+    queryFn: () => fetchNote(noteId),
+    staleTime: 60_000,
+  });
+
+  const note = noteQuery.data ?? null;
 
   useEffect(() => {
     noteRef.current = note;
@@ -107,35 +116,48 @@ export function NoteEditorScreen({
   }, [markdown]);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const row = await fetchNote(noteId);
-        if (!cancelled) {
-          setNote(row);
-          setTitle(row.title);
-          setMarkdown(row.markdown);
-          titleRef.current = row.title;
-          markdownRef.current = row.markdown;
-          noteRef.current = row;
-          setError(null);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error ? cause.message : "Failed to load note.",
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [noteId]);
+    if (!note || hydratedId === note.id) return;
+    setTitle(note.title);
+    setMarkdown(note.markdown);
+    titleRef.current = note.title;
+    markdownRef.current = note.markdown;
+    noteRef.current = note;
+    setHydratedId(note.id);
+    setError(null);
+  }, [hydratedId, note]);
 
-  const invalidateNotes = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-  }, [queryClient]);
+  useEffect(() => {
+    if (noteQuery.error) {
+      setError(
+        noteQuery.error instanceof Error
+          ? noteQuery.error.message
+          : "Failed to load note.",
+      );
+    }
+  }, [noteQuery.error]);
+
+  const patchNoteCaches = useCallback(
+    (row: NoteDto) => {
+      queryClient.setQueryData(queryKeys.note(row.id), row);
+      queryClient.setQueryData<readonly NoteSummaryDto[]>(
+        queryKeys.notes,
+        (current) => {
+          if (!current) return current;
+          const summary: NoteSummaryDto = {
+            id: row.id,
+            projectId: row.projectId,
+            projectName: row.projectName,
+            goalId: row.goalId,
+            title: row.title,
+            updatedAt: row.updatedAt,
+          };
+          const without = current.filter((item) => item.id !== row.id);
+          return [summary, ...without];
+        },
+      );
+    },
+    [queryClient],
+  );
 
   const persistNow = useCallback(async (): Promise<boolean> => {
     const current = noteRef.current;
@@ -158,7 +180,6 @@ export function NoteEditorScreen({
       });
       if (flushGenerationRef.current === generation) {
         noteRef.current = row;
-        setNote(row);
         // Only snap draft if the user hasn't typed further since this save.
         if (
           (titleRef.current.trim() || noteRef.current?.title || "Note") ===
@@ -170,7 +191,7 @@ export function NoteEditorScreen({
           titleRef.current = row.title;
           markdownRef.current = row.markdown;
         }
-        invalidateNotes();
+        patchNoteCaches(row);
       }
       return true;
     } catch (cause) {
@@ -184,7 +205,7 @@ export function NoteEditorScreen({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [invalidateNotes, noteId]);
+  }, [noteId, patchNoteCaches]);
 
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -222,7 +243,8 @@ export function NoteEditorScreen({
       void updateNoteRequest(noteId, {
         title: sentTitle,
         markdown: sentMarkdown,
-      }).then(() => {
+      }).then((row) => {
+        queryClient.setQueryData(queryKeys.note(row.id), row);
         void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
       });
     };
@@ -334,9 +356,16 @@ export function NoteEditorScreen({
           }
           void deleteNoteRequest(noteId)
             .then(() => {
-              invalidateNotes();
+              queryClient.removeQueries({ queryKey: queryKeys.note(noteId) });
+              queryClient.setQueryData<readonly NoteSummaryDto[]>(
+                queryKeys.notes,
+                (current) =>
+                  current
+                    ? current.filter((item) => item.id !== noteId)
+                    : current,
+              );
               if (router.canGoBack()) router.back();
-              else router.replace("/notes");
+              else router.replace("/library?kind=notes");
             })
             .catch((cause) => {
               setError(
@@ -348,7 +377,7 @@ export function NoteEditorScreen({
         },
       },
     ]);
-  }, [invalidateNotes, noteId]);
+  }, [noteId, queryClient]);
 
   const shareNote = useCallback(() => {
     const shareTitle = titleRef.current.trim() || note?.title || "Note";
@@ -397,7 +426,7 @@ export function NoteEditorScreen({
       return;
     }
     if (router.canGoBack()) router.back();
-    else router.replace("/notes");
+    else router.replace("/library?kind=notes");
   }, [returnTo]);
 
   if (!note) {

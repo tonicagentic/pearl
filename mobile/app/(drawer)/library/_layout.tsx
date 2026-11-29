@@ -10,6 +10,7 @@ export default function LibraryStackLayout() {
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
         <Stack.Screen name="index" options={{ title: "Library" }} />
+        <Stack.Screen name="file" options={{ title: "File" }} />
       </Stack>
     </DrawerScene>
   );

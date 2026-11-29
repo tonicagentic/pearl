@@ -212,3 +212,20 @@ export async function unlinkArtifactFromProject(
     .returning({ id: projectArtifact.id });
   return deleted.length > 0;
 }
+
+/** Drop all project links for a deleted Library blob pathname. */
+export async function deleteProjectArtifactLinksByPathname(
+  userId: string,
+  pathname: string,
+): Promise<number> {
+  const deleted = await db
+    .delete(projectArtifact)
+    .where(
+      and(
+        eq(projectArtifact.userId, userId),
+        eq(projectArtifact.pathname, pathname),
+      ),
+    )
+    .returning({ id: projectArtifact.id });
+  return deleted.length;
+}

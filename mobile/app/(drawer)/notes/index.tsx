@@ -1,11 +1,6 @@
-import { NotesScreen } from "@/components/notes/notes-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
 
-/** Drawer → Notes hub. */
-export default function Notes() {
-  return (
-    <RequireSignedIn>
-      <NotesScreen />
-    </RequireSignedIn>
-  );
+/** Notes list lives in Library; keep /notes/[id] for the editor. */
+export default function NotesIndexRedirect() {
+  return <Redirect href="/library?kind=notes" />;
 }

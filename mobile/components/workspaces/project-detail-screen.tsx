@@ -517,7 +517,12 @@ export function ProjectDetailScreen({
 
   const linkLibraryArtifact = useCallback(() => {
     setError(null);
-    void listArtifacts()
+    void queryClient
+      .fetchQuery({
+        queryKey: queryKeys.library,
+        queryFn: listArtifacts,
+        staleTime: 60_000,
+      })
       .then(({ artifacts }) => {
         const linked = new Set(
           (workspace?.artifacts ?? []).map((row) => row.pathname),
@@ -537,7 +542,12 @@ export function ProjectDetailScreen({
             text: row.basename,
             onPress: () => {
               void linkProjectArtifactRequest(projectId, row.pathname)
-                .then(() => reload())
+                .then(() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.library,
+                  });
+                  return reload();
+                })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -555,7 +565,7 @@ export function ProjectDetailScreen({
           cause instanceof Error ? cause.message : "Could not load library.",
         );
       });
-  }, [projectId, reload, workspace?.artifacts]);
+  }, [projectId, queryClient, reload, workspace?.artifacts]);
 
   const linkExistingPin = useCallback(() => {
     void fetchWorkbenchPins()
@@ -1511,7 +1521,12 @@ export function ProjectDetailScreen({
                                     projectId,
                                     file.id,
                                   )
-                                    .then(() => reload())
+                                    .then(() => {
+                                      void queryClient.invalidateQueries({
+                                        queryKey: queryKeys.library,
+                                      });
+                                      return reload();
+                                    })
                                     .catch((cause) => {
                                       setError(
                                         cause instanceof Error

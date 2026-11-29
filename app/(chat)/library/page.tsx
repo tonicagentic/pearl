@@ -6,21 +6,29 @@ import { Loader2Icon } from "lucide-react";
 import { artifactsPrefix } from "@/agent/lib/artifacts";
 import { listAgentTemplates } from "@/lib/custom-agents/templates";
 import { listLibraryQuotes } from "@/lib/db/library-quotes";
+import { listAllGoals } from "@/lib/db/project-goals";
+import { listAllNotes } from "@/lib/db/project-notes";
+import { listUserProjectArtifactLinks } from "@/lib/db/project-artifacts";
+import { listProjects } from "@/lib/db/projects";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import {
   LibraryBrowser,
+  type LibraryGoalOption,
   type LibraryItem,
+  type LibraryProjectLink,
+  type LibraryProjectOption,
   type LibraryQuoteItem,
 } from "./library-browser";
+import type { ProjectNoteSummaryDto } from "@/lib/db/project-notes";
 
 export const metadata: Metadata = {
   title: "Library",
 };
 
 /**
- * Library: durable files/images, Quotes, and agent templates.
+ * Library: notes, durable files/images, Quotes, and agent templates.
  */
 export default function LibraryPage() {
   return (
@@ -54,10 +62,14 @@ async function ResolvedLibrary() {
   }
 
   let items: LibraryItem[] = [];
+  let projectLinks: LibraryProjectLink[] = [];
   let artifactsError: string | null = null;
 
   try {
-    const { blobs } = await list({ prefix });
+    const [{ blobs }, links] = await Promise.all([
+      list({ prefix }),
+      listUserProjectArtifactLinks(viewer.id),
+    ]);
     items = blobs.map((blob) => {
       const basename = blob.pathname.slice(prefix.length);
       return {
@@ -68,9 +80,10 @@ async function ResolvedLibrary() {
         kind: artifactKindFromBasename(basename),
       };
     });
+    projectLinks = [...links];
   } catch {
     artifactsError =
-      "Files and images could not be loaded. Quotes below may still be available.";
+      "Files and images could not be loaded. Notes and quotes below may still be available.";
   }
 
   let quotes: LibraryQuoteItem[] = [];
@@ -80,7 +93,32 @@ async function ResolvedLibrary() {
     quotes = [...(await listLibraryQuotes(viewer.id))];
   } catch {
     quotesError =
-      "Quotes could not be loaded. Files and images above may still be available.";
+      "Quotes could not be loaded. Files and notes above may still be available.";
+  }
+
+  let notes: ProjectNoteSummaryDto[] = [];
+  let notesError: string | null = null;
+  try {
+    notes = [...(await listAllNotes(viewer.id))];
+  } catch {
+    notesError = "Notes could not be loaded.";
+  }
+
+  let projects: LibraryProjectOption[] = [];
+  let goals: LibraryGoalOption[] = [];
+  try {
+    const [projectRows, goalRows] = await Promise.all([
+      listProjects(viewer.id),
+      listAllGoals(viewer.id),
+    ]);
+    projects = projectRows.map((row) => ({ id: row.id, name: row.name }));
+    goals = goalRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      projectId: row.projectId,
+    }));
+  } catch {
+    // Scope chips degrade gracefully without projects/goals.
   }
 
   const templates = await listAgentTemplates(viewer.id);
@@ -90,18 +128,25 @@ async function ResolvedLibrary() {
       <header>
         <h1 className="text-lg font-semibold">Library</h1>
         <p className="text-sm text-muted-foreground">
-          Files and images Pearl saved to durable storage, quotes from chat,
-          and agent templates you can add into a project.
+          Notes, files and images Pearl saved to durable storage, quotes from
+          chat, and agent templates you can add into a project.
         </p>
       </header>
 
-      <LibraryBrowser
-        initialItems={items}
-        initialQuotes={quotes}
-        templates={templates}
-        artifactsError={artifactsError}
-        quotesError={quotesError}
-      />
+      <Suspense fallback={<LibraryFallback />}>
+        <LibraryBrowser
+          initialItems={items}
+          initialQuotes={quotes}
+          initialNotes={notes}
+          projectLinks={projectLinks}
+          projects={projects}
+          goals={goals}
+          templates={templates}
+          artifactsError={artifactsError}
+          quotesError={quotesError}
+          notesError={notesError}
+        />
+      </Suspense>
     </>
   );
 }
