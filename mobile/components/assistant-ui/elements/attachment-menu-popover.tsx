@@ -389,7 +389,7 @@ export function AttachmentMenu({
           justifyContent: "center",
         }}
       >
-        <Pressable
+        <GHPressable
           accessibilityRole="button"
           accessibilityLabel="Add attachment"
           accessibilityState={{ disabled }}
@@ -411,7 +411,7 @@ export function AttachmentMenu({
             className="text-foreground"
             strokeWidth={1.75}
           />
-        </Pressable>
+        </GHPressable>
       </View>
 
       {Platform.OS === "ios" ? (

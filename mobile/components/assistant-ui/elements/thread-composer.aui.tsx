@@ -95,6 +95,7 @@ import {
   useState,
   type FC,
 } from "react";
+import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import {
   AccessibilityInfo,
   type NativeScrollEvent,
@@ -757,6 +758,9 @@ const Composer: FC<{
       marginTop: interpolate(progress, [0, 1], [0, 6]),
       height: COMPOSER_MIN_INPUT,
       alignItems: "center" as const,
+      // Above the absolute text field so + / send stay tappable when the
+      // field's frame still covers this row (width opens before height).
+      zIndex: 3,
     };
   });
 
@@ -928,6 +932,11 @@ const Composer: FC<{
         <Animated.ScrollView
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="always"
+          // A bouncing scroll view otherwise waits, then cancels the + / send
+          // press. Buttons must win a stationary tap; drag-to-dismiss still
+          // starts on the shell around them.
+          delaysContentTouches={false}
+          canCancelContentTouches={false}
           alwaysBounceVertical
           bounces
           scrollsToTop={false}
@@ -977,6 +986,7 @@ const Composer: FC<{
                       style={inputSpacerStyle}
                     />
                     <Animated.View
+                      pointerEvents="box-none"
                       className="aui-composer-action-wrapper flex-row items-center"
                       style={actionRowStyle}
                     >
@@ -989,6 +999,7 @@ const Composer: FC<{
                         disabled={preparingAttachment}
                       />
                       <View
+                        pointerEvents="none"
                         style={{ flexGrow: 1, flexBasis: 0, minWidth: 8 }}
                       />
                       <ComposerTrailingControls
@@ -1047,12 +1058,25 @@ const ComposerTrailingControls: FC<{
     hasSubmission,
   });
   const isIos = Platform.OS === "ios";
+  // iOS composer lives in a dismiss ScrollView. Gesture-handler presses win
+  // that arena; Android keeps the styled RN pressable. className on the
+  // gesture pressable is not guaranteed, so the iOS hit box is explicit.
+  const Control = isIos ? GesturePressable : Pressable;
+  const aui = useAui();
+  const controlStyle = isIos
+    ? {
+        width: 32,
+        height: 32,
+        alignItems: "center" as const,
+        justifyContent: "center" as const,
+      }
+    : undefined;
 
   return (
     <View className="flex-row items-center">
       {showSendOrLive ? (
         isEmpty ? (
-          <Pressable
+          <Control
             accessibilityRole="button"
             accessibilityLabel="Start live conversation"
             disabled={preparingAttachment}
@@ -1064,7 +1088,11 @@ const ComposerTrailingControls: FC<{
                 ? "size-8"
                 : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
             )}
-            style={preparingAttachment ? { opacity: 0.5 } : undefined}
+            style={
+              preparingAttachment
+                ? [controlStyle, { opacity: 0.5 }]
+                : controlStyle
+            }
           >
             {isIos ? (
               <View className="size-8 items-center justify-center rounded-full border border-border/60 bg-primary">
@@ -1079,18 +1107,23 @@ const ComposerTrailingControls: FC<{
                 className="text-primary-foreground size-4"
               />
             )}
-          </Pressable>
+          </Control>
         ) : (
-          <ComposerPrimitive.Send
+          <Control
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
             disabled={preparingAttachment || (isIos && !canSend)}
+            hitSlop={isIos ? iosComposerHitSlop : iconButtonHitSlop}
+            onPress={() => {
+              aui.composer.send();
+            }}
             className={cn(
               "aui-composer-send items-center justify-center",
               isIos
                 ? "size-8"
                 : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
             )}
-            hitSlop={isIos ? iosComposerHitSlop : iconButtonHitSlop}
-            accessibilityLabel="Send message"
+            style={controlStyle}
           >
             {isIos ? (
               <View className="size-8 items-center justify-center rounded-full border border-border/60 bg-primary">
@@ -1110,21 +1143,26 @@ const ComposerTrailingControls: FC<{
                 className="aui-composer-send-icon text-primary-foreground size-4"
               />
             )}
-          </ComposerPrimitive.Send>
+          </Control>
         )
       ) : null}
       {showCancel ? (
-        <ComposerPrimitive.Cancel
+        <Control
+          accessibilityRole="button"
+          accessibilityLabel={
+            isSending ? "Cancel sending" : "Stop generating"
+          }
+          hitSlop={isIos ? iosComposerHitSlop : iconButtonHitSlop}
+          onPress={() => {
+            aui.composer.cancel();
+          }}
           className={cn(
             "aui-composer-cancel items-center justify-center",
             isIos
               ? "size-8"
               : "bg-primary active:bg-primary/90 size-11 rounded-full",
           )}
-          hitSlop={isIos ? iosComposerHitSlop : iconButtonHitSlop}
-          accessibilityLabel={
-            isSending ? "Cancel sending" : "Stop generating"
-          }
+          style={controlStyle}
         >
           {isIos ? (
             <View className="size-8 items-center justify-center rounded-full border border-border/60 bg-primary">
@@ -1133,7 +1171,7 @@ const ComposerTrailingControls: FC<{
           ) : (
             <View className="aui-composer-cancel-icon bg-primary-foreground size-3 rounded-[2px]" />
           )}
-        </ComposerPrimitive.Cancel>
+        </Control>
       ) : null}
     </View>
   );
