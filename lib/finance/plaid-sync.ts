@@ -8,6 +8,7 @@ import {
   shouldRefreshPlaidItem,
 } from "./plaid-freshness";
 import { ensurePlaidItemWebhook } from "./plaid-webhook";
+import { ensureDefaultChartOfAccounts } from "./default-chart";
 import { revalidateFinanceSpend } from "./spend-cache";
 
 /** Map Plaid API errors to a `plaid_items.status` value. */
@@ -114,6 +115,7 @@ export async function syncPlaidTransactions(plaidItemId: string) {
   let modified = 0;
   let removed = 0;
 
+  await ensureDefaultChartOfAccounts();
   const inbox = await prisma.category.findUnique({ where: { slug: "uncategorized" } });
 
   while (hasMore) {

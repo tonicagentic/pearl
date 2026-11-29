@@ -891,6 +891,8 @@ export const financeMerchants = finance.table(
     id: id(),
     userId: userId(),
     name: text("name").notNull(),
+    /** Brand website host for favicons, e.g. starbucks.com — nullable when unknown. */
+    domain: text("domain"),
     defaultContactId: text("default_contact_id").references(
       () => financeContacts.id,
       { onDelete: "set null" },

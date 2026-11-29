@@ -23,6 +23,7 @@ import {
   type FinanceContact,
   type FinanceMerchant,
 } from "@/components/finances/api";
+import { MerchantMark } from "@/components/finances/merchant-mark";
 
 type Segment = "merchants" | "contacts" | "rules";
 
@@ -352,17 +353,24 @@ export function ClassifyPanel() {
             {merchants.map((m) => (
               <li key={m.id} className="flex flex-col gap-2 px-3 py-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium">{m.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      Who: {m.defaultContact?.name ?? "—"} · What:{" "}
-                      {m.defaultCategory?.name ?? "—"}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      Keys:{" "}
-                      {m.keys.length
-                        ? m.keys.map((k) => k.key).join(", ")
-                        : "none"}
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <MerchantMark
+                      domain={m.domain}
+                      categorySlug={m.defaultCategory?.slug}
+                      className="mt-0.5"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium">{m.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        Who: {m.defaultContact?.name ?? "—"} · What:{" "}
+                        {m.defaultCategory?.name ?? "—"}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Keys:{" "}
+                        {m.keys.length
+                          ? m.keys.map((k) => k.key).join(", ")
+                          : "none"}
+                      </div>
                     </div>
                   </div>
                   <div className="flex gap-2">

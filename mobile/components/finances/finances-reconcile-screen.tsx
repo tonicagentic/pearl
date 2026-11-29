@@ -17,9 +17,45 @@ import {
   fetchUncleared,
   patchFinanceTransaction,
   reconcileFinanceAccount,
+  runFinanceClassify,
+  type UnclearedItem,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
+
+type RuleSection = {
+  key: string;
+  title: string;
+  sortOrder: number;
+  rows: UnclearedItem[];
+};
+
+function groupByRule(items: UnclearedItem[]): RuleSection[] {
+  const map = new Map<string, RuleSection>();
+  for (const row of items) {
+    const key = row.ruleMatch?.id ?? "__unmatched__";
+    const title = row.ruleMatch?.name ?? "Unmatched";
+    const sortOrder = row.ruleMatch?.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const existing = map.get(key);
+    if (existing) existing.rows.push(row);
+    else map.set(key, { key, title, sortOrder, rows: [row] });
+  }
+  const sections = [...map.values()].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    if (a.key === "__unmatched__") return 1;
+    if (b.key === "__unmatched__") return -1;
+    return a.title.localeCompare(b.title);
+  });
+  for (const section of sections) {
+    section.rows.sort((a, b) => {
+      const aInbox = !a.category || a.category.slug === "uncategorized" ? 0 : 1;
+      const bInbox = !b.category || b.category.slug === "uncategorized" ? 0 : 1;
+      if (aInbox !== bInbox) return aInbox - bInbox;
+      return b.date.localeCompare(a.date);
+    });
+  }
+  return sections;
+}
 
 export function FinancesReconcilePanel({
   initialAccountId = "",
@@ -30,10 +66,13 @@ export function FinancesReconcilePanel({
   const [accountId, setAccountId] = useState(initialAccountId);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [runningClassify, setRunningClassify] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const borderColor = useCSSVariable("--color-border") as string | undefined;
 
   useEffect(() => {
     if (initialAccountId) {
@@ -92,170 +131,220 @@ export function FinancesReconcilePanel({
   );
 
   const items = unclearedQuery.data?.items ?? [];
+  const sections = useMemo(() => groupByRule(items), [items]);
+
+  const refresh = async () => {
+    await Promise.all([accountsQuery.refetch(), unclearedQuery.refetch()]);
+  };
 
   return (
     <View className="gap-0 pb-2">
-        <Text variant="title" className="mb-1">
-          Reconcile
-        </Text>
-        <Text variant="body" tone="muted" className="mb-4">
-          Categorize uncleared lines, then clear them.
-        </Text>
-
-        {(showQueryErrorBanner(
-          offline,
-          accountsQuery.error || unclearedQuery.error,
-        ) ||
-          error) && (
-          <Text variant="body" className="mb-3 text-rose-600">
-            {error ??
-              queryErrorMessage(
-                accountsQuery.error || unclearedQuery.error,
-                "Could not load reconcile.",
-              )}
+      <View className="mb-3 flex-row items-start justify-between gap-3">
+        <View style={{ flex: 1 }}>
+          <Text variant="title" className="mb-1">
+            Reconcile
           </Text>
-        )}
-
-        <View className="mb-4 gap-2 rounded-2xl border border-border p-4">
-          <Text variant="label">Account</Text>
-          {(accountsQuery.data?.accounts ?? []).map((a) => (
-            <Pressable
-              key={a.id}
-              onPress={() => {
-                setAccountId(a.id);
-                setSelected(new Set());
-              }}
-              className="rounded-xl border border-border px-3 py-2"
-            >
-              <Text
-                variant="body"
-                weight={a.id === effectiveAccountId ? "medium" : "regular"}
-              >
-                {a.name}
-                {a.needsReconcile ? ` (${a.unclearedCount})` : ""}
-              </Text>
-            </Pressable>
-          ))}
-          {account ? (
-            <Text variant="caption" tone="muted">
-              Statement {account.balanceLabel} · books {account.booksBalanceLabel}
-            </Text>
-          ) : null}
+          <Text variant="body" tone="muted">
+            Grouped by bank rules. Run classify to apply rules and auto-clear.
+          </Text>
         </View>
+      </View>
 
-        <View className="mb-3 flex-row flex-wrap gap-2">
-          <Button
-            label="Select categorized"
-            variant="secondary"
-            onPress={() =>
-              setSelected(
-                new Set(
-                  items
-                    .filter(
-                      (i) => i.category && i.category.slug !== "uncategorized",
-                    )
-                    .map((i) => i.id),
+      <Button
+        label={runningClassify ? "Running…" : "Run classify"}
+        loading={runningClassify}
+        className="mb-3"
+        onPress={() => {
+          setRunningClassify(true);
+          setError(null);
+          setSummary(null);
+          void runFinanceClassify()
+            .then((result) => {
+              setSummary(
+                `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · cleared ${result.reconcile.clearedCount}`,
+              );
+              setSelected(new Set());
+              return refresh();
+            })
+            .catch((err) =>
+              setError(
+                err instanceof Error ? err.message : "Could not run classify.",
+              ),
+            )
+            .finally(() => setRunningClassify(false));
+        }}
+      />
+
+      {summary ? (
+        <Text variant="secondary" className="mb-3">
+          {summary}
+        </Text>
+      ) : null}
+
+      {(showQueryErrorBanner(
+        offline,
+        accountsQuery.error || unclearedQuery.error,
+      ) ||
+        error) && (
+        <Text variant="body" className="mb-3 text-rose-600">
+          {error ??
+            queryErrorMessage(
+              accountsQuery.error || unclearedQuery.error,
+              "Could not load reconcile.",
+            )}
+        </Text>
+      )}
+
+      <View className="mb-4 gap-2 rounded-2xl border border-border p-4">
+        <Text variant="label">Account</Text>
+        {(accountsQuery.data?.accounts ?? []).map((a) => (
+          <Pressable
+            key={a.id}
+            onPress={() => {
+              setAccountId(a.id);
+              setSelected(new Set());
+            }}
+            className="rounded-xl border border-border px-3 py-2"
+          >
+            <Text
+              variant="body"
+              weight={a.id === effectiveAccountId ? "medium" : "regular"}
+            >
+              {a.name}
+              {a.needsReconcile ? ` (${a.unclearedCount})` : ""}
+            </Text>
+          </Pressable>
+        ))}
+        {account ? (
+          <Text variant="caption" tone="muted">
+            Statement {account.balanceLabel} · books {account.booksBalanceLabel}
+          </Text>
+        ) : null}
+      </View>
+
+      <View className="mb-3 flex-row flex-wrap gap-2">
+        <Button
+          label="Select categorized"
+          variant="secondary"
+          onPress={() =>
+            setSelected(
+              new Set(
+                items
+                  .filter(
+                    (i) => i.category && i.category.slug !== "uncategorized",
+                  )
+                  .map((i) => i.id),
+              ),
+            )
+          }
+        />
+        <Button
+          label={`Clear selected (${selected.size})`}
+          loading={busy}
+          onPress={() => {
+            if (!effectiveAccountId || selected.size === 0) return;
+            setBusy(true);
+            setError(null);
+            void reconcileFinanceAccount(effectiveAccountId, [...selected])
+              .then((result) => {
+                const skipped = selected.size - result.updated;
+                if (skipped > 0) {
+                  setError(`Cleared ${result.updated}; skipped ${skipped}.`);
+                }
+                setSelected(new Set());
+                return refresh();
+              })
+              .catch((err) =>
+                setError(
+                  err instanceof Error ? err.message : "Could not clear.",
                 ),
               )
-            }
-          />
-          <Button
-            label={`Clear selected (${selected.size})`}
-            loading={busy}
-            onPress={() => {
-              if (!effectiveAccountId || selected.size === 0) return;
-              setBusy(true);
-              setError(null);
-              void reconcileFinanceAccount(effectiveAccountId, [...selected])
-                .then((result) => {
-                  const skipped = selected.size - result.updated;
-                  if (skipped > 0) {
-                    setError(
-                      `Cleared ${result.updated}; skipped ${skipped}.`,
-                    );
-                  }
-                  setSelected(new Set());
-                  return Promise.all([
-                    accountsQuery.refetch(),
-                    unclearedQuery.refetch(),
-                  ]);
-                })
-                .catch((err) =>
-                  setError(
-                    err instanceof Error ? err.message : "Could not clear.",
-                  ),
-                )
-                .finally(() => setBusy(false));
-            }}
-          />
-        </View>
+              .finally(() => setBusy(false));
+          }}
+        />
+      </View>
 
-        {unclearedQuery.isPending && !unclearedQuery.data ? (
-          <ActivityIndicator color={mutedColor} />
-        ) : items.length === 0 ? (
-          <Text variant="body" tone="muted">
-            No uncleared transactions.
-          </Text>
-        ) : (
-          items.map((row) => {
-            const inbox =
-              !row.category || row.category.slug === "uncategorized";
-            return (
-              <View
-                key={row.id}
-                className="mb-3 gap-2 rounded-2xl border border-border p-3"
-              >
-                <Pressable
-                  onPress={() => {
-                    if (inbox) return;
-                    setSelected((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(row.id)) next.delete(row.id);
-                      else next.add(row.id);
-                      return next;
-                    });
-                  }}
+      {unclearedQuery.isPending && !unclearedQuery.data ? (
+        <ActivityIndicator color={mutedColor} />
+      ) : items.length === 0 ? (
+        <Text variant="body" tone="muted">
+          No uncleared transactions.
+        </Text>
+      ) : (
+        sections.map((section) => (
+          <View key={section.key} className="mb-4">
+            <Text
+              variant="caption"
+              weight="semibold"
+              tone="muted"
+              className="mb-2 uppercase"
+            >
+              {section.title} ({section.rows.length})
+            </Text>
+            {section.rows.map((row) => {
+              const inbox =
+                !row.category || row.category.slug === "uncategorized";
+              return (
+                <View
+                  key={row.id}
+                  className="mb-3 gap-2 rounded-2xl border border-border p-3"
                 >
-                  <Text variant="body" weight="medium">
-                    {selected.has(row.id) ? "✓ " : ""}
-                    {row.memo || "Untitled"}
-                  </Text>
-                  <Text variant="caption" tone="muted">
-                    {row.date.slice(0, 10)} · {row.amountLabel}
-                    {inbox ? " · needs category" : ""}
-                  </Text>
-                </Pressable>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View className="flex-row gap-2">
-                    {categories.slice(0, 12).map((c) => (
-                      <Pressable
-                        key={c.id}
-                        className="rounded-full border border-border px-3 py-1"
-                        onPress={() => {
-                          setBusy(true);
-                          void patchFinanceTransaction(row.id, {
-                            categoryId: c.id,
-                          })
-                            .then(() => unclearedQuery.refetch())
-                            .catch((err) =>
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Could not categorize.",
-                              ),
-                            )
-                            .finally(() => setBusy(false));
-                        }}
-                      >
-                        <Text variant="caption">{c.name}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-            );
-          })
-        )}
+                  <Pressable
+                    onPress={() => {
+                      if (inbox) return;
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(row.id)) next.delete(row.id);
+                        else next.add(row.id);
+                        return next;
+                      });
+                    }}
+                  >
+                    <Text variant="body" weight="medium">
+                      {selected.has(row.id) ? "✓ " : ""}
+                      {row.memo || "Untitled"}
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      {row.date.slice(0, 10)} · {row.amountLabel}
+                      {row.contact?.name ? ` · Who ${row.contact.name}` : ""}
+                      {row.merchant?.name ? ` · ${row.merchant.name}` : ""}
+                      {inbox ? " · needs category" : ""}
+                    </Text>
+                  </Pressable>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View className="flex-row gap-2">
+                      {categories.slice(0, 12).map((c) => (
+                        <Pressable
+                          key={c.id}
+                          className="rounded-full border border-border px-3 py-1"
+                          style={{ borderColor }}
+                          onPress={() => {
+                            setBusy(true);
+                            void patchFinanceTransaction(row.id, {
+                              categoryId: c.id,
+                            })
+                              .then(() => unclearedQuery.refetch())
+                              .catch((err) =>
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not categorize.",
+                                ),
+                              )
+                              .finally(() => setBusy(false));
+                          }}
+                        >
+                          <Text variant="caption">{c.name}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </View>
+              );
+            })}
+          </View>
+        ))
+      )}
     </View>
   );
 }

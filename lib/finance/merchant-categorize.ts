@@ -69,6 +69,25 @@ export const MERCHANT_RULES: MerchantRule[] = [
   { key: "uber", categorySlug: "rideshare", confidence: 0.9 },
   { key: "lyft", categorySlug: "rideshare", confidence: 0.9 },
   { key: "waymo", categorySlug: "rideshare", confidence: 0.95 },
+  { key: "starbucks", categorySlug: "coffee", confidence: 0.95 },
+  { key: "mcdonald", categorySlug: "restaurants", confidence: 0.95 },
+  { key: "kfc", categorySlug: "restaurants", confidence: 0.95 },
+  { key: "united airlines", categorySlug: "flights", confidence: 0.95 },
+  { key: "united", categorySlug: "flights", confidence: 0.88 },
+  { key: "touchstone", categorySlug: "fitness", confidence: 0.9 },
+  {
+    key: "credit card",
+    categorySlug: "credit-card-payments",
+    type: "transfer",
+    confidence: 0.9,
+  },
+  {
+    key: "automatic payment",
+    categorySlug: "credit-card-payments",
+    type: "transfer",
+    confidence: 0.88,
+  },
+  { key: "intrst", categorySlug: "other-income", type: "income", confidence: 0.88 },
   { key: "amazon", categorySlug: "groceries", confidence: 0.85 },
   { key: "target", categorySlug: "household-supplies", confidence: 0.88 },
   { key: "netflix", categorySlug: "streaming", confidence: 0.95 },
@@ -291,7 +310,7 @@ export function buildMerchantHistoryIndex(
 /** True when memo looks like a wallet/CC payment, not a merchant purchase. */
 export function looksLikeTransferMemo(memo: string | null | undefined): boolean {
   const m = (memo ?? "").toLowerCase();
-  return /venmo|capital\s*one|quicksilver|xfer|transfer|wire\s+(to|from)|payment\s+thank|autopsay|credit\s*card\s*payment|bank\s*transfer/.test(
+  return /venmo|capital\s*one|quicksilver|xfer|transfer|wire\s+(to|from)|payment\s+thank|automatic\s+payment|autopsay|credit\s*card(?:\s+\d+)?\s*payment|bank\s*transfer/.test(
     m,
   );
 }

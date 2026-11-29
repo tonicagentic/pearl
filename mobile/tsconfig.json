@@ -41,7 +41,9 @@
     "../lib/library/artifact-kind.ts",
     "../lib/library/quote-text.ts",
     "../lib/automations/types.ts",
-    "../lib/automations/schedule.ts"
+    "../lib/automations/schedule.ts",
+    "../lib/finance/category-icon.ts",
+    "../lib/finance/merchant-domain.ts"
   ],
 
   "exclude": [

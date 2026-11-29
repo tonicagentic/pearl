@@ -219,16 +219,18 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
   });
   if (!existing) throw new Error("Transaction not found");
 
-  if (merchantId === undefined && contactId) {
-    const { ensureMerchantForContact } = await import(
+  if (categoryId || contactId || merchantId) {
+    const { learnMerchantFromTxn } = await import(
       "@/lib/finance/api-v1-classify"
     );
-    merchantId = await ensureMerchantForContact(contactId, existing.memo);
-  } else if (merchantId) {
-    const { ensureMerchantKeyForMemo } = await import(
-      "@/lib/finance/api-v1-classify"
-    );
-    await ensureMerchantKeyForMemo(merchantId, existing.memo);
+    const learned = await learnMerchantFromTxn({
+      memo: existing.memo,
+      categoryId: categoryId ?? undefined,
+      contactId: contactId ?? undefined,
+      merchantId: merchantId ?? undefined,
+      forceDefaults: true,
+    });
+    if (learned) merchantId = learned;
   }
 
   const updated = await prisma.transaction.update({
@@ -284,32 +286,69 @@ export async function buildUnclearedTransactionsPayload(accountId: string) {
     accountId,
     limit: 100,
   });
-  const uncleared = await prisma.transaction.findMany({
-    where: {
-      accountId,
-      reconciledAt: null,
-      pending: false,
-    },
-    orderBy: [{ date: "desc" }, { id: "desc" }],
-    take: 100,
-    include: {
-      category: { select: { id: true, name: true, slug: true } },
-    },
-  });
+  const [uncleared, bankRules] = await Promise.all([
+    prisma.transaction.findMany({
+      where: {
+        accountId,
+        reconciledAt: null,
+        pending: false,
+      },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+      take: 100,
+      include: {
+        category: { select: { id: true, name: true, slug: true } },
+        contact: { select: { id: true, name: true, kind: true } },
+        merchant: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.bankRule.findMany({
+      where: { enabled: true },
+      orderBy: [{ sortOrder: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        matchType: true,
+        pattern: true,
+        merchantId: true,
+        contactId: true,
+        categoryId: true,
+        why: true,
+        enabled: true,
+        sortOrder: true,
+      },
+    }),
+  ]);
+
+  const { findMatchingBankRule } = await import("@/lib/finance/classify-match");
+  const { fingerprintMemo } = await import("@/lib/finance/merchant-categorize");
 
   return {
     accountId,
-    items: uncleared.map((t) => ({
-      id: t.id,
-      date: t.date.toISOString(),
-      memo: t.memo,
-      amount: t.amount,
-      amountLabel: formatMoney(t.amount, { signed: true }),
-      type: t.type,
-      category: t.category
-        ? { id: t.category.id, name: t.category.name, slug: t.category.slug }
-        : null,
-    })),
+    items: uncleared.map((t) => {
+      const rule = findMatchingBankRule(t.memo, bankRules);
+      return {
+        id: t.id,
+        date: t.date.toISOString(),
+        memo: t.memo,
+        amount: t.amount,
+        amountLabel: formatMoney(t.amount, { signed: true }),
+        type: t.type,
+        why: t.why ?? null,
+        merchantKey: fingerprintMemo(t.memo),
+        category: t.category
+          ? { id: t.category.id, name: t.category.name, slug: t.category.slug }
+          : null,
+        contact: t.contact
+          ? { id: t.contact.id, name: t.contact.name, kind: t.contact.kind }
+          : null,
+        merchant: t.merchant
+          ? { id: t.merchant.id, name: t.merchant.name }
+          : null,
+        ruleMatch: rule
+          ? { id: rule.id, name: rule.name, sortOrder: rule.sortOrder }
+          : null,
+      };
+    }),
     recent: rows.items.slice(0, 20).map((t) => ({
       id: t.id,
       date: t.date.toISOString(),
@@ -340,6 +379,13 @@ export async function buildCategoriesPayload() {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() + 1 };
   })();
+
+  // Empty books (new / sandbox users) get the lifestyle defaults so classify
+  // and the CoA panel have something to work with.
+  const { ensureDefaultChartOfAccounts } = await import(
+    "@/lib/finance/default-chart"
+  );
+  await ensureDefaultChartOfAccounts();
 
   const [groups, monthActuals, groupOptions] = await Promise.all([
     prisma.categoryGroup.findMany({

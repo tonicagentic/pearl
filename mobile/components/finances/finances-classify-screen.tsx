@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { Text } from "@/components/ui/text";
+import { MerchantMark } from "@/components/finances/merchant-mark";
 import {
   createFinanceBankRule,
   createFinanceContact,
@@ -366,12 +367,26 @@ export function FinancesClassifyScreen() {
                 style={{
                   flexDirection: "row",
                   justifyContent: "space-between",
+                  alignItems: "flex-start",
                   gap: 8,
                 }}
               >
-                <Text variant="body" weight="medium" style={{ flex: 1 }}>
-                  {m.name}
-                </Text>
+                <View
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    gap: 10,
+                  }}
+                >
+                  <MerchantMark
+                    domain={m.domain}
+                    categorySlug={m.defaultCategory?.slug}
+                  />
+                  <Text variant="body" weight="medium" style={{ flex: 1 }}>
+                    {m.name}
+                  </Text>
+                </View>
                 <Pressable
                   disabled={busy}
                   onPress={() => {

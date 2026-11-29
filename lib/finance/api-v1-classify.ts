@@ -1,6 +1,28 @@
 import { prisma } from "@/lib/finance/prisma";
 import { merchantKey } from "@/lib/finance/merchant-categorize";
+import { resolveMerchantDomain } from "@/lib/finance/merchant-domain";
 import type { BankRuleMatchType } from "@/lib/finance/classify-match";
+
+async function maybeSetMerchantDomain(
+  merchantId: string,
+  opts: { name?: string | null; keys?: string[]; force?: boolean },
+) {
+  const existing = await prisma.merchant.findUnique({
+    where: { id: merchantId },
+    select: { domain: true, name: true },
+  });
+  if (!existing) return;
+  if (existing.domain && !opts.force) return;
+  const domain = resolveMerchantDomain({
+    name: opts.name ?? existing.name,
+    keys: opts.keys,
+  });
+  if (!domain || domain === existing.domain) return;
+  await prisma.merchant.update({
+    where: { id: merchantId },
+    data: { domain },
+  });
+}
 
 const MATCH_TYPES = new Set<BankRuleMatchType>([
   "contains",
@@ -86,10 +108,27 @@ export async function buildMerchantsPayload() {
       defaultCategory: { select: { id: true, name: true, slug: true } },
     },
   });
+
+  // Lazy-fill domain for merchants created before domain resolution existed.
+  for (const m of merchants) {
+    if (m.domain) continue;
+    const domain = resolveMerchantDomain({
+      name: m.name,
+      keys: m.keys.map((k) => k.key),
+    });
+    if (!domain) continue;
+    await prisma.merchant.update({
+      where: { id: m.id },
+      data: { domain },
+    });
+    m.domain = domain;
+  }
+
   return {
     merchants: merchants.map((m) => ({
       id: m.id,
       name: m.name,
+      domain: m.domain ?? null,
       defaultContactId: m.defaultContactId,
       defaultContact: m.defaultContact
         ? { id: m.defaultContact.id, name: m.defaultContact.name }
@@ -117,16 +156,18 @@ export type CreateMerchantInput = {
 export async function createMerchant(input: CreateMerchantInput) {
   const name = input.name.trim();
   if (!name) throw new Error("name is required");
+  const rawKeys = input.keys?.map((k) => k.trim()).filter(Boolean) ?? [];
+  const keys = [...new Set(rawKeys.map((k) => merchantKey(k) || k.toLowerCase()))];
+  const domain = resolveMerchantDomain({ name, keys });
   const merchant = await prisma.merchant.create({
     data: {
       name,
+      domain,
       defaultContactId: input.defaultContactId?.trim() || null,
       defaultCategoryId: input.defaultCategoryId?.trim() || null,
     },
     select: { id: true },
   });
-  const rawKeys = input.keys?.map((k) => k.trim()).filter(Boolean) ?? [];
-  const keys = [...new Set(rawKeys.map((k) => merchantKey(k) || k.toLowerCase()))];
   for (const key of keys) {
     await prisma.merchantKey.create({
       data: { merchantId: merchant.id, key },
@@ -162,9 +203,10 @@ export async function patchMerchant(id: string, input: PatchMerchantInput) {
   if (Object.keys(data).length > 0) {
     await prisma.merchant.update({ where: { id }, data });
   }
+  let keys: string[] | undefined;
   if (input.keys !== undefined) {
     await prisma.merchantKey.deleteMany({ where: { merchantId: id } });
-    const keys = [
+    keys = [
       ...new Set(
         input.keys
           .map((k) => k.trim())
@@ -175,6 +217,22 @@ export async function patchMerchant(id: string, input: PatchMerchantInput) {
     for (const key of keys) {
       await prisma.merchantKey.create({
         data: { merchantId: id, key },
+      });
+    }
+  }
+  if (input.name !== undefined || input.keys !== undefined) {
+    const merchant = await prisma.merchant.findUnique({
+      where: { id },
+      select: {
+        name: true,
+        keys: { select: { key: true } },
+      },
+    });
+    if (merchant) {
+      await maybeSetMerchantDomain(id, {
+        name: merchant.name,
+        keys: keys ?? merchant.keys.map((k) => k.key),
+        force: true,
       });
     }
   }
@@ -318,6 +376,107 @@ export async function reorderBankRules(orderedIds: string[]) {
   }
 }
 
+/**
+ * Resolve/create a merchant from a memo, attach the key, and optionally update
+ * default Who/What. Returns the merchant id to link on the transaction.
+ */
+export async function learnMerchantFromTxn(input: {
+  memo: string | null | undefined;
+  categoryId?: string | null;
+  contactId?: string | null;
+  merchantId?: string | null;
+  /** When true (manual edits), always bump merchant defaults. */
+  forceDefaults?: boolean;
+}): Promise<string | null> {
+  const key = merchantKey(input.memo);
+  let merchantId = input.merchantId?.trim() || null;
+
+  if (!merchantId && key && key !== "unknown") {
+    const byKey = await prisma.merchantKey.findFirst({
+      where: { key },
+      select: { merchantId: true },
+    });
+    merchantId = byKey?.merchantId ?? null;
+  }
+
+  if (!merchantId && input.contactId) {
+    merchantId = await ensureMerchantForContact(input.contactId, input.memo);
+  }
+
+  if (!merchantId) {
+    if (!key || key === "unknown") return null;
+    const displayName =
+      (input.memo ?? "").trim().slice(0, 64) || key;
+    const byName = await prisma.merchant.findFirst({
+      where: { name: displayName },
+      select: { id: true },
+    });
+    if (byName) {
+      merchantId = byName.id;
+    } else {
+      const domain = resolveMerchantDomain({
+        name: displayName,
+        keys: key ? [key] : [],
+      });
+      const created = await prisma.merchant.create({
+        data: {
+          name: displayName,
+          domain,
+          defaultCategoryId: input.categoryId?.trim() || null,
+          defaultContactId: input.contactId?.trim() || null,
+        },
+        select: { id: true },
+      });
+      merchantId = created.id;
+    }
+  }
+
+  await ensureMerchantKeyForMemo(merchantId, input.memo);
+
+  const merchant = await prisma.merchant.findUnique({
+    where: { id: merchantId },
+    select: {
+      id: true,
+      name: true,
+      domain: true,
+      defaultCategoryId: true,
+      defaultContactId: true,
+      keys: { select: { key: true } },
+    },
+  });
+  if (!merchant) return merchantId;
+
+  const nextCategory = input.categoryId?.trim() || null;
+  const nextContact = input.contactId?.trim() || null;
+  const data: {
+    defaultCategoryId?: string | null;
+    defaultContactId?: string | null;
+    domain?: string | null;
+  } = {};
+  if (nextCategory) {
+    if (input.forceDefaults || !merchant.defaultCategoryId) {
+      data.defaultCategoryId = nextCategory;
+    }
+  }
+  if (nextContact) {
+    if (input.forceDefaults || !merchant.defaultContactId) {
+      data.defaultContactId = nextContact;
+    }
+  }
+  if (!merchant.domain) {
+    const domain = resolveMerchantDomain({
+      name: merchant.name,
+      keys: merchant.keys.map((k) => k.key),
+    });
+    if (domain) data.domain = domain;
+  }
+  if (Object.keys(data).length > 0) {
+    await prisma.merchant.update({ where: { id: merchantId }, data });
+  }
+
+  return merchantId;
+}
+
 /** Ensure a merchant_key exists for this memo fingerprint under the merchant. */
 export async function ensureMerchantKeyForMemo(
   merchantId: string,
@@ -376,9 +535,14 @@ export async function ensureMerchantForContact(
     return byName.id;
   }
 
+  const domain = resolveMerchantDomain({
+    name: contact.name,
+    keys: key && key !== "unknown" ? [key] : [],
+  });
   const merchant = await prisma.merchant.create({
     data: {
       name: contact.name,
+      domain,
       defaultContactId: contact.id,
     },
     select: { id: true },

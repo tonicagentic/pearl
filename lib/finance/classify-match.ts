@@ -4,6 +4,7 @@ export type BankRuleMatchType = "contains" | "starts_with" | "exact";
 
 export type BankRuleRow = {
   id: string;
+  name?: string;
   matchType: string;
   pattern: string;
   merchantId: string | null;
@@ -20,6 +21,8 @@ export type ClassifyApply = {
   categoryId?: string | null;
   why?: string | null;
   reason: string;
+  ruleId?: string;
+  ruleName?: string;
 };
 
 function normalizeMemo(memo: string | null | undefined) {
@@ -63,6 +66,27 @@ export function matchBankRule(
       categoryId: rule.categoryId,
       why: rule.why,
       reason: `Bank rule matched (${rule.matchType}: ${rule.pattern}).`,
+      ruleId: rule.id,
+      ruleName: rule.name?.trim() || rule.pattern,
+    };
+  }
+  return null;
+}
+
+/** First matching enabled rule (even if it only identifies the group). */
+export function findMatchingBankRule(
+  memo: string | null | undefined,
+  rules: BankRuleRow[],
+): { id: string; name: string; sortOrder: number } | null {
+  const ordered = [...rules]
+    .filter((r) => r.enabled)
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+  for (const rule of ordered) {
+    if (!bankRuleMatchesMemo(memo, rule)) continue;
+    return {
+      id: rule.id,
+      name: rule.name?.trim() || rule.pattern,
+      sortOrder: rule.sortOrder,
     };
   }
   return null;

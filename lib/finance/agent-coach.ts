@@ -10,6 +10,7 @@ import {
   looksLikeTransferMemo,
   matchMerchantCategory,
 } from "@/lib/finance/merchant-categorize";
+import { ensureDefaultChartOfAccounts } from "@/lib/finance/default-chart";
 import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
 
 export { fingerprintMemo } from "@/lib/finance/merchant-categorize";
@@ -842,6 +843,21 @@ export async function categorizeWithConfidence(input: {
       });
       const nextCategoryId =
         u.categoryId === undefined ? undefined : u.categoryId;
+      let nextMerchantId =
+        u.merchantId === undefined ? undefined : u.merchantId;
+      if (nextCategoryId || u.contactId || nextMerchantId) {
+        const { learnMerchantFromTxn } = await import(
+          "@/lib/finance/api-v1-classify"
+        );
+        const learned = await learnMerchantFromTxn({
+          memo: txn.memo,
+          categoryId: nextCategoryId ?? undefined,
+          contactId: u.contactId ?? undefined,
+          merchantId: nextMerchantId ?? undefined,
+          forceDefaults: false,
+        });
+        if (learned) nextMerchantId = learned;
+      }
       await prisma.transaction.update({
         where: { id: txn.id },
         data: {
@@ -849,7 +865,9 @@ export async function categorizeWithConfidence(input: {
             ? { categoryId: nextCategoryId }
             : {}),
           ...(u.contactId !== undefined ? { contactId: u.contactId } : {}),
-          ...(u.merchantId !== undefined ? { merchantId: u.merchantId } : {}),
+          ...(nextMerchantId !== undefined
+            ? { merchantId: nextMerchantId }
+            : {}),
           ...(u.why !== undefined ? { why: u.why } : {}),
         },
       });
@@ -992,6 +1010,10 @@ export async function runDailyCategorizePass(
   runId?: string,
   opts?: { limit?: number; rebuildMemory?: boolean },
 ) {
+  // Sandbox / new users often have Plaid inbox rows before any CoA exists —
+  // merchant rules resolve by slug, so seed missing defaults first.
+  await ensureDefaultChartOfAccounts();
+
   if (opts?.rebuildMemory !== false) {
     await rebuildCategoryMemoryFromHistory();
   }
@@ -1064,6 +1086,7 @@ export async function runDailyCategorizePass(
       orderBy: [{ sortOrder: "asc" }],
       select: {
         id: true,
+        name: true,
         matchType: true,
         pattern: true,
         merchantId: true,

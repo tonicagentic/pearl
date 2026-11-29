@@ -87,6 +87,7 @@ export type FinanceContact = {
 export type FinanceMerchant = {
   id: string;
   name: string;
+  domain: string | null;
   defaultContactId: string | null;
   defaultContact: { id: string; name: string } | null;
   defaultCategoryId: string | null;
@@ -431,21 +432,42 @@ export async function reorderBankRules(orderedIds: string[]) {
   );
 }
 
+export type UnclearedItem = {
+  id: string;
+  date: string;
+  memo: string | null;
+  amount: number;
+  amountLabel: string;
+  type: string;
+  why?: string | null;
+  merchantKey?: string;
+  category: { id: string; name: string; slug: string } | null;
+  contact?: { id: string; name: string; kind: string } | null;
+  merchant?: { id: string; name: string } | null;
+  ruleMatch?: { id: string; name: string; sortOrder: number } | null;
+};
+
 export async function fetchUncleared(accountId: string) {
   return readJson<{
     accountId: string;
-    items: Array<{
-      id: string;
-      date: string;
-      memo: string | null;
-      amount: number;
-      amountLabel: string;
-      type: string;
-      category: { id: string; name: string; slug: string } | null;
-    }>;
+    items: UnclearedItem[];
   }>(
     await fetch(`/api/v1/accounts/${accountId}/uncleared`, {
       cache: "no-store",
+    }),
+  );
+}
+
+export async function runFinanceClassify() {
+  return readJson<{
+    runId: string;
+    categorize: { inboxCount: number; appliedCount: number };
+    reconcile: { checked: number; clearedCount: number };
+  }>(
+    await fetch("/api/v1/finances/run-classify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
     }),
   );
 }
