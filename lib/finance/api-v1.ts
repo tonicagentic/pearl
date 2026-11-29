@@ -158,6 +158,8 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
       amount: t.amount,
       amountLabel: formatMoney(t.amount, { signed: true }),
       type: t.type,
+      balanceAfter: t.balanceAfter,
+      balanceAfterLabel: formatMoney(t.balanceAfter),
       account: t.account
         ? { id: t.account.id, name: t.account.name, type: t.account.type }
         : null,

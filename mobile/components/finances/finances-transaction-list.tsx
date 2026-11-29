@@ -1,14 +1,17 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useState,
   type ReactElement,
 } from "react";
 import {
   ActivityIndicator,
-  FlatList,
+  Modal,
   Pressable,
   ScrollView,
+  SectionList,
+  TextInput,
   View,
   type StyleProp,
   type ViewStyle,
@@ -18,9 +21,11 @@ import { useCSSVariable } from "uniwind";
 
 import { Text } from "@/components/ui/text";
 import {
+  fetchFinanceAccounts,
   fetchFinanceCategories,
   fetchFinancesTransactions,
   patchFinanceTransaction,
+  type FinanceAccount,
   type FinancesTransaction,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -39,10 +44,42 @@ function moneyLabel(amount: number, amountLabel?: string) {
   }).format(Math.abs(amount));
 }
 
-function dayLabel(iso: string) {
+function dayKeyFromIso(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  return d.toISOString().slice(0, 10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function dayHeaderLabel(dayKey: string) {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  if (!y || !m || !d) return dayKey;
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function amountColor(amount: number, muted?: string) {
+  if (amount > 0) return "#059669";
+  return muted;
+}
+
+function statusLabel(status: FinancesTransaction["status"]) {
+  switch (status) {
+    case "pending":
+      return "Pending";
+    case "inbox":
+      return "Inbox";
+    case "categorized":
+      return "Categorized";
+    case "cleared":
+      return "Cleared";
+    default:
+      return "Unknown";
+  }
 }
 
 export type FinancesTxnListFilters = {
@@ -58,14 +95,16 @@ export type FinancesTxnListFilters = {
   readonly q?: string;
 };
 
-/** Infinite transaction list with categorize / clear — used by register + hubs. */
+/** Infinite transaction list — account picker, date sections, detail sheet. */
 export function FinancesTransactionList({
   filters,
+  onFiltersChange,
   ListHeaderComponent,
   contentContainerStyle,
   style,
 }: {
   readonly filters: FinancesTxnListFilters;
+  readonly onFiltersChange?: (next: FinancesTxnListFilters) => void;
   readonly ListHeaderComponent?: ReactElement;
   readonly contentContainerStyle?: StyleProp<ViewStyle>;
   readonly style?: StyleProp<ViewStyle>;
@@ -75,6 +114,16 @@ export function FinancesTransactionList({
   const [localOverrides, setLocalOverrides] = useState<
     Record<string, Partial<FinancesTransaction>>
   >({});
+  const [detail, setDetail] = useState<FinancesTransaction | null>(null);
+  const [detailCategoryId, setDetailCategoryId] = useState("");
+  const [localOverridesFilters, setLocalOverridesFilters] = useState<{
+    q?: string;
+    from?: string;
+    to?: string;
+    accountId?: string;
+  }>({});
+  const [searchDraft, setSearchDraft] = useState(filters.q ?? "");
+
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -82,31 +131,106 @@ export function FinancesTransactionList({
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const cardColor = useCSSVariable("--color-card") as string | undefined;
+  const foregroundColor = useCSSVariable("--color-foreground") as
+    | string
+    | undefined;
+
+  const effectiveFilters = useMemo(
+    () => ({ ...filters, ...localOverridesFilters }),
+    [filters, localOverridesFilters],
+  );
+
+  const isDrilldown = Boolean(
+    filters.categoryId || filters.groupId || filters.groupName,
+  );
+  const showAccountPicker = !effectiveFilters.accountId && !isDrilldown;
+
+  const pushFilters = useCallback(
+    (next: FinancesTxnListFilters) => {
+      if (onFiltersChange) {
+        onFiltersChange(next);
+        return;
+      }
+      setLocalOverridesFilters({
+        q: next.q,
+        from: next.from,
+        to: next.to,
+        accountId: next.accountId,
+      });
+    },
+    [onFiltersChange],
+  );
+
+  const accountsQuery = useQuery({
+    queryKey: ["finances-accounts"],
+    queryFn: fetchFinanceAccounts,
+    staleTime: 60_000,
+    enabled: showAccountPicker || Boolean(effectiveFilters.accountId),
+  });
 
   const categoriesQuery = useQuery({
     queryKey: ["finances-categories"],
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
+    enabled: !showAccountPicker,
   });
+
+  useEffect(() => {
+    setLocalOverridesFilters({});
+  }, [
+    filters.categoryId,
+    filters.groupId,
+    filters.groupName,
+    filters.accountId,
+    filters.from,
+    filters.to,
+    filters.q,
+  ]);
+
+  useEffect(() => {
+    setSearchDraft(effectiveFilters.q ?? "");
+  }, [effectiveFilters.q]);
+
+  useEffect(() => {
+    const trimmed = searchDraft.trim();
+    if (trimmed === (effectiveFilters.q ?? "").trim()) return;
+    const t = setTimeout(() => {
+      pushFilters({
+        ...effectiveFilters,
+        ...(trimmed ? { q: trimmed } : { q: undefined }),
+      });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchDraft, effectiveFilters, pushFilters]);
+
+  useEffect(() => {
+    if (!detail) return;
+    setDetailCategoryId(detail.category?.id ?? "");
+  }, [detail]);
 
   const buildParams = useCallback(
     (cursor?: string | null) => {
       const p = new URLSearchParams();
-      if (filters.from) p.set("from", filters.from);
-      if (filters.to) p.set("to", filters.to);
-      if (filters.year) p.set("year", filters.year);
-      if (filters.month) p.set("month", filters.month);
-      if (filters.categoryId) p.set("categoryId", filters.categoryId);
-      if (filters.groupId) p.set("groupId", filters.groupId);
-      if (filters.groupName) p.set("groupName", filters.groupName);
-      if (filters.accountId) p.set("accountId", filters.accountId);
-      if (filters.inboxOnly) p.set("inboxOnly", filters.inboxOnly);
-      if (filters.q) p.set("q", filters.q);
+      if (effectiveFilters.from) p.set("from", effectiveFilters.from);
+      if (effectiveFilters.to) p.set("to", effectiveFilters.to);
+      if (effectiveFilters.year) p.set("year", effectiveFilters.year);
+      if (effectiveFilters.month) p.set("month", effectiveFilters.month);
+      if (effectiveFilters.categoryId)
+        p.set("categoryId", effectiveFilters.categoryId);
+      if (effectiveFilters.groupId) p.set("groupId", effectiveFilters.groupId);
+      if (effectiveFilters.groupName)
+        p.set("groupName", effectiveFilters.groupName);
+      if (effectiveFilters.accountId)
+        p.set("accountId", effectiveFilters.accountId);
+      if (effectiveFilters.inboxOnly)
+        p.set("inboxOnly", effectiveFilters.inboxOnly);
+      if (effectiveFilters.q) p.set("q", effectiveFilters.q);
       p.set("limit", "50");
       if (cursor) p.set("cursor", cursor);
       return p;
     },
-    [filters],
+    [effectiveFilters],
   );
 
   const paramsKey = buildParams().toString();
@@ -118,6 +242,7 @@ export function FinancesTransactionList({
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 30_000,
+    enabled: !showAccountPicker,
   });
 
   const items = useMemo(() => {
@@ -133,15 +258,42 @@ export function FinancesTransactionList({
     return merged;
   }, [transactionsQuery.data?.pages, localOverrides]);
 
+  const sections = useMemo(() => {
+    const out: { title: string; dayKey: string; data: FinancesTransaction[] }[] =
+      [];
+    const indexByKey = new Map<string, number>();
+    for (const item of items) {
+      const dayKey = dayKeyFromIso(item.date);
+      const existing = indexByKey.get(dayKey);
+      if (existing === undefined) {
+        indexByKey.set(dayKey, out.length);
+        out.push({
+          dayKey,
+          title: dayHeaderLabel(dayKey),
+          data: [item],
+        });
+      } else {
+        out[existing]!.data.push(item);
+      }
+    }
+    return out;
+  }, [items]);
+
   const categories = useMemo(
     () => (categoriesQuery.data?.groups ?? []).flatMap((g) => g.categories),
     [categoriesQuery.data],
   );
 
+  const accounts = accountsQuery.data?.accounts ?? [];
+  const selectedAccount =
+    accounts.find((a) => a.id === effectiveFilters.accountId) ?? null;
+
   const nextCursor =
     transactionsQuery.data?.pages.at(-1)?.nextCursor ?? null;
   const loading =
-    transactionsQuery.isPending && transactionsQuery.data === undefined;
+    !showAccountPicker &&
+    transactionsQuery.isPending &&
+    transactionsQuery.data === undefined;
   const showError =
     showQueryErrorBanner(offline, transactionsQuery.error) &&
     items.length === 0;
@@ -151,41 +303,397 @@ export function FinancesTransactionList({
     void transactionsQuery.fetchNextPage();
   }, [nextCursor, transactionsQuery]);
 
+  const selectAccount = (account: FinanceAccount) => {
+    pushFilters({ ...effectiveFilters, accountId: account.id });
+  };
+
+  const clearAccount = () => {
+    const next = { ...effectiveFilters };
+    delete next.accountId;
+    pushFilters(next);
+  };
+
+  const setDateFilter = (key: "from" | "to", value: string) => {
+    pushFilters({
+      ...effectiveFilters,
+      ...(value ? { [key]: value } : { [key]: undefined }),
+    });
+  };
+
   const onClear = async (row: FinancesTransaction) => {
     setBusyId(row.id);
     try {
       const clear = row.status !== "cleared";
       await patchFinanceTransaction(row.id, { reconcile: clear });
-      setLocalOverrides((prev) => ({
-        ...prev,
-        [row.id]: {
-          status: clear ? "cleared" : row.category ? "categorized" : "inbox",
-          reconciledAt: clear ? new Date().toISOString() : null,
-        },
-      }));
+      const patch: Partial<FinancesTransaction> = {
+        status: clear ? "cleared" : row.category ? "categorized" : "inbox",
+        reconciledAt: clear ? new Date().toISOString() : null,
+      };
+      setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
+      setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
     } finally {
       setBusyId(null);
     }
   };
 
-  const onCategorize = async (row: FinancesTransaction, categoryId: string) => {
+  const onSaveCategory = async (row: FinancesTransaction) => {
     setBusyId(row.id);
     try {
-      const cat = categories.find((c) => c.id === categoryId);
-      await patchFinanceTransaction(row.id, { categoryId });
-      setLocalOverrides((prev) => ({
-        ...prev,
-        [row.id]: {
-          category: cat
+      const cat = categories.find((c) => c.id === detailCategoryId);
+      await patchFinanceTransaction(row.id, {
+        categoryId: detailCategoryId || null,
+      });
+      const patch: Partial<FinancesTransaction> = {
+        category: detailCategoryId
+          ? cat
             ? { id: cat.id, name: cat.name, slug: cat.slug }
-            : row.category,
-          status: row.status === "cleared" ? "cleared" : "categorized",
-        },
-      }));
+            : row.category
+          : null,
+        status: row.status === "cleared" ? "cleared" : detailCategoryId
+          ? "categorized"
+          : "inbox",
+      };
+      setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
+      setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
     } finally {
       setBusyId(null);
     }
   };
+
+  const filterBar = (
+    <View style={{ gap: 10, paddingBottom: 8 }}>
+      {!isDrilldown ? (
+        <Pressable onPress={clearAccount} hitSlop={8}>
+          <Text variant="secondary" weight="medium">
+            ← Accounts
+          </Text>
+        </Pressable>
+      ) : null}
+      {selectedAccount ? (
+        <View>
+          <Text variant="body" weight="semibold">
+            {selectedAccount.name}
+          </Text>
+          <Text variant="secondary" tone="muted">
+            {selectedAccount.balanceLabel}
+            {selectedAccount.institutionName
+              ? ` · ${selectedAccount.institutionName}`
+              : ""}
+          </Text>
+        </View>
+      ) : null}
+      <TextInput
+        value={searchDraft}
+        onChangeText={setSearchDraft}
+        placeholder="Search transactions"
+        placeholderTextColor={mutedColor}
+        style={{
+          borderWidth: 1,
+          borderColor,
+          borderRadius: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          color: foregroundColor,
+          backgroundColor: cardColor ?? backgroundColor,
+        }}
+      />
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text variant="caption" tone="muted">
+            From (YYYY-MM-DD)
+          </Text>
+          <TextInput
+            value={effectiveFilters.from ?? ""}
+            onChangeText={(v) => setDateFilter("from", v.trim())}
+            placeholder="2026-01-01"
+            placeholderTextColor={mutedColor}
+            autoCapitalize="none"
+            style={{
+              borderWidth: 1,
+              borderColor,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              color: foregroundColor,
+            }}
+          />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text variant="caption" tone="muted">
+            To (YYYY-MM-DD)
+          </Text>
+          <TextInput
+            value={effectiveFilters.to ?? ""}
+            onChangeText={(v) => setDateFilter("to", v.trim())}
+            placeholder="2026-12-31"
+            placeholderTextColor={mutedColor}
+            autoCapitalize="none"
+            style={{
+              borderWidth: 1,
+              borderColor,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+              color: foregroundColor,
+            }}
+          />
+        </View>
+      </View>
+    </View>
+  );
+
+  const detailModal = (
+    <Modal
+      visible={detail !== null}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={() => setDetail(null)}
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor,
+          paddingHorizontal: 16,
+          paddingTop: 20,
+          paddingBottom: 32,
+        }}
+      >
+        {detail ? (
+          <>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 16,
+              }}
+            >
+              <Text variant="body" weight="semibold" style={{ flex: 1 }}>
+                Transaction
+              </Text>
+              <Pressable onPress={() => setDetail(null)} hitSlop={8}>
+                <Text variant="secondary" weight="medium">
+                  Close
+                </Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 24 }}>
+              <View>
+                <Text variant="body" weight="semibold">
+                  {detail.memo?.trim() || "Untitled"}
+                </Text>
+                <Text variant="secondary" tone="muted">
+                  {new Date(detail.date).toLocaleDateString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                  {detail.account?.name ? ` · ${detail.account.name}` : ""}
+                </Text>
+              </View>
+              <View>
+                <Text variant="caption" tone="muted">
+                  Amount
+                </Text>
+                <Text
+                  variant="body"
+                  weight="semibold"
+                  style={{
+                    fontSize: 28,
+                    color: amountColor(detail.amount, foregroundColor),
+                  }}
+                >
+                  {moneyLabel(detail.amount, detail.amountLabel)}
+                </Text>
+                {effectiveFilters.accountId && detail.balanceAfterLabel ? (
+                  <Text variant="secondary" tone="muted">
+                    Bal {detail.balanceAfterLabel}
+                  </Text>
+                ) : null}
+              </View>
+              <View>
+                <Text variant="caption" tone="muted">
+                  Status
+                </Text>
+                <Text variant="body">{statusLabel(detail.status)}</Text>
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text variant="caption" tone="muted">
+                  Category
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Pressable
+                      disabled={busyId === detail.id}
+                      onPress={() => setDetailCategoryId("")}
+                      style={{
+                        borderWidth: 1,
+                        borderColor,
+                        borderRadius: 999,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        opacity: detailCategoryId ? 0.7 : 1,
+                      }}
+                    >
+                      <Text variant="caption">Uncategorized</Text>
+                    </Pressable>
+                    {categories.map((c) => (
+                      <Pressable
+                        key={c.id}
+                        disabled={busyId === detail.id}
+                        onPress={() => setDetailCategoryId(c.id)}
+                        style={{
+                          borderWidth: 1,
+                          borderColor,
+                          borderRadius: 999,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          opacity: detailCategoryId === c.id ? 1 : 0.7,
+                        }}
+                      >
+                        <Text variant="caption">{c.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            </ScrollView>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable
+                disabled={busyId === detail.id}
+                onPress={() => void onClear(detail)}
+                style={{
+                  flex: 1,
+                  borderWidth: 1,
+                  borderColor,
+                  borderRadius: 10,
+                  paddingVertical: 12,
+                  alignItems: "center",
+                }}
+              >
+                <Text variant="body" weight="medium">
+                  {detail.status === "cleared" ? "Uncleared" : "Clear"}
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={
+                  busyId === detail.id ||
+                  detailCategoryId === (detail.category?.id ?? "")
+                }
+                onPress={() => void onSaveCategory(detail)}
+                style={{
+                  flex: 1,
+                  borderWidth: 1,
+                  borderColor,
+                  borderRadius: 10,
+                  paddingVertical: 12,
+                  alignItems: "center",
+                  opacity:
+                    detailCategoryId === (detail.category?.id ?? "")
+                      ? 0.5
+                      : 1,
+                }}
+              >
+                <Text variant="body" weight="medium">
+                  {busyId === detail.id ? "Saving…" : "Save category"}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : null}
+      </View>
+    </Modal>
+  );
+
+  if (showAccountPicker) {
+    if (accountsQuery.isPending && !accountsQuery.data) {
+      return (
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor,
+          }}
+        >
+          <ActivityIndicator />
+        </View>
+      );
+    }
+    if (showQueryErrorBanner(offline, accountsQuery.error) && !accountsQuery.data) {
+      return (
+        <View style={{ padding: 16, backgroundColor }}>
+          <Pressable onPress={() => void accountsQuery.refetch()}>
+            <Text variant="secondary" style={{ color: mutedColor }}>
+              {queryErrorMessage(
+                accountsQuery.error,
+                "Failed to load accounts.",
+              )}
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+    return (
+      <ScrollView
+        style={[{ flex: 1, backgroundColor }, style]}
+        contentContainerStyle={[
+          { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
+          contentContainerStyle,
+        ]}
+      >
+        {ListHeaderComponent}
+        <Text variant="body" weight="semibold" style={{ marginTop: 8 }}>
+          Accounts
+        </Text>
+        <Text variant="secondary" tone="muted" style={{ marginBottom: 4 }}>
+          Choose an account to view its register.
+        </Text>
+        {accounts.length === 0 ? (
+          <Text variant="secondary" tone="muted">
+            No linked accounts yet. Connect a bank under Connections.
+          </Text>
+        ) : (
+          accounts.map((account) => (
+            <Pressable
+              key={account.id}
+              onPress={() => selectAccount(account)}
+              style={{
+                borderWidth: 1,
+                borderColor,
+                borderRadius: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 14,
+                backgroundColor: cardColor ?? backgroundColor,
+                flexDirection: "row",
+                justifyContent: "space-between",
+                gap: 12,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text variant="body" weight="medium" numberOfLines={1}>
+                  {account.name}
+                </Text>
+                <Text variant="secondary" tone="muted" numberOfLines={1}>
+                  {account.institutionName ?? account.sourceLabel}
+                  {account.entityName ? ` · ${account.entityName}` : ""}
+                </Text>
+              </View>
+              <View style={{ alignItems: "flex-end" }}>
+                <Text variant="body" weight="semibold">
+                  {account.balanceLabel}
+                </Text>
+                <Text variant="caption" tone="muted">
+                  Bal
+                </Text>
+              </View>
+            </Pressable>
+          ))
+        )}
+      </ScrollView>
+    );
+  }
 
   if (loading) {
     return (
@@ -218,50 +726,72 @@ export function FinancesTransactionList({
   }
 
   return (
-    <FlatList
-      style={[{ flex: 1, backgroundColor }, style]}
-      data={items}
-      keyExtractor={(item) => item.id}
-      contentContainerStyle={[{ paddingBottom: 32 }, contentContainerStyle]}
-      ListHeaderComponent={ListHeaderComponent}
-      ListEmptyComponent={
-        <View style={{ padding: 16 }}>
-          <Text variant="secondary" tone="muted">
-            No transactions in this filter.
-          </Text>
-        </View>
-      }
-      ListFooterComponent={
-        nextCursor ? (
-          <Pressable
-            onPress={loadMore}
-            disabled={transactionsQuery.isFetchingNextPage}
-            style={{ paddingVertical: 16, alignItems: "center" }}
-          >
-            {transactionsQuery.isFetchingNextPage ? (
-              <ActivityIndicator />
-            ) : (
-              <Text variant="secondary" weight="medium">
-                Load more
-              </Text>
-            )}
-          </Pressable>
-        ) : undefined
-      }
-      renderItem={({ item }) => (
-        <View
-          style={{
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-            borderBottomWidth: 1,
-            borderBottomColor: borderColor,
-            gap: 8,
-          }}
-        >
+    <>
+      <SectionList
+        style={[{ flex: 1, backgroundColor }, style]}
+        sections={sections}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={[
+          { paddingHorizontal: 16, paddingBottom: 32 },
+          contentContainerStyle,
+        ]}
+        ListHeaderComponent={
+          <>
+            {ListHeaderComponent}
+            {filterBar}
+          </>
+        }
+        ListEmptyComponent={
+          <View style={{ paddingVertical: 16 }}>
+            <Text variant="secondary" tone="muted">
+              No transactions in this filter.
+            </Text>
+          </View>
+        }
+        ListFooterComponent={
+          nextCursor ? (
+            <Pressable
+              onPress={loadMore}
+              disabled={transactionsQuery.isFetchingNextPage}
+              style={{ paddingVertical: 16, alignItems: "center" }}
+            >
+              {transactionsQuery.isFetchingNextPage ? (
+                <ActivityIndicator />
+              ) : (
+                <Text variant="secondary" weight="medium">
+                  Load more
+                </Text>
+              )}
+            </Pressable>
+          ) : undefined
+        }
+        renderSectionHeader={({ section }) => (
           <View
             style={{
+              paddingTop: 12,
+              paddingBottom: 6,
+              backgroundColor,
+            }}
+          >
+            <Text
+              variant="caption"
+              weight="semibold"
+              tone="muted"
+              style={{ textTransform: "uppercase", letterSpacing: 0.6 }}
+            >
+              {section.title}
+            </Text>
+          </View>
+        )}
+        renderItem={({ item }) => (
+          <Pressable
+            onPress={() => setDetail(item)}
+            style={{
+              paddingVertical: 12,
+              borderBottomWidth: 1,
+              borderBottomColor: borderColor,
               flexDirection: "row",
-              justifyContent: "space-between",
+              alignItems: "center",
               gap: 12,
             }}
           >
@@ -270,54 +800,35 @@ export function FinancesTransactionList({
                 {item.memo?.trim() || "Untitled"}
               </Text>
               <Text variant="secondary" tone="muted" numberOfLines={1}>
-                {dayLabel(item.date)}
-                {item.status ? ` · ${item.status}` : ""}
-                {item.category?.name ? ` · ${item.category.name}` : ""}
-                {item.account?.name ? ` · ${item.account.name}` : ""}
+                {item.category?.name ??
+                  (item.status ? statusLabel(item.status) : "")}
+                {!effectiveFilters.accountId && item.account?.name
+                  ? ` · ${item.account.name}`
+                  : ""}
               </Text>
             </View>
-            <Text variant="body" weight="medium">
-              {moneyLabel(item.amount, item.amountLabel)}
-            </Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                disabled={busyId === item.id}
-                onPress={() => void onClear(item)}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 12,
-                  paddingVertical: 6,
-                }}
+            <View style={{ alignItems: "flex-end" }}>
+              <Text
+                variant="body"
+                weight="medium"
+                style={{ color: amountColor(item.amount, foregroundColor) }}
               >
-                <Text variant="caption">
-                  {item.status === "cleared" ? "Uncleared" : "Clear"}
+                {moneyLabel(item.amount, item.amountLabel)}
+              </Text>
+              {effectiveFilters.accountId && item.balanceAfterLabel ? (
+                <Text variant="caption" tone="muted">
+                  Bal {item.balanceAfterLabel}
                 </Text>
-              </Pressable>
-              {categories.slice(0, 8).map((c) => (
-                <Pressable
-                  key={c.id}
-                  disabled={busyId === item.id}
-                  onPress={() => void onCategorize(item, c.id)}
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 999,
-                    paddingHorizontal: 12,
-                    paddingVertical: 6,
-                    opacity: item.category?.id === c.id ? 1 : 0.7,
-                  }}
-                >
-                  <Text variant="caption">{c.name}</Text>
-                </Pressable>
-              ))}
+              ) : null}
             </View>
-          </ScrollView>
-        </View>
-      )}
-    />
+            <Text variant="secondary" tone="muted">
+              ›
+            </Text>
+          </Pressable>
+        )}
+        stickySectionHeadersEnabled
+      />
+      {detailModal}
+    </>
   );
 }

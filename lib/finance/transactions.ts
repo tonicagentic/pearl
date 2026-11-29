@@ -1,3 +1,4 @@
+import { moneyNum } from "./money";
 import { prisma, type ModelRow, type WhereInput } from "./prisma";
 import {
   resolveStatus,
@@ -35,7 +36,35 @@ export type TransactionListItem = ModelRow<"transaction"> & {
       })
     | null;
   trip: Pick<ModelRow<"trip">, "id" | "name"> | null;
+  /** Running balance after this txn when `accountId` filter is set; else 0. */
+  balanceAfter: number;
 };
+
+/** Chronological running balance per txn for one account (tip = statement balance). */
+async function computeAccountRunningBalances(
+  accountId: string,
+): Promise<Map<string, number>> {
+  const [account, rows] = await Promise.all([
+    prisma.account.findUnique({
+      where: { id: accountId },
+      select: { balance: true },
+    }),
+    prisma.transaction.findMany({
+      where: { accountId },
+      select: { id: true, date: true, amount: true },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+    }),
+  ]);
+  const tipBalance = moneyNum(account?.balance);
+  const sum = rows.reduce((s, r) => s + moneyNum(r.amount), 0);
+  let running = tipBalance - sum;
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    running += moneyNum(r.amount);
+    map.set(r.id, running);
+  }
+  return map;
+}
 
 function decodeCursor(cursor?: string): { date: Date; id: string } | null {
   if (!cursor) return null;
@@ -112,11 +141,20 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
   });
 
   const hasMore = rows.length > limit;
-  const items = hasMore ? rows.slice(0, limit) : rows;
+  const page = hasMore ? rows.slice(0, limit) : rows;
   const nextCursor =
-    hasMore && items.length > 0
-      ? encodeCursor(items[items.length - 1]!)
+    hasMore && page.length > 0
+      ? encodeCursor(page[page.length - 1]!)
       : null;
+
+  const balanceAfterById = filters.accountId
+    ? await computeAccountRunningBalances(filters.accountId)
+    : null;
+
+  const items: TransactionListItem[] = page.map((row) => ({
+    ...row,
+    balanceAfter: balanceAfterById?.get(row.id) ?? 0,
+  }));
 
   return { items, nextCursor, hasMore };
 }

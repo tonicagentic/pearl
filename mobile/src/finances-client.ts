@@ -34,6 +34,8 @@ export type FinancesTransaction = {
   amount: number;
   amountLabel?: string;
   type: string;
+  balanceAfter?: number;
+  balanceAfterLabel?: string;
   pending?: boolean;
   reconciledAt?: string | null;
   status?: "pending" | "inbox" | "categorized" | "cleared";
@@ -157,6 +159,8 @@ export async function fetchFinancesTransactions(
       amount: number | string;
       amountLabel?: string;
       type: string;
+      balanceAfter?: number;
+      balanceAfterLabel?: string;
       pending?: boolean;
       reconciledAt?: string | null;
       status?: FinancesTransaction["status"];
@@ -182,6 +186,9 @@ export async function fetchFinancesTransactions(
       amount: Number(row.amount),
       amountLabel: row.amountLabel,
       type: row.type,
+      balanceAfter:
+        row.balanceAfter === undefined ? undefined : Number(row.balanceAfter),
+      balanceAfterLabel: row.balanceAfterLabel,
       pending: row.pending,
       reconciledAt: row.reconciledAt ?? null,
       status: row.status,

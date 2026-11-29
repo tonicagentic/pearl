@@ -126,7 +126,10 @@ export function FinancesScreen({
       {tab === "transactions" ? (
         <View style={{ flex: 1, backgroundColor }}>
           <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>{subnav}</View>
-          <FinancesTransactionList filters={txnFilters} />
+          <FinancesTransactionList
+            filters={txnFilters}
+            onFiltersChange={setTxnFilters}
+          />
         </View>
       ) : (
         <ScrollView

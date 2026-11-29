@@ -59,6 +59,8 @@ export type RegisterTransaction = {
   amount: number;
   amountLabel: string;
   type: string;
+  balanceAfter?: number;
+  balanceAfterLabel?: string;
   pending: boolean;
   reconciledAt: string | null;
   status: "pending" | "inbox" | "categorized" | "cleared";
