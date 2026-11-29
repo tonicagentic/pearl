@@ -225,6 +225,45 @@ test("threadTraceFromEvents reads usage.recorded + model.started (current eve)",
   assert.equal(trace.byModel[0]?.label, "spacexai/grok-imagine-image-2.0");
 });
 
+test("threadTraceFromEvents prices uncosted allowlisted usage from the catalog", () => {
+  const trace = threadTraceFromEvents([
+    {
+      type: "model.started",
+      scope: { turnId: "t1", runId: "r1" },
+      data: { runId: "r1", modelId: "thinkingmachines/inkling-2-mini" },
+      meta: { at: "2026-11-17T12:00:00.000Z" },
+    },
+    {
+      type: "usage.recorded",
+      scope: { turnId: "t1", runId: "r1" },
+      data: {
+        kind: "model",
+        owner: { runId: "r1" },
+        usage: { inputTokens: 1_000_000, outputTokens: 0 },
+      },
+      meta: { at: "2026-11-17T12:00:01.000Z" },
+    },
+    {
+      type: "usage.recorded",
+      data: {
+        kind: "decision",
+        usage: { inputTokens: 1_000_000, outputTokens: 10 },
+      },
+      meta: { at: "2026-11-17T12:00:02.000Z" },
+    },
+  ]);
+
+  assert.equal(
+    trace.byModel.find((row) => row.label === "thinkingmachines/inkling-2-mini")
+      ?.costUsd,
+    0.15,
+  );
+  assert.equal(
+    trace.byModel.find((row) => row.label === "typesafe-ai/jev")?.costUsd,
+    0.042,
+  );
+});
+
 test("threadTraceFromEvents skips delegated-late usage rollups", () => {
   const trace = threadTraceFromEvents([
     {

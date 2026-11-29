@@ -1,11 +1,12 @@
 import { defineHook } from "eve/hooks";
-import { call } from "eve/events";
+import { call, runs } from "eve/events";
 
 import { isBillingActive } from "@/lib/billing/accounts";
 import { recordUsage } from "@/lib/billing/ledger";
 import {
   exaSearchMicros,
   microsToUsd,
+  resolveRecordedModelCost,
   usdToMicros,
 } from "@/lib/billing/provider-pricing";
 
@@ -139,10 +140,27 @@ export default defineHook({
         // Current eve nests tokens under `data.usage`; accept a flat payload
         // too in case an older/compat emitter still inlines the fields.
         const usage = data.usage ?? data;
-        const costUsd =
+        const reportedUsd =
           typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd)
             ? usage.costUsd
             : 0;
+        const runId = data.owner?.runId;
+        const joinedModelId =
+          data.modelId ??
+          (runId
+            ? (runs(ctx.view).find((run) => run.runId === runId)?.modelId ??
+              null)
+            : null);
+        const recorded = resolveRecordedModelCost({
+          cacheReadTokens: usage.cacheReadTokens ?? null,
+          cacheWriteTokens: usage.cacheWriteTokens ?? null,
+          costUsd: reportedUsd,
+          inputTokens: usage.inputTokens ?? null,
+          kind: data.kind ?? null,
+          modelId: joinedModelId,
+          outputTokens: usage.outputTokens ?? null,
+        });
+        const costUsd = recorded.costUsd ?? 0;
         if (costUsd <= 0 && !usage.inputTokens && !usage.outputTokens) {
           return;
         }
@@ -157,7 +175,7 @@ export default defineHook({
           source: "model",
           costUsd,
           metadata: {
-            modelId: data.modelId ?? null,
+            modelId: recorded.modelId,
             inputTokens: usage.inputTokens ?? null,
             outputTokens: usage.outputTokens ?? null,
             cacheReadTokens: usage.cacheReadTokens ?? null,

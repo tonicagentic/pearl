@@ -11,6 +11,7 @@ import {
   exaSearchUsd,
   imageUsd,
   parseExaCostDollars,
+  resolveRecordedModelCost,
 } from "../billing/provider-pricing.ts";
 import { usageSourceMeta } from "./sources.ts";
 import {
@@ -501,20 +502,29 @@ export function threadTraceFromEvents(
       const usage = usageOf(event);
       const resolvedTurn =
         turnId ?? (runId ? (turnByRun.get(runId) ?? null) : null);
-      const modelId = runId
+      const joinedModelId = runId
         ? (modelByRun.get(runId) ??
           (resolvedTurn ? (modelByTurn.get(resolvedTurn) ?? null) : null))
         : resolvedTurn
           ? (modelByTurn.get(resolvedTurn) ?? null)
           : null;
+      const recorded = resolveRecordedModelCost({
+        cacheReadTokens: usage.cacheReadTokens,
+        cacheWriteTokens: usage.cacheWriteTokens,
+        costUsd: usage.costUsd,
+        inputTokens: usage.inputTokens,
+        kind,
+        modelId: joinedModelId,
+        outputTokens: usage.outputTokens,
+      });
 
       calls.push({
         cacheReadTokens: usage.cacheReadTokens,
         cacheWriteTokens: usage.cacheWriteTokens,
-        costUsd: usage.costUsd,
+        costUsd: recorded.costUsd,
         createdAt: asDate(event.meta?.at),
         inputTokens: usage.inputTokens,
-        modelId,
+        modelId: recorded.modelId,
         outputTokens: usage.outputTokens,
         stepIndex: null,
         turnId: resolvedTurn,
@@ -529,7 +539,7 @@ export function threadTraceFromEvents(
     // Legacy step.completed with nested or flat usage.
     const usage = usageOf(event);
     const stepIndex = asNumber(event.data?.stepIndex);
-    const modelId =
+    const joinedModelId =
       turnId && stepIndex !== null
         ? (modelByStep.get(`${turnId}::${stepIndex}`) ??
           modelByTurn.get(turnId) ??
@@ -537,14 +547,22 @@ export function threadTraceFromEvents(
         : turnId
           ? (modelByTurn.get(turnId) ?? null)
           : null;
+    const recorded = resolveRecordedModelCost({
+      cacheReadTokens: usage.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
+      costUsd: usage.costUsd,
+      inputTokens: usage.inputTokens,
+      modelId: joinedModelId,
+      outputTokens: usage.outputTokens,
+    });
 
     calls.push({
       cacheReadTokens: usage.cacheReadTokens,
       cacheWriteTokens: usage.cacheWriteTokens,
-      costUsd: usage.costUsd,
+      costUsd: recorded.costUsd,
       createdAt: asDate(event.meta?.at),
       inputTokens: usage.inputTokens,
-      modelId,
+      modelId: recorded.modelId,
       outputTokens: usage.outputTokens,
       stepIndex,
       turnId,

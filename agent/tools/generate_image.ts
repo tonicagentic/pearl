@@ -221,7 +221,13 @@ const tool = defineTool({
         // of truth unless a provider somehow reports a dollar cost.
         const usage = (
           result as unknown as {
-            usage?: { costUsd?: number };
+            usage?: {
+              costUsd?: number;
+              inputTokens?: number;
+              outputTokens?: number;
+              cacheReadTokens?: number;
+              cacheWriteTokens?: number;
+            };
             providerMetadata?: Record<string, { costUsd?: number }>;
           }
         ).usage;
@@ -241,6 +247,10 @@ const tool = defineTool({
           modelId: model,
           reportedUsd,
           imageCount: 1,
+          inputTokens: usage?.inputTokens,
+          outputTokens: usage?.outputTokens,
+          cacheReadTokens: usage?.cacheReadTokens,
+          cacheWriteTokens: usage?.cacheWriteTokens,
         });
         try {
           await recordUsage({

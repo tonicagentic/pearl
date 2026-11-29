@@ -2,18 +2,29 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  CLIENT_IMAGE_MODEL_KEYS,
+  CLIENT_MODEL_KEYS,
+  CLIENT_VECTOR_MODEL_KEYS,
+} from "../agent/model-selection.ts";
+import { PEARL_AUTO_MODEL_IDS } from "../agent/model-router.ts";
+import {
+  DECISION_MODEL_ID,
   DEFAULT_IMAGE_MICROS,
   DEFAULT_IMAGE_USD,
   EXA_SEARCH_AUTO_MICROS,
   EXA_SEARCH_AUTO_USD,
+  IMAGE_MODEL_MICROS_PER_IMAGE,
+  LANGUAGE_MODEL_TOKEN_RATES,
   exaAgentEffortUsd,
   exaSearchMicros,
   exaSearchUsd,
   formatSpendUsd,
   imageMicros,
   imageUsd,
+  languageModelMicros,
   microsToUsd,
   parseExaCostDollars,
+  resolveRecordedModelCost,
   usdToMicros,
 } from "../lib/billing/provider-pricing.ts";
 
@@ -66,6 +77,83 @@ test("imageMicros prefers reported cost then catalog list price", () => {
     pricing: "default",
   });
   assert.equal(DEFAULT_IMAGE_USD, 0.06);
+});
+
+test("every allowlisted model has a catalog price", () => {
+  const tokenModels = [
+    ...Object.values(CLIENT_MODEL_KEYS),
+    ...Object.values(CLIENT_VECTOR_MODEL_KEYS),
+    ...PEARL_AUTO_MODEL_IDS,
+    DECISION_MODEL_ID,
+  ];
+  for (const modelId of tokenModels) {
+    assert.ok(
+      LANGUAGE_MODEL_TOKEN_RATES[modelId],
+      `${modelId} is missing token rates`,
+    );
+  }
+  for (const modelId of Object.values(CLIENT_IMAGE_MODEL_KEYS)) {
+    const priced =
+      modelId in IMAGE_MODEL_MICROS_PER_IMAGE ||
+      modelId in LANGUAGE_MODEL_TOKEN_RATES;
+    assert.equal(priced, true, `${modelId} is missing a price`);
+  }
+});
+
+test("languageModelMicros uses list rates when the gateway omits cost", () => {
+  assert.deepEqual(
+    languageModelMicros({
+      modelId: "thinkingmachines/inkling-2-mini",
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+    }),
+    { micros: 150_000 + 500_000, pricing: "catalog" },
+  );
+  assert.deepEqual(
+    languageModelMicros({
+      modelId: DECISION_MODEL_ID,
+      inputTokens: 1_000_000,
+      outputTokens: 78,
+    }),
+    { micros: 42_000, pricing: "catalog" },
+  );
+  assert.equal(
+    languageModelMicros({ modelId: "unknown/model", inputTokens: 10 }),
+    null,
+  );
+
+  const kept = resolveRecordedModelCost({
+    modelId: "openai/gpt-6.1-sol",
+    costUsd: 0.04,
+    inputTokens: 1_000_000,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+  assert.equal(kept.costUsd, 0.04);
+
+  const decided = resolveRecordedModelCost({
+    modelId: null,
+    kind: "decision",
+    costUsd: 0,
+    inputTokens: 1_000_000,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  });
+  assert.equal(decided.modelId, DECISION_MODEL_ID);
+  assert.equal(decided.costUsd, 0.042);
+});
+
+test("imageMicros prices token-metered image models from tokens", () => {
+  assert.deepEqual(
+    imageMicros({
+      modelId: "microsoft/mai-image-2.6",
+      inputTokens: 1_000_000,
+      outputTokens: 0,
+    }),
+    { micros: 5_000_000, pricing: "catalog" },
+  );
 });
 
 test("micros round-trip preserves Exa search exactness", () => {
