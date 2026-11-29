@@ -1546,6 +1546,7 @@ export async function runDailyReconcilePass(
       type: true,
       plaidTxnId: true,
       categoryId: true,
+      billId: true,
       category: { select: { slug: true } },
       account: { select: { name: true } },
     },
@@ -1563,6 +1564,7 @@ export async function runDailyReconcilePass(
         uncategorizedId,
         type: t.type,
         plaidTxnId: t.plaidTxnId,
+        billId: t.billId,
         date: t.date,
         now,
       }),
@@ -1676,6 +1678,10 @@ export async function runDailyBooksPass(
     limit: opts?.reconcileLimit ?? 500,
     rebuildMemory: true,
   });
+  const { runBillMatchPass } = await import("@/lib/finance/bill-match");
+  const billMatch = await runBillMatchPass({
+    limit: opts?.reconcileLimit ?? 500,
+  });
   const reconcile = await runDailyReconcilePass(id, {
     limit: opts?.reconcileLimit ?? 500,
   });
@@ -1688,13 +1694,21 @@ export async function runDailyBooksPass(
         ? "Plaid sync skipped."
         : `Plaid: ${sync.okCount}/${sync.itemCount} item(s) ok.`,
       `Categorize: applied ${categorize.appliedCount} of ${categorize.inboxCount} inbox.`,
+      `Bills: matched ${billMatch.matchedCount} of ${billMatch.checked}.`,
       `Reconcile: cleared ${reconcile.clearedCount} of ${reconcile.checked} uncleared.`,
     ].join(" "),
     confidence: 1,
     status: "applied",
     runId: id,
-    payload: { sync, categorize, reconcile },
+    payload: { sync, categorize, billMatch, reconcile },
   });
 
-  return { runId: id, sync, categorize, reconcile, insightId: summary.id };
+  return {
+    runId: id,
+    sync,
+    categorize,
+    billMatch,
+    reconcile,
+    insightId: summary.id,
+  };
 }

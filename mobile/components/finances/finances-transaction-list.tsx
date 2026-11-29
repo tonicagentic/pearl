@@ -119,6 +119,7 @@ export function FinancesTransactionList({
   const [detail, setDetail] = useState<FinancesTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
   const [detailMerchantId, setDetailMerchantId] = useState("");
+  const [detailBillId, setDetailBillId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
   const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
@@ -225,6 +226,7 @@ export function FinancesTransactionList({
     }
     setDetailCategoryId(detail.category?.id ?? "");
     setDetailMerchantId(detail.merchant?.id ?? "");
+    setDetailBillId(detail.billId ?? detail.bill?.id ?? "");
     setDetailWhy(detail.why ?? "");
     setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
     setCategorySearch("");
@@ -303,6 +305,12 @@ export function FinancesTransactionList({
 
   const categoryGroups = categoriesQuery.data?.groups ?? [];
   const merchants: FinanceMerchant[] = merchantsQuery.data?.merchants ?? [];
+  const bills = useMemo(() => {
+    for (const page of transactionsQuery.data?.pages ?? []) {
+      if (page.filterOptions?.bills?.length) return page.filterOptions.bills;
+    }
+    return [] as Array<{ id: string; name: string; categoryId: string }>;
+  }, [transactionsQuery.data?.pages]);
   const selectedCategory = useMemo(() => {
     for (const g of categoryGroups) {
       const hit = g.categories.find((c) => c.id === detailCategoryId);
@@ -383,6 +391,7 @@ export function FinancesTransactionList({
       const result = await patchFinanceTransaction(row.id, {
         categoryId: detailCategoryId || null,
         merchantId: detailMerchantId || null,
+        billId: detailBillId || null,
         why: detailWhy.trim() || null,
         counterpartyAccountId: detailCounterpartyId || null,
       });
@@ -390,6 +399,8 @@ export function FinancesTransactionList({
         type: result.item.type,
         category: result.item.category ?? null,
         merchant: result.item.merchant ?? null,
+        billId: result.item.billId ?? null,
+        bill: result.item.bill ?? null,
         counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
@@ -403,6 +414,7 @@ export function FinancesTransactionList({
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
       setDetailCategoryId(result.item.category?.id ?? "");
       setDetailMerchantId(result.item.merchant?.id ?? "");
+      setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
     } finally {
       setBusyId(null);
     }
@@ -650,6 +662,46 @@ export function FinancesTransactionList({
                     </Text>
                   ) : null}
                 </Pressable>
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text variant="caption" tone="muted">
+                  Bill
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <Pressable
+                      disabled={busyId === detail.id}
+                      onPress={() => setDetailBillId("")}
+                      style={{
+                        borderWidth: 1,
+                        borderColor,
+                        borderRadius: 999,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        opacity: detailBillId ? 0.7 : 1,
+                      }}
+                    >
+                      <Text variant="caption">No bill</Text>
+                    </Pressable>
+                    {bills.map((b) => (
+                      <Pressable
+                        key={b.id}
+                        disabled={busyId === detail.id}
+                        onPress={() => setDetailBillId(b.id)}
+                        style={{
+                          borderWidth: 1,
+                          borderColor,
+                          borderRadius: 999,
+                          paddingHorizontal: 12,
+                          paddingVertical: 8,
+                          opacity: detailBillId === b.id ? 1 : 0.7,
+                        }}
+                      >
+                        <Text variant="caption">{b.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
@@ -915,7 +967,7 @@ export function FinancesTransactionList({
         </Text>
         {accounts.length === 0 ? (
           <Text variant="secondary" tone="muted">
-            No linked accounts yet. Connect a bank under Connections.
+            No linked accounts yet. Connect a bank under Settings → Money.
           </Text>
         ) : (
           accounts.map((account) => (

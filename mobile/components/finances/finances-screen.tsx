@@ -9,18 +9,18 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { FinancesAccountsPanel } from "@/components/finances/finances-accounts-screen";
-import { FinancesClassifyScreen } from "@/components/finances/finances-classify-screen";
-import { FinancesConnectionsPanel } from "@/components/finances/finances-connections-screen";
+import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-screen";
 import {
   FinancesSubnav,
   type FinancesTab,
 } from "@/components/finances/finances-subnav";
+import { FinancesTaxPanel } from "@/components/finances/finances-tax-panel";
 import {
   FinancesTransactionList,
   type FinancesTxnListFilters,
 } from "@/components/finances/finances-transaction-list";
+import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
@@ -68,7 +68,6 @@ export function FinancesScreen({
   const [year, setYear] = useState(now.year);
   const [month, setMonth] = useState(now.month);
   const [txnFilters, setTxnFilters] = useState<FinancesTxnListFilters>({});
-  const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [spendAccountId, setSpendAccountId] = useState("");
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -128,11 +127,6 @@ export function FinancesScreen({
     setTab("transactions");
   };
 
-  const openReconcile = (accountId: string) => {
-    setReconcileAccountId(accountId);
-    setTab("reconcile");
-  };
-
   const subnav = <FinancesSubnav tab={tab} onTabChange={setTab} />;
 
   if (tab === "tasks") {
@@ -156,11 +150,6 @@ export function FinancesScreen({
             filters={txnFilters}
             onFiltersChange={setTxnFilters}
           />
-        </View>
-      ) : tab === "classify" ? (
-        <View style={{ flex: 1, backgroundColor }}>
-          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>{subnav}</View>
-          <FinancesClassifyScreen />
         </View>
       ) : (
         <ScrollView
@@ -293,45 +282,57 @@ export function FinancesScreen({
                     )}
                   </Text>
                 </Pressable>
-              ) : summary && graph && graph.nodes.length > 0 ? (
-                <View style={{ gap: 20 }}>
-                  <View
-                    style={{
-                      borderWidth: 1,
-                      borderColor,
-                      borderRadius: 12,
-                      padding: 14,
-                      gap: 12,
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "baseline",
-                        justifyContent: "space-between",
-                        gap: 12,
-                      }}
-                    >
-                      <Text variant="secondary" tone="muted">
-                        Spend by category
-                      </Text>
-                      <Text variant="title" weight="semibold">
-                        {summary.totalSpentLabel}
-                      </Text>
-                    </View>
-                    <SpendSankey
-                      graph={graph}
-                      onOpenTransactions={(filters) =>
-                        openTransactions(filters)
-                      }
-                    />
-                  </View>
-                  <SpendCategoryList summary={summary} />
-                </View>
               ) : summary ? (
-                <Text variant="body" tone="muted" className="py-8 text-center">
-                  No spending this month.
-                </Text>
+                <View style={{ gap: 20 }}>
+                  {graph && graph.nodes.length > 0 ? (
+                    <>
+                      <View
+                        style={{
+                          borderWidth: 1,
+                          borderColor,
+                          borderRadius: 12,
+                          padding: 14,
+                          gap: 12,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "baseline",
+                            justifyContent: "space-between",
+                            gap: 12,
+                          }}
+                        >
+                          <Text variant="secondary" tone="muted">
+                            Spend by category
+                          </Text>
+                          <Text variant="title" weight="semibold">
+                            {summary.totalSpentLabel}
+                          </Text>
+                        </View>
+                        <SpendSankey
+                          graph={graph}
+                          onOpenTransactions={(filters) =>
+                            openTransactions(filters)
+                          }
+                        />
+                      </View>
+                      <SpendCategoryList summary={summary} />
+                    </>
+                  ) : (
+                    <Text
+                      variant="body"
+                      tone="muted"
+                      className="py-4 text-center"
+                    >
+                      No spending this month.
+                    </Text>
+                  )}
+                  <SpendBillsSection
+                    summary={summary}
+                    onChanged={() => void summaryQuery.refetch()}
+                  />
+                </View>
               ) : summaryQuery.isFetching ? (
                 <View style={{ paddingVertical: 40, alignItems: "center" }}>
                   <ActivityIndicator />
@@ -340,15 +341,11 @@ export function FinancesScreen({
             </>
           ) : null}
 
-          {tab === "reconcile" ? (
-            <FinancesReconcilePanel initialAccountId={reconcileAccountId} />
-          ) : null}
+          {tab === "income" ? <FinancesIncomePanel /> : null}
 
-          {tab === "connections" ? (
-            <FinancesConnectionsPanel onReconcileAccount={openReconcile} />
-          ) : null}
+          {tab === "tax" ? <FinancesTaxPanel /> : null}
 
-          {tab === "accounts" ? <FinancesAccountsPanel /> : null}
+          {tab === "reconcile" ? <FinancesReconcilePanel /> : null}
         </ScrollView>
       )}
     </ScreenChrome>

@@ -36,10 +36,18 @@ export type SettingsButtonProps = {
   readonly hosted?: boolean;
 };
 
+export type SettingsPickerOptionItem = {
+  readonly value: string;
+  readonly label: string;
+};
+
 export type SettingsPickerProps = {
   readonly label: string;
   readonly selection: string;
-  readonly options: readonly string[];
+  /** Display === value (Identity-style). Ignored when `optionItems` is set. */
+  readonly options?: readonly string[];
+  /** Value/label pairs (e.g. filing status codes). */
+  readonly optionItems?: readonly SettingsPickerOptionItem[];
   readonly onSelectionChange: (value: string) => void;
 };
 

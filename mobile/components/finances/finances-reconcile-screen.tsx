@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
+  fetchFinanceBills,
   fetchFinanceCategories,
   fetchUncleared,
   patchFinanceTransaction,
@@ -101,15 +102,22 @@ export function FinancesReconcilePanel({
     queryFn: () => fetchUncleared(effectiveAccountId),
     enabled: Boolean(effectiveAccountId),
   });
+  const billsQuery = useQuery({
+    queryKey: ["finances-bills"],
+    queryFn: fetchFinanceBills,
+    staleTime: 60_000,
+  });
 
   useFocusEffect(
     useCallback(() => {
       void accountsQuery.refetch();
       void categoriesQuery.refetch();
+      void billsQuery.refetch();
       if (effectiveAccountId) void unclearedQuery.refetch();
     }, [
       accountsQuery.refetch,
       categoriesQuery.refetch,
+      billsQuery.refetch,
       unclearedQuery.refetch,
       effectiveAccountId,
     ]),
@@ -129,6 +137,7 @@ export function FinancesReconcilePanel({
       ),
     [categoriesQuery.data],
   );
+  const bills = billsQuery.data?.bills ?? [];
 
   const items = unclearedQuery.data?.items ?? [];
   const sections = useMemo(() => groupByRule(items), [items]);
@@ -161,7 +170,7 @@ export function FinancesReconcilePanel({
           void runFinanceClassify()
             .then((result) => {
               setSummary(
-                `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · cleared ${result.reconcile.clearedCount}`,
+                `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
               );
               setSelected(new Set());
               return refresh();
@@ -339,6 +348,59 @@ export function FinancesReconcilePanel({
                       ))}
                     </View>
                   </ScrollView>
+                  {bills.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                    >
+                      <View className="flex-row gap-2">
+                        <Pressable
+                          className="rounded-full border border-border px-3 py-1"
+                          style={{ borderColor }}
+                          onPress={() => {
+                            setBusy(true);
+                            void patchFinanceTransaction(row.id, {
+                              billId: null,
+                            })
+                              .then(() => unclearedQuery.refetch())
+                              .finally(() => setBusy(false));
+                          }}
+                        >
+                          <Text variant="caption">No bill</Text>
+                        </Pressable>
+                        {bills.slice(0, 8).map((b) => (
+                          <Pressable
+                            key={b.id}
+                            className="rounded-full border border-border px-3 py-1"
+                            style={{
+                              borderColor,
+                              opacity:
+                                (row.billId ?? row.bill?.id) === b.id
+                                  ? 1
+                                  : 0.7,
+                            }}
+                            onPress={() => {
+                              setBusy(true);
+                              void patchFinanceTransaction(row.id, {
+                                billId: b.id,
+                              })
+                                .then(() => unclearedQuery.refetch())
+                                .catch((err) =>
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : "Could not link bill.",
+                                  ),
+                                )
+                                .finally(() => setBusy(false));
+                            }}
+                          >
+                            <Text variant="caption">{b.name}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </ScrollView>
+                  ) : null}
                 </View>
               );
             })}

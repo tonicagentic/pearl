@@ -1,7 +1,68 @@
+import { decryptSecret } from "@/lib/finance/crypto";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { prisma } from "@/lib/finance/prisma";
 import { revalidatePath } from "next/cache";
 import { withUserDb } from "@/lib/finance/db";
+
+function lastFourFromEnc(enc: string | null | undefined) {
+  if (!enc) return null;
+  try {
+    const plain = decryptSecret(enc).replace(/\D/g, "");
+    return plain.length >= 4 ? plain.slice(-4) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function GET(request: Request) {
+  const session = await requirePearlSession(request);
+  if (!isPearlSession(session)) return session;
+  return withUserDb(session.user.id, async () => {
+    const profile = await prisma.taxProfile.findFirst();
+    if (!profile) {
+      return Response.json({
+        profile: {
+          filingStatus: "single",
+          residentState: "CA",
+          legalName: null,
+          occupation: null,
+          addressLine1: null,
+          addressLine2: null,
+          city: null,
+          state: null,
+          zip: null,
+          phone: null,
+          spouseLegalName: null,
+          notes: null,
+          hasSsn: false,
+          ssnLast4: null,
+          hasSpouseSsn: false,
+          spouseSsnLast4: null,
+        },
+      });
+    }
+    return Response.json({
+      profile: {
+        filingStatus: profile.filingStatus,
+        residentState: profile.residentState,
+        legalName: profile.legalName,
+        occupation: profile.occupation,
+        addressLine1: profile.addressLine1,
+        addressLine2: profile.addressLine2,
+        city: profile.city,
+        state: profile.state,
+        zip: profile.zip,
+        phone: profile.phone,
+        spouseLegalName: profile.spouseLegalName,
+        notes: profile.notes,
+        hasSsn: Boolean(profile.ssnEnc),
+        ssnLast4: lastFourFromEnc(profile.ssnEnc),
+        hasSpouseSsn: Boolean(profile.spouseSsnEnc),
+        spouseSsnLast4: lastFourFromEnc(profile.spouseSsnEnc),
+      },
+    });
+  });
+}
 
 export async function PUT(request: Request) {
   const session = await requirePearlSession(request);

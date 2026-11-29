@@ -1,11 +1,17 @@
 import { format } from "date-fns";
-import { formatHomeAddress, formatHomeLocality, HOME_LINE_KIND_LABELS } from "@/lib/finance/homes";
+import {
+  formatHomeAddress,
+  formatHomeLocality,
+  HOME_LINE_KIND_LABELS,
+  slugifyHome,
+} from "@/lib/finance/homes";
 import { formatMoney } from "@/lib/finance/money";
 import { prisma } from "@/lib/finance/prisma";
 import {
   formatVehicleCardDetails,
   formatVehicleTitle,
   monthlyFromPeriodic,
+  slugifyVehicle,
   VEHICLE_LINE_KIND_LABELS,
   VEHICLE_OWNERSHIP_LABELS,
 } from "@/lib/finance/vehicles";
@@ -96,6 +102,19 @@ export async function buildHomeDetailPayload(id: string) {
   };
 }
 
+export type CreateHomeInput = {
+  name: string;
+  occupancy?: string;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
+  estimatedValue?: number | null;
+  notes?: string | null;
+  isPrimary?: boolean;
+};
+
 export type UpdateHomeInput = {
   name?: string;
   occupancy?: string;
@@ -108,6 +127,41 @@ export type UpdateHomeInput = {
   notes?: string | null;
   isPrimary?: boolean;
 };
+
+export async function createHomeRecord(input: CreateHomeInput) {
+  const name = input.name.trim();
+  if (!name) throw new Error("Name is required");
+  const baseSlug = slugifyHome(name) || "home";
+  let slug = baseSlug;
+  let n = 1;
+  while (await prisma.home.findFirst({ where: { slug } })) {
+    slug = `${baseSlug}-${++n}`;
+  }
+  if (input.isPrimary) {
+    await prisma.home.updateMany({ data: { isPrimary: false } });
+  }
+  const home = await prisma.home.create({
+    data: {
+      name,
+      slug,
+      occupancy: input.occupancy?.trim() || "rent",
+      addressLine1: input.addressLine1 || null,
+      addressLine2: input.addressLine2 || null,
+      city: input.city || null,
+      region: input.region || null,
+      postalCode: input.postalCode || null,
+      estimatedValue: input.estimatedValue ?? null,
+      estimatedValueSource:
+        input.estimatedValue != null ? "Entered" : null,
+      estimatedValueAt: input.estimatedValue != null ? new Date() : null,
+      notes: input.notes || null,
+      isPrimary: Boolean(input.isPrimary),
+    },
+  });
+  const { syncHomeAsset } = await import("@/lib/finance/owned-assets");
+  await syncHomeAsset(home);
+  return buildHomeDetailPayload(home.id);
+}
 
 export async function updateHomeRecord(id: string, input: UpdateHomeInput) {
   const previous = await prisma.home.findUnique({ where: { id } });
@@ -344,6 +398,16 @@ export async function buildVehicleDetailPayload(id: string) {
   };
 }
 
+export type CreateVehicleInput = {
+  name: string;
+  ownership?: string;
+  make?: string | null;
+  model?: string | null;
+  year?: number | null;
+  estimatedValue?: number | null;
+  notes?: string | null;
+};
+
 export type UpdateVehicleInput = {
   name?: string;
   ownership?: string;
@@ -365,6 +429,35 @@ export type UpdateVehicleInput = {
   insuranceRenewsOn?: string | null;
   notes?: string | null;
 };
+
+export async function createVehicleRecord(input: CreateVehicleInput) {
+  const name = input.name.trim();
+  if (!name) throw new Error("Name is required");
+  const baseSlug = slugifyVehicle(name) || "vehicle";
+  let slug = baseSlug;
+  let n = 1;
+  while (await prisma.vehicle.findFirst({ where: { slug } })) {
+    slug = `${baseSlug}-${++n}`;
+  }
+  const vehicle = await prisma.vehicle.create({
+    data: {
+      name,
+      slug,
+      ownership: input.ownership?.trim() || "own",
+      make: input.make || null,
+      model: input.model || null,
+      year: input.year ?? null,
+      estimatedValue: input.estimatedValue ?? null,
+      estimatedValueSource:
+        input.estimatedValue != null ? "Entered" : null,
+      estimatedValueAt: input.estimatedValue != null ? new Date() : null,
+      notes: input.notes || null,
+    },
+  });
+  const { syncVehicleAsset } = await import("@/lib/finance/owned-assets");
+  await syncVehicleAsset(vehicle);
+  return buildVehicleDetailPayload(vehicle.id);
+}
 
 export async function updateVehicleRecord(
   id: string,

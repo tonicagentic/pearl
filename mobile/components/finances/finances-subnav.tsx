@@ -5,11 +5,10 @@ import { cn } from "@/lib/utils";
 
 export type FinancesTab =
   | "spend"
+  | "income"
+  | "tax"
   | "transactions"
   | "reconcile"
-  | "classify"
-  | "connections"
-  | "accounts"
   | "tasks";
 
 export const FINANCES_TABS: readonly {
@@ -17,11 +16,10 @@ export const FINANCES_TABS: readonly {
   readonly label: string;
 }[] = [
   { key: "spend", label: "Spend" },
+  { key: "income", label: "Income" },
+  { key: "tax", label: "Tax" },
   { key: "transactions", label: "Transactions" },
   { key: "reconcile", label: "Reconcile" },
-  { key: "classify", label: "Classify" },
-  { key: "connections", label: "Connections" },
-  { key: "accounts", label: "Accounts" },
   { key: "tasks", label: "Tasks" },
 ] as const;
 

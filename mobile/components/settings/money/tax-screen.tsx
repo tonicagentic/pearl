@@ -1,0 +1,245 @@
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator } from "react-native";
+
+import {
+  SettingsButton,
+  SettingsField,
+  SettingsForm,
+  SettingsFormText,
+  SettingsPicker,
+  SettingsSection,
+  SettingsSecureField,
+} from "@/components/settings/native";
+import {
+  fetchTaxProfile,
+  putTaxProfile,
+  type TaxProfile,
+} from "@/src/finances-client";
+
+const FILING_OPTIONS = [
+  { value: "single", label: "Single" },
+  { value: "mfj", label: "Married filing jointly" },
+  { value: "mfs", label: "Married filing separately" },
+  { value: "hoh", label: "Head of household" },
+] as const;
+
+export function MoneyTaxScreen() {
+  const [profile, setProfile] = useState<TaxProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [ssn, setSsn] = useState("");
+  const [spouseSsn, setSpouseSsn] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchTaxProfile();
+      setProfile(res.profile);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load profile.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const onSave = async () => {
+    if (!profile) return;
+    setSaving(true);
+    setError(null);
+    setHint(null);
+    try {
+      await putTaxProfile({
+        filingStatus: profile.filingStatus,
+        residentState: profile.residentState,
+        legalName: profile.legalName,
+        occupation: profile.occupation,
+        addressLine1: profile.addressLine1,
+        addressLine2: profile.addressLine2,
+        city: profile.city,
+        state: profile.state,
+        zip: profile.zip,
+        phone: profile.phone,
+        spouseLegalName: profile.spouseLegalName,
+        notes: profile.notes,
+        ...(ssn.replace(/\D/g, "").length === 9 ? { ssn } : {}),
+        ...(spouseSsn.replace(/\D/g, "").length === 9
+          ? { spouseSsn }
+          : {}),
+      });
+      setSsn("");
+      setSpouseSsn("");
+      setHint("Saved.");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading && !profile) {
+    return <ActivityIndicator accessibilityLabel="Loading tax profile" />;
+  }
+
+  if (!profile) {
+    return (
+      <SettingsForm>
+        <SettingsFormText tone="destructive">
+          {error ?? "Tax profile unavailable."}
+        </SettingsFormText>
+      </SettingsForm>
+    );
+  }
+
+  return (
+    <SettingsForm>
+      <SettingsSection title="Filing">
+        <SettingsPicker
+          label="Filing status"
+          selection={profile.filingStatus}
+          optionItems={FILING_OPTIONS}
+          onSelectionChange={(value) =>
+            setProfile({ ...profile, filingStatus: value })
+          }
+        />
+        <SettingsField
+          label="Resident state"
+          value={profile.residentState}
+          onChangeText={(value) =>
+            setProfile({
+              ...profile,
+              residentState: value.toUpperCase().slice(0, 2),
+            })
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Identity">
+        <SettingsField
+          label="Legal name"
+          value={profile.legalName ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, legalName: value || null })
+          }
+        />
+        <SettingsField
+          label="Occupation"
+          value={profile.occupation ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, occupation: value || null })
+          }
+        />
+        <SettingsField
+          label="Address line 1"
+          value={profile.addressLine1 ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, addressLine1: value || null })
+          }
+        />
+        <SettingsField
+          label="Address line 2"
+          value={profile.addressLine2 ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, addressLine2: value || null })
+          }
+        />
+        <SettingsField
+          label="City"
+          value={profile.city ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, city: value || null })
+          }
+        />
+        <SettingsField
+          label="State"
+          value={profile.state ?? ""}
+          onChangeText={(value) =>
+            setProfile({
+              ...profile,
+              state: value.toUpperCase().slice(0, 2) || null,
+            })
+          }
+        />
+        <SettingsField
+          label="ZIP"
+          value={profile.zip ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, zip: value || null })
+          }
+        />
+        <SettingsField
+          label="Phone"
+          value={profile.phone ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, phone: value || null })
+          }
+        />
+        <SettingsField
+          label="Spouse legal name"
+          value={profile.spouseLegalName ?? ""}
+          onChangeText={(value) =>
+            setProfile({ ...profile, spouseLegalName: value || null })
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection title="SSN">
+        {profile.hasSsn && profile.ssnLast4 ? (
+          <SettingsFormText tone="secondary">
+            {`Current SSN ends in ${profile.ssnLast4}`}
+          </SettingsFormText>
+        ) : null}
+        <SettingsSecureField
+          label="SSN"
+          value={ssn}
+          placeholder="Enter to update"
+          onChangeText={setSsn}
+        />
+        {profile.hasSpouseSsn && profile.spouseSsnLast4 ? (
+          <SettingsFormText tone="secondary">
+            {`Spouse SSN ends in ${profile.spouseSsnLast4}`}
+          </SettingsFormText>
+        ) : null}
+        <SettingsSecureField
+          label="Spouse SSN"
+          value={spouseSsn}
+          placeholder="Enter to update"
+          onChangeText={setSpouseSsn}
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Notes">
+        <SettingsField
+          label="Notes"
+          value={profile.notes ?? ""}
+          multiline
+          onChangeText={(value) =>
+            setProfile({ ...profile, notes: value || null })
+          }
+        />
+      </SettingsSection>
+
+      {error ? (
+        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+      ) : null}
+      {hint ? (
+        <SettingsFormText tone="secondary">{hint}</SettingsFormText>
+      ) : null}
+
+      <SettingsSection>
+        <SettingsButton
+          disabled={saving}
+          label={saving ? "Saving…" : "Save tax profile"}
+          onPress={() => void onSave()}
+        />
+      </SettingsSection>
+    </SettingsForm>
+  );
+}

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Tab routes folded into the Finances hub. */
+/** Bank feeds moved to Settings → Money. */
 export default function FinancesConnectionsRedirect() {
-  redirect("/finances");
+  redirect("/settings/money/bank-feeds");
 }

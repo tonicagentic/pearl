@@ -16,6 +16,7 @@ import {
   createFinanceCategoryGroup,
   fetchFinanceCategories,
   patchFinanceCategory,
+  patchFinanceCategoryGroup,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
@@ -26,9 +27,13 @@ export function FinancesAccountsPanel() {
   const [newCategoryByGroup, setNewCategoryByGroup] = useState<
     Record<string, string>
   >({});
+  const [renameDraft, setRenameDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mutedColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
 
@@ -108,37 +113,118 @@ export function FinancesAccountsPanel() {
               key={group.id}
               className="mb-4 gap-2 rounded-2xl border border-border p-4"
             >
-              <Text variant="label">{group.name}</Text>
+              <TextInput
+                value={renameDraft[`g:${group.id}`] ?? group.name}
+                onChangeText={(text) =>
+                  setRenameDraft((d) => ({ ...d, [`g:${group.id}`]: text }))
+                }
+                className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
+                style={{ color: foregroundColor }}
+                placeholderTextColor={mutedColor}
+              />
+              {(renameDraft[`g:${group.id}`] ?? group.name) !== group.name ? (
+                <Pressable
+                  onPress={() => {
+                    const name = (renameDraft[`g:${group.id}`] ?? "").trim();
+                    if (!name) return;
+                    setBusy(`g:${group.id}`);
+                    void patchFinanceCategoryGroup(group.id, { name })
+                      .then(() => {
+                        setRenameDraft((d) => {
+                          const next = { ...d };
+                          delete next[`g:${group.id}`];
+                          return next;
+                        });
+                        return categoriesQuery.refetch();
+                      })
+                      .catch((err) =>
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not rename group.",
+                        ),
+                      )
+                      .finally(() => setBusy(null));
+                  }}
+                >
+                  <Text variant="caption" weight="medium">
+                    Save group name
+                  </Text>
+                </Pressable>
+              ) : null}
               {group.categories.map((cat) => (
                 <View
                   key={cat.id}
-                  className="flex-row items-center justify-between gap-2 border-t border-border pt-2"
+                  className="gap-2 border-t border-border pt-2"
                 >
-                  <View className="min-w-0 flex-1">
-                    <Text variant="body">{cat.name}</Text>
-                    <Text variant="caption" tone="muted">
-                      {cat.monthActualLabel}
-                    </Text>
+                  <TextInput
+                    value={renameDraft[`c:${cat.id}`] ?? cat.name}
+                    onChangeText={(text) =>
+                      setRenameDraft((d) => ({
+                        ...d,
+                        [`c:${cat.id}`]: text,
+                      }))
+                    }
+                    className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
+                    style={{ color: foregroundColor }}
+                    placeholderTextColor={mutedColor}
+                  />
+                  <Text variant="caption" tone="muted">
+                    {cat.monthActualLabel}
+                  </Text>
+                  <View className="flex-row gap-4">
+                    {(renameDraft[`c:${cat.id}`] ?? cat.name) !== cat.name ? (
+                      <Pressable
+                        onPress={() => {
+                          const name = (
+                            renameDraft[`c:${cat.id}`] ?? ""
+                          ).trim();
+                          if (!name) return;
+                          setBusy(`c:${cat.id}`);
+                          void patchFinanceCategory(cat.id, { name })
+                            .then(() => {
+                              setRenameDraft((d) => {
+                                const next = { ...d };
+                                delete next[`c:${cat.id}`];
+                                return next;
+                              });
+                              return categoriesQuery.refetch();
+                            })
+                            .catch((err) =>
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : "Could not rename category.",
+                              ),
+                            )
+                            .finally(() => setBusy(null));
+                        }}
+                      >
+                        <Text variant="caption" weight="medium">
+                          Save
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        setBusy(`c:${cat.id}`);
+                        void patchFinanceCategory(cat.id, { isArchived: true })
+                          .then(() => categoriesQuery.refetch())
+                          .catch((err) =>
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not archive.",
+                            ),
+                          )
+                          .finally(() => setBusy(null));
+                      }}
+                    >
+                      <Text variant="caption" tone="muted">
+                        Archive
+                      </Text>
+                    </Pressable>
                   </View>
-                  <Pressable
-                    onPress={() => {
-                      setBusy(`c:${cat.id}`);
-                      void patchFinanceCategory(cat.id, { isArchived: true })
-                        .then(() => categoriesQuery.refetch())
-                        .catch((err) =>
-                          setError(
-                            err instanceof Error
-                              ? err.message
-                              : "Could not archive.",
-                          ),
-                        )
-                        .finally(() => setBusy(null));
-                    }}
-                  >
-                    <Text variant="caption" tone="muted">
-                      Archive
-                    </Text>
-                  </Pressable>
                 </View>
               ))}
               <TextInput

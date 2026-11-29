@@ -42,6 +42,7 @@ export type TransactionListItem = ModelRow<"transaction"> & {
   contact: Pick<ModelRow<"contact">, "id" | "name" | "kind"> | null;
   merchant: Pick<ModelRow<"merchant">, "id" | "name"> | null;
   trip: Pick<ModelRow<"trip">, "id" | "name"> | null;
+  bill: Pick<ModelRow<"bill">, "id" | "name"> | null;
   /** Running balance after this txn when `accountId` filter is set; else 0. */
   balanceAfter: number;
 };
@@ -146,6 +147,7 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
       contact: { select: { id: true, name: true, kind: true } },
       merchant: { select: { id: true, name: true } },
       trip: { select: { id: true, name: true } },
+      bill: { select: { id: true, name: true } },
     },
   });
 
@@ -181,7 +183,7 @@ export async function countInbox() {
 }
 
 export async function getRegisterFilterOptions() {
-  const [accounts, entities, categories] = await Promise.all([
+  const [accounts, entities, categories, bills] = await Promise.all([
     prisma.account.findMany({
       where: { isActive: true },
       select: { id: true, name: true, type: true, entityId: true, entity: { select: { name: true } } },
@@ -202,8 +204,13 @@ export async function getRegisterFilterOptions() {
       },
       orderBy: [{ group: { sortOrder: "asc" } }, { sortOrder: "asc" }],
     }),
+    prisma.bill.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, categoryId: true },
+      orderBy: [{ name: "asc" }],
+    }),
   ]);
-  return { accounts, entities, categories };
+  return { accounts, entities, categories, bills };
 }
 
 export type RegisterLedgerRow = {

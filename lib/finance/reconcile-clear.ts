@@ -12,6 +12,8 @@ export type AutoClearEligibilityInput = {
   uncategorizedId: string | null;
   type: string;
   plaidTxnId: string | null;
+  /** Linked bill strengthens auto-clear trust. */
+  billId?: string | null;
   /** Transaction posted date */
   date: Date;
   /** Evaluation time (defaults to now) */
@@ -39,6 +41,7 @@ export function hasAutoClearTrustSignal(input: {
   type: string;
   categorySlug: string | null;
   plaidTxnId: string | null;
+  billId?: string | null;
   date: Date;
   now?: Date;
   settleDays?: number;
@@ -47,6 +50,9 @@ export function hasAutoClearTrustSignal(input: {
     return true;
   }
   if ((input.plaidTxnId ?? "").startsWith("import:")) {
+    return true;
+  }
+  if (input.billId) {
     return true;
   }
   return isSettledForAutoClear(input.date, input.now, input.settleDays);
@@ -72,6 +78,7 @@ export function isAutoClearEligible(input: AutoClearEligibilityInput): boolean {
     type: input.type,
     categorySlug: input.categorySlug,
     plaidTxnId: input.plaidTxnId,
+    billId: input.billId,
     date: input.date,
     now: input.now,
     settleDays: input.settleDays,

@@ -35,6 +35,7 @@ export async function PATCH(request: Request, context: RouteContext) {
           },
           contact: { select: { id: true, name: true, kind: true } },
           merchant: { select: { id: true, name: true } },
+          bill: { select: { id: true, name: true } },
           trip: { select: { id: true, name: true } },
         },
       });
@@ -75,6 +76,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         merchant: t.merchant
           ? { id: t.merchant.id, name: t.merchant.name }
           : null,
+        billId: t.billId ?? null,
+        bill: t.bill ? { id: t.bill.id, name: t.bill.name } : null,
         trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
         pending: t.pending,
       };

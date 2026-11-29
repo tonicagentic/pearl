@@ -25,10 +25,14 @@ import {
 } from "@/components/finances/api";
 import { MerchantMark } from "@/components/finances/merchant-mark";
 
-type Segment = "merchants" | "contacts" | "rules";
+export type ClassifySegment = "merchants" | "contacts" | "rules";
 
-export function ClassifyPanel() {
-  const [segment, setSegment] = useState<Segment>("merchants");
+export function ClassifyPanel({
+  initialSegment = "merchants",
+}: {
+  readonly initialSegment?: ClassifySegment;
+} = {}) {
+  const [segment, setSegment] = useState<ClassifySegment>(initialSegment);
   const [contacts, setContacts] = useState<FinanceContact[]>([]);
   const [merchants, setMerchants] = useState<FinanceMerchant[]>([]);
   const [rules, setRules] = useState<FinanceBankRule[]>([]);
@@ -45,6 +49,9 @@ export function ClassifyPanel() {
   const [merchantKeys, setMerchantKeys] = useState("");
   const [merchantContactId, setMerchantContactId] = useState("");
   const [merchantCategoryId, setMerchantCategoryId] = useState("");
+  const [editingMerchantId, setEditingMerchantId] = useState<string | null>(
+    null,
+  );
   const [ruleName, setRuleName] = useState("");
   const [rulePattern, setRulePattern] = useState("");
   const [ruleMatchType, setRuleMatchType] = useState("contains");
@@ -91,7 +98,7 @@ export function ClassifyPanel() {
     [rules],
   );
 
-  const segments: { key: Segment; label: string }[] = [
+  const segments: { key: ClassifySegment; label: string }[] = [
     { key: "merchants", label: "Merchants" },
     { key: "contacts", label: "Contacts" },
     { key: "rules", label: "Rules" },
@@ -280,13 +287,24 @@ export function ClassifyPanel() {
                     .split(",")
                     .map((k) => k.trim())
                     .filter(Boolean);
-                  const res = await createMerchant({
-                    name: merchantName,
-                    defaultContactId: merchantContactId || null,
-                    defaultCategoryId: merchantCategoryId || null,
-                    keys,
-                  });
-                  setMerchants(res.merchants);
+                  if (editingMerchantId) {
+                    const res = await patchMerchant(editingMerchantId, {
+                      name: merchantName.trim(),
+                      defaultContactId: merchantContactId || null,
+                      defaultCategoryId: merchantCategoryId || null,
+                      keys,
+                    });
+                    setMerchants(res.merchants);
+                    setEditingMerchantId(null);
+                  } else {
+                    const res = await createMerchant({
+                      name: merchantName,
+                      defaultContactId: merchantContactId || null,
+                      defaultCategoryId: merchantCategoryId || null,
+                      keys,
+                    });
+                    setMerchants(res.merchants);
+                  }
                   setMerchantName("");
                   setMerchantKeys("");
                   setMerchantContactId("");
@@ -295,7 +313,9 @@ export function ClassifyPanel() {
                   setError(
                     err instanceof Error
                       ? err.message
-                      : "Could not create merchant.",
+                      : editingMerchantId
+                        ? "Could not update merchant."
+                        : "Could not create merchant.",
                   );
                 } finally {
                   setBusy(false);
@@ -303,7 +323,9 @@ export function ClassifyPanel() {
               })();
             }}
           >
-            <div className="text-sm font-medium">New merchant</div>
+            <div className="text-sm font-medium">
+              {editingMerchantId ? "Edit merchant" : "New merchant"}
+            </div>
             <div className="flex flex-wrap gap-2">
               <input
                 className="h-9 min-w-[10rem] flex-1 rounded-md border bg-background px-3 text-sm"
@@ -345,8 +367,24 @@ export function ClassifyPanel() {
                 ))}
               </select>
               <Button type="submit" disabled={busy || !merchantName.trim()}>
-                Add merchant
+                {editingMerchantId ? "Save merchant" : "Add merchant"}
               </Button>
+              {editingMerchantId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingMerchantId(null);
+                    setMerchantName("");
+                    setMerchantKeys("");
+                    setMerchantContactId("");
+                    setMerchantCategoryId("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              ) : null}
             </div>
           </form>
           <ul className="divide-y rounded-lg border bg-card">
@@ -379,34 +417,14 @@ export function ClassifyPanel() {
                       variant="outline"
                       disabled={busy}
                       onClick={() => {
-                        const keys = window.prompt(
-                          "Match keys (comma-separated)",
-                          m.keys.map((k) => k.key).join(", "),
-                        );
-                        if (keys === null) return;
-                        void (async () => {
-                          setBusy(true);
-                          try {
-                            const res = await patchMerchant(m.id, {
-                              keys: keys
-                                .split(",")
-                                .map((k) => k.trim())
-                                .filter(Boolean),
-                            });
-                            setMerchants(res.merchants);
-                          } catch (err) {
-                            setError(
-                              err instanceof Error
-                                ? err.message
-                                : "Could not update merchant.",
-                            );
-                          } finally {
-                            setBusy(false);
-                          }
-                        })();
+                        setEditingMerchantId(m.id);
+                        setMerchantName(m.name);
+                        setMerchantKeys(m.keys.map((k) => k.key).join(", "));
+                        setMerchantContactId(m.defaultContactId ?? "");
+                        setMerchantCategoryId(m.defaultCategoryId ?? "");
                       }}
                     >
-                      Edit keys
+                      Edit
                     </Button>
                     <Button
                       size="xs"
@@ -418,6 +436,13 @@ export function ClassifyPanel() {
                           try {
                             const res = await deleteMerchant(m.id);
                             setMerchants(res.merchants);
+                            if (editingMerchantId === m.id) {
+                              setEditingMerchantId(null);
+                              setMerchantName("");
+                              setMerchantKeys("");
+                              setMerchantContactId("");
+                              setMerchantCategoryId("");
+                            }
                           } catch (err) {
                             setError(
                               err instanceof Error

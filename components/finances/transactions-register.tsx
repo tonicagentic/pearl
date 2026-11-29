@@ -107,6 +107,7 @@ export function TransactionsRegister({
   const [detail, setDetail] = useState<RegisterTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
   const [detailMerchantId, setDetailMerchantId] = useState("");
+  const [detailBillId, setDetailBillId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
   const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
   const [merchants, setMerchants] = useState<FinanceMerchant[]>([]);
@@ -336,6 +337,7 @@ export function TransactionsRegister({
     if (!detail) return;
     setDetailCategoryId(detail.category?.id ?? "");
     setDetailMerchantId(detail.merchant?.id ?? "");
+    setDetailBillId(detail.billId ?? detail.bill?.id ?? "");
     setDetailWhy(detail.why ?? "");
     setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
   }, [detail]);
@@ -403,6 +405,7 @@ export function TransactionsRegister({
       const result = await patchTransaction(detail.id, {
         categoryId: detailCategoryId || null,
         merchantId: detailMerchantId || null,
+        billId: detailBillId || null,
         why: detailWhy.trim() || null,
         counterpartyAccountId: detailCounterpartyId || null,
       });
@@ -418,6 +421,8 @@ export function TransactionsRegister({
             }
           : null,
         merchant: result.item.merchant ?? null,
+        billId: result.item.billId ?? null,
+        bill: result.item.bill ?? null,
         counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
@@ -431,6 +436,7 @@ export function TransactionsRegister({
         setDetailCategoryId(result.item.category.id);
       }
       setDetailMerchantId(result.item.merchant?.id ?? "");
+      setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update classification.",
@@ -444,6 +450,7 @@ export function TransactionsRegister({
     detail !== null &&
     (detailCategoryId !== (detail.category?.id ?? "") ||
       detailMerchantId !== (detail.merchant?.id ?? "") ||
+      detailBillId !== (detail.billId ?? detail.bill?.id ?? "") ||
       detailWhy.trim() !== (detail.why ?? "").trim() ||
       detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
@@ -489,7 +496,7 @@ export function TransactionsRegister({
           </div>
         ) : accounts.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No linked accounts yet. Connect a bank under Connections.
+            No linked accounts yet. Connect a bank under Settings → Money.
           </p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -765,6 +772,22 @@ export function TransactionsRegister({
                           </option>
                         ))}
                       </optgroup>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-xs text-muted-foreground">Bill</span>
+                  <select
+                    className="h-9 rounded-md border bg-background px-3 text-sm"
+                    value={detailBillId}
+                    disabled={busyId === detail.id}
+                    onChange={(e) => setDetailBillId(e.target.value)}
+                  >
+                    <option value="">No bill</option>
+                    {(filterOptions?.bills ?? []).map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
                     ))}
                   </select>
                 </label>

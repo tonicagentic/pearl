@@ -1,7 +1,7 @@
 import { MoneyScreen } from "@/components/settings/money-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
 
-/** Profile → Money. Ad for the Pearl Money companion app. */
+/** Settings → Money index. */
 export default function MoneyRoute() {
   return (
     <RequireSignedIn>

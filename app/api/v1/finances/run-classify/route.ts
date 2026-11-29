@@ -2,6 +2,7 @@ import {
   runDailyCategorizePass,
   runDailyReconcilePass,
 } from "@/lib/finance/agent-coach";
+import { runBillMatchPass } from "@/lib/finance/bill-match";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { withUserDb } from "@/lib/finance/db";
 
@@ -12,12 +13,17 @@ export async function POST(request: Request) {
     try {
       const runId = `manual-${Date.now()}`;
       const categorize = await runDailyCategorizePass(runId);
+      const billMatch = await runBillMatchPass();
       const reconcile = await runDailyReconcilePass(runId);
       return Response.json({
         runId,
         categorize: {
           inboxCount: categorize.inboxCount,
           appliedCount: categorize.appliedCount,
+        },
+        billMatch: {
+          checked: billMatch.checked,
+          matchedCount: billMatch.matchedCount,
         },
         reconcile: {
           checked: reconcile.checked,

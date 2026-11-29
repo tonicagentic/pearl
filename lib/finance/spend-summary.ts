@@ -1,5 +1,9 @@
 import { withUserDb } from "@/lib/finance/db";
-import { formatMoney, monthBounds } from "@/lib/finance/money";
+import {
+  formatMoney,
+  monthBounds,
+  monthlyEquivalent,
+} from "@/lib/finance/money";
 import { prisma } from "@/lib/finance/prisma";
 
 export type MonthSpendCategory = {
@@ -16,6 +20,23 @@ export type MonthSpendGroup = {
   amount: number;
 };
 
+export type MonthSpendBill = {
+  id: string;
+  name: string;
+  amount: number;
+  amountLabel: string;
+  monthlyExpected: number;
+  monthlyExpectedLabel: string;
+  cadence: string;
+  nextDate: string | null;
+  nextDateLabel: string | null;
+  categoryId: string;
+  categoryName: string;
+  groupName: string;
+  monthPaid: number;
+  monthPaidLabel: string;
+};
+
 export type MonthSpendSummary = {
   year: number;
   month: number;
@@ -26,6 +47,12 @@ export type MonthSpendSummary = {
   totalSpentLabel: string;
   groups: MonthSpendGroup[];
   categories: MonthSpendCategory[];
+  bills: MonthSpendBill[];
+  billsMonthlyBurn: number;
+  billsMonthlyBurnLabel: string;
+  billsMonthPaid: number;
+  billsMonthPaidLabel: string;
+  billCategoryOptions: Array<{ id: string; label: string }>;
 };
 
 /**
@@ -162,6 +189,68 @@ async function computeMonthSpendSummary(
 
   const totalSpent = categoryOut.reduce((s, c) => s + c.amount, 0);
 
+  const [bills, billPaidRows, lifestyleCats] = await Promise.all([
+    prisma.bill.findMany({
+      where: { isActive: true },
+      include: { category: { include: { group: true } } },
+      orderBy: [{ nextDate: "asc" }, { name: "asc" }],
+    }),
+    prisma.transaction.groupBy({
+      by: ["billId"],
+      where: {
+        billId: { not: null },
+        date: { gte: start, lt: end },
+        type: { in: ["expense", "tax_payment"] },
+        ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
+      },
+      _sum: { amount: true },
+    }),
+    prisma.category.findMany({
+      where: { isArchived: false, group: { kind: "lifestyle" } },
+      include: { group: true },
+      orderBy: [{ group: { sortOrder: "asc" } }, { sortOrder: "asc" }],
+    }),
+  ]);
+
+  const paidByBill = new Map(
+    billPaidRows
+      .filter((r) => r.billId)
+      .map((r) => [r.billId!, Math.abs(Number(r._sum.amount ?? 0))]),
+  );
+
+  const billLines: MonthSpendBill[] = bills.map((b) => {
+    const monthlyExpected = monthlyEquivalent(b.amount, b.cadence);
+    const monthPaid = paidByBill.get(b.id) ?? 0;
+    return {
+      id: b.id,
+      name: b.name,
+      amount: b.amount,
+      amountLabel: formatMoney(b.amount),
+      monthlyExpected,
+      monthlyExpectedLabel: formatMoney(monthlyExpected),
+      cadence: b.cadence,
+      nextDate: b.nextDate?.toISOString() ?? null,
+      nextDateLabel: b.nextDate
+        ? b.nextDate.toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })
+        : null,
+      categoryId: b.categoryId,
+      categoryName: b.category.name,
+      groupName: b.category.group.name,
+      monthPaid,
+      monthPaidLabel: formatMoney(monthPaid),
+    };
+  });
+
+  const billsMonthlyBurn = billLines.reduce(
+    (s, b) => s + b.monthlyExpected,
+    0,
+  );
+  const billsMonthPaid = billLines.reduce((s, b) => s + b.monthPaid, 0);
+
   return {
     year,
     month,
@@ -172,5 +261,14 @@ async function computeMonthSpendSummary(
     totalSpentLabel: formatMoney(totalSpent),
     groups,
     categories: categoryOut,
+    bills: billLines,
+    billsMonthlyBurn,
+    billsMonthlyBurnLabel: formatMoney(billsMonthlyBurn),
+    billsMonthPaid,
+    billsMonthPaidLabel: formatMoney(billsMonthPaid),
+    billCategoryOptions: lifestyleCats.map((c) => ({
+      id: c.id,
+      label: `${c.group.name} · ${c.name}`,
+    })),
   };
 }

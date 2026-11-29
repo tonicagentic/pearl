@@ -15,6 +15,23 @@ export type MonthSpendGroup = {
   amount: number;
 };
 
+export type MonthSpendBill = {
+  id: string;
+  name: string;
+  amount: number;
+  amountLabel: string;
+  monthlyExpected: number;
+  monthlyExpectedLabel: string;
+  cadence: string;
+  nextDate: string | null;
+  nextDateLabel: string | null;
+  categoryId: string;
+  categoryName: string;
+  groupName: string;
+  monthPaid: number;
+  monthPaidLabel: string;
+};
+
 export type MonthSpendSummary = {
   year: number;
   month: number;
@@ -25,6 +42,12 @@ export type MonthSpendSummary = {
   totalSpentLabel: string;
   groups: MonthSpendGroup[];
   categories: MonthSpendCategory[];
+  bills?: MonthSpendBill[];
+  billsMonthlyBurn?: number;
+  billsMonthlyBurnLabel?: string;
+  billsMonthPaid?: number;
+  billsMonthPaidLabel?: string;
+  billCategoryOptions?: Array<{ id: string; label: string }>;
 };
 
 export type FinancesTransaction = {
@@ -50,6 +73,8 @@ export type FinancesTransaction = {
   } | null;
   contact?: { id: string; name: string; kind?: string } | null;
   merchant?: { id: string; name: string } | null;
+  billId?: string | null;
+  bill?: { id: string; name: string } | null;
   counterpartyAccount?: { id: string; name: string; type: string } | null;
 };
 
@@ -99,6 +124,11 @@ export type FinancesTransactionsPayload = {
       slug: string;
       groupName: string;
     }>;
+    bills?: Array<{
+      id: string;
+      name: string;
+      categoryId: string;
+    }>;
   };
 };
 
@@ -129,6 +159,16 @@ export type FinanceEntity = {
   name: string;
   slug: string;
   taxClass: string;
+  notes?: string | null;
+  equity?: number | null;
+  equityLabel?: string | null;
+  lookThroughEquity?: number | null;
+  lookThroughEquityLabel?: string | null;
+  owners?: Array<{
+    ownerEntityId: string;
+    ownerName: string;
+    percent: number;
+  }>;
 };
 
 export type CategoryGroup = {
@@ -182,6 +222,72 @@ export async function fetchMonthSpendSummary(input: {
     { headers: authHeaders() },
   );
   return readJson<MonthSpendSummary>(response);
+}
+
+export type FinanceBill = {
+  id: string;
+  name: string;
+  amount: number;
+  amountLabel: string;
+  cadence: string;
+  notes: string | null;
+  nextDate: string | null;
+  nextDateLabel: string | null;
+  isActive: boolean;
+  category: { id: string; name: string; groupName: string };
+};
+
+export async function fetchFinanceBills() {
+  const response = await fetch(`${AGENT_URL}/api/v1/bills`, {
+    headers: authHeaders(),
+  });
+  return readJson<{
+    bills: FinanceBill[];
+    categoryOptions: Array<{ id: string; label: string }>;
+  }>(response);
+}
+
+export async function createFinanceBill(input: {
+  name: string;
+  categoryId: string;
+  amount: number;
+  cadence?: string;
+  notes?: string | null;
+  nextDate?: string | null;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/bills`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{
+    bills: FinanceBill[];
+    categoryOptions: Array<{ id: string; label: string }>;
+    createdId: string;
+  }>(response);
+}
+
+export async function patchFinanceBill(
+  id: string,
+  input: {
+    name?: string;
+    categoryId?: string;
+    amount?: number;
+    cadence?: string;
+    notes?: string | null;
+    nextDate?: string | null;
+    isActive?: boolean;
+  },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/bills/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{
+    bills: FinanceBill[];
+    categoryOptions: Array<{ id: string; label: string }>;
+  }>(response);
 }
 
 export async function fetchFinancesTransactions(
@@ -259,6 +365,7 @@ export async function patchFinanceTransaction(
     categoryId?: string | null;
     contactId?: string | null;
     merchantId?: string | null;
+    billId?: string | null;
     why?: string | null;
     type?: string;
     counterpartyAccountId?: string | null;
@@ -444,6 +551,9 @@ export async function fetchFinanceEntities() {
 export async function createFinanceEntity(input: {
   name: string;
   taxClass: string;
+  notes?: string | null;
+  ownerId?: string | null;
+  percent?: number;
 }) {
   const response = await fetch(`${AGENT_URL}/api/v1/entities`, {
     method: "POST",
@@ -455,6 +565,25 @@ export async function createFinanceEntity(input: {
     entities: FinanceEntity[];
     createdId: string;
   }>(response);
+}
+
+export async function patchFinanceEntity(
+  id: string,
+  input: {
+    name?: string;
+    taxClass?: string;
+    slug?: string;
+    notes?: string | null;
+  },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/entities/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ youId: string | null; entities: FinanceEntity[] }>(
+    response,
+  );
 }
 
 export async function fetchFinanceCategories() {
@@ -500,6 +629,18 @@ export async function createFinanceCategoryGroup(input: { name: string }) {
   return readJson<{ groups: CategoryGroup[]; createdId: string }>(response);
 }
 
+export async function patchFinanceCategoryGroup(
+  id: string,
+  input: { name?: string; code?: string | null },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/categories/groups/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ groups: CategoryGroup[] }>(response);
+}
+
 export type UnclearedItem = {
   id: string;
   date: string;
@@ -512,6 +653,8 @@ export type UnclearedItem = {
   category: { id: string; name: string; slug: string } | null;
   contact?: { id: string; name: string; kind?: string } | null;
   merchant?: { id: string; name: string } | null;
+  billId?: string | null;
+  bill?: { id: string; name: string } | null;
   ruleMatch?: { id: string; name: string; sortOrder: number } | null;
 };
 
@@ -534,6 +677,7 @@ export async function runFinanceClassify() {
   return readJson<{
     runId: string;
     categorize: { inboxCount: number; appliedCount: number };
+    billMatch?: { checked: number; matchedCount: number };
     reconcile: { checked: number; clearedCount: number };
   }>(response);
 }
@@ -609,4 +753,357 @@ export async function removeFinancePlaidItem(id: string) {
     headers: authHeaders(),
   });
   return readJson<{ ok: boolean }>(response);
+}
+
+export type TaxProfile = {
+  filingStatus: string;
+  residentState: string;
+  legalName: string | null;
+  occupation: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+  phone: string | null;
+  spouseLegalName: string | null;
+  notes: string | null;
+  hasSsn: boolean;
+  ssnLast4: string | null;
+  hasSpouseSsn: boolean;
+  spouseSsnLast4: string | null;
+};
+
+export async function fetchTaxProfile() {
+  const response = await fetch(`${AGENT_URL}/api/v1/tax/profile`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ profile: TaxProfile }>(response);
+}
+
+export async function putTaxProfile(input: Record<string, unknown>) {
+  const response = await fetch(`${AGENT_URL}/api/v1/tax/profile`, {
+    method: "PUT",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ ok: boolean }>(response);
+}
+
+export type FinanceHomeListItem = {
+  id: string;
+  name: string;
+  occupancy: string;
+  isPrimary: boolean;
+  locality: string | null;
+  addressLabel: string | null;
+  estimatedValueLabel: string | null;
+  monthlyPlanLabel: string;
+  lineCount: number;
+};
+
+export type FinanceHomeDetail = {
+  id: string;
+  name: string;
+  occupancy: string;
+  isPrimary: boolean;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  region: string | null;
+  postalCode: string | null;
+  estimatedValue: number | null;
+  notes: string | null;
+  lines: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    kindLabel: string;
+    provider: string | null;
+    amount: number;
+    amountLabel: string;
+    cadence: string;
+    nextDate: string | null;
+  }>;
+};
+
+export async function fetchFinanceHomes() {
+  const response = await fetch(`${AGENT_URL}/api/v1/homes`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ homes: FinanceHomeListItem[] }>(response);
+}
+
+export async function fetchFinanceHome(id: string) {
+  const response = await fetch(`${AGENT_URL}/api/v1/homes/${id}`, {
+    headers: authHeaders(),
+  });
+  return readJson<FinanceHomeDetail>(response);
+}
+
+export async function createFinanceHome(input: Record<string, unknown>) {
+  const response = await fetch(`${AGENT_URL}/api/v1/homes`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<FinanceHomeDetail>(response);
+}
+
+export async function patchFinanceHome(
+  id: string,
+  input: Record<string, unknown>,
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/homes/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<FinanceHomeDetail>(response);
+}
+
+export async function patchFinanceHomeLine(
+  homeId: string,
+  lineId: string,
+  input: Record<string, unknown>,
+) {
+  const response = await fetch(
+    `${AGENT_URL}/api/v1/homes/${homeId}/lines/${lineId}`,
+    {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify(input),
+    },
+  );
+  return readJson<FinanceHomeDetail>(response);
+}
+
+export type FinanceVehicleListItem = {
+  id: string;
+  name: string;
+  title: string;
+  ownershipLabel: string;
+  details: string | null;
+  estimatedValueLabel: string | null;
+  monthlyPlanLabel: string;
+};
+
+export type FinanceVehicleDetail = {
+  id: string;
+  name: string;
+  ownership: string;
+  make: string | null;
+  model: string | null;
+  year: number | null;
+  estimatedValue: number | null;
+  insuranceCarrier: string | null;
+  insurancePolicyNumber: string | null;
+  insuranceAmount: number | null;
+  insuranceCadence: string;
+  insuranceRenewsOn: string | null;
+  notes: string | null;
+};
+
+export async function fetchFinanceVehicles() {
+  const response = await fetch(`${AGENT_URL}/api/v1/vehicles`, {
+    headers: authHeaders(),
+  });
+  return readJson<{ vehicles: FinanceVehicleListItem[] }>(response);
+}
+
+export async function fetchFinanceVehicle(id: string) {
+  const response = await fetch(`${AGENT_URL}/api/v1/vehicles/${id}`, {
+    headers: authHeaders(),
+  });
+  return readJson<FinanceVehicleDetail>(response);
+}
+
+export async function createFinanceVehicle(input: Record<string, unknown>) {
+  const response = await fetch(`${AGENT_URL}/api/v1/vehicles`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<FinanceVehicleDetail>(response);
+}
+
+export async function patchFinanceVehicle(
+  id: string,
+  input: Record<string, unknown>,
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/vehicles/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<FinanceVehicleDetail>(response);
+}
+
+export type HealthPlan = {
+  id: string;
+  carrier: string;
+  planName: string;
+  coverageType: string;
+  year: number;
+  premiumMonthly: number;
+  premiumMonthlyLabel: string;
+  deductible: number | null;
+  oopMax: number | null;
+  hsaEligible?: boolean;
+  categoryName: string | null;
+  notes?: string | null;
+};
+
+export async function fetchFinanceHealth(year?: number) {
+  const params = new URLSearchParams();
+  if (year) params.set("year", String(year));
+  const q = params.toString();
+  const response = await fetch(
+    `${AGENT_URL}/api/v1/health${q ? `?${q}` : ""}`,
+    { headers: authHeaders() },
+  );
+  return readJson<{ year: number; plans: HealthPlan[] }>(response);
+}
+
+export async function createFinanceHealthPlan(input: Record<string, unknown>) {
+  const response = await fetch(`${AGENT_URL}/api/v1/health/plans`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ plan: HealthPlan }>(response);
+}
+
+export async function patchFinanceHealthPlan(
+  id: string,
+  input: Record<string, unknown>,
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/health/plans/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ plan: HealthPlan }>(response);
+}
+
+export type IncomeStatementLine = {
+  categoryId: string | null;
+  name: string;
+  code: string | null;
+  groupName: string | null;
+  amount: number;
+  amountLabel: string;
+};
+
+export type IncomeStatementPayload = {
+  period: { kind: string; label: string; from: string; to: string };
+  totals: {
+    totalIncome: number;
+    totalExpenses: number;
+    totalTaxes: number;
+    operatingNet: number;
+    netAfterTax: number;
+    totalIncomeLabel: string;
+    totalExpensesLabel: string;
+    totalTaxesLabel: string;
+    operatingNetLabel: string;
+    netAfterTaxLabel: string;
+  };
+  income: IncomeStatementLine[];
+  expenses: IncomeStatementLine[];
+  taxes: IncomeStatementLine[];
+  expenseGroups: { name: string; amount: number; amountLabel: string }[];
+};
+
+export type TaxSummaryPayload = {
+  year: number;
+  years: number[];
+  hasParams: boolean;
+  paramsHint: string | null;
+  liability: {
+    federal: number;
+    state: number;
+    local: number;
+    total: number;
+    federalLabel: string;
+    stateLabel: string;
+    localLabel: string;
+    totalLabel: string;
+    safeHarborFederal: number;
+    safeHarborFederalLabel: string;
+  } | null;
+  quarterly: {
+    federal: number;
+    state: number;
+    total: number;
+    federalLabel: string;
+    stateLabel: string;
+    totalLabel: string;
+  } | null;
+  remaining: {
+    federal: number;
+    state: number;
+    total: number;
+    federalLabel: string;
+    stateLabel: string;
+    totalLabel: string;
+  } | null;
+  fileDue: string;
+  fileDueLabel: string;
+  extensionDue: string;
+  extensionDueLabel: string;
+  dues: {
+    quarter: number;
+    label: string;
+    federal: string;
+    state: string;
+    federalLabel: string;
+    stateLabel: string;
+  }[];
+  returnFiledAt: string | null;
+  yearProfile: {
+    year: number;
+    filingStatus: string;
+    residentState: string;
+    returnFiledAt: string | null;
+  };
+  activities: {
+    id: string;
+    label: string;
+    formType: string;
+    taxCharacter: string;
+    profit: number;
+    profitLabel: string;
+    entityName: string | null;
+  }[];
+  limitations: string[];
+  notes: string[];
+  filer: {
+    filingStatus: string;
+    residentState: string;
+  };
+};
+
+export async function fetchIncomeStatement(
+  year: number,
+): Promise<IncomeStatementPayload> {
+  const params = new URLSearchParams({
+    period: "ytd",
+    year: String(year),
+  });
+  const response = await fetch(
+    `${AGENT_URL}/api/v1/income-statement?${params}`,
+    { headers: authHeaders() },
+  );
+  return readJson<IncomeStatementPayload>(response);
+}
+
+export async function fetchTaxSummary(
+  year: number,
+): Promise<TaxSummaryPayload> {
+  const params = new URLSearchParams({ year: String(year) });
+  const response = await fetch(`${AGENT_URL}/api/v1/tax/summary?${params}`, {
+    headers: authHeaders(),
+  });
+  return readJson<TaxSummaryPayload>(response);
 }

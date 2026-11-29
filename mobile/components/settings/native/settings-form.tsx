@@ -131,27 +131,31 @@ export function SettingsPicker({
   label,
   selection,
   options,
+  optionItems,
   onSelectionChange,
 }: SettingsPickerProps) {
   const primaryForeground = useCSSVariable("--color-primary-foreground") as
     | string
     | undefined;
+  const items =
+    optionItems ??
+    (options ?? []).map((option) => ({ value: option, label: option }));
   return (
     <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
       <Text variant="secondary">{label}</Text>
       <View className="flex-row flex-wrap gap-2">
-        {options.map((option) => {
-          const active = selection === option;
+        {items.map((item) => {
+          const active = selection === item.value;
           return (
             <Pressable
-              key={option}
+              key={item.value}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               className={cn(
                 "rounded-full border px-3 py-1.5",
                 active ? "border-foreground bg-foreground" : "border-border",
               )}
-              onPress={() => onSelectionChange(option)}
+              onPress={() => onSelectionChange(item.value)}
             >
               <Text
                 variant="secondary"
@@ -161,7 +165,7 @@ export function SettingsPicker({
                     : undefined
                 }
               >
-                {option}
+                {item.label}
               </Text>
             </Pressable>
           );

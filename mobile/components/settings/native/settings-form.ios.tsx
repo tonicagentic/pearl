@@ -154,8 +154,12 @@ export function SettingsPicker({
   label,
   selection,
   options,
+  optionItems,
   onSelectionChange,
 }: SettingsPickerProps) {
+  const items =
+    optionItems ??
+    (options ?? []).map((option) => ({ value: option, label: option }));
   return (
     <Picker
       label={label}
@@ -164,9 +168,9 @@ export function SettingsPicker({
         if (typeof next === "string") onSelectionChange(next);
       }}
     >
-      {options.map((option) => (
-        <SwiftText key={option} modifiers={[tag(option)]}>
-          {option}
+      {items.map((item) => (
+        <SwiftText key={item.value} modifiers={[tag(item.value)]}>
+          {item.label}
         </SwiftText>
       ))}
     </Picker>

@@ -351,7 +351,15 @@ export async function buildHealthPayload(searchParams: URLSearchParams) {
       year: p.year,
       premiumMonthly: p.premiumMonthly,
       premiumMonthlyLabel: formatMoney(p.premiumMonthly),
+      deductible: p.deductible,
+      deductibleLabel:
+        p.deductible != null ? formatMoney(p.deductible) : null,
+      oopMax: p.oopMax,
+      oopMaxLabel: p.oopMax != null ? formatMoney(p.oopMax) : null,
+      hsaEligible: p.hsaEligible,
+      categoryId: p.categoryId,
       categoryName: p.category?.name ?? null,
+      notes: p.notes,
     })),
     prescriptions: prescriptions.map((r) => ({
       id: r.id,
@@ -577,6 +585,144 @@ export async function handleCoachPost(body: {
   }
 
   return { ok: false as const, error: "Unknown action" };
+}
+
+const HEALTH_CATEGORY_BY_COVERAGE: Record<string, string> = {
+  medical: "health-insurance",
+  dental: "dental-insurance",
+  vision: "vision-insurance",
+};
+
+async function resolveHealthCategoryId(coverageType: string) {
+  const slug =
+    HEALTH_CATEGORY_BY_COVERAGE[coverageType] ?? "health-insurance";
+  const category = await prisma.category.findFirst({ where: { slug } });
+  if (!category) {
+    throw new Error(
+      `Missing chart category for ${coverageType} insurance (${slug}). Seed the default chart of accounts first.`,
+    );
+  }
+  return category.id;
+}
+
+export type CreateHealthPlanInput = {
+  year: number;
+  coverageType?: string;
+  carrier: string;
+  planName: string;
+  premiumMonthly?: number;
+  deductible?: number | null;
+  oopMax?: number | null;
+  hsaEligible?: boolean;
+  notes?: string | null;
+  categoryId?: string;
+};
+
+export type UpdateHealthPlanInput = {
+  year?: number;
+  coverageType?: string;
+  carrier?: string;
+  planName?: string;
+  premiumMonthly?: number;
+  deductible?: number | null;
+  oopMax?: number | null;
+  hsaEligible?: boolean;
+  notes?: string | null;
+  categoryId?: string;
+};
+
+export async function createHealthPlanRecord(input: CreateHealthPlanInput) {
+  const carrier = input.carrier.trim();
+  const planName = input.planName.trim();
+  if (!carrier || !planName) throw new Error("Carrier and plan name are required");
+  const coverageType = input.coverageType?.trim() || "medical";
+  const year = Number(input.year);
+  if (!Number.isFinite(year)) throw new Error("Year is required");
+  const categoryId =
+    input.categoryId?.trim() ||
+    (await resolveHealthCategoryId(coverageType));
+
+  const plan = await prisma.healthPlan.create({
+    data: {
+      year,
+      coverageType,
+      carrier,
+      planName,
+      premiumMonthly: Number(input.premiumMonthly) || 0,
+      deductible: input.deductible ?? null,
+      oopMax: input.oopMax ?? null,
+      hsaEligible: Boolean(input.hsaEligible),
+      notes: input.notes || null,
+      categoryId,
+    },
+  });
+
+  return {
+    id: plan.id,
+    carrier: plan.carrier,
+    planName: plan.planName,
+    coverageType: plan.coverageType,
+    year: plan.year,
+    premiumMonthly: plan.premiumMonthly,
+    premiumMonthlyLabel: formatMoney(plan.premiumMonthly),
+    deductible: plan.deductible,
+    oopMax: plan.oopMax,
+    hsaEligible: plan.hsaEligible,
+    categoryId: plan.categoryId,
+    notes: plan.notes,
+  };
+}
+
+export async function updateHealthPlanRecord(
+  id: string,
+  input: UpdateHealthPlanInput,
+) {
+  const existing = await prisma.healthPlan.findUnique({ where: { id } });
+  if (!existing) throw new Error("Health plan not found");
+
+  const coverageType = input.coverageType?.trim() || existing.coverageType;
+  const categoryId =
+    input.categoryId?.trim() ||
+    (input.coverageType
+      ? await resolveHealthCategoryId(coverageType)
+      : existing.categoryId);
+
+  const plan = await prisma.healthPlan.update({
+    where: { id },
+    data: {
+      ...(input.year != null ? { year: Number(input.year) } : {}),
+      ...(input.coverageType != null ? { coverageType } : {}),
+      ...(input.carrier != null ? { carrier: input.carrier.trim() } : {}),
+      ...(input.planName != null ? { planName: input.planName.trim() } : {}),
+      ...(input.premiumMonthly !== undefined
+        ? { premiumMonthly: Number(input.premiumMonthly) || 0 }
+        : {}),
+      ...(input.deductible !== undefined
+        ? { deductible: input.deductible }
+        : {}),
+      ...(input.oopMax !== undefined ? { oopMax: input.oopMax } : {}),
+      ...(input.hsaEligible !== undefined
+        ? { hsaEligible: Boolean(input.hsaEligible) }
+        : {}),
+      ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
+      categoryId,
+    },
+  });
+
+  return {
+    id: plan.id,
+    carrier: plan.carrier,
+    planName: plan.planName,
+    coverageType: plan.coverageType,
+    year: plan.year,
+    premiumMonthly: plan.premiumMonthly,
+    premiumMonthlyLabel: formatMoney(plan.premiumMonthly),
+    deductible: plan.deductible,
+    oopMax: plan.oopMax,
+    hsaEligible: plan.hsaEligible,
+    categoryId: plan.categoryId,
+    notes: plan.notes,
+  };
 }
 
 export type { ReportPeriod };

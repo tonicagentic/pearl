@@ -385,7 +385,7 @@ export function SettingsScreen() {
                   />
                 }
                 label="Money"
-                detail="Spend, banks, and reconcile"
+                detail="Banks, chart of accounts, tax, and lifestyle"
                 onPress={() => router.push("/settings/money")}
               />
             ) : null}

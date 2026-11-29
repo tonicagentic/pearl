@@ -15,6 +15,7 @@ export type {
   SettingsFormProps,
   SettingsFormTextProps,
   SettingsLabeledValueProps,
+  SettingsPickerOptionItem,
   SettingsPickerProps,
   SettingsSectionProps,
   SettingsSecureFieldProps,

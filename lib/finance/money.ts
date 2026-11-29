@@ -31,6 +31,8 @@ export function monthlyEquivalent(amount: number, cadence: string): number {
   switch (cadence) {
     case "weekly":
       return (amount * 52) / 12;
+    case "semi_annual":
+      return amount / 6;
     case "annual":
       return amount / 12;
     case "one_time":

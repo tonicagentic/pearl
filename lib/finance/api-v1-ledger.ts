@@ -133,6 +133,11 @@ export async function buildTransactionsListPayload(filters: TransactionListFilte
         groupName: c.group.name,
         groupKind: c.group.kind,
       })),
+      bills: filterOptions.bills.map((b) => ({
+        id: b.id,
+        name: b.name,
+        categoryId: b.categoryId,
+      })),
     },
   };
 }
@@ -364,6 +369,7 @@ export async function buildUnclearedTransactionsPayload(accountId: string) {
         category: { select: { id: true, name: true, slug: true } },
         contact: { select: { id: true, name: true, kind: true } },
         merchant: { select: { id: true, name: true } },
+        bill: { select: { id: true, name: true } },
       },
     }),
     prisma.bankRule.findMany({
@@ -409,6 +415,8 @@ export async function buildUnclearedTransactionsPayload(accountId: string) {
         merchant: t.merchant
           ? { id: t.merchant.id, name: t.merchant.name }
           : null,
+        billId: t.billId ?? null,
+        bill: t.bill ? { id: t.bill.id, name: t.bill.name } : null,
         ruleMatch: rule
           ? { id: rule.id, name: rule.name, sortOrder: rule.sortOrder }
           : null,

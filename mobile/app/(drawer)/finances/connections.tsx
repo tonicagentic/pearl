@@ -1,6 +1,6 @@
 import { Redirect } from "expo-router";
 
-/** Tab routes folded into the Finances hub. */
+/** Bank feeds moved to Settings → Money. */
 export default function FinancesConnectionsRedirect() {
-  return <Redirect href="/finances" />;
+  return <Redirect href="/settings/money/bank-feeds" />;
 }

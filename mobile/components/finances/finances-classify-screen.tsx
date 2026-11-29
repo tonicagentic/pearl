@@ -23,6 +23,7 @@ import {
   fetchFinanceContacts,
   fetchFinanceMerchants,
   patchFinanceBankRule,
+  patchFinanceMerchant,
   reorderFinanceBankRules,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -31,16 +32,25 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 
-type Segment = "merchants" | "contacts" | "rules";
+export type ClassifySegment = "merchants" | "contacts" | "rules";
 
-export function FinancesClassifyScreen() {
+export function FinancesClassifyScreen({
+  initialSegment = "merchants",
+}: {
+  readonly initialSegment?: ClassifySegment;
+} = {}) {
   const { offline } = useNetworkStatus();
-  const [segment, setSegment] = useState<Segment>("merchants");
+  const [segment, setSegment] = useState<ClassifySegment>(initialSegment);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contactName, setContactName] = useState("");
   const [merchantName, setMerchantName] = useState("");
   const [merchantKeys, setMerchantKeys] = useState("");
+  const [merchantContactId, setMerchantContactId] = useState("");
+  const [merchantCategoryId, setMerchantCategoryId] = useState("");
+  const [editingMerchantId, setEditingMerchantId] = useState<string | null>(
+    null,
+  );
   const [ruleName, setRuleName] = useState("");
   const [rulePattern, setRulePattern] = useState("");
 
@@ -86,7 +96,13 @@ export function FinancesClassifyScreen() {
     [rulesQuery.data?.rules],
   );
   const categories = useMemo(
-    () => (categoriesQuery.data?.groups ?? []).flatMap((g) => g.categories),
+    () =>
+      (categoriesQuery.data?.groups ?? []).flatMap((g) =>
+        g.categories.map((c) => ({
+          ...c,
+          groupName: g.name,
+        })),
+      ),
     [categoriesQuery.data],
   );
 
@@ -283,6 +299,9 @@ export function FinancesClassifyScreen() {
 
       {segment === "merchants" ? (
         <View style={{ gap: 10 }}>
+          <Text variant="caption" tone="muted">
+            {editingMerchantId ? "Edit merchant" : "New merchant"}
+          </Text>
           <TextInput
             value={merchantName}
             onChangeText={setMerchantName}
@@ -311,6 +330,80 @@ export function FinancesClassifyScreen() {
               color: foregroundColor,
             }}
           />
+          <Text variant="caption" tone="muted">
+            Default Who
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Pressable
+                onPress={() => setMerchantContactId("")}
+                style={{
+                  borderWidth: 1,
+                  borderColor,
+                  borderRadius: 999,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  opacity: merchantContactId ? 0.7 : 1,
+                }}
+              >
+                <Text variant="caption">None</Text>
+              </Pressable>
+              {contacts.map((c) => (
+                <Pressable
+                  key={c.id}
+                  onPress={() => setMerchantContactId(c.id)}
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 999,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    opacity: merchantContactId === c.id ? 1 : 0.7,
+                  }}
+                >
+                  <Text variant="caption">{c.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+          <Text variant="caption" tone="muted">
+            Default What
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Pressable
+                onPress={() => setMerchantCategoryId("")}
+                style={{
+                  borderWidth: 1,
+                  borderColor,
+                  borderRadius: 999,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  opacity: merchantCategoryId ? 0.7 : 1,
+                }}
+              >
+                <Text variant="caption">None</Text>
+              </Pressable>
+              {categories.map((c) => (
+                <Pressable
+                  key={c.id}
+                  onPress={() => setMerchantCategoryId(c.id)}
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 999,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    opacity: merchantCategoryId === c.id ? 1 : 0.7,
+                  }}
+                >
+                  <Text variant="caption">
+                    {c.groupName} · {c.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
           <Pressable
             disabled={busy || !merchantName.trim()}
             onPress={() => {
@@ -318,22 +411,38 @@ export function FinancesClassifyScreen() {
                 setBusy(true);
                 setError(null);
                 try {
-                  await createFinanceMerchant({
-                    name: merchantName.trim(),
-                    keys: merchantKeys
-                      .split(",")
-                      .map((k) => k.trim())
-                      .filter(Boolean),
-                    defaultCategoryId: categories[0]?.id ?? null,
-                  });
+                  const keys = merchantKeys
+                    .split(",")
+                    .map((k) => k.trim())
+                    .filter(Boolean);
+                  if (editingMerchantId) {
+                    await patchFinanceMerchant(editingMerchantId, {
+                      name: merchantName.trim(),
+                      keys,
+                      defaultContactId: merchantContactId || null,
+                      defaultCategoryId: merchantCategoryId || null,
+                    });
+                    setEditingMerchantId(null);
+                  } else {
+                    await createFinanceMerchant({
+                      name: merchantName.trim(),
+                      keys,
+                      defaultContactId: merchantContactId || null,
+                      defaultCategoryId: merchantCategoryId || null,
+                    });
+                  }
                   setMerchantName("");
                   setMerchantKeys("");
+                  setMerchantContactId("");
+                  setMerchantCategoryId("");
                   await merchantsQuery.refetch();
                 } catch (err) {
                   setError(
                     err instanceof Error
                       ? err.message
-                      : "Could not create merchant.",
+                      : editingMerchantId
+                        ? "Could not update merchant."
+                        : "Could not create merchant.",
                   );
                 } finally {
                   setBusy(false);
@@ -349,9 +458,24 @@ export function FinancesClassifyScreen() {
             }}
           >
             <Text variant="body" weight="medium">
-              Add merchant
+              {editingMerchantId ? "Save merchant" : "Add merchant"}
             </Text>
           </Pressable>
+          {editingMerchantId ? (
+            <Pressable
+              onPress={() => {
+                setEditingMerchantId(null);
+                setMerchantName("");
+                setMerchantKeys("");
+                setMerchantContactId("");
+                setMerchantCategoryId("");
+              }}
+            >
+              <Text variant="caption" tone="muted">
+                Cancel edit
+              </Text>
+            </Pressable>
+          ) : null}
           {merchants.map((m) => (
             <View
               key={m.id}
@@ -387,24 +511,47 @@ export function FinancesClassifyScreen() {
                     {m.name}
                   </Text>
                 </View>
-                <Pressable
-                  disabled={busy}
-                  onPress={() => {
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        await deleteFinanceMerchant(m.id);
-                        await merchantsQuery.refetch();
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
-                  }}
-                >
-                  <Text variant="caption" tone="muted">
-                    Delete
-                  </Text>
-                </Pressable>
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      setEditingMerchantId(m.id);
+                      setMerchantName(m.name);
+                      setMerchantKeys(m.keys.map((k) => k.key).join(", "));
+                      setMerchantContactId(m.defaultContactId ?? "");
+                      setMerchantCategoryId(m.defaultCategoryId ?? "");
+                    }}
+                  >
+                    <Text variant="caption" weight="medium">
+                      Edit
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      void (async () => {
+                        setBusy(true);
+                        try {
+                          await deleteFinanceMerchant(m.id);
+                          if (editingMerchantId === m.id) {
+                            setEditingMerchantId(null);
+                            setMerchantName("");
+                            setMerchantKeys("");
+                            setMerchantContactId("");
+                            setMerchantCategoryId("");
+                          }
+                          await merchantsQuery.refetch();
+                        } finally {
+                          setBusy(false);
+                        }
+                      })();
+                    }}
+                  >
+                    <Text variant="caption" tone="muted">
+                      Delete
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
               <Text variant="caption" tone="muted">
                 Who {m.defaultContact?.name ?? "—"} · What{" "}

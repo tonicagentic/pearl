@@ -6,6 +6,7 @@ import { Loader2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   fetchAccounts,
+  fetchBills,
   fetchCategories,
   fetchUncleared,
   patchTransaction,
@@ -13,6 +14,7 @@ import {
   runFinanceClassify,
   type CategoryGroup,
   type FinanceAccount,
+  type FinanceBill,
   type UnclearedItem,
 } from "@/components/finances/api";
 
@@ -62,6 +64,7 @@ export function ReconcilePanel({
 } = {}) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [groups, setGroups] = useState<CategoryGroup[]>([]);
+  const [bills, setBills] = useState<FinanceBill[]>([]);
   const [items, setItems] = useState<UnclearedItem[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -90,10 +93,12 @@ export function ReconcilePanel({
       fetchAccounts(),
       fetchCategories(),
       id ? fetchUncleared(id) : Promise.resolve({ items: [] as UnclearedItem[] }),
+      fetchBills(),
     ]);
     setAccounts(acc.accounts);
     setGroups(cats.groups);
     setItems(uncleared.items);
+    setBills(billsPayload.bills);
     setSelected(new Set());
   }, []);
 
@@ -167,6 +172,19 @@ export function ReconcilePanel({
     }
   };
 
+  const onAssignBill = async (id: string, billId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchTransaction(id, { billId: billId || null });
+      await reload(accountId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not link bill.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onClearSelected = async () => {
     if (!accountId || selected.size === 0) return;
     setBusy(true);
@@ -188,7 +206,7 @@ export function ReconcilePanel({
     try {
       const result = await runFinanceClassify();
       setSummary(
-        `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · cleared ${result.reconcile.clearedCount}`,
+        `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
       );
       await reload(accountId);
     } catch (err) {
@@ -368,6 +386,21 @@ export function ReconcilePanel({
                               {categories.map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              className="h-8 max-w-[10rem] rounded-md border bg-background px-2 text-xs"
+                              value={row.billId ?? row.bill?.id ?? ""}
+                              disabled={busy || runningClassify}
+                              onChange={(e) =>
+                                void onAssignBill(row.id, e.target.value)
+                              }
+                            >
+                              <option value="">No bill</option>
+                              {bills.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.name}
                                 </option>
                               ))}
                             </select>

@@ -39,7 +39,40 @@ export default function SettingsStackLayout() {
           options={{ title: "Connected agents" }}
         />
         <Stack.Screen name="self-host" options={{ title: "Self-host" }} />
-        <Stack.Screen name="money" options={{ title: "Pearl Money" }} />
+        <Stack.Screen name="money/index" options={{ title: "Money" }} />
+        <Stack.Screen
+          name="money/bank-feeds"
+          options={{ title: "Bank feeds" }}
+        />
+        <Stack.Screen
+          name="money/chart-of-accounts"
+          options={{ title: "Chart of accounts" }}
+        />
+        <Stack.Screen name="money/merchants" options={{ title: "Merchants" }} />
+        <Stack.Screen
+          name="money/bank-rules"
+          options={{ title: "Bank rules" }}
+        />
+        <Stack.Screen name="money/tax" options={{ title: "Tax profile" }} />
+        <Stack.Screen
+          name="money/entities/index"
+          options={{ title: "Entities" }}
+        />
+        <Stack.Screen
+          name="money/entities/[id]"
+          options={{ title: "Entity" }}
+        />
+        <Stack.Screen name="money/homes/index" options={{ title: "Homes" }} />
+        <Stack.Screen name="money/homes/[id]" options={{ title: "Home" }} />
+        <Stack.Screen
+          name="money/vehicles/index"
+          options={{ title: "Vehicles" }}
+        />
+        <Stack.Screen
+          name="money/vehicles/[id]"
+          options={{ title: "Vehicle" }}
+        />
+        <Stack.Screen name="money/insurance" options={{ title: "Insurance" }} />
         <Stack.Screen name="answers" options={{ title: "Answers" }} />
         <Stack.Screen name="drafting" options={{ title: "Drafting" }} />
         <Stack.Screen name="research" options={{ title: "Research" }} />

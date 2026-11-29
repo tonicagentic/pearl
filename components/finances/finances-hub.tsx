@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
-import { ChartOfAccountsPanel } from "@/components/finances/chart-of-accounts-panel";
-import { ClassifyPanel } from "@/components/finances/classify-panel";
-import { ConnectionsPanel } from "@/components/finances/connections-panel";
+import { IncomePanel } from "@/components/finances/income-panel";
 import { ReconcilePanel } from "@/components/finances/reconcile-panel";
+import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
 import { FinancesTasksPanel } from "@/components/finances/finances-tasks-panel";
+import { TaxPanel } from "@/components/finances/tax-panel";
 import { TransactionsRegister } from "@/components/finances/transactions-register";
 import {
   fetchAccounts,
@@ -23,20 +23,18 @@ import { cn } from "@/lib/utils";
 
 export type FinancesTab =
   | "spend"
+  | "income"
+  | "tax"
   | "transactions"
   | "reconcile"
-  | "classify"
-  | "connections"
-  | "accounts"
   | "tasks";
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
+  { key: "income", label: "Income" },
+  { key: "tax", label: "Tax" },
   { key: "transactions", label: "Transactions" },
   { key: "reconcile", label: "Reconcile" },
-  { key: "classify", label: "Classify" },
-  { key: "connections", label: "Connections" },
-  { key: "accounts", label: "Chart of accounts" },
   { key: "tasks", label: "Tasks" },
 ] as const;
 
@@ -150,11 +148,6 @@ export function FinancesHub({
     setTab("transactions");
   };
 
-  const openReconcile = (accountId: string) => {
-    setReconcileAccountId(accountId);
-    setTab("reconcile");
-  };
-
   return (
     <div className="flex flex-col gap-6">
       <nav
@@ -253,33 +246,47 @@ export function FinancesHub({
             </div>
           ) : spendError ? (
             <p className="text-sm text-destructive">{spendError}</p>
-          ) : graph && graph.nodes.length > 0 && summary ? (
+          ) : summary ? (
             <>
-              <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
-                <div className="mb-3 flex items-baseline justify-between gap-3">
-                  <h2 className="text-sm font-medium text-muted-foreground">
-                    Spend by category
-                  </h2>
-                  <p className="text-base font-semibold tabular-nums">
-                    {summary.totalSpentLabel}
-                  </p>
-                </div>
-                <SpendSankey
-                  graph={graph}
-                  onOpenTransactions={(href) =>
-                    openTransactions(filtersFromHref(href))
-                  }
-                />
-              </section>
-              <SpendCategoryList summary={summary} />
+              {graph && graph.nodes.length > 0 ? (
+                <>
+                  <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
+                    <div className="mb-3 flex items-baseline justify-between gap-3">
+                      <h2 className="text-sm font-medium text-muted-foreground">
+                        Spend by category
+                      </h2>
+                      <p className="text-base font-semibold tabular-nums">
+                        {summary.totalSpentLabel}
+                      </p>
+                    </div>
+                    <SpendSankey
+                      graph={graph}
+                      onOpenTransactions={(href) =>
+                        openTransactions(filtersFromHref(href))
+                      }
+                    />
+                  </section>
+                  <SpendCategoryList summary={summary} />
+                </>
+              ) : (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  No spending this month.
+                </p>
+              )}
+              <SpendBillsSection
+                summary={summary}
+                onChanged={() =>
+                  void loadSpend(year, month, spendAccountId)
+                }
+              />
             </>
-          ) : (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No spending this month.
-            </p>
-          )}
+          ) : null}
         </div>
       ) : null}
+
+      {tab === "income" ? <IncomePanel /> : null}
+
+      {tab === "tax" ? <TaxPanel /> : null}
 
       {tab === "transactions" ? (
         <TransactionsRegister
@@ -294,14 +301,6 @@ export function FinancesHub({
           onAccountIdChange={setReconcileAccountId}
         />
       ) : null}
-
-      {tab === "classify" ? <ClassifyPanel /> : null}
-
-      {tab === "connections" ? (
-        <ConnectionsPanel onReconcileAccount={openReconcile} />
-      ) : null}
-
-      {tab === "accounts" ? <ChartOfAccountsPanel /> : null}
 
       {tab === "tasks" ? <FinancesTasksPanel /> : null}
     </div>
