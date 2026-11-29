@@ -7,11 +7,19 @@ import {
   project,
   projectGoal,
   projectUpdate,
+  type GoalProgressStatus,
   type ProjectUpdate,
 } from "@/lib/db/schema";
 
 const MAX_BODY = 4_000;
 const DEFAULT_FEED_LIMIT = 40;
+
+const PROGRESS_STATUSES = new Set<GoalProgressStatus>([
+  "on_track",
+  "ahead",
+  "behind",
+  "at_risk",
+]);
 
 export type ProjectUpdateDto = {
   readonly id: string;
@@ -20,6 +28,7 @@ export type ProjectUpdateDto = {
   readonly goalId: string | null;
   readonly goalTitle: string | null;
   readonly body: string;
+  readonly progressStatus: GoalProgressStatus | null;
   readonly createdAt: string;
 };
 
@@ -30,6 +39,18 @@ function requireBody(body: string): string {
     throw new Error(`Updates must be ${MAX_BODY} characters or fewer.`);
   }
   return trimmed;
+}
+
+export function normalizeProgressStatus(
+  value: unknown,
+): GoalProgressStatus | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || !PROGRESS_STATUSES.has(value as GoalProgressStatus)) {
+    throw new Error(
+      "progressStatus must be on_track, ahead, behind, or at_risk.",
+    );
+  }
+  return value as GoalProgressStatus;
 }
 
 function toDto(
@@ -44,6 +65,7 @@ function toDto(
     goalId: row.goalId,
     goalTitle,
     body: row.body,
+    progressStatus: row.progressStatus ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -138,6 +160,7 @@ export async function createProjectUpdate(
       projectId: owned.id,
       goalId: null,
       body: text,
+      progressStatus: null,
     })
     .returning();
   if (!row) throw new Error("Failed to create update.");
@@ -148,6 +171,7 @@ export async function createGoalUpdate(
   userId: string,
   goalId: string,
   body: string,
+  progressStatus: GoalProgressStatus | null = null,
 ): Promise<ProjectUpdateDto | null> {
   const owned = await getGoal(userId, goalId);
   if (!owned) return null;
@@ -161,9 +185,20 @@ export async function createGoalUpdate(
       projectId: owned.projectId,
       goalId: owned.id,
       body: text,
+      progressStatus,
     })
     .returning();
   if (!row) throw new Error("Failed to create update.");
+
+  if (progressStatus) {
+    await db
+      .update(projectGoal)
+      .set({ progressStatus, updatedAt: new Date() })
+      .where(
+        and(eq(projectGoal.id, owned.id), eq(projectGoal.userId, userId)),
+      );
+  }
+
   return toDto(row, owned.projectName, owned.title);
 }
 

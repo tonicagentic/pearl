@@ -9,7 +9,27 @@ import { useCSSVariable } from "uniwind";
 
 import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import type { ProjectUpdateDto } from "@/src/updates-client";
+import type {
+  GoalProgressStatus,
+  ProjectUpdateDto,
+} from "@/src/updates-client";
+
+const PROGRESS_CHIPS: readonly {
+  readonly value: GoalProgressStatus;
+  readonly label: string;
+}[] = [
+  { value: "on_track", label: "On track" },
+  { value: "ahead", label: "Ahead" },
+  { value: "behind", label: "Behind" },
+  { value: "at_risk", label: "At risk" },
+];
+
+export function progressStatusLabel(
+  status: GoalProgressStatus | null | undefined,
+): string | null {
+  if (!status) return null;
+  return PROGRESS_CHIPS.find((chip) => chip.value === status)?.label ?? status;
+}
 
 /**
  * Shared Updates section for goal detail and project Sources: composer +
@@ -20,15 +40,23 @@ export function ActivityUpdatesSection({
   updates,
   onPost,
   showGoalLabel = false,
+  allowProgressStatus = false,
   emptyText = "No updates yet.",
 }: {
   readonly updates: readonly ProjectUpdateDto[];
-  readonly onPost: (body: string) => Promise<void>;
+  readonly onPost: (
+    body: string,
+    progressStatus?: GoalProgressStatus | null,
+  ) => Promise<void>;
   /** When true, rows filed on a goal show the goal title as a caption. */
   readonly showGoalLabel?: boolean;
+  /** Goal detail: optional progress chips when posting. */
+  readonly allowProgressStatus?: boolean;
   readonly emptyText?: string;
 }) {
   const [draft, setDraft] = useState("");
+  const [progressStatus, setProgressStatus] =
+    useState<GoalProgressStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
@@ -40,9 +68,10 @@ export function ActivityUpdatesSection({
     if (!body || busy) return;
     setBusy(true);
     setError(null);
-    void onPost(body)
+    void onPost(body, allowProgressStatus ? progressStatus : null)
       .then(() => {
         setDraft("");
+        setProgressStatus(null);
       })
       .catch((cause) => {
         setError(
@@ -52,7 +81,7 @@ export function ActivityUpdatesSection({
       .finally(() => {
         setBusy(false);
       });
-  }, [busy, draft, onPost]);
+  }, [allowProgressStatus, busy, draft, onPost, progressStatus]);
 
   return (
     <View className="gap-2">
@@ -105,6 +134,41 @@ export function ActivityUpdatesSection({
             )}
           </Pressable>
         </View>
+        {allowProgressStatus ? (
+          <View className="flex-row flex-wrap gap-1.5 border-t border-border/40 px-3 py-2.5">
+            {PROGRESS_CHIPS.map((chip) => {
+              const selected = progressStatus === chip.value;
+              return (
+                <Pressable
+                  key={chip.value}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={chip.label}
+                  className={cn(
+                    "rounded-full px-2.5 py-1",
+                    selected
+                      ? "border border-border/60 bg-foreground"
+                      : "border border-border/40 bg-background/50",
+                  )}
+                  disabled={busy}
+                  onPress={() =>
+                    setProgressStatus((current) =>
+                      current === chip.value ? null : chip.value,
+                    )
+                  }
+                >
+                  <Text
+                    variant="caption"
+                    weight="medium"
+                    className={selected ? "text-background" : undefined}
+                  >
+                    {chip.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
 
       {error ? (
@@ -119,22 +183,29 @@ export function ActivityUpdatesSection({
         </View>
       ) : (
         <View className="overflow-hidden rounded-2xl bg-muted/35">
-          {updates.map((row, index) => (
-            <View
-              key={row.id}
-              className={cn(
-                "min-h-11 justify-center px-3.5 py-3.5",
-                index === 0 ? undefined : "border-t border-border/40",
-              )}
-            >
-              <Text variant="body">{row.body}</Text>
-              <Text variant="caption" className="mt-0.5" numberOfLines={1}>
-                {showGoalLabel && row.goalTitle
-                  ? `${row.goalTitle} · ${formatUpdateDate(row.createdAt)}`
-                  : formatUpdateDate(row.createdAt)}
-              </Text>
-            </View>
-          ))}
+          {updates.map((row, index) => {
+            const statusLabel = progressStatusLabel(row.progressStatus);
+            return (
+              <View
+                key={row.id}
+                className={cn(
+                  "min-h-11 justify-center px-3.5 py-3.5",
+                  index === 0 ? undefined : "border-t border-border/40",
+                )}
+              >
+                <Text variant="body">{row.body}</Text>
+                <Text variant="caption" className="mt-0.5" numberOfLines={1}>
+                  {[
+                    statusLabel,
+                    showGoalLabel && row.goalTitle ? row.goalTitle : null,
+                    formatUpdateDate(row.createdAt),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+            );
+          })}
         </View>
       )}
     </View>

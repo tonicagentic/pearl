@@ -2,12 +2,19 @@ import { authedJson, authedVoid } from "./http";
 import type { IssueDto } from "./issues-client";
 import type { ProjectUpdateDto } from "./updates-client";
 
+export type GoalProgressStatus =
+  | "on_track"
+  | "ahead"
+  | "behind"
+  | "at_risk";
+
 export type GoalDto = {
   readonly id: string;
   readonly projectId: string | null;
   readonly projectName: string | null;
   readonly title: string;
   readonly status: "active" | "done";
+  readonly progressStatus: GoalProgressStatus | null;
   readonly targetDate: string | null;
   readonly notes: string | null;
   readonly createdAt: string;

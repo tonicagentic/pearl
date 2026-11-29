@@ -30,6 +30,7 @@ import {
 } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { GoalTargetTimelineGraphic } from "@/components/goals/goal-target-timeline";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
@@ -432,12 +433,6 @@ function GoalRow({
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const caption = [
-    goal.projectName,
-    goal.targetDate ? `Target ${goal.targetDate}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 
   return (
     <View className="flex-row items-start gap-3 px-3.5 py-3.5">
@@ -477,10 +472,15 @@ function GoalRow({
             {goal.notes}
           </Text>
         ) : null}
-        {caption ? (
+        {goal.projectName ? (
           <Text variant="caption" className="mt-1.5">
-            {caption}
+            {goal.projectName}
           </Text>
+        ) : null}
+        {goal.targetDate ? (
+          <View className="mt-2.5 rounded-xl border border-border/30 bg-background/60 px-3 py-2.5">
+            <GoalTargetTimelineGraphic value={goal.targetDate} compact />
+          </View>
         ) : null}
       </Pressable>
       <Pressable

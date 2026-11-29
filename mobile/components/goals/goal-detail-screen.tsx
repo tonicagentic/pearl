@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   TextInput,
@@ -10,25 +11,32 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
   CheckIcon,
+  MessageSquareIcon,
   MoreHorizontalIcon,
   PlusIcon,
   RotateCcwIcon,
+  type LucideIcon,
 } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
-import { ActivityUpdatesSection } from "@/components/activity-updates-section";
+import {
+  ActivityUpdatesSection,
+  progressStatusLabel,
+} from "@/components/activity-updates-section";
 import { revealChatThread } from "@/components/chat-history-push";
 import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ProjectPickerModal } from "@/components/project-picker-modal";
+import { GoalChatComposeSheet } from "@/components/goals/goal-chat-compose-sheet";
+import { GoalTargetTimeline } from "@/components/goals/goal-target-timeline";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
-import { TaskDateField } from "@/components/tasks/task-date-field";
 import { TaskRow } from "@/components/tasks/task-row";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
+import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useChats } from "@/src/chat-context";
 import {
@@ -54,7 +62,23 @@ import {
   updateNoteRequest,
 } from "@/src/notes-client";
 import { queryKeys } from "@/src/query-client";
-import { createGoalUpdateRequest } from "@/src/updates-client";
+import {
+  createGoalUpdateRequest,
+  type GoalProgressStatus,
+} from "@/src/updates-client";
+
+type GoalTab = "details" | "updates" | "tasks" | "notes" | "chats";
+
+const GOAL_TABS: readonly {
+  readonly key: GoalTab;
+  readonly label: string;
+}[] = [
+  { key: "details", label: "Details" },
+  { key: "updates", label: "Updates" },
+  { key: "tasks", label: "Tasks" },
+  { key: "notes", label: "Notes" },
+  { key: "chats", label: "Chats" },
+];
 
 /** Goal detail: edit fields, tasks, chats, and notes. */
 export function GoalDetailScreen({
@@ -74,6 +98,9 @@ export function GoalDetailScreen({
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [chatComposeOpen, setChatComposeOpen] = useState(false);
+  const [tab, setTab] = useState<GoalTab>("details");
+  const insets = useSafeAreaInsets();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -324,30 +351,28 @@ export function GoalDetailScreen({
     [invalidate],
   );
 
-  const startGoalChat = useCallback(() => {
-    const projectId = workspace?.goal.projectId ?? null;
-    const seed = `Let's work on: ${title.trim() || "this goal"}`;
-    void createChat(seed, projectId, goalId)
-      .then(async (created) => {
-        if (projectId) setActiveProjectId(projectId);
-        revealChatThread();
-        await selectChat(created.id);
-        await reload();
-        router.navigate("/");
-      })
-      .catch((cause) => {
-        setError(
-          cause instanceof Error ? cause.message : "Could not start chat.",
-        );
-      });
-  }, [
-    goalId,
-    reload,
-    selectChat,
-    setActiveProjectId,
-    title,
-    workspace?.goal.projectId,
-  ]);
+  const openChatCompose = useCallback(() => {
+    setChatComposeOpen(true);
+  }, []);
+
+  const sendGoalChat = useCallback(
+    async (message: string) => {
+      const projectId = workspace?.goal.projectId ?? null;
+      const created = await createChat(message, projectId, goalId);
+      if (projectId) setActiveProjectId(projectId);
+      revealChatThread();
+      await selectChat(created.id);
+      await reload();
+      router.navigate("/");
+    },
+    [
+      goalId,
+      reload,
+      selectChat,
+      setActiveProjectId,
+      workspace?.goal.projectId,
+    ],
+  );
 
   const attachExistingChat = useCallback(() => {
     const linkedIds = new Set(
@@ -386,11 +411,11 @@ export function GoalDetailScreen({
 
   const openChatMenu = useCallback(() => {
     Alert.alert("Chats", undefined, [
-      { text: "New chat", onPress: startGoalChat },
+      { text: "New chat", onPress: openChatCompose },
       { text: "Attach existing", onPress: attachExistingChat },
       { text: "Cancel", style: "cancel" },
     ]);
-  }, [attachExistingChat, startGoalChat]);
+  }, [attachExistingChat, openChatCompose]);
 
   const createNote = useCallback(() => {
     void createNoteRequest({
@@ -484,16 +509,15 @@ export function GoalDetailScreen({
   }, [setProject, workspace?.goal.projectId]);
 
   const done = workspace?.goal.status === "done";
-  const headerTitle = workspace?.goal.title || "Goal";
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     if (workspace === null && !error) return [];
     return [
       {
-        label: done ? "Reopen goal" : "Complete goal",
-        systemImage: done ? "arrow.uturn.backward" : "checkmark",
-        icon: done ? RotateCcwIcon : CheckIcon,
-        onPress: toggleDone,
-        disabled: !workspace || busy,
+        label: "Chat about goal",
+        systemImage: "message",
+        icon: MessageSquareIcon,
+        onPress: openChatCompose,
+        disabled: busy,
       },
       {
         label: "More actions",
@@ -502,7 +526,7 @@ export function GoalDetailScreen({
         onPress: openOverflow,
       },
     ];
-  }, [busy, done, error, openOverflow, toggleDone, workspace]);
+  }, [busy, error, openChatCompose, openOverflow, workspace]);
 
   const tasks = workspace?.tasks ?? [];
   const goalChats = workspace?.chats ?? [];
@@ -510,8 +534,8 @@ export function GoalDetailScreen({
   const goalUpdates = workspace?.updates ?? [];
 
   const postUpdate = useCallback(
-    async (body: string) => {
-      await createGoalUpdateRequest(goalId, body);
+    async (body: string, progressStatus?: GoalProgressStatus | null) => {
+      await createGoalUpdateRequest(goalId, body, progressStatus);
       await reload();
       void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
       void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
@@ -519,19 +543,84 @@ export function GoalDetailScreen({
     [goalId, queryClient, reload],
   );
 
+  const currentProgressLabel = progressStatusLabel(
+    workspace?.goal.progressStatus ?? null,
+  );
+
+  const promptNewUpdate = useCallback(() => {
+    const publish = (text: string | undefined) => {
+      const body = text?.trim();
+      if (!body) return;
+      void postUpdate(body).catch((cause) => {
+        setError(
+          cause instanceof Error ? cause.message : "Could not post update.",
+        );
+      });
+    };
+    if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
+      Alert.prompt("New update", undefined, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Post", onPress: publish },
+      ]);
+      return;
+    }
+    Alert.alert(
+      "New update",
+      "Type your update in the composer on the Updates tab.",
+      [{ text: "OK", onPress: () => setTab("updates") }],
+    );
+  }, [postUpdate]);
+
+  const onBottomAdd = useCallback(() => {
+    if (tab === "updates") {
+      promptNewUpdate();
+      return;
+    }
+    if (tab === "tasks") {
+      setCreateTaskOpen(true);
+      return;
+    }
+    if (tab === "notes") {
+      openNoteMenu();
+      return;
+    }
+    if (tab === "chats") {
+      openChatMenu();
+    }
+  }, [openChatMenu, openNoteMenu, promptNewUpdate, tab]);
+
+  const addLabel =
+    tab === "updates"
+      ? "Add update"
+      : tab === "tasks"
+        ? "Add task"
+        : tab === "notes"
+          ? "Add note"
+          : tab === "chats"
+            ? "Add chat"
+            : null;
+
+  const bottomPad = Math.max(insets.bottom, 10);
+
   return (
     <ScreenChrome
-      title={headerTitle}
+      title="Goal"
       leading="back"
+      onBack={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace("/goals");
+      }}
       contentPaddingTop={0}
       actions={chromeActions}
     >
       {workspace === null && !error ? (
         <LoadingCenter />
       ) : (
+        <View className="flex-1">
         <ScrollView
           className="flex-1 px-5"
-          contentContainerClassName="pb-24 gap-6 pt-4"
+          contentContainerClassName="gap-6 pt-4"
+          contentContainerStyle={{ paddingBottom: 24 + 88 + bottomPad }}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
         >
@@ -543,123 +632,215 @@ export function GoalDetailScreen({
             </Pressable>
           ) : null}
 
-          <View className="gap-3">
-            <TextInput
-              accessibilityLabel="Goal title"
-              className={cn(
-                "min-h-11 tracking-tight",
-                textVariants({ variant: "display" }),
-              )}
-              maxLength={200}
-              onBlur={saveIfDirty}
-              onChangeText={setTitle}
-              placeholder="Goal"
-              placeholderTextColor={placeholderColor}
-              value={title}
-            />
-            <TextInput
-              accessibilityLabel="Goal notes"
-              className={cn("min-h-24", textVariants({ variant: "body" }))}
-              multiline
-              onBlur={saveIfDirty}
-              onChangeText={setNotes}
-              placeholder="Notes"
-              placeholderTextColor={placeholderColor}
-              textAlignVertical="top"
-              value={notes}
-            />
-            {saving ? <Text variant="caption">Saving…</Text> : null}
-          </View>
-
-          <View className="flex-row flex-wrap gap-2">
-            <TaskDateField
-              label="Target"
-              value={targetDate}
-              onChange={onTargetChange}
-            />
-            <Pressable
-              accessibilityRole="button"
-              className="min-h-11 flex-1 justify-center rounded-xl border border-border/50 bg-muted/40 px-3"
-              onPress={openProjectPicker}
-            >
-              <Text variant="caption">Project</Text>
-              <Text variant="body" numberOfLines={1}>
-                {workspace?.goal.projectName ?? "None"}
-              </Text>
-            </Pressable>
-          </View>
-
-          <ActivityUpdatesSection
-            updates={goalUpdates}
-            onPost={postUpdate}
+          <TextInput
+            accessibilityLabel="Goal title"
+            className={cn(
+              "min-h-10 -mx-0.5 tracking-[-0.03em]",
+              textVariants({
+                variant: "display",
+                weight: "semibold",
+                includeSize: false,
+              }),
+            )}
+            multiline
+            maxLength={200}
+            onBlur={saveIfDirty}
+            onChangeText={setTitle}
+            placeholder="What are you aiming for?"
+            placeholderTextColor={placeholderColor}
+            style={{
+              ...TEXT_METRICS.display,
+              fontSize: 32,
+              lineHeight: 38,
+            }}
+            textAlignVertical="top"
+            value={title}
           />
 
-          <SourceSection
-            title="Tasks"
-            onAdd={() => setCreateTaskOpen(true)}
+          <GoalTargetTimeline value={targetDate} onChange={onTargetChange} />
+
+          {currentProgressLabel ? (
+            <View className="self-start rounded-full border border-border/40 bg-muted/40 px-3 py-1.5">
+              <Text variant="caption" weight="medium">
+                {currentProgressLabel}
+              </Text>
+            </View>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            className="min-h-11 justify-center rounded-xl border border-border/50 bg-muted/40 px-3"
+            onPress={openProjectPicker}
           >
-            {tasks.length === 0 ? (
-              <EmptyRow text="No tasks yet." />
-            ) : (
-              <View className="overflow-hidden rounded-2xl bg-muted/35">
-                {tasks.map((issue, index) => (
-                  <TaskRow
-                    key={issue.id}
-                    issue={issue}
-                    index={index}
-                    busy={busyTaskId === issue.id}
-                    onResolve={resolveTask}
-                    onDelete={deleteTask}
-                  />
-                ))}
-              </View>
-            )}
-          </SourceSection>
+            <Text variant="caption">Project</Text>
+            <Text variant="body" numberOfLines={1}>
+              {workspace?.goal.projectName ?? "None"}
+            </Text>
+          </Pressable>
 
-          <SourceSection title="Chats" onAdd={openChatMenu} addLabel="Add">
-            {goalChats.length === 0 ? (
-              <EmptyRow text="No chats yet." />
-            ) : (
-              <View className="overflow-hidden rounded-2xl bg-muted/35">
-                {goalChats.map((chat, index) => (
-                  <LinkRow
-                    key={chat.id}
-                    first={index === 0}
-                    title={chat.title || "Untitled"}
-                    subtitle={new Date(chat.updatedAt).toLocaleDateString()}
-                    onPress={() => {
-                      const projectId = workspace?.goal.projectId ?? null;
-                      if (projectId) setActiveProjectId(projectId);
-                      revealChatThread();
-                      void selectChat(chat.id);
-                      router.navigate("/");
-                    }}
-                  />
-                ))}
-              </View>
-            )}
-          </SourceSection>
+          <View className="flex-row flex-wrap gap-1.5 pb-1">
+            {GOAL_TABS.map(({ key, label }) => {
+              const selected = tab === key;
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  className={cn(
+                    "rounded-full px-3 py-1.5",
+                    selected
+                      ? "border border-border/50 bg-muted"
+                      : "border border-transparent",
+                  )}
+                  onPress={() => setTab(key)}
+                >
+                  <Text
+                    className={cn(
+                      "text-sm font-medium",
+                      selected ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
 
-          <SourceSection title="Notes" onAdd={openNoteMenu} addLabel="Add">
-            {goalNotes.length === 0 ? (
-              <EmptyRow text="No notes yet." />
-            ) : (
-              <View className="overflow-hidden rounded-2xl bg-muted/35">
-                {goalNotes.map((note: GoalNoteSummaryDto, index) => (
-                  <LinkRow
-                    key={note.id}
-                    first={index === 0}
-                    title={note.title}
-                    subtitle={new Date(note.updatedAt).toLocaleDateString()}
-                    onPress={() =>
-                      router.push(`/notes/${encodeURIComponent(note.id)}`)
-                    }
-                  />
-                ))}
+          {tab === "details" ? (
+            <View className="gap-2">
+              <Text
+                variant="secondary"
+                weight="medium"
+                className="uppercase tracking-wide"
+              >
+                What done looks like
+              </Text>
+              <View className="overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-3.5 py-3">
+                <TextInput
+                  accessibilityLabel="What done looks like"
+                  className={cn(
+                    "min-h-36",
+                    textVariants({ variant: "body", includeSize: false }),
+                  )}
+                  multiline
+                  onBlur={saveIfDirty}
+                  onChangeText={setNotes}
+                  placeholder="Describe what done looks like…"
+                  placeholderTextColor={placeholderColor}
+                  style={{
+                    ...TEXT_METRICS.body,
+                    lineHeight: 22,
+                  }}
+                  textAlignVertical="top"
+                  value={notes}
+                />
               </View>
-            )}
-          </SourceSection>
+              {saving ? <Text variant="caption">Saving…</Text> : null}
+            </View>
+          ) : null}
+
+          {tab === "updates" ? (
+            <ActivityUpdatesSection
+              updates={goalUpdates}
+              onPost={postUpdate}
+              allowProgressStatus
+            />
+          ) : null}
+
+          {tab === "tasks" ? (
+            <SourceSection title="Tasks">
+              {tasks.length === 0 ? (
+                <EmptyRow text="No tasks yet." />
+              ) : (
+                <View className="overflow-hidden rounded-2xl bg-muted/35">
+                  {tasks.map((issue, index) => (
+                    <TaskRow
+                      key={issue.id}
+                      issue={issue}
+                      index={index}
+                      busy={busyTaskId === issue.id}
+                      onResolve={resolveTask}
+                      onDelete={deleteTask}
+                    />
+                  ))}
+                </View>
+              )}
+            </SourceSection>
+          ) : null}
+
+          {tab === "notes" ? (
+            <SourceSection title="Notes">
+              {goalNotes.length === 0 ? (
+                <EmptyRow text="No notes yet." />
+              ) : (
+                <View className="overflow-hidden rounded-2xl bg-muted/35">
+                  {goalNotes.map((note: GoalNoteSummaryDto, index) => (
+                    <LinkRow
+                      key={note.id}
+                      first={index === 0}
+                      title={note.title}
+                      subtitle={new Date(note.updatedAt).toLocaleDateString()}
+                      onPress={() =>
+                        router.push(`/notes/${encodeURIComponent(note.id)}`)
+                      }
+                    />
+                  ))}
+                </View>
+              )}
+            </SourceSection>
+          ) : null}
+
+          {tab === "chats" ? (
+            <SourceSection title="Chats">
+              {goalChats.length === 0 ? (
+                <EmptyRow text="No chats yet." />
+              ) : (
+                <View className="overflow-hidden rounded-2xl bg-muted/35">
+                  {goalChats.map((chat, index) => (
+                    <LinkRow
+                      key={chat.id}
+                      first={index === 0}
+                      title={chat.title || "Untitled"}
+                      subtitle={new Date(chat.updatedAt).toLocaleDateString()}
+                      onPress={() => {
+                        const projectId = workspace?.goal.projectId ?? null;
+                        if (projectId) setActiveProjectId(projectId);
+                        revealChatThread();
+                        void selectChat(chat.id);
+                        router.navigate("/");
+                      }}
+                    />
+                  ))}
+                </View>
+              )}
+            </SourceSection>
+          ) : null}
         </ScrollView>
+
+        <View
+          className="border-t border-border/40 bg-background px-3 pt-2"
+          style={{ paddingBottom: bottomPad }}
+        >
+          <View className="flex-row items-stretch gap-2">
+            <GoalBarButton
+              label={done ? "Reopen goal" : "Complete goal"}
+              icon={done ? RotateCcwIcon : CheckIcon}
+              onPress={toggleDone}
+              disabled={!workspace || busy}
+            />
+            {addLabel ? (
+              <GoalBarButton
+                label={addLabel}
+                icon={PlusIcon}
+                onPress={onBottomAdd}
+                disabled={!workspace}
+                emphasis
+              />
+            ) : null}
+          </View>
+        </View>
+        </View>
       )}
 
       <CreateTaskModal
@@ -683,6 +864,13 @@ export function GoalDetailScreen({
           setProject(project.id, project.name);
         }}
       />
+
+      <GoalChatComposeSheet
+        open={chatComposeOpen}
+        onClose={() => setChatComposeOpen(false)}
+        goalTitle={title}
+        onSend={sendGoalChat}
+      />
     </ScreenChrome>
   );
 }
@@ -694,7 +882,7 @@ function SourceSection({
   children,
 }: {
   readonly title: string;
-  readonly onAdd: () => void;
+  readonly onAdd?: () => void;
   readonly addLabel?: string;
   readonly children: ReactNode;
 }) {
@@ -708,18 +896,67 @@ function SourceSection({
         >
           {title}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${addLabel} ${title}`}
-          className="flex-row items-center gap-1"
-          onPress={onAdd}
-        >
-          <Icon as={PlusIcon} className="size-3.5 text-muted-foreground" />
-          <Text variant="secondary">{addLabel}</Text>
-        </Pressable>
+        {onAdd ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${addLabel} ${title}`}
+            className="flex-row items-center gap-1"
+            onPress={onAdd}
+          >
+            <Icon as={PlusIcon} className="size-3.5 text-muted-foreground" />
+            <Text variant="secondary">{addLabel}</Text>
+          </Pressable>
+        ) : null}
       </View>
       {children}
     </View>
+  );
+}
+
+function GoalBarButton({
+  label,
+  icon,
+  onPress,
+  disabled,
+  emphasis = false,
+}: {
+  readonly label: string;
+  readonly icon: LucideIcon;
+  readonly onPress: () => void;
+  readonly disabled?: boolean;
+  readonly emphasis?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      className={cn(
+        "min-h-14 flex-1 items-center justify-center gap-1 rounded-2xl px-1.5 py-2",
+        emphasis ? "bg-foreground" : "border border-border/50 bg-muted/40",
+        disabled ? "opacity-40" : "active:opacity-80",
+      )}
+      onPress={onPress}
+    >
+      <Icon
+        as={icon}
+        className={cn(
+          "size-4",
+          emphasis ? "text-background" : "text-foreground",
+        )}
+      />
+      <Text
+        variant="caption"
+        weight="medium"
+        className={cn(
+          "text-center",
+          emphasis ? "text-background" : "text-foreground",
+        )}
+        numberOfLines={2}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 

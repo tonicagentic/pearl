@@ -119,6 +119,12 @@ export type ProjectGoalDto = {
   readonly projectName?: string | null;
   readonly title: string;
   readonly status: "active" | "done";
+  readonly progressStatus:
+    | "on_track"
+    | "ahead"
+    | "behind"
+    | "at_risk"
+    | null;
   readonly targetDate: string | null;
   readonly notes: string | null;
   readonly createdAt: string;

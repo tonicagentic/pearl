@@ -29,6 +29,7 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
+import { progressStatusLabel } from "@/components/activity-updates-section";
 import {
   fetchRecentUpdates,
   type ProjectUpdateDto,
@@ -343,17 +344,21 @@ function OverviewBeat({
     : children != null && children !== false;
 
   return (
-    <View className="mb-6">
+    <View className="mb-3 overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-4 py-3.5">
       {onPress ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={lead}
           onPress={onPress}
         >
-          <Text variant="body">{lead}</Text>
+          <Text variant="body" weight="medium">
+            {lead}
+          </Text>
         </Pressable>
       ) : (
-        <Text variant="body">{lead}</Text>
+        <Text variant="body" weight="medium">
+          {lead}
+        </Text>
       )}
       {hasChildren ? <View className="mt-2">{children}</View> : null}
     </View>
@@ -453,11 +458,16 @@ function ActivityPreviewRow({
         {update.body}
       </Text>
       <Text variant="caption" className="mt-0.5" numberOfLines={1}>
-        {parent} ·{" "}
-        {new Date(update.createdAt).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-        })}
+        {[
+          progressStatusLabel(update.progressStatus),
+          parent,
+          new Date(update.createdAt).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          }),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </Text>
     </Pressable>
   );

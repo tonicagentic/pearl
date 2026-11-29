@@ -5,6 +5,7 @@ import { getProject } from "@/lib/db/projects";
 import {
   project,
   projectGoal,
+  type GoalProgressStatus,
   type ProjectGoal,
   type ProjectGoalStatus,
 } from "@/lib/db/schema";
@@ -18,6 +19,7 @@ export type ProjectGoalDto = {
   readonly projectName: string | null;
   readonly title: string;
   readonly status: ProjectGoalStatus;
+  readonly progressStatus: GoalProgressStatus | null;
   readonly targetDate: string | null;
   readonly notes: string | null;
   readonly createdAt: string;
@@ -34,6 +36,7 @@ function toDto(
     projectName,
     title: row.title,
     status: row.status,
+    progressStatus: row.progressStatus ?? null,
     targetDate: row.targetDate,
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),

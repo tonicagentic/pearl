@@ -1183,6 +1183,13 @@ export type ProjectLink = typeof projectLink.$inferSelect;
 
 export type ProjectGoalStatus = "active" | "done";
 
+/** Progress health on a goal — separate from lifecycle active/done. */
+export type GoalProgressStatus =
+  | "on_track"
+  | "ahead"
+  | "behind"
+  | "at_risk";
+
 /** Trackable outcomes for a project workspace (distinct from Tasks/Issues). */
 export const projectGoal = pgTable(
   "project_goal",
@@ -1202,6 +1209,9 @@ export const projectGoal = pgTable(
       .notNull()
       .default("active")
       .$type<ProjectGoalStatus>(),
+    progressStatus: text("progress_status", {
+      enum: ["on_track", "ahead", "behind", "at_risk"],
+    }).$type<GoalProgressStatus | null>(),
     targetDate: date("target_date"),
     notes: text("notes"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -1269,6 +1279,9 @@ export const projectUpdate = pgTable(
       onDelete: "cascade",
     }),
     body: text("body").notNull(),
+    progressStatus: text("progress_status", {
+      enum: ["on_track", "ahead", "behind", "at_risk"],
+    }).$type<GoalProgressStatus | null>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [

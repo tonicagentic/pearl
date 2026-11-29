@@ -5,6 +5,7 @@ import {
   bumpProjectUpdatedAt,
   createGoalUpdate,
   listGoalUpdates,
+  normalizeProgressStatus,
 } from "@/lib/db/project-updates";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -41,7 +42,7 @@ export async function GET(
   return NextResponse.json({ updates });
 }
 
-/** Post a goal activity update. Body: `{ body }`. */
+/** Post a goal activity update. Body: `{ body, progressStatus? }`. */
 export async function POST(
   request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
@@ -57,13 +58,16 @@ export async function POST(
   const { id: goalId } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
     readonly body?: string;
+    readonly progressStatus?: string | null;
   };
 
   try {
+    const progressStatus = normalizeProgressStatus(body.progressStatus);
     const update = await createGoalUpdate(
       viewer.id,
       goalId,
       typeof body.body === "string" ? body.body : "",
+      progressStatus,
     );
     if (!update) {
       return NextResponse.json({ error: "Goal not found." }, { status: 404 });
