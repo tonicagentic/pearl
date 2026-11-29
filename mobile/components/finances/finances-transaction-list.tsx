@@ -23,11 +23,11 @@ import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
   fetchFinanceCategories,
-  fetchFinanceContacts,
+  fetchFinanceMerchants,
   fetchFinancesTransactions,
   patchFinanceTransaction,
   type FinanceAccount,
-  type FinanceContact,
+  type FinanceMerchant,
   type FinancesTransaction,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -118,9 +118,11 @@ export function FinancesTransactionList({
   >({});
   const [detail, setDetail] = useState<FinancesTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
-  const [detailContactId, setDetailContactId] = useState("");
+  const [detailMerchantId, setDetailMerchantId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
   const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
+  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState("");
   const [localOverridesFilters, setLocalOverridesFilters] = useState<{
     q?: string;
     from?: string;
@@ -178,12 +180,12 @@ export function FinancesTransactionList({
     queryKey: ["finances-categories"],
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
-    enabled: !showAccountPicker,
+    enabled: !showAccountPicker || detail !== null,
   });
 
-  const contactsQuery = useQuery({
-    queryKey: ["finances-contacts"],
-    queryFn: fetchFinanceContacts,
+  const merchantsQuery = useQuery({
+    queryKey: ["finances-merchants"],
+    queryFn: fetchFinanceMerchants,
     staleTime: 60_000,
     enabled: detail !== null,
   });
@@ -217,11 +219,16 @@ export function FinancesTransactionList({
   }, [searchDraft, effectiveFilters, pushFilters]);
 
   useEffect(() => {
-    if (!detail) return;
+    if (!detail) {
+      setCategoryPickerOpen(false);
+      return;
+    }
     setDetailCategoryId(detail.category?.id ?? "");
-    setDetailContactId(detail.contact?.id ?? "");
+    setDetailMerchantId(detail.merchant?.id ?? "");
     setDetailWhy(detail.why ?? "");
     setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
+    setCategorySearch("");
+    setCategoryPickerOpen(false);
   }, [detail]);
 
   const buildParams = useCallback(
@@ -294,11 +301,29 @@ export function FinancesTransactionList({
     return out;
   }, [items]);
 
-  const categories = useMemo(
-    () => (categoriesQuery.data?.groups ?? []).flatMap((g) => g.categories),
-    [categoriesQuery.data],
-  );
-  const contacts: FinanceContact[] = contactsQuery.data?.contacts ?? [];
+  const categoryGroups = categoriesQuery.data?.groups ?? [];
+  const merchants: FinanceMerchant[] = merchantsQuery.data?.merchants ?? [];
+  const selectedCategory = useMemo(() => {
+    for (const g of categoryGroups) {
+      const hit = g.categories.find((c) => c.id === detailCategoryId);
+      if (hit) return { ...hit, groupName: g.name };
+    }
+    return null;
+  }, [categoryGroups, detailCategoryId]);
+
+  const filteredCategoryGroups = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    if (!q) return categoryGroups;
+    return categoryGroups
+      .map((g) => ({
+        ...g,
+        categories: g.categories.filter((c) => {
+          const hay = `${c.code ?? ""} ${c.name} ${g.name}`.toLowerCase();
+          return hay.includes(q);
+        }),
+      }))
+      .filter((g) => g.categories.length > 0);
+  }, [categoryGroups, categorySearch]);
 
   const accounts = accountsQuery.data?.accounts ?? [];
   const selectedAccount =
@@ -357,15 +382,14 @@ export function FinancesTransactionList({
     try {
       const result = await patchFinanceTransaction(row.id, {
         categoryId: detailCategoryId || null,
-        contactId: detailContactId || null,
+        merchantId: detailMerchantId || null,
         why: detailWhy.trim() || null,
         counterpartyAccountId: detailCounterpartyId || null,
       });
       const patch: Partial<FinancesTransaction> = {
         type: result.item.type,
         category: result.item.category ?? null,
-        contact: result.item.contact ?? null,
-        merchant: result.item.merchant ?? row.merchant,
+        merchant: result.item.merchant ?? null,
         counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
@@ -377,9 +401,8 @@ export function FinancesTransactionList({
       };
       setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
-      if (result.item.category?.id) {
-        setDetailCategoryId(result.item.category.id);
-      }
+      setDetailCategoryId(result.item.category?.id ?? "");
+      setDetailMerchantId(result.item.merchant?.id ?? "");
     } finally {
       setBusyId(null);
     }
@@ -388,7 +411,7 @@ export function FinancesTransactionList({
   const detailDirty =
     detail !== null &&
     (detailCategoryId !== (detail.category?.id ?? "") ||
-      detailContactId !== (detail.contact?.id ?? "") ||
+      detailMerchantId !== (detail.merchant?.id ?? "") ||
       detailWhy.trim() !== (detail.why ?? "").trim() ||
       detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
@@ -479,7 +502,10 @@ export function FinancesTransactionList({
       visible={detail !== null}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={() => setDetail(null)}
+      onRequestClose={() => {
+        setCategoryPickerOpen(false);
+        setDetail(null);
+      }}
     >
       <View
         style={{
@@ -503,7 +529,13 @@ export function FinancesTransactionList({
               <Text variant="body" weight="semibold" style={{ flex: 1 }}>
                 Transaction
               </Text>
-              <Pressable onPress={() => setDetail(null)} hitSlop={8}>
+              <Pressable
+                onPress={() => {
+                  setCategoryPickerOpen(false);
+                  setDetail(null);
+                }}
+                hitSlop={8}
+              >
                 <Text variant="secondary" weight="medium">
                   Close
                 </Text>
@@ -549,47 +581,42 @@ export function FinancesTransactionList({
                   Status
                 </Text>
                 <Text variant="body">{statusLabel(detail.status)}</Text>
-                {detail.merchant?.name ? (
-                  <Text variant="caption" tone="muted">
-                    Merchant {detail.merchant.name}
-                  </Text>
-                ) : null}
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  Who
+                  Merchant
                 </Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     <Pressable
                       disabled={busyId === detail.id}
-                      onPress={() => setDetailContactId("")}
+                      onPress={() => setDetailMerchantId("")}
                       style={{
                         borderWidth: 1,
                         borderColor,
                         borderRadius: 999,
                         paddingHorizontal: 12,
                         paddingVertical: 8,
-                        opacity: detailContactId ? 0.7 : 1,
+                        opacity: detailMerchantId ? 0.7 : 1,
                       }}
                     >
-                      <Text variant="caption">No contact</Text>
+                      <Text variant="caption">No merchant</Text>
                     </Pressable>
-                    {contacts.map((c) => (
+                    {merchants.map((m) => (
                       <Pressable
-                        key={c.id}
+                        key={m.id}
                         disabled={busyId === detail.id}
-                        onPress={() => setDetailContactId(c.id)}
+                        onPress={() => setDetailMerchantId(m.id)}
                         style={{
                           borderWidth: 1,
                           borderColor,
                           borderRadius: 999,
                           paddingHorizontal: 12,
                           paddingVertical: 8,
-                          opacity: detailContactId === c.id ? 1 : 0.7,
+                          opacity: detailMerchantId === m.id ? 1 : 0.7,
                         }}
                       >
-                        <Text variant="caption">{c.name}</Text>
+                        <Text variant="caption">{m.name}</Text>
                       </Pressable>
                     ))}
                   </View>
@@ -599,41 +626,30 @@ export function FinancesTransactionList({
                 <Text variant="caption" tone="muted">
                   What
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={{ flexDirection: "row", gap: 8 }}>
-                    <Pressable
-                      disabled={busyId === detail.id}
-                      onPress={() => setDetailCategoryId("")}
-                      style={{
-                        borderWidth: 1,
-                        borderColor,
-                        borderRadius: 999,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        opacity: detailCategoryId ? 0.7 : 1,
-                      }}
-                    >
-                      <Text variant="caption">Uncategorized</Text>
-                    </Pressable>
-                    {categories.map((c) => (
-                      <Pressable
-                        key={c.id}
-                        disabled={busyId === detail.id}
-                        onPress={() => setDetailCategoryId(c.id)}
-                        style={{
-                          borderWidth: 1,
-                          borderColor,
-                          borderRadius: 999,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          opacity: detailCategoryId === c.id ? 1 : 0.7,
-                        }}
-                      >
-                        <Text variant="caption">{c.name}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
+                <Pressable
+                  disabled={busyId === detail.id}
+                  onPress={() => setCategoryPickerOpen(true)}
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 12,
+                  }}
+                >
+                  <Text variant="body">
+                    {selectedCategory
+                      ? selectedCategory.code
+                        ? `${selectedCategory.code} · ${selectedCategory.name}`
+                        : selectedCategory.name
+                      : "Uncategorized"}
+                  </Text>
+                  {selectedCategory ? (
+                    <Text variant="caption" tone="muted">
+                      {selectedCategory.groupName}
+                    </Text>
+                  ) : null}
+                </Pressable>
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
@@ -736,6 +752,119 @@ export function FinancesTransactionList({
             </View>
           </>
         ) : null}
+      </View>
+    </Modal>
+  );
+
+  const categoryPickerModal = (
+    <Modal
+      visible={categoryPickerOpen}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={() => setCategoryPickerOpen(false)}
+    >
+      <View
+        style={{
+          flex: 1,
+          backgroundColor,
+          paddingHorizontal: 16,
+          paddingTop: 20,
+          paddingBottom: 32,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 12,
+          }}
+        >
+          <Text variant="body" weight="semibold" style={{ flex: 1 }}>
+            Chart of accounts
+          </Text>
+          <Pressable onPress={() => setCategoryPickerOpen(false)} hitSlop={8}>
+            <Text variant="secondary" weight="medium">
+              Done
+            </Text>
+          </Pressable>
+        </View>
+        <TextInput
+          value={categorySearch}
+          onChangeText={setCategorySearch}
+          placeholder="Search code or name"
+          placeholderTextColor={mutedColor}
+          autoCapitalize="none"
+          style={{
+            borderWidth: 1,
+            borderColor,
+            borderRadius: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            marginBottom: 12,
+            color: foregroundColor,
+          }}
+        />
+        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
+          <Pressable
+            onPress={() => {
+              setDetailCategoryId("");
+              setCategoryPickerOpen(false);
+            }}
+            style={{
+              borderWidth: 1,
+              borderColor,
+              borderRadius: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 12,
+              opacity: detailCategoryId ? 0.75 : 1,
+            }}
+          >
+            <Text variant="body" weight="medium">
+              Uncategorized
+            </Text>
+          </Pressable>
+          {filteredCategoryGroups.map((g) => (
+            <View key={g.id} style={{ gap: 6 }}>
+              <Text
+                variant="caption"
+                weight="semibold"
+                tone="muted"
+                style={{ textTransform: "uppercase", letterSpacing: 0.6 }}
+              >
+                {g.name}
+              </Text>
+              {g.categories.map((c) => (
+                <Pressable
+                  key={c.id}
+                  onPress={() => {
+                    setDetailCategoryId(c.id);
+                    setCategoryPickerOpen(false);
+                  }}
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 12,
+                    backgroundColor:
+                      detailCategoryId === c.id ? cardColor : undefined,
+                    opacity: detailCategoryId === c.id ? 1 : 0.85,
+                  }}
+                >
+                  <Text variant="body" weight="medium">
+                    {c.code ? `${c.code} · ${c.name}` : c.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ))}
+          {filteredCategoryGroups.length === 0 ? (
+            <Text variant="secondary" tone="muted">
+              No matching categories.
+            </Text>
+          ) : null}
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -936,13 +1065,17 @@ export function FinancesTransactionList({
               <Text variant="secondary" tone="muted" numberOfLines={1}>
                 {item.counterpartyAccount?.name
                   ? `Transfer → ${item.counterpartyAccount.name}`
-                  : item.contact?.name
-                    ? `Who ${item.contact.name}`
+                  : item.merchant?.name
+                    ? `Merchant ${item.merchant.name}`
                     : item.status
                       ? statusLabel(item.status)
                       : ""}
                 {!item.counterpartyAccount?.name && item.category?.name
-                  ? ` · What ${item.category.name}`
+                  ? ` · What ${
+                      item.category.code
+                        ? `${item.category.code} ${item.category.name}`
+                        : item.category.name
+                    }`
                   : ""}
                 {!effectiveFilters.accountId && item.account?.name
                   ? ` · ${item.account.name}`
@@ -971,6 +1104,7 @@ export function FinancesTransactionList({
         stickySectionHeadersEnabled
       />
       {detailModal}
+      {categoryPickerModal}
     </>
   );
 }
