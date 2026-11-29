@@ -7,9 +7,9 @@ import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
 /** Authenticated project list/create for web + mobile. */
-export async function GET() {
+export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer || setupStatus.storageMode !== "database") {
     return NextResponse.json(
@@ -32,7 +32,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer || setupStatus.storageMode !== "database") {
     return NextResponse.json(

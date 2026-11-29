@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });

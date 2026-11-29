@@ -12,6 +12,7 @@ import {
 } from "@/lib/db/project-labels";
 import { getProject, listProjectChats } from "@/lib/db/projects";
 import { listProjectArtifacts } from "@/lib/db/project-artifacts";
+import { listProjectUpdates } from "@/lib/db/project-updates";
 import { listProjectPins } from "@/lib/db/workbench-pins";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -69,7 +70,7 @@ async function ResolvedProject({
   const owned = await getProject(viewer.id, projectId);
   if (!owned) notFound();
 
-  const [artifacts, chats, pins, agents, templates, labels, catalog] =
+  const [artifacts, chats, pins, agents, templates, labels, catalog, updates] =
     await Promise.all([
       listProjectArtifacts(viewer.id, owned.id),
       listProjectChats(viewer.id, owned.id),
@@ -78,6 +79,7 @@ async function ResolvedProject({
       listAgentTemplates(viewer.id, { projectId: owned.id }),
       listLabelsForProject(viewer.id, owned.id),
       listProjectLabels(viewer.id),
+      listProjectUpdates(viewer.id, owned.id),
     ]);
 
   return (
@@ -126,6 +128,7 @@ async function ResolvedProject({
           instructions: owned.instructions,
         }}
         templates={templates}
+        updates={updates}
       />
     </>
   );

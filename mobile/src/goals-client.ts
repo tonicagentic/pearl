@@ -1,5 +1,6 @@
 import { authedJson, authedVoid } from "./http";
 import type { IssueDto } from "./issues-client";
+import type { ProjectUpdateDto } from "./updates-client";
 
 export type GoalDto = {
   readonly id: string;
@@ -33,6 +34,7 @@ export type GoalWorkspaceDto = {
   readonly tasks: readonly IssueDto[];
   readonly chats: readonly GoalChatDto[];
   readonly notes: readonly GoalNoteSummaryDto[];
+  readonly updates: readonly ProjectUpdateDto[];
 };
 
 export async function fetchAllGoals(): Promise<readonly GoalDto[]> {
@@ -43,9 +45,10 @@ export async function fetchAllGoals(): Promise<readonly GoalDto[]> {
 export async function fetchGoalWorkspace(
   goalId: string,
 ): Promise<GoalWorkspaceDto> {
-  return authedJson<GoalWorkspaceDto>(
+  const data = await authedJson<GoalWorkspaceDto>(
     `/api/goals/${encodeURIComponent(goalId)}`,
   );
+  return { ...data, updates: data.updates ?? [] };
 }
 
 export async function createGoalRequest(input: {

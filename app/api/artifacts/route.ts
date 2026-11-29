@@ -11,7 +11,7 @@ import { getSetupStatus } from "@/lib/setup";
 // artifact-persistence-plan.md). Blob calls stay server-side behind the app's
 // auth; the browser never receives Blob credentials.
 
-export async function GET() {
+export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
 
   if (!setupStatus.appReady || setupStatus.storageMode !== "database") {
@@ -21,7 +21,7 @@ export async function GET() {
     );
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
@@ -79,7 +79,7 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });

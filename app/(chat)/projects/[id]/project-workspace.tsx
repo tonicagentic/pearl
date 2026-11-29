@@ -8,6 +8,7 @@ import {
   assignProjectLabelAction,
   createProjectChatAction,
   createProjectLabelAction,
+  createProjectUpdateAction,
   deleteProjectAction,
   linkProjectPinAction,
   saveProjectFileAction,
@@ -29,6 +30,7 @@ import type {
   AgentMarkTalk,
 } from "@/lib/custom-agents/mark";
 import type { ProjectLabelDto } from "@/lib/db/project-labels";
+import type { ProjectUpdateDto } from "@/lib/db/project-updates";
 
 type ProjectProps = {
   readonly id: string;
@@ -77,6 +79,7 @@ export function ProjectWorkspace({
   pins,
   labels: initialLabels,
   catalog,
+  updates: initialUpdates,
 }: {
   readonly project: ProjectProps;
   readonly agents: readonly AgentProps[];
@@ -86,6 +89,7 @@ export function ProjectWorkspace({
   readonly pins: readonly PinProps[];
   readonly labels: readonly ProjectLabelDto[];
   readonly catalog: readonly ProjectLabelDto[];
+  readonly updates: readonly ProjectUpdateDto[];
 }) {
   const router = useRouter();
   const [name, setName] = useState(project.name);
@@ -93,12 +97,17 @@ export function ProjectWorkspace({
   const [fileTitle, setFileTitle] = useState("");
   const [repoFullName, setRepoFullName] = useState("");
   const [labelDraft, setLabelDraft] = useState("");
+  const [updateDraft, setUpdateDraft] = useState("");
   const [labels, setLabels] = useState(initialLabels);
+  const [updates, setUpdates] = useState(initialUpdates);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   useEffect(() => {
     setLabels(initialLabels);
   }, [initialLabels]);
+  useEffect(() => {
+    setUpdates(initialUpdates);
+  }, [initialUpdates]);
   const assignedIds = new Set(labels.map((label) => label.id));
   const available = catalog.filter((label) => !assignedIds.has(label.id));
 
@@ -310,6 +319,74 @@ export function ProjectWorkspace({
             Delete
           </Button>
         </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-medium">Updates</h2>
+        <div className="flex gap-2">
+          <Textarea
+            className="min-h-16"
+            maxLength={4000}
+            onChange={(event) => setUpdateDraft(event.target.value)}
+            placeholder="Add an update…"
+            value={updateDraft}
+          />
+          <Button
+            className="self-end"
+            disabled={pending || !updateDraft.trim()}
+            onClick={() => {
+              const body = updateDraft.trim();
+              if (!body) return;
+              setError(null);
+              startTransition(async () => {
+                try {
+                  const update = await createProjectUpdateAction({
+                    projectId: project.id,
+                    body,
+                  });
+                  setUpdates((current) => [update, ...current]);
+                  setUpdateDraft("");
+                  router.refresh();
+                } catch (cause) {
+                  setError(
+                    cause instanceof Error
+                      ? cause.message
+                      : "Could not post update.",
+                  );
+                }
+              });
+            }}
+            size="sm"
+            type="button"
+          >
+            Post
+          </Button>
+        </div>
+        {updates.length === 0 ? (
+          <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+            No updates yet.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-lg border bg-card">
+            {updates.map((row) => (
+              <li key={row.id} className="px-3 py-3">
+                <p className="text-sm whitespace-pre-wrap">{row.body}</p>
+                <p
+                  className="mt-1 text-xs text-muted-foreground"
+                  suppressHydrationWarning
+                >
+                  {row.goalTitle ? `${row.goalTitle} · ` : null}
+                  {new Date(row.createdAt).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    timeZone: "UTC",
+                  })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="flex flex-col gap-3">

@@ -38,6 +38,10 @@ import {
   unlinkPinFromProject,
 } from "@/lib/db/workbench-pins";
 import {
+  bumpProjectUpdatedAt,
+  createProjectUpdate,
+} from "@/lib/db/project-updates";
+import {
   putProjectMarkdownFile,
   readProjectFileByArtifactId,
 } from "@/lib/project-files";
@@ -136,6 +140,23 @@ export async function saveProjectFileAction(input: {
   });
   revalidateProjectPaths(input.projectId);
   return written.artifact;
+}
+
+/** Post an activity update on a project. */
+export async function createProjectUpdateAction(input: {
+  readonly projectId: string;
+  readonly body: string;
+}) {
+  const viewer = await requireDatabaseViewer();
+  const update = await createProjectUpdate(
+    viewer.id,
+    input.projectId,
+    input.body,
+  );
+  if (!update) throw new Error("Unknown project.");
+  await bumpProjectUpdatedAt(viewer.id, input.projectId);
+  revalidateProjectPaths(input.projectId);
+  return update;
 }
 
 /** @deprecated Use saveProjectFileAction. */

@@ -449,6 +449,13 @@
       "when": 1797000000000,
       "tag": "0066_goal_links_project_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0067_project_updates",
+      "breakpoints": true
     }
   ]
 }

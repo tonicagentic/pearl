@@ -13,6 +13,7 @@ import { listProjectGoals } from "@/lib/db/project-goals";
 import { listLabelsForProject } from "@/lib/db/project-labels";
 import { listProjectLinks } from "@/lib/db/project-links";
 import { listProjectNotes } from "@/lib/db/project-notes";
+import { listProjectUpdates } from "@/lib/db/project-updates";
 import { listProjectPins } from "@/lib/db/workbench-pins";
 import { issueState, todayIso } from "@/lib/issues";
 import { backfillPlansToProjectFiles } from "@/lib/project-files";
@@ -52,18 +53,29 @@ export async function GET(
   // Best-effort migration while `plan` table still exists pre-0058.
   await backfillPlansToProjectFiles(viewer.id, owned.id).catch(() => 0);
 
-  const [chats, pins, issues, artifacts, goals, notes, links, agents, labels] =
-    await Promise.all([
-      listProjectChats(viewer.id, owned.id),
-      listProjectPins(viewer.id, owned.id),
-      listProjectIssues(viewer.id, owned.id),
-      listProjectArtifacts(viewer.id, owned.id),
-      listProjectGoals(viewer.id, owned.id),
-      listProjectNotes(viewer.id, owned.id),
-      listProjectLinks(viewer.id, owned.id),
-      listCustomAgents(viewer.id, { projectId: owned.id }),
-      listLabelsForProject(viewer.id, owned.id),
-    ]);
+  const [
+    chats,
+    pins,
+    issues,
+    artifacts,
+    goals,
+    notes,
+    links,
+    agents,
+    labels,
+    updates,
+  ] = await Promise.all([
+    listProjectChats(viewer.id, owned.id),
+    listProjectPins(viewer.id, owned.id),
+    listProjectIssues(viewer.id, owned.id),
+    listProjectArtifacts(viewer.id, owned.id),
+    listProjectGoals(viewer.id, owned.id),
+    listProjectNotes(viewer.id, owned.id),
+    listProjectLinks(viewer.id, owned.id),
+    listCustomAgents(viewer.id, { projectId: owned.id }),
+    listLabelsForProject(viewer.id, owned.id),
+    listProjectUpdates(viewer.id, owned.id),
+  ]);
 
   return NextResponse.json({
     project: serializeProject(owned, labels),
@@ -111,6 +123,7 @@ export async function GET(
     goals,
     notes,
     links,
+    updates,
   });
 }
 
@@ -118,7 +131,7 @@ export async function PATCH(
   request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -155,10 +168,10 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },

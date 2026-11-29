@@ -9,9 +9,9 @@ import {
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
-async function requireViewer() {
+async function requireViewer(request?: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request?.headers);
   if (!viewer || setupStatus.storageMode !== "database") {
     return null;
   }
@@ -19,10 +19,10 @@ async function requireViewer() {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -40,7 +40,7 @@ export async function PUT(
   request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },

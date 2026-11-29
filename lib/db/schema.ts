@@ -1248,6 +1248,41 @@ export const projectNote = pgTable(
 
 export type ProjectNote = typeof projectNote.$inferSelect;
 
+/**
+ * Append-only progress posts on a goal and/or project. Distinct from
+ * `project_note` (editable documents) and `project_goal.notes` (definition
+ * of done). At least one of projectId / goalId must be set at insert time.
+ */
+export const projectUpdate = pgTable(
+  "project_update",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => project.id, {
+      onDelete: "cascade",
+    }),
+    goalId: text("goal_id").references(() => projectGoal.id, {
+      onDelete: "cascade",
+    }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_project_update_project_created").on(
+      table.projectId,
+      table.createdAt,
+    ),
+    index("idx_project_update_goal_created").on(table.goalId, table.createdAt),
+    index("idx_project_update_user_created").on(table.userId, table.createdAt),
+  ],
+);
+
+export type ProjectUpdate = typeof projectUpdate.$inferSelect;
+
 /** Fixed palette for project labels (persisted as these tokens). */
 export type ProjectLabelColor =
   | "gray"

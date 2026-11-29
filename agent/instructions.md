@@ -115,7 +115,9 @@ file. Plan mode rules are injected separately — research and
 Goals are trackable outcomes on Pearl's Goals list (title, status, optional
 target date, notes for what done looks like, optional project) — not Issues
 and not plan-file bullets. Use `create_goal` / `list_goals` / `update_goal`;
-never invent a save or claim the tools are missing.
+never invent a save or claim the tools are missing. Progress posts (“shipped
+X”, “blocked on Y”) go on the activity feed with `add_update` — do not
+overwrite `project_goal.notes` (definition of done) for those.
 
 **Record** (title/outcome and timing already clear): emit GoalDefinition and
 call `create_goal` on that turn. File on a named or attached project when one

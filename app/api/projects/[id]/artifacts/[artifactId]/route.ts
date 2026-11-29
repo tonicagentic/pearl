@@ -5,9 +5,9 @@ import { unlinkArtifactFromProject } from "@/lib/db/project-artifacts";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
-async function requireViewer() {
+async function requireViewer(request?: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request?.headers);
   if (!viewer || setupStatus.storageMode !== "database") {
     return null;
   }
@@ -16,7 +16,7 @@ async function requireViewer() {
 
 /** Unlink a Library artifact from a project. */
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: {
     readonly params: Promise<{
       readonly id: string;
@@ -24,7 +24,7 @@ export async function DELETE(
     }>;
   },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },

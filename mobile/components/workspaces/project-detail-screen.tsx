@@ -25,6 +25,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { ActivityUpdatesSection } from "@/components/activity-updates-section";
 import { revealChatThread } from "@/components/chat-history-push";
 import {
   ScreenChrome,
@@ -93,6 +94,7 @@ import {
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
+import { createProjectUpdateRequest } from "@/src/updates-client";
 import { fetchWorkbenchPins } from "@/src/workbench-client";
 
 export type { ProjectEntryFrom };
@@ -432,6 +434,15 @@ export function ProjectDetailScreen({
         );
       });
   }, [invalidateProject, projectId]);
+
+  const postUpdate = useCallback(
+    async (body: string) => {
+      await createProjectUpdateRequest(projectId, body);
+      await reload();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
+    },
+    [projectId, queryClient, reload],
+  );
 
   const createFile = useCallback(() => {
     void createProjectFileRequest(projectId, {
@@ -1204,6 +1215,12 @@ export function ProjectDetailScreen({
                   value={instructions}
                 />
               </View>
+
+              <ActivityUpdatesSection
+                updates={workspace?.updates ?? []}
+                onPost={postUpdate}
+                showGoalLabel
+              />
 
               <View className="gap-2">
                 <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

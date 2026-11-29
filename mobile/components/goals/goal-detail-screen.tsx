@@ -16,6 +16,7 @@ import {
 } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
+import { ActivityUpdatesSection } from "@/components/activity-updates-section";
 import { revealChatThread } from "@/components/chat-history-push";
 import {
   ScreenChrome,
@@ -53,6 +54,7 @@ import {
   updateNoteRequest,
 } from "@/src/notes-client";
 import { queryKeys } from "@/src/query-client";
+import { createGoalUpdateRequest } from "@/src/updates-client";
 
 /** Goal detail: edit fields, tasks, chats, and notes. */
 export function GoalDetailScreen({
@@ -505,6 +507,17 @@ export function GoalDetailScreen({
   const tasks = workspace?.tasks ?? [];
   const goalChats = workspace?.chats ?? [];
   const goalNotes = workspace?.notes ?? [];
+  const goalUpdates = workspace?.updates ?? [];
+
+  const postUpdate = useCallback(
+    async (body: string) => {
+      await createGoalUpdateRequest(goalId, body);
+      await reload();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
+    },
+    [goalId, queryClient, reload],
+  );
 
   return (
     <ScreenChrome
@@ -575,6 +588,11 @@ export function GoalDetailScreen({
               </Text>
             </Pressable>
           </View>
+
+          <ActivityUpdatesSection
+            updates={goalUpdates}
+            onPost={postUpdate}
+          />
 
           <SourceSection
             title="Tasks"

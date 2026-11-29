@@ -30,6 +30,10 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 import {
+  fetchRecentUpdates,
+  type ProjectUpdateDto,
+} from "@/src/updates-client";
+import {
   firstNameFrom,
   overviewDateLabel,
   overviewGoalsLead,
@@ -90,6 +94,10 @@ export function TrackScreen() {
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
   });
+  const updatesQuery = useQuery({
+    queryKey: queryKeys.updates,
+    queryFn: () => fetchRecentUpdates(12),
+  });
 
   const now = currentYearMonth();
   const financeQuery = useQuery({
@@ -104,6 +112,7 @@ export function TrackScreen() {
   const refetchTasks = tasksQuery.refetch;
   const refetchGoals = goalsQuery.refetch;
   const refetchProjects = projectsQuery.refetch;
+  const refetchUpdates = updatesQuery.refetch;
   const refetchFinance = financeQuery.refetch;
 
   useFocusEffect(
@@ -111,12 +120,14 @@ export function TrackScreen() {
       void refetchTasks();
       void refetchGoals();
       void refetchProjects();
+      void refetchUpdates();
       if (showFinance) void refetchFinance();
     }, [
       refetchFinance,
       refetchGoals,
       refetchProjects,
       refetchTasks,
+      refetchUpdates,
       showFinance,
     ]),
   );
@@ -295,6 +306,22 @@ export function TrackScreen() {
                 ) : null}
               </OverviewBeat>
             ) : null}
+
+            <OverviewBeat
+              lead={
+                (updatesQuery.data?.length ?? 0) > 0
+                  ? "Recent activity."
+                  : "No updates yet."
+              }
+            >
+              {(updatesQuery.data ?? []).map((row, index) => (
+                <ActivityPreviewRow
+                  key={row.id}
+                  update={row}
+                  first={index === 0}
+                />
+              ))}
+            </OverviewBeat>
           </>
         )}
       </ScrollView>
@@ -393,6 +420,45 @@ function ProjectPreviewRow({
         {project.name}
       </Text>
       <Text variant="caption">{openLabel}</Text>
+    </Pressable>
+  );
+}
+
+function ActivityPreviewRow({
+  update,
+  first,
+}: {
+  readonly update: ProjectUpdateDto;
+  readonly first: boolean;
+}) {
+  const parent =
+    update.goalTitle ?? update.projectName ?? "Update";
+  const href = update.goalId
+    ? `/goals/${encodeURIComponent(update.goalId)}`
+    : update.projectId
+      ? overviewProjectHref(update.projectId)
+      : null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${parent}: ${update.body}`}
+      className={`py-2 active:opacity-80 ${first ? "" : "border-t border-border/40"}`}
+      disabled={!href}
+      onPress={() => {
+        if (href) router.push(href);
+      }}
+    >
+      <Text variant="body" numberOfLines={2}>
+        {update.body}
+      </Text>
+      <Text variant="caption" className="mt-0.5" numberOfLines={1}>
+        {parent} ·{" "}
+        {new Date(update.createdAt).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        })}
+      </Text>
     </Pressable>
   );
 }

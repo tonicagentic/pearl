@@ -7,27 +7,28 @@ import {
   updateGoal,
 } from "@/lib/db/project-goals";
 import { listGoalNotes } from "@/lib/db/project-notes";
+import { listGoalUpdates } from "@/lib/db/project-updates";
 import { listGoalChats } from "@/lib/db/projects";
 import type { ProjectGoalStatus } from "@/lib/db/schema";
 import { issueState, todayIso } from "@/lib/issues";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
-async function requireViewer() {
+async function requireViewer(request?: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request?.headers);
   if (!viewer || setupStatus.storageMode !== "database") {
     return null;
   }
   return viewer;
 }
 
-/** Goal detail: goal + tasks + chats + notes. */
+/** Goal detail: goal + tasks + chats + notes + updates. */
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -41,10 +42,11 @@ export async function GET(
     return NextResponse.json({ error: "Goal not found." }, { status: 404 });
   }
 
-  const [tasks, chats, notes] = await Promise.all([
+  const [tasks, chats, notes, updates] = await Promise.all([
     listGoalIssues(viewer.id, id),
     listGoalChats(viewer.id, id),
     listGoalNotes(viewer.id, id),
+    listGoalUpdates(viewer.id, id),
   ]);
 
   return NextResponse.json({
@@ -74,6 +76,7 @@ export async function GET(
       updatedAt: row.updatedAt.toISOString(),
     })),
     notes,
+    updates,
   });
 }
 
@@ -81,7 +84,7 @@ export async function PATCH(
   request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -116,10 +119,10 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { readonly params: Promise<{ readonly id: string }> },
 ) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },

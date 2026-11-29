@@ -143,6 +143,8 @@ function shipBrief(
       return createGoalBrief(args);
     case "update_goal":
       return updateGoalBrief(args);
+    case "add_update":
+      return addUpdateBrief(args);
     default:
       return null;
   }
@@ -163,6 +165,23 @@ function createGoalBrief(args: Record<string, unknown>): ApprovalBrief {
   return {
     headline: "Save this goal?",
     detail: [title, ...lines].join("\n"),
+  };
+}
+
+function addUpdateBrief(args: Record<string, unknown>): ApprovalBrief {
+  const body = asString(args.body) ?? "";
+  const lines: string[] = [];
+  const goalId = asString(args.goalId);
+  const projectName = asString(args.projectName);
+  const projectId = asString(args.projectId);
+  if (goalId) lines.push(`Goal id: ${goalId}`);
+  else if (projectName) lines.push(`Project: ${projectName}`);
+  else if (projectId) lines.push(`Project id: ${projectId}`);
+  return {
+    headline: "Post this update?",
+    detail: [truncate(body, MAX_VALUE_CHARS), ...lines]
+      .filter(Boolean)
+      .join("\n"),
   };
 }
 

@@ -3,6 +3,7 @@
 
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
+import type { ProjectUpdateDto } from "./updates-client";
 
 export type ProjectStatus =
   | "backlog"
@@ -64,16 +65,6 @@ export type PlanSummaryDto = {
   readonly id: string;
   readonly title: string;
   readonly slug: string;
-  readonly updatedAt: string;
-};
-
-export type PlanDto = {
-  readonly id: string;
-  readonly projectId: string;
-  readonly title: string;
-  readonly slug: string;
-  readonly markdown: string;
-  readonly createdAt: string;
   readonly updatedAt: string;
 };
 
@@ -171,6 +162,7 @@ export type ProjectWorkspaceDto = {
   readonly goals: readonly ProjectGoalDto[];
   readonly notes: readonly ProjectNoteSummaryDto[];
   readonly links: readonly ProjectLinkDto[];
+  readonly updates: readonly ProjectUpdateDto[];
 };
 
 function authHeaders(): Record<string, string> {
@@ -259,6 +251,7 @@ export async function fetchProjectWorkspace(
     goals: data.goals ?? [],
     notes: data.notes ?? [],
     links: data.links ?? [],
+    updates: data.updates ?? [],
   };
 }
 
@@ -372,111 +365,6 @@ export async function deleteProjectRequest(id: string): Promise<void> {
     handleAuth(response);
     throw new Error(await readError(response));
   }
-}
-
-export async function createPlanRequest(
-  projectId: string,
-  input: { readonly title: string; readonly markdown?: string },
-): Promise<PlanDto> {
-  const response = await fetch(
-    `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/plans`,
-    {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify(input),
-    },
-  );
-
-  if (!response.ok) {
-    handleAuth(response);
-    throw new Error(await readError(response));
-  }
-
-  const data = (await response.json()) as { plan: PlanDto };
-  return data.plan;
-}
-
-export async function fetchPlan(
-  projectId: string,
-  planId: string,
-): Promise<PlanDto> {
-  const response = await fetch(
-    `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/plans/${encodeURIComponent(planId)}`,
-    { headers: authHeaders() },
-  );
-
-  if (!response.ok) {
-    handleAuth(response);
-    throw new Error(await readError(response));
-  }
-
-  const data = (await response.json()) as { plan: PlanDto };
-  return data.plan;
-}
-
-export async function updatePlanRequest(
-  projectId: string,
-  planId: string,
-  input: { readonly title?: string; readonly markdown?: string },
-): Promise<PlanDto> {
-  const response = await fetch(
-    `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/plans/${encodeURIComponent(planId)}`,
-    {
-      method: "PATCH",
-      headers: authHeaders(),
-      body: JSON.stringify(input),
-    },
-  );
-
-  if (!response.ok) {
-    handleAuth(response);
-    throw new Error(await readError(response));
-  }
-
-  const data = (await response.json()) as { plan: PlanDto };
-  return data.plan;
-}
-
-export async function deletePlanRequest(
-  projectId: string,
-  planId: string,
-): Promise<void> {
-  const response = await fetch(
-    `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/plans/${encodeURIComponent(planId)}`,
-    {
-      method: "DELETE",
-      headers: authHeaders(),
-    },
-  );
-
-  if (!response.ok) {
-    handleAuth(response);
-    throw new Error(await readError(response));
-  }
-}
-
-export async function carryOutPlanRequest(
-  projectId: string,
-  planId: string,
-): Promise<{ readonly chatId: string; readonly projectId: string }> {
-  const response = await fetch(
-    `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/plans/${encodeURIComponent(planId)}`,
-    {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ op: "carryOut" }),
-    },
-  );
-
-  if (!response.ok) {
-    handleAuth(response);
-    throw new Error(await readError(response));
-  }
-
-  return (await response.json()) as {
-    chatId: string;
-    projectId: string;
-  };
 }
 
 export async function linkProjectPinRequest(
