@@ -1,8 +1,8 @@
 import { Pressable, View } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 
-import { resolveProjectMark } from "@/components/workspaces/project-icon-catalog";
-import { PROJECT_MARK_COLOR_HEX } from "@/components/workspaces/project-mark-colors";
+import { resolveProjectMark } from "@/components/projects/project-icon-catalog";
+import { PROJECT_MARK_COLOR_HEX } from "@/components/projects/project-mark-colors";
 import type { ProjectLabelColor } from "@/src/projects-client";
 
 /** @deprecated Prefer resolveProjectMark — kept for mention chips by name only. */

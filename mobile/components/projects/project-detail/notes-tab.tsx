@@ -6,7 +6,7 @@ import { SourceHeader } from "@/components/entity-detail/source-header";
 import {
   EmptyRow,
   LinkRow,
-} from "@/components/workspaces/project-detail/shared";
+} from "@/components/projects/project-detail/shared";
 
 export function ProjectNotesTab({
   projectId,
@@ -45,7 +45,7 @@ export function ProjectNotesTab({
                     pathname: "/notes/[id]",
                     params: {
                       id: note.id,
-                      returnTo: `/workspaces/projects/${encodeURIComponent(projectId)}`,
+                      returnTo: `/projects/${encodeURIComponent(projectId)}`,
                     },
                   })
                 }

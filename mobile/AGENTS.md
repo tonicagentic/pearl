@@ -27,10 +27,10 @@ Run lint and typecheck before declaring any task done.
 
 Root `app/_layout.tsx` is an auth-gated **Stack** (sign-in, workbench, browser modal, Settings fullScreenModal). Signed-in destinations live under **`app/(drawer)/`**: an Expo Router `Drawer` (`drawerType: "back"`) with custom `drawerContent` (New Chat, Automations, Goals, Library, Finances, Projects with +, recent chats, Profile avatar).
 
-- **Drawer siblings:** `(home)` (New Chat + Chat|Overview switcher), `automations`, `goals`, `library`, `finances`, `workspaces`, `history`. Detail-only (no drawer hub): `tasks`, `notes`. Parked: `agents` (redirects home).
+- **Drawer siblings:** `(home)` (New Chat + Chat|Overview switcher), `automations`, `goals`, `library`, `finances`, `projects`, `history`. Detail-only (no drawer hub): `tasks`, `notes`. Parked: `agents` (redirects home).
 - **Root modal:** `app/settings/**` — fullScreenModal over the drawer (circular X / nested back; header search filters the index list).
-- **Nested stacks only for details:** `tasks/[id]`, `automations/new|edit`, `workspaces/projects/...`, `settings/*` children.
-- Non-route UI lives in `components/` (`navigation/`, `home/`, `tasks/`, `library/`, `workspaces/`, `history/`, `settings/`) and `src/`.
+- **Nested stacks only for details:** `tasks/[id]`, `automations/new|edit`, `projects/[id]/...`, `settings/*` children.
+- Non-route UI lives in `components/` (`navigation/`, `home/`, `tasks/`, `library/`, `projects/`, `history/`, `settings/`) and `src/`.
 
 The custom entry (`index.ts`) imports `./global.css` (uniwind) and patches streaming fetch before `expo-router/entry`.
 

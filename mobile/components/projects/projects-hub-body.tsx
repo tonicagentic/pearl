@@ -10,8 +10,8 @@ import { FolderIcon } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { ProjectListRow } from "@/components/workspaces/project-list-row";
-import { groupProjectsByStatus } from "@/components/workspaces/project-list-sections";
+import { ProjectListRow } from "@/components/projects/project-list-row";
+import { groupProjectsByStatus } from "@/components/projects/project-list-sections";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -143,7 +143,7 @@ export function ProjectsHubBody({
       className={scrollable ? "mx-5 my-3" : "mb-3"}
       message={queryErrorMessage(
         projectsQuery.error,
-        "Failed to load workspaces.",
+        "Failed to load projects.",
       )}
       onPress={() => void projectsQuery.refetch()}
     />
@@ -164,7 +164,7 @@ export function ProjectsHubBody({
         {banner}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="New workspace"
+          accessibilityLabel="New project"
           className={`min-h-12 flex-row items-center gap-3 py-3 active:opacity-80 ${scrollable ? "mx-5" : ""}`}
           onPress={onCreatePress}
           disabled={!onCreatePress}
@@ -174,10 +174,10 @@ export function ProjectsHubBody({
           </View>
           <View className="min-w-0 flex-1">
             <Text variant="body" weight="medium">
-              New Workspace
+              New Project
             </Text>
             <Text variant="secondary" className="mt-0.5">
-              No workspaces yet
+              No projects yet
             </Text>
           </View>
         </Pressable>
@@ -208,7 +208,7 @@ export function ProjectsHubBody({
           ListEmptyComponent={
             searchActive ? (
               <View className="py-8">
-                <Text variant="secondary">No workspaces match</Text>
+                <Text variant="secondary">No projects match</Text>
               </View>
             ) : null
           }
@@ -223,7 +223,7 @@ export function ProjectsHubBody({
       {banner}
       {rows.length === 0 && searchActive ? (
         <View className="py-8">
-          <Text variant="secondary">No workspaces match</Text>
+          <Text variant="secondary">No projects match</Text>
         </View>
       ) : (
         rows.map((row) => (

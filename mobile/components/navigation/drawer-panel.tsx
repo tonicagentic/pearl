@@ -1,14 +1,6 @@
 import { useCallback } from "react";
-import {
-  StyleSheet,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { SquarePenIcon } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useSharedValue } from "react-native-reanimated";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import {
@@ -16,20 +8,21 @@ import {
   usePearlDrawer,
 } from "@/components/navigation/drawer-context";
 import {
+  DrawerNavFooter,
+  useDrawerNavFooterInset,
+} from "@/components/navigation/drawer-nav-footer";
+import {
   DrawerNavHeader,
   useDrawerNavHeaderInset,
 } from "@/components/navigation/drawer-nav-header";
 import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links";
 import {
   DRAWER_EDGE,
-  DrawerLinkRow,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
-
-const DRAWER_NEW_CHAT_FOOTER_HEIGHT = 52;
 
 type DrawerPanelNav = {
   closeDrawer?: () => void;
@@ -44,7 +37,6 @@ export function DrawerPanel({
   readonly navigation?: DrawerPanelNav;
 } = {}) {
   useDrawerSettleHaptic();
-  const insets = useSafeAreaInsets();
   const {
     closeDrawer: closePearlDrawer,
     onSelectChatFromDrawer,
@@ -70,17 +62,10 @@ export function DrawerPanel({
   const { newChat } = useActiveChat();
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
-  const listBottomInset =
-    DRAWER_NEW_CHAT_FOOTER_HEIGHT + Math.max(insets.bottom, 12);
-  const scrollY = useSharedValue(0);
-  const onListScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      scrollY.value = event.nativeEvent.contentOffset.y;
-    },
-    [scrollY],
-  );
+  const footerInset = useDrawerNavFooterInset();
 
   const go = useCallback(
+
     (href: string, options?: { readonly withAnchor?: boolean }) => {
       closeDrawer();
       requestAnimationFrame(() => {
@@ -143,28 +128,13 @@ export function DrawerPanel({
         onSeeAll={openSeeAll}
         drawerHeader={scrollingHeader}
         contentTopInset={headerInset}
-        contentBottomInset={listBottomInset}
-        onScroll={onListScroll}
+        contentBottomInset={footerInset}
       />
-      <DrawerNavHeader onProfilePress={openProfile} scrollY={scrollY} />
-      <View
-        pointerEvents="box-none"
-        style={[
-          styles.footer,
-          {
-            backgroundColor: drawerBackground,
-            paddingBottom: Math.max(insets.bottom, 12),
-          },
-        ]}
-      >
-        <View style={styles.footerInner}>
-          <DrawerLinkRow
-            label="New Chat"
-            icon={SquarePenIcon}
-            onPress={openNewChat}
-          />
-        </View>
-      </View>
+      <DrawerNavHeader />
+      <DrawerNavFooter
+        onProfilePress={openProfile}
+        onNewChatPress={openNewChat}
+      />
     </View>
   );
 }
@@ -174,19 +144,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: DRAWER_EDGE,
     paddingBottom: 4,
     gap: 1,
-  },
-  footer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 11,
-    elevation: 11,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(127,127,127,0.28)",
-  },
-  footerInner: {
-    paddingHorizontal: DRAWER_EDGE,
-    paddingTop: 4,
   },
 });

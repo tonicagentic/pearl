@@ -5,7 +5,7 @@ import { SourceHeader } from "@/components/entity-detail/source-header";
 import {
   EmptyRow,
   GoalRow,
-} from "@/components/workspaces/project-detail/shared";
+} from "@/components/projects/project-detail/shared";
 import type { ProjectGoalDto } from "@/src/projects-client";
 
 export function ProjectGoalsTab({

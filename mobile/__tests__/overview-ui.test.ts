@@ -54,10 +54,8 @@ describe("Overview home contracts", () => {
     expect(overviewProjectHref("abc 1")).toBe("/project/abc%201");
   });
 
-  it("opens drawer projects as workspaces destinations with from=drawer", () => {
-    expect(drawerProjectHref("p1")).toBe(
-      "/workspaces/projects/p1?from=drawer",
-    );
+  it("opens drawer projects with from=drawer", () => {
+    expect(drawerProjectHref("p1")).toBe("/projects/p1?from=drawer");
   });
 
   it("uses menu leading for drawer entry and system back otherwise", () => {

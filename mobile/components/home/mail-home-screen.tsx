@@ -34,7 +34,7 @@ import {
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
 } from "@/components/chat/thread-identity-menu";
-import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
+import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";

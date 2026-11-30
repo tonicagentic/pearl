@@ -3,7 +3,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import {
   ProjectDetailScreen,
   type ProjectEntryFrom,
-} from "@/components/workspaces/project-detail-screen";
+} from "@/components/projects/project-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
 
 function parseEntryFrom(value: string | string[] | undefined): ProjectEntryFrom {

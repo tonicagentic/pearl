@@ -25,11 +25,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TriggerPickerModal } from "@/components/automations/trigger-picker";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
-import { formatScheduleSummary } from "../../../lib/automations/schedule";
+import {
+  formatScheduleSummary,
+  normalizeTriggerConfig,
+} from "../../../lib/automations/schedule";
 import type {
   PearlAutomationTriggerConfig,
   PearlAutomationTriggerKind,
 } from "../../../lib/automations/types";
+import { isTriggerKind } from "../../../lib/automations/types";
 import {
   createAutomationRequest,
   deviceTimeZone,
@@ -42,11 +46,34 @@ import {
 } from "@/src/push-notifications";
 import { queryKeys } from "@/src/query-client";
 
+function paramString(
+  value: string | string[] | undefined,
+): string | null {
+  if (typeof value === "string" && value.trim().length > 0) return value;
+  return null;
+}
+
+function paramInt(
+  value: string | string[] | undefined,
+): number | undefined {
+  const raw = paramString(value);
+  if (!raw) return undefined;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 /** New / edit automation form matching the Grok-style sheet. */
 export function AutomationEditorScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{
+    id?: string;
+    name?: string;
+    instructions?: string;
+    triggerKind?: string;
+    hour?: string;
+    minute?: string;
+  }>();
   const editId = typeof params.id === "string" ? params.id : null;
   const isEdit = Boolean(editId);
 
@@ -96,6 +123,31 @@ export function AutomationEditorScreen() {
     setNotifyPush(existing.notifyPush);
     setNotifyEmail(existing.notifyEmail);
   }, [existing]);
+
+  // Prefill create form from query params (e.g. Daily Brief from Today).
+  useEffect(() => {
+    if (isEdit) return;
+    const prefillName = paramString(params.name);
+    const prefillInstructions = paramString(params.instructions);
+    const prefillKindRaw = paramString(params.triggerKind);
+    if (prefillName) setName(prefillName);
+    if (prefillInstructions) setInstructions(prefillInstructions);
+    if (prefillKindRaw && isTriggerKind(prefillKindRaw)) {
+      setTriggerKind(prefillKindRaw);
+      setTriggerConfig(
+        normalizeTriggerConfig(
+          prefillKindRaw,
+          {
+            hour: paramInt(params.hour),
+            minute: paramInt(params.minute),
+          },
+          timezone,
+        ),
+      );
+    }
+    // Only apply URL prefills on first mount for create.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only prefills
+  }, []);
 
   useEffect(() => {
     void getPushPermissionStatus().then(setPushStatus);

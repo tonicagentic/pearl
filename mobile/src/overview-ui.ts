@@ -78,7 +78,7 @@ export function overviewProjectHref(projectId: string): string {
 
 /** Drawer destination — menu leading, not a back chevron. */
 export function drawerProjectHref(projectId: string): string {
-  return `/workspaces/projects/${encodeURIComponent(projectId)}?from=drawer`;
+  return `/projects/${encodeURIComponent(projectId)}?from=drawer`;
 }
 
 /**

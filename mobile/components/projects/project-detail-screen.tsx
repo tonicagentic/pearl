@@ -36,7 +36,7 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ProjectMark } from "@/components/project-mark";
-import { ProjectIconSheet } from "@/components/workspaces/project-icon-sheet";
+import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
 import {
   priorityMeta,
   PROJECT_PRIORITY_OPTIONS,
@@ -44,8 +44,8 @@ import {
   priorityLabel,
   statusLabel,
   statusMeta,
-} from "@/components/workspaces/project-property-meta";
-import { PropertyOptionSheet } from "@/components/workspaces/property-option-sheet";
+} from "@/components/projects/project-property-meta";
+import { PropertyOptionSheet } from "@/components/projects/property-option-sheet";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import {
   HorizontalPillSubnav,
@@ -74,16 +74,16 @@ import {
 } from "@/src/issues-client";
 import { createNoteRequest } from "@/src/notes-client";
 import { openWebUrl } from "@/src/open-web-url";
-import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
-import { ProjectChatsTab } from "@/components/workspaces/project-detail/chats-tab";
-import { ProjectGoalsTab } from "@/components/workspaces/project-detail/goals-tab";
-import { ProjectNotesTab } from "@/components/workspaces/project-detail/notes-tab";
+import { ProjectLabelChip } from "@/components/projects/project-label-chip";
+import { ProjectChatsTab } from "@/components/projects/project-detail/chats-tab";
+import { ProjectGoalsTab } from "@/components/projects/project-detail/goals-tab";
+import { ProjectNotesTab } from "@/components/projects/project-detail/notes-tab";
 import {
   EmptyRow,
   LinkRow,
   PropertyPill,
-} from "@/components/workspaces/project-detail/shared";
-import { ProjectTasksTab } from "@/components/workspaces/project-detail/tasks-tab";
+} from "@/components/projects/project-detail/shared";
+import { ProjectTasksTab } from "@/components/projects/project-detail/tasks-tab";
 import {
   createProjectFileRequest,
   createProjectLabelRequest,
@@ -386,7 +386,7 @@ export function ProjectDetailScreen({
       router.back();
       return;
     }
-    router.replace("/workspaces");
+    router.replace("/projects");
   }, [drawer, entryFrom]);
 
   const confirmDelete = useCallback(() => {
@@ -441,7 +441,7 @@ export function ProjectDetailScreen({
           pathname: "/notes/[id]",
           params: {
             id: note.id,
-            returnTo: `/workspaces/projects/${encodeURIComponent(projectId)}`,
+            returnTo: `/projects/${encodeURIComponent(projectId)}`,
           },
         });
       })
@@ -480,7 +480,7 @@ export function ProjectDetailScreen({
     })
       .then((artifact) => {
         router.push(
-          `/workspaces/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(artifact.id)}`,
+          `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(artifact.id)}`,
         );
       })
       .catch((cause) => {
@@ -1383,7 +1383,7 @@ export function ProjectDetailScreen({
                     {workspace?.project.driveName ? (
                       <View className="min-h-11 justify-center px-3 py-3">
                         <Text variant="body" weight="medium" numberOfLines={1}>
-                          Project workspace
+                          Project files
                         </Text>
                         <Text
                           variant="caption"
@@ -1395,7 +1395,7 @@ export function ProjectDetailScreen({
                         </Text>
                       </View>
                     ) : (
-                      <EmptyRow text="Shared files appear when Pearl uses this project’s workspace" />
+                      <EmptyRow text="Shared files appear when Pearl uses this project" />
                     )}
                   </View>
                 </View>
@@ -1447,7 +1447,7 @@ export function ProjectDetailScreen({
                             }}
                             onPress={() =>
                               router.push(
-                                `/workspaces/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`,
+                                `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`,
                               )
                             }
                             subtitle={

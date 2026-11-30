@@ -3,7 +3,7 @@ import { LegendList } from "@legendapp/list/react-native";
 
 import { SourceHeader } from "@/components/entity-detail/source-header";
 import { TaskRow } from "@/components/tasks/task-row";
-import { EmptyRow } from "@/components/workspaces/project-detail/shared";
+import { EmptyRow } from "@/components/projects/project-detail/shared";
 import type { IssueDto } from "@/src/issues-client";
 
 export function ProjectTasksTab({

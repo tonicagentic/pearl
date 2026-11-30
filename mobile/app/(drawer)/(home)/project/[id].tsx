@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 
-import { ProjectDetailScreen } from "@/components/workspaces/project-detail-screen";
+import { ProjectDetailScreen } from "@/components/projects/project-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
 
 /**

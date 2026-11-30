@@ -2,7 +2,7 @@ import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 
 import { ProjectMark } from "@/components/project-mark";
-import { ProjectProgressIcon } from "@/components/workspaces/project-progress-icon";
+import { ProjectProgressIcon } from "@/components/projects/project-progress-icon";
 import { Text } from "@/components/ui/text";
 import type { ProjectDto } from "@/src/projects-client";
 
@@ -22,7 +22,7 @@ export function ProjectListRow({
       onPress={() =>
         router.push(
           (href ??
-            `/workspaces/projects/${encodeURIComponent(project.id)}`) as never,
+            `/projects/${encodeURIComponent(project.id)}`) as never,
         )
       }
     >

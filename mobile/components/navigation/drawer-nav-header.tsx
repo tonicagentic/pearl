@@ -1,15 +1,9 @@
 import type { FC, ReactNode } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { router } from "expo-router";
-import { SearchIcon, UserIcon } from "lucide-react-native";
+import { SearchIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Animated, {
-  Extrapolation,
-  interpolate,
-  type SharedValue,
-  useAnimatedStyle,
-} from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 // React 19 typings for this package are incomplete; cast for JSX.
 import MaskedViewOrigin from "@react-native-masked-view/masked-view";
@@ -22,8 +16,6 @@ import {
 import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";
 import { PearlIcon } from "@/components/pearl-icon";
 import { Icon } from "@/components/ui/icon";
-import { useAuth } from "@/src/auth";
-import { initials as viewerInitials } from "@/src/initials";
 import {
   usePearlDrawerBackground,
   usePearlForeground,
@@ -36,8 +28,8 @@ const MaskedView = MaskedViewOrigin as unknown as FC<{
 }>;
 
 const HEADER_PAD_BOTTOM = 8;
-/** Short dissolve below the control row — only visible once scrolled. */
-const FADE = 28;
+/** Dissolve below the control row so threads fade under the header. */
+const FADE = 48;
 
 /** Content inset so list rows clear the sticky control band. */
 export function useDrawerNavHeaderInset(): number {
@@ -47,34 +39,16 @@ export function useDrawerNavHeaderInset(): number {
 
 /**
  * Absolute frosted header over the drawer list. Mount *after* the FlatList so
- * BlurView can sample scrolling rows. Blur/fade stays hidden until scroll.
+ * BlurView can sample scrolling rows. Fade dissolves downward into the threads.
  */
-export function DrawerNavHeader({
-  onProfilePress,
-  scrollY,
-}: {
-  readonly onProfilePress: () => void;
-  readonly scrollY: SharedValue<number>;
-}) {
+export function DrawerNavHeader() {
   const insets = useSafeAreaInsets();
   const foregroundColor = usePearlForeground();
   const drawerBackground = usePearlDrawerBackground();
-  const { isAnonymous, viewerEmail, viewerName } = useAuth();
-  const profileInitials = isAnonymous
-    ? null
-    : viewerInitials(viewerName, viewerEmail);
 
   const solidHeight = insets.top + HEADER_CONTROL_SIZE + HEADER_PAD_BOTTOM;
   const totalHeight = solidHeight + FADE;
-
-  const blurStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      scrollY.value,
-      [0, 10],
-      [0, 1],
-      Extrapolation.CLAMP,
-    ),
-  }));
+  const fadeStart = solidHeight / totalHeight;
 
   return (
     <View
@@ -82,10 +56,7 @@ export function DrawerNavHeader({
       pointerEvents="box-none"
       style={[styles.overlay, { height: totalHeight }]}
     >
-      <Animated.View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, blurStyle]}
-      >
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <MaskedView
           style={StyleSheet.absoluteFill}
           maskElement={
@@ -93,45 +64,46 @@ export function DrawerNavHeader({
               <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
                 <Defs>
                   <LinearGradient
-                    id="drawerBlurMask"
+                    id="drawerHeaderBlurMask"
                     x1="0"
                     y1="0"
                     x2="0"
                     y2="1"
                   >
-                    <Stop offset="0" stopColor="#fff" stopOpacity="1" />
+                    <Stop offset="0" stopColor="#fff" stopOpacity="0.85" />
                     <Stop
-                      offset={String(solidHeight / totalHeight)}
+                      offset={String(fadeStart)}
                       stopColor="#fff"
-                      stopOpacity="1"
+                      stopOpacity="0.7"
                     />
                     <Stop
-                      offset={String(
-                        (solidHeight + FADE * 0.5) / totalHeight,
-                      )}
+                      offset={String(fadeStart + (1 - fadeStart) * 0.5)}
                       stopColor="#fff"
-                      stopOpacity="0.4"
+                      stopOpacity="0.25"
                     />
                     <Stop offset="1" stopColor="#fff" stopOpacity="0" />
                   </LinearGradient>
                 </Defs>
-                <Rect width="100%" height="100%" fill="url(#drawerBlurMask)" />
+                <Rect
+                  width="100%"
+                  height="100%"
+                  fill="url(#drawerHeaderBlurMask)"
+                />
               </Svg>
             </View>
           }
         >
           {Platform.OS === "ios" ? (
             <BlurView
-              intensity={64}
+              intensity={40}
               tint="default"
               style={StyleSheet.absoluteFill}
             />
           ) : null}
-          {/* Drawer-colored wash so the frost matches secondary, not system chrome. */}
           <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
             <Defs>
               <LinearGradient
-                id="drawerFrostTint"
+                id="drawerHeaderFrostTint"
                 x1="0"
                 y1="0"
                 x2="0"
@@ -140,17 +112,17 @@ export function DrawerNavHeader({
                 <Stop
                   offset="0"
                   stopColor={drawerBackground}
-                  stopOpacity="0.92"
+                  stopOpacity="0.4"
                 />
                 <Stop
-                  offset={String(solidHeight / totalHeight)}
+                  offset={String(fadeStart)}
                   stopColor={drawerBackground}
-                  stopOpacity="0.78"
+                  stopOpacity="0.28"
                 />
                 <Stop
-                  offset={String((solidHeight + FADE * 0.55) / totalHeight)}
+                  offset={String(fadeStart + (1 - fadeStart) * 0.5)}
                   stopColor={drawerBackground}
-                  stopOpacity="0.35"
+                  stopOpacity="0.12"
                 />
                 <Stop
                   offset="1"
@@ -159,10 +131,14 @@ export function DrawerNavHeader({
                 />
               </LinearGradient>
             </Defs>
-            <Rect width="100%" height="100%" fill="url(#drawerFrostTint)" />
+            <Rect
+              width="100%"
+              height="100%"
+              fill="url(#drawerHeaderFrostTint)"
+            />
           </Svg>
         </MaskedView>
-      </Animated.View>
+      </View>
 
       <View
         pointerEvents="box-none"
@@ -173,26 +149,12 @@ export function DrawerNavHeader({
             <PearlIcon size={26} color={foregroundColor} />
           </View>
 
-          <View style={styles.trailing}>
-            <DrawerGlassButton
-              accessibilityLabel="Search history"
-              onPress={() => router.push("/chat-search")}
-            >
-              <Icon as={SearchIcon} className="size-5 text-foreground" />
-            </DrawerGlassButton>
-            <DrawerGlassButton
-              accessibilityLabel={isAnonymous ? "Sign in" : "Settings"}
-              onPress={onProfilePress}
-            >
-              {isAnonymous ? (
-                <Icon as={UserIcon} className="size-5 text-foreground" />
-              ) : (
-                <Text style={[styles.initials, { color: foregroundColor }]}>
-                  {profileInitials ?? "·"}
-                </Text>
-              )}
-            </DrawerGlassButton>
-          </View>
+          <DrawerGlassButton
+            accessibilityLabel="Search history"
+            onPress={() => router.push("/chat-search")}
+          >
+            <Icon as={SearchIcon} className="size-5 text-foreground" />
+          </DrawerGlassButton>
         </View>
       </View>
     </View>
@@ -227,14 +189,5 @@ const styles = StyleSheet.create({
     height: HEADER_CONTROL_SIZE,
     alignItems: "center",
     justifyContent: "center",
-  },
-  trailing: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  initials: {
-    fontSize: 13,
-    fontWeight: "700",
   },
 });

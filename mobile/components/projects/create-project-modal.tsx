@@ -3,7 +3,7 @@ import { TextInput } from "react-native";
 import { useCSSVariable } from "uniwind";
 
 import { ProjectMark } from "@/components/project-mark";
-import { ProjectIconSheet } from "@/components/workspaces/project-icon-sheet";
+import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
 import { AddComposer } from "@/components/ui/add-composer";
 import { textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,7 @@ import {
 
 type Step = 0 | 1;
 
-/** New-workspace wizard: Name → Summary (+ optional icon). */
+/** New-project wizard: Name → Summary (+ optional icon). */
 export function CreateProjectModal({
   open,
   onClose,
@@ -64,7 +64,7 @@ export function CreateProjectModal({
         setError(
           cause instanceof Error
             ? cause.message
-            : "Could not create the workspace.",
+            : "Could not create the project.",
         );
         setBusy(false);
       });
@@ -97,15 +97,15 @@ export function CreateProjectModal({
         onSubmit={primary}
         canSubmit={step === 0 ? name.trim().length > 0 && !busy : !busy}
         busy={busy && step === 1}
-        sheetTitle="New workspace"
-        submitLabel={step === 0 ? "Continue" : "Create workspace"}
+        sheetTitle="New project"
+        submitLabel={step === 0 ? "Continue" : "Create project"}
         leading={step === 0 ? "close" : "back"}
         onLeadingPress={step === 0 ? onClose : goBack}
         showTitleField={step === 0}
         title={name}
         onChangeTitle={setName}
-        titlePlaceholder="Workspace name"
-        titleAccessibilityLabel="Workspace name"
+        titlePlaceholder="Project name"
+        titleAccessibilityLabel="Project name"
         titleMaxLength={120}
         titleAutoFocus={step === 0}
         scrollable={step === 1}
@@ -113,7 +113,7 @@ export function CreateProjectModal({
         hero={
           step === 1 ? (
             <ProjectMark
-              name={name || "workspace"}
+              name={name || "project"}
               iconKey={iconKey}
               color={color}
               size="lg"
@@ -124,7 +124,7 @@ export function CreateProjectModal({
       >
         {step === 1 ? (
           <TextInput
-            accessibilityLabel="Workspace summary"
+            accessibilityLabel="Project summary"
             autoFocus
             className={cn("min-h-24", textVariants({ variant: "body" }))}
             multiline
@@ -140,7 +140,7 @@ export function CreateProjectModal({
       <ProjectIconSheet
         open={iconSheetOpen}
         onClose={() => setIconSheetOpen(false)}
-        name={name || "workspace"}
+        name={name || "project"}
         iconKey={iconKey}
         color={color}
         onChange={(next) => {

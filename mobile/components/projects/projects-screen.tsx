@@ -6,8 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
-import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
-import { ProjectsHubBody } from "@/components/workspaces/projects-hub-body";
+import { CreateProjectModal } from "@/components/projects/create-project-modal";
+import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import type { ProjectDto } from "@/src/projects-client";
 import { queryKeys } from "@/src/query-client";
@@ -15,7 +15,7 @@ import { drawerProjectHref } from "@/src/overview-ui";
 import { useStackSearch } from "@/src/use-stack-search";
 
 /** Drawer Projects screen — chrome + shared hub body. */
-export function WorkspacesScreen() {
+export function ProjectsScreen() {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const search = useStackSearch();
@@ -31,14 +31,14 @@ export function WorkspacesScreen() {
       leading="drawer"
       actions={[
         {
-          label: "New workspace",
+          label: "New project",
           systemImage: "plus",
           icon: PlusIcon,
           onPress: openComposer,
         },
       ]}
       search={{
-        placeholder: "Search workspaces",
+        placeholder: "Search projects",
         hideWhenScrolling: true,
         autoCapitalize: "none",
         onChangeText: search.onChangeText,
@@ -69,7 +69,7 @@ export function WorkspacesScreen() {
                 : [project],
           );
           void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-          router.push(`/workspaces/projects/${encodeURIComponent(project.id)}`);
+          router.push(`/projects/${encodeURIComponent(project.id)}`);
         }}
       />
     </ScreenChrome>

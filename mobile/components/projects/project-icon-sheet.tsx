@@ -14,11 +14,11 @@ import { useCSSVariable } from "uniwind";
 import {
   filterProjectIconCatalog,
   resolveProjectMark,
-} from "@/components/workspaces/project-icon-catalog";
+} from "@/components/projects/project-icon-catalog";
 import {
   PROJECT_MARK_COLOR_HEX,
   PROJECT_MARK_COLOR_OPTIONS,
-} from "@/components/workspaces/project-mark-colors";
+} from "@/components/projects/project-mark-colors";
 import { Icon } from "@/components/ui/icon";
 import { SearchField } from "@/components/ui/text-field";
 import { SectionLabel } from "@/components/ui/section-label";

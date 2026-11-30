@@ -134,7 +134,7 @@ export function FileEditorScreen({
               if (router.canGoBack()) router.back();
               else
                 router.replace(
-                  `/workspaces/projects/${encodeURIComponent(projectId)}`,
+                  `/projects/${encodeURIComponent(projectId)}`,
                 );
             })
             .catch((cause) => {

@@ -59,7 +59,7 @@ export function AgentTemplateDetailScreen() {
       if (projects.length === 0) {
         Alert.alert(
           "No projects",
-          "Create a project in Workspaces first, then add this template.",
+          "Create a project first, then add this template.",
         );
         return;
       }

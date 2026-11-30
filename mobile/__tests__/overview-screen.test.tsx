@@ -39,6 +39,18 @@ jest.mock("@/src/network-status", () => ({
   useNetworkStatus: () => ({ offline: false }),
 }));
 
+jest.mock("@/components/home/today-hub-body", () => {
+  const { Text, View } = require("react-native");
+  return {
+    TodayHubBody: () => (
+      <View>
+        <Text>Good afternoon, Alex</Text>
+        <Text>Today agenda</Text>
+      </View>
+    ),
+  };
+});
+
 jest.mock("@/components/tasks/tasks-hub-body", () => {
   const { Text } = require("react-native");
   return {
@@ -53,59 +65,33 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/project-mark", () => {
-  const { View } = require("react-native");
+jest.mock("@/components/projects/projects-hub-body", () => {
+  const ReactLocal = require("react");
+  const { Pressable, Text, View } = require("react-native");
+  const { router } = require("expo-router");
   return {
-    ProjectMark: () => <View testID="project-mark" />,
+    ProjectsHubBody: ({
+      projectHref,
+    }: {
+      projectHref?: (projectId: string) => string;
+    }) =>
+      ReactLocal.createElement(
+        View,
+        null,
+        ReactLocal.createElement(Text, null, "2 projects."),
+        ReactLocal.createElement(
+          Pressable,
+          {
+            accessibilityLabel: "Personal",
+            onPress: () =>
+              router.push(projectHref ? projectHref("p1") : "/project/p1"),
+          },
+          ReactLocal.createElement(Text, null, "Personal"),
+        ),
+        ReactLocal.createElement(Text, null, "test"),
+      ),
   };
 });
-
-jest.mock("@/components/workspaces/project-label-chip", () => {
-  const { Text: LabelText } = require("react-native");
-  return {
-    ProjectLabelChip: ({ label }: { label: { name: string } }) => (
-      <LabelText>{label.name}</LabelText>
-    ),
-  };
-});
-
-jest.mock("@/src/projects-client", () => ({
-  fetchProjects: jest.fn(async () => [
-    {
-      id: "p1",
-      name: "Personal",
-      instructions: "",
-      status: "backlog",
-      priority: "none",
-      startDate: null,
-      targetDate: null,
-      labels: [],
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-02-01T00:00:00.000Z",
-    },
-    {
-      id: "p2",
-      name: "test",
-      instructions: "",
-      status: "backlog",
-      priority: "none",
-      startDate: null,
-      targetDate: null,
-      labels: [],
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-15T00:00:00.000Z",
-    },
-  ]),
-}));
-
-jest.mock("@/src/query-client", () => ({
-  queryKeys: {
-    projects: ["projects"],
-  },
-  queryErrorMessage: (error: unknown, fallback: string) =>
-    error instanceof Error ? error.message : fallback,
-  showQueryErrorBanner: () => false,
-}));
 
 import { TrackScreen } from "@/components/home/track-screen";
 
@@ -131,39 +117,42 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders greeting, Projects hub by default, and no Automations", async () => {
-    render(
+  it("renders Today by default with greeting, and no Automations", async () => {
+    await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
-    });
+    expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
 
+    expect(screen.getByText("Today")).toBeTruthy();
     expect(screen.getByText("Projects")).toBeTruthy();
     expect(screen.getByText("Goals")).toBeTruthy();
     expect(screen.getByText("Tasks")).toBeTruthy();
+    expect(screen.getByText("Today agenda")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
-    await waitFor(() => {
-      expect(screen.getByText("2 projects.")).toBeTruthy();
-    });
+    expect(screen.queryByText("2 projects.")).toBeNull();
     expect(screen.queryByText("Inbox")).toBeNull();
     expect(screen.queryByText("Tracking")).toBeNull();
     expect(screen.queryByText("Automations")).toBeNull();
   });
 
-  it("switches Goals and Tasks tabs", async () => {
-    render(
+  it("hides greeting on Projects and switches Goals and Tasks", async () => {
+    await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
+    expect(screen.getByText("Today agenda")).toBeTruthy();
+
+    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
     await waitFor(() => {
       expect(screen.getByText("2 projects.")).toBeTruthy();
     });
+    expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
+    expect(screen.queryByText("Today agenda")).toBeNull();
     expect(screen.getByText("Personal")).toBeTruthy();
     expect(screen.getByText("test")).toBeTruthy();
 
@@ -179,12 +168,13 @@ describe("Overview screen UI", () => {
   });
 
   it("opens a project on the home stack from Overview", async () => {
-    render(
+    await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
+    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
     await waitFor(() => {
       expect(screen.getByText("Personal")).toBeTruthy();
     });

@@ -102,7 +102,7 @@ function PearlDrawerNavigator() {
         }}
       />
       <Drawer.Screen
-        name="workspaces"
+        name="projects"
         options={{
           title: "Projects",
           headerShown: false,
@@ -147,7 +147,7 @@ function PearlDrawerNavigator() {
 /**
  * Primary app destinations as Expo Router Drawer siblings. Custom panel
  * content + drawerType "back" keeps the ChatGPT-style reveal; nested stacks
- * under (home) / tasks / workspaces own detail pushes. Settings is a
+ * under (home) / tasks / projects own detail pushes. Settings is a
  * root fullScreenModal so it can overlay an open drawer.
  * Drawer header stays off — nested stacks own native Liquid Glass chrome.
  */

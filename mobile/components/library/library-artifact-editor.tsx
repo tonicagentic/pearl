@@ -221,7 +221,7 @@ export function LibraryArtifactEditor({
   const openProject = useCallback(
     (projectId: string) => {
       router.push(
-        `/workspaces/projects/${encodeURIComponent(projectId)}` as never,
+        `/projects/${encodeURIComponent(projectId)}` as never,
       );
     },
     [],

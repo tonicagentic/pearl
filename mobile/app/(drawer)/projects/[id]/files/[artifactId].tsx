@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 
-import { FileEditorScreen } from "@/components/workspaces/file-editor-screen";
+import { FileEditorScreen } from "@/components/projects/file-editor-screen";
 
 export default function ProjectFileRoute() {
   const { id, artifactId } = useLocalSearchParams<{

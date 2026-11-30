@@ -18,8 +18,8 @@ import { useActiveChat } from "@/src/chat-context";
 /** Primary destinations after Home. */
 const PRIMARY_ROWS = [
   {
-    label: "Workspaces",
-    href: "/workspaces",
+    label: "Projects",
+    href: "/projects",
     Icon: FolderKanbanIcon,
   },
   {

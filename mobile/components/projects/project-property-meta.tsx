@@ -10,7 +10,7 @@ import {
   StatusInProgressIcon,
   StatusOngoingIcon,
   StatusPlannedIcon,
-} from "@/components/workspaces/project-property-icons";
+} from "@/components/projects/project-property-icons";
 import type {
   ProjectPriority,
   ProjectStatus,
