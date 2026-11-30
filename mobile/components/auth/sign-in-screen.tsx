@@ -18,7 +18,8 @@ import {
 import { ChevronLeftIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
-import { PearlIntroPager } from "@/components/intro/pearl-intro-pager";
+import { SignInGateVideoBackground } from "@/components/intro/signed-out-video-intro";
+import { PearlIcon } from "@/components/pearl-icon";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
@@ -42,7 +43,7 @@ const INPUT_FONT = 28;
 const INPUT_LINE = 34;
 
 /**
- * Signed-out gate: compact Pearl carousel + continue methods, then email.
+ * Signed-out gate: full-bleed video background + continue methods, then email.
  * Sign-in vs sign-up is inferred from the email probe — never a user choice.
  */
 export function SignInScreen({
@@ -59,8 +60,8 @@ export function SignInScreen({
   /** Hide interactive chrome while the morph overlay owns the transition. */
   handOffActive?: boolean;
   /**
-   * Hide the carousel (guest push / signup sheet). Cold signed-out entry
-   * keeps the swipeable intro above the continue buttons.
+   * Guest push / signup sheet: no video — methods with a short header.
+   * Cold signed-out entry keeps the looping video behind the CTAs.
    */
   skipIntro?: boolean;
   /** How gate ↔ email are connected — see `SignInVariant`. */
@@ -382,99 +383,122 @@ export function SignInScreen({
   const showBack = !handOffActive;
 
   if (showingGate) {
+    const videoBackground = !skipIntro;
     return (
-      <SafeAreaView
-        style={[StyleSheet.absoluteFill, { backgroundColor }]}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: videoBackground ? "#000" : backgroundColor },
+        ]}
         pointerEvents={handOffActive ? "none" : "auto"}
       >
-        <View
-          style={[
-            styles.gateRoot,
-            { opacity: handOffActive ? 0 : 1 },
-          ]}
-        >
-          {onBack && !handOffActive ? (
-            <View style={styles.gateTopBar}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Back"
-                hitSlop={12}
-                onPress={onGateBack}
-                style={styles.backHit}
-              >
-                <Icon
-                  as={ChevronLeftIcon}
-                  className="size-5 text-foreground"
-                />
-                <Text variant="body" weight="medium">
-                  Back
+        {videoBackground ? <SignInGateVideoBackground /> : null}
+        <SafeAreaView style={styles.flex}>
+          <View
+            style={[
+              styles.gateRoot,
+              { opacity: handOffActive ? 0 : 1 },
+            ]}
+          >
+            {onBack && !handOffActive ? (
+              <View style={styles.gateTopBar}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  hitSlop={12}
+                  onPress={onGateBack}
+                  style={styles.backHit}
+                >
+                  <Icon
+                    as={ChevronLeftIcon}
+                    className="size-5 text-foreground"
+                  />
+                  <Text variant="body" weight="medium">
+                    Back
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {skipIntro ? (
+              <View style={styles.methodsHeader}>
+                <Text
+                  variant="title"
+                  weight="semibold"
+                  className="text-center tracking-tight"
+                >
+                  Continue to Pearl
                 </Text>
-              </Pressable>
-            </View>
-          ) : null}
+                <Text variant="body" tone="muted" className="text-center">
+                  Use any option — new or returning
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.brandBlock} accessibilityRole="header">
+                <View accessible accessibilityLabel="Pearl" style={styles.brandMark}>
+                  <PearlIcon size={56} color="#FFFFFF" />
+                </View>
+                <Text
+                  variant="title"
+                  weight="medium"
+                  style={styles.brandCopy}
+                >
+                  Pearl is the AI assistant that keeps your life moving
+                </Text>
+              </View>
+            )}
 
-          {!skipIntro ? (
-            <View style={styles.carousel}>
-              <PearlIntroPager compact showActions={false} />
-            </View>
-          ) : (
-            <View style={styles.methodsHeader}>
-              <Text
-                variant="title"
-                weight="semibold"
-                className="text-center tracking-tight"
-              >
-                Continue to Pearl
-              </Text>
-              <Text variant="body" tone="muted" className="text-center">
-                Use any option — new or returning
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.methodStack}>
-            {googleAvailable ? (
+            <View style={styles.methodStack}>
+              {googleAvailable ? (
+                <Button
+                  label="Continue with Google"
+                  variant="secondary"
+                  loading={busy}
+                  disabled={busy || handOffActive}
+                  onPress={() => void signInWithGoogle(ctaFrameRef.current)}
+                />
+              ) : null}
+              {appleAvailable ? (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={
+                    AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
+                  }
+                  buttonStyle={
+                    videoBackground
+                      ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                      : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                  }
+                  cornerRadius={12}
+                  style={styles.appleButton}
+                  onPress={() => {
+                    if (busy || handOffActive) return;
+                    void signInWithApple(ctaFrameRef.current);
+                  }}
+                />
+              ) : null}
               <Button
-                label="Continue with Google"
-                variant="secondary"
-                loading={busy}
+                label="Continue with Email"
                 disabled={busy || handOffActive}
-                onPress={() => void signInWithGoogle(ctaFrameRef.current)}
+                onPress={goToEmail}
               />
-            ) : null}
-            {appleAvailable ? (
-              <AppleAuthentication.AppleAuthenticationButton
-                buttonType={
-                  AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
-                }
-                buttonStyle={
-                  AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-                }
-                cornerRadius={12}
-                style={styles.appleButton}
-                onPress={() => {
-                  if (busy || handOffActive) return;
-                  void signInWithApple(ctaFrameRef.current);
-                }}
-              />
-            ) : null}
-            <Button
-              label="Continue with Email"
-              disabled={busy || handOffActive}
-              onPress={goToEmail}
-            />
-            {error && showingGate && !handOffActive ? (
-              <Text
-                accessibilityRole="alert"
-                variant="secondary"
-                style={{ color: destructiveColor, textAlign: "center" }}
-              >
-                {error}
-              </Text>
-            ) : null}
+              {error && showingGate && !handOffActive ? (
+                <Text
+                  accessibilityRole="alert"
+                  variant="secondary"
+                  style={{
+                    color: videoBackground
+                      ? "#FF8A80"
+                      : destructiveColor,
+                    textAlign: "center",
+                  }}
+                >
+                  {error}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </View>
     );
   }
 
@@ -767,9 +791,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 4,
   },
-  carousel: {
+  brandBlock: {
     flex: 1,
     minHeight: 0,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 36,
+    gap: 18,
+  },
+  brandMark: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  brandCopy: {
+    color: "rgba(255,255,255,0.92)",
+    textAlign: "center",
+    letterSpacing: -0.3,
+    textShadowColor: "rgba(0,0,0,0.45)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 8,
   },
   methodsHeader: {
     flex: 1,
