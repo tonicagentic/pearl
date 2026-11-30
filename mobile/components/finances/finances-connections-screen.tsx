@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  TextInput,
   View,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -11,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import {
   createFinanceEntity,
@@ -167,9 +167,6 @@ export function FinancesConnectionsPanel({
 
   return (
     <View className="gap-0 pb-2">
-        <Text variant="title" className="mb-1">
-          Connections
-        </Text>
         <Text variant="body" tone="muted" className="mb-4">
           Link banks with Plaid. Sandbox can add a test bank without Link.
         </Text>
@@ -206,12 +203,11 @@ export function FinancesConnectionsPanel({
             </View>
           ) : (
             <View className="gap-2">
-              <TextInput
+              <TextField
+            size="compact"
                 value={newEntityName}
                 onChangeText={setNewEntityName}
                 placeholder="Your name"
-                className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
-                placeholderTextColor={mutedColor}
               />
               <Button
                 label="Create entity"

@@ -8,7 +8,6 @@ import {
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -16,6 +15,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { LegendList } from "@legendapp/list/react-native";
+import { Image } from "@/components/ui/image";
 import { router, useLocalSearchParams } from "expo-router";
 import * as Sharing from "expo-sharing";
 import {
@@ -36,6 +37,12 @@ import {
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
+import {
+  HorizontalPillSubnav,
+  type PillSubnavTab,
+} from "@/components/ui/horizontal-pill-subnav";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
@@ -80,6 +87,15 @@ type KindFilter =
   | "images"
   | "quotes"
   | "templates";
+
+const LIBRARY_KIND_TABS: readonly PillSubnavTab<KindFilter>[] = [
+  { key: "all", label: "All" },
+  { key: "notes", label: "Notes" },
+  { key: "files", label: "Files" },
+  { key: "images", label: "Images" },
+  { key: "quotes", label: "Quotes" },
+  { key: "templates", label: "Templates" },
+];
 
 type ScopeFilter =
   | "all"
@@ -515,6 +531,349 @@ export function LibraryScreen() {
     visibleQuotes.length === 0 &&
     !showTemplates;
 
+  type LibraryRow =
+    | { readonly type: "templates" }
+    | { readonly type: "empty" }
+    | { readonly type: "notes-header"; readonly count: number }
+    | {
+        readonly type: "note";
+        readonly note: NoteSummaryDto;
+        readonly index: number;
+        readonly total: number;
+      }
+    | { readonly type: "quotes-header"; readonly count: number }
+    | { readonly type: "quote"; readonly quote: QuoteDto }
+    | { readonly type: "images-header"; readonly count: number }
+    | {
+        readonly type: "image-row";
+        readonly items: readonly ArtifactDto[];
+        readonly startIndex: number;
+      }
+    | { readonly type: "files-header"; readonly count: number }
+    | {
+        readonly type: "file";
+        readonly item: ArtifactDto;
+        readonly index: number;
+        readonly total: number;
+      };
+
+  const libraryRows = useMemo((): readonly LibraryRow[] => {
+    if (pending) return [];
+    const rows: LibraryRow[] = [];
+    if (showTemplates) {
+      rows.push({ type: "templates" });
+    }
+    if (empty) {
+      rows.push({ type: "empty" });
+      return rows;
+    }
+    if (scopedNotes.length > 0) {
+      if (filter === "all") {
+        rows.push({ type: "notes-header", count: scopedNotes.length });
+      }
+      scopedNotes.forEach((note, index) => {
+        rows.push({
+          type: "note",
+          note,
+          index,
+          total: scopedNotes.length,
+        });
+      });
+    }
+    if (visibleQuotes.length > 0) {
+      if (filter === "all") {
+        rows.push({ type: "quotes-header", count: visibleQuotes.length });
+      }
+      for (const quote of visibleQuotes) {
+        rows.push({ type: "quote", quote });
+      }
+    }
+    if (images.length > 0) {
+      if (filter === "all") {
+        rows.push({ type: "images-header", count: images.length });
+      }
+      for (let i = 0; i < images.length; i += cols) {
+        rows.push({
+          type: "image-row",
+          items: images.slice(i, i + cols),
+          startIndex: i,
+        });
+      }
+    }
+    if (files.length > 0) {
+      if (filter === "all") {
+        rows.push({ type: "files-header", count: files.length });
+      }
+      files.forEach((item, index) => {
+        rows.push({
+          type: "file",
+          item,
+          index,
+          total: files.length,
+        });
+      });
+    }
+    return rows;
+  }, [
+    cols,
+    empty,
+    files,
+    filter,
+    images,
+    pending,
+    scopedNotes,
+    showTemplates,
+    visibleQuotes,
+  ]);
+
+  const renderLibraryRow = useCallback(
+    ({ item }: { item: LibraryRow }) => {
+      switch (item.type) {
+        case "templates":
+          return (
+            <View className="py-2">
+              <Text variant="secondary" tone="muted" className="mb-3">
+                Add a ready-made role into one of your projects.
+              </Text>
+              <AgentTemplateList
+                onSelect={(slug) => {
+                  router.push(
+                    `/agent-directory/${encodeURIComponent(slug)}` as never,
+                  );
+                }}
+              />
+            </View>
+          );
+        case "empty":
+          return (
+            <Text variant="body" tone="muted" className="py-8 text-center">
+              {(items?.length ?? 0) > 0 ||
+              (quotes?.length ?? 0) > 0 ||
+              (notes?.length ?? 0) > 0
+                ? "No matches."
+                : "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here."}
+            </Text>
+          );
+        case "notes-header":
+          return (
+            <SectionLabel className="mb-2.5">
+              Notes · {item.count}
+            </SectionLabel>
+          );
+        case "note":
+          return (
+            <View
+              className={`overflow-hidden bg-muted/35 ${
+                item.index === 0 ? "rounded-t-2xl" : ""
+              } ${item.index === item.total - 1 ? "mb-6 rounded-b-2xl" : ""}`}
+            >
+              {item.index > 0 ? <View className="mx-4 h-px bg-border" /> : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.note.title}
+                className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
+                onPress={() => openNote(item.note)}
+              >
+                <View className="size-8 items-center justify-center rounded-lg bg-muted">
+                  <Icon
+                    as={FileTextIcon}
+                    className="size-4 text-muted-foreground"
+                  />
+                </View>
+                <View className="min-w-0 flex-1">
+                  <Text variant="label" numberOfLines={1}>
+                    {item.note.title}
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {formatSynced(item.note.updatedAt)}
+                    {item.note.projectName
+                      ? ` · ${item.note.projectName}`
+                      : ""}
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+          );
+        case "quotes-header":
+          return (
+            <SectionLabel className="mb-2.5">
+              Quotes · {item.count}
+            </SectionLabel>
+          );
+        case "quote":
+          return (
+            <View className="mb-2 overflow-hidden rounded-2xl bg-muted/35 px-4 py-3">
+              <View className="mb-2 flex-row items-start gap-2">
+                <View className="mt-0.5 size-7 items-center justify-center rounded-lg bg-muted">
+                  <Icon
+                    as={BookmarkIcon}
+                    className="size-3.5 text-muted-foreground"
+                  />
+                </View>
+                <Text
+                  variant="label"
+                  className="min-w-0 flex-1"
+                  style={{ lineHeight: 22 }}
+                >
+                  {item.quote.text}
+                </Text>
+              </View>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text variant="caption" tone="muted" className="flex-1">
+                  {formatSynced(item.quote.createdAt)}
+                  {item.quote.chatTitle ? ` · ${item.quote.chatTitle}` : ""}
+                </Text>
+                <View className="flex-row items-center gap-2">
+                  {item.quote.chatId ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Open chat"
+                      hitSlop={8}
+                      onPress={() => openQuoteChat(item.quote)}
+                      className="rounded-md border border-border px-2 py-1"
+                    >
+                      <Text variant="caption" weight="medium">
+                        Open chat
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {busyQuoteId === item.quote.id ? (
+                    <ActivityIndicator />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete quote"
+                      hitSlop={8}
+                      onPress={() => confirmDeleteQuote(item.quote)}
+                      className="p-1"
+                    >
+                      <Icon
+                        as={Trash2Icon}
+                        className="size-4 text-muted-foreground"
+                      />
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            </View>
+          );
+        case "images-header":
+          return (
+            <SectionLabel className="mb-2.5">
+              Images · {item.count}
+            </SectionLabel>
+          );
+        case "image-row":
+          return (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap,
+                marginBottom:
+                  item.startIndex + item.items.length >= images.length
+                    ? 24
+                    : gap,
+              }}
+            >
+              {item.items.map((image, offset) => {
+                const index = item.startIndex + offset;
+                return (
+                  <LibraryImageTile
+                    key={image.pathname}
+                    item={image}
+                    tile={tile}
+                    mutedColor={mutedColor}
+                    onOpen={() => void openImageViewer(image, index)}
+                    onDelete={() => confirmDelete(image)}
+                    onRef={(node) => {
+                      tileRefs.current.set(image.pathname, node);
+                    }}
+                  />
+                );
+              })}
+            </View>
+          );
+        case "files-header":
+          return (
+            <SectionLabel className="mb-2.5">
+              Files · {item.count}
+            </SectionLabel>
+          );
+        case "file":
+          return (
+            <View
+              className={`overflow-hidden bg-muted/35 ${
+                item.index === 0 ? "rounded-t-2xl" : ""
+              } ${item.index === item.total - 1 ? "mb-4 rounded-b-2xl" : ""}`}
+            >
+              {item.index > 0 ? (
+                <View className="mx-4 h-px bg-border" />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.item.basename}
+                className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
+                onPress={() => openFile(item.item)}
+                disabled={busyPath === item.item.pathname}
+              >
+                <View className="size-8 items-center justify-center rounded-lg bg-muted">
+                  <Icon
+                    as={item.item.kind === "image" ? ImageIcon : FileIcon}
+                    className="size-4 text-muted-foreground"
+                  />
+                </View>
+                <View className="min-w-0 flex-1">
+                  <Text variant="label" numberOfLines={1}>
+                    {item.item.basename}
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {formatSize(item.item.size)} ·{" "}
+                    {formatSynced(item.item.uploadedAt)}
+                  </Text>
+                </View>
+                {busyPath === item.item.pathname ? (
+                  <ActivityIndicator />
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete"
+                    hitSlop={8}
+                    onPress={() => confirmDelete(item.item)}
+                    className="p-1"
+                  >
+                    <Icon
+                      as={Trash2Icon}
+                      className="size-4 text-muted-foreground"
+                    />
+                  </Pressable>
+                )}
+              </Pressable>
+            </View>
+          );
+        default:
+          return null;
+      }
+    },
+    [
+      busyPath,
+      busyQuoteId,
+      confirmDelete,
+      confirmDeleteQuote,
+      gap,
+      images.length,
+      items?.length,
+      mutedColor,
+      notes?.length,
+      openFile,
+      openImageViewer,
+      openNote,
+      openQuoteChat,
+      quotes?.length,
+      tile,
+    ],
+  );
+
   return (
     <ScreenChrome
       title="Library"
@@ -537,36 +896,13 @@ export function LibraryScreen() {
       }}
     >
       <View style={{ flex: 1, backgroundColor }}>
-        <View className="flex-row flex-wrap gap-1.5 px-5 pb-2 pt-1">
-          {(
-            [
-              ["all", "All"],
-              ["notes", "Notes"],
-              ["files", "Files"],
-              ["images", "Images"],
-              ["quotes", "Quotes"],
-              ["templates", "Templates"],
-            ] as const
-          ).map(([value, label]) => {
-            const selected = filter === value;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setFilter(value)}
-                className={`rounded-full px-3 py-1.5 ${selected ? "bg-foreground" : "bg-muted"}`}
-              >
-                <Text
-                  variant="caption"
-                  weight="medium"
-                  className={selected ? "text-background" : "text-foreground"}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View className="px-5 pb-1 pt-1">
+          <HorizontalPillSubnav
+            className="mb-0"
+            tabs={LIBRARY_KIND_TABS}
+            value={filter}
+            onChange={setFilter}
+          />
         </View>
 
         {filter !== "quotes" && filter !== "templates" ? (
@@ -616,8 +952,9 @@ export function LibraryScreen() {
         ) : null}
 
         {showError ? (
-          <Pressable
-            className="px-5 py-3"
+          <RetryBanner
+            className="mx-5 my-3"
+            message={queryErrorMessage(loadError, "Failed to load library.")}
             onPress={() => {
               void libraryQuery.refetch();
               void quotesQuery.refetch();
@@ -625,12 +962,7 @@ export function LibraryScreen() {
               void projectsQuery.refetch();
               void goalsQuery.refetch();
             }}
-          >
-            <Text variant="secondary" tone="destructive">
-              {queryErrorMessage(loadError, "Failed to load library.")} Tap to
-              retry.
-            </Text>
-          </Pressable>
+          />
         ) : null}
 
         {pending ? (
@@ -638,252 +970,41 @@ export function LibraryScreen() {
             <ActivityIndicator />
           </View>
         ) : (
-          <ScrollView
+          <LegendList
             className="flex-1"
-            contentContainerClassName="px-5"
-            contentContainerStyle={{ paddingBottom: 24 }}
+            data={libraryRows}
+            keyExtractor={(row, index) => {
+              switch (row.type) {
+                case "templates":
+                  return "templates";
+                case "empty":
+                  return "empty";
+                case "notes-header":
+                  return "notes-header";
+                case "note":
+                  return `note:${row.note.id}`;
+                case "quotes-header":
+                  return "quotes-header";
+                case "quote":
+                  return `quote:${row.quote.id}`;
+                case "images-header":
+                  return "images-header";
+                case "image-row":
+                  return `image-row:${row.startIndex}`;
+                case "files-header":
+                  return "files-header";
+                case "file":
+                  return `file:${row.item.pathname}`;
+                default:
+                  return `row:${index}`;
+              }
+            }}
+            estimatedItemSize={72}
+            recycleItems
+            contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
             contentInsetAdjustmentBehavior="automatic"
-          >
-            {showTemplates ? (
-              <View className="py-2">
-                <Text variant="secondary" tone="muted" className="mb-3">
-                  Add a ready-made role into one of your projects.
-                </Text>
-                <AgentTemplateList
-                  onSelect={(slug) => {
-                    router.push(
-                      `/agent-directory/${encodeURIComponent(slug)}` as never,
-                    );
-                  }}
-                />
-              </View>
-            ) : null}
-
-            {empty ? (
-              <Text variant="body" tone="muted" className="py-8 text-center">
-                {(items?.length ?? 0) > 0 ||
-                (quotes?.length ?? 0) > 0 ||
-                (notes?.length ?? 0) > 0
-                  ? "No matches."
-                  : "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here."}
-              </Text>
-            ) : null}
-
-            {scopedNotes.length > 0 ? (
-              <View className="mb-6">
-                {filter === "all" ? (
-                  <Text
-                    variant="secondary"
-                    weight="medium"
-                    className="mb-2.5 uppercase tracking-wide"
-                  >
-                    Notes · {scopedNotes.length}
-                  </Text>
-                ) : null}
-                <View className="overflow-hidden rounded-2xl bg-muted/35">
-                  {scopedNotes.map((note, index) => (
-                    <View key={note.id}>
-                      {index > 0 ? (
-                        <View className="mx-4 h-px bg-border" />
-                      ) : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={note.title}
-                        className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
-                        onPress={() => openNote(note)}
-                      >
-                        <View className="size-8 items-center justify-center rounded-lg bg-muted">
-                          <Icon
-                            as={FileTextIcon}
-                            className="size-4 text-muted-foreground"
-                          />
-                        </View>
-                        <View className="min-w-0 flex-1">
-                          <Text variant="label" numberOfLines={1}>
-                            {note.title}
-                          </Text>
-                          <Text variant="caption" tone="muted">
-                            {formatSynced(note.updatedAt)}
-                            {note.projectName ? ` · ${note.projectName}` : ""}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {visibleQuotes.length > 0 ? (
-              <View className="mb-6">
-                {filter === "all" ? (
-                  <Text
-                    variant="secondary"
-                    weight="medium"
-                    className="mb-2.5 uppercase tracking-wide"
-                  >
-                    Quotes · {visibleQuotes.length}
-                  </Text>
-                ) : null}
-                <View className="gap-2">
-                  {visibleQuotes.map((quote) => (
-                    <View
-                      key={quote.id}
-                      className="overflow-hidden rounded-2xl bg-muted/35 px-4 py-3"
-                    >
-                      <View className="mb-2 flex-row items-start gap-2">
-                        <View className="mt-0.5 size-7 items-center justify-center rounded-lg bg-muted">
-                          <Icon
-                            as={BookmarkIcon}
-                            className="size-3.5 text-muted-foreground"
-                          />
-                        </View>
-                        <Text
-                          variant="label"
-                          className="min-w-0 flex-1"
-                          style={{ lineHeight: 22 }}
-                        >
-                          {quote.text}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center justify-between gap-2">
-                        <Text variant="caption" tone="muted" className="flex-1">
-                          {formatSynced(quote.createdAt)}
-                          {quote.chatTitle ? ` · ${quote.chatTitle}` : ""}
-                        </Text>
-                        <View className="flex-row items-center gap-2">
-                          {quote.chatId ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Open chat"
-                              hitSlop={8}
-                              onPress={() => openQuoteChat(quote)}
-                              className="rounded-md border border-border px-2 py-1"
-                            >
-                              <Text variant="caption" weight="medium">
-                                Open chat
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                          {busyQuoteId === quote.id ? (
-                            <ActivityIndicator />
-                          ) : (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Delete quote"
-                              hitSlop={8}
-                              onPress={() => confirmDeleteQuote(quote)}
-                              className="p-1"
-                            >
-                              <Icon
-                                as={Trash2Icon}
-                                className="size-4 text-muted-foreground"
-                              />
-                            </Pressable>
-                          )}
-                        </View>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {images.length > 0 ? (
-              <View className="mb-6">
-                {filter === "all" ? (
-                  <Text
-                    variant="secondary"
-                    weight="medium"
-                    className="mb-2.5 uppercase tracking-wide"
-                  >
-                    Images · {images.length}
-                  </Text>
-                ) : null}
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    gap,
-                  }}
-                >
-                  {images.map((item, index) => (
-                    <LibraryImageTile
-                      key={item.pathname}
-                      item={item}
-                      tile={tile}
-                      mutedColor={mutedColor}
-                      onOpen={() => void openImageViewer(item, index)}
-                      onDelete={() => confirmDelete(item)}
-                      onRef={(node) => {
-                        tileRefs.current.set(item.pathname, node);
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            ) : null}
-
-            {files.length > 0 ? (
-              <View className="mb-4">
-                {filter === "all" ? (
-                  <Text
-                    variant="secondary"
-                    weight="medium"
-                    className="mb-2.5 uppercase tracking-wide"
-                  >
-                    Files · {files.length}
-                  </Text>
-                ) : null}
-                <View className="overflow-hidden rounded-2xl bg-muted/35">
-                  {files.map((item, index) => (
-                    <View key={item.pathname}>
-                      {index > 0 ? <View className="mx-4 h-px bg-border" /> : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={item.basename}
-                        className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
-                        onPress={() => openFile(item)}
-                        disabled={busyPath === item.pathname}
-                      >
-                        <View className="size-8 items-center justify-center rounded-lg bg-muted">
-                          <Icon
-                            as={item.kind === "image" ? ImageIcon : FileIcon}
-                            className="size-4 text-muted-foreground"
-                          />
-                        </View>
-                        <View className="min-w-0 flex-1">
-                          <Text variant="label" numberOfLines={1}>
-                            {item.basename}
-                          </Text>
-                          <Text variant="caption" tone="muted">
-                            {formatSize(item.size)} ·{" "}
-                            {formatSynced(item.uploadedAt)}
-                          </Text>
-                        </View>
-                        {busyPath === item.pathname ? (
-                          <ActivityIndicator />
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel="Delete"
-                            hitSlop={8}
-                            onPress={() => confirmDelete(item)}
-                            className="p-1"
-                          >
-                            <Icon
-                              as={Trash2Icon}
-                              className="size-4 text-muted-foreground"
-                            />
-                          </Pressable>
-                        )}
-                      </Pressable>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
-          </ScrollView>
+            renderItem={renderLibraryRow}
+          />
         )}
 
         {viewerIndex != null ? (
@@ -942,7 +1063,7 @@ function LibraryImageTile({
                 }
           }
           style={{ width: tile, height: tile }}
-          resizeMode="cover"
+          contentFit="cover"
         />
         <View className="px-2 py-1.5">
           <Text variant="caption" numberOfLines={1}>
@@ -968,12 +1089,16 @@ function FilterChip({
       accessibilityRole="button"
       accessibilityState={{ selected }}
       onPress={onPress}
-      className={`rounded-full px-3 py-1.5 ${selected ? "bg-foreground" : "bg-muted"}`}
+      className={
+        selected
+          ? "rounded-full border border-border/50 bg-muted px-3 py-1.5"
+          : "rounded-full border border-transparent px-3 py-1.5"
+      }
     >
       <Text
-        variant="caption"
+        variant="secondary"
         weight="medium"
-        className={selected ? "text-background" : "text-foreground"}
+        tone={selected ? "default" : "muted"}
       >
         {label}
       </Text>

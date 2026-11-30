@@ -2,6 +2,7 @@ import { Pressable, TextInput, View } from "react-native";
 
 import { GoalStatusCard } from "@/components/goals/goal-status-card";
 import { GoalTargetTimeline } from "@/components/goals/goal-target-timeline";
+import { SectionLabel } from "@/components/ui/section-label";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import type { GoalProgressStatus } from "@/src/updates-client";
@@ -58,13 +59,7 @@ export function GoalDetailsTab({
       </Pressable>
 
       <View className="gap-2">
-        <Text
-          variant="secondary"
-          weight="medium"
-          className="uppercase tracking-wide"
-        >
-          What done looks like
-        </Text>
+        <SectionLabel>What done looks like</SectionLabel>
         <View className="overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-3.5 py-3">
           <TextInput
             accessibilityLabel="What done looks like"

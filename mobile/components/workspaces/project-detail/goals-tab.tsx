@@ -1,7 +1,7 @@
-import { Alert, Pressable, View } from "react-native";
+import { Alert, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 
-import { Text } from "@/components/ui/text";
+import { SourceHeader } from "@/components/entity-detail/source-header";
 import {
   EmptyRow,
   GoalRow,
@@ -23,14 +23,7 @@ export function ProjectGoalsTab({
 }) {
   return (
     <View className="flex-1 px-5 pt-3">
-      <View className="mb-2 flex-row items-center justify-between">
-        <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Goals
-        </Text>
-        <Pressable onPress={onAdd}>
-          <Text className="text-sm text-muted-foreground">Add</Text>
-        </Pressable>
-      </View>
+      <SourceHeader title="Goals" onAdd={onAdd} />
       <View className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/40">
         {goals.length === 0 ? (
           <EmptyRow text="No goals yet." />

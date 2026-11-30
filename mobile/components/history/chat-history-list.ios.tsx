@@ -38,7 +38,7 @@ import { useCSSVariable } from "uniwind";
 
 import type { ChatHistorySearchFeed } from "@/components/history/chat-history-types";
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
-import { OfflineBanner } from "@/components/offline-banner";
+import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";

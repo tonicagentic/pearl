@@ -2,28 +2,48 @@ import { forwardRef } from "react";
 import {
   Platform,
   TextInput,
+  View,
   type TextInputInstance,
   type TextInputProps,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
+import { SearchIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
+import { Icon } from "@/components/ui/icon";
 import { TEXT_METRICS, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 
-export type TextFieldProps = TextInputProps;
+export type TextFieldSize = "default" | "compact";
 
-/** Fixed field chrome — Uniwind size classes are unreliable on iOS TextInput. */
-const FIELD_HEIGHT = 52;
-const FIELD_PAD_X = 16;
-const FIELD_RADIUS = 16;
-const FIELD_FONT = TEXT_METRICS.label.fontSize;
-/** Tighter than label lineHeight so the glyph centers in FIELD_HEIGHT. */
-const FIELD_LINE = 22;
-const FIELD_PAD_Y = (FIELD_HEIGHT - FIELD_LINE) / 2;
+export type TextFieldProps = TextInputProps & {
+  readonly size?: TextFieldSize;
+};
 
-/** Themed text field for auth and other forms. */
+const FIELD = {
+  default: {
+    height: 52,
+    padX: 16,
+    radius: 16,
+    font: TEXT_METRICS.label.fontSize,
+    line: 22,
+  },
+  compact: {
+    height: 40,
+    padX: 12,
+    radius: 12,
+    font: TEXT_METRICS.body.fontSize,
+    line: 20,
+  },
+} as const;
+
+/** Themed text field for auth and form surfaces. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
-  function TextField({ style, placeholderTextColor, className, ...props }, ref) {
+  function TextField(
+    { style, placeholderTextColor, className, size = "default", ...props },
+    ref,
+  ) {
     const foregroundColor = useCSSVariable("--color-foreground") as
       | string
       | undefined;
@@ -32,13 +52,15 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
       | undefined;
     const borderColor = useCSSVariable("--color-border") as string | undefined;
     const fillColor = useCSSVariable("--color-muted") as string | undefined;
+    const metrics = FIELD[size];
+    const padY = (metrics.height - metrics.line) / 2;
 
     return (
       <TextInput
         ref={ref}
         className={cn(
           textVariants({
-            variant: "label",
+            variant: size === "compact" ? "body" : "label",
             weight: "regular",
             includeSize: false,
           }),
@@ -49,15 +71,14 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
         textAlignVertical="center"
         style={[
           {
-            height: FIELD_HEIGHT,
-            paddingHorizontal: FIELD_PAD_X,
-            // Explicit vertical pad so secure + plain fields share one baseline.
-            paddingTop: FIELD_PAD_Y,
-            paddingBottom: FIELD_PAD_Y,
-            borderRadius: FIELD_RADIUS,
+            height: metrics.height,
+            paddingHorizontal: metrics.padX,
+            paddingTop: padY,
+            paddingBottom: padY,
+            borderRadius: metrics.radius,
             borderWidth: 1,
-            fontSize: FIELD_FONT,
-            lineHeight: FIELD_LINE,
+            fontSize: metrics.font,
+            lineHeight: metrics.line,
             color: foregroundColor,
             borderColor,
             backgroundColor: fillColor,
@@ -72,3 +93,75 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
     );
   },
 );
+
+export type SearchFieldProps = Omit<TextInputProps, "style"> & {
+  readonly containerClassName?: string;
+  readonly containerStyle?: StyleProp<ViewStyle>;
+};
+
+/** Compact search field with leading magnifying-glass. */
+export function SearchField({
+  containerClassName,
+  containerStyle,
+  placeholderTextColor,
+  className,
+  ...props
+}: SearchFieldProps) {
+  const foregroundColor = useCSSVariable("--color-foreground") as
+    | string
+    | undefined;
+  const hintColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const mutedBg = useCSSVariable("--color-muted") as string | undefined;
+  const metrics = FIELD.compact;
+  const padY = (metrics.height - metrics.line) / 2;
+
+  return (
+    <View
+      className={cn(
+        "flex-row items-center gap-2 rounded-2xl px-3.5",
+        containerClassName,
+      )}
+      style={[
+        {
+          height: metrics.height,
+          backgroundColor: mutedBg,
+          opacity: 0.9,
+        },
+        containerStyle,
+      ]}
+    >
+      <Icon as={SearchIcon} className="size-4 text-muted-foreground" />
+      <TextInput
+        className={cn(
+          textVariants({
+            variant: "body",
+            weight: "regular",
+            includeSize: false,
+          }),
+          "min-h-0 flex-1 py-0",
+          className,
+        )}
+        placeholderTextColor={placeholderTextColor ?? hintColor ?? undefined}
+        underlineColorAndroid="transparent"
+        textAlignVertical="center"
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+        style={{
+          flex: 1,
+          paddingTop: padY,
+          paddingBottom: padY,
+          fontSize: metrics.font,
+          lineHeight: metrics.line,
+          color: foregroundColor,
+          ...(Platform.OS === "android"
+            ? { includeFontPadding: false }
+            : null),
+        }}
+        {...props}
+      />
+    </View>
+  );
+}

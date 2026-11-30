@@ -19,13 +19,13 @@ import { useAudioPlayer } from "expo-audio";
 import { PauseIcon, PlayIcon } from "lucide-react-native";
 import { useMemo, useState, type ComponentType } from "react";
 import {
-  Image as RNImage,
   Linking,
   Platform,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
+import { Image as RNImage } from "@/components/ui/image";
 import Svg, { Circle, Path } from "react-native-svg";
 
 type WebViewComponent = ComponentType<{
@@ -186,7 +186,7 @@ export const creativeMobileCards = {
             source={{ uri: image }}
             accessibilityLabel={title ?? "Photo preview"}
             className="border-border/50 h-40 w-full rounded-lg border"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : null}
         <SettingsGroups groups={groups} />
@@ -306,7 +306,7 @@ export const creativeMobileCards = {
                             : `Frame ${index + 1}`
                         }
                         className="h-full w-full"
-                        resizeMode="cover"
+                        contentFit="cover"
                       />
                     ) : (
                       <View className="h-full w-full items-center justify-center">
@@ -492,7 +492,7 @@ export const creativeMobileCards = {
               source={{ uri: image }}
               accessibilityLabel={asString(current.title)}
               className="border-border/40 h-32 w-full rounded-md border"
-              resizeMode="cover"
+              contentFit="cover"
             />
           ) : null}
           {bullets.length > 0 ? (
@@ -813,7 +813,7 @@ function AudioClipPlayer({
             source={{ uri: poster }}
             accessibilityLabel={title ?? "Audio"}
             className="border-border/50 h-14 w-14 shrink-0 rounded-md border"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : null}
         <View className="min-w-0 flex-1 flex-col gap-0.5">

@@ -16,11 +16,11 @@ import { cn } from "@/lib/utils";
 import { CheckIcon, MinusIcon } from "lucide-react-native";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
-  Image as RNImage,
   Linking,
   Pressable,
   View,
 } from "react-native";
+import { Image as RNImage } from "@/components/ui/image";
 
 type WebViewComponent = ComponentType<{
   source: { html?: string; uri?: string };
@@ -104,7 +104,7 @@ function ModelViewerFrame({
             source={{ uri: poster }}
             accessibilityLabel={title ?? "3D model"}
             className="h-28 w-full"
-            resizeMode="contain"
+            contentFit="contain"
           />
         ) : null}
         <Pressable onPress={() => void Linking.openURL(src)}>

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 
+import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import {
   createFinanceBill,
@@ -158,50 +159,24 @@ export function SpendBillsSection({
             paddingTop: 12,
           }}
         >
-          <TextInput
+          <TextField
+            size="compact"
             value={name}
             onChangeText={setName}
             placeholder="Bill name"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-              backgroundColor,
-            }}
           />
-          <TextInput
+          <TextField
+            size="compact"
             value={amount}
             onChangeText={setAmount}
             placeholder="Amount"
             keyboardType="decimal-pad"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-              backgroundColor,
-            }}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {CADENCES.map((c) => (
               <Pressable
                 key={c.value}
                 onPress={() => setCadence(c.value)}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  opacity: cadence === c.value ? 1 : 0.55,
-                }}
               >
                 <Text variant="caption" weight="medium">
                   {c.label}
@@ -214,14 +189,6 @@ export function SpendBillsSection({
               <Pressable
                 key={c.id}
                 onPress={() => setCategoryId(c.id)}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  opacity: (categoryId || options[0]?.id) === c.id ? 1 : 0.55,
-                }}
               >
                 <Text variant="caption" weight="medium">
                   {c.label}

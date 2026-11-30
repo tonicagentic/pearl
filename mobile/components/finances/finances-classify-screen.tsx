@@ -3,12 +3,12 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
-  TextInput,
   View,
 } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import { MerchantMark } from "@/components/finances/merchant-mark";
 import {
@@ -179,14 +179,6 @@ export function FinancesClassifyScreen({
           <Pressable
             key={key}
             onPress={() => setSegment(key)}
-            style={{
-              borderWidth: 1,
-              borderColor: segment === key ? borderColor : "transparent",
-              backgroundColor: segment === key ? undefined : undefined,
-              borderRadius: 999,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-            }}
           >
             <Text
               variant="secondary"
@@ -207,19 +199,11 @@ export function FinancesClassifyScreen({
 
       {segment === "contacts" ? (
         <View style={{ gap: 10 }}>
-          <TextInput
+          <TextField
+            size="compact"
             value={contactName}
             onChangeText={setContactName}
             placeholder="New contact name"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              color: foregroundColor,
-            }}
           />
           <Pressable
             disabled={busy || !contactName.trim()}
@@ -303,33 +287,17 @@ export function FinancesClassifyScreen({
           <Text variant="caption" tone="muted">
             {editingMerchantId ? "Edit merchant" : "New merchant"}
           </Text>
-          <TextInput
+          <TextField
+            size="compact"
             value={merchantName}
             onChangeText={setMerchantName}
             placeholder="Merchant name"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              color: foregroundColor,
-            }}
           />
-          <TextInput
+          <TextField
+            size="compact"
             value={merchantKeys}
             onChangeText={setMerchantKeys}
             placeholder="Match keys (comma-separated)"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              color: foregroundColor,
-            }}
           />
           <Text variant="caption" tone="muted">
             Default Who
@@ -338,14 +306,6 @@ export function FinancesClassifyScreen({
             <View style={{ flexDirection: "row", gap: 8 }}>
               <Pressable
                 onPress={() => setMerchantContactId("")}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  opacity: merchantContactId ? 0.7 : 1,
-                }}
               >
                 <Text variant="caption">None</Text>
               </Pressable>
@@ -353,14 +313,6 @@ export function FinancesClassifyScreen({
                 <Pressable
                   key={c.id}
                   onPress={() => setMerchantContactId(c.id)}
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 999,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    opacity: merchantContactId === c.id ? 1 : 0.7,
-                  }}
                 >
                   <Text variant="caption">{c.name}</Text>
                 </Pressable>
@@ -374,14 +326,6 @@ export function FinancesClassifyScreen({
             <View style={{ flexDirection: "row", gap: 8 }}>
               <Pressable
                 onPress={() => setMerchantCategoryId("")}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  opacity: merchantCategoryId ? 0.7 : 1,
-                }}
               >
                 <Text variant="caption">None</Text>
               </Pressable>
@@ -389,14 +333,6 @@ export function FinancesClassifyScreen({
                 <Pressable
                   key={c.id}
                   onPress={() => setMerchantCategoryId(c.id)}
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 999,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    opacity: merchantCategoryId === c.id ? 1 : 0.7,
-                  }}
                 >
                   <Text variant="caption">
                     {c.groupName} · {c.name}
@@ -569,33 +505,17 @@ export function FinancesClassifyScreen({
 
       {segment === "rules" ? (
         <View style={{ gap: 10 }}>
-          <TextInput
+          <TextField
+            size="compact"
             value={ruleName}
             onChangeText={setRuleName}
             placeholder="Rule name"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              color: foregroundColor,
-            }}
           />
-          <TextInput
+          <TextField
+            size="compact"
             value={rulePattern}
             onChangeText={setRulePattern}
             placeholder="Memo contains…"
-            placeholderTextColor={mutedColor}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              color: foregroundColor,
-            }}
           />
           <Pressable
             disabled={busy || !ruleName.trim() || !rulePattern.trim()}

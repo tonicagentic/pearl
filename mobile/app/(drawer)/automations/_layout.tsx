@@ -13,10 +13,7 @@ export default function AutomationsStackLayout() {
   return (
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
-        <Stack.Screen
-          name="index"
-          options={{ title: "Automations", headerShown: false }}
-        />
+        <Stack.Screen name="index" options={{ title: "Automations" }} />
         <Stack.Screen
           name="new"
           options={{

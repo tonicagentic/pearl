@@ -1,4 +1,4 @@
-import { WorkbenchDetailScreen } from "@/components/workbench-detail-screen";
+import { WorkbenchDetailScreen } from "@/components/workbench/workbench-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
 
 export default function WorkbenchDetailRoute() {

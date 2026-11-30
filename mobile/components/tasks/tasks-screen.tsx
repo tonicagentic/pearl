@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { useCSSVariable } from "uniwind";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
@@ -38,19 +38,13 @@ export function TasksScreen({
   return (
     <ScreenChrome title={title} leading={leading}>
       <View style={{ flex: 1, backgroundColor }}>
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="px-5 pt-1"
-          contentContainerStyle={{ paddingBottom: TASK_MAGIC_PLUS_CLEARANCE }}
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-        >
-          {header}
-          <TasksHubBody
-            areaRootName={areaRootName}
-            defaultAreaName={defaultAreaName}
-          />
-        </ScrollView>
+        {header ? <View className="px-5 pt-1">{header}</View> : null}
+        <TasksHubBody
+          areaRootName={areaRootName}
+          defaultAreaName={defaultAreaName}
+          scrollable
+          contentBottom={TASK_MAGIC_PLUS_CLEARANCE}
+        />
 
         <TaskMagicPlusFab
           hidden={composerOpen}

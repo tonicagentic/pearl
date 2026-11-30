@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Image, View } from "react-native";
+import { View } from "react-native";
+import { Image } from "@/components/ui/image";
 import {
   CarIcon,
   CoffeeIcon,
@@ -86,7 +87,7 @@ export function MerchantMark({
         <Image
           source={{ uri: faviconSrc }}
           style={{ width: size - 6, height: size - 6 }}
-          resizeMode="contain"
+          contentFit="contain"
           onError={() => setFaviconFailed(true)}
         />
       ) : (

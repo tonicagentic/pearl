@@ -189,7 +189,7 @@ export function FinancesScreen({
     <ScreenChrome title="Finances" leading="drawer">
       {tab === "accounts" ? (
         <View style={{ flex: 1, backgroundColor }}>
-          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>{subnav}</View>
+          <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>{subnav}</View>
           <FinancesTransactionList
             filters={txnFilters}
             onFiltersChange={setTxnFilters}
@@ -198,7 +198,7 @@ export function FinancesScreen({
       ) : (
         <ScrollView
           style={{ flex: 1, backgroundColor }}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32 }}
           contentInsetAdjustmentBehavior="automatic"
         >
           {subnav}

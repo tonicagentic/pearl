@@ -23,6 +23,7 @@ import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
 import { useAuth } from "@/src/auth";
@@ -127,24 +128,13 @@ export function TrackScreen({
       />
 
       {bannerError ? (
-        <Pressable
-          accessibilityRole="button"
-          className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
+        <RetryBanner
+          className="mb-4"
+          message={queryErrorMessage(bannerError, "Failed to load Overview.")}
           onPress={() => {
             void projectsQuery.refetch();
           }}
-        >
-          <Text variant="secondary" tone="destructive">
-            {queryErrorMessage(bannerError, "Failed to load Overview.")}
-          </Text>
-          <Text
-            variant="caption"
-            tone="destructive"
-            className="mt-1 opacity-80"
-          >
-            Tap to retry
-          </Text>
-        </Pressable>
+        />
       ) : null}
 
       {tab === "projects" ? (

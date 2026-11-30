@@ -1,6 +1,6 @@
-import { Text } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   DRAWER_EDGE,
   DrawerChatRow,
@@ -33,11 +33,7 @@ export function ProjectChatsTab({
         paddingBottom: contentBottom,
       }}
       contentInsetAdjustmentBehavior="automatic"
-      ListEmptyComponent={
-        <Text className="px-3 py-4 text-sm text-muted-foreground">
-          No chats yet.
-        </Text>
-      }
+      ListEmptyComponent={<EmptyState text="No chats yet." />}
       renderItem={({ item: chat }) => (
         <DrawerChatRow
           chat={chat}

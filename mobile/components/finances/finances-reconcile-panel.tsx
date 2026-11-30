@@ -152,16 +152,9 @@ export function FinancesReconcilePanel({
 
   return (
     <View className="gap-0 pb-2">
-      <View className="mb-3 flex-row items-start justify-between gap-3">
-        <View style={{ flex: 1 }}>
-          <Text variant="title" className="mb-1">
-            Reconcile
-          </Text>
-          <Text variant="body" tone="muted">
-            Grouped by bank rules. Run classify to apply rules and auto-clear.
-          </Text>
-        </View>
-      </View>
+      <Text variant="body" tone="muted" className="mb-3">
+        Grouped by bank rules. Run classify to apply rules and auto-clear.
+      </Text>
 
       <Button
         label={runningClassify ? "Running…" : "Run classify"}

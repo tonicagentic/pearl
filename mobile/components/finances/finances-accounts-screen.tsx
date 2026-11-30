@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  TextInput,
   View,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
@@ -10,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import {
   createFinanceCategory,
@@ -37,9 +37,6 @@ export function FinancesAccountsPanel() {
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
@@ -56,9 +53,6 @@ export function FinancesAccountsPanel() {
 
   return (
     <View className="gap-0 pb-2">
-        <Text variant="title" className="mb-1">
-          Chart of accounts
-        </Text>
         <Text variant="body" tone="muted" className="mb-4">
           Groups and categories for spend.
         </Text>
@@ -75,12 +69,11 @@ export function FinancesAccountsPanel() {
 
         <View className="mb-4 gap-2 rounded-2xl border border-border p-4">
           <Text variant="label">Add group</Text>
-          <TextInput
+          <TextField
+            size="compact"
             value={newGroupName}
             onChangeText={setNewGroupName}
             placeholder="Group name"
-            className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
-            placeholderTextColor={mutedColor}
           />
           <Button
             label="Add group"
@@ -117,14 +110,12 @@ export function FinancesAccountsPanel() {
               key={group.id}
               className="mb-4 gap-2 rounded-2xl border border-border p-4"
             >
-              <TextInput
+              <TextField
+            size="compact"
                 value={renameDraft[`g:${group.id}`] ?? group.name}
                 onChangeText={(text) =>
                   setRenameDraft((d) => ({ ...d, [`g:${group.id}`]: text }))
                 }
-                className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
-                style={{ color: foregroundColor }}
-                placeholderTextColor={mutedColor}
               />
               {(renameDraft[`g:${group.id}`] ?? group.name) !== group.name ? (
                 <Pressable
@@ -161,7 +152,8 @@ export function FinancesAccountsPanel() {
                   key={cat.id}
                   className="gap-2 border-t border-border pt-2"
                 >
-                  <TextInput
+                  <TextField
+            size="compact"
                     value={renameDraft[`c:${cat.id}`] ?? cat.name}
                     onChangeText={(text) =>
                       setRenameDraft((d) => ({
@@ -169,9 +161,6 @@ export function FinancesAccountsPanel() {
                         [`c:${cat.id}`]: text,
                       }))
                     }
-                    className="rounded-xl border border-border px-3 py-2 text-base text-foreground"
-                    style={{ color: foregroundColor }}
-                    placeholderTextColor={mutedColor}
                   />
                   <Text variant="caption" tone="muted">
                     {cat.monthActualLabel}
@@ -231,14 +220,13 @@ export function FinancesAccountsPanel() {
                   </View>
                 </View>
               ))}
-              <TextInput
+              <TextField
+            size="compact"
                 value={newCategoryByGroup[group.id] ?? ""}
                 onChangeText={(text) =>
                   setNewCategoryByGroup((d) => ({ ...d, [group.id]: text }))
                 }
                 placeholder="New category"
-                className="mt-2 rounded-xl border border-border px-3 py-2 text-base text-foreground"
-                placeholderTextColor={mutedColor}
               />
               <Button
                 label="Add category"

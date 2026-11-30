@@ -13,6 +13,10 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
+import {
+  HorizontalPillSubnav,
+  type PillSubnavTab,
+} from "@/components/ui/horizontal-pill-subnav";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import { openWebUrlExternally } from "@/src/open-web-url";
@@ -29,6 +33,13 @@ import {
 } from "@/src/workbench-client";
 
 type Tab = "overview" | "resources" | "database" | "usage";
+
+const WORKBENCH_TABS: readonly PillSubnavTab<Tab>[] = [
+  { key: "overview", label: "Overview" },
+  { key: "resources", label: "Resources" },
+  { key: "database", label: "Database" },
+  { key: "usage", label: "Usage" },
+];
 
 export function WorkbenchDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -77,32 +88,13 @@ export function WorkbenchDetailScreen() {
       contentPaddingTop={0}
       actions={chromeActions}
     >
-      <View className="mb-2 flex-row gap-2 px-4 pt-2">
-        {(
-          [
-            ["overview", "Overview"],
-            ["resources", "Resources"],
-            ["database", "Database"],
-            ["usage", "Usage"],
-          ] as const
-        ).map(([key, label]) => (
-          <Pressable
-            key={key}
-            accessibilityRole="button"
-            className={`rounded-full px-3 py-1.5 ${
-              tab === key ? "bg-primary" : "bg-muted"
-            }`}
-            onPress={() => setTab(key)}
-          >
-            <Text
-              className={`text-xs font-medium ${
-                tab === key ? "text-primary-foreground" : "text-foreground"
-              }`}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
+      <View className="px-4 pt-2">
+        <HorizontalPillSubnav
+          className="mb-2"
+          tabs={WORKBENCH_TABS}
+          value={tab}
+          onChange={setTab}
+        />
       </View>
 
       {error ? (

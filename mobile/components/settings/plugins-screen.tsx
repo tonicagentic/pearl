@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { GrantsList } from "@/components/settings/grants-list";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { Button } from "@/components/ui/button";
 import { Section } from "@/components/ui/section";
 import { Text } from "@/components/ui/text";
 import {
@@ -62,16 +63,14 @@ export function PluginsScreen() {
 
       <GrantsList />
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={loading}
+      <Button
+        label={loading ? "Loading…" : "Refresh catalog"}
+        loading={loading}
+        loadingLabel="Loading…"
+        size="inline"
+        variant="quiet"
         onPress={() => void load()}
-        className="min-h-11 self-start justify-center rounded-[10px] bg-card px-4 disabled:opacity-50"
-      >
-        <Text variant="label" weight="regular">
-          {loading ? "Loading…" : "Refresh catalog"}
-        </Text>
-      </Pressable>
+      />
 
       {loading && !connections ? (
         <ActivityIndicator accessibilityLabel="Loading plugins" />

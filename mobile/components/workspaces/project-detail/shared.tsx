@@ -8,6 +8,7 @@ import {
   LinkRow,
 } from "@/components/entity-detail/list-primitives";
 import { Icon } from "@/components/ui/icon";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import type { ProjectGoalDto } from "@/src/projects-client";
@@ -27,7 +28,9 @@ export function PropertyPill({
       className="rounded-full border border-border/50 bg-muted px-3 py-1.5"
       onPress={onPress}
     >
-      <Text className="text-sm font-medium text-foreground">{label}</Text>
+      <Text variant="secondary" weight="medium" tone="default">
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -46,11 +49,11 @@ export function SourceSection({
   return (
     <View className="gap-2">
       <View className="flex-row items-center justify-between">
-        <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {title}
-        </Text>
+        <SectionLabel>{title}</SectionLabel>
         <Pressable onPress={onAdd}>
-          <Text className="text-sm text-muted-foreground">{addLabel}</Text>
+          <Text variant="secondary" tone="muted">
+            {addLabel}
+          </Text>
         </Pressable>
       </View>
       <View className="overflow-hidden rounded-xl border border-border/40">
@@ -92,16 +95,15 @@ export function GoalRow({
         }
       >
         <Text
-          className={cn(
-            "text-sm text-foreground",
-            done ? "line-through text-muted-foreground" : undefined,
-          )}
+          variant="body"
+          tone={done ? "muted" : "default"}
+          className={done ? "line-through" : undefined}
           numberOfLines={2}
         >
           {goal.title}
         </Text>
         {goal.targetDate ? (
-          <Text className="mt-0.5 text-xs text-muted-foreground">
+          <Text variant="caption" tone="muted" className="mt-0.5">
             Target {goal.targetDate}
           </Text>
         ) : null}

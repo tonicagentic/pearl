@@ -16,6 +16,7 @@ import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
 import { ProjectMark } from "@/components/project-mark";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -88,18 +89,14 @@ export function WorkspacesScreen() {
     >
       <View style={{ flex: 1, backgroundColor }}>
         {showError ? (
-          <Pressable
-            className="px-5 py-3"
+          <RetryBanner
+            className="mx-5 my-3"
+            message={queryErrorMessage(
+              projectsQuery.error,
+              "Failed to load workspaces.",
+            )}
             onPress={() => void projectsQuery.refetch()}
-          >
-            <Text variant="secondary" tone="destructive">
-              {queryErrorMessage(
-                projectsQuery.error,
-                "Failed to load workspaces.",
-              )}{" "}
-              Tap to retry.
-            </Text>
-          </Pressable>
+          />
         ) : null}
 
         {projects === null && projectsQuery.isPending ? (

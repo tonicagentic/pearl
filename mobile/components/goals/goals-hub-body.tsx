@@ -34,6 +34,8 @@ import { GoalTargetTimelineGraphic } from "@/components/goals/goal-target-timeli
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
@@ -337,25 +339,14 @@ export function GoalsHubBody({
       switch (item.type) {
         case "banner":
           return (
-            <Pressable
-              accessibilityRole="button"
-              className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
+            <RetryBanner
+              className="mb-4"
+              message={item.message}
               onPress={() => {
                 setActionError(null);
                 void goalsQuery.refetch();
               }}
-            >
-              <Text variant="secondary" tone="destructive">
-                {item.message}
-              </Text>
-              <Text
-                variant="caption"
-                tone="destructive"
-                className="mt-1 opacity-80"
-              >
-                Tap to retry
-              </Text>
-            </Pressable>
+            />
           );
         case "tracking-header":
           return (
@@ -408,13 +399,7 @@ export function GoalsHubBody({
           );
         case "done-header":
           return (
-            <Text
-              variant="secondary"
-              weight="medium"
-              className="mb-2.5 uppercase tracking-wide"
-            >
-              Done · {item.count}
-            </Text>
+            <SectionLabel className="mb-2.5">Done · {item.count}</SectionLabel>
           );
         case "create-header":
           return (

@@ -1,12 +1,11 @@
 import { Pressable } from "react-native";
 
+import { EmptyState } from "@/components/ui/empty-state";
 import { Text } from "@/components/ui/text";
 
 /** Empty state row for entity detail list tabs. */
 export function EmptyRow({ text }: { readonly text: string }) {
-  return (
-    <Text className="px-3 py-4 text-sm text-muted-foreground">{text}</Text>
-  );
+  return <EmptyState text={text} />;
 }
 
 /** Tappable list row for notes/chats/links in entity detail tabs. */
@@ -29,11 +28,11 @@ export function LinkRow({
       onLongPress={onLongPress}
       onPress={onPress}
     >
-      <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
+      <Text variant="body" weight="medium" numberOfLines={1}>
         {title}
       </Text>
       {subtitle ? (
-        <Text className="mt-0.5 text-xs text-muted-foreground" numberOfLines={1}>
+        <Text variant="caption" tone="muted" className="mt-0.5" numberOfLines={1}>
           {subtitle}
         </Text>
       ) : null}

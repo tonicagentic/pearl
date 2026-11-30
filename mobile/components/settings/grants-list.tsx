@@ -9,6 +9,7 @@ import {
 } from "react-native";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
+import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
   authorizeConnection,
@@ -157,16 +158,15 @@ export function GrantsList() {
         </Text>
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={loading || busyId !== null}
+      <Button
+        label={loading ? "Loading…" : "Refresh grants"}
+        loading={loading}
+        loadingLabel="Loading…"
+        disabled={busyId !== null}
+        size="inline"
+        variant="quiet"
         onPress={() => void load()}
-        className="min-h-11 self-start justify-center rounded-[10px] bg-card px-4 disabled:opacity-50"
-      >
-        <Text variant="label" weight="regular">
-          {loading ? "Loading…" : "Refresh grants"}
-        </Text>
-      </Pressable>
+      />
 
       {loading && !grants ? (
         <ActivityIndicator accessibilityLabel="Loading grants" />

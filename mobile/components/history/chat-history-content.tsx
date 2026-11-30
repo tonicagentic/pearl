@@ -11,14 +11,13 @@ import {
   Platform,
   Pressable,
   Text,
-  TextInput,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
-import { FolderIcon, SearchIcon } from "lucide-react-native";
+import { FolderIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { ChatHistoryListIOS } from "@/components/history/chat-history-list";
@@ -29,14 +28,15 @@ import {
   DRAWER_ROW_PAD_X,
   DrawerChatRow,
 } from "@/components/navigation/drawer-rows";
-import { ProjectPickerModal } from "@/components/project-picker-modal";
-import { ThreadCostDrawer } from "@/components/thread-cost-drawer";
+import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
+import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { Icon } from "@/components/ui/icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
 } from "@/components/ui/matrix-dot-loader";
-import { OfflineBanner } from "@/components/offline-banner";
+import { SearchField } from "@/components/ui/text-field";
+import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
@@ -53,8 +53,6 @@ import {
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
 import {
   usePearlDrawerBackground,
-  usePearlForeground,
-  usePearlMutedBackground,
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
 import { useNetworkStatus } from "@/src/network-status";
@@ -115,11 +113,6 @@ export function ChatHistoryContent({
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const searchGen = useRef(0);
-  const mutedForeground = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = usePearlForeground();
-  const mutedColor = usePearlMutedBackground();
   const pageBackground = usePearlScreenBackground();
   const drawerBackground = usePearlDrawerBackground();
   const listBackground = isDrawer ? drawerBackground : pageBackground;
@@ -288,41 +281,19 @@ export function ChatHistoryContent({
     ],
   );
 
-  const searchField =
-    showInlineSearch ? (
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          marginHorizontal: isDrawer ? 20 : 16,
-          marginBottom: 8,
-          paddingHorizontal: 12,
-          height: 40,
-          borderRadius: 12,
-          backgroundColor: mutedColor,
-        }}
-      >
-        <Icon as={SearchIcon} className="size-4 text-muted-foreground" />
-        <TextInput
-          accessibilityLabel="Search history"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus={isDrawer}
-          clearButtonMode="while-editing"
-          onChangeText={search.setQueryText}
-          placeholder={isDrawer ? "Search" : "Search history"}
-          placeholderTextColor={mutedForeground}
-          style={{
-            flex: 1,
-            color: foregroundColor,
-            fontSize: 16,
-            paddingVertical: 0,
-          }}
-          value={search.query}
-        />
-      </View>
-    ) : null;
+  const searchField = showInlineSearch ? (
+    <SearchField
+      accessibilityLabel="Search history"
+      autoFocus={isDrawer}
+      onChangeText={search.setQueryText}
+      placeholder={isDrawer ? "Search" : "Search history"}
+      value={search.query}
+      containerStyle={{
+        marginHorizontal: isDrawer ? 20 : 16,
+        marginBottom: 8,
+      }}
+    />
+  ) : null;
 
   // Drawer: brand/nav/search scroll with the list. Page: search stays above.
   const scrollingHeader = isDrawer ? (

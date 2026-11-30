@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   Text,
@@ -15,6 +14,7 @@ import {
   ShareIcon,
   XIcon,
 } from "lucide-react-native";
+import { Image } from "@/components/ui/image";
 import { Icon } from "@/components/ui/icon";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { cn } from "@/lib/utils";
@@ -147,7 +147,7 @@ function FileBody({
               source={{ uri: trimmed }}
               accessibilityLabel={basename(path)}
               className="h-full w-full"
-              resizeMode="contain"
+              contentFit="contain"
             />
           </View>
         );

@@ -6,6 +6,11 @@ import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
 import { ObserveInteractiveMarker } from "@/src/observe";
 
+/** Prefer New Chat / Track when the drawer has no deeper path to restore. */
+export const unstable_settings = {
+  initialRouteName: "(home)",
+};
+
 const MAX_PANEL_WIDTH = 320;
 
 /**

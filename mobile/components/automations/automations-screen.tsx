@@ -8,18 +8,16 @@ import {
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { LegendList } from "@legendapp/list/react-native";
-import {
-  ClockIcon,
-  PlusIcon,
-  ZapIcon,
-  XIcon,
-} from "lucide-react-native";
+import { ClockIcon, PlusIcon, ZapIcon } from "lucide-react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { Button } from "@/components/ui/button";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import {
   deleteAutomationRequest,
@@ -34,7 +32,7 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 
-/** Automations list + Grok-style empty state. */
+/** Automations list + empty state — drawer hub chrome like Library / Projects. */
 export function AutomationsScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -47,7 +45,6 @@ export function AutomationsScreen() {
     | string
     | undefined;
   const card = useCSSVariable("--color-card") as string | undefined;
-  const border = useCSSVariable("--color-border") as string | undefined;
   const primary = useCSSVariable("--color-primary") as string | undefined;
 
   const listQuery = useQuery({
@@ -85,140 +82,104 @@ export function AutomationsScreen() {
     router.push(`/automations/edit?id=${encodeURIComponent(id)}`);
 
   return (
-    <View style={{ flex: 1, backgroundColor }}>
-      <View
-        style={{ paddingTop: insets.top + 8 }}
-        className="flex-row items-center justify-between px-4 pb-3"
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.navigate("/");
-          }}
-          className="size-10 items-center justify-center rounded-full bg-muted"
-        >
-          <Icon as={XIcon} className="size-5 text-foreground" />
-        </Pressable>
-        <Text variant="title" className="text-[17px]">
-          Automations
-        </Text>
-        <View className="size-10" />
-      </View>
-
-      {loading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={mutedFg ?? undefined} />
-        </View>
-      ) : showError ? (
-        <Pressable
-          className="mx-5 mt-6 rounded-2xl bg-destructive/10 px-4 py-3"
-          onPress={() => void listQuery.refetch()}
-        >
-          <Text tone="destructive">
-            {queryErrorMessage(listQuery.error, "Failed to load automations.")}
-          </Text>
-          <Text variant="caption" tone="destructive" className="mt-1 opacity-80">
-            Tap to retry
-          </Text>
-        </Pressable>
-      ) : rows.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-8 pb-24">
-          <View
-            style={{ backgroundColor: muted ?? card }}
-            className="mb-5 size-16 items-center justify-center rounded-full"
-          >
-            <View className="relative">
-              <Icon as={ClockIcon} className="size-7 text-foreground" />
-              <View className="absolute -bottom-1 -right-1 rounded-full bg-background p-0.5">
-                <Icon as={ZapIcon} className="size-3.5 text-foreground" />
+    <ScreenChrome
+      title="Automations"
+      leading="drawer"
+      actions={[
+        {
+          label: "New Automation",
+          systemImage: "plus",
+          icon: PlusIcon,
+          onPress: openNew,
+        },
+      ]}
+    >
+      <View style={{ flex: 1, backgroundColor }}>
+        {loading ? (
+          <View className="flex-1 items-center justify-center">
+            <ActivityIndicator color={mutedFg ?? undefined} />
+          </View>
+        ) : showError ? (
+          <RetryBanner
+            className="mx-5 mt-6"
+            message={queryErrorMessage(
+              listQuery.error,
+              "Failed to load automations.",
+            )}
+            onPress={() => void listQuery.refetch()}
+          />
+        ) : rows.length === 0 ? (
+          <View className="flex-1 items-center justify-center px-8 pb-24">
+            <View
+              style={{ backgroundColor: muted ?? card }}
+              className="mb-5 size-16 items-center justify-center rounded-full"
+            >
+              <View className="relative">
+                <Icon as={ClockIcon} className="size-7 text-foreground" />
+                <View className="absolute -bottom-1 -right-1 rounded-full bg-background p-0.5">
+                  <Icon as={ZapIcon} className="size-3.5 text-foreground" />
+                </View>
               </View>
             </View>
-          </View>
-          <Text variant="title" className="mb-2 text-center text-[20px]">
-            Start by adding an automation
-          </Text>
-          <Text
-            variant="secondary"
-            className="mb-8 text-center text-[15px] leading-5"
-          >
-            Schedule an automation to run any prompt and get reminded when it
-            completes
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New Automation"
-            onPress={openNew}
-            className="flex-row items-center gap-2 rounded-full border px-5 py-3"
-            style={{ borderColor: border ?? mutedFg }}
-          >
-            <Icon as={PlusIcon} className="size-4 text-foreground" />
-            <Text className="font-medium text-foreground">New Automation</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <LegendList
-          className="flex-1"
-          data={rows}
-          keyExtractor={(row) => row.id}
-          estimatedItemSize={88}
-          recycleItems
-          contentContainerStyle={{
-            paddingHorizontal: 16,
-            paddingBottom: hubListContentBottom({
-              withFab: true,
-              extra: Math.max(insets.bottom, 24),
-            }),
-          }}
-          renderItem={({ item: row }) => (
-            <AutomationRow
-              row={row}
-              cardColor={card ?? muted}
-              trackColor={primary}
-              busy={toggleMutation.isPending || deleteMutation.isPending}
-              onPress={() => openEdit(row.id)}
-              onToggle={(enabled) =>
-                toggleMutation.mutate({ id: row.id, enabled })
-              }
-              onDelete={() => {
-                Alert.alert(
-                  "Delete automation?",
-                  `Remove “${row.name}”? This cannot be undone.`,
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Delete",
-                      style: "destructive",
-                      onPress: () => deleteMutation.mutate(row.id),
-                    },
-                  ],
-                );
-              }}
+            <Text variant="title" className="mb-2 text-center">
+              Start by adding an automation
+            </Text>
+            <Text variant="secondary" className="mb-8 text-center">
+              Schedule an automation to run any prompt and get reminded when it
+              completes
+            </Text>
+            <Button
+              label="New Automation"
+              size="inline"
+              variant="secondary"
+              onPress={openNew}
             />
-          )}
-        />
-      )}
-
-      {rows.length > 0 ? (
-        <View
-          pointerEvents="box-none"
-          className="absolute inset-x-0 bottom-0 items-center"
-          style={{ paddingBottom: Math.max(insets.bottom, 16) }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New Automation"
-            onPress={openNew}
-            className="flex-row items-center gap-2 rounded-full border bg-background px-5 py-3"
-            style={{ borderColor: border ?? mutedFg }}
-          >
-            <Icon as={PlusIcon} className="size-4 text-foreground" />
-            <Text className="font-medium text-foreground">New Automation</Text>
-          </Pressable>
-        </View>
-      ) : null}
-    </View>
+          </View>
+        ) : (
+          <LegendList
+            className="flex-1"
+            data={rows}
+            keyExtractor={(row) => row.id}
+            estimatedItemSize={88}
+            recycleItems
+            contentContainerStyle={{
+              paddingHorizontal: 20,
+              paddingBottom: hubListContentBottom({
+                withFab: false,
+                extra: Math.max(insets.bottom, 24),
+              }),
+            }}
+            contentInsetAdjustmentBehavior="automatic"
+            renderItem={({ item: row }) => (
+              <AutomationRow
+                row={row}
+                cardColor={card ?? muted}
+                trackColor={primary}
+                busy={toggleMutation.isPending || deleteMutation.isPending}
+                onPress={() => openEdit(row.id)}
+                onToggle={(enabled) =>
+                  toggleMutation.mutate({ id: row.id, enabled })
+                }
+                onDelete={() => {
+                  Alert.alert(
+                    "Delete automation?",
+                    `Remove “${row.name}”? This cannot be undone.`,
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Delete",
+                        style: "destructive",
+                        onPress: () => deleteMutation.mutate(row.id),
+                      },
+                    ],
+                  );
+                }}
+              />
+            )}
+          />
+        )}
+      </View>
+    </ScreenChrome>
   );
 }
 
@@ -247,30 +208,28 @@ function AutomationRow({
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onPress}
       onLongPress={onDelete}
+      onPress={onPress}
       className="mb-3 flex-row items-center gap-3 rounded-2xl px-4 py-3.5"
       style={{ backgroundColor: cardColor }}
     >
-      <View className="size-10 items-center justify-center rounded-full bg-muted">
-        <Icon as={ZapIcon} className="size-5 text-foreground" />
-      </View>
-      <View className="min-w-0 flex-1">
-        <Text className="font-semibold" numberOfLines={1}>
+      <View className="min-w-0 flex-1 gap-0.5">
+        <Text variant="body" weight="medium" numberOfLines={1}>
           {row.name}
         </Text>
-        <Text variant="caption" className="mt-0.5 text-muted-foreground" numberOfLines={2}>
-          {row.scheduleSummary}
+        <Text variant="caption" tone="muted" numberOfLines={1}>
+          {row.triggerLabel}
         </Text>
       </View>
       <Switch
-        value={localEnabled}
+        accessibilityLabel={localEnabled ? "Disable" : "Enable"}
         disabled={busy}
-        onValueChange={(next) => {
-          setLocalEnabled(next);
-          onToggle(next);
+        onValueChange={(enabled) => {
+          setLocalEnabled(enabled);
+          onToggle(enabled);
         }}
-        trackColor={{ false: undefined, true: trackColor ?? "#34C759" }}
+        trackColor={{ true: trackColor }}
+        value={localEnabled}
       />
     </Pressable>
   );

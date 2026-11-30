@@ -59,7 +59,8 @@ import { cn } from "@/lib/utils";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
 import { Volume2Icon } from "lucide-react-native";
-import { Pressable, View, Image as RNImage, ScrollView } from "react-native";
+import { Pressable, View, ScrollView } from "react-native";
+import { Image as RNImage } from "@/components/ui/image";
 import Svg, {
   Circle,
   Line,
@@ -811,7 +812,7 @@ export const chatRegistry: ComponentRegistry = {
           typeof element.props.alt === "string" ? element.props.alt : undefined
         }
         className="border-border/50 h-48 w-full rounded-lg border"
-        resizeMode="cover"
+        contentFit="cover"
       />
     );
   },
@@ -862,7 +863,7 @@ export const chatRegistry: ComponentRegistry = {
                   source={{ uri: image }}
                   accessibilityLabel={asString(item.title)}
                   className="border-border/50 h-16 w-16 shrink-0 rounded-lg border"
-                  resizeMode="cover"
+                  contentFit="cover"
                 />
               ) : null}
               <View className="min-w-0 flex-1 flex-col gap-0.5">
@@ -1006,7 +1007,7 @@ export const chatRegistry: ComponentRegistry = {
             source={{ uri: image }}
             accessibilityLabel={asString(element.props.title)}
             className="border-border/50 h-40 w-full rounded-lg border"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : null}
         {infobox.length > 0 ? (
@@ -1940,7 +1941,7 @@ export const chatRegistry: ComponentRegistry = {
             source={{ uri: image }}
             accessibilityLabel={asString(element.props.resort)}
             className="border-border/50 h-40 w-full rounded-lg border"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : null}
         {element.props.summary ? (
@@ -2136,7 +2137,7 @@ export const chatRegistry: ComponentRegistry = {
                     source={{ uri: image }}
                     accessibilityLabel=""
                     className="border-border/50 h-14 w-14 shrink-0 rounded-lg border"
-                    resizeMode="cover"
+                    contentFit="cover"
                   />
                 ) : null}
                 <View className="min-w-0 flex-1 flex-col gap-0.5">

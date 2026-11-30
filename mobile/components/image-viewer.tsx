@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Modal,
   Pressable,
   View,
   useWindowDimensions,
 } from "react-native";
+import { Image } from "@/components/ui/image";
 import {
   FlatList,
   Gesture,
@@ -535,7 +535,7 @@ function ZoomableImagePage({
               ...(item.headers ? { headers: item.headers } : {}),
             }}
             style={{ width, height }}
-            resizeMode="contain"
+            contentFit="contain"
             accessibilityLabel={item.title}
           />
         </Animated.View>

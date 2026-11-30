@@ -8,7 +8,7 @@ export type PillSubnavTab<T extends string = string> = {
   readonly label: string;
 };
 
-/** Shared horizontal pill tabs (Finances / Track / Goal / Project). */
+/** Shared horizontal pill tabs (Finances / Track / Goal / Project / Library). */
 export function HorizontalPillSubnav<T extends string>({
   tabs,
   value,
@@ -43,10 +43,9 @@ export function HorizontalPillSubnav<T extends string>({
             )}
           >
             <Text
-              className={cn(
-                "text-sm font-medium",
-                selected ? "text-foreground" : "text-muted-foreground",
-              )}
+              variant="secondary"
+              weight="medium"
+              tone={selected ? "default" : "muted"}
             >
               {label}
             </Text>

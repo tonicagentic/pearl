@@ -13,7 +13,7 @@ export default function NotesStackLayout() {
   return (
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
-        <Stack.Screen name="index" options={{ title: "Notes" }} />
+        <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="[id]" options={{ title: "Note" }} />
       </Stack>
     </DrawerScene>

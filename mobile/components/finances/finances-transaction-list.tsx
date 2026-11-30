@@ -11,7 +11,6 @@ import {
   Pressable,
   ScrollView,
   SectionList,
-  TextInput,
   View,
   type StyleProp,
   type ViewStyle,
@@ -19,6 +18,7 @@ import {
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
@@ -449,60 +449,35 @@ export function FinancesTransactionList({
           </Text>
         </View>
       ) : null}
-      <TextInput
+      <TextField
+            size="compact"
         value={searchDraft}
         onChangeText={setSearchDraft}
         placeholder="Search transactions"
-        placeholderTextColor={mutedColor}
-        style={{
-          borderWidth: 1,
-          borderColor,
-          borderRadius: 8,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          color: foregroundColor,
-          backgroundColor: cardColor ?? backgroundColor,
-        }}
       />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Text variant="caption" tone="muted">
             From (YYYY-MM-DD)
           </Text>
-          <TextInput
+          <TextField
+            size="compact"
             value={effectiveFilters.from ?? ""}
             onChangeText={(v) => setDateFilter("from", v.trim())}
             placeholder="2026-01-01"
-            placeholderTextColor={mutedColor}
             autoCapitalize="none"
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-            }}
           />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
           <Text variant="caption" tone="muted">
             To (YYYY-MM-DD)
           </Text>
-          <TextInput
+          <TextField
+            size="compact"
             value={effectiveFilters.to ?? ""}
             onChangeText={(v) => setDateFilter("to", v.trim())}
             placeholder="2026-12-31"
-            placeholderTextColor={mutedColor}
             autoCapitalize="none"
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-            }}
           />
         </View>
       </View>
@@ -603,14 +578,6 @@ export function FinancesTransactionList({
                     <Pressable
                       disabled={busyId === detail.id}
                       onPress={() => setDetailMerchantId("")}
-                      style={{
-                        borderWidth: 1,
-                        borderColor,
-                        borderRadius: 999,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        opacity: detailMerchantId ? 0.7 : 1,
-                      }}
                     >
                       <Text variant="caption">No merchant</Text>
                     </Pressable>
@@ -619,14 +586,6 @@ export function FinancesTransactionList({
                         key={m.id}
                         disabled={busyId === detail.id}
                         onPress={() => setDetailMerchantId(m.id)}
-                        style={{
-                          borderWidth: 1,
-                          borderColor,
-                          borderRadius: 999,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          opacity: detailMerchantId === m.id ? 1 : 0.7,
-                        }}
                       >
                         <Text variant="caption">{m.name}</Text>
                       </Pressable>
@@ -641,13 +600,6 @@ export function FinancesTransactionList({
                 <Pressable
                   disabled={busyId === detail.id}
                   onPress={() => setCategoryPickerOpen(true)}
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 12,
-                  }}
                 >
                   <Text variant="body">
                     {selectedCategory
@@ -672,14 +624,6 @@ export function FinancesTransactionList({
                     <Pressable
                       disabled={busyId === detail.id}
                       onPress={() => setDetailBillId("")}
-                      style={{
-                        borderWidth: 1,
-                        borderColor,
-                        borderRadius: 999,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        opacity: detailBillId ? 0.7 : 1,
-                      }}
                     >
                       <Text variant="caption">No bill</Text>
                     </Pressable>
@@ -688,14 +632,6 @@ export function FinancesTransactionList({
                         key={b.id}
                         disabled={busyId === detail.id}
                         onPress={() => setDetailBillId(b.id)}
-                        style={{
-                          borderWidth: 1,
-                          borderColor,
-                          borderRadius: 999,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          opacity: detailBillId === b.id ? 1 : 0.7,
-                        }}
                       >
                         <Text variant="caption">{b.name}</Text>
                       </Pressable>
@@ -712,14 +648,6 @@ export function FinancesTransactionList({
                     <Pressable
                       disabled={busyId === detail.id}
                       onPress={() => setDetailCounterpartyId("")}
-                      style={{
-                        borderWidth: 1,
-                        borderColor,
-                        borderRadius: 999,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        opacity: detailCounterpartyId ? 0.7 : 1,
-                      }}
                     >
                       <Text variant="caption">Not a transfer</Text>
                     </Pressable>
@@ -730,14 +658,6 @@ export function FinancesTransactionList({
                           key={a.id}
                           disabled={busyId === detail.id}
                           onPress={() => setDetailCounterpartyId(a.id)}
-                          style={{
-                            borderWidth: 1,
-                            borderColor,
-                            borderRadius: 999,
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            opacity: detailCounterpartyId === a.id ? 1 : 0.7,
-                          }}
                         >
                           <Text variant="caption">{a.name}</Text>
                         </Pressable>
@@ -749,21 +669,12 @@ export function FinancesTransactionList({
                 <Text variant="caption" tone="muted">
                   Why (optional)
                 </Text>
-                <TextInput
+                <TextField
+            size="compact"
                   value={detailWhy}
                   onChangeText={setDetailWhy}
                   placeholder="Short note"
-                  placeholderTextColor={mutedColor}
                   multiline
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    minHeight: 72,
-                    color: foregroundColor,
-                  }}
                 />
               </View>
             </ScrollView>
@@ -841,35 +752,18 @@ export function FinancesTransactionList({
             </Text>
           </Pressable>
         </View>
-        <TextInput
+        <TextField
+            size="compact"
           value={categorySearch}
           onChangeText={setCategorySearch}
           placeholder="Search code or name"
-          placeholderTextColor={mutedColor}
           autoCapitalize="none"
-          style={{
-            borderWidth: 1,
-            borderColor,
-            borderRadius: 8,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            marginBottom: 12,
-            color: foregroundColor,
-          }}
         />
         <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 24 }}>
           <Pressable
             onPress={() => {
               setDetailCategoryId("");
               setCategoryPickerOpen(false);
-            }}
-            style={{
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 10,
-              paddingHorizontal: 12,
-              paddingVertical: 12,
-              opacity: detailCategoryId ? 0.75 : 1,
             }}
           >
             <Text variant="body" weight="medium">
@@ -892,16 +786,6 @@ export function FinancesTransactionList({
                   onPress={() => {
                     setDetailCategoryId(c.id);
                     setCategoryPickerOpen(false);
-                  }}
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 12,
-                    backgroundColor:
-                      detailCategoryId === c.id ? cardColor : undefined,
-                    opacity: detailCategoryId === c.id ? 1 : 0.85,
                   }}
                 >
                   <Text variant="body" weight="medium">
@@ -974,17 +858,6 @@ export function FinancesTransactionList({
             <Pressable
               key={account.id}
               onPress={() => selectAccount(account)}
-              style={{
-                borderWidth: 1,
-                borderColor,
-                borderRadius: 12,
-                paddingHorizontal: 14,
-                paddingVertical: 14,
-                backgroundColor: cardColor ?? backgroundColor,
-                flexDirection: "row",
-                justifyContent: "space-between",
-                gap: 12,
-              }}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text variant="body" weight="medium" numberOfLines={1}>

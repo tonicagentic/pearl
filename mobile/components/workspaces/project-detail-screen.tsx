@@ -43,6 +43,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { LiquidGlassAddFab } from "@/components/ui/liquid-glass-add-fab";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
@@ -1346,9 +1347,7 @@ export function ProjectDetailScreen({
           >
             {tab === "details" ? (
               <View className="gap-2">
-                <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Instructions
-                </Text>
+                <SectionLabel>Instructions</SectionLabel>
                 <TextInput
                   className="min-h-28 text-sm text-foreground"
                   multiline
@@ -1375,20 +1374,17 @@ export function ProjectDetailScreen({
             {tab === "sources" ? (
               <View className="gap-6">
                 <View className="gap-2">
-                  <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Sandbox
-                  </Text>
+                  <SectionLabel>Sandbox</SectionLabel>
                   <View className="overflow-hidden rounded-xl border border-border/40">
                     {workspace?.project.driveName ? (
                       <View className="min-h-11 justify-center px-3 py-3">
-                        <Text
-                          className="text-sm font-medium text-foreground"
-                          numberOfLines={1}
-                        >
+                        <Text variant="body" weight="medium" numberOfLines={1}>
                           Project workspace
                         </Text>
                         <Text
-                          className="mt-0.5 text-xs text-muted-foreground"
+                          variant="caption"
+                          tone="muted"
+                          className="mt-0.5"
                           numberOfLines={2}
                         >
                           Shared across every chat in this project
@@ -1402,11 +1398,9 @@ export function ProjectDetailScreen({
 
                 <View className="gap-2">
                   <View className="flex-row items-center justify-between">
-                    <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                      Resources
-                    </Text>
+                    <SectionLabel>Resources</SectionLabel>
                     <Pressable onPress={openResourcesMenu}>
-                      <Text className="text-sm text-muted-foreground">
+                      <Text variant="secondary" tone="muted">
                         + Add…
                       </Text>
                     </Pressable>

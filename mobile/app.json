@@ -31,7 +31,13 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "Pearl uses the microphone so you can talk during a live conversation.",
         "NSAppTransportSecurity": {
-          "NSAllowsLocalNetworking": true
+          "NSAllowsLocalNetworking": true,
+          "NSExceptionDomains": {
+            "pearl.localhost": {
+              "NSExceptionAllowsInsecureHTTPLoads": true,
+              "NSIncludesSubdomains": true
+            }
+          }
         }
       },
       "buildNumber": "2"
@@ -119,7 +125,8 @@
             "backgroundColor": "#141414"
           }
         }
-      ]
+      ],
+      "expo-image"
     ],
     "scheme": "pearl",
     "runtimeVersion": {
