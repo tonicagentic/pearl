@@ -34,8 +34,9 @@ function PearlDrawerNavigator() {
         drawerType: "back",
         overlayColor: "transparent",
         swipeEnabled,
-        // Full-width L→R when unlocked; zero edge while a stack can go back.
-        swipeEdgeWidth: swipeEnabled ? windowWidth : 0,
+        // Left-edge only so home overview (and other) horizontal pagers can
+        // own center/right swipes. Zero while a nested stack can go back.
+        swipeEdgeWidth: swipeEnabled ? 36 : 0,
         drawerStyle: {
           width: panelWidth,
           backgroundColor: drawerBackground,

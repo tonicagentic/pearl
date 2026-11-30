@@ -24,6 +24,8 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
+import { HomeOverviewProvider } from "@/components/home/home-overview-context";
+import { HomeOverviewTitleCarousel } from "@/components/home/home-overview-title-carousel";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
@@ -46,8 +48,8 @@ import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
 /**
- * Mail-style home: history sidebar left; empty new chat shows Tasks / Projects /
- * Goals / Notes in the thread welcome. An active Pearl chat shows New chat +
+ * Mail-style home: history sidebar left; empty new chat shows Today / Projects /
+ * Goals in the thread welcome. An active Pearl chat shows New chat +
  * thread details on the right. Profile lives in the drawer dock.
  */
 export function MailHomeScreen() {
@@ -438,69 +440,75 @@ export function MailHomeScreen() {
     threadMenuItems,
   ]);
 
+  const overviewTitleSlot =
+    projectTitleSlot ??
+    (!showPearlThreadChrome ? <HomeOverviewTitleCarousel /> : null);
+
   return (
-    <View style={{ flex: 1, backgroundColor }}>
-      <ScreenChrome
-        wrapBody={false}
-        leading="history"
-        titleSlot={projectTitleSlot}
-        actions={chromeActions}
-      >
-        <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
-          {!billingReady ? (
-            <BillingGateScreen onReady={markBillingReady} />
-          ) : (
-            <ChatScreen embedded />
-          )}
-        </View>
+    <HomeOverviewProvider>
+      <View style={{ flex: 1, backgroundColor }}>
+        <ScreenChrome
+          wrapBody={false}
+          leading="history"
+          titleSlot={overviewTitleSlot}
+          actions={chromeActions}
+        >
+          <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
+            {!billingReady ? (
+              <BillingGateScreen onReady={markBillingReady} />
+            ) : (
+              <ChatScreen embedded />
+            )}
+          </View>
 
-        {billingReady && guestHasThread ? <SignInForNewChatCard /> : null}
+          {billingReady && guestHasThread ? <SignInForNewChatCard /> : null}
 
-        <ThreadCostDrawer
-          open={costOpen}
-          events={costEvents}
-          onClose={() => {
-            setCostOpen(false);
-            setCostEvents([]);
-          }}
-        />
-        <ProjectPickerModal
-          open={projectPickerOpen}
-          onClose={() => setProjectPickerOpen(false)}
-          onSelect={(project) => {
-            const chatId = activeChatId;
-            setProjectPickerOpen(false);
-            if (!chatId) return;
-            setActiveProjectId(project.id);
-            setProjectLabel(project.name);
-            void setChatProject(chatId, project.id).catch(() => {
-              Alert.alert(
-                "Could not update project",
-                "Check your connection and try again.",
-              );
-            });
-          }}
-        />
-        <CreateTaskModal
-          open={createTaskOpen}
-          onClose={() => setCreateTaskOpen(false)}
-          onCreated={() => {
-            setCreateTaskOpen(false);
-            void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-          }}
-        />
-        <CreateProjectModal
-          open={createProjectOpen}
-          onClose={() => setCreateProjectOpen(false)}
-          onCreated={(project) => {
-            setCreateProjectOpen(false);
-            void queryClient.invalidateQueries({
-              queryKey: queryKeys.projects,
-            });
-            router.push(overviewProjectHref(project.id));
-          }}
-        />
-      </ScreenChrome>
-    </View>
+          <ThreadCostDrawer
+            open={costOpen}
+            events={costEvents}
+            onClose={() => {
+              setCostOpen(false);
+              setCostEvents([]);
+            }}
+          />
+          <ProjectPickerModal
+            open={projectPickerOpen}
+            onClose={() => setProjectPickerOpen(false)}
+            onSelect={(project) => {
+              const chatId = activeChatId;
+              setProjectPickerOpen(false);
+              if (!chatId) return;
+              setActiveProjectId(project.id);
+              setProjectLabel(project.name);
+              void setChatProject(chatId, project.id).catch(() => {
+                Alert.alert(
+                  "Could not update project",
+                  "Check your connection and try again.",
+                );
+              });
+            }}
+          />
+          <CreateTaskModal
+            open={createTaskOpen}
+            onClose={() => setCreateTaskOpen(false)}
+            onCreated={() => {
+              setCreateTaskOpen(false);
+              void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+            }}
+          />
+          <CreateProjectModal
+            open={createProjectOpen}
+            onClose={() => setCreateProjectOpen(false)}
+            onCreated={(project) => {
+              setCreateProjectOpen(false);
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.projects,
+              });
+              router.push(overviewProjectHref(project.id));
+            }}
+          />
+        </ScreenChrome>
+      </View>
+    </HomeOverviewProvider>
   );
 }

@@ -39,6 +39,10 @@ jest.mock("@/src/network-status", () => ({
   useNetworkStatus: () => ({ offline: false }),
 }));
 
+jest.mock("@/src/navigation-theme", () => ({
+  usePearlForeground: () => "#111111",
+}));
+
 jest.mock("@/components/home/today-hub-body", () => {
   const { Text, View } = require("react-native");
   return {
@@ -48,13 +52,6 @@ jest.mock("@/components/home/today-hub-body", () => {
         <Text>Today agenda</Text>
       </View>
     ),
-  };
-});
-
-jest.mock("@/components/tasks/tasks-hub-body", () => {
-  const { Text } = require("react-native");
-  return {
-    TasksHubBody: () => <Text>Inbox</Text>,
   };
 });
 
@@ -93,6 +90,75 @@ jest.mock("@/components/projects/projects-hub-body", () => {
   };
 });
 
+// Single-label title strip + active-only body so tests can switch pages without
+// fighting the infinite buffer clones.
+jest.mock("@/components/home/home-overview-title-carousel", () => {
+  const ReactLocal = require("react");
+  const { Pressable, Text, View } = require("react-native");
+  const {
+    useHomeOverview,
+  } = require("@/components/home/home-overview-context");
+  return {
+    HomeOverviewTitleCarousel: () => {
+      const { pages, index, setIndex } = useHomeOverview();
+      return ReactLocal.createElement(
+        View,
+        { testID: "home-overview-title-carousel" },
+        pages.map(
+          (
+            page: { key: string; label: string },
+            pageIndex: number,
+          ) =>
+            ReactLocal.createElement(
+              Pressable,
+              {
+                key: page.key,
+                accessibilityRole: "button",
+                accessibilityLabel: page.label,
+                accessibilityState: { selected: pageIndex === index },
+                onPress: () => setIndex(pageIndex, "tap"),
+              },
+              ReactLocal.createElement(Text, null, page.label),
+            ),
+        ),
+      );
+    },
+  };
+});
+
+jest.mock("@/components/home/home-overview-pager", () => {
+  const ReactLocal = require("react");
+  const { View } = require("react-native");
+  const {
+    useHomeOverview,
+  } = require("@/components/home/home-overview-context");
+  const { TodayHubBody } = require("@/components/home/today-hub-body");
+  const { ProjectsHubBody } = require("@/components/projects/projects-hub-body");
+  const { GoalsHubBody } = require("@/components/goals/goals-hub-body");
+  const { overviewProjectHref } = require("@/src/overview-ui");
+  return {
+    HomeOverviewPager: () => {
+      const { page } = useHomeOverview();
+      return ReactLocal.createElement(
+        View,
+        { testID: "home-overview-pager" },
+        page === "today"
+          ? ReactLocal.createElement(TodayHubBody, null)
+          : null,
+        page === "projects"
+          ? ReactLocal.createElement(ProjectsHubBody, {
+              projectHref: overviewProjectHref,
+            })
+          : null,
+        page === "goals"
+          ? ReactLocal.createElement(GoalsHubBody, null)
+          : null,
+      );
+    },
+  };
+});
+
+import { resetHomeOverviewIndex } from "@/components/home/home-overview-context";
 import { TrackScreen } from "@/components/home/track-screen";
 
 function createClient() {
@@ -109,6 +175,7 @@ describe("Overview screen UI", () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockNavigate.mockClear();
+    resetHomeOverviewIndex();
     client = createClient();
   });
 
@@ -117,7 +184,7 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders Today by default with greeting, and no Automations", async () => {
+  it("renders Today by default with greeting, and no Tasks pill", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -129,16 +196,15 @@ describe("Overview screen UI", () => {
     expect(screen.getByText("Today")).toBeTruthy();
     expect(screen.getByText("Projects")).toBeTruthy();
     expect(screen.getByText("Goals")).toBeTruthy();
-    expect(screen.getByText("Tasks")).toBeTruthy();
+    expect(screen.queryByText("Tasks")).toBeNull();
     expect(screen.getByText("Today agenda")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("2 projects.")).toBeNull();
-    expect(screen.queryByText("Inbox")).toBeNull();
     expect(screen.queryByText("Tracking")).toBeNull();
     expect(screen.queryByText("Automations")).toBeNull();
   });
 
-  it("hides greeting on Projects and switches Goals and Tasks", async () => {
+  it("hides greeting on Projects and switches Goals", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -159,11 +225,6 @@ describe("Overview screen UI", () => {
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
       expect(screen.getByText("Tracking")).toBeTruthy();
-    });
-
-    fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
-    await waitFor(() => {
-      expect(screen.getByText("Inbox")).toBeTruthy();
     });
   });
 

@@ -1,5 +1,4 @@
 import { UserMessageAttachments } from "@/components/assistant-ui/elements/attachment.aui";
-import { ComposerChromeContext } from "@/components/assistant-ui/elements/composer-chrome";
 import {
   COMPOSER_EDGE,
   LIQUID_GLASS_SHADOW_DARK,
@@ -137,7 +136,6 @@ import {
   type NativeSyntheticEvent,
   Platform,
   Pressable,
-  ScrollView,
   Share,
   useColorScheme,
   View,
@@ -145,13 +143,10 @@ import {
 } from "react-native";
 import { Text, textVariants } from "@/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { KeyboardController } from "@/src/keyboard-controller";
 import Animated, {
   Extrapolation,
   interpolate,
-  useAnimatedScrollHandler,
   useAnimatedStyle,
-  useSharedValue,
 } from "react-native-reanimated";
 
 const isNewChatView = (s: AssistantState) =>
@@ -856,79 +851,27 @@ export const Thread: FC<ThreadProps> = ({
 const DefaultWelcome: FC = () => null;
 
 const AndroidWelcome: FC = () => {
-  const insets = useSafeAreaInsets();
-  const bottomClearance = Math.max(insets.bottom, 12) + 140;
+  // Vertical scroll lives inside each home overview page so the horizontal
+  // pager can own swipe gestures without fighting an outer ScrollView.
   return (
-    <ScrollView
-      style={{ flex: 1 }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        paddingBottom: bottomClearance,
-      }}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      showsVerticalScrollIndicator
-    >
+    <View style={{ flex: 1 }}>
       <WelcomeSlot />
-    </ScrollView>
+    </View>
   );
 };
 
 const IosWelcome: FC = () => {
-  const insets = useSafeAreaInsets();
   const keyboardHeight = useContext(KeyboardHeightContext)!;
-  const chromeApi = useContext(ComposerChromeContext);
-  // Only rubber-band overscroll (negative Y) — positive offsets must not be
-  // re-applied as translateY or the overview cannot scroll.
-  const overscrollY = useSharedValue(0);
   const fadeStyle = useAnimatedStyle(() => ({
     // Fade any custom welcome content before the shrinking viewport moves it.
     opacity: interpolate(keyboardHeight.value, [0, 100], [1, 0], Extrapolation.CLAMP),
   }));
-  const overscrollStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: overscrollY.value }],
-  }));
-  const onDismissScroll = useAnimatedScrollHandler({
-    onScroll: (event) => {
-      overscrollY.value = Math.min(0, event.contentOffset.y);
-    },
-  });
-  const onDismissScrollEndDrag = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!KeyboardController.isVisible()) return;
-      const { contentOffset, velocity } = event.nativeEvent;
-      if (contentOffset.y < -28 || (velocity?.y ?? 0) < -0.6) {
-        chromeApi?.collapseNow();
-        void KeyboardController.dismiss();
-      }
-    },
-    [chromeApi],
-  );
-  // Clear the floating composer (+ a little air) so Goals / Tasks lists can
-  // scroll all the way past Ask anything.
-  const bottomClearance = Math.max(insets.bottom, 12) + 140;
-  // Empty new-chat has no message FlatList — this bounce scroll owns interactive
-  // keyboard dismiss over the transcript area (composer has its own twin).
+  // Flex shell (not ScrollView) so HomeOverviewPager owns horizontal swipes.
+  // Per-page vertical ScrollViews keep composer clearance + keyboard dismiss.
   return (
-    <Animated.ScrollView
-      style={{ flex: 1 }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        paddingBottom: bottomClearance,
-      }}
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      alwaysBounceVertical
-      bounces
-      showsVerticalScrollIndicator
-      scrollEventThrottle={16}
-      onScroll={onDismissScroll}
-      onScrollEndDrag={onDismissScrollEndDrag}
-    >
-      <Animated.View style={[overscrollStyle, fadeStyle]}>
-        <WelcomeSlot />
-      </Animated.View>
-    </Animated.ScrollView>
+    <Animated.View style={[{ flex: 1 }, fadeStyle]}>
+      <WelcomeSlot />
+    </Animated.View>
   );
 };
 
