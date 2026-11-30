@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { MoreHorizontalIcon, SquarePenIcon } from "lucide-react-native";
+import { MoreHorizontalIcon, PlusIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { revealChatThread } from "@/components/chat-history-push";
@@ -17,8 +17,8 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
+import { EntityChatFab } from "@/components/entity-detail/entity-chat-fab";
 import { useEntityDetailChrome } from "@/components/entity-detail/use-entity-detail-chrome";
-import { GoalAddFab } from "@/components/goals/goal-add-fab";
 import { GoalChatComposeSheet } from "@/components/goals/goal-chat-compose-sheet";
 import { GoalChatsTab } from "@/components/goals/goal-detail/chats-tab";
 import { GoalDetailsTab } from "@/components/goals/goal-detail/details-tab";
@@ -607,15 +607,50 @@ export function GoalDetailScreen({
     ]);
   }, [completeLabel, confirmDelete, title, toggleDone]);
 
+  const goalAddItems = useMemo(
+    () => [
+      {
+        label: "Add update",
+        systemImage: "text.badge.plus" as const,
+        onPress: promptNewUpdate,
+      },
+      {
+        label: "Add task",
+        systemImage: "checklist" as const,
+        onPress: () => setCreateTaskOpen(true),
+      },
+      {
+        label: "Add note",
+        systemImage: "note.text" as const,
+        onPress: createNote,
+      },
+    ],
+    [createNote, promptNewUpdate],
+  );
+
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     if (workspace === null && !error) return [];
     return [
       {
-        label: "New chat",
-        systemImage: "square.and.pencil",
-        icon: SquarePenIcon,
-        onPress: openChatCompose,
-        disabled: busy,
+        type: "menu",
+        label: "Add",
+        systemImage: "plus",
+        icon: PlusIcon,
+        hidden: busy,
+        onPress: () => {
+          Alert.alert("New", undefined, [
+            ...goalAddItems.map((item) => ({
+              text: item.label,
+              onPress: item.onPress,
+            })),
+            { text: "Cancel", style: "cancel" as const },
+          ]);
+        },
+        items: goalAddItems.map((item) => ({
+          label: item.label,
+          systemImage: item.systemImage as never,
+          onPress: item.onPress,
+        })),
       },
       {
         type: "menu",
@@ -644,7 +679,7 @@ export function GoalDetailScreen({
     confirmDelete,
     done,
     error,
-    openChatCompose,
+    goalAddItems,
     openOverflow,
     toggleDone,
     workspace,
@@ -787,11 +822,7 @@ export function GoalDetailScreen({
           </ScrollView>
         ) : null}
 
-        <GoalAddFab
-          onAddUpdate={promptNewUpdate}
-          onAddTask={() => setCreateTaskOpen(true)}
-          onAddNote={createNote}
-        />
+        <EntityChatFab onPress={openChatCompose} disabled={busy} />
       </View>
 
       <CreateTaskModal

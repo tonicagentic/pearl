@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon, type LucideIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
@@ -14,16 +14,18 @@ const FAB_SIZE = 56;
 /** List padding so rows clear the Magic Plus FAB. */
 export const TASK_MAGIC_PLUS_CLEARANCE = FAB_SIZE + 28;
 
-/** Bottom-right liquid-glass + control for Tasks / Goals. */
+/** Bottom-right liquid-glass FAB (plus by default; compose for entity new-chat). */
 export function TaskMagicPlusFab({
   onPress,
   accessibilityLabel = "New task",
   hidden = false,
+  icon = PlusIcon,
 }: {
   readonly onPress: () => void;
   readonly accessibilityLabel?: string;
   /** Hide while the quick-add sheet is open so it cannot steal touches. */
   readonly hidden?: boolean;
+  readonly icon?: LucideIcon;
 }) {
   const insets = useSafeAreaInsets();
   const cardColor = usePearlCardBackground();
@@ -57,11 +59,7 @@ export function TaskMagicPlusFab({
           style={styles.shell}
           contentStyle={styles.content}
         >
-          <Icon
-            as={PlusIcon}
-            size={26}
-            color={foregroundColor ?? "#111111"}
-          />
+          <Icon as={icon} size={26} color={foregroundColor ?? "#111111"} />
         </LiquidGlassShell>
       </Pressable>
     </View>

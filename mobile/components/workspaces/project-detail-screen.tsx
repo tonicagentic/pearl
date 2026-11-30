@@ -21,7 +21,7 @@ import {
   CheckIcon,
   FolderIcon,
   MoreHorizontalIcon,
-  SquarePenIcon,
+  PlusIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
@@ -29,6 +29,7 @@ import { useCSSVariable } from "uniwind";
 import { ActivityUpdatesSection } from "@/components/activity-updates-section";
 import { EntityChatComposeSheet } from "@/components/chat/entity-chat-compose-sheet";
 import { revealChatThread } from "@/components/chat-history-push";
+import { EntityChatFab } from "@/components/entity-detail/entity-chat-fab";
 import { useEntityDetailChrome } from "@/components/entity-detail/use-entity-detail-chrome";
 import {
   ScreenChrome,
@@ -42,7 +43,6 @@ import {
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
 import { Icon } from "@/components/ui/icon";
-import { LiquidGlassAddFab } from "@/components/ui/liquid-glass-add-fab";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
@@ -110,7 +110,7 @@ import { fetchWorkbenchPins } from "@/src/workbench-client";
 export type { ProjectEntryFrom };
 
 type ProjectTab =
-  | "details"
+  | "overview"
   | "updates"
   | "tasks"
   | "goals"
@@ -119,7 +119,7 @@ type ProjectTab =
   | "sources";
 
 const PROJECT_TABS: readonly PillSubnavTab<ProjectTab>[] = [
-  { key: "details", label: "Details" },
+  { key: "overview", label: "Overview" },
   { key: "updates", label: "Updates" },
   { key: "tasks", label: "Tasks" },
   { key: "goals", label: "Goals" },
@@ -218,7 +218,7 @@ export function ProjectDetailScreen({
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
   const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
-    useEntityDetailChrome<ProjectTab>("details");
+    useEntityDetailChrome<ProjectTab>("overview");
   const [datesOpen, setDatesOpen] = useState(false);
   const [draftStartDate, setDraftStartDate] = useState("");
   const [draftTargetDate, setDraftTargetDate] = useState("");
@@ -803,10 +803,24 @@ export function ProjectDetailScreen({
     if (!workspace && !error) return [];
     return [
       {
-        label: "New chat",
-        systemImage: "square.and.pencil",
-        icon: SquarePenIcon,
-        onPress: openChatCompose,
+        type: "menu",
+        label: "Add",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: () => {
+          Alert.alert("New", undefined, [
+            ...projectAddItems.map((item) => ({
+              text: item.label,
+              onPress: item.onPress,
+            })),
+            { text: "Cancel", style: "cancel" as const },
+          ]);
+        },
+        items: projectAddItems.map((item) => ({
+          label: item.label,
+          systemImage: item.systemImage as never,
+          onPress: item.onPress,
+        })),
       },
       {
         type: "menu",
@@ -824,7 +838,7 @@ export function ProjectDetailScreen({
         ],
       },
     ];
-  }, [confirmDelete, error, openChatCompose, openOverflow, workspace]);
+  }, [confirmDelete, error, openOverflow, projectAddItems, workspace]);
 
   const patchProjectFields = useCallback(
     (
@@ -1246,40 +1260,6 @@ export function ProjectDetailScreen({
             />
           </View>
 
-          <View className="flex-row flex-wrap gap-1.5">
-            <PropertyPill
-              label={statusLabel(projectStatus)}
-              onPress={pickStatus}
-            />
-            <PropertyPill
-              label={priorityLabel(projectPriority)}
-              onPress={pickPriority}
-            />
-            <PropertyPill
-              label={formatDatePill(
-                projectStartDate,
-                projectTargetDate,
-                projectStatus === "ongoing",
-              )}
-              onPress={openDatesSheet}
-            />
-            <PropertyPill
-              label={
-                (workspace?.project.labels?.length ?? 0) > 0
-                  ? `Labels · ${String(workspace?.project.labels.length)}`
-                  : "Labels"
-              }
-              onPress={pickLabels}
-            />
-          </View>
-          {(workspace?.project.labels?.length ?? 0) > 0 ? (
-            <View className="flex-row flex-wrap gap-1.5">
-              {workspace!.project.labels.map((label) => (
-                <ProjectLabelChip key={label.id} label={label} />
-              ))}
-            </View>
-          ) : null}
-
           <HorizontalPillSubnav
             tabs={PROJECT_TABS}
             value={tab}
@@ -1346,7 +1326,7 @@ export function ProjectDetailScreen({
           />
         ) : null}
 
-        {tab === "details" || tab === "updates" || tab === "sources" ? (
+        {tab === "overview" || tab === "updates" || tab === "sources" ? (
           <ScrollView
             className="flex-1"
             contentContainerClassName="gap-3 px-5"
@@ -1357,21 +1337,60 @@ export function ProjectDetailScreen({
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
           >
-            {tab === "details" ? (
-              <View className="gap-2">
-                <SectionLabel>Instructions</SectionLabel>
-                <TextInput
-                  className="min-h-28 text-sm text-foreground"
-                  multiline
-                  onBlur={saveIfDirty}
-                  onChangeText={setInstructions}
-                  placeholder="Instructions for every chat in this project"
-                  placeholderTextColor={placeholderColor}
-                  style={{ color: foregroundColor }}
-                  textAlignVertical="top"
-                  value={instructions}
-                />
-                {saving ? <Text variant="caption">Saving…</Text> : null}
+            {tab === "overview" ? (
+              <View className="gap-4">
+                <View className="gap-2">
+                  <SectionLabel>Properties</SectionLabel>
+                  <View className="flex-row flex-wrap gap-1.5">
+                    <PropertyPill
+                      label={statusLabel(projectStatus)}
+                      onPress={pickStatus}
+                    />
+                    <PropertyPill
+                      label={priorityLabel(projectPriority)}
+                      onPress={pickPriority}
+                    />
+                    <PropertyPill
+                      label={formatDatePill(
+                        projectStartDate,
+                        projectTargetDate,
+                        projectStatus === "ongoing",
+                      )}
+                      onPress={openDatesSheet}
+                    />
+                    <PropertyPill
+                      label={
+                        (workspace?.project.labels?.length ?? 0) > 0
+                          ? `Labels · ${String(workspace?.project.labels.length)}`
+                          : "Labels"
+                      }
+                      onPress={pickLabels}
+                    />
+                  </View>
+                  {(workspace?.project.labels?.length ?? 0) > 0 ? (
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {workspace!.project.labels.map((label) => (
+                        <ProjectLabelChip key={label.id} label={label} />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+
+                <View className="gap-2">
+                  <SectionLabel>Instructions</SectionLabel>
+                  <TextInput
+                    className="min-h-28 text-sm text-foreground"
+                    multiline
+                    onBlur={saveIfDirty}
+                    onChangeText={setInstructions}
+                    placeholder="Instructions for every chat in this project"
+                    placeholderTextColor={placeholderColor}
+                    style={{ color: foregroundColor }}
+                    textAlignVertical="top"
+                    value={instructions}
+                  />
+                  {saving ? <Text variant="caption">Saving…</Text> : null}
+                </View>
               </View>
             ) : null}
 
@@ -1516,7 +1535,7 @@ export function ProjectDetailScreen({
           </ScrollView>
         ) : null}
 
-        <LiquidGlassAddFab items={projectAddItems} />
+        <EntityChatFab onPress={openChatCompose} />
       </View>
 
       <CreateTaskModal
