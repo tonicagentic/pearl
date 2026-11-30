@@ -28,7 +28,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsgo --noEmit -p tsconfig.json",
     "build:eve": "eve build",
-    "dev:eve": "eve dev",
+    "dev:eve": "eve dev --host 0.0.0.0",
     "start:eve": "eve start",
     "check:migrations": "node scripts/check-migrations.mjs",
     "test": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --test --env-file-if-exists=.env.development.local tests/",

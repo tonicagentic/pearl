@@ -6,7 +6,12 @@ import { withEve } from "eve/next";
 /** Phone → Mac LAN IP for Next.js 16 allowedDevOrigins (hostname only). */
 function localLanDevOrigins(): string[] {
   try {
-    const hosts = new Set<string>(["127.0.0.1"]);
+    const hosts = new Set<string>([
+      "127.0.0.1",
+      // Portless stable local URL (http://pearl.localhost).
+      "pearl.localhost",
+      "*.pearl.localhost",
+    ]);
     for (const addrs of Object.values(networkInterfaces())) {
       for (const addr of addrs ?? []) {
         if (addr.family === "IPv4" && !addr.internal) hosts.add(addr.address);
@@ -14,7 +19,7 @@ function localLanDevOrigins(): string[] {
     }
     return [...hosts];
   } catch {
-    return ["127.0.0.1"];
+    return ["127.0.0.1", "pearl.localhost", "*.pearl.localhost"];
   }
 }
 
