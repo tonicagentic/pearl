@@ -18,16 +18,19 @@ export { EmptyRow, LinkRow };
 export function PropertyPill({
   label,
   onPress,
+  icon,
 }: {
   readonly label: string;
   readonly onPress: () => void;
+  readonly icon?: ReactNode;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      className="rounded-full border border-border/50 bg-muted px-3 py-1.5"
+      className="flex-row items-center gap-1.5 rounded-full border border-border/50 bg-muted px-3 py-1.5"
       onPress={onPress}
     >
+      {icon ? <View className="items-center justify-center">{icon}</View> : null}
       <Text variant="secondary" weight="medium" tone="default">
         {label}
       </Text>

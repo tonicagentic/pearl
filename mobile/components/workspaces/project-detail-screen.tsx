@@ -37,6 +37,15 @@ import {
 } from "@/components/navigation/screen-chrome";
 import { ProjectMark } from "@/components/project-mark";
 import { ProjectIconSheet } from "@/components/workspaces/project-icon-sheet";
+import {
+  priorityMeta,
+  PROJECT_PRIORITY_OPTIONS,
+  PROJECT_STATUS_OPTIONS,
+  priorityLabel,
+  statusLabel,
+  statusMeta,
+} from "@/components/workspaces/project-property-meta";
+import { PropertyOptionSheet } from "@/components/workspaces/property-option-sheet";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import {
   HorizontalPillSubnav,
@@ -128,39 +137,6 @@ const PROJECT_TABS: readonly PillSubnavTab<ProjectTab>[] = [
   { key: "sources", label: "Sources" },
 ];
 
-const STATUS_OPTIONS: readonly {
-  readonly value: ProjectStatus;
-  readonly label: string;
-}[] = [
-  { value: "backlog", label: "Backlog" },
-  { value: "planned", label: "Planned" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "ongoing", label: "Ongoing" },
-  { value: "completed", label: "Completed" },
-  { value: "canceled", label: "Canceled" },
-];
-
-const PRIORITY_OPTIONS: readonly {
-  readonly value: ProjectPriority;
-  readonly label: string;
-}[] = [
-  { value: "none", label: "No priority" },
-  { value: "urgent", label: "Urgent" },
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-];
-
-function statusLabel(status: ProjectStatus): string {
-  return STATUS_OPTIONS.find((row) => row.value === status)?.label ?? status;
-}
-
-function priorityLabel(priority: ProjectPriority): string {
-  return (
-    PRIORITY_OPTIONS.find((row) => row.value === priority)?.label ?? priority
-  );
-}
-
 function formatDatePill(
   start: string | null,
   target: string | null,
@@ -224,6 +200,8 @@ export function ProjectDetailScreen({
   const [draftTargetDate, setDraftTargetDate] = useState("");
   const [dateField, setDateField] = useState<"start" | "target">("start");
   const [iconSheetOpen, setIconSheetOpen] = useState(false);
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
+  const [prioritySheetOpen, setPrioritySheetOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
@@ -868,30 +846,23 @@ export function ProjectDetailScreen({
     [invalidateProject, projectId],
   );
 
-  const pickStatus = useCallback(() => {
-    Alert.alert("Status", undefined, [
-      ...STATUS_OPTIONS.map((option) => ({
-        text: option.label,
-        onPress: () =>
-          patchProjectFields(
-            option.value === "ongoing"
-              ? { status: option.value, targetDate: null }
-              : { status: option.value },
-          ),
-      })),
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [patchProjectFields]);
+  const selectStatus = useCallback(
+    (next: ProjectStatus) => {
+      patchProjectFields(
+        next === "ongoing"
+          ? { status: next, targetDate: null }
+          : { status: next },
+      );
+    },
+    [patchProjectFields],
+  );
 
-  const pickPriority = useCallback(() => {
-    Alert.alert("Priority", undefined, [
-      ...PRIORITY_OPTIONS.map((option) => ({
-        text: option.label,
-        onPress: () => patchProjectFields({ priority: option.value }),
-      })),
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [patchProjectFields]);
+  const selectPriority = useCallback(
+    (next: ProjectPriority) => {
+      patchProjectFields({ priority: next });
+    },
+    [patchProjectFields],
+  );
 
   const applyLabels = useCallback(
     (labels: readonly ProjectLabelDto[]) => {
@@ -1344,11 +1315,13 @@ export function ProjectDetailScreen({
                   <View className="flex-row flex-wrap gap-1.5">
                     <PropertyPill
                       label={statusLabel(projectStatus)}
-                      onPress={pickStatus}
+                      icon={statusMeta(projectStatus).icon({ size: 14 })}
+                      onPress={() => setStatusSheetOpen(true)}
                     />
                     <PropertyPill
                       label={priorityLabel(projectPriority)}
-                      onPress={pickPriority}
+                      icon={priorityMeta(projectPriority).icon({ size: 14 })}
+                      onPress={() => setPrioritySheetOpen(true)}
                     />
                     <PropertyPill
                       label={formatDatePill(
@@ -1667,6 +1640,32 @@ export function ProjectDetailScreen({
             color: next.color,
           });
         }}
+      />
+
+      <PropertyOptionSheet
+        open={statusSheetOpen}
+        onClose={() => setStatusSheetOpen(false)}
+        title="Status"
+        value={projectStatus}
+        options={PROJECT_STATUS_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+          icon: option.icon({ size: 20 }),
+        }))}
+        onSelect={selectStatus}
+      />
+
+      <PropertyOptionSheet
+        open={prioritySheetOpen}
+        onClose={() => setPrioritySheetOpen(false)}
+        title="Priority"
+        value={projectPriority}
+        options={PROJECT_PRIORITY_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+          icon: option.icon({ size: 20 }),
+        }))}
+        onSelect={selectPriority}
       />
     </ScreenChrome>
   );
