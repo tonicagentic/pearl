@@ -11,7 +11,7 @@ import { TraceWaterfall } from "@/components/assistant-ui/elements/trace-waterfa
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { fetchBillingStatus } from "@/src/billing-client";
-import { useEveEvents } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import {
   costMeterProps,
   formatUsd,

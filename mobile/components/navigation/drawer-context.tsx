@@ -13,7 +13,7 @@ import { router, useNavigation } from "expo-router";
 import { useDrawerStatus } from "expo-router/drawer";
 import * as Haptics from "expo-haptics";
 
-import { useChats } from "@/src/chat-context";
+import { useActiveChat, useChatList } from "@/src/chat-context";
 
 type DrawerNav = {
   openDrawer?: () => void;
@@ -144,7 +144,8 @@ export function usePearlDrawer() {
     throw new Error("usePearlDrawer must be used within PearlDrawerProvider");
   }
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { reloadChats, selectChat } = useChats();
+  const { reloadChats } = useChatList();
+  const { selectChat } = useActiveChat();
 
   const openDrawer = useCallback(() => {
     void reloadChats({ silent: true });
@@ -196,7 +197,8 @@ export function usePearlDrawer() {
 export function usePearlDrawerOptional() {
   const ctx = useContext(PearlDrawerContext);
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { reloadChats, selectChat } = useChats();
+  const { reloadChats } = useChatList();
+  const { selectChat } = useActiveChat();
 
   const openDrawer = useCallback(() => {
     void reloadChats({ silent: true });
@@ -231,6 +233,3 @@ export function usePearlDrawerOptional() {
   };
 }
 
-/** Compat aliases while call sites migrate off HistorySidebar naming. */
-export const useHistorySidebar = usePearlDrawer;
-export const useHistorySidebarOptional = usePearlDrawerOptional;

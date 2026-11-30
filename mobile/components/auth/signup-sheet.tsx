@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 import { XIcon } from "lucide-react-native";
 
-import { SignInScreen } from "@/components/sign-in-screen";
+import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { Icon } from "@/components/ui/icon";
 
 /**

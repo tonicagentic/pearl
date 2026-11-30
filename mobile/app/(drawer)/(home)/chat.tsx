@@ -1,8 +1,8 @@
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
-import { AuthToChatMorph } from "@/components/auth-to-chat-morph";
-import { ChatScreen } from "@/components/chat-screen";
+import { AuthToChatMorph } from "@/components/auth/auth-to-chat-morph";
+import { ChatScreen } from "@/components/chat/chat-screen";
 import { useAuth } from "@/src/auth";
 import type { ProjectEntryFrom } from "@/src/overview-ui";
 

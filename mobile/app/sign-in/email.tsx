@@ -1,6 +1,6 @@
 import { ObserveInteractiveMarker } from "@/src/observe";
 
-import { SignInScreen } from "@/components/sign-in-screen";
+import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { useAuth } from "@/src/auth";
 
 /**

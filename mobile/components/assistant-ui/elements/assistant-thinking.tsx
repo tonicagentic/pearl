@@ -10,7 +10,8 @@ import {
   type AssistantMessagePart,
 } from "@/components/assistant-ui/elements/session-timeline";
 import { useChatConversation } from "@/src/conversation-context";
-import { useActiveChat, useEveEvents } from "@/src/chat-context";
+import { useActiveChat } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import { pendingWaitLabel } from "@/src/message-projection";
 import {
   getWaitingLabel,

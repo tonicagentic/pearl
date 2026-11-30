@@ -27,9 +27,9 @@ import {
   XIcon,
 } from "lucide-react-native";
 
-import { ProjectPickerModal } from "@/components/project-picker-modal";
+import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ProjectMark } from "@/components/project-mark";
-import { ThreadCostDrawer } from "@/components/thread-cost-drawer";
+import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { Icon } from "@/components/ui/icon";
 import { WorkspacePanel } from "@/components/workspace-screen";
 
@@ -38,7 +38,8 @@ import {
   type AgentFileMeta,
   type ComputerState,
 } from "@/src/chats-client";
-import { useChats, useEveEvents } from "@/src/chat-context";
+import { useActiveChat, useChatList } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import { fetchChatFileContent } from "@/src/chat-files";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import {
@@ -47,7 +48,7 @@ import {
   type ThreadTraceEvent,
 } from "@/src/thread-trace";
 import { useWorkspace } from "@/src/workspace-context";
-import { isEditableCanvasPath } from "../../lib/design/file-preview";
+import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 
 const HEARTBEAT_MS = 5000;
 
@@ -177,12 +178,12 @@ export function ComputerPanel({
    */
   readonly onOpenEditableFile?: (file: ComputerEditableOpen) => void;
 }) {
+  const { setChatProject } = useChatList();
   const {
     activeChatId,
     activeProjectId,
     setActiveProjectId,
-    setChatProject,
-  } = useChats();
+  } = useActiveChat();
   const {
     tabs,
     chatId,

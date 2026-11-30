@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Image, StyleSheet, useColorScheme, View } from "react-native";
+import { StyleSheet, useColorScheme, View } from "react-native";
+import { Image } from "@/components/ui/image";
 import Animated, {
   Easing,
   runOnJS,
@@ -8,8 +9,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-const LIGHT_ICON = require("../assets/splash-icon.png");
-const DARK_ICON = require("../assets/splash-icon-dark.png");
+const LIGHT_ICON = require("../../assets/splash-icon.png");
+const DARK_ICON = require("../../assets/splash-icon-dark.png");
 
 /** Matches `expo-splash-screen` `imageWidth` in app.json. */
 const SPLASH_IMAGE_WIDTH = 200;

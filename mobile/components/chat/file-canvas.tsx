@@ -39,8 +39,8 @@ import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import { fileBasename } from "../../lib/design/file-preview";
-import { previewKindForPath } from "../../lib/design/preview-kind";
+import { fileBasename } from "../../../lib/design/file-preview";
+import { previewKindForPath } from "../../../lib/design/preview-kind";
 import { shareWorkspaceFile } from "@/src/share-workspace-file";
 import {
   useWorkspace,

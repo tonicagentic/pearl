@@ -1,6 +1,6 @@
 import type { SessionStore } from "eve/client";
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
-import { reconnectSession } from "./session-reconnect";
+import { reconnectSession } from "./chat/session-reconnect";
 import { shouldRestoreUnsentDraft } from "./send-feedback";
 import type { ExpectedReply } from "../../lib/chat/empty-turn";
 

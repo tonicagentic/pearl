@@ -58,9 +58,6 @@ export function DrawerButton({
   );
 }
 
-/** @deprecated Prefer DrawerButton */
-export const HistorySidebarButton = DrawerButton;
-
 /** Two centered bars — top a bit longer than bottom. */
 export function TwoLinesIcon({
   color,

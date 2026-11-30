@@ -11,7 +11,7 @@ import {
   splitAssistantBlocks,
   type AssistantMessagePart,
 } from "@/src/assistant-blocks";
-import { useEveEvents } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import { turnEventSpan } from "@/src/turn-duration";
 import { TimelineDurationEventsContext } from "./timeline-duration-events";
 import { useElapsedLabel } from "./use-elapsed-label";

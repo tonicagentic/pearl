@@ -19,16 +19,15 @@ import { memo, type PropsWithChildren, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
-  Image as NativeImage,
+  Image as RNImage,
   Modal,
   Pressable,
   Text,
   View,
-  type ImageLoadEvent,
-  type ImageProps,
   type ViewProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Image as ExpoImage, type ImageProps } from "@/components/ui/image";
 import { IconButton } from "./icon-button";
 import { paper, usePulse } from "./surfaces";
 
@@ -117,10 +116,10 @@ function ImagePreview({
           </Animated.View>
         </View>
       )}
-      <NativeImage
+      <ExpoImage
         source={{ uri: displaySrc }}
         accessibilityLabel={alt}
-        resizeMode="contain"
+        contentFit="contain"
         className={cn("w-full", !loaded && "opacity-0", className)}
         style={
           currentAspectRatio === undefined
@@ -128,14 +127,11 @@ function ImagePreview({
             : { aspectRatio: currentAspectRatio }
         }
         onLoad={(event) => {
-          // react-native-web forwards the bare DOM load event, which carries no source and whose target is already null by the time the decoded image reports.
-          const { source } = event.nativeEvent as Partial<
-            ImageLoadEvent["nativeEvent"]
-          >;
-          if (source) {
-            applyNaturalSize(source.width, source.height);
+          const { width, height } = event.source;
+          if (width && height) {
+            applyNaturalSize(width, height);
           } else {
-            NativeImage.getSize(displaySrc, applyNaturalSize);
+            RNImage.getSize(displaySrc, (w, h) => applyNaturalSize(w, h));
           }
           setLoadedSrc(displaySrc);
           onLoad?.(event);
@@ -229,10 +225,10 @@ function ImageZoom({
           accessibilityLabel="Zoomed image"
           onPress={close}
         >
-          <NativeImage
+          <ExpoImage
             source={{ uri: displaySrc }}
             accessibilityLabel={alt}
-            resizeMode="contain"
+            contentFit="contain"
             className="aui-image-zoom-content h-full w-full"
           />
           <SafeAreaView edges={["top"]} className="absolute top-0 right-0 p-4">

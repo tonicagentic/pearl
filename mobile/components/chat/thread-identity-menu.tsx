@@ -14,7 +14,7 @@ import {
   type AgentMarkGaze,
   type AgentMarkShape,
   type AgentMarkTalk,
-} from "../../lib/custom-agents/mark";
+} from "../../../lib/custom-agents/mark";
 
 export { PEARL_IDENTITY_ACCENT, PEARL_MARK_HEIGHT_RATIO };
 

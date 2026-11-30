@@ -5,12 +5,9 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 import {
-  BottomSheetModal,
-  BottomSheetView,
   type BottomSheetModal as BottomSheetModalRef,
 } from "@expo/ui/community/bottom-sheet";
 import {
-  AssistantRuntimeProvider,
   MessageNotSentError,
   useExternalStoreRuntime,
   type AppendMessage,
@@ -22,28 +19,18 @@ import {
   SquarePenIcon,
 } from "lucide-react-native";
 
-import { dismissKeyboard } from "@/components/dismiss-keyboard";
-import { Thread } from "@/components/assistant-ui/elements/thread.aui";
-import { EveAuthorization } from "@/components/assistant-ui/elements/authorization";
-import { ChatEmptyOverview } from "@/components/home/track-screen";
-import { useHistorySidebarOptional } from "@/components/navigation/drawer-context";
+import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
-import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
-import { SignupSheet } from "@/components/signup-sheet";
-import { ThreadCostDrawer } from "@/components/thread-cost-drawer";
-import { ComputerPanel } from "@/components/computer-panel";
-import { AgentSettingsModal } from "@/components/custom-agents/agent-settings-modal";
-import { FileCanvas } from "@/components/file-canvas";
-import { ProjectPickerModal } from "@/components/project-picker-modal";
 import {
   PEARL_IDENTITY_ACCENT,
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
   type ThreadIdentityAgentOption,
-} from "@/components/thread-identity-menu";
+} from "@/components/chat/thread-identity-menu";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { useAuth } from "@/src/auth";
 import { getAgentMode } from "@/src/agent-mode";
@@ -107,25 +94,21 @@ import {
   type AttachmentHold,
   type LocalSend,
 } from "@/src/send-feedback";
-import { EveEventsProvider, useChats } from "@/src/chat-context";
+import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
-  ConversationProvider,
   agentForCall,
   useChatConversation,
 } from "@/src/conversation-context";
 import {
-  SubagentInspectProvider,
   useSubagentInspect,
 } from "@/src/subagent-inspect-context";
-import { SubagentRunsProvider } from "@/components/assistant-ui/elements/task-card.aui";
-import { OfflineBanner } from "@/components/offline-banner";
+import { ChatScreenBody } from "@/components/chat/chat-screen-body";
 import { toThreadMessages } from "@/src/eve-transport";
 import { useNetworkStatus } from "@/src/network-status";
 import { sendWithRetry } from "@/src/send-retry";
 import { useExpectedReplies } from "@/src/chat/use-expected-replies";
 import { projectIdFromSendMessage } from "../../../lib/chat/project-mentions";
 
-const COMPUTER_SHEET_SNAP_POINTS = ["92%"] as const;
 
 /**
  * Nested chat thread (route `/chat`): assistant-ui Thread over the eve session.
@@ -166,12 +149,12 @@ export function ChatScreen({
     isAnonymous,
     refreshGuestGate,
   } = useAuth();
+  const { deleteChat, setChatProject, patchChatMeta } = useChatList();
   const {
     store,
     activeChatId,
     activeProjectId,
     setActiveProjectId,
-    setChatProject,
     activeCustomAgent,
     setActiveCustomAgent,
     newChatEntry,
@@ -182,7 +165,6 @@ export function ChatScreen({
     clearConnectionError,
     retrySync,
     pendingMessage,
-    deleteChat,
     wasSendPrepared,
     clearPendingMessage,
     clearSessionRecovery,
@@ -191,8 +173,7 @@ export function ChatScreen({
     spokenTurns,
     quickTurns,
     setQuickTurns,
-    patchChatMeta,
-  } = useChats();
+  } = useActiveChat();
   const { offline } = useNetworkStatus();
   const [quickStreamingText, setQuickStreamingText] = useState("");
   const [quickStreaming, setQuickStreaming] = useState(false);
@@ -1442,16 +1423,16 @@ export function ChatScreen({
     }
     router.navigate(overviewProjectHref(returnProjectId));
   }, [returnEntryFrom, returnProjectId]);
-  const historySidebar = useHistorySidebarOptional();
-  const historyOpen = historySidebar?.open ?? false;
+  const drawer = usePearlDrawerOptional();
+  const historyOpen = drawer?.open ?? false;
   const openHistory = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (historySidebar) {
-      historySidebar.openSidebar();
+    if (drawer) {
+      drawer.openSidebar();
       return;
     }
     router.navigate("/history");
-  }, [historySidebar]);
+  }, [drawer]);
   const openAgentSettings = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setAgentSettingsOpen(true);
@@ -1579,91 +1560,44 @@ export function ChatScreen({
   ]);
 
   const body = (
-      <View style={{ flex: 1 }}>
-        {!billingReady ? (
-          <BillingGateScreen onReady={markBillingReady} />
-        ) : (
-          <EveEventsProvider events={events}>
-            <SubagentRunsProvider>
-              <ConversationProvider conversation={conversation} waitKind={waitKind}>
-                <SubagentInspectProvider>
-                  <AssistantRuntimeProvider runtime={runtime}>
-                    <EveAuthorization />
-                    <OfflineBanner />
-                    <Thread
-                      autoFocus={false}
-                      chromeRevealed={chromeRevealed}
-                      conversationId={activeChatId}
-                      contentPaddingTop={embeddedContentPaddingTop}
-                      focusNewChatKey={newChatEntry}
-                      components={{ Welcome: ChatEmptyOverview }}
-                      notice={notice}
-                      waitingAction={waitingAction}
-                      textReplyPending={onlyTextQuestionsPending}
-                      signupBlocked={needsSignup}
-                    />
-                    <BottomSheetModal
-                      ref={computerSheetRef}
-                      snapPoints={[...COMPUTER_SHEET_SNAP_POINTS]}
-                      enablePanDownToClose
-                      onChange={(index) => {
-                        const open = index >= 0;
-                        setComputerOpen(open);
-                        if (!open) flushPendingCanvas();
-                      }}
-                      onClose={() => {
-                        setComputerOpen(false);
-                        flushPendingCanvas();
-                      }}
-                    >
-                      <BottomSheetView style={{ flex: 1 }}>
-                        <ComputerPanel
-                          visible={computerOpen}
-                          onOpenEditableFile={openEditableFromComputer}
-                        />
-                      </BottomSheetView>
-                    </BottomSheetModal>
-                    <FileCanvas />
-                  </AssistantRuntimeProvider>
-                  <AgentSettingsModal
-                    open={agentSettingsOpen}
-                    agent={activeCustomAgent}
-                    onClose={() => setAgentSettingsOpen(false)}
-                    onSaved={setActiveCustomAgent}
-                  />
-                  <SubagentInspectHost onAnswer={answerInteraction} />
-                  <ThreadCostDrawer open={costOpen} onClose={() => setCostOpen(false)} />
-                  <ProjectPickerModal
-                    open={projectPickerOpen}
-                    onClose={() => {
-                      setProjectPickerOpen(false);
-                      const waiter = projectPickWaiter.current;
-                      projectPickWaiter.current = null;
-                      waiter?.reject(new Error("Project picker closed."));
-                    }}
-                    onSelect={(project) => {
-                      setActiveProjectId(project.id);
-                      if (activeChatId) {
-                        void setChatProject(activeChatId, project.id).catch(() => {});
-                      }
-                      const waiter = projectPickWaiter.current;
-                      projectPickWaiter.current = null;
-                      waiter?.resolve(project.id);
-                    }}
-                  />
-                  <SignupSheet
-                    open={signupOpen}
-                    onClose={() => setSignupOpen(false)}
-                  />
-                </SubagentInspectProvider>
-              </ConversationProvider>
-            </SubagentRunsProvider>
-          </EveEventsProvider>
-        )}
-      </View>
+    <ChatScreenBody
+      billingReady={billingReady}
+      markBillingReady={markBillingReady}
+      events={events}
+      conversation={conversation}
+      waitKind={waitKind}
+      runtime={runtime}
+      chromeRevealed={chromeRevealed}
+      activeChatId={activeChatId}
+      embeddedContentPaddingTop={embeddedContentPaddingTop}
+      newChatEntry={newChatEntry}
+      notice={notice}
+      waitingAction={waitingAction}
+      onlyTextQuestionsPending={onlyTextQuestionsPending}
+      needsSignup={needsSignup}
+      computerSheetRef={computerSheetRef}
+      computerOpen={computerOpen}
+      setComputerOpen={setComputerOpen}
+      flushPendingCanvas={flushPendingCanvas}
+      openEditableFromComputer={openEditableFromComputer}
+      agentSettingsOpen={agentSettingsOpen}
+      setAgentSettingsOpen={setAgentSettingsOpen}
+      activeCustomAgent={activeCustomAgent}
+      setActiveCustomAgent={setActiveCustomAgent}
+      answerInteraction={answerInteraction}
+      costOpen={costOpen}
+      setCostOpen={setCostOpen}
+      projectPickerOpen={projectPickerOpen}
+      setProjectPickerOpen={setProjectPickerOpen}
+      projectPickWaiter={projectPickWaiter}
+      setActiveProjectId={setActiveProjectId}
+      setChatProject={setChatProject}
+      signupOpen={signupOpen}
+      setSignupOpen={setSignupOpen}
+    />
   );
 
-  if (embedded) {
+if (embedded) {
     return <StackScreen>{body}</StackScreen>;
   }
 
@@ -1677,48 +1611,5 @@ export function ChatScreen({
     >
       {body}
     </ScreenChrome>
-  );
-}
-
-function SubagentInspectHost({
-  onAnswer,
-}: {
-  readonly onAnswer: (response: {
-    readonly interactionId: string;
-    readonly optionId?: string;
-    readonly text?: string;
-  }) => Promise<void>;
-}) {
-  const { target, close } = useSubagentInspect();
-  const { conversation } = useChatConversation();
-  const liveTarget = useMemo(() => {
-    if (!target) return null;
-    const agent =
-      (target.callId
-        ? agentForCall(conversation.agents, target.callId)
-        : undefined) ??
-      (target.sessionId
-        ? conversation.agents?.[target.sessionId]
-        : undefined) ??
-      target.agent;
-    return { ...target, agent };
-  }, [target, conversation.agents]);
-  const handleAnswer = useCallback(
-    async (response: {
-      readonly interactionId: string;
-      readonly optionId?: string;
-      readonly text?: string;
-    }) => {
-      await onAnswer(response);
-      close();
-    },
-    [onAnswer, close],
-  );
-  return (
-    <SubagentTranscriptSheet
-      target={liveTarget}
-      onClose={close}
-      onAnswer={handleAnswer}
-    />
   );
 }

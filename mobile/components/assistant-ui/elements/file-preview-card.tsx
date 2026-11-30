@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Platform,
   Pressable,
   Text,
@@ -15,6 +14,7 @@ import {
   ImageIcon,
 } from "lucide-react-native";
 
+import { Image } from "@/components/ui/image";
 import { Icon } from "@/components/ui/icon";
 import { previewKindForPath } from "../../../../lib/design/preview-kind";
 import {
@@ -144,7 +144,7 @@ export function FilePreviewCard({
             source={{ uri: imageSrc }}
             accessibilityIgnoresInvertColors
             className="bg-muted h-36 w-full"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : null}
         <View className="flex-row items-start gap-3 px-3.5 py-3">

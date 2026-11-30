@@ -6,7 +6,7 @@ import {
   applyChatPresence,
   isCurrentGeneration,
   sameChatRows,
-} from "../src/chat-list-reducer";
+} from "../src/chat/list-reducer";
 
 function row(
   id: string,

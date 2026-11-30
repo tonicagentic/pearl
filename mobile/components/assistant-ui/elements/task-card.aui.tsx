@@ -16,7 +16,8 @@ import {
   STALE_REVIEW_S,
   type SubagentRun,
 } from "@/src/subagent-runs";
-import { useActiveChat, useEveEvents } from "@/src/chat-context";
+import { useActiveChat } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import {
   agentForCall,
   useChatConversation,

@@ -30,7 +30,6 @@ import {
 } from "react";
 import {
   Alert,
-  Image,
   Modal,
   Platform,
   Pressable,
@@ -40,6 +39,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { Image } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 
 import { uploadImageAttachment } from "@/src/image-attachment";
@@ -128,13 +128,13 @@ function CachedRemoteImage({
   uri,
   className,
   style,
-  resizeMode,
+  contentFit = "cover",
   accessibilityLabel,
 }: {
   readonly uri: string;
   readonly className?: string;
   readonly style?: ComponentProps<typeof Image>["style"];
-  readonly resizeMode?: ComponentProps<typeof Image>["resizeMode"];
+  readonly contentFit?: ComponentProps<typeof Image>["contentFit"];
   readonly accessibilityLabel?: string;
 }) {
   const displayUri = useDisplayMediaUri(uri);
@@ -143,7 +143,7 @@ function CachedRemoteImage({
       source={{ uri: displayUri }}
       className={className}
       style={style}
-      resizeMode={resizeMode}
+      contentFit={contentFit}
       accessibilityLabel={accessibilityLabel}
     />
   );
@@ -223,7 +223,7 @@ function AttachmentPreviewSheet({
                 uri={imageUri}
                 className="w-full rounded-2xl bg-muted"
                 style={{ aspectRatio: 1, maxHeight: 420 }}
-                resizeMode="contain"
+                contentFit="contain"
                 accessibilityLabel={name}
               />
             ) : (
@@ -303,7 +303,7 @@ const ComposerAttachment: FC<{
           <CachedRemoteImage
             uri={uri}
             className="aui-composer-attachment-image bg-muted size-14 rounded-xl"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : (
           <AttachmentName />
@@ -633,7 +633,7 @@ const UserMessageAttachment: FC<{
             <CachedRemoteImage
               uri={uri}
               className="aui-user-message-attachment-image bg-muted size-[200px] rounded-2xl"
-              resizeMode="cover"
+              contentFit="cover"
             />
           ) : (
             <AttachmentName />

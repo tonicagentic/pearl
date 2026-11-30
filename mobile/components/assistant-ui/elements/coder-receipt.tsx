@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Image, View } from "react-native";
+import { View } from "react-native";
 
+import { Image } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import {
@@ -52,7 +53,7 @@ function PreviewFrame({
           <Image
             source={{ uri: screenshotUrl }}
             className="h-56 w-full"
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : (
           <View className="h-56 items-center justify-center px-4">

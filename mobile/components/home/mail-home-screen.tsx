@@ -15,9 +15,9 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { ChatScreen } from "@/components/chat-screen";
+import { ChatScreen } from "@/components/chat/chat-screen";
 import {
-  useHistorySidebar,
+  usePearlDrawer,
   usePearlDrawerOptional,
 } from "@/components/navigation/drawer-context";
 import {
@@ -25,18 +25,18 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
-import { ProjectPickerModal } from "@/components/project-picker-modal";
+import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
-import { ThreadCostDrawer } from "@/components/thread-cost-drawer";
+import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import {
   PEARL_IDENTITY_ACCENT,
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
-} from "@/components/thread-identity-menu";
+} from "@/components/chat/thread-identity-menu";
 import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
 import { useAuth } from "@/src/auth";
-import { useChats } from "@/src/chat-context";
+import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
 import { createNoteRequest } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
@@ -56,20 +56,17 @@ export function MailHomeScreen() {
     | undefined;
   const queryClient = useQueryClient();
   const { billingReady, isAnonymous, markBillingReady } = useAuth();
-  const { setHomeChatHandler } = useHistorySidebar();
+  const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
+  const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
   const {
     activeChatId,
     activeCustomAgent,
     activeProjectId,
     setActiveProjectId,
-    setChatProject,
-    chats,
-    deleteChat,
     newChat,
-    reloadChats,
     startNewChatWithMessage,
-  } = useChats();
+  } = useActiveChat();
 
   const [costOpen, setCostOpen] = useState(false);
   const [costEvents, setCostEvents] = useState<readonly ThreadTraceEvent[]>(
@@ -234,33 +231,6 @@ export function MailHomeScreen() {
     ]);
   }, [activeChatId, deleteChat]);
 
-  const openThreadDetails = useCallback(() => {
-    Alert.alert("Thread", undefined, [
-      {
-        text: projectLabel ? "Change project" : "Add to project",
-        onPress: openProjectPicker,
-      },
-      ...(activeProjectId
-        ? [
-            {
-              text: "Remove from project",
-              onPress: clearProject,
-            },
-          ]
-        : []),
-      { text: "View cost", onPress: openCost },
-      { text: "Delete", style: "destructive" as const, onPress: confirmDelete },
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [
-    activeProjectId,
-    clearProject,
-    confirmDelete,
-    openCost,
-    openProjectPicker,
-    projectLabel,
-  ]);
-
   const showEmptyCreateMenu = !showPearlThreadChrome && !isAnonymous;
 
   const createTask = useCallback(() => {
@@ -301,15 +271,93 @@ export function MailHomeScreen() {
       });
   }, [queryClient]);
 
+  const createMenuItems = useMemo(
+    () =>
+      [
+        {
+          label: "Task",
+          systemImage: "checkmark.circle",
+          onPress: createTask,
+        },
+        {
+          label: "Goal",
+          systemImage: "target",
+          onPress: createGoal,
+        },
+        {
+          label: "Project",
+          systemImage: "folder",
+          onPress: createProject,
+        },
+        {
+          label: "Note",
+          systemImage: "note.text",
+          onPress: createNote,
+        },
+      ] as const,
+    [createGoal, createNote, createProject, createTask],
+  );
+
+  const threadMenuItems = useMemo(
+    () =>
+      [
+        {
+          label: projectLabel ? "Change project" : "Add to project",
+          systemImage: "folder",
+          onPress: openProjectPicker,
+        },
+        {
+          label: "Remove from project",
+          systemImage: "folder.badge.minus",
+          onPress: clearProject,
+          hidden: !activeProjectId,
+        },
+        {
+          label: "View cost",
+          systemImage: "dollarsign.circle",
+          onPress: openCost,
+        },
+        {
+          label: "Delete",
+          systemImage: "trash",
+          destructive: true as const,
+          onPress: confirmDelete,
+        },
+      ] as const,
+    [
+      activeProjectId,
+      clearProject,
+      confirmDelete,
+      openCost,
+      openProjectPicker,
+      projectLabel,
+    ],
+  );
+
   const openEmptyCreateMenu = useCallback(() => {
     Alert.alert("New", undefined, [
-      { text: "Task", onPress: createTask },
-      { text: "Goal", onPress: createGoal },
-      { text: "Project", onPress: createProject },
-      { text: "Note", onPress: createNote },
-      { text: "Cancel", style: "cancel" },
+      ...createMenuItems.map((item) => ({
+        text: item.label,
+        onPress: item.onPress,
+      })),
+      { text: "Cancel", style: "cancel" as const },
     ]);
-  }, [createGoal, createNote, createProject, createTask]);
+  }, [createMenuItems]);
+
+  const openThreadDetails = useCallback(() => {
+    Alert.alert("Thread", undefined, [
+      ...threadMenuItems
+        .filter((item) => !("hidden" in item && item.hidden))
+        .map((item) => ({
+          text: item.label,
+          onPress: item.onPress,
+          ...("destructive" in item && item.destructive
+            ? { style: "destructive" as const }
+            : {}),
+        })),
+      { text: "Cancel", style: "cancel" as const },
+    ]);
+  }, [threadMenuItems]);
 
   // Project-linked Pearl thread: title is the project (identity menu owns
   // change/remove/cost/delete). Unlinked Pearl keeps the ellipsis menu.
@@ -355,28 +403,7 @@ export function MailHomeScreen() {
         icon: PlusIcon,
         hidden: !showEmptyCreateMenu,
         onPress: openEmptyCreateMenu,
-        items: [
-          {
-            label: "Task",
-            systemImage: "checkmark.circle",
-            onPress: createTask,
-          },
-          {
-            label: "Goal",
-            systemImage: "target",
-            onPress: createGoal,
-          },
-          {
-            label: "Project",
-            systemImage: "folder",
-            onPress: createProject,
-          },
-          {
-            label: "Note",
-            systemImage: "note.text",
-            onPress: createNote,
-          },
-        ],
+        items: [...createMenuItems],
       },
       {
         label: "New chat",
@@ -397,49 +424,18 @@ export function MailHomeScreen() {
         icon: MoreHorizontalIcon,
         hidden: !showPearlThreadChrome || projectAsTitle,
         onPress: openThreadDetails,
-        items: [
-          {
-            label: projectLabel ? "Change project" : "Add to project",
-            systemImage: "folder",
-            onPress: openProjectPicker,
-          },
-          {
-            label: "Remove from project",
-            systemImage: "folder.badge.minus",
-            onPress: clearProject,
-            hidden: !activeProjectId,
-          },
-          {
-            label: "View cost",
-            systemImage: "dollarsign.circle",
-            onPress: openCost,
-          },
-          {
-            label: "Delete",
-            systemImage: "trash",
-            destructive: true,
-            onPress: confirmDelete,
-          },
-        ],
+        items: [...threadMenuItems],
       },
     ];
   }, [
-    activeProjectId,
-    clearProject,
-    confirmDelete,
-    createGoal,
-    createNote,
-    createProject,
-    createTask,
-    openCost,
+    createMenuItems,
     openEmptyCreateMenu,
     openNewChat,
-    openProjectPicker,
     openThreadDetails,
     projectAsTitle,
-    projectLabel,
     showEmptyCreateMenu,
     showPearlThreadChrome,
+    threadMenuItems,
   ]);
 
   return (

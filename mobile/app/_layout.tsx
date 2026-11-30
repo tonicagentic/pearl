@@ -7,10 +7,10 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "@/src/keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { BootReveal } from "@/components/boot-fade-overlay";
+import { BootReveal } from "@/components/shell/boot-fade-overlay";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
-import { ObserveErrorFallback } from "@/components/observe-error-fallback";
-import { PushNotificationsBridge } from "@/components/push-notifications-bridge";
+import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
+import { PushNotificationsBridge } from "@/components/shell/push-notifications-bridge";
 import { applyUpdatesOnLaunch } from "@/src/apply-updates";
 import { AuthProvider, useAuth } from "@/src/auth";
 import { ChatsProvider } from "@/src/chat-context";

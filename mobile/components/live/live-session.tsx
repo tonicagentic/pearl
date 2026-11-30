@@ -28,8 +28,8 @@ import {
   XIcon,
 } from "lucide-react-native";
 
-import { LiveVoiceOrb } from "@/components/live-voice-orb";
-import { LiveWorkCards } from "@/components/live-work-cards";
+import { LiveVoiceOrb } from "@/components/live/live-voice-orb";
+import { LiveWorkCards } from "@/components/live/live-work-cards";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { createLiveVoice, type LiveVoice } from "@/modules/live-voice";

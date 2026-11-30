@@ -16,7 +16,8 @@ import {
   isTimelineToolCall,
   type AssistantMessagePart,
 } from "@/src/assistant-blocks";
-import { useActiveChat, useEveEvents } from "@/src/chat-context";
+import { useActiveChat } from "@/src/chat-context";
+import { useEveEvents } from "@/src/chat/eve-events";
 import { useWorkspaceOptional } from "@/src/workspace-context";
 import { formatDurationMs, turnEventSpan } from "@/src/turn-duration";
 import {

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Image, Linking, Pressable, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 
+import { Image } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { paper } from "./surfaces";
@@ -61,7 +62,7 @@ export function LinkPreview({
         <Image
           source={{ uri: image }}
           className="aspect-[2/1] w-full"
-          resizeMode="cover"
+          contentFit="cover"
           onError={() => setImageFailed(true)}
         />
       ) : null}
@@ -70,7 +71,7 @@ export function LinkPreview({
           <Image
             source={{ uri: image }}
             className="size-16 rounded-xl"
-            resizeMode="cover"
+            contentFit="cover"
             onError={() => setImageFailed(true)}
           />
         ) : null}

@@ -1,4 +1,4 @@
-import { reconnectSession } from "../src/session-reconnect";
+import { reconnectSession } from "../src/chat/session-reconnect";
 
 function fakeStore(status: string, hasSession: boolean) {
   let current = status;

@@ -6,7 +6,7 @@ import * as Notifications from "expo-notifications";
 import { revealChatThread } from "@/components/chat-history-push";
 import { useAuth } from "@/src/auth";
 import { postMobileAttention } from "@/src/attention-client";
-import { useChats } from "@/src/chat-context";
+import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   badgeFromNotificationData,
   chatIdFromNotificationData,
@@ -32,14 +32,13 @@ const ATTENTION_HEARTBEAT_MS = 10_000;
  */
 export function PushNotificationsBridge() {
   const { signedIn, restoring } = useAuth();
+  const { chats, patchChatPresence } = useChatList();
   const {
     activeChatId,
     selectChat,
-    patchChatPresence,
     resumeChatFromPush,
-    chats,
     store,
-  } = useChats();
+  } = useActiveChat();
   const selectChatRef = useRef(selectChat);
   selectChatRef.current = selectChat;
   const patchPresenceRef = useRef(patchChatPresence);
@@ -143,7 +142,7 @@ export function PushNotificationsBridge() {
       }
     };
 
-    onChange(AppState.currentState);
+    onChange(AppState.currentState as AppStateStatus);
 
     const subscription = AppState.addEventListener("change", onChange);
     const timer = setInterval(() => {

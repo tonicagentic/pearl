@@ -18,7 +18,7 @@ import { ProjectMark } from "@/components/project-mark";
 import {
   PEARL_IDENTITY_ACCENT,
   PEARL_MARK_HEIGHT_RATIO,
-} from "../../lib/custom-agents/mark";
+} from "../../../lib/custom-agents/mark";
 import type {
   ThreadIdentityAgentOption,
   ThreadIdentityMenuProps,

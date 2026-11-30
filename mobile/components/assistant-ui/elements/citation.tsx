@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Image,
   Modal,
   Platform,
   Pressable,
@@ -17,6 +16,8 @@ import * as Haptics from "expo-haptics";
 import { ChevronDownIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
+
+import { Image } from "@/components/ui/image";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";

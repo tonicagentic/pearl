@@ -49,9 +49,9 @@ import {
   WaitingActionCard,
   type WaitingAction,
 } from "@/components/assistant-ui/elements/waiting-action-card";
-import { dismissKeyboard } from "@/components/dismiss-keyboard";
-import { LiveSession } from "@/components/live-session";
-import { ComposerRemoteAgentPicker } from "@/components/remote-agent-picker";
+import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { LiveSession } from "@/components/live/live-session";
+import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
 import { Icon } from "@/components/ui/icon";
 import { resolveComposerTrailingMode } from "@/src/composer-hitl";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
