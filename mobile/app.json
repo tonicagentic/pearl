@@ -3,7 +3,7 @@
     "name": "Pearl",
     "slug": "pearl",
     "owner": "tonicagentic",
-    "version": "0.1.9",
+    "version": "0.1.10",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -125,7 +125,8 @@
             "backgroundColor": "#141414"
           }
         }
-      ]
+      ],
+      "expo-image"
     ],
     "scheme": "pearl",
     "runtimeVersion": {
@@ -138,7 +139,7 @@
     },
     "extra": {
       "router": {},
-      "pearlOta": "15",
+      "pearlOta": "1",
       "eas": {
         "projectId": "43ee6005-c5ac-4b8f-b463-5d910681956d"
       }
