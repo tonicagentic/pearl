@@ -42,6 +42,7 @@ import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
+import { focusComposerInput } from "@/src/composer-input-focus";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -166,11 +167,16 @@ export function MailHomeScreen() {
       router.push("/sign-in");
       return;
     }
-    // Keep the project link on drafts started from a project-linked thread.
-    const projectId = activeProjectId;
+    // Clear the thread and open empty-home compose (New Chat title + keyboard).
+    drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
-    if (projectId) setActiveProjectId(projectId);
-  }, [activeProjectId, isAnonymous, newChat, setActiveProjectId]);
+    requestAnimationFrame(() => {
+      router.navigate("/");
+      // Remount/settle Welcome before focusing Ask Pearl.
+      setTimeout(() => focusComposerInput(), 60);
+      setTimeout(() => focusComposerInput(), 160);
+    });
+  }, [drawer, isAnonymous, newChat]);
 
   useEffect(() => {
     if (!showPearlThreadChrome || !activeProjectId) {

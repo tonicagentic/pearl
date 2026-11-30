@@ -58,7 +58,7 @@ jest.mock("@/components/home/today-hub-body", () => {
 jest.mock("@/components/goals/goals-hub-body", () => {
   const { Text } = require("react-native");
   return {
-    GoalsHubBody: () => <Text>Tracking</Text>,
+    GoalsHubBody: () => <Text>Active goals</Text>,
   };
 });
 
@@ -200,7 +200,7 @@ describe("Overview screen UI", () => {
     expect(screen.getByText("Today agenda")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("2 projects.")).toBeNull();
-    expect(screen.queryByText("Tracking")).toBeNull();
+    expect(screen.queryByText("Active goals")).toBeNull();
     expect(screen.queryByText("Automations")).toBeNull();
   });
 
@@ -224,7 +224,7 @@ describe("Overview screen UI", () => {
 
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
-      expect(screen.getByText("Tracking")).toBeTruthy();
+      expect(screen.getByText("Active goals")).toBeTruthy();
     });
   });
 

@@ -18,7 +18,6 @@ import {
   MoreVerticalIcon,
   PaletteIcon,
   PlusIcon,
-  TargetIcon,
   UsersIcon,
   WalletIcon,
   type LucideIcon,
@@ -78,9 +77,7 @@ const CREATE_AREAS: readonly {
 
 type GoalsHubRow =
   | { readonly type: "banner"; readonly message: string }
-  | { readonly type: "tracking-header" }
   | { readonly type: "tracking-empty" }
-  | { readonly type: "goals-label" }
   | {
       readonly type: "active";
       readonly goal: GoalDto;
@@ -103,7 +100,7 @@ type GoalsHubRow =
     };
 
 /**
- * Goals hub body: Tracking list, Done, Create a goal.
+ * Goals hub body: active list, Done, Create a goal.
  * Used by the drawer Goals screen and the home empty-chat Goals tab.
  * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
@@ -297,11 +294,9 @@ export function GoalsHubBody({
             : queryErrorMessage(bannerError, "Failed to load goals."),
       });
     }
-    rows.push({ type: "tracking-header" });
     if (active.length === 0) {
       rows.push({ type: "tracking-empty" });
     } else {
-      rows.push({ type: "goals-label" });
       active.forEach((goal, index) => {
         rows.push({
           type: "active",
@@ -348,32 +343,11 @@ export function GoalsHubBody({
               }}
             />
           );
-        case "tracking-header":
-          return (
-            <Text variant="body" weight="semibold" className="mb-2">
-              Tracking
-            </Text>
-          );
         case "tracking-empty":
           return (
             <Text variant="body" tone="muted" className="mb-7 px-1">
               Nothing is being tracked yet
             </Text>
-          );
-        case "goals-label":
-          return (
-            <View className="mb-2.5 flex-row items-center gap-2">
-              <View className="h-6 w-6 items-center justify-center rounded-full bg-blue-500/15">
-                <Icon as={TargetIcon} className="size-3.5 text-blue-500" />
-              </View>
-              <Text
-                variant="secondary"
-                weight="medium"
-                className="text-blue-500"
-              >
-                Goals
-              </Text>
-            </View>
           );
         case "active":
         case "done":

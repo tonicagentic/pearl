@@ -21,6 +21,7 @@ import {
 
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
+import { focusComposerInput } from "@/src/composer-input-focus";
 import {
   ScreenChrome,
   type ScreenChromeAction,
@@ -1394,6 +1395,9 @@ export function ChatScreen({
     onResend: () => void resendStoredMessage(),
   });
 
+  const drawer = usePearlDrawerOptional();
+  const historyOpen = drawer?.open ?? false;
+
   const toggleComputer = useCallback(() => {
     if (computerOpen) dismissComputer();
     else presentComputer();
@@ -1401,11 +1405,15 @@ export function ChatScreen({
   const openCompose = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     dismissComputer();
-    // Keep the project link on drafts started from a project-linked thread.
-    const projectId = activeProjectId;
+    // Leave the pushed thread and open empty-home compose (New Chat title).
+    drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
-    if (projectId) setActiveProjectId(projectId);
-  }, [activeProjectId, dismissComputer, newChat, setActiveProjectId]);
+    requestAnimationFrame(() => {
+      router.navigate("/");
+      setTimeout(() => focusComposerInput(), 60);
+      setTimeout(() => focusComposerInput(), 160);
+    });
+  }, [dismissComputer, drawer, newChat]);
 
   const leaveToReturnProject = useCallback(() => {
     if (!returnProjectId) {
@@ -1423,8 +1431,6 @@ export function ChatScreen({
     }
     router.navigate(overviewProjectHref(returnProjectId));
   }, [returnEntryFrom, returnProjectId]);
-  const drawer = usePearlDrawerOptional();
-  const historyOpen = drawer?.open ?? false;
   const openHistory = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (drawer) {
