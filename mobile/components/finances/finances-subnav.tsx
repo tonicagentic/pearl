@@ -7,9 +7,8 @@ export type FinancesTab =
   | "spend"
   | "income"
   | "tax"
-  | "transactions"
-  | "reconcile"
-  | "tasks";
+  | "accounts"
+  | "reconcile";
 
 export const FINANCES_TABS: readonly {
   readonly key: FinancesTab;
@@ -18,9 +17,8 @@ export const FINANCES_TABS: readonly {
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
   { key: "tax", label: "Tax" },
-  { key: "transactions", label: "Transactions" },
+  { key: "accounts", label: "Accounts" },
   { key: "reconcile", label: "Reconcile" },
-  { key: "tasks", label: "Tasks" },
 ] as const;
 
 /** In-view Finances tabs — same pill pattern as project / goal / chat empty. */

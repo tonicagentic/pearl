@@ -24,10 +24,8 @@ import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
-import { TasksScreen } from "@/components/tasks/tasks-screen";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
-import { FINANCES_AREA_ROOT } from "@/src/finance-tasks";
 import {
   fetchFinanceAccounts,
   fetchMonthSpendSummary,
@@ -81,7 +79,7 @@ export function FinancesScreen({
     | undefined;
 
   const accountsQuery = useQuery({
-    queryKey: ["finances-accounts"],
+    queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
     enabled: tab === "spend",
@@ -124,26 +122,14 @@ export function FinancesScreen({
 
   const openTransactions = (filters: FinancesTxnListFilters = {}) => {
     setTxnFilters(filters);
-    setTab("transactions");
+    setTab("accounts");
   };
 
   const subnav = <FinancesSubnav tab={tab} onTabChange={setTab} />;
 
-  if (tab === "tasks") {
-    return (
-      <TasksScreen
-        leading="drawer"
-        title="Finances"
-        header={subnav}
-        areaRootName={FINANCES_AREA_ROOT}
-        defaultAreaName={FINANCES_AREA_ROOT}
-      />
-    );
-  }
-
   return (
     <ScreenChrome title="Finances" leading="drawer">
-      {tab === "transactions" ? (
+      {tab === "accounts" ? (
         <View style={{ flex: 1, backgroundColor }}>
           <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>{subnav}</View>
           <FinancesTransactionList
