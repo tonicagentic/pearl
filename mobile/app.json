@@ -125,8 +125,7 @@
             "backgroundColor": "#141414"
           }
         }
-      ],
-      "expo-image"
+      ]
     ],
     "scheme": "pearl",
     "runtimeVersion": {
@@ -139,7 +138,7 @@
     },
     "extra": {
       "router": {},
-      "pearlOta": "14",
+      "pearlOta": "15",
       "eas": {
         "projectId": "43ee6005-c5ac-4b8f-b463-5d910681956d"
       }
