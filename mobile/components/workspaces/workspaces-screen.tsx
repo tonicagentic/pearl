@@ -12,11 +12,12 @@ import { useCSSVariable } from "uniwind";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
-import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
-import { ProjectMark } from "@/components/project-mark";
+import { ProjectListRow } from "@/components/workspaces/project-list-row";
+import { groupProjectsByStatus } from "@/components/workspaces/project-list-sections";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { RetryBanner } from "@/components/ui/retry-banner";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import { useNetworkStatus } from "@/src/network-status";
@@ -27,7 +28,12 @@ import {
 } from "@/src/query-client";
 import { useStackSearch } from "@/src/use-stack-search";
 
-/** Lists workspaces (projects) and opens the new-workspace composer. */
+type ListRow =
+  | { readonly type: "section"; readonly id: string; readonly label: string }
+  | { readonly type: "project"; readonly project: ProjectDto }
+  | { readonly type: "empty-section"; readonly id: string; readonly label: string };
+
+/** Lists projects grouped by status with mark + task progress. */
 export function WorkspacesScreen() {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
@@ -51,21 +57,41 @@ export function WorkspacesScreen() {
   const projects = projectsQuery.data ?? null;
   const showError = showQueryErrorBanner(offline, projectsQuery.error);
 
-  const ordered = useMemo(
-    () =>
-      [...(projects ?? [])].sort((a, b) =>
-        b.updatedAt.localeCompare(a.updatedAt),
-      ),
-    [projects],
-  );
-  const visible = useMemo(() => {
-    if (!search.active) return ordered;
-    return ordered.filter((project) =>
+  const filtered = useMemo(() => {
+    const all = projects ?? [];
+    if (!search.active) return all;
+    return all.filter((project) =>
       search.matches(project.name, project.instructions),
     );
-  }, [ordered, search.active, search.matches]);
+  }, [projects, search.active, search.matches]);
+
+  const rows = useMemo((): readonly ListRow[] => {
+    const sections = groupProjectsByStatus(filtered);
+    const out: ListRow[] = [];
+    for (const section of sections) {
+      if (section.projects.length === 0) {
+        if (search.active) continue;
+        out.push({
+          type: "empty-section",
+          id: section.id,
+          label: section.label,
+        });
+        continue;
+      }
+      out.push({
+        type: "section",
+        id: section.id,
+        label: section.label,
+      });
+      for (const project of section.projects) {
+        out.push({ type: "project", project });
+      }
+    }
+    return out;
+  }, [filtered, search.active]);
 
   const openComposer = useCallback(() => setShowForm(true), []);
+  const isEmpty = (projects?.length ?? 0) === 0 && !projectsQuery.isPending;
 
   return (
     <ScreenChrome
@@ -103,81 +129,68 @@ export function WorkspacesScreen() {
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator />
           </View>
+        ) : isEmpty && !search.active ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New workspace"
+            className="mx-5 min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
+            onPress={openComposer}
+          >
+            <View className="size-8 items-center justify-center rounded-lg bg-muted">
+              <Icon as={FolderIcon} className="size-4 text-muted-foreground" />
+            </View>
+            <View className="min-w-0 flex-1">
+              <Text variant="body" weight="medium">
+                New Workspace
+              </Text>
+              <Text variant="secondary" className="mt-0.5">
+                No workspaces yet
+              </Text>
+            </View>
+          </Pressable>
         ) : (
           <LegendList
             className="flex-1 px-5"
-            data={visible}
-            keyExtractor={(project) => project.id}
-            estimatedItemSize={72}
+            data={rows}
+            keyExtractor={(row) =>
+              row.type === "project"
+                ? row.project.id
+                : `${row.type}:${row.id}`
+            }
+            getItemType={(row) => row.type}
+            estimatedItemSize={52}
             recycleItems
             contentContainerStyle={{
               paddingBottom: hubListContentBottom({ withFab: false }),
+              paddingTop: 8,
             }}
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
             ListEmptyComponent={
-              !search.active && ordered.length === 0 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="New workspace"
-                  className="min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
-                  onPress={openComposer}
-                >
-                  <View className="size-8 items-center justify-center rounded-lg bg-muted">
-                    <Icon
-                      as={FolderIcon}
-                      className="size-4 text-muted-foreground"
-                    />
-                  </View>
-                  <View className="min-w-0 flex-1">
-                    <Text variant="body" weight="medium">
-                      New Workspace
-                    </Text>
-                    <Text variant="secondary" className="mt-0.5">
-                      No workspaces yet
-                    </Text>
-                  </View>
-                </Pressable>
-              ) : search.active ? (
+              search.active ? (
                 <View className="py-8">
                   <Text variant="secondary">No workspaces match</Text>
                 </View>
               ) : null
             }
-            renderItem={({ item: project }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={project.name}
-                className="min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
-                onPress={() =>
-                  router.push(
-                    `/workspaces/projects/${encodeURIComponent(project.id)}`,
-                  )
-                }
-              >
-                <ProjectMark name={project.name} />
-                <View className="min-w-0 flex-1">
-                  <Text variant="body" weight="medium" numberOfLines={1}>
-                    {project.name}
-                  </Text>
-                  {project.labels.length > 0 ? (
-                    <View className="mt-1.5 flex-row flex-wrap gap-1.5">
-                      {project.labels.map((label) => (
-                        <ProjectLabelChip key={label.id} label={label} />
-                      ))}
-                    </View>
-                  ) : project.instructions.trim() ? (
-                    <Text
-                      variant="secondary"
-                      className="mt-0.5"
-                      numberOfLines={1}
-                    >
-                      {project.instructions.trim()}
-                    </Text>
-                  ) : null}
-                </View>
-              </Pressable>
-            )}
+            renderItem={({ item }) => {
+              if (item.type === "section") {
+                return (
+                  <SectionLabel className="pb-1.5 pt-5">
+                    {item.label}
+                  </SectionLabel>
+                );
+              }
+              if (item.type === "empty-section") {
+                return (
+                  <View className="pb-1 pt-5">
+                    <SectionLabel className="mb-2">{item.label}</SectionLabel>
+                    <Text variant="secondary">None yet</Text>
+                  </View>
+                );
+              }
+              return <ProjectListRow project={item.project} />;
+            }}
           />
         )}
       </View>

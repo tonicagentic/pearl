@@ -45,9 +45,15 @@ export type ProjectDto = {
   readonly priority: ProjectPriority;
   readonly startDate: string | null;
   readonly targetDate: string | null;
+  /** Curated Lucide icon key; null falls back to a name-hash mark. */
+  readonly iconKey: string | null;
+  /** Mark color token; null falls back to a name-hash color. */
+  readonly color: ProjectLabelColor | null;
   /** Shared Vercel Drive for project sandboxes; null until first provision. */
   readonly driveName: string | null;
   readonly labels: readonly ProjectLabelDto[];
+  readonly openIssueCount: number;
+  readonly resolvedIssueCount: number;
   readonly createdAt: string;
   readonly updatedAt: string;
 };
@@ -196,7 +202,11 @@ function handleAuth(response: Response): void {
 function withLabels(project: ProjectDto): ProjectDto {
   return {
     ...project,
+    iconKey: project.iconKey ?? null,
+    color: project.color ?? null,
     labels: project.labels ?? [],
+    openIssueCount: project.openIssueCount ?? 0,
+    resolvedIssueCount: project.resolvedIssueCount ?? 0,
   };
 }
 
@@ -217,6 +227,8 @@ export async function fetchProjects(): Promise<readonly ProjectDto[]> {
 export async function createProjectRequest(input: {
   readonly name: string;
   readonly instructions?: string;
+  readonly iconKey?: string | null;
+  readonly color?: ProjectLabelColor | null;
 }): Promise<ProjectDto> {
   const response = await fetch(`${AGENT_URL}/api/projects`, {
     method: "POST",
@@ -270,6 +282,8 @@ export async function updateProjectRequest(
     readonly priority?: ProjectPriority;
     readonly startDate?: string | null;
     readonly targetDate?: string | null;
+    readonly iconKey?: string | null;
+    readonly color?: ProjectLabelColor | null;
   },
 ): Promise<ProjectDto> {
   const response = await fetch(

@@ -1,18 +1,32 @@
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { insertProjectManager } from "@/lib/custom-agents/store";
 import { db } from "@/lib/db/client";
 import {
   chat,
+  issue,
   project,
   type Project,
+  type ProjectLabelColor,
   type ProjectPriority,
   type ProjectStatus,
 } from "@/lib/db/schema";
 
 const MAX_NAME = 120;
 const MAX_INSTRUCTIONS = 20_000;
+const MAX_ICON_KEY = 64;
 const MAX_SLUG = 80;
+
+const PROJECT_COLORS = [
+  "gray",
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+] as const satisfies readonly ProjectLabelColor[];
 
 const PROJECT_STATUSES = [
   "backlog",
@@ -81,6 +95,83 @@ function normalizeProjectDate(
   return trimmed;
 }
 
+function normalizeIconKey(
+  value: string | null | undefined,
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const trimmed = value.trim().slice(0, MAX_ICON_KEY);
+  if (!trimmed) return null;
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmed)) {
+    throw new Error("iconKey must be a lowercase kebab-case Lucide key.");
+  }
+  return trimmed;
+}
+
+function normalizeColor(
+  value: string | null | undefined,
+): ProjectLabelColor | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value.trim() === "") return null;
+  const trimmed = value.trim();
+  if ((PROJECT_COLORS as readonly string[]).includes(trimmed)) {
+    return trimmed as ProjectLabelColor;
+  }
+  throw new Error(`color must be one of: ${PROJECT_COLORS.join(", ")}.`);
+}
+
+export type ProjectIssueCounts = {
+  readonly openIssueCount: number;
+  readonly resolvedIssueCount: number;
+};
+
+/** Open/resolved issue counts keyed by project id for the projects list. */
+export async function listProjectIssueCounts(
+  userId: string,
+  projectIds: readonly string[],
+): Promise<Map<string, ProjectIssueCounts>> {
+  const counts = new Map<string, ProjectIssueCounts>();
+  for (const id of projectIds) {
+    counts.set(id, { openIssueCount: 0, resolvedIssueCount: 0 });
+  }
+  if (projectIds.length === 0) return counts;
+
+  const rows = await db
+    .select({
+      projectId: issue.projectId,
+      status: issue.status,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(issue)
+    .where(
+      and(
+        eq(issue.userId, userId),
+        inArray(issue.projectId, [...projectIds]),
+      ),
+    )
+    .groupBy(issue.projectId, issue.status);
+
+  for (const row of rows) {
+    if (!row.projectId) continue;
+    const entry = counts.get(row.projectId) ?? {
+      openIssueCount: 0,
+      resolvedIssueCount: 0,
+    };
+    if (row.status === "open") {
+      counts.set(row.projectId, {
+        ...entry,
+        openIssueCount: row.count,
+      });
+    } else if (row.status === "resolved") {
+      counts.set(row.projectId, {
+        ...entry,
+        resolvedIssueCount: row.count,
+      });
+    }
+  }
+  return counts;
+}
+
 export async function listProjects(
   userId: string,
 ): Promise<readonly Project[]> {
@@ -131,6 +222,8 @@ export async function createProject(
     readonly priority?: ProjectPriority;
     readonly startDate?: string | null;
     readonly targetDate?: string | null;
+    readonly iconKey?: string | null;
+    readonly color?: string | null;
   },
 ): Promise<Project> {
   const name = requireName(input.name);
@@ -147,6 +240,8 @@ export async function createProject(
       : targetDateRaw === undefined
         ? null
         : targetDateRaw;
+  const iconKey = normalizeIconKey(input.iconKey);
+  const color = normalizeColor(input.color);
   // No transaction: neon-http (production) does not support BEGIN/COMMIT.
   // Insert the project, then its manager agent as sequential statements.
   const [row] = await db
@@ -159,6 +254,8 @@ export async function createProject(
       priority,
       startDate: startDate === undefined ? null : startDate,
       targetDate,
+      iconKey: iconKey === undefined ? null : iconKey,
+      color: color === undefined ? null : color,
     })
     .returning();
   if (!row) throw new Error("Failed to create project.");
@@ -207,6 +304,8 @@ export async function updateProject(
     readonly priority?: ProjectPriority;
     readonly startDate?: string | null;
     readonly targetDate?: string | null;
+    readonly iconKey?: string | null;
+    readonly color?: string | null;
   },
 ): Promise<Project | null> {
   const existing = await getProject(userId, projectId);
@@ -234,6 +333,10 @@ export async function updateProject(
   if (status === "ongoing") {
     targetDate = null;
   }
+  const iconKeyRaw = normalizeIconKey(input.iconKey);
+  const colorRaw = normalizeColor(input.color);
+  const iconKey = iconKeyRaw === undefined ? existing.iconKey : iconKeyRaw;
+  const color = colorRaw === undefined ? existing.color : colorRaw;
 
   const [row] = await db
     .update(project)
@@ -244,6 +347,8 @@ export async function updateProject(
       priority,
       startDate,
       targetDate,
+      iconKey,
+      color,
       updatedAt: new Date(),
     })
     .where(and(eq(project.userId, userId), eq(project.id, projectId)))

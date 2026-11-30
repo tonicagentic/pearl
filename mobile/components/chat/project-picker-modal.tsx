@@ -116,7 +116,12 @@ export function ProjectPickerModal({
                       onClose();
                     }}
                   >
-                    <ProjectMark name={project.name} size="sm" />
+                    <ProjectMark
+                      name={project.name}
+                      iconKey={project.iconKey}
+                      color={project.color}
+                      size="sm"
+                    />
                     <Text
                       variant="body"
                       weight="medium"

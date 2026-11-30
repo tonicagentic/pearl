@@ -463,6 +463,13 @@
       "when": 1797200000000,
       "tag": "0068_goal_progress_status",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0069_project_icon_color",
+      "breakpoints": true
     }
   ]
 }

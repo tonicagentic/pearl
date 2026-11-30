@@ -35,6 +35,7 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ProjectMark } from "@/components/project-mark";
+import { ProjectIconSheet } from "@/components/workspaces/project-icon-sheet";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import {
   HorizontalPillSubnav,
@@ -93,6 +94,7 @@ import {
   type ProjectGoalDto,
   type ProjectLabelDto,
   type ProjectLinkDto,
+  type ProjectLabelColor,
   type ProjectPriority,
   type ProjectStatus,
   type ProjectWorkspaceDto,
@@ -221,6 +223,7 @@ export function ProjectDetailScreen({
   const [draftStartDate, setDraftStartDate] = useState("");
   const [draftTargetDate, setDraftTargetDate] = useState("");
   const [dateField, setDateField] = useState<"start" | "target">("start");
+  const [iconSheetOpen, setIconSheetOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
@@ -283,6 +286,7 @@ export function ProjectDetailScreen({
     void queryClient.invalidateQueries({
       queryKey: queryKeys.project(projectId),
     });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
   }, [projectId, queryClient]);
 
   const reload = useCallback(async () => {
@@ -829,6 +833,8 @@ export function ProjectDetailScreen({
         readonly priority?: ProjectPriority;
         readonly startDate?: string | null;
         readonly targetDate?: string | null;
+        readonly iconKey?: string | null;
+        readonly color?: ProjectLabelColor | null;
       },
     ) => {
       setError(null);
@@ -1223,7 +1229,13 @@ export function ProjectDetailScreen({
           ) : null}
 
           <View className="flex-row items-center gap-3">
-            <ProjectMark name={name || "P"} size="lg" />
+            <ProjectMark
+              name={name || "P"}
+              iconKey={workspace?.project.iconKey}
+              color={workspace?.project.color}
+              size="lg"
+              onPress={() => setIconSheetOpen(true)}
+            />
             <TextInput
               className="min-w-0 flex-1 text-xl font-semibold text-foreground"
               onBlur={saveIfDirty}
@@ -1623,6 +1635,20 @@ export function ProjectDetailScreen({
           </RNHostView>
         </BottomSheet>
       ) : null}
+
+      <ProjectIconSheet
+        open={iconSheetOpen}
+        onClose={() => setIconSheetOpen(false)}
+        name={name || workspace?.project.name || "Project"}
+        iconKey={workspace?.project.iconKey ?? null}
+        color={workspace?.project.color ?? null}
+        onChange={(next) => {
+          patchProjectFields({
+            iconKey: next.iconKey,
+            color: next.color,
+          });
+        }}
+      />
     </ScreenChrome>
   );
 }

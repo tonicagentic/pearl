@@ -98,7 +98,12 @@ export function ProjectMentionMenu({
                   index === 0 && "bg-foreground/5",
                 )}
               >
-                <ProjectMark name={project.name} size="sm" />
+                <ProjectMark
+                  name={project.name}
+                  iconKey={project.iconKey}
+                  color={project.color}
+                  size="sm"
+                />
                 <Text
                   variant="label"
                   className="text-foreground flex-1 text-[15px] leading-5"

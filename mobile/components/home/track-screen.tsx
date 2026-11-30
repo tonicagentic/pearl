@@ -17,7 +17,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
-import { ProjectMark } from "@/components/project-mark";
 import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
 import {
   HorizontalPillSubnav,
@@ -25,7 +24,7 @@ import {
 } from "@/components/ui/horizontal-pill-subnav";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
-import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
+import { ProjectListRow } from "@/components/workspaces/project-list-row";
 import { useAuth } from "@/src/auth";
 import { useNetworkStatus } from "@/src/network-status";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
@@ -227,29 +226,9 @@ function ProjectPreviewRow({
   readonly project: ProjectDto;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={project.name}
-      className="min-h-12 flex-row items-center gap-3 py-2.5 active:opacity-80"
-      onPress={() => router.push(overviewProjectHref(project.id))}
-    >
-      <ProjectMark name={project.name} />
-      <View className="min-w-0 flex-1">
-        <Text variant="body" weight="medium" numberOfLines={1}>
-          {project.name}
-        </Text>
-        {project.labels.length > 0 ? (
-          <View className="mt-1.5 flex-row flex-wrap gap-1.5">
-            {project.labels.map((label) => (
-              <ProjectLabelChip key={label.id} label={label} />
-            ))}
-          </View>
-        ) : project.instructions.trim() ? (
-          <Text variant="secondary" className="mt-0.5" numberOfLines={1}>
-            {project.instructions.trim()}
-          </Text>
-        ) : null}
-      </View>
-    </Pressable>
+    <ProjectListRow
+      project={project}
+      href={overviewProjectHref(project.id)}
+    />
   );
 }

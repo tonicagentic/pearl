@@ -77,8 +77,16 @@ export async function GET(
     listProjectUpdates(viewer.id, owned.id),
   ]);
 
+  const openIssueCount = issues.filter((row) => row.status === "open").length;
+  const resolvedIssueCount = issues.filter(
+    (row) => row.status === "resolved",
+  ).length;
+
   return NextResponse.json({
-    project: serializeProject(owned, labels),
+    project: serializeProject(owned, labels, {
+      openIssueCount,
+      resolvedIssueCount,
+    }),
     // plans removed: project files live in artifacts (Blob + project_artifact).
     plans: [],
     agents,
@@ -147,6 +155,8 @@ export async function PATCH(
     readonly priority?: ProjectPriority;
     readonly startDate?: string | null;
     readonly targetDate?: string | null;
+    readonly iconKey?: string | null;
+    readonly color?: string | null;
   };
 
   try {

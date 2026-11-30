@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { listLabelsForProjects } from "@/lib/db/project-labels";
-import { createProject, listProjects } from "@/lib/db/projects";
+import {
+  createProject,
+  listProjectIssueCounts,
+  listProjects,
+} from "@/lib/db/projects";
 import { serializeProject } from "@/lib/projects/serialize";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -19,13 +23,18 @@ export async function GET(request: Request) {
   }
 
   const projects = await listProjects(viewer.id);
-  const labelsByProject = await listLabelsForProjects(
-    viewer.id,
-    projects.map((row) => row.id),
-  );
+  const projectIds = projects.map((row) => row.id);
+  const [labelsByProject, issueCountsByProject] = await Promise.all([
+    listLabelsForProjects(viewer.id, projectIds),
+    listProjectIssueCounts(viewer.id, projectIds),
+  ]);
   return NextResponse.json({
     projects: projects.map((row) =>
-      serializeProject(row, labelsByProject.get(row.id) ?? []),
+      serializeProject(
+        row,
+        labelsByProject.get(row.id) ?? [],
+        issueCountsByProject.get(row.id),
+      ),
     ),
   });
 }
@@ -44,12 +53,16 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     readonly name?: string;
     readonly instructions?: string;
+    readonly iconKey?: string | null;
+    readonly color?: string | null;
   };
 
   try {
     const project = await createProject(viewer.id, {
       name: body.name ?? "",
       instructions: body.instructions,
+      iconKey: body.iconKey,
+      color: body.color,
     });
     return NextResponse.json({ project: serializeProject(project) });
   } catch (error) {

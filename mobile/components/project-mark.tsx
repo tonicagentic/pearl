@@ -1,63 +1,63 @@
-import { View } from "react-native";
-import {
-  BoxIcon,
-  FolderIcon,
-  HexagonIcon,
-  LayersIcon,
-  PackageIcon,
-  SparklesIcon,
-  type LucideIcon,
-} from "lucide-react-native";
+import { Pressable, View } from "react-native";
+import type { LucideIcon } from "lucide-react-native";
 
-const MARKS: readonly {
-  readonly icon: LucideIcon;
-  readonly color: string;
-}[] = [
-  { icon: BoxIcon, color: "#f97316" },
-  { icon: PackageIcon, color: "#a855f7" },
-  { icon: LayersIcon, color: "#06b6d4" },
-  { icon: HexagonIcon, color: "#eab308" },
-  { icon: FolderIcon, color: "#3b82f6" },
-  { icon: SparklesIcon, color: "#ec4899" },
-  { icon: BoxIcon, color: "#14b8a6" },
-  { icon: PackageIcon, color: "#ef4444" },
-];
+import { resolveProjectMark } from "@/components/workspaces/project-icon-catalog";
+import { PROJECT_MARK_COLOR_HEX } from "@/components/workspaces/project-mark-colors";
+import type { ProjectLabelColor } from "@/src/projects-client";
 
-function hashName(name: string): number {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
-
+/** @deprecated Prefer resolveProjectMark — kept for mention chips by name only. */
 export function projectMarkFor(name: string): {
   readonly icon: LucideIcon;
   readonly color: string;
 } {
-  return MARKS[hashName(name.trim() || "project") % MARKS.length]!;
+  const mark = resolveProjectMark({ name });
+  return { icon: mark.icon, color: mark.color };
 }
 
-/** Colored Lucide mark derived from the project name. Client-only; nothing is saved. */
+/** Colored Lucide mark from persisted icon/color, or a name-hash fallback. */
 export function ProjectMark({
   name,
+  iconKey,
+  color,
   size = "md",
+  onPress,
 }: {
   readonly name: string;
+  readonly iconKey?: string | null;
+  readonly color?: ProjectLabelColor | null;
   readonly size?: "sm" | "md" | "lg";
+  readonly onPress?: () => void;
 }) {
-  const mark = projectMarkFor(name);
+  const mark = resolveProjectMark({
+    name,
+    iconKey,
+    colorHex: color ? PROJECT_MARK_COLOR_HEX[color] : null,
+  });
   const Glyph = mark.icon;
   const box =
     size === "lg" ? "h-10 w-10" : size === "sm" ? "h-7 w-7" : "h-8 w-8";
   const iconSize = size === "lg" ? 20 : size === "sm" ? 14 : 16;
 
-  return (
+  const body = (
     <View
       className={`${box} items-center justify-center rounded-lg`}
       style={{ backgroundColor: `${mark.color}22` }}
     >
       <Glyph color={mark.color} size={iconSize} strokeWidth={2} />
     </View>
+  );
+
+  if (!onPress) return body;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Edit project icon"
+      hitSlop={8}
+      onPress={onPress}
+      className="active:opacity-80"
+    >
+      {body}
+    </Pressable>
   );
 }

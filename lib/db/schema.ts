@@ -571,6 +571,10 @@ export const project = pgTable(
       .$type<ProjectPriority>(),
     startDate: date("start_date"),
     targetDate: date("target_date"),
+    /** Curated Lucide icon key; null falls back to a name-hash mark on clients. */
+    iconKey: text("icon_key"),
+    /** Project mark color token (same palette as project labels). */
+    color: text("color").$type<ProjectLabelColor>(),
     /** Vercel Drive name shared by every agent sandbox in this project. Lazy. */
     driveName: text("drive_name"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
