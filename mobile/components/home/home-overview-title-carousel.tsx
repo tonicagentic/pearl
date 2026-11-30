@@ -14,6 +14,8 @@ import {
 } from "react-native";
 import Animated, {
   Easing,
+  Extrapolation,
+  interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -30,6 +32,10 @@ import {
   HOME_OVERVIEW_PAGES,
   type HomeOverviewPageDef,
 } from "@/components/home/home-overview-pages";
+import {
+  KeyboardController,
+  useKeyboardHandler,
+} from "@/src/keyboard-controller";
 import { usePearlForeground } from "@/src/navigation-theme";
 
 const MaskedView = MaskedViewOrigin as unknown as FC<{
@@ -38,9 +44,10 @@ const MaskedView = MaskedViewOrigin as unknown as FC<{
   readonly children?: ReactNode;
 }>;
 
-/** Fits header title slot; equal columns keep the active label centered. */
-const SLOT_WIDTH = 232;
+/** Fits between leading/trailing header chrome without clipping peeks. */
+const SLOT_WIDTH = 196;
 const COLUMN = SLOT_WIDTH / 3;
+const TITLE_HEIGHT = 32;
 
 const SLIDE_SPRING = {
   damping: 26,
@@ -49,6 +56,8 @@ const SLIDE_SPRING = {
 } as const;
 
 const MORPH_MS = 240;
+const COMPOSE_MS = 280;
+const COMPOSE_EASE = Easing.out(Easing.cubic);
 
 const SIDE_OPACITY = 0.28;
 /** Same 17pt type; sides shrink so morphing into active never pops font size. */
@@ -84,16 +93,14 @@ function pagesFor(index: number): {
   };
 }
 
-/**
- * Header title strip: active label crowned in the center, neighbors peeking
- * through soft edge dissolves. Page changes slide a full column while labels
- * morph weight, then settle so motion reads continuous with the body pager.
- */
-export function HomeOverviewTitleCarousel() {
+function OverviewPeekStrip({
+  foreground,
+  reduceMotion,
+}: {
+  foreground: string;
+  reduceMotion: boolean;
+}) {
   const { index, setIndex, registerTitleScroller } = useHomeOverview();
-  const foreground = usePearlForeground();
-  const [reduceMotion, setReduceMotion] = useState(false);
-  // Labels lag the store index until the slide finishes (avoids a hard swap).
   const [displayIndex, setDisplayIndex] = useState(index);
   const slide = useSharedValue(0);
   const progress = useSharedValue(0);
@@ -106,21 +113,6 @@ export function HomeOverviewTitleCarousel() {
     registerTitleScroller(() => {});
     return () => registerTitleScroller(null);
   }, [registerTitleScroller]);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted) setReduceMotion(enabled);
-    });
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      setReduceMotion,
-    );
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
 
   const settle = useCallback(
     (target: number) => {
@@ -142,7 +134,6 @@ export function HomeOverviewTitleCarousel() {
       return;
     }
 
-    // Mid-flight retarget: snap to the latest page instead of queuing.
     if (busy.value) {
       settle(index);
       return;
@@ -162,7 +153,16 @@ export function HomeOverviewTitleCarousel() {
       duration: MORPH_MS,
       easing: Easing.out(Easing.cubic),
     });
-  }, [busy, direction, displayIndex, index, progress, reduceMotion, settle, slide]);
+  }, [
+    busy,
+    direction,
+    displayIndex,
+    index,
+    progress,
+    reduceMotion,
+    settle,
+    slide,
+  ]);
 
   const rowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: slide.value }],
@@ -172,14 +172,12 @@ export function HomeOverviewTitleCarousel() {
     const t = progress.value;
     const dir = direction.value;
     if (dir < 0) {
-      // Rightward: left neighbor rises into active.
       return {
         opacity: SIDE_OPACITY + (1 - SIDE_OPACITY) * t,
         transform: [{ scale: SIDE_SCALE + (1 - SIDE_SCALE) * t }],
       };
     }
     if (dir > 0) {
-      // Leftward: left neighbor softens further as it exits.
       return {
         opacity: SIDE_OPACITY * (1 - 0.55 * t),
         transform: [{ scale: SIDE_SCALE }],
@@ -193,7 +191,6 @@ export function HomeOverviewTitleCarousel() {
     if (direction.value === 0) {
       return { opacity: 1, transform: [{ scale: 1 }] };
     }
-    // Active cools into a side as it leaves center.
     return {
       opacity: 1 - (1 - SIDE_OPACITY) * t,
       transform: [{ scale: 1 - (1 - SIDE_SCALE) * t }],
@@ -204,7 +201,6 @@ export function HomeOverviewTitleCarousel() {
     const t = progress.value;
     const dir = direction.value;
     if (dir > 0) {
-      // Leftward: right neighbor rises into active.
       return {
         opacity: SIDE_OPACITY + (1 - SIDE_OPACITY) * t,
         transform: [{ scale: SIDE_SCALE + (1 - SIDE_SCALE) * t }],
@@ -221,7 +217,7 @@ export function HomeOverviewTitleCarousel() {
 
   return (
     <View
-      style={styles.viewport}
+      style={styles.strip}
       accessibilityRole="adjustable"
       accessibilityLabel={`${current.label}, overview page`}
     >
@@ -239,10 +235,10 @@ export function HomeOverviewTitleCarousel() {
                   y2="0"
                 >
                   <Stop offset="0" stopColor="#fff" stopOpacity="0" />
-                  <Stop offset="0.14" stopColor="#fff" stopOpacity="0.55" />
-                  <Stop offset="0.28" stopColor="#fff" stopOpacity="1" />
-                  <Stop offset="0.72" stopColor="#fff" stopOpacity="1" />
-                  <Stop offset="0.86" stopColor="#fff" stopOpacity="0.55" />
+                  <Stop offset="0.18" stopColor="#fff" stopOpacity="0.45" />
+                  <Stop offset="0.34" stopColor="#fff" stopOpacity="1" />
+                  <Stop offset="0.66" stopColor="#fff" stopOpacity="1" />
+                  <Stop offset="0.82" stopColor="#fff" stopOpacity="0.45" />
                   <Stop offset="1" stopColor="#fff" stopOpacity="0" />
                 </LinearGradient>
               </Defs>
@@ -307,17 +303,156 @@ export function HomeOverviewTitleCarousel() {
   );
 }
 
+/**
+ * Empty-home title: overview peek strip, flipping up to “New Chat” while the
+ * composer keyboard is open.
+ */
+export function HomeOverviewTitleCarousel() {
+  const foreground = usePearlForeground();
+  const [reduceMotion, setReduceMotion] = useState(false);
+  const [composing, setComposing] = useState(() =>
+    KeyboardController.isVisible(),
+  );
+  const composeProgress = useSharedValue(
+    KeyboardController.isVisible() ? 1 : 0,
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      setReduceMotion,
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  const syncComposing = useCallback(
+    (open: boolean) => {
+      setComposing(open);
+      if (reduceMotion) {
+        composeProgress.value = open ? 1 : 0;
+        return;
+      }
+      composeProgress.value = withTiming(open ? 1 : 0, {
+        duration: COMPOSE_MS,
+        easing: COMPOSE_EASE,
+      });
+    },
+    [composeProgress, reduceMotion],
+  );
+
+  useKeyboardHandler(
+    {
+      onStart: (event) => {
+        "worklet";
+        runOnJS(syncComposing)(event.height > 0);
+      },
+      onEnd: (event) => {
+        "worklet";
+        runOnJS(syncComposing)(event.height > 0);
+      },
+    },
+    [syncComposing],
+  );
+
+  // Stay in the header title row — no vertical travel (native headers don't
+  // reliably clip transformed children, which sent "New Chat" into the island).
+  const carouselStyle = useAnimatedStyle(() => {
+    const t = composeProgress.value;
+    return {
+      opacity: interpolate(t, [0, 0.5], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        {
+          translateY: interpolate(t, [0, 1], [0, -8], Extrapolation.CLAMP),
+        },
+        {
+          scale: interpolate(t, [0, 1], [1, 0.94], Extrapolation.CLAMP),
+        },
+      ],
+    };
+  });
+
+  const newChatStyle = useAnimatedStyle(() => {
+    const t = composeProgress.value;
+    return {
+      opacity: interpolate(t, [0.4, 1], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        {
+          scale: interpolate(t, [0.4, 1], [0.94, 1], Extrapolation.CLAMP),
+        },
+      ],
+    };
+  });
+
+  return (
+    <View
+      collapsable={false}
+      style={styles.viewport}
+      accessibilityRole="header"
+      accessibilityLabel={composing ? "New Chat" : undefined}
+    >
+      <Animated.View
+        collapsable={false}
+        style={[styles.layer, carouselStyle]}
+        pointerEvents={composing ? "none" : "auto"}
+      >
+        <OverviewPeekStrip
+          foreground={foreground}
+          reduceMotion={reduceMotion}
+        />
+      </Animated.View>
+
+      <Animated.View
+        collapsable={false}
+        style={[styles.layer, styles.newChatLayer, newChatStyle]}
+        pointerEvents="none"
+      >
+        <Text
+          style={[styles.label, styles.labelActive, { color: foreground }]}
+          numberOfLines={1}
+        >
+          New Chat
+        </Text>
+      </Animated.View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   viewport: {
     width: SLOT_WIDTH,
-    height: 28,
+    height: TITLE_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
   },
+  layer: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  newChatLayer: {
+    zIndex: 1,
+  },
+  strip: {
+    width: SLOT_WIDTH,
+    height: TITLE_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   maskHost: {
     width: SLOT_WIDTH,
-    height: 28,
+    height: TITLE_HEIGHT,
   },
   maskRoot: {
     flex: 1,
@@ -327,11 +462,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     width: SLOT_WIDTH,
-    height: 28,
+    height: TITLE_HEIGHT,
   },
   column: {
     width: COLUMN,
-    height: 28,
+    height: TITLE_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -351,4 +486,3 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 });
-

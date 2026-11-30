@@ -9,10 +9,10 @@ import { Alert, AppState, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   MoreHorizontalIcon,
-  PlusIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
+import { runOnJS } from "react-native-reanimated";
 import { useCSSVariable } from "uniwind";
 
 import { ChatScreen } from "@/components/chat/chat-screen";
@@ -26,9 +26,11 @@ import {
 } from "@/components/navigation/screen-chrome";
 import { HomeOverviewProvider } from "@/components/home/home-overview-context";
 import { HomeOverviewTitleCarousel } from "@/components/home/home-overview-title-carousel";
+import { HomeOverviewTrailingButton } from "@/components/home/home-overview-trailing-button";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
+import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import {
@@ -40,6 +42,10 @@ import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
+import {
+  KeyboardController,
+  useKeyboardHandler,
+} from "@/src/keyboard-controller";
 import { createNoteRequest } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { overviewProjectHref } from "@/src/overview-ui";
@@ -78,6 +84,10 @@ export function MailHomeScreen() {
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
+  // Empty-home compose: + becomes X so users can dismiss back to the carousel.
+  const [composingEmptyHome, setComposingEmptyHome] = useState(() =>
+    KeyboardController.isVisible(),
+  );
   const homeFocusedRef = useRef(false);
   const billingReadyRef = useRef(billingReady);
   billingReadyRef.current = billingReady;
@@ -234,6 +244,33 @@ export function MailHomeScreen() {
   }, [activeChatId, deleteChat]);
 
   const showEmptyCreateMenu = !showPearlThreadChrome && !isAnonymous;
+  // Plus (create) or rotating X (dismiss) on empty home.
+  const showOverviewTrailing =
+    !showPearlThreadChrome &&
+    (showEmptyCreateMenu || composingEmptyHome);
+
+  const syncComposingEmptyHome = useCallback((open: boolean) => {
+    setComposingEmptyHome(open);
+  }, []);
+
+  useKeyboardHandler(
+    {
+      onStart: (event) => {
+        "worklet";
+        runOnJS(syncComposingEmptyHome)(event.height > 0);
+      },
+      onEnd: (event) => {
+        "worklet";
+        runOnJS(syncComposingEmptyHome)(event.height > 0);
+      },
+    },
+    [syncComposingEmptyHome],
+  );
+
+  const dismissEmptyCompose = useCallback(() => {
+    dismissKeyboard();
+    void KeyboardController.dismiss();
+  }, []);
 
   const createTask = useCallback(() => {
     setCreateTaskOpen(true);
@@ -399,13 +436,15 @@ export function MailHomeScreen() {
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
       {
-        type: "menu",
-        label: "Create",
-        systemImage: "plus",
-        icon: PlusIcon,
-        hidden: !showEmptyCreateMenu,
-        onPress: openEmptyCreateMenu,
-        items: [...createMenuItems],
+        type: "custom",
+        hidden: !showOverviewTrailing,
+        render: () => (
+          <HomeOverviewTrailingButton
+            composing={composingEmptyHome}
+            onCreatePress={openEmptyCreateMenu}
+            onDismissPress={dismissEmptyCompose}
+          />
+        ),
       },
       {
         label: "New chat",
@@ -430,12 +469,13 @@ export function MailHomeScreen() {
       },
     ];
   }, [
-    createMenuItems,
+    composingEmptyHome,
+    dismissEmptyCompose,
     openEmptyCreateMenu,
     openNewChat,
     openThreadDetails,
     projectAsTitle,
-    showEmptyCreateMenu,
+    showOverviewTrailing,
     showPearlThreadChrome,
     threadMenuItems,
   ]);

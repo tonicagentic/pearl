@@ -64,6 +64,12 @@ export type ScreenChromeAction =
       readonly type: "spacer";
       readonly width?: number;
       readonly hidden?: boolean;
+    }
+  | {
+      /** Custom trailing control (e.g. animated icon). iOS: Toolbar.View. */
+      readonly type: "custom";
+      readonly hidden?: boolean;
+      readonly render: () => ReactNode;
     };
 
 type SearchBarTextEvent = NativeSyntheticEvent<{ readonly text: string }>;
@@ -170,6 +176,13 @@ function renderAndroidActions(actions: readonly ScreenChromeAction[]) {
         if (action.type === "spacer") {
           return (
             <View key={`spacer-${index}`} style={{ width: action.width ?? 8 }} />
+          );
+        }
+        if (action.type === "custom") {
+          return (
+            <View key={`custom-${index}`} style={{ marginLeft: index > 0 ? 4 : 0 }}>
+              {action.render()}
+            </View>
           );
         }
         if (action.type === "menu") {
@@ -327,6 +340,13 @@ export function ScreenChrome({
                   />
                 );
               }
+              if (action.type === "custom") {
+                return (
+                  <Stack.Toolbar.View key={`custom-${index}`} hidden>
+                    {action.render()}
+                  </Stack.Toolbar.View>
+                );
+              }
               if (action.type === "menu") {
                 return (
                   <Stack.Toolbar.Menu
@@ -356,6 +376,13 @@ export function ScreenChrome({
                   key={`spacer-${index}`}
                   width={action.width ?? 8}
                 />
+              );
+            }
+            if (action.type === "custom") {
+              return (
+                <Stack.Toolbar.View key={`custom-${index}`}>
+                  {action.render()}
+                </Stack.Toolbar.View>
               );
             }
             if (action.type === "menu") {
