@@ -31,10 +31,21 @@ const EASE = Easing.out(Easing.cubic);
  * of `GlassView` / system liquid-glass chrome through ~0 permanently skips the
  * UIKit glass effect (Apple + expo-glass-effect guidance) — that left composer
  * and toolbar glass blank after boot, with only native menus flashing glass.
+ *
+ * `appearance="dark"` forces the dark splash field (signed-out capable gate)
+ * so the handoff lands on black instead of a light flash.
  */
-export function BootReveal({ children }: { readonly children: ReactNode }) {
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  const splashBg = SPLASH_BG[scheme];
+export function BootReveal({
+  children,
+  appearance,
+}: {
+  readonly children: ReactNode;
+  readonly appearance?: "light" | "dark";
+}) {
+  const system = useColorScheme() === "dark" ? "dark" : "light";
+  const scheme = appearance ?? system;
+  // Signed-out gate is pure black; match it so the splash clears into the same field.
+  const splashBg = appearance === "dark" ? "#000000" : SPLASH_BG[scheme];
   const logoOpacity = useSharedValue(1);
   const splashOpacity = useSharedValue(1);
   const [splashGone, setSplashGone] = useState(false);

@@ -164,7 +164,7 @@ function AuthenticatedLayout() {
                     // still covers this until hideAsync runs.
                     <View style={{ flex: 1, backgroundColor }} />
                   ) : (
-                    <BootReveal>
+                    <BootReveal appearance={signedOut ? "dark" : undefined}>
                       <ThemeProvider value={navigationTheme}>
                       <Stack
                     // Remount per auth zone so home is the initial route, not a

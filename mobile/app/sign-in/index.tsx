@@ -5,9 +5,9 @@ import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { useAuth } from "@/src/auth";
 
 /**
- * Signed-out entry: full-bleed video background + continue methods.
+ * Signed-out entry: capable-line reveal → full-bleed video + continue methods.
  * Continue with Email pushes `/sign-in/email` with a native slide.
- * Guests / signup sheet skip the video and show methods only.
+ * Guests / signup sheet skip the reveal and show methods only.
  */
 export default function SignInGateRoute() {
   const { isAnonymous, restoring } = useAuth();
