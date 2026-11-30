@@ -22,7 +22,11 @@ import {
   type UnclearedItem,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
-import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
+import {
+  queryErrorMessage,
+  queryKeys,
+  showQueryErrorBanner,
+} from "@/src/query-client";
 
 type RuleSection = {
   key: string;
@@ -83,11 +87,11 @@ export function FinancesReconcilePanel({
   }, [initialAccountId]);
 
   const accountsQuery = useQuery({
-    queryKey: ["finances-accounts"],
+    queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
   });
   const categoriesQuery = useQuery({
-    queryKey: ["finances-categories"],
+    queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
   });
 
@@ -98,12 +102,12 @@ export function FinancesReconcilePanel({
     "";
 
   const unclearedQuery = useQuery({
-    queryKey: ["finances-uncleared", effectiveAccountId],
+    queryKey: queryKeys.financesUncleared(effectiveAccountId),
     queryFn: () => fetchUncleared(effectiveAccountId),
     enabled: Boolean(effectiveAccountId),
   });
   const billsQuery = useQuery({
-    queryKey: ["finances-bills"],
+    queryKey: queryKeys.financesBills,
     queryFn: fetchFinanceBills,
     staleTime: 60_000,
   });

@@ -48,8 +48,9 @@ function txnHref(opts: {
   p.set("to", opts.to.slice(0, 10));
   p.set("year", String(opts.year));
   p.set("month", String(opts.month));
+  p.set("tab", "accounts");
   if (opts.accountId) p.set("accountId", opts.accountId);
-  return `/finances/transactions?${p.toString()}`;
+  return `/finances?${p.toString()}`;
 }
 
 export function financesCategoryHref(opts: {

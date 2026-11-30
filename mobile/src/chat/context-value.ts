@@ -1,0 +1,123 @@
+import { createContext } from "react";
+import type { SessionStore } from "eve/client";
+import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
+import type {
+  ChatListItem,
+  ChatPresence,
+  CustomAgentRef,
+} from "../chats-client";
+
+export type ChatListContextValue = {
+  readonly chats: readonly ChatListItem[];
+  readonly chatsLoading: boolean;
+  /** True after the first history fetch settles, even if the list mounts later. */
+  readonly chatsReady: boolean;
+  readonly chatsError: string | null;
+  readonly hasMoreChats: boolean;
+  readonly loadMoreChats: () => Promise<void>;
+  /**
+   * Refresh the first page of Recents. Pass `{ silent: true }` for polls and
+   * post-snapshot refreshes so the list does not flash loading and pages
+   * already loaded via loadMore stay in memory.
+   */
+  readonly reloadChats: (options?: { readonly silent?: boolean }) => Promise<void>;
+  /** Patch one Recents row from a silent presence push (or live store). */
+  readonly patchChatPresence: (
+    chatId: string,
+    presence: ChatPresence,
+    updatedAt?: string,
+  ) => void;
+  /** Patch title / updatedAt after a quick-path answer (no presence invent). */
+  readonly patchChatMeta: (
+    chatId: string,
+    meta: { readonly title?: string; readonly updatedAt?: string },
+  ) => void;
+  /** Delete a stored chat; opens a new chat when the deleted id is active. */
+  readonly deleteChat: (chatId: string) => Promise<void>;
+  /** Rename a stored chat and refresh local list / active title. */
+  readonly renameChat: (chatId: string, title: string) => Promise<void>;
+  /** Attach or detach a chat from a project; updates list + active binding. */
+  readonly setChatProject: (
+    chatId: string,
+    projectId: string | null,
+  ) => Promise<void>;
+};
+
+export type ActiveChatContextValue = {
+  /** The active eve store (one React-mounted store; others may be LRU-retained). */
+  readonly store: SessionStore;
+  /**
+   * Synchronous active store (ref). Use after `selectChat` / `createChat` when
+   * React state may not have flushed yet — e.g. live voice tool handlers.
+   */
+  readonly getActiveStore: () => SessionStore;
+  /** Synchronous active chat id (ref). */
+  readonly getActiveChatId: () => string | null;
+  /** Synchronous active custom-agent ref (after `selectChat`). */
+  readonly getActiveCustomAgent: () => CustomAgentRef | null;
+  readonly activeChatId: string | null;
+  /** Project linked to the active chat (Plan mode / project chats). */
+  readonly activeProjectId: string | null;
+  readonly setActiveProjectId: (projectId: string | null) => void;
+  /** User-defined agent for the active durable thread, if any. */
+  readonly activeCustomAgent: CustomAgentRef | null;
+  readonly setActiveCustomAgent: (agent: CustomAgentRef | null) => void;
+  /** Advances only when the user enters a fresh chat, never during a send. */
+  readonly newChatEntry: number;
+  readonly activeTitle: string;
+  /**
+   * Reattach an open or retained store (foreground, push, or reopen).
+   * Hydrates from the network when the store was evicted.
+   */
+  readonly resumeChatFromPush: (chatId: string) => void;
+  /** Reconnect the given (or active) store to its eve session. */
+  readonly reconnect: (source?: SessionStore) => Promise<boolean>;
+  /** Open a stored chat (replays its events, attaches its session). */
+  readonly selectChat: (chatId: string) => Promise<boolean>;
+  readonly selectionError: string | null;
+  readonly persistenceError: string | null;
+  /** Connection failure after reconnect backoff is exhausted. */
+  readonly connectionError: string | null;
+  readonly clearConnectionError: () => void;
+  /**
+   * Clear the one-shot dead-session guard after a replacement session
+   * accepts a delivery, so a later expiry can recover again.
+   */
+  readonly clearSessionRecovery: (source: SessionStore) => void;
+  readonly pendingMessage: string | null;
+  readonly retrySync: () => Promise<void>;
+  /** Whether the durable pending marker completed before this store's send. */
+  readonly wasSendPrepared: (source: SessionStore) => boolean;
+  /**
+   * Drop the in-memory pending marker once send() returns a deliveryId (before
+   * delivery.consumed). Matches the delivery.consumed clear so a follow-up
+   * send is not blocked by a stale pendingMessage.
+   */
+  readonly clearPendingMessage: (source: SessionStore) => void;
+  /**
+   * Archive Pearl events and call `newSession()` once when the eve session is
+   * inactive. Returns false if recovery was already attempted for this store.
+   */
+  readonly recoverDeadSession: (source: SessionStore) => boolean;
+  /** Drop the active chat and start fresh (the row is created on first send). */
+  readonly newChat: () => void;
+  /**
+   * Start a fresh Pearl chat and queue `text` to auto-send once the empty
+   * composer is ready (Goals create, etc.). Caller still navigates to `/`.
+   */
+  readonly startNewChatWithMessage: (text: string) => void;
+  /** Live voice lines shown until eve imports them on the next real send. */
+  readonly spokenTurns: readonly SpokenTurn[];
+  /** Persist a live call without starting a Pearl turn. */
+  readonly saveSpokenTurns: (turns: readonly LiveSpokenDraft[]) => Promise<void>;
+  /** Session-free quick-path turns until eve imports them on escalate. */
+  readonly quickTurns: readonly SpokenTurn[];
+  readonly setQuickTurns: (turns: readonly SpokenTurn[]) => void;
+};
+
+export type ChatsContextValue = ChatListContextValue & ActiveChatContextValue;
+
+export const ChatListContext = createContext<ChatListContextValue | null>(null);
+export const ActiveChatContext = createContext<ActiveChatContextValue | null>(
+  null,
+);

@@ -1,6 +1,8 @@
 // Client-side store for the composer model picker (mobile mirror of
 // app/_components/model-selection.ts).
 //
+// Persistence helpers live in `model-preferences.ts`.
+//
 // The selection travels through this small external store: the picker renders
 // and sets it, and the chat screen reads it at send time, attaching it as
 // ephemeral clientContext ({ eveModelSelection: "<key>" }), which the agent's

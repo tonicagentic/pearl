@@ -29,6 +29,7 @@ import {
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
+  queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
 
@@ -66,22 +67,22 @@ export function FinancesClassifyScreen({
     | undefined;
 
   const contactsQuery = useQuery({
-    queryKey: ["finances-contacts"],
+    queryKey: queryKeys.financesContacts,
     queryFn: fetchFinanceContacts,
     staleTime: 30_000,
   });
   const merchantsQuery = useQuery({
-    queryKey: ["finances-merchants"],
+    queryKey: queryKeys.financesMerchants,
     queryFn: fetchFinanceMerchants,
     staleTime: 30_000,
   });
   const rulesQuery = useQuery({
-    queryKey: ["finances-bank-rules"],
+    queryKey: queryKeys.financesBankRules,
     queryFn: fetchFinanceBankRules,
     staleTime: 30_000,
   });
   const categoriesQuery = useQuery({
-    queryKey: ["finances-categories"],
+    queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
   });

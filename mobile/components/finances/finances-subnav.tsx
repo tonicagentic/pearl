@@ -1,7 +1,7 @@
-import { Pressable, ScrollView, View } from "react-native";
-
-import { Text } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import {
+  HorizontalPillSubnav,
+  type PillSubnavTab,
+} from "@/components/ui/horizontal-pill-subnav";
 
 export type FinancesTab =
   | "spend"
@@ -10,10 +10,7 @@ export type FinancesTab =
   | "accounts"
   | "reconcile";
 
-export const FINANCES_TABS: readonly {
-  readonly key: FinancesTab;
-  readonly label: string;
-}[] = [
+export const FINANCES_TABS: readonly PillSubnavTab<FinancesTab>[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
   { key: "tax", label: "Tax" },
@@ -21,7 +18,7 @@ export const FINANCES_TABS: readonly {
   { key: "reconcile", label: "Reconcile" },
 ] as const;
 
-/** In-view Finances tabs — same pill pattern as project / goal / chat empty. */
+/** In-view Finances tabs — shared pill pattern. */
 export function FinancesSubnav({
   tab,
   onTabChange,
@@ -30,39 +27,10 @@ export function FinancesSubnav({
   readonly onTabChange: (tab: FinancesTab) => void;
 }) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      className="mb-3"
-      contentContainerClassName="flex-row items-center gap-1.5"
-    >
-      {FINANCES_TABS.map(({ key, label }) => {
-        const selected = tab === key;
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => onTabChange(key)}
-            className={cn(
-              "shrink-0 rounded-full px-3 py-1.5",
-              selected
-                ? "border border-border/50 bg-muted"
-                : "border border-transparent",
-            )}
-          >
-            <Text
-              className={cn(
-                "text-sm font-medium",
-                selected ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        );
-      })}
-      <View className="w-1" />
-    </ScrollView>
+    <HorizontalPillSubnav
+      tabs={FINANCES_TABS}
+      value={tab}
+      onChange={onTabChange}
+    />
   );
 }

@@ -1,6 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
+/** SecureStore / localStorage for composer models. Runtime state is in `model-selection.ts`. */
+
 const MODEL_KEY = "pearl.default_model.v1";
 const IMAGE_MODEL_KEY = "pearl.image_model.v1";
 const VECTOR_MODEL_KEY = "pearl.vector_model.v1";

@@ -19,6 +19,10 @@ import { useCSSVariable } from "uniwind";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
 import { ProjectMark } from "@/components/project-mark";
 import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
+import {
+  HorizontalPillSubnav,
+  type PillSubnavTab,
+} from "@/components/ui/horizontal-pill-subnav";
 import { Text } from "@/components/ui/text";
 import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
 import { useAuth } from "@/src/auth";
@@ -36,14 +40,10 @@ import {
   overviewProjectHref,
   overviewProjectsLead,
 } from "@/src/overview-ui";
-import { cn } from "@/lib/utils";
 
 type TrackTab = "projects" | "goals" | "tasks";
 
-const TRACK_TABS: readonly {
-  readonly key: TrackTab;
-  readonly label: string;
-}[] = [
+const TRACK_TABS: readonly PillSubnavTab<TrackTab>[] = [
   { key: "projects", label: "Projects" },
   { key: "goals", label: "Goals" },
   { key: "tasks", label: "Tasks" },
@@ -120,39 +120,11 @@ export function TrackScreen({
         </Text>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="mb-3"
-        contentContainerClassName="flex-row items-center gap-1.5"
-      >
-        {TRACK_TABS.map(({ key, label }) => {
-          const selected = tab === key;
-          return (
-            <Pressable
-              key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              className={cn(
-                "shrink-0 rounded-full px-3 py-1.5",
-                selected
-                  ? "border border-border/50 bg-muted"
-                  : "border border-transparent",
-              )}
-              onPress={() => setTab(key)}
-            >
-              <Text
-                className={cn(
-                  "text-sm font-medium",
-                  selected ? "text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <HorizontalPillSubnav
+        tabs={TRACK_TABS}
+        value={tab}
+        onChange={setTab}
+      />
 
       {bannerError ? (
         <Pressable

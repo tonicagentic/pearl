@@ -29,22 +29,19 @@ import { useCSSVariable } from "uniwind";
 import { ActivityUpdatesSection } from "@/components/activity-updates-section";
 import { EntityChatComposeSheet } from "@/components/chat/entity-chat-compose-sheet";
 import { revealChatThread } from "@/components/chat-history-push";
+import { useEntityDetailChrome } from "@/components/entity-detail/use-entity-detail-chrome";
 import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
-import {
-  DRAWER_EDGE,
-  DrawerChatRow,
-} from "@/components/navigation/drawer-rows";
 import { ProjectMark } from "@/components/project-mark";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
-import { TaskRow } from "@/components/tasks/task-row";
-import { Icon } from "@/components/ui/icon";
 import {
-  LIQUID_GLASS_ADD_FAB_CLEARANCE,
-  LiquidGlassAddFab,
-} from "@/components/ui/liquid-glass-add-fab";
+  HorizontalPillSubnav,
+  type PillSubnavTab,
+} from "@/components/ui/horizontal-pill-subnav";
+import { Icon } from "@/components/ui/icon";
+import { LiquidGlassAddFab } from "@/components/ui/liquid-glass-add-fab";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
@@ -67,6 +64,15 @@ import {
 import { createNoteRequest } from "@/src/notes-client";
 import { openWebUrl } from "@/src/open-web-url";
 import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
+import { ProjectChatsTab } from "@/components/workspaces/project-detail/chats-tab";
+import { ProjectGoalsTab } from "@/components/workspaces/project-detail/goals-tab";
+import { ProjectNotesTab } from "@/components/workspaces/project-detail/notes-tab";
+import {
+  EmptyRow,
+  LinkRow,
+  PropertyPill,
+} from "@/components/workspaces/project-detail/shared";
+import { ProjectTasksTab } from "@/components/workspaces/project-detail/tasks-tab";
 import {
   createProjectFileRequest,
   createProjectLabelRequest,
@@ -109,10 +115,7 @@ type ProjectTab =
   | "chats"
   | "sources";
 
-const PROJECT_TABS: readonly {
-  readonly key: ProjectTab;
-  readonly label: string;
-}[] = [
+const PROJECT_TABS: readonly PillSubnavTab<ProjectTab>[] = [
   { key: "details", label: "Details" },
   { key: "updates", label: "Updates" },
   { key: "tasks", label: "Tasks" },
@@ -211,7 +214,8 @@ export function ProjectDetailScreen({
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
-  const [tab, setTab] = useState<ProjectTab>("details");
+  const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
+    useEntityDetailChrome<ProjectTab>("details");
   const [datesOpen, setDatesOpen] = useState(false);
   const [draftStartDate, setDraftStartDate] = useState("");
   const [draftTargetDate, setDraftTargetDate] = useState("");
@@ -475,28 +479,16 @@ export function ProjectDetailScreen({
   );
 
   const promptNewUpdate = useCallback(() => {
-    const publish = (text: string | undefined) => {
-      const body = text?.trim();
-      if (!body) return;
-      void postUpdate(body).catch((cause) => {
-        setError(
-          cause instanceof Error ? cause.message : "Could not post update.",
-        );
-      });
-    };
-    if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
-      Alert.prompt("New update", undefined, [
-        { text: "Cancel", style: "cancel" },
-        { text: "Post", onPress: publish },
-      ]);
-      return;
-    }
-    Alert.alert(
-      "New update",
-      "Open Updates to post an update.",
-      [{ text: "OK", onPress: () => setTab("updates") }],
-    );
-  }, [postUpdate]);
+    promptUpdate({
+      updatesTab: "updates",
+      onPost: (body) =>
+        postUpdate(body).catch((cause) => {
+          setError(
+            cause instanceof Error ? cause.message : "Could not post update.",
+          );
+        }),
+    });
+  }, [postUpdate, promptUpdate]);
 
   const createFile = useCallback(() => {
     void createProjectFileRequest(projectId, {
@@ -1275,330 +1267,248 @@ export function ProjectDetailScreen({
             </View>
           ) : null}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="pb-1"
-            contentContainerClassName="flex-row items-center gap-1.5"
-          >
-            {PROJECT_TABS.map(({ key, label }) => {
-              const selected = tab === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  className={cn(
-                    "shrink-0 rounded-full px-3 py-1.5",
-                    selected
-                      ? "border border-border/50 bg-muted"
-                      : "border border-transparent",
-                  )}
-                  onPress={() => setTab(key)}
-                >
-                  <Text
-                    className={cn(
-                      "text-sm font-medium",
-                      selected ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          <HorizontalPillSubnav
+            tabs={PROJECT_TABS}
+            value={tab}
+            onChange={setTab}
+            className="mb-0 pb-1"
+          />
         </View>
 
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName={cn(
-            "gap-3",
-            tab === "chats" ? undefined : "px-5",
-          )}
-          contentContainerStyle={{
-            paddingTop: 12,
-            paddingBottom: 24 + LIQUID_GLASS_ADD_FAB_CLEARANCE,
-            paddingHorizontal: tab === "chats" ? DRAWER_EDGE : undefined,
-          }}
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-        >
-          {tab === "details" ? (
-            <View className="gap-2">
-              <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Instructions
-              </Text>
-              <TextInput
-                className="min-h-28 text-sm text-foreground"
-                multiline
-                onBlur={saveIfDirty}
-                onChangeText={setInstructions}
-                placeholder="Instructions for every chat in this project"
-                placeholderTextColor={placeholderColor}
-                style={{ color: foregroundColor }}
-                textAlignVertical="top"
-                value={instructions}
-              />
-              {saving ? <Text variant="caption">Saving…</Text> : null}
-            </View>
-          ) : null}
+        {tab === "tasks" ? (
+          <ProjectTasksTab
+            issues={issues as readonly IssueDto[]}
+            busyIssueId={busyIssueId}
+            onAdd={() => setCreateTaskOpen(true)}
+            onResolve={resolveIssue}
+            onDelete={deleteIssue}
+            onUpdated={updateIssue}
+            contentBottom={contentBottom}
+          />
+        ) : null}
 
-          {tab === "updates" ? (
-            <ActivityUpdatesSection
-              updates={workspace?.updates ?? []}
-              onPost={postUpdate}
-              showGoalLabel
-            />
-          ) : null}
+        {tab === "goals" ? (
+          <ProjectGoalsTab
+            goals={goals}
+            onAdd={promptNewGoal}
+            onToggle={toggleGoal}
+            onDelete={(goal) => {
+              void deleteProjectGoalRequest(projectId, goal.id)
+                .then(() => reload())
+                .catch((cause) => {
+                  setError(
+                    cause instanceof Error
+                      ? cause.message
+                      : "Could not delete goal.",
+                  );
+                });
+            }}
+            contentBottom={contentBottom}
+          />
+        ) : null}
 
-          {tab === "tasks" ? (
-            <SourceSection
-              title="Tasks"
-              onAdd={() => setCreateTaskOpen(true)}
-            >
-              {issues.length === 0 ? (
-                <EmptyRow text="No tasks yet." />
-              ) : (
-                <View className="overflow-hidden rounded-2xl bg-muted/35">
-                  {issues.map((issue, index) => (
-                    <TaskRow
-                      key={issue.id}
-                      issue={issue as IssueDto}
-                      index={index}
-                      busy={busyIssueId === issue.id}
-                      onResolve={resolveIssue}
-                      onDelete={deleteIssue}
-                      onUpdated={updateIssue}
-                    />
-                  ))}
-                </View>
-              )}
-            </SourceSection>
-          ) : null}
+        {tab === "notes" ? (
+          <ProjectNotesTab
+            projectId={projectId}
+            notes={notes}
+            onAdd={createNote}
+            contentBottom={contentBottom}
+          />
+        ) : null}
 
-          {tab === "goals" ? (
-            <SourceSection title="Goals" onAdd={promptNewGoal}>
-              {goals.length === 0 ? (
-                <EmptyRow text="No goals yet." />
-              ) : (
-                goals.map((goal) => (
-                  <GoalRow
-                    goal={goal}
-                    key={goal.id}
-                    onDelete={() => {
-                      Alert.alert("Delete goal?", goal.title, [
-                        { text: "Cancel", style: "cancel" },
-                        {
-                          text: "Delete",
-                          style: "destructive",
-                          onPress: () => {
-                            void deleteProjectGoalRequest(projectId, goal.id)
-                              .then(() => reload())
-                              .catch((cause) => {
-                                setError(
-                                  cause instanceof Error
-                                    ? cause.message
-                                    : "Could not delete goal.",
-                                );
-                              });
-                          },
-                        },
-                      ]);
-                    }}
-                    onToggle={() => toggleGoal(goal)}
-                  />
-                ))
-              )}
-            </SourceSection>
-          ) : null}
+        {tab === "chats" ? (
+          <ProjectChatsTab
+            chats={projectChatRows}
+            activeChatId={activeChatId}
+            mutedDot={mutedDot}
+            contentBottom={contentBottom}
+            onSelect={(chatId) => {
+              setActiveProjectId(projectId);
+              revealChatThread({
+                returnProjectId: projectId,
+                entryFrom,
+              });
+              void selectChat(chatId);
+            }}
+          />
+        ) : null}
 
-          {tab === "notes" ? (
-            <SourceSection title="Notes" onAdd={createNote}>
-              {notes.length === 0 ? (
-                <EmptyRow text="No notes yet." />
-              ) : (
-                notes.map((note) => (
-                  <LinkRow
-                    key={note.id}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/notes/[id]",
-                        params: {
-                          id: note.id,
-                          returnTo: `/workspaces/projects/${encodeURIComponent(projectId)}`,
-                        },
-                      })
-                    }
-                    subtitle={new Date(note.updatedAt).toLocaleDateString()}
-                    title={note.title}
-                  />
-                ))
-              )}
-            </SourceSection>
-          ) : null}
-
-          {tab === "chats" ? (
-            projectChatRows.length === 0 ? (
-              <Text className="px-3 py-4 text-sm text-muted-foreground">
-                No chats yet.
-              </Text>
-            ) : (
-              projectChatRows.map((chat) => (
-                <DrawerChatRow
-                  key={chat.id}
-                  chat={chat}
-                  mutedDot={mutedDot}
-                  selected={activeChatId === chat.id}
-                  onPress={() => {
-                    setActiveProjectId(projectId);
-                    revealChatThread({
-                      returnProjectId: projectId,
-                      entryFrom,
-                    });
-                    void selectChat(chat.id);
-                  }}
-                />
-              ))
-            )
-          ) : null}
-
-          {tab === "sources" ? (
-            <View className="gap-6">
+        {tab === "details" || tab === "updates" || tab === "sources" ? (
+          <ScrollView
+            className="flex-1"
+            contentContainerClassName="gap-3 px-5"
+            contentContainerStyle={{
+              paddingTop: 12,
+              paddingBottom: contentBottom,
+            }}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+          >
+            {tab === "details" ? (
               <View className="gap-2">
                 <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Sandbox
+                  Instructions
                 </Text>
-                <View className="overflow-hidden rounded-xl border border-border/40">
-                  {workspace?.project.driveName ? (
-                    <View className="min-h-11 justify-center px-3 py-3">
-                      <Text
-                        className="text-sm font-medium text-foreground"
-                        numberOfLines={1}
-                      >
-                        Project workspace
-                      </Text>
-                      <Text
-                        className="mt-0.5 text-xs text-muted-foreground"
-                        numberOfLines={2}
-                      >
-                        Shared across every chat in this project
-                      </Text>
-                    </View>
-                  ) : (
-                    <EmptyRow text="Shared files appear when Pearl uses this project’s workspace" />
-                  )}
-                </View>
+                <TextInput
+                  className="min-h-28 text-sm text-foreground"
+                  multiline
+                  onBlur={saveIfDirty}
+                  onChangeText={setInstructions}
+                  placeholder="Instructions for every chat in this project"
+                  placeholderTextColor={placeholderColor}
+                  style={{ color: foregroundColor }}
+                  textAlignVertical="top"
+                  value={instructions}
+                />
+                {saving ? <Text variant="caption">Saving…</Text> : null}
               </View>
+            ) : null}
 
-              <View className="gap-2">
-                <View className="flex-row items-center justify-between">
+            {tab === "updates" ? (
+              <ActivityUpdatesSection
+                updates={workspace?.updates ?? []}
+                onPost={postUpdate}
+                showGoalLabel
+              />
+            ) : null}
+
+            {tab === "sources" ? (
+              <View className="gap-6">
+                <View className="gap-2">
                   <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    Resources
+                    Sandbox
                   </Text>
-                  <Pressable onPress={openResourcesMenu}>
-                    <Text className="text-sm text-muted-foreground">
-                      + Add…
-                    </Text>
-                  </Pressable>
+                  <View className="overflow-hidden rounded-xl border border-border/40">
+                    {workspace?.project.driveName ? (
+                      <View className="min-h-11 justify-center px-3 py-3">
+                        <Text
+                          className="text-sm font-medium text-foreground"
+                          numberOfLines={1}
+                        >
+                          Project workspace
+                        </Text>
+                        <Text
+                          className="mt-0.5 text-xs text-muted-foreground"
+                          numberOfLines={2}
+                        >
+                          Shared across every chat in this project
+                        </Text>
+                      </View>
+                    ) : (
+                      <EmptyRow text="Shared files appear when Pearl uses this project’s workspace" />
+                    )}
+                  </View>
                 </View>
-                <View className="overflow-hidden rounded-xl border border-border/40">
-                  {!hasResources ? (
-                    <EmptyRow text="No files, links, or repos yet." />
-                  ) : (
-                    <>
-                      {files.map((file) => (
-                        <LinkRow
-                          key={`file-${file.id}`}
-                          onLongPress={() => {
-                            Alert.alert("Unlink file?", file.title, [
-                              { text: "Cancel", style: "cancel" },
-                              {
-                                text: "Unlink",
-                                style: "destructive",
-                                onPress: () => {
-                                  void unlinkProjectArtifactRequest(
-                                    projectId,
-                                    file.id,
-                                  )
-                                    .then(() => {
-                                      void queryClient.invalidateQueries({
-                                        queryKey: queryKeys.library,
+
+                <View className="gap-2">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      Resources
+                    </Text>
+                    <Pressable onPress={openResourcesMenu}>
+                      <Text className="text-sm text-muted-foreground">
+                        + Add…
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View className="overflow-hidden rounded-xl border border-border/40">
+                    {!hasResources ? (
+                      <EmptyRow text="No files, links, or repos yet." />
+                    ) : (
+                      <>
+                        {files.map((file) => (
+                          <LinkRow
+                            key={`file-${file.id}`}
+                            onLongPress={() => {
+                              Alert.alert("Unlink file?", file.title, [
+                                { text: "Cancel", style: "cancel" },
+                                {
+                                  text: "Unlink",
+                                  style: "destructive",
+                                  onPress: () => {
+                                    void unlinkProjectArtifactRequest(
+                                      projectId,
+                                      file.id,
+                                    )
+                                      .then(() => {
+                                        void queryClient.invalidateQueries({
+                                          queryKey: queryKeys.library,
+                                        });
+                                        return reload();
+                                      })
+                                      .catch((cause) => {
+                                        setError(
+                                          cause instanceof Error
+                                            ? cause.message
+                                            : "Could not unlink.",
+                                        );
                                       });
-                                      return reload();
-                                    })
-                                    .catch((cause) => {
-                                      setError(
-                                        cause instanceof Error
-                                          ? cause.message
-                                          : "Could not unlink.",
-                                      );
-                                    });
+                                  },
                                 },
-                              },
-                            ]);
-                          }}
-                          onPress={() =>
-                            router.push(
-                              `/workspaces/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`,
-                            )
-                          }
-                          subtitle={
-                            file.pathname.split("/").pop() ?? file.pathname
-                          }
-                          title={file.title}
-                        />
-                      ))}
-                      {links.map((link) => (
-                        <LinkRow
-                          key={`link-${link.id}`}
-                          onLongPress={() => editUrlLink(link)}
-                          onPress={() => openWebUrl(link.url)}
-                          subtitle={link.url}
-                          title={link.title}
-                        />
-                      ))}
-                      {pins.map((pin) => (
-                        <LinkRow
-                          key={`pin-${pin.id}`}
-                          onLongPress={() => {
-                            Alert.alert("Unlink repo?", pin.fullName, [
-                              { text: "Cancel", style: "cancel" },
-                              {
-                                text: "Unlink",
-                                style: "destructive",
-                                onPress: () => {
-                                  void unlinkProjectPinRequest(
-                                    projectId,
-                                    pin.id,
-                                  )
-                                    .then(() => reload())
-                                    .catch((cause) => {
-                                      setError(
-                                        cause instanceof Error
-                                          ? cause.message
-                                          : "Could not unlink.",
-                                      );
-                                    });
+                              ]);
+                            }}
+                            onPress={() =>
+                              router.push(
+                                `/workspaces/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`,
+                              )
+                            }
+                            subtitle={
+                              file.pathname.split("/").pop() ?? file.pathname
+                            }
+                            title={file.title}
+                          />
+                        ))}
+                        {links.map((link) => (
+                          <LinkRow
+                            key={`link-${link.id}`}
+                            onLongPress={() => editUrlLink(link)}
+                            onPress={() => openWebUrl(link.url)}
+                            subtitle={link.url}
+                            title={link.title}
+                          />
+                        ))}
+                        {pins.map((pin) => (
+                          <LinkRow
+                            key={`pin-${pin.id}`}
+                            onLongPress={() => {
+                              Alert.alert("Unlink repo?", pin.fullName, [
+                                { text: "Cancel", style: "cancel" },
+                                {
+                                  text: "Unlink",
+                                  style: "destructive",
+                                  onPress: () => {
+                                    void unlinkProjectPinRequest(
+                                      projectId,
+                                      pin.id,
+                                    )
+                                      .then(() => reload())
+                                      .catch((cause) => {
+                                        setError(
+                                          cause instanceof Error
+                                            ? cause.message
+                                            : "Could not unlink.",
+                                        );
+                                      });
+                                  },
                                 },
-                              },
-                            ]);
-                          }}
-                          onPress={() =>
-                            router.push(
-                              `/workbench/${encodeURIComponent(pin.id)}`,
-                            )
-                          }
-                          title={pin.fullName}
-                        />
-                      ))}
-                    </>
-                  )}
+                              ]);
+                            }}
+                            onPress={() =>
+                              router.push(
+                                `/workbench/${encodeURIComponent(pin.id)}`,
+                              )
+                            }
+                            title={pin.fullName}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </View>
                 </View>
               </View>
-            </View>
-          ) : null}
-        </ScrollView>
+            ) : null}
+          </ScrollView>
+        ) : null}
 
         <LiquidGlassAddFab items={projectAddItems} />
       </View>
@@ -1720,136 +1630,5 @@ export function ProjectDetailScreen({
         </BottomSheet>
       ) : null}
     </ScreenChrome>
-  );
-}
-
-function PropertyPill({
-  label,
-  onPress,
-}: {
-  readonly label: string;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      className="rounded-full border border-border/50 bg-muted px-3 py-1.5"
-      onPress={onPress}
-    >
-      <Text className="text-sm font-medium text-foreground">{label}</Text>
-    </Pressable>
-  );
-}
-
-function SourceSection({
-  title,
-  onAdd,
-  addLabel = "Add",
-  children,
-}: {
-  readonly title: string;
-  readonly onAdd: () => void;
-  readonly addLabel?: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <View className="gap-2">
-      <View className="flex-row items-center justify-between">
-        <Text className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {title}
-        </Text>
-        <Pressable onPress={onAdd}>
-          <Text className="text-sm text-muted-foreground">{addLabel}</Text>
-        </Pressable>
-      </View>
-      <View className="overflow-hidden rounded-xl border border-border/40">
-        {children}
-      </View>
-    </View>
-  );
-}
-
-function EmptyRow({ text }: { readonly text: string }) {
-  return (
-    <Text className="px-3 py-4 text-sm text-muted-foreground">{text}</Text>
-  );
-}
-
-function LinkRow({
-  title,
-  subtitle,
-  onPress,
-  onLongPress,
-}: {
-  readonly title: string;
-  readonly subtitle?: string;
-  readonly onPress: () => void;
-  readonly onLongPress?: () => void;
-}) {
-  return (
-    <Pressable
-      className="min-h-11 justify-center border-b border-border/40 px-3 py-3 last:border-b-0"
-      onLongPress={onLongPress}
-      onPress={onPress}
-    >
-      <Text className="text-sm font-medium text-foreground" numberOfLines={1}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text className="mt-0.5 text-xs text-muted-foreground" numberOfLines={1}>
-          {subtitle}
-        </Text>
-      ) : null}
-    </Pressable>
-  );
-}
-
-function GoalRow({
-  goal,
-  onToggle,
-  onDelete,
-}: {
-  readonly goal: ProjectGoalDto;
-  readonly onToggle: () => void;
-  readonly onDelete: () => void;
-}) {
-  const done = goal.status === "done";
-  return (
-    <View className="flex-row items-center gap-3 border-b border-border/40 px-3 py-3 last:border-b-0">
-      <Pressable
-        accessibilityLabel={done ? "Mark active" : "Mark done"}
-        className={cn(
-          "h-7 w-7 items-center justify-center rounded-full border",
-          done ? "border-border bg-muted" : "border-foreground/30",
-        )}
-        onPress={onToggle}
-      >
-        {done ? (
-          <Icon as={CheckIcon} className="size-4 text-foreground" />
-        ) : null}
-      </Pressable>
-      <Pressable
-        className="min-w-0 flex-1"
-        onLongPress={onDelete}
-        onPress={() =>
-          router.push(`/goals/${encodeURIComponent(goal.id)}`)
-        }
-      >
-        <Text
-          className={cn(
-            "text-sm text-foreground",
-            done ? "line-through text-muted-foreground" : undefined,
-          )}
-          numberOfLines={2}
-        >
-          {goal.title}
-        </Text>
-        {goal.targetDate ? (
-          <Text className="mt-0.5 text-xs text-muted-foreground">
-            Target {goal.targetDate}
-          </Text>
-        ) : null}
-      </Pressable>
-    </View>
   );
 }

@@ -2,10 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { LegendList } from "@legendapp/list/react-native";
 import { FolderIcon, PlusIcon } from "lucide-react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -14,6 +14,7 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { CreateProjectModal } from "@/components/workspaces/create-project-modal";
 import { ProjectLabelChip } from "@/components/workspaces/project-label-chip";
 import { ProjectMark } from "@/components/project-mark";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
@@ -106,75 +107,81 @@ export function WorkspacesScreen() {
             <ActivityIndicator />
           </View>
         ) : (
-          <ScrollView
+          <LegendList
             className="flex-1 px-5"
-            contentContainerClassName="pt-0"
-            contentContainerStyle={{ paddingBottom: 24 }}
+            data={visible}
+            keyExtractor={(project) => project.id}
+            estimatedItemSize={72}
+            recycleItems
+            contentContainerStyle={{
+              paddingBottom: hubListContentBottom({ withFab: false }),
+            }}
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
-          >
-            {!search.active && ordered.length === 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="New workspace"
-                className="min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
-                onPress={openComposer}
-              >
-                <View className="size-8 items-center justify-center rounded-lg bg-muted">
-                  <Icon
-                    as={FolderIcon}
-                    className="size-4 text-muted-foreground"
-                  />
-                </View>
-                <View className="min-w-0 flex-1">
-                  <Text variant="body" weight="medium">
-                    New Workspace
-                  </Text>
-                  <Text variant="secondary" className="mt-0.5">
-                    No workspaces yet
-                  </Text>
-                </View>
-              </Pressable>
-            ) : search.active && visible.length === 0 ? (
-              <View className="py-8">
-                <Text variant="secondary">No workspaces match</Text>
-              </View>
-            ) : (
-              visible.map((project) => (
+            ListEmptyComponent={
+              !search.active && ordered.length === 0 ? (
                 <Pressable
-                  key={project.id}
                   accessibilityRole="button"
-                  accessibilityLabel={project.name}
+                  accessibilityLabel="New workspace"
                   className="min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
-                  onPress={() =>
-                    router.push(`/workspaces/projects/${encodeURIComponent(project.id)}`)
-                  }
+                  onPress={openComposer}
                 >
-                  <ProjectMark name={project.name} />
+                  <View className="size-8 items-center justify-center rounded-lg bg-muted">
+                    <Icon
+                      as={FolderIcon}
+                      className="size-4 text-muted-foreground"
+                    />
+                  </View>
                   <View className="min-w-0 flex-1">
-                    <Text variant="body" weight="medium" numberOfLines={1}>
-                      {project.name}
+                    <Text variant="body" weight="medium">
+                      New Workspace
                     </Text>
-                    {project.labels.length > 0 ? (
-                      <View className="mt-1.5 flex-row flex-wrap gap-1.5">
-                        {project.labels.map((label) => (
-                          <ProjectLabelChip key={label.id} label={label} />
-                        ))}
-                      </View>
-                    ) : project.instructions.trim() ? (
-                      <Text
-                        variant="secondary"
-                        className="mt-0.5"
-                        numberOfLines={1}
-                      >
-                        {project.instructions.trim()}
-                      </Text>
-                    ) : null}
+                    <Text variant="secondary" className="mt-0.5">
+                      No workspaces yet
+                    </Text>
                   </View>
                 </Pressable>
-              ))
+              ) : search.active ? (
+                <View className="py-8">
+                  <Text variant="secondary">No workspaces match</Text>
+                </View>
+              ) : null
+            }
+            renderItem={({ item: project }) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={project.name}
+                className="min-h-12 flex-row items-center gap-3 py-3 active:opacity-80"
+                onPress={() =>
+                  router.push(
+                    `/workspaces/projects/${encodeURIComponent(project.id)}`,
+                  )
+                }
+              >
+                <ProjectMark name={project.name} />
+                <View className="min-w-0 flex-1">
+                  <Text variant="body" weight="medium" numberOfLines={1}>
+                    {project.name}
+                  </Text>
+                  {project.labels.length > 0 ? (
+                    <View className="mt-1.5 flex-row flex-wrap gap-1.5">
+                      {project.labels.map((label) => (
+                        <ProjectLabelChip key={label.id} label={label} />
+                      ))}
+                    </View>
+                  ) : project.instructions.trim() ? (
+                    <Text
+                      variant="secondary"
+                      className="mt-0.5"
+                      numberOfLines={1}
+                    >
+                      {project.instructions.trim()}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
             )}
-          </ScrollView>
+          />
         )}
       </View>
 

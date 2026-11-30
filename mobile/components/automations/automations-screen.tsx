@@ -3,11 +3,11 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   Switch,
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { LegendList } from "@legendapp/list/react-native";
 import {
   ClockIcon,
   PlusIcon,
@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import {
@@ -157,22 +158,25 @@ export function AutomationsScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView
+        <LegendList
           className="flex-1"
+          data={rows}
+          keyExtractor={(row) => row.id}
+          estimatedItemSize={88}
+          recycleItems
           contentContainerStyle={{
             paddingHorizontal: 16,
-            paddingBottom: Math.max(insets.bottom, 24) + 72,
+            paddingBottom: hubListContentBottom({
+              withFab: true,
+              extra: Math.max(insets.bottom, 24),
+            }),
           }}
-        >
-          {rows.map((row) => (
+          renderItem={({ item: row }) => (
             <AutomationRow
-              key={row.id}
               row={row}
               cardColor={card ?? muted}
               trackColor={primary}
-              busy={
-                toggleMutation.isPending || deleteMutation.isPending
-              }
+              busy={toggleMutation.isPending || deleteMutation.isPending}
               onPress={() => openEdit(row.id)}
               onToggle={(enabled) =>
                 toggleMutation.mutate({ id: row.id, enabled })
@@ -192,8 +196,8 @@ export function AutomationsScreen() {
                 );
               }}
             />
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
 
       {rows.length > 0 ? (

@@ -10,10 +10,14 @@
  * thinking chrome must stay quiet — see shouldSuppressLiveChrome.
  */
 
+import type { SessionStore } from "eve/client";
+import { seedLiveReplyParts } from "../live-reply-text";
+import { snapStreamingReveal } from "../../../lib/streaming-text-reveal";
 import {
   isCatchUpChromeProgress,
   shouldClearCatchUpOnEvent,
 } from "./stream-event-contract";
+import type { ChatBinding } from "./binding";
 
 export type SessionStatus = "idle" | "busy" | "resuming";
 
@@ -119,4 +123,19 @@ export function collapseHeldDeltas(
     turnId,
     parts: order.map((id) => ({ id, text: texts.get(id)! })),
   };
+}
+
+/** Apply the catch-up flush for a store that just finished resume(). */
+export function applyCatchUpFlush(store: SessionStore, binding: ChatBinding): void {
+  const action = flushCatchUpHold({
+    status: store.snapshot.status,
+    held: binding.catchUpHold,
+  });
+  binding.catchUpHold = [];
+  if (action.kind !== "seed") return;
+  const collapsed = collapseHeldDeltas(action.held);
+  seedLiveReplyParts(store, collapsed);
+  // Omit key — catch-up does not yet know message/part ids; snap every slot
+  // so the active thread paints the backlog without fade replay.
+  snapStreamingReveal();
 }

@@ -1,16 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
-import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-screen";
+import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
 import {
   FinancesSubnav,
   type FinancesTab,
@@ -38,6 +39,21 @@ import {
 } from "@/src/query-client";
 import { buildSpendSankeyGraph } from "@/src/spend-sankey";
 
+const FINANCES_TAB_KEYS = new Set<FinancesTab>([
+  "spend",
+  "income",
+  "tax",
+  "accounts",
+  "reconcile",
+]);
+
+function paramOne(
+  value: string | string[] | undefined,
+): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
+}
+
 function currentYearMonth(d = new Date()) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
@@ -62,11 +78,20 @@ export function FinancesScreen({
 } = {}) {
   const now = currentYearMonth();
   const { offline } = useNetworkStatus();
+  const params = useLocalSearchParams<{
+    tab?: string | string[];
+    from?: string | string[];
+    to?: string | string[];
+    accountId?: string | string[];
+    year?: string | string[];
+    month?: string | string[];
+  }>();
   const [tab, setTab] = useState<FinancesTab>(initialTab);
   const [year, setYear] = useState(now.year);
   const [month, setMonth] = useState(now.month);
   const [txnFilters, setTxnFilters] = useState<FinancesTxnListFilters>({});
   const [spendAccountId, setSpendAccountId] = useState("");
+  const appliedDeepLink = useRef(false);
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -77,6 +102,39 @@ export function FinancesScreen({
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
+
+  useEffect(() => {
+    if (appliedDeepLink.current) return;
+    const tabParam = paramOne(params.tab);
+    const from = paramOne(params.from);
+    const to = paramOne(params.to);
+    const accountId = paramOne(params.accountId);
+    const yearParam = paramOne(params.year);
+    const monthParam = paramOne(params.month);
+    const hasTxnDeepLink = Boolean(from || to || accountId || tabParam);
+    if (!hasTxnDeepLink) return;
+    appliedDeepLink.current = true;
+
+    if (tabParam && FINANCES_TAB_KEYS.has(tabParam as FinancesTab)) {
+      setTab(tabParam as FinancesTab);
+    } else if (from || to || accountId) {
+      setTab("accounts");
+    }
+
+    if (from || to || accountId) {
+      setTxnFilters({
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(accountId ? { accountId } : {}),
+      });
+    }
+    if (yearParam && /^\d{4}$/.test(yearParam)) {
+      setYear(Number(yearParam));
+    }
+    if (monthParam && /^(1[0-2]|[1-9])$/.test(monthParam)) {
+      setMonth(Number(monthParam));
+    }
+  }, [params]);
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,

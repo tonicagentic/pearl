@@ -19,7 +19,11 @@ import {
   patchFinanceCategoryGroup,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
-import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
+import {
+  queryErrorMessage,
+  queryKeys,
+  showQueryErrorBanner,
+} from "@/src/query-client";
 
 export function FinancesAccountsPanel() {
   const { offline } = useNetworkStatus();
@@ -38,7 +42,7 @@ export function FinancesAccountsPanel() {
     | undefined;
 
   const categoriesQuery = useQuery({
-    queryKey: ["finances-categories"],
+    queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
   });
 

@@ -1,5 +1,7 @@
 import { Uniwind } from "uniwind";
 
+/** In-memory theme selection. Persistence lives in `theme-preferences.ts`. */
+
 export type ThemePreference = "system" | "light" | "dark";
 
 export const THEME_PREFERENCE_OPTIONS: readonly {

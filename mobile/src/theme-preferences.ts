@@ -3,6 +3,8 @@ import { Platform } from "react-native";
 
 import type { ThemePreference } from "@/src/theme-preference";
 
+/** SecureStore / localStorage for theme. Runtime state is in `theme-preference.ts`. */
+
 const THEME_KEY = "pearl.theme_preference.v1";
 
 export async function loadSavedThemePreference(): Promise<string | null> {

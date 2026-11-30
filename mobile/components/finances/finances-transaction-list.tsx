@@ -171,21 +171,21 @@ export function FinancesTransactionList({
   );
 
   const accountsQuery = useQuery({
-    queryKey: ["finances-accounts"],
+    queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
     enabled: showAccountPicker || Boolean(effectiveFilters.accountId),
   });
 
   const categoriesQuery = useQuery({
-    queryKey: ["finances-categories"],
+    queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
     enabled: !showAccountPicker || detail !== null,
   });
 
   const merchantsQuery = useQuery({
-    queryKey: ["finances-merchants"],
+    queryKey: queryKeys.financesMerchants,
     queryFn: fetchFinanceMerchants,
     staleTime: 60_000,
     enabled: detail !== null,

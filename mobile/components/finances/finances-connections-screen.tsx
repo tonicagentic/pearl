@@ -23,7 +23,11 @@ import {
   syncFinancePlaidItem,
 } from "@/src/finances-client";
 import { openPlaidLink } from "@/src/plaid-link";
-import { queryErrorMessage, showQueryErrorBanner } from "@/src/query-client";
+import {
+  queryErrorMessage,
+  queryKeys,
+  showQueryErrorBanner,
+} from "@/src/query-client";
 import { useNetworkStatus } from "@/src/network-status";
 
 export function FinancesConnectionsPanel({
@@ -43,11 +47,11 @@ export function FinancesConnectionsPanel({
   const borderColor = useCSSVariable("--color-border") as string | undefined;
 
   const accountsQuery = useQuery({
-    queryKey: ["finances-accounts"],
+    queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
   });
   const entitiesQuery = useQuery({
-    queryKey: ["finances-entities"],
+    queryKey: queryKeys.financesEntities,
     queryFn: fetchFinanceEntities,
   });
 

@@ -8,6 +8,7 @@ import {
   UIManager,
   View,
 } from "react-native";
+import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   Building2Icon,
@@ -31,10 +32,11 @@ import { useCSSVariable } from "uniwind";
 
 import { GoalTargetTimelineGraphic } from "@/components/goals/goal-target-timeline";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
-import { useChats } from "@/src/chat-context";
+import { useActiveChat } from "@/src/chat-context";
 import {
   deleteGoalRequest,
   fetchAllGoals,
@@ -72,15 +74,46 @@ const CREATE_AREAS: readonly {
   { label: "Productivity", icon: LaptopIcon },
 ];
 
+type GoalsHubRow =
+  | { readonly type: "banner"; readonly message: string }
+  | { readonly type: "tracking-header" }
+  | { readonly type: "tracking-empty" }
+  | { readonly type: "goals-label" }
+  | {
+      readonly type: "active";
+      readonly goal: GoalDto;
+      readonly index: number;
+      readonly total: number;
+    }
+  | { readonly type: "done-header"; readonly count: number }
+  | {
+      readonly type: "done";
+      readonly goal: GoalDto;
+      readonly index: number;
+      readonly total: number;
+    }
+  | { readonly type: "create-header" }
+  | {
+      readonly type: "create-area";
+      readonly label: string;
+      readonly icon: LucideIcon;
+      readonly index: number;
+    };
+
 /**
  * Goals hub body: Tracking list, Done, Create a goal.
  * Used by the drawer Goals screen and the home empty-chat Goals tab.
+ * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
-export function GoalsHubBody() {
+export function GoalsHubBody({
+  scrollable = false,
+}: {
+  readonly scrollable?: boolean;
+} = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { isAnonymous } = useAuth();
-  const { startNewChatWithMessage } = useChats();
+  const { startNewChatWithMessage } = useActiveChat();
   const drawer = usePearlDrawerOptional();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -251,46 +284,93 @@ export function GoalsHubBody() {
       ? loadError
       : null;
 
-  if (goals === null && goalsQuery.isPending) {
-    return <ActivityIndicator color={placeholderColor ?? undefined} />;
-  }
+  const hubRows = useMemo((): readonly GoalsHubRow[] => {
+    const rows: GoalsHubRow[] = [];
+    if (bannerError) {
+      rows.push({
+        type: "banner",
+        message:
+          typeof bannerError === "string"
+            ? bannerError
+            : queryErrorMessage(bannerError, "Failed to load goals."),
+      });
+    }
+    rows.push({ type: "tracking-header" });
+    if (active.length === 0) {
+      rows.push({ type: "tracking-empty" });
+    } else {
+      rows.push({ type: "goals-label" });
+      active.forEach((goal, index) => {
+        rows.push({
+          type: "active",
+          goal,
+          index,
+          total: active.length,
+        });
+      });
+    }
+    if (done.length > 0) {
+      rows.push({ type: "done-header", count: done.length });
+      done.forEach((goal, index) => {
+        rows.push({
+          type: "done",
+          goal,
+          index,
+          total: done.length,
+        });
+      });
+    }
+    rows.push({ type: "create-header" });
+    CREATE_AREAS.forEach((area, index) => {
+      rows.push({
+        type: "create-area",
+        label: area.label,
+        icon: area.icon,
+        index,
+      });
+    });
+    return rows;
+  }, [active, bannerError, done]);
 
-  return (
-    <>
-      {bannerError ? (
-        <Pressable
-          accessibilityRole="button"
-          className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
-          onPress={() => {
-            setActionError(null);
-            void goalsQuery.refetch();
-          }}
-        >
-          <Text variant="secondary" tone="destructive">
-            {typeof bannerError === "string"
-              ? bannerError
-              : queryErrorMessage(bannerError, "Failed to load goals.")}
-          </Text>
-          <Text
-            variant="caption"
-            tone="destructive"
-            className="mt-1 opacity-80"
-          >
-            Tap to retry
-          </Text>
-        </Pressable>
-      ) : null}
-
-      <View className="mb-7">
-        <Text variant="body" weight="semibold" className="mb-2">
-          Tracking
-        </Text>
-        {active.length === 0 ? (
-          <Text variant="body" tone="muted" className="px-1">
-            Nothing is being tracked yet
-          </Text>
-        ) : (
-          <>
+  const renderHubRow = useCallback(
+    ({ item }: { item: GoalsHubRow }) => {
+      switch (item.type) {
+        case "banner":
+          return (
+            <Pressable
+              accessibilityRole="button"
+              className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
+              onPress={() => {
+                setActionError(null);
+                void goalsQuery.refetch();
+              }}
+            >
+              <Text variant="secondary" tone="destructive">
+                {item.message}
+              </Text>
+              <Text
+                variant="caption"
+                tone="destructive"
+                className="mt-1 opacity-80"
+              >
+                Tap to retry
+              </Text>
+            </Pressable>
+          );
+        case "tracking-header":
+          return (
+            <Text variant="body" weight="semibold" className="mb-2">
+              Tracking
+            </Text>
+          );
+        case "tracking-empty":
+          return (
+            <Text variant="body" tone="muted" className="mb-7 px-1">
+              Nothing is being tracked yet
+            </Text>
+          );
+        case "goals-label":
+          return (
             <View className="mb-2.5 flex-row items-center gap-2">
               <View className="h-6 w-6 items-center justify-center rounded-full bg-blue-500/15">
                 <Icon as={TargetIcon} className="size-3.5 text-blue-500" />
@@ -303,87 +383,121 @@ export function GoalsHubBody() {
                 Goals
               </Text>
             </View>
-            <View className="overflow-hidden rounded-2xl bg-muted/35">
-              {active.map((goal, index) => (
-                <View
-                  key={goal.id}
-                  className={index === 0 ? "" : "border-t border-border/40"}
-                >
-                  <GoalRow
-                    goal={goal}
-                    busy={busyId === goal.id}
-                    onToggle={toggleDone}
-                    onMore={() => confirmDelete(goal)}
-                  />
-                </View>
-              ))}
+          );
+        case "active":
+        case "done":
+          return (
+            <View
+              className={`overflow-hidden bg-muted/35 ${
+                item.index === 0 ? "rounded-t-2xl" : "border-t border-border/40"
+              } ${
+                item.index === item.total - 1
+                  ? item.type === "active"
+                    ? "mb-7 rounded-b-2xl"
+                    : "mb-7 rounded-b-2xl"
+                  : ""
+              }`}
+            >
+              <GoalRow
+                goal={item.goal}
+                busy={busyId === item.goal.id}
+                onToggle={toggleDone}
+                onMore={() => confirmDelete(item.goal)}
+              />
             </View>
-          </>
-        )}
-      </View>
-
-      {done.length > 0 ? (
-        <View className="mb-7">
-          <Text
-            variant="secondary"
-            weight="medium"
-            className="mb-2.5 uppercase tracking-wide"
-          >
-            Done · {done.length}
-          </Text>
-          <View className="overflow-hidden rounded-2xl bg-muted/35">
-            {done.map((goal, index) => (
-              <View
-                key={goal.id}
-                className={index === 0 ? "" : "border-t border-border/40"}
-              >
-                <GoalRow
-                  goal={goal}
-                  busy={busyId === goal.id}
-                  onToggle={toggleDone}
-                  onMore={() => confirmDelete(goal)}
-                />
-              </View>
-            ))}
-          </View>
-        </View>
-      ) : null}
-
-      <CreateGoalSection onCreate={openGoalChat} />
-    </>
-  );
-}
-
-function CreateGoalSection({
-  onCreate,
-}: {
-  readonly onCreate: (area?: string) => void;
-}) {
-  return (
-    <View className="mb-4">
-      <Text variant="body" weight="semibold" className="mb-3">
-        Create a goal
-      </Text>
-      <View className="overflow-hidden rounded-2xl bg-muted/35">
-        {CREATE_AREAS.map((area, index) => (
-          <Pressable
-            key={area.label}
-            accessibilityRole="button"
-            accessibilityLabel={`Create a ${area.label} goal`}
-            className={`flex-row items-center gap-3 px-3.5 py-3.5 active:bg-muted/50 ${index === 0 ? "" : "border-t border-border/40"}`}
-            onPress={() => onCreate(area.label)}
-          >
-            <View className="h-9 w-9 items-center justify-center rounded-full bg-muted">
-              <Icon as={area.icon} className="size-4 text-foreground" />
-            </View>
-            <Text variant="body" weight="medium" className="min-w-0 flex-1">
-              {area.label}
+          );
+        case "done-header":
+          return (
+            <Text
+              variant="secondary"
+              weight="medium"
+              className="mb-2.5 uppercase tracking-wide"
+            >
+              Done · {item.count}
             </Text>
-            <Icon as={PlusIcon} className="size-4 text-muted-foreground" />
-          </Pressable>
-        ))}
-      </View>
-    </View>
+          );
+        case "create-header":
+          return (
+            <Text variant="body" weight="semibold" className="mb-3">
+              Create a goal
+            </Text>
+          );
+        case "create-area":
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Create a ${item.label} goal`}
+              className={`flex-row items-center gap-3 bg-muted/35 px-3.5 py-3.5 active:bg-muted/50 ${
+                item.index === 0 ? "rounded-t-2xl" : "border-t border-border/40"
+              } ${
+                item.index === CREATE_AREAS.length - 1
+                  ? "mb-4 rounded-b-2xl"
+                  : ""
+              }`}
+              onPress={() => openGoalChat(item.label)}
+            >
+              <View className="h-9 w-9 items-center justify-center rounded-full bg-muted">
+                <Icon as={item.icon} className="size-4 text-foreground" />
+              </View>
+              <Text variant="body" weight="medium" className="min-w-0 flex-1">
+                {item.label}
+              </Text>
+              <Icon as={PlusIcon} className="size-4 text-muted-foreground" />
+            </Pressable>
+          );
+        default:
+          return null;
+      }
+    },
+    [
+      busyId,
+      confirmDelete,
+      goalsQuery,
+      openGoalChat,
+      toggleDone,
+    ],
+  );
+
+  if (goals === null && goalsQuery.isPending) {
+    return <ActivityIndicator color={placeholderColor ?? undefined} />;
+  }
+
+  if (scrollable) {
+    return (
+      <LegendList
+        className="flex-1"
+        data={hubRows}
+        keyExtractor={(row, index) => {
+          switch (row.type) {
+            case "active":
+            case "done":
+              return `${row.type}:${row.goal.id}`;
+            case "create-area":
+              return `create:${row.label}`;
+            case "done-header":
+              return "done-header";
+            default:
+              return `${row.type}:${index}`;
+          }
+        }}
+        estimatedItemSize={72}
+        recycleItems
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingBottom: hubListContentBottom({ withFab: false, extra: 32 }),
+        }}
+        contentInsetAdjustmentBehavior="automatic"
+        renderItem={renderHubRow}
+      />
+    );
+  }
+
+  return (
+    <>
+      {hubRows.map((row, index) => (
+        <View key={`${row.type}-${index}`}>{renderHubRow({ item: row })}</View>
+      ))}
+    </>
   );
 }
 

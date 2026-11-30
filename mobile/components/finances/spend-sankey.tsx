@@ -73,7 +73,9 @@ export function SpendSankey({
     if (!node.href) return;
     if (
       onOpenTransactions &&
-      (node.kind === "spent" || node.href.includes("/transactions"))
+      (node.kind === "spent" ||
+        node.href.includes("tab=accounts") ||
+        node.href.includes("/transactions"))
     ) {
       onOpenTransactions(filtersFromHref(node.href));
       return;

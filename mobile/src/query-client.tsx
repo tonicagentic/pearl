@@ -85,9 +85,18 @@ export const queryKeys = {
   updates: ["updates"] as const,
   financesMonth: (year: number, month: number, accountId?: string) =>
     ["finances", year, month, accountId ?? "all"] as const,
+  financesAccounts: ["finances-accounts"] as const,
   financesTransactions: (params: string) =>
     ["finances-transactions", params] as const,
   financesIncome: (year: number) => ["finances-income", year] as const,
   financesTaxSummary: (year: number) =>
     ["finances-tax-summary", year] as const,
+  financesCategories: ["finances-categories"] as const,
+  financesMerchants: ["finances-merchants"] as const,
+  financesContacts: ["finances-contacts"] as const,
+  financesBankRules: ["finances-bank-rules"] as const,
+  financesEntities: ["finances-entities"] as const,
+  financesUncleared: (accountId: string) =>
+    ["finances-uncleared", accountId] as const,
+  financesBills: ["finances-bills"] as const,
 };

@@ -1,6 +1,9 @@
 import {
+  FolderKanbanIcon,
   HomeIcon,
   LibraryIcon,
+  ListTodoIcon,
+  TargetIcon,
   WalletIcon,
   ZapIcon,
 } from "lucide-react-native";
@@ -14,6 +17,21 @@ import { useActiveChat } from "@/src/chat-context";
 
 /** Primary destinations after Home. */
 const PRIMARY_ROWS = [
+  {
+    label: "Workspaces",
+    href: "/workspaces",
+    Icon: FolderKanbanIcon,
+  },
+  {
+    label: "Goals",
+    href: "/goals",
+    Icon: TargetIcon,
+  },
+  {
+    label: "Tasks",
+    href: "/tasks",
+    Icon: ListTodoIcon,
+  },
   {
     label: "Automations",
     href: "/automations",
