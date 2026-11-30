@@ -9,7 +9,6 @@ import { ActionSheetIOS, Alert, AppState, Platform, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   MoreHorizontalIcon,
-  PlusIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -513,21 +512,16 @@ export function MailHomeScreen() {
     const emptyHome = !showPearlThreadChrome;
     return [
       {
-        type: "menu",
-        label: "New",
-        systemImage: "plus",
-        icon: PlusIcon,
-        onPress: openEmptyCreateMenu,
-        items: [...createMenuItems],
-        hidden: !showEmptyCreateMenu || composingEmptyHome,
-      },
-      {
         type: "custom",
-        // Mounts as + then rotates to X — reads as the same control as the menu.
+        // One control for create + dismiss — rotates in place (no Menu swap).
         hidesSharedBackground: true,
-        hidden: !emptyHome || !composingEmptyHome,
+        hidden: !emptyHome || (!showEmptyCreateMenu && !composingEmptyHome),
         render: () => (
-          <HomeOverviewTrailingButton onDismissPress={dismissEmptyCompose} />
+          <HomeOverviewTrailingButton
+            composing={composingEmptyHome}
+            onCreatePress={openEmptyCreateMenu}
+            onDismissPress={dismissEmptyCompose}
+          />
         ),
       },
       {
@@ -554,7 +548,6 @@ export function MailHomeScreen() {
     ];
   }, [
     composingEmptyHome,
-    createMenuItems,
     dismissEmptyCompose,
     openEmptyCreateMenu,
     openNewChat,

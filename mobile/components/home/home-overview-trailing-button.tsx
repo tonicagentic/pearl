@@ -17,20 +17,24 @@ const ROTATE_SPRING = {
 } as const;
 
 /**
- * Compose dismiss control: mounts as plus, then springs 45° into an X so the
- * handoff from the native + menu reads as one continuous button.
- * Pair with `hidesSharedBackground` on `Stack.Toolbar.View` for a true circle.
+ * Empty-home create / dismiss: one circular control that rotates plus ↔ X
+ * in place (no Toolbar.Menu swap). Pair with `hidesSharedBackground` on
+ * `Stack.Toolbar.View` for a true circle.
  */
 export function HomeOverviewTrailingButton({
+  composing,
+  onCreatePress,
   onDismissPress,
 }: {
+  readonly composing: boolean;
+  readonly onCreatePress: () => void;
   readonly onDismissPress: () => void;
 }) {
-  const rotation = useSharedValue(0);
+  const rotation = useSharedValue(composing ? 45 : 0);
 
   useEffect(() => {
-    rotation.value = withSpring(45, ROTATE_SPRING);
-  }, [rotation]);
+    rotation.value = withSpring(composing ? 45 : 0, ROTATE_SPRING);
+  }, [composing, rotation]);
 
   const iconStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
@@ -38,11 +42,11 @@ export function HomeOverviewTrailingButton({
 
   return (
     <DrawerGlassButton
-      accessibilityLabel="Close composer"
-      onPress={onDismissPress}
+      accessibilityLabel={composing ? "Close composer" : "New"}
+      onPress={composing ? onDismissPress : onCreatePress}
     >
       <Animated.View style={[styles.iconWrap, iconStyle]}>
-        <Icon as={PlusIcon} className="size-5 text-foreground" />
+        <Icon as={PlusIcon} className="size-[18px] text-foreground" />
       </Animated.View>
     </DrawerGlassButton>
   );

@@ -10,7 +10,7 @@ const KEY = "pearl.home_walkthrough.v1";
  * When true: show on every empty-home load; do not persist completion.
  */
 export const homeWalkthroughFlags = {
-  force: true,
+  force: false,
 };
 
 /** Convenience — prefer this over reading the flag object. */
