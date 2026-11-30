@@ -44,8 +44,11 @@ const MaskedView = MaskedViewOrigin as unknown as FC<{
   readonly children?: ReactNode;
 }>;
 
-/** Fits between leading/trailing header chrome without clipping peeks. */
-const SLOT_WIDTH = 196;
+/**
+ * Wide enough that the longest label ("Automations") never ellipsizes in the
+ * center column; side peeks dissolve via the mask (clip, not "…").
+ */
+const SLOT_WIDTH = 268;
 const COLUMN = SLOT_WIDTH / 3;
 const TITLE_HEIGHT = 32;
 
@@ -263,6 +266,7 @@ function OverviewPeekStrip({
               <Text
                 style={[styles.label, { color: foreground }]}
                 numberOfLines={1}
+                ellipsizeMode="clip"
               >
                 {prev.label}
               </Text>
@@ -276,6 +280,7 @@ function OverviewPeekStrip({
             <Text
               style={[styles.label, styles.labelActive, { color: foreground }]}
               numberOfLines={1}
+              ellipsizeMode="clip"
             >
               {current.label}
             </Text>
@@ -292,6 +297,7 @@ function OverviewPeekStrip({
               <Text
                 style={[styles.label, { color: foreground }]}
                 numberOfLines={1}
+                ellipsizeMode="clip"
               >
                 {next.label}
               </Text>
@@ -469,6 +475,7 @@ const styles = StyleSheet.create({
     height: TITLE_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
   },
   hit: {
     width: "100%",

@@ -20,8 +20,11 @@ import {
   DRAWER_EDGE,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
+import { setHomeOverviewPage } from "@/components/home/home-overview-context";
+import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
+import { focusComposerInput } from "@/src/composer-input-focus";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
 
 type DrawerPanelNav = {
@@ -79,7 +82,24 @@ export function DrawerPanel({
     [closeDrawer],
   );
 
-  const openHome = useCallback(() => {
+  const openOverviewPage = useCallback(
+    (page: HomeOverviewPage) => {
+      closeDrawer();
+      notifyChatSelectedFromDrawer({ tab: "pearl" });
+      // Home/Today clears any open thread so the carousel is visible.
+      if (page === "today") {
+        newChat();
+      }
+      setHomeOverviewPage(page, "tap");
+      requestAnimationFrame(() => {
+        router.navigate("/");
+      });
+    },
+    [closeDrawer, newChat, notifyChatSelectedFromDrawer],
+  );
+
+  // Footer Chat pill: empty-home compose (New Chat title + keyboard).
+  const openNewChat = useCallback(() => {
     closeDrawer();
     if (isAnonymous) {
       requestAnimationFrame(() => {
@@ -89,12 +109,13 @@ export function DrawerPanel({
     }
     notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
+    setHomeOverviewPage("today", "tap");
     requestAnimationFrame(() => {
       router.navigate("/");
+      setTimeout(() => focusComposerInput(), 60);
+      setTimeout(() => focusComposerInput(), 160);
     });
   }, [closeDrawer, isAnonymous, newChat, notifyChatSelectedFromDrawer]);
-
-  const openNewChat = openHome;
 
   const openProfile = useCallback(() => {
     if (isAnonymous) {
@@ -114,7 +135,7 @@ export function DrawerPanel({
 
   const scrollingHeader = (
     <View style={styles.navBlock}>
-      <DrawerPrimaryLinks onHome={openHome} onNavigate={go} />
+      <DrawerPrimaryLinks onOpenOverviewPage={openOverviewPage} />
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
   );

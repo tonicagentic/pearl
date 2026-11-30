@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
@@ -9,6 +8,7 @@ import {
 import {
   HOME_OVERVIEW_PAGE_COUNT,
   HOME_OVERVIEW_PAGES,
+  homeOverviewIndexForKey,
   type HomeOverviewPage,
 } from "@/components/home/home-overview-pages";
 
@@ -87,26 +87,30 @@ function registerTitleScroller(scrollTo: ScrollToIndex | null): void {
   titleScroller = scrollTo;
 }
 
-/** Reset to Today when home mounts (and between tests). */
+/** Reset to Today (tests). Do not call on every home mount — drawer jumps set index first. */
 export function resetHomeOverviewIndex(): void {
   if (overviewIndex === 0) return;
   overviewIndex = 0;
   emit();
 }
 
+/** Drawer / deep-link: jump to a page key (drives title + body scrollers). */
+export function setHomeOverviewPage(
+  key: HomeOverviewPage,
+  source: "title" | "body" | "tap" = "tap",
+): void {
+  setOverviewIndex(homeOverviewIndexForKey(key), source);
+}
+
 /**
- * Optional mount boundary: resets to Today while home is focused.
- * Not required for hooks — state lives in the module store so the nav
- * header portal can still sync with the body pager.
+ * Optional mount boundary for MailHome. State lives in the module store so the
+ * nav header portal and drawer can sync without React context ancestry.
  */
 export function HomeOverviewProvider({
   children,
 }: {
   readonly children: ReactNode;
 }) {
-  useEffect(() => {
-    resetHomeOverviewIndex();
-  }, []);
   return <>{children}</>;
 }
 

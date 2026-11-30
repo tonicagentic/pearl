@@ -15,6 +15,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
+import { FinancesHubBody } from "@/components/finances/finances-hub-body";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
 import { useHomeOverview } from "@/components/home/home-overview-context";
 import {
@@ -28,7 +30,9 @@ import {
   type HomeOverviewPage,
 } from "@/components/home/home-overview-pages";
 import { TodayHubBody } from "@/components/home/today-hub-body";
+import { LibraryHubBody } from "@/components/library/library-hub-body";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
+import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
 import { overviewProjectHref } from "@/src/overview-ui";
 
 type HomeOverviewPagerProps = {
@@ -73,6 +77,14 @@ function HubBody({ pageKey }: { pageKey: HomeOverviewPage }) {
       return <ProjectsHubBody projectHref={overviewProjectHref} />;
     case "goals":
       return <GoalsHubBody />;
+    case "tasks":
+      return <TasksHubBody inlineLists />;
+    case "automations":
+      return <AutomationsHubBody />;
+    case "library":
+      return <LibraryHubBody />;
+    case "finances":
+      return <FinancesHubBody />;
   }
 }
 

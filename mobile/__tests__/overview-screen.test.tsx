@@ -15,8 +15,10 @@ jest.mock("expo-router", () => ({
     push: (...args: unknown[]) => mockPush(...args),
     navigate: (...args: unknown[]) => mockNavigate(...args),
   },
+  usePathname: () => "/",
   // Skip focus refetch loops so Jest can exit cleanly.
   useFocusEffect: () => {},
+  useLocalSearchParams: () => ({}),
 }));
 
 jest.mock("expo-router/react-navigation", () => ({
@@ -59,6 +61,34 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   const { Text } = require("react-native");
   return {
     GoalsHubBody: () => <Text>Active goals</Text>,
+  };
+});
+
+jest.mock("@/components/tasks/tasks-hub-body", () => {
+  const { Text } = require("react-native");
+  return {
+    TasksHubBody: () => <Text>Task lists</Text>,
+  };
+});
+
+jest.mock("@/components/automations/automations-hub-body", () => {
+  const { Text } = require("react-native");
+  return {
+    AutomationsHubBody: () => <Text>Automation list</Text>,
+  };
+});
+
+jest.mock("@/components/library/library-hub-body", () => {
+  const { Text } = require("react-native");
+  return {
+    LibraryHubBody: () => <Text>Library items</Text>,
+  };
+});
+
+jest.mock("@/components/finances/finances-hub-body", () => {
+  const { Text } = require("react-native");
+  return {
+    FinancesHubBody: () => <Text>Finances panels</Text>,
   };
 });
 
@@ -135,6 +165,12 @@ jest.mock("@/components/home/home-overview-pager", () => {
   const { TodayHubBody } = require("@/components/home/today-hub-body");
   const { ProjectsHubBody } = require("@/components/projects/projects-hub-body");
   const { GoalsHubBody } = require("@/components/goals/goals-hub-body");
+  const { TasksHubBody } = require("@/components/tasks/tasks-hub-body");
+  const {
+    AutomationsHubBody,
+  } = require("@/components/automations/automations-hub-body");
+  const { LibraryHubBody } = require("@/components/library/library-hub-body");
+  const { FinancesHubBody } = require("@/components/finances/finances-hub-body");
   const { overviewProjectHref } = require("@/src/overview-ui");
   return {
     HomeOverviewPager: () => {
@@ -152,6 +188,18 @@ jest.mock("@/components/home/home-overview-pager", () => {
           : null,
         page === "goals"
           ? ReactLocal.createElement(GoalsHubBody, null)
+          : null,
+        page === "tasks"
+          ? ReactLocal.createElement(TasksHubBody, null)
+          : null,
+        page === "automations"
+          ? ReactLocal.createElement(AutomationsHubBody, null)
+          : null,
+        page === "library"
+          ? ReactLocal.createElement(LibraryHubBody, null)
+          : null,
+        page === "finances"
+          ? ReactLocal.createElement(FinancesHubBody, null)
           : null,
       );
     },
@@ -184,7 +232,7 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders Today by default with greeting, and no Tasks pill", async () => {
+  it("renders Today by default with greeting and all carousel titles", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -196,15 +244,18 @@ describe("Overview screen UI", () => {
     expect(screen.getByText("Today")).toBeTruthy();
     expect(screen.getByText("Projects")).toBeTruthy();
     expect(screen.getByText("Goals")).toBeTruthy();
-    expect(screen.queryByText("Tasks")).toBeNull();
+    expect(screen.getByText("Tasks")).toBeTruthy();
+    expect(screen.getByText("Automations")).toBeTruthy();
+    expect(screen.getByText("Library")).toBeTruthy();
+    expect(screen.getByText("Finances")).toBeTruthy();
     expect(screen.getByText("Today agenda")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("2 projects.")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
-    expect(screen.queryByText("Automations")).toBeNull();
+    expect(screen.queryByText("Task lists")).toBeNull();
   });
 
-  it("hides greeting on Projects and switches Goals", async () => {
+  it("hides greeting on Projects and switches Goals and Tasks", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -225,6 +276,11 @@ describe("Overview screen UI", () => {
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
       expect(screen.getByText("Active goals")).toBeTruthy();
+    });
+
+    fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
+    await waitFor(() => {
+      expect(screen.getByText("Task lists")).toBeTruthy();
     });
   });
 
