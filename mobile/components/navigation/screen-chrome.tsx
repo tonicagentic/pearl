@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import {
   Platform,
   Pressable,
@@ -69,7 +69,12 @@ export type ScreenChromeAction =
       /** Custom trailing control (e.g. animated icon). iOS: Toolbar.View. */
       readonly type: "custom";
       readonly hidden?: boolean;
-      readonly render: () => ReactNode;
+      /**
+       * iOS 26+: hide the shared toolbar capsule so a circular custom control
+       * isn’t forced into a squircle.
+       */
+      readonly hidesSharedBackground?: boolean;
+      readonly render: () => ReactElement;
     };
 
 type SearchBarTextEvent = NativeSyntheticEvent<{ readonly text: string }>;
@@ -342,7 +347,11 @@ export function ScreenChrome({
               }
               if (action.type === "custom") {
                 return (
-                  <Stack.Toolbar.View key={`custom-${index}`} hidden>
+                  <Stack.Toolbar.View
+                    key={`custom-${index}`}
+                    hidden
+                    hidesSharedBackground={action.hidesSharedBackground}
+                  >
                     {action.render()}
                   </Stack.Toolbar.View>
                 );
@@ -380,7 +389,10 @@ export function ScreenChrome({
             }
             if (action.type === "custom") {
               return (
-                <Stack.Toolbar.View key={`custom-${index}`}>
+                <Stack.Toolbar.View
+                  key={`custom-${index}`}
+                  hidesSharedBackground={action.hidesSharedBackground}
+                >
                   {action.render()}
                 </Stack.Toolbar.View>
               );

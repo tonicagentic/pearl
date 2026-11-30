@@ -14,6 +14,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useCSSVariable } from "uniwind";
 
 import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
 import { FinancesHubBody } from "@/components/finances/finances-hub-body";
@@ -29,6 +30,8 @@ import {
   HOME_OVERVIEW_PAGES,
   type HomeOverviewPage,
 } from "@/components/home/home-overview-pages";
+import { OverviewBlurEntrance } from "@/components/home/overview-blur-entrance";
+import { useHomeWalkthrough } from "@/components/home/home-walkthrough";
 import { TodayHubBody } from "@/components/home/today-hub-body";
 import { LibraryHubBody } from "@/components/library/library-hub-body";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
@@ -91,11 +94,16 @@ function HubBody({ pageKey }: { pageKey: HomeOverviewPage }) {
 /** Endless horizontal pager for home empty overview hubs. */
 export function HomeOverviewPager({ topPad = 0 }: HomeOverviewPagerProps) {
   const { index, setIndex, registerBodyScroller } = useHomeOverview();
+  const { hideOverview } = useHomeWalkthrough();
+  const backgroundColor = useCSSVariable("--color-background") as
+    | string
+    | undefined;
   const { width: pageWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const bottomPad = 140 + insets.bottom;
   const pagerRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const suppressingRef = useRef(false);
+  const showHubs = !hideOverview;
 
   const bufferKeys: HomeOverviewPage[] = [
     HOME_OVERVIEW_PAGES[HOME_OVERVIEW_PAGES.length - 1]!.key,
@@ -125,9 +133,10 @@ export function HomeOverviewPager({ topPad = 0 }: HomeOverviewPagerProps) {
   }, [registerBodyScroller, scrollToLogical]);
 
   useEffect(() => {
+    if (!showHubs) return;
     scrollToLogical(index, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount / width only
-  }, [pageWidth]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- remount / width only
+  }, [pageWidth, showHubs]);
 
   const settle = useCallback(
     (offsetX: number) => {
@@ -159,32 +168,37 @@ export function HomeOverviewPager({ topPad = 0 }: HomeOverviewPagerProps) {
   );
 
   return (
-    <View style={styles.root} testID="home-overview-pager">
-      <ScrollView
-        ref={pagerRef}
-        horizontal
-        pagingEnabled
-        nestedScrollEnabled
-        showsHorizontalScrollIndicator={false}
-        decelerationRate="fast"
-        bounces={false}
-        keyboardShouldPersistTaps="handled"
-        onMomentumScrollEnd={onMomentumScrollEnd}
-        contentOffset={{ x: HOME_OVERVIEW_LOOP_START * pageWidth, y: 0 }}
-        style={styles.pager}
-        contentContainerStyle={styles.pagerContent}
-      >
-        {bufferKeys.map((pageKey, bufferIndex) => (
-          <HubPage
-            key={`${pageKey}-${bufferIndex}`}
-            pageWidth={pageWidth}
-            bottomPad={bottomPad}
-            topPad={topPad}
-          >
-            <HubBody pageKey={pageKey} />
-          </HubPage>
-        ))}
-      </ScrollView>
+    <View
+      style={[styles.root, { backgroundColor }]}
+      testID="home-overview-pager"
+    >
+      <OverviewBlurEntrance active={showHubs}>
+        <ScrollView
+          ref={pagerRef}
+          horizontal
+          pagingEnabled
+          nestedScrollEnabled
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          onMomentumScrollEnd={onMomentumScrollEnd}
+          contentOffset={{ x: HOME_OVERVIEW_LOOP_START * pageWidth, y: 0 }}
+          style={styles.pager}
+          contentContainerStyle={styles.pagerContent}
+        >
+          {bufferKeys.map((pageKey, bufferIndex) => (
+            <HubPage
+              key={`${pageKey}-${bufferIndex}`}
+              pageWidth={pageWidth}
+              bottomPad={bottomPad}
+              topPad={topPad}
+            >
+              <HubBody pageKey={pageKey} />
+            </HubPage>
+          ))}
+        </ScrollView>
+      </OverviewBlurEntrance>
     </View>
   );
 }
@@ -193,6 +207,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     alignSelf: "stretch",
+  },
+  fill: {
+    flex: 1,
   },
   pager: {
     flex: 1,

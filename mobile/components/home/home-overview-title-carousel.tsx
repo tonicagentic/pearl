@@ -32,6 +32,7 @@ import {
   HOME_OVERVIEW_PAGES,
   type HomeOverviewPageDef,
 } from "@/components/home/home-overview-pages";
+import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -397,36 +398,38 @@ export function HomeOverviewTitleCarousel() {
   });
 
   return (
-    <View
-      collapsable={false}
-      style={styles.viewport}
-      accessibilityRole="header"
-      accessibilityLabel={composing ? "New Chat" : undefined}
-    >
-      <Animated.View
+    <WalkthroughHost id="carousel" style={styles.viewport}>
+      <View
         collapsable={false}
-        style={[styles.layer, carouselStyle]}
-        pointerEvents={composing ? "none" : "auto"}
+        style={styles.fill}
+        accessibilityRole="header"
+        accessibilityLabel={composing ? "New Chat" : undefined}
       >
-        <OverviewPeekStrip
-          foreground={foreground}
-          reduceMotion={reduceMotion}
-        />
-      </Animated.View>
-
-      <Animated.View
-        collapsable={false}
-        style={[styles.layer, styles.newChatLayer, newChatStyle]}
-        pointerEvents="none"
-      >
-        <Text
-          style={[styles.label, styles.labelActive, { color: foreground }]}
-          numberOfLines={1}
+        <Animated.View
+          collapsable={false}
+          style={[styles.layer, carouselStyle]}
+          pointerEvents={composing ? "none" : "auto"}
         >
-          New Chat
-        </Text>
-      </Animated.View>
-    </View>
+          <OverviewPeekStrip
+            foreground={foreground}
+            reduceMotion={reduceMotion}
+          />
+        </Animated.View>
+
+        <Animated.View
+          collapsable={false}
+          style={[styles.layer, styles.newChatLayer, newChatStyle]}
+          pointerEvents="none"
+        >
+          <Text
+            style={[styles.label, styles.labelActive, { color: foreground }]}
+            numberOfLines={1}
+          >
+            New Chat
+          </Text>
+        </Animated.View>
+      </View>
+    </WalkthroughHost>
   );
 }
 
@@ -437,6 +440,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+  },
+  fill: {
+    width: SLOT_WIDTH,
+    height: TITLE_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
   },
   layer: {
     position: "absolute",

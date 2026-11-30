@@ -55,6 +55,7 @@ import { TypingIndicator } from "@/components/assistant-ui/elements/typing-indic
 import { ThreadEdgeFades } from "@/components/assistant-ui/elements/thread-edge-fades";
 import { ProjectMentionChip } from "@/components/assistant-ui/elements/composer-project-mention";
 import { ComposerDock } from "@/components/assistant-ui/elements/thread-composer.aui";
+import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import {
   EMPTY_THREAD_COMPONENTS,
   ThreadComponentsContext,
@@ -798,14 +799,16 @@ export const Thread: FC<ThreadProps> = ({
           <ThreadFollowupSuggestions />
           <View className="relative" pointerEvents="box-none">
             <ThreadScrollToBottom />
-            <ComposerDock
-              floats={floatsComposer}
-              waitingAction={waitingAction}
-              textReplyPending={textReplyPending}
-              autoFocus={autoFocus && !signupBlocked}
-              focusNewChatKey={focusNewChatKey}
-              conversationId={conversationId}
-            />
+            <WalkthroughHost id="composer">
+              <ComposerDock
+                floats={floatsComposer}
+                waitingAction={waitingAction}
+                textReplyPending={textReplyPending}
+                autoFocus={autoFocus && !signupBlocked}
+                focusNewChatKey={focusNewChatKey}
+                conversationId={conversationId}
+              />
+            </WalkthroughHost>
           </View>
         </View>
       ) : null}

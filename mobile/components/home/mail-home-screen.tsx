@@ -5,10 +5,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, View } from "react-native";
+import { ActionSheetIOS, Alert, AppState, Platform, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   MoreHorizontalIcon,
+  PlusIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,9 +25,20 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
-import { HomeOverviewProvider } from "@/components/home/home-overview-context";
+import {
+  setHomeOverviewPage,
+  HomeOverviewProvider,
+} from "@/components/home/home-overview-context";
 import { HomeOverviewTitleCarousel } from "@/components/home/home-overview-title-carousel";
 import { HomeOverviewTrailingButton } from "@/components/home/home-overview-trailing-button";
+import {
+  armHomeWalkthrough,
+  HomeWalkthroughOverlay,
+  startHomeWalkthrough,
+  useHomeWalkthrough,
+  usePrefetchHomeWalkthroughCompleted,
+} from "@/components/home/home-walkthrough";
+import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
@@ -64,7 +76,16 @@ export function MailHomeScreen() {
     | string
     | undefined;
   const queryClient = useQueryClient();
-  const { billingReady, isAnonymous, markBillingReady } = useAuth();
+  const {
+    authHandOff,
+    billingReady,
+    completeAuthHandOff,
+    isAnonymous,
+    markBillingReady,
+    signedIn,
+  } = useAuth();
+  usePrefetchHomeWalkthroughCompleted();
+  const walkthrough = useHomeWalkthrough();
   const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
   const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
@@ -124,6 +145,41 @@ export function MailHomeScreen() {
     return () => setHomeChatHandler(null);
   }, [setHomeChatHandler]);
 
+  // Interactive sign-in arms the empty-home walkthrough (not cold restore).
+  useEffect(() => {
+    if (!authHandOff) return;
+    void armHomeWalkthrough();
+    // Morph only mounts on `/chat`; clear handoff when landing on home.
+    completeAuthHandOff();
+  }, [authHandOff, completeAuthHandOff]);
+
+  // Start once empty home is ready and the tour is pending.
+  useEffect(() => {
+    if (!walkthrough.pending) return;
+    if (!signedIn || isAnonymous || !billingReady) return;
+    if (activeChatId != null) {
+      newChat();
+      return;
+    }
+    dismissKeyboard();
+    setHomeOverviewPage("today", "tap");
+    startHomeWalkthrough();
+  }, [
+    activeChatId,
+    billingReady,
+    isAnonymous,
+    newChat,
+    signedIn,
+    walkthrough.pending,
+  ]);
+
+  // Step 2: keyboard dismissed so title strip stays measurable.
+  useEffect(() => {
+    if (walkthrough.step !== "carousel") return;
+    dismissKeyboard();
+    setHomeOverviewPage("today", "tap");
+  }, [walkthrough.step]);
+
   useFocusEffect(
     useCallback(() => {
       homeFocusedRef.current = true;
@@ -132,6 +188,10 @@ export function MailHomeScreen() {
       if (billingReadyRef.current && activeChatIdRef.current == null) {
         pearlComposeArmedRef.current = false;
         armPearlCompose();
+        // Testing: re-arm on every empty-home focus while FORCE is on.
+        if (isHomeWalkthroughForced()) {
+          void armHomeWalkthrough();
+        }
       }
       return () => {
         homeFocusedRef.current = false;
@@ -250,10 +310,6 @@ export function MailHomeScreen() {
   }, [activeChatId, deleteChat]);
 
   const showEmptyCreateMenu = !showPearlThreadChrome && !isAnonymous;
-  // Plus (create) or rotating X (dismiss) on empty home.
-  const showOverviewTrailing =
-    !showPearlThreadChrome &&
-    (showEmptyCreateMenu || composingEmptyHome);
 
   const syncComposingEmptyHome = useCallback((open: boolean) => {
     setComposingEmptyHome(open);
@@ -380,6 +436,20 @@ export function MailHomeScreen() {
   );
 
   const openEmptyCreateMenu = useCallback(() => {
+    if (Platform.OS === "ios") {
+      const labels = createMenuItems.map((item) => item.label);
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...labels, "Cancel"],
+          cancelButtonIndex: labels.length,
+        },
+        (index) => {
+          if (index == null || index >= labels.length) return;
+          createMenuItems[index]?.onPress();
+        },
+      );
+      return;
+    }
     Alert.alert("New", undefined, [
       ...createMenuItems.map((item) => ({
         text: item.label,
@@ -440,16 +510,24 @@ export function MailHomeScreen() {
   ]);
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
+    const emptyHome = !showPearlThreadChrome;
     return [
       {
+        type: "menu",
+        label: "New",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: openEmptyCreateMenu,
+        items: [...createMenuItems],
+        hidden: !showEmptyCreateMenu || composingEmptyHome,
+      },
+      {
         type: "custom",
-        hidden: !showOverviewTrailing,
+        // Mounts as + then rotates to X — reads as the same control as the menu.
+        hidesSharedBackground: true,
+        hidden: !emptyHome || !composingEmptyHome,
         render: () => (
-          <HomeOverviewTrailingButton
-            composing={composingEmptyHome}
-            onCreatePress={openEmptyCreateMenu}
-            onDismissPress={dismissEmptyCompose}
-          />
+          <HomeOverviewTrailingButton onDismissPress={dismissEmptyCompose} />
         ),
       },
       {
@@ -476,12 +554,13 @@ export function MailHomeScreen() {
     ];
   }, [
     composingEmptyHome,
+    createMenuItems,
     dismissEmptyCompose,
     openEmptyCreateMenu,
     openNewChat,
     openThreadDetails,
     projectAsTitle,
-    showOverviewTrailing,
+    showEmptyCreateMenu,
     showPearlThreadChrome,
     threadMenuItems,
   ]);
@@ -554,6 +633,7 @@ export function MailHomeScreen() {
             }}
           />
         </ScreenChrome>
+        {walkthrough.overlayVisible ? <HomeWalkthroughOverlay /> : null}
       </View>
     </HomeOverviewProvider>
   );

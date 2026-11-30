@@ -317,8 +317,12 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
       setSignInState("idle");
       await refreshBillingGate();
-      if (handOffFrom) {
-        setAuthHandOff({ from: handOffFrom });
+      // Interactive account sign-in/up only (cold restore never calls commitSession).
+      // Frame may be missing for social — still set handoff so empty-home walkthrough arms.
+      if (!anonymous) {
+        setAuthHandOff({
+          from: handOffFrom ?? { x: 0, y: 0, width: 1, height: 1 },
+        });
       }
       setSignedIn(true);
     },

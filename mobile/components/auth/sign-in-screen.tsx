@@ -439,7 +439,7 @@ export function SignInScreen({
                 variant="secondary"
                 loading={busy}
                 disabled={busy || handOffActive}
-                onPress={() => void signInWithGoogle()}
+                onPress={() => void signInWithGoogle(ctaFrameRef.current)}
               />
             ) : null}
             {appleAvailable ? (
@@ -454,7 +454,7 @@ export function SignInScreen({
                 style={styles.appleButton}
                 onPress={() => {
                   if (busy || handOffActive) return;
-                  void signInWithApple();
+                  void signInWithApple(ctaFrameRef.current);
                 }}
               />
             ) : null}
