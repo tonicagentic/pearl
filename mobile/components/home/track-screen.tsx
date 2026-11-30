@@ -1,18 +1,6 @@
-import {
-  useCallback,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { router, useFocusEffect } from "expo-router";
+import { useMemo, useState } from "react";
+import { ScrollView, View } from "react-native";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useQuery } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
@@ -22,23 +10,14 @@ import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
-import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
-import { ProjectListRow } from "@/components/workspaces/project-list-row";
+import { ProjectsHubBody } from "@/components/workspaces/projects-hub-body";
 import { useAuth } from "@/src/auth";
-import { useNetworkStatus } from "@/src/network-status";
-import { fetchProjects, type ProjectDto } from "@/src/projects-client";
-import {
-  queryErrorMessage,
-  queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
 import {
   firstNameFrom,
   overviewDateLabel,
   overviewGreeting,
   overviewProjectHref,
-  overviewProjectsLead,
 } from "@/src/overview-ui";
 
 type TrackTab = "projects" | "goals" | "tasks";
@@ -64,14 +43,10 @@ export function TrackScreen({
 }: {
   readonly variant?: "page" | "welcome";
 } = {}) {
-  const { offline } = useNetworkStatus();
   const { viewerName } = useAuth();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
   const [tab, setTab] = useState<TrackTab>("projects");
@@ -79,37 +54,9 @@ export function TrackScreen({
   const welcomeTopPad =
     headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
 
-  const projectsQuery = useQuery({
-    queryKey: queryKeys.projects,
-    queryFn: fetchProjects,
-  });
-
-  const refetchProjects = projectsQuery.refetch;
-
-  useFocusEffect(
-    useCallback(() => {
-      void refetchProjects();
-    }, [refetchProjects]),
-  );
-
-  const projects = useMemo(() => {
-    return [...(projectsQuery.data ?? [])].sort((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt),
-    );
-  }, [projectsQuery.data]);
-
-  const projectsLoading =
-    tab === "projects" && projectsQuery.isPending && !projectsQuery.data;
-
-  const bannerError =
-    tab === "projects" && showQueryErrorBanner(offline, projectsQuery.error)
-      ? projectsQuery.error
-      : null;
-
   const clock = useMemo(() => new Date(), []);
   const greeting = overviewGreeting(clock, firstNameFrom(viewerName));
   const dateLabel = overviewDateLabel(clock);
-  const projectsLead = overviewProjectsLead(projects.length);
 
   const body = (
     <>
@@ -126,29 +73,8 @@ export function TrackScreen({
         onChange={setTab}
       />
 
-      {bannerError ? (
-        <RetryBanner
-          className="mb-4"
-          message={queryErrorMessage(bannerError, "Failed to load Overview.")}
-          onPress={() => {
-            void projectsQuery.refetch();
-          }}
-        />
-      ) : null}
-
       {tab === "projects" ? (
-        projectsLoading ? (
-          <ActivityIndicator color={placeholderColor ?? undefined} />
-        ) : (
-          <OverviewBeat
-            lead={projectsLead}
-            onPress={() => router.navigate("/workspaces")}
-          >
-            {projects.map((project) => (
-              <ProjectPreviewRow key={project.id} project={project} />
-            ))}
-          </OverviewBeat>
-        )
+        <ProjectsHubBody projectHref={overviewProjectHref} />
       ) : null}
 
       {tab === "goals" ? <GoalsHubBody /> : null}
@@ -182,53 +108,5 @@ export function TrackScreen({
         {body}
       </ScrollView>
     </View>
-  );
-}
-
-function OverviewBeat({
-  lead,
-  onPress,
-  children,
-}: {
-  readonly lead: string;
-  readonly onPress?: () => void;
-  readonly children?: ReactNode;
-}) {
-  const hasChildren = Array.isArray(children)
-    ? children.length > 0
-    : children != null && children !== false;
-
-  return (
-    <View className="mb-3 overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-4 py-3.5">
-      {onPress ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={lead}
-          onPress={onPress}
-        >
-          <Text variant="body" weight="medium">
-            {lead}
-          </Text>
-        </Pressable>
-      ) : (
-        <Text variant="body" weight="medium">
-          {lead}
-        </Text>
-      )}
-      {hasChildren ? <View className="mt-2">{children}</View> : null}
-    </View>
-  );
-}
-
-function ProjectPreviewRow({
-  project,
-}: {
-  readonly project: ProjectDto;
-}) {
-  return (
-    <ProjectListRow
-      project={project}
-      href={overviewProjectHref(project.id)}
-    />
   );
 }
