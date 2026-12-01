@@ -33,9 +33,15 @@ yarn-error.*
 # local env files
 .env*.local
 
+# App Store listing can include the reviewer demo login. Do not commit it.
+store.config.json
+
 # typescript
 *.tsbuildinfo
 
 # generated native folders
 /ios
 /android
+
+# Local App Store screenshots
+store/
