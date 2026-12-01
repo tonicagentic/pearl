@@ -94,12 +94,15 @@ function CapableWord({
 
 /**
  * Cold signed-out gate: black → word-stream capable line + Soft per word →
- * 3s hold → video/logo/CTAs. `children` is the continue method stack.
+ * 3s hold → video/logo/CTAs. `children` is methods or the in-place email form.
  */
 export function SignInGateReveal({
   children,
+  showMark = true,
 }: {
   readonly children: ReactNode;
+  /** Hide the Pearl mark while the email form owns the chrome. */
+  readonly showMark?: boolean;
 }) {
   const skipReplay = !shouldReplayReveal();
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(
@@ -288,17 +291,26 @@ export function SignInGateReveal({
         style={[StyleSheet.absoluteFill, restStyle]}
         pointerEvents={settled ? "box-none" : "none"}
       >
-        <SafeAreaView style={styles.chrome} pointerEvents="box-none">
-          <View style={styles.brandBlock} accessibilityRole="header">
-            <View
-              accessible
-              accessibilityLabel="Pearl"
-              style={styles.brandMark}
-            >
-              <PearlIcon size={56} color="#FFFFFF" />
+        <SafeAreaView
+          // Email: no bottom inset — sticky Continue owns keyboard + home-indicator clearance.
+          edges={showMark ? undefined : ["top", "left", "right"]}
+          style={[styles.chrome, !showMark ? styles.chromeEmail : null]}
+          pointerEvents="box-none"
+        >
+          {showMark ? (
+            <View style={styles.brandBlock} accessibilityRole="header">
+              <View
+                accessible
+                accessibilityLabel="Pearl"
+                style={styles.brandMark}
+              >
+                <PearlIcon size={56} color="#FFFFFF" />
+              </View>
             </View>
+          ) : null}
+          <View style={showMark ? undefined : styles.chromeFill}>
+            {children}
           </View>
-          {children}
         </SafeAreaView>
       </Animated.View>
     </View>
@@ -337,6 +349,13 @@ const styles = StyleSheet.create({
   chrome: {
     flex: 1,
     paddingBottom: 12,
+  },
+  chromeEmail: {
+    paddingBottom: 0,
+  },
+  chromeFill: {
+    flex: 1,
+    minHeight: 0,
   },
   brandBlock: {
     flex: 1,

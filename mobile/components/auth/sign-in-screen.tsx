@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -34,9 +35,16 @@ type AuthStep = "email" | "password";
 
 /**
  * `full` — local phase swap (signup sheet).
- * `gate` / `email` — stack screens; Continue with Email pushes `/sign-in/email`.
+ * `gate` — methods ↔ email in place (video stays for cold start).
+ * `email` — stack route `/sign-in/email` for deep links.
  */
 export type SignInVariant = "full" | "gate" | "email";
+
+const VIDEO_FG = "#FFFFFF";
+const VIDEO_MUTED = "rgba(255,255,255,0.55)";
+const VIDEO_BORDER = "rgba(255,255,255,0.22)";
+const VIDEO_CTA_DISABLED = "rgba(255,255,255,0.28)";
+const VIDEO_ERROR = "#FF8A80";
 
 const INPUT_FONT = 28;
 const INPUT_LINE = 34;
@@ -111,6 +119,8 @@ export function SignInScreen({
   const [localError, setLocalError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
+  /** Root overlay lift for video-email Continue (px from screen bottom). */
+  const [keyboardLift, setKeyboardLift] = useState(0);
   const ctaFrameRef = useRef<AuthCtaFrame | null>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -120,8 +130,11 @@ export function SignInScreen({
   const error = localError ?? signInError;
   const trimmedEmail = email.trim();
   const emailOk = trimmedEmail.includes("@") && trimmedEmail.includes(".");
-  const showingGate = variant === "gate" || phase === "gate";
-  const showingEmail = variant === "email" || phase === "email";
+  // Phase owns gate↔email for `gate` / `full`. Stack `email` is always email.
+  const showingGate = !isStackEmail && phase === "gate";
+  const showingEmail = isStackEmail || phase === "email";
+  /** Cold signed-out entry — keep SignInGateReveal mounted across methods ↔ email. */
+  const onVideoGate = variant === "gate" && !skipIntro;
 
   const stepCount = flow === "forgot" ? 1 : 2;
   const stepIndex = flow === "forgot" || step === "email" ? 0 : 1;
@@ -155,6 +168,30 @@ export function SignInScreen({
     });
     return () => cancelAnimationFrame(id);
   }, [step, flow, handOffActive, showingEmail]);
+
+  useEffect(() => {
+    if (!onVideoGate || !showingEmail) {
+      setKeyboardLift(0);
+      return;
+    }
+    const onShow = (event: { endCoordinates: { height: number } }) => {
+      setKeyboardLift(Math.max(0, event.endCoordinates.height));
+    };
+    const onHide = () => setKeyboardLift(0);
+    const subs = [
+      Keyboard.addListener("keyboardWillShow", onShow),
+      Keyboard.addListener("keyboardDidShow", onShow),
+      Keyboard.addListener("keyboardWillHide", onHide),
+      Keyboard.addListener("keyboardDidHide", onHide),
+    ];
+    const visible = Keyboard.metrics();
+    if (visible && visible.height > 0) {
+      setKeyboardLift(visible.height);
+    }
+    return () => {
+      for (const sub of subs) sub.remove();
+    };
+  }, [onVideoGate, showingEmail]);
 
   // Swipe-back / toolbar back: step password → email first, then pop.
   useEffect(() => {
@@ -190,20 +227,24 @@ export function SignInScreen({
     return unsub;
   }, [busy, flow, handOffActive, isStackEmail, navigation, step]);
 
-  const progressSegments = Array.from({ length: stepCount }, (_, i) => (
-    <View
-      key={i}
-      style={[
-        styles.progressSegment,
-        {
-          backgroundColor:
-            i <= stepIndex
-              ? (foregroundColor ?? "#111")
-              : (borderColor ?? "#e5e5e5"),
-        },
-      ]}
-    />
-  ));
+  const progressSegmentsFor = (active: string, idle: string) =>
+    Array.from({ length: stepCount }, (_, i) => (
+      <View
+        key={i}
+        style={[
+          styles.progressSegment,
+          {
+            backgroundColor: i <= stepIndex ? active : idle,
+          },
+        ]}
+      />
+    ));
+
+  const progressSegments = progressSegmentsFor(
+    foregroundColor ?? "#111",
+    borderColor ?? "#e5e5e5",
+  );
+  const videoProgressSegments = progressSegmentsFor(VIDEO_FG, VIDEO_BORDER);
 
   const onCtaLayout = (event: LayoutChangeEvent) => {
     const target = event.target;
@@ -250,10 +291,7 @@ export function SignInScreen({
     setStep("email");
     setPassword("");
     setConfirmPassword("");
-    if (variant === "gate") {
-      router.push("/sign-in/email");
-      return;
-    }
+    // Gate stays mounted (video keeps looping); stack email is deep-link only.
     setPhase("email");
   };
 
@@ -381,71 +419,299 @@ export function SignInScreen({
 
   const showBack = !handOffActive;
 
-  if (showingGate) {
-    const videoBackground = !skipIntro;
-
-    const methodStack = (
-      <View style={styles.methodStack}>
-        {googleAvailable ? (
-          <Button
-            label="Continue with Google"
-            variant="secondary"
-            loading={busy}
-            disabled={busy || handOffActive}
-            onPress={() => void signInWithGoogle(ctaFrameRef.current)}
-          />
-        ) : null}
-        {appleAvailable ? (
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={
-              AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
-            }
-            buttonStyle={
-              videoBackground
-                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-            }
-            cornerRadius={12}
-            style={styles.appleButton}
-            onPress={() => {
-              if (busy || handOffActive) return;
-              void signInWithApple(ctaFrameRef.current);
-            }}
-          />
-        ) : null}
+  const methodStack = (
+    <View style={styles.methodStack}>
+      {googleAvailable ? (
         <Button
-          label="Continue with Email"
+          label="Continue with Google"
+          variant="secondary"
+          loading={busy}
           disabled={busy || handOffActive}
-          onPress={goToEmail}
+          onPress={() => void signInWithGoogle(ctaFrameRef.current)}
         />
-        {error && showingGate && !handOffActive ? (
+      ) : null}
+      {appleAvailable ? (
+        <AppleAuthentication.AppleAuthenticationButton
+          buttonType={
+            AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
+          }
+          buttonStyle={
+            onVideoGate
+              ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+              : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+          }
+          cornerRadius={12}
+          style={styles.appleButton}
+          onPress={() => {
+            if (busy || handOffActive) return;
+            void signInWithApple(ctaFrameRef.current);
+          }}
+        />
+      ) : null}
+      <Button
+        label="Continue with Email"
+        disabled={busy || handOffActive}
+        onPress={goToEmail}
+      />
+      {error && showingGate && !handOffActive ? (
+        <Text
+          accessibilityRole="alert"
+          variant="secondary"
+          style={{
+            color: onVideoGate ? VIDEO_ERROR : destructiveColor,
+            textAlign: "center",
+          }}
+        >
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  // Small gap above the keys so Continue isn’t flush with the keyboard.
+  const videoEmailBottomPad =
+    keyboardLift > 0
+      ? keyboardLift + 20
+      : Math.max(insets.bottom, 12);
+
+  const videoEmailForm = (
+    <View
+      style={[
+        styles.column,
+        {
+          opacity: handOffActive ? 0 : 1,
+          paddingBottom: videoEmailBottomPad,
+        },
+      ]}
+    >
+      <View style={styles.topBar}>
+        {showBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            disabled={busy}
+            hitSlop={12}
+            onPress={onGateBack}
+            style={styles.backHit}
+          >
+            <Icon as={ChevronLeftIcon} size={20} color={VIDEO_FG} />
+            <Text variant="body" weight="medium" style={{ color: VIDEO_FG }}>
+              Back
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={styles.cornerHit} />
+        )}
+        <View style={styles.progressRow}>{videoProgressSegments}</View>
+        <View style={styles.cornerHit} />
+      </View>
+
+      <View style={styles.header}>
+        <Text
+          variant="title"
+          weight="semibold"
+          style={{ color: VIDEO_FG, textAlign: "center" }}
+        >
+          {title}
+        </Text>
+        <Text
+          variant="body"
+          numberOfLines={1}
+          style={{ color: VIDEO_MUTED, textAlign: "center" }}
+        >
+          {subtitle}
+        </Text>
+      </View>
+
+      <View style={styles.fieldStage}>
+        {step === "email" || flow === "forgot" ? (
+          <TextInput
+            ref={emailRef}
+            accessibilityLabel="Email address"
+            autoCapitalize="none"
+            autoComplete="email"
+            autoCorrect={false}
+            autoFocus
+            editable={!busy && !handOffActive}
+            keyboardType="email-address"
+            onChangeText={(value) => {
+              setEmail(value);
+              clearMessages();
+            }}
+            onSubmitEditing={onContinue}
+            placeholder="Email address"
+            placeholderTextColor={VIDEO_MUTED}
+            returnKeyType="go"
+            textAlign="center"
+            textContentType="emailAddress"
+            value={email}
+            style={[
+              styles.largeInput,
+              { color: VIDEO_FG },
+              Platform.OS === "android"
+                ? { includeFontPadding: false }
+                : null,
+            ]}
+            keyboardAppearance="dark"
+          />
+        ) : (
+          <View style={styles.passwordStack}>
+            <TextInput
+              ref={passwordRef}
+              accessibilityLabel="Password"
+              autoComplete={
+                flow === "sign-up" ? "new-password" : "password"
+              }
+              editable={!busy && !handOffActive}
+              onChangeText={(value) => {
+                setPassword(value);
+                clearMessages();
+              }}
+              onSubmitEditing={() => {
+                if (flow === "sign-up") confirmRef.current?.focus();
+                else onContinue();
+              }}
+              placeholder="Password"
+              placeholderTextColor={VIDEO_MUTED}
+              returnKeyType={flow === "sign-up" ? "next" : "go"}
+              secureTextEntry
+              textAlign="center"
+              textContentType={
+                flow === "sign-up" ? "newPassword" : "password"
+              }
+              value={password}
+              style={[
+                styles.largeInput,
+                { color: VIDEO_FG },
+                Platform.OS === "android"
+                  ? { includeFontPadding: false }
+                  : null,
+              ]}
+              keyboardAppearance="dark"
+            />
+            {flow === "sign-up" ? (
+              <TextInput
+                ref={confirmRef}
+                accessibilityLabel="Confirm password"
+                autoComplete="new-password"
+                editable={!busy && !handOffActive}
+                onChangeText={(value) => {
+                  setConfirmPassword(value);
+                  clearMessages();
+                }}
+                onSubmitEditing={onContinue}
+                placeholder="Confirm password"
+                placeholderTextColor={VIDEO_MUTED}
+                returnKeyType="go"
+                secureTextEntry
+                textAlign="center"
+                textContentType="newPassword"
+                value={confirmPassword}
+                style={[
+                  styles.largeInput,
+                  { color: VIDEO_FG },
+                  Platform.OS === "android"
+                    ? { includeFontPadding: false }
+                    : null,
+                ]}
+                keyboardAppearance="dark"
+              />
+            ) : null}
+          </View>
+        )}
+
+        {info && !handOffActive ? (
+          <Text
+            accessibilityRole="text"
+            variant="secondary"
+            style={{ color: VIDEO_MUTED, textAlign: "center" }}
+          >
+            {info}
+          </Text>
+        ) : null}
+
+        {error && !handOffActive ? (
           <Text
             accessibilityRole="alert"
             variant="secondary"
-            style={{
-              color: videoBackground ? "#FF8A80" : destructiveColor,
-              textAlign: "center",
-            }}
+            style={{ color: VIDEO_ERROR, textAlign: "center" }}
           >
             {error}
           </Text>
         ) : null}
       </View>
-    );
 
-    if (videoBackground) {
-      return (
-        <View
-          style={[StyleSheet.absoluteFill, { backgroundColor: "#000" }]}
-          pointerEvents={handOffActive ? "none" : "auto"}
-        >
-          <View style={{ flex: 1, opacity: handOffActive ? 0 : 1 }}>
-            <SignInGateReveal>{methodStack}</SignInGateReveal>
-          </View>
+      <View style={[styles.footer, { paddingBottom: 0 }]}>
+        {flow === "sign-in" && step === "password" ? (
+          <Pressable
+            accessibilityRole="button"
+            className="min-h-11 items-center justify-center"
+            disabled={busy}
+            onPress={() => {
+              clearMessages();
+              setFlow("forgot");
+              setStep("email");
+              setPassword("");
+              setConfirmPassword("");
+            }}
+          >
+            <Text
+              variant="body"
+              style={{ color: VIDEO_MUTED, textAlign: "center" }}
+            >
+              Forgot password?
+            </Text>
+          </Pressable>
+        ) : keyboardLift > 0 ? null : (
+          <View style={styles.footerSpacer} />
+        )}
+        <View onLayout={onCtaLayout} collapsable={false}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{
+              disabled: !canContinue,
+              busy,
+            }}
+            disabled={!canContinue}
+            onPress={onContinue}
+            style={[
+              styles.cta,
+              {
+                backgroundColor: canContinue
+                  ? VIDEO_FG
+                  : VIDEO_CTA_DISABLED,
+              },
+            ]}
+          >
+            <Text
+              variant="label"
+              weight="semibold"
+              style={{ color: canContinue ? "#111" : VIDEO_MUTED }}
+            >
+              {ctaLabel}
+            </Text>
+          </Pressable>
         </View>
-      );
-    }
+      </View>
+    </View>
+  );
 
+  if (onVideoGate) {
+    return (
+      <View
+        style={[StyleSheet.absoluteFill, { backgroundColor: "#000" }]}
+        pointerEvents={handOffActive ? "none" : "auto"}
+      >
+        <View style={{ flex: 1, opacity: handOffActive ? 0 : 1 }}>
+          <SignInGateReveal showMark={showingGate}>
+            {showingGate ? methodStack : videoEmailForm}
+          </SignInGateReveal>
+        </View>
+      </View>
+    );
+  }
+
+  if (showingGate) {
     return (
       <SafeAreaView
         style={[StyleSheet.absoluteFill, { backgroundColor }]}

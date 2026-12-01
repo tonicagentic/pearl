@@ -6,8 +6,8 @@ import { useAuth } from "@/src/auth";
 
 /**
  * Signed-out entry: capable-line reveal → full-bleed video + continue methods.
- * Continue with Email pushes `/sign-in/email` with a native slide.
- * Guests / signup sheet skip the reveal and show methods only.
+ * Continue with Email stays on this screen (video + keyboard); `/sign-in/email`
+ * remains for deep links. Guests / signup sheet skip the reveal.
  */
 export default function SignInGateRoute() {
   const { isAnonymous, restoring } = useAuth();
