@@ -42,3 +42,6 @@ store.config.json
 # generated native folders
 /ios
 /android
+
+# Local App Store screenshots
+store/
