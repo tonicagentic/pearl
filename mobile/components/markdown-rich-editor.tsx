@@ -145,6 +145,7 @@ function PlainMarkdownEditor({
       onFocus={onFocus}
       placeholder={placeholder}
       placeholderTextColor={typeof muted === "string" ? muted : undefined}
+      scrollEnabled
       style={[{ textAlignVertical: "top" }, inputStyle]}
       textAlignVertical="top"
     />
@@ -155,6 +156,8 @@ type MarkdownFormatToolbarProps = {
   readonly editorRef: RefObject<EnrichedMarkdownTextInputInstance | null>;
   readonly styleState: StyleState | null;
   readonly className?: string;
+  /** Trailing Done control to dismiss the keyboard. */
+  readonly onDone?: () => void;
 };
 
 /**
@@ -165,68 +168,86 @@ export function MarkdownFormatToolbar({
   editorRef,
   styleState,
   className,
+  onDone,
 }: MarkdownFormatToolbarProps) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      className={cn("border-t border-border/60 bg-card", className)}
-      contentContainerClassName="flex-row items-center gap-0.5 px-2 py-1.5"
+    <View
+      className={cn(
+        "flex-row items-center border-t border-border/60 bg-card",
+        className,
+      )}
     >
-      <ToolbarButton
-        active={styleState?.bold.isActive}
-        label="B"
-        onPress={() => editorRef.current?.toggleBold()}
-      />
-      <ToolbarButton
-        active={styleState?.italic.isActive}
-        label="I"
-        onPress={() => editorRef.current?.toggleItalic()}
-      />
-      <ToolbarButton
-        active={styleState?.underline.isActive}
-        label="U"
-        onPress={() => editorRef.current?.toggleUnderline()}
-      />
-      <ToolbarButton
-        active={styleState?.strikethrough.isActive}
-        label="S"
-        onPress={() => editorRef.current?.toggleStrikethrough()}
-      />
-      <ToolbarButton
-        active={
-          styleState?.heading.isActive && styleState.heading.level === 1
-        }
-        label="H1"
-        onPress={() => editorRef.current?.toggleHeading(1)}
-      />
-      <ToolbarButton
-        active={
-          styleState?.heading.isActive && styleState.heading.level === 2
-        }
-        label="H2"
-        onPress={() => editorRef.current?.toggleHeading(2)}
-      />
-      <ToolbarButton
-        active={styleState?.unorderedList.isActive}
-        label="•"
-        onPress={() => editorRef.current?.toggleUnorderedList()}
-      />
-      <ToolbarButton
-        active={styleState?.orderedList.isActive}
-        label="1."
-        onPress={() => editorRef.current?.toggleOrderedList()}
-      />
-      <ToolbarButton
-        label="→"
-        onPress={() => editorRef.current?.indentList()}
-      />
-      <ToolbarButton
-        label="←"
-        onPress={() => editorRef.current?.outdentList()}
-      />
-    </ScrollView>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        className="flex-1"
+        contentContainerClassName="flex-row items-center gap-0.5 px-2 py-1.5"
+      >
+        <ToolbarButton
+          active={styleState?.bold.isActive}
+          label="B"
+          onPress={() => editorRef.current?.toggleBold()}
+        />
+        <ToolbarButton
+          active={styleState?.italic.isActive}
+          label="I"
+          onPress={() => editorRef.current?.toggleItalic()}
+        />
+        <ToolbarButton
+          active={styleState?.underline.isActive}
+          label="U"
+          onPress={() => editorRef.current?.toggleUnderline()}
+        />
+        <ToolbarButton
+          active={styleState?.strikethrough.isActive}
+          label="S"
+          onPress={() => editorRef.current?.toggleStrikethrough()}
+        />
+        <ToolbarButton
+          active={
+            styleState?.heading.isActive && styleState.heading.level === 1
+          }
+          label="H1"
+          onPress={() => editorRef.current?.toggleHeading(1)}
+        />
+        <ToolbarButton
+          active={
+            styleState?.heading.isActive && styleState.heading.level === 2
+          }
+          label="H2"
+          onPress={() => editorRef.current?.toggleHeading(2)}
+        />
+        <ToolbarButton
+          active={styleState?.unorderedList.isActive}
+          label="•"
+          onPress={() => editorRef.current?.toggleUnorderedList()}
+        />
+        <ToolbarButton
+          active={styleState?.orderedList.isActive}
+          label="1."
+          onPress={() => editorRef.current?.toggleOrderedList()}
+        />
+        <ToolbarButton
+          label="→"
+          onPress={() => editorRef.current?.indentList()}
+        />
+        <ToolbarButton
+          label="←"
+          onPress={() => editorRef.current?.outdentList()}
+        />
+      </ScrollView>
+      {onDone ? (
+        <Pressable
+          accessibilityLabel="Done"
+          accessibilityRole="button"
+          className="min-h-9 items-center justify-center border-l border-border/60 px-3 py-1.5"
+          onPress={onDone}
+        >
+          <Text className="text-sm font-semibold text-foreground">Done</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

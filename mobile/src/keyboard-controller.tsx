@@ -60,6 +60,11 @@ function loadKeyboardController(): KeyboardModule | null {
 
 const loaded = loadKeyboardController();
 
+/** True when the native keyboard-controller module is linked (not Expo Go). */
+export function isKeyboardControllerAvailable(): boolean {
+  return loaded != null;
+}
+
 function FallbackKeyboardProvider({ children }: { children?: ReactNode }) {
   return <>{children}</>;
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Keyboard,
+  Platform,
+  Pressable,
   Share,
   TextInput,
   View,
@@ -24,9 +27,12 @@ import {
   type StyleState,
 } from "@/components/markdown-rich-editor";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import {
+  isKeyboardControllerAvailable,
+  KeyboardController,
   KeyboardStickyView,
   useKeyboardHandler,
 } from "@/src/keyboard-controller";
@@ -44,8 +50,9 @@ import {
 import { queryKeys } from "@/src/query-client";
 
 const SAVE_DEBOUNCE_MS = 800;
-const FORMAT_BAR_HEIGHT = 48;
+const ACCESSORY_BAR_HEIGHT = 48;
 const ENRICHED_NATIVE = isEnrichedMarkdownNativeAvailable();
+const KEYBOARD_CONTROLLER_NATIVE = isKeyboardControllerAvailable();
 
 function formatNoteDate(iso: string): string {
   try {
@@ -89,6 +96,7 @@ export function NoteEditorScreen({
   const [saving, setSaving] = useState(false);
   const [styleState, setStyleState] = useState<StyleState | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
+  const [titleFocused, setTitleFocused] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [hydratedId, setHydratedId] = useState<string | null>(null);
 
@@ -98,8 +106,10 @@ export function NoteEditorScreen({
   const markdownRef = useRef(markdown);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savingRef = useRef(false);
+  const pendingSaveRef = useRef(false);
   const flushGenerationRef = useRef(0);
   const keyboardHeight = useSharedValue(0);
+  const persistNowRef = useRef<() => Promise<boolean>>(async () => true);
 
   const noteQuery = useQuery({
     queryKey: queryKeys.note(noteId),
@@ -174,8 +184,15 @@ export function NoteEditorScreen({
     const sentMarkdown = markdownRef.current;
     const dirty =
       sentTitle !== current.title || sentMarkdown !== current.markdown;
-    if (!dirty) return true;
-    if (savingRef.current) return false;
+    if (!dirty) {
+      pendingSaveRef.current = false;
+      return true;
+    }
+    if (savingRef.current) {
+      // Debounce fired while a save is in flight — retry after it finishes.
+      pendingSaveRef.current = true;
+      return false;
+    }
 
     savingRef.current = true;
     setSaving(true);
@@ -213,8 +230,17 @@ export function NoteEditorScreen({
     } finally {
       savingRef.current = false;
       setSaving(false);
+      if (pendingSaveRef.current) {
+        pendingSaveRef.current = false;
+        // Latest draft landed mid-save — flush immediately (no second debounce).
+        queueMicrotask(() => {
+          void persistNowRef.current();
+        });
+      }
     }
   }, [noteId, patchNoteCaches]);
+
+  persistNowRef.current = persistNow;
 
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -301,6 +327,14 @@ export function NoteEditorScreen({
     setKeyboardOpen(open);
   }, []);
 
+  const applyKeyboardHeight = useCallback(
+    (height: number) => {
+      keyboardHeight.value = Math.max(0, height);
+      syncKeyboardOpen(height > 0);
+    },
+    [keyboardHeight, syncKeyboardOpen],
+  );
+
   useKeyboardHandler({
     onStart: (event) => {
       "worklet";
@@ -324,21 +358,58 @@ export function NoteEditorScreen({
     },
   });
 
+  // Expo Go / missing native module: keyboard-controller no-ops — fall back
+  // to RN Keyboard events so padding and the Done accessory still work.
+  useEffect(() => {
+    if (KEYBOARD_CONTROLLER_NATIVE) return;
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const onShow = Keyboard.addListener(showEvent, (event) => {
+      applyKeyboardHeight(event.endCoordinates.height);
+    });
+    const onHide = Keyboard.addListener(hideEvent, () => {
+      applyKeyboardHeight(0);
+    });
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, [applyKeyboardHeight]);
+
   const restingPad = Math.max(insets.bottom, 8);
+  const showAccessory =
+    keyboardOpen && (titleFocused || bodyFocused);
   const showFormatBar =
-    ENRICHED_NATIVE && keyboardOpen && bodyFocused;
-  const formatBarPad = useSharedValue(0);
+    showAccessory && ENRICHED_NATIVE && bodyFocused;
+  const accessoryPad = useSharedValue(0);
 
   useEffect(() => {
-    formatBarPad.value = showFormatBar ? FORMAT_BAR_HEIGHT : 0;
-  }, [formatBarPad, showFormatBar]);
+    accessoryPad.value = showAccessory ? ACCESSORY_BAR_HEIGHT : 0;
+  }, [accessoryPad, showAccessory]);
 
   const editorPadStyle = useAnimatedStyle(() => {
     const kb = Math.max(0, keyboardHeight.value - restingPad);
     return {
-      paddingBottom: formatBarPad.value + kb,
+      paddingBottom: accessoryPad.value + kb,
     };
   }, [restingPad]);
+
+  // Without native KeyboardStickyView, pin the accessory above the keyboard
+  // using the same height we track from RN Keyboard events.
+  const accessoryStickyStyle = useAnimatedStyle(() => {
+    if (KEYBOARD_CONTROLLER_NATIVE) {
+      return { bottom: 0 };
+    }
+    return { bottom: Math.max(0, keyboardHeight.value) };
+  });
+
+  const dismissEditorKeyboard = useCallback(() => {
+    dismissKeyboard();
+    void KeyboardController.dismiss();
+    void flushPendingSave();
+  }, [flushPendingSave]);
 
   const onChangeTitle = useCallback(
     (next: string) => {
@@ -465,6 +536,25 @@ export function NoteEditorScreen({
 
   const loadedNote = note;
 
+  const accessoryBar = showFormatBar ? (
+    <MarkdownFormatToolbar
+      editorRef={editorRef}
+      onDone={dismissEditorKeyboard}
+      styleState={styleState}
+    />
+  ) : (
+    <View className="flex-row items-center justify-end border-t border-border/60 bg-card px-3 py-1.5">
+      <Pressable
+        accessibilityLabel="Done"
+        accessibilityRole="button"
+        className="min-h-9 items-center justify-center px-2"
+        onPress={dismissEditorKeyboard}
+      >
+        <Text className="text-sm font-semibold text-foreground">Done</Text>
+      </Pressable>
+    </View>
+  );
+
   return (
     <ScreenChrome
       title=""
@@ -486,9 +576,11 @@ export function NoteEditorScreen({
               accessibilityLabel="Title"
               className="text-foreground text-[28px] font-bold leading-9"
               onBlur={() => {
+                setTitleFocused(false);
                 void flushPendingSave();
               }}
               onChangeText={onChangeTitle}
+              onFocus={() => setTitleFocused(true)}
               placeholder="Title"
               placeholderTextColor={placeholderColor}
               returnKeyType="next"
@@ -534,16 +626,24 @@ export function NoteEditorScreen({
           />
         </Animated.View>
 
-        {showFormatBar ? (
-          <KeyboardStickyView
-            offset={{ closed: 0, opened: 0 }}
-            style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-          >
-            <MarkdownFormatToolbar
-              editorRef={editorRef}
-              styleState={styleState}
-            />
-          </KeyboardStickyView>
+        {showAccessory ? (
+          KEYBOARD_CONTROLLER_NATIVE ? (
+            <KeyboardStickyView
+              offset={{ closed: 0, opened: 0 }}
+              style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+            >
+              {accessoryBar}
+            </KeyboardStickyView>
+          ) : (
+            <Animated.View
+              style={[
+                { position: "absolute", left: 0, right: 0 },
+                accessoryStickyStyle,
+              ]}
+            >
+              {accessoryBar}
+            </Animated.View>
+          )
         ) : null}
       </View>
     </ScreenChrome>
