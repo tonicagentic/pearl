@@ -145,14 +145,19 @@ describe("resolvePinnedModelForStep", () => {
     assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
   });
 
-  it("applies the full policy to every client choice", () => {
+  it("applies ZDR to every client choice; US zone except mini", () => {
     clearOverride();
     for (const [key, model] of Object.entries(CLIENT_MODEL_KEYS)) {
       const selection = resolvePinnedModelForStep([markerMessage(key)]);
       assert.equal(selection.model, model);
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
       assert.equal(gatewayOf(selection).disallowPromptTraining, true);
-      assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+      // Mini has no reliable US zone pin in the catalog. See gatewayPolicyForPinnedModel.
+      if (model === "thinkingmachines/inkling-2-mini") {
+        assert.equal(gatewayOf(selection).inferenceRegion, undefined);
+      } else {
+        assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+      }
     }
   });
 
