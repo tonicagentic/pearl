@@ -1,6 +1,7 @@
-import { Stack } from "expo-router";
+import { Redirect, Stack } from "expo-router";
 
 import { DrawerScene } from "@/components/navigation/drawer-scene";
+import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { usePearlStackScreenOptions } from "@/src/navigation-theme";
 
 export const unstable_settings = {
@@ -9,6 +10,10 @@ export const unstable_settings = {
 
 export default function FinancesStackLayout() {
   const screenOptions = usePearlStackScreenOptions();
+
+  if (!FINANCES_ENABLED) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <DrawerScene>

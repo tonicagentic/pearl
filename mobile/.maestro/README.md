@@ -70,13 +70,13 @@ captures a password-reset token when helpers are enabled.
 | `delete-account` | Delete account; email can sign up again |
 | `social-buttons` | Gate shows Google + Apple |
 | `guest-limit` | Guest limit card (may fail until anonymous sign-in is wired) |
-| `apple-sign-in` / `google-sign-in` | `sandbox` complete OAuth |
+| `apple-sign-in` / `google-sign-in` | `sandbox` complete OAuth (Google button is currently hidden in the app) |
 
 ### Workspace
 
 CRUD under `home/`, `chat/`, `projects/`, `tasks/`, `goals/`, `automations/`,
-`library/`, `finances/` — create, read, update, delete where the screen has
-that action.
+`library/` — create, read, update, delete where the screen has that action.
+`finances/` is gated off in the app (`FINANCES_ENABLED`) until the hub ships.
 
 ### Settings & connections
 
@@ -84,7 +84,7 @@ that action.
   Notifications, money records, Billing trial copy (Chat / Research / Skills /
   Schemas / Design / Visualize / Storage / Calendar rows are hidden for now)
 - `connections/` — Plugins list, Connect handoff, Gmail sandbox cycle, Email,
-  Google Calendar, Banking sandbox / Plaid
+  Google Calendar (Banking / Plaid needs Finances / Settings → Money re-enabled)
 - `billing/` — subscribe (gate + settings), unsubscribe, usage $10 / $25 / $50
 
 ### Subflows (`subflows/`)

@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRightIcon, NewspaperIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
-import { PluginLogo } from "@/components/settings/plugin-logo";
 import { TaskRow } from "@/components/tasks/task-row";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
 import { Icon } from "@/components/ui/icon";
@@ -20,7 +19,6 @@ import {
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { useAuth } from "@/src/auth";
 import { fetchAutomations } from "@/src/automations-client";
-import { getConnections } from "@/src/connections-client";
 import {
   dailyBriefNewAutomationHref,
   findDailyBriefAutomation,
@@ -30,27 +28,20 @@ import {
   firstNameFrom,
   overviewDateLabel,
   overviewGreeting,
-  overviewTasksLead,
 } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
-import {
-  issuesForSmartBucket,
-  smartListCounts,
-} from "@/src/task-smart-lists";
-import type { PluginMarkId } from "../../../lib/plugins/catalog";
+import { issuesForSmartBucket } from "@/src/task-smart-lists";
 
 const PREVIEW = 5;
 
-const CONNECTIONS_QUERY_KEY = ["connections", "status"] as const;
-
 /**
- * Home Today tab: greeting + today’s tasks, active agent threads,
- * and connection-aware calendar/email prompts.
+ * Home Today tab: greeting, due-today tasks, active agent threads,
+ * and Daily Brief. Calendar/Email connect cards live in Settings for now.
  */
 export function TodayHubBody() {
   const { viewerName } = useAuth();
   const { chats } = useChatList();
-  const { selectChat, startNewChatWithMessage } = useActiveChat();
+  const { selectChat } = useActiveChat();
   const mutedDot = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -71,19 +62,14 @@ export function TodayHubBody() {
     queryFn: fetchIssues,
   });
 
-  const connectionsQuery = useQuery({
-    queryKey: CONNECTIONS_QUERY_KEY,
-    queryFn: getConnections,
-  });
-
   const automationsQuery = useQuery({
     queryKey: queryKeys.automations,
     queryFn: fetchAutomations,
   });
+  const automationsReady = !automationsQuery.isLoading || Boolean(automationsQuery.data);
   const dailyBrief = findDailyBriefAutomation(automationsQuery.data);
 
   const issues = tasksQuery.data?.issues ?? [];
-  const counts = useMemo(() => smartListCounts(issues), [issues]);
   const todayIssues = useMemo(
     () => issuesForSmartBucket(issues, "today").slice(0, PREVIEW),
     [issues],
@@ -104,17 +90,9 @@ export function TodayHubBody() {
     [chats],
   );
 
-  const calendarConnected =
-    connectionsQuery.data?.find((row) => row.id === "calendar")?.status ===
-    "connected";
-  const gmailConnected =
-    connectionsQuery.data?.find((row) => row.id === "gmail")?.status ===
-    "connected";
-
-  const lead = overviewTasksLead({
-    dueToday: counts.today,
-    inbox: counts.inbox,
-  });
+  const tasksLoading = tasksQuery.isLoading && !tasksQuery.data;
+  const showTasks = tasksLoading || todayIssues.length > 0;
+  const showAgent = activeChats.length > 0;
 
   return (
     <View className="gap-5">
@@ -123,43 +101,34 @@ export function TodayHubBody() {
         <Text variant="secondary" className="mt-1">
           {dateLabel}
         </Text>
-        <Text variant="secondary" tone="muted" className="mt-2">
-          {lead}
-        </Text>
       </View>
 
-      <View className="gap-2">
-        <SectionLabel>Tasks</SectionLabel>
-        {tasksQuery.isLoading && !tasksQuery.data ? (
-          <ActivityIndicator color={mutedDot ?? undefined} />
-        ) : todayIssues.length === 0 ? (
-          <Text variant="body" tone="muted" className="px-1">
-            Nothing due today.
-          </Text>
-        ) : (
-          <View className="overflow-hidden rounded-2xl bg-muted/35">
-            {todayIssues.map((issue, index) => (
-              <TaskRow
-                key={issue.id}
-                issue={issue}
-                index={index}
-                busy={busyId === issue.id}
-                onResolve={setResolved}
-                onDelete={deleteTask}
-                onUpdated={patchIssue}
-              />
-            ))}
-          </View>
-        )}
-      </View>
+      {showTasks ? (
+        <View className="gap-2">
+          <SectionLabel>Tasks</SectionLabel>
+          {tasksLoading ? (
+            <ActivityIndicator color={mutedDot ?? undefined} />
+          ) : (
+            <View className="overflow-hidden rounded-2xl bg-muted/35">
+              {todayIssues.map((issue, index) => (
+                <TaskRow
+                  key={issue.id}
+                  issue={issue}
+                  index={index}
+                  busy={busyId === issue.id}
+                  onResolve={setResolved}
+                  onDelete={deleteTask}
+                  onUpdated={patchIssue}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      ) : null}
 
-      <View className="gap-2">
-        <SectionLabel>Agent</SectionLabel>
-        {activeChats.length === 0 ? (
-          <Text variant="body" tone="muted" className="px-1">
-            No active agent threads.
-          </Text>
-        ) : (
+      {showAgent ? (
+        <View className="gap-2">
+          <SectionLabel>Agent</SectionLabel>
           <View className="overflow-hidden rounded-2xl bg-muted/35">
             {activeChats.map((chat, index) => {
               const presence = chatListPresence(chat);
@@ -201,11 +170,10 @@ export function TodayHubBody() {
               );
             })}
           </View>
-        )}
-      </View>
+        </View>
+      ) : null}
 
-      <View className="gap-2">
-        <SectionLabel>Daily Brief</SectionLabel>
+      {automationsReady ? (
         <TodayActionCard
           logo={
             <View className="size-9 items-center justify-center rounded-[10px] bg-amber-500/15">
@@ -233,61 +201,9 @@ export function TodayHubBody() {
             router.push(dailyBriefNewAutomationHref() as never);
           }}
         />
-      </View>
-
-      <View className="gap-2">
-        <SectionLabel>Calendar</SectionLabel>
-        <TodayActionCard
-          logo={<PluginLogo id={"calendar" satisfies PluginMarkId} size={36} />}
-          title="Google Calendar"
-          subtitle={
-            calendarConnected
-              ? "Ask Pearl what’s on today"
-              : "Connect to see today’s events"
-          }
-          accessibilityLabel={
-            calendarConnected
-              ? "Ask Pearl what’s on your calendar today"
-              : "Connect Google Calendar"
-          }
-          onPress={() => {
-            if (calendarConnected) {
-              startNewChatWithMessage(
-                "What’s on my calendar today? Summarize my events.",
-              );
-              return;
-            }
-            router.push("/settings/plugins/calendar" as never);
-          }}
-        />
-      </View>
-
-      <View className="gap-2">
-        <SectionLabel>Email</SectionLabel>
-        <TodayActionCard
-          logo={<PluginLogo id={"gmail" satisfies PluginMarkId} size={36} />}
-          title="Gmail"
-          subtitle={
-            gmailConnected
-              ? "Ask Pearl for today’s inbox summary"
-              : "Connect to see today’s email updates"
-          }
-          accessibilityLabel={
-            gmailConnected
-              ? "Ask Pearl for today’s inbox summary"
-              : "Connect Gmail"
-          }
-          onPress={() => {
-            if (gmailConnected) {
-              startNewChatWithMessage(
-                "Summarize important email updates in my inbox today.",
-              );
-              return;
-            }
-            router.push("/settings/plugins/gmail" as never);
-          }}
-        />
-      </View>
+      ) : (
+        <ActivityIndicator color={mutedDot ?? undefined} />
+      )}
     </View>
   );
 }

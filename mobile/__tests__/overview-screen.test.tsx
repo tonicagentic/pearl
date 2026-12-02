@@ -247,7 +247,8 @@ describe("Overview screen UI", () => {
     expect(screen.getByText("Tasks")).toBeTruthy();
     expect(screen.getByText("Automations")).toBeTruthy();
     expect(screen.getByText("Library")).toBeTruthy();
-    expect(screen.getByText("Finances")).toBeTruthy();
+    // Finances is gated off for App Store (FINANCES_ENABLED=false).
+    expect(screen.queryByText("Finances")).toBeNull();
     expect(screen.getByText("Today agenda")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.queryByText("2 projects.")).toBeNull();

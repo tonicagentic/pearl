@@ -17,6 +17,7 @@ import {
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { DrawerLinkRow } from "@/components/navigation/drawer-rows";
 import { useActiveChat } from "@/src/chat-context";
+import { FINANCES_ENABLED } from "@/src/feature-flags";
 
 type OverviewRow = {
   readonly label: string;
@@ -32,8 +33,10 @@ const OVERVIEW_ROWS: readonly OverviewRow[] = [
   { label: "Tasks", page: "tasks", Icon: ListTodoIcon },
   { label: "Automations", page: "automations", Icon: ZapIcon },
   { label: "Library", page: "library", Icon: LibraryIcon },
-  { label: "Finances", page: "finances", Icon: WalletIcon },
-] as const;
+  ...(FINANCES_ENABLED
+    ? ([{ label: "Finances", page: "finances", Icon: WalletIcon }] as const)
+    : []),
+];
 
 /** Home + primary drawer destinations (carousel pages on `/`). */
 export function DrawerPrimaryLinks({

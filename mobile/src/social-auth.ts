@@ -57,8 +57,14 @@ function ensureGoogleConfigured() {
   googleConfigured = true;
 }
 
+/**
+ * Hidden for now: simulator / local native builds often miss the Google
+ * reversed-client URL scheme and surface a hard error on the gate. Re-enable
+ * once the Expo Google Sign-In plugin scheme is present in the binary
+ * (`com.googleusercontent.apps…` in Info.plist CFBundleURLSchemes).
+ */
 export function isGoogleSignInAvailable() {
-  return Boolean(googleWebClientId) && loadGoogleSignin() != null;
+  return false;
 }
 
 /**

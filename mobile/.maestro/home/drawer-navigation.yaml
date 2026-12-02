@@ -12,7 +12,12 @@ tags:
 - assertVisible: "Tasks"
 - assertVisible: "Automations"
 - assertVisible: "Library"
-- assertVisible: "Finances"
+# Finances is gated off until the hub is App Store–ready (FINANCES_ENABLED).
+- runFlow:
+    when:
+      visible: "Finances"
+    commands:
+      - assertVisible: "Finances"
 - tapOn: "Projects"
 - extendedWaitUntil:
     visible: 'Projects|New project|Create'
@@ -37,8 +42,13 @@ tags:
 - extendedWaitUntil:
     visible: 'Library|Notes'
     timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Finances"
-- extendedWaitUntil:
-    visible: 'Finances|Spend|This month'
-    timeout: 15000
+- runFlow:
+    when:
+      visible: "Finances"
+    commands:
+      - runFlow: ../subflows/open-drawer.yaml
+      - tapOn: "Finances"
+      - extendedWaitUntil:
+          visible: 'Finances|Spend|This month'
+          timeout: 15000
+

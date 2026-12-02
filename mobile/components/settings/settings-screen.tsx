@@ -33,6 +33,7 @@ import {
   fetchBillingStatus,
   type MobileBillingStatus,
 } from "@/src/billing-client";
+import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   getPushPermissionStatus,
@@ -243,7 +244,8 @@ export function SettingsScreen() {
   const showAccountSection =
     showAccount || showAppearance || showEmail || showNotifications;
   const showMoneySection =
-    showBanking || showBooks || showMoneyTax || showLifestyle;
+    FINANCES_ENABLED &&
+    (showBanking || showBooks || showMoneyTax || showLifestyle);
   const showMake = showCoder;
   const showAgent = showModels || showMemory || showCapabilities;
   const showUsageSection = showUsage || search.matches("Billing");

@@ -1,3 +1,5 @@
+import { FINANCES_ENABLED } from "@/src/feature-flags";
+
 export type HomeOverviewPage =
   | "today"
   | "projects"
@@ -12,7 +14,7 @@ export type HomeOverviewPageDef = {
   readonly label: string;
 };
 
-export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
+const ALL_HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "today", label: "Today" },
   { key: "projects", label: "Projects" },
   { key: "goals", label: "Goals" },
@@ -21,6 +23,12 @@ export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "library", label: "Library" },
   { key: "finances", label: "Finances" },
 ] as const;
+
+/** Visible home carousel pages (Finances gated until the hub is App Store–ready). */
+export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] =
+  ALL_HOME_OVERVIEW_PAGES.filter(
+    (page) => page.key !== "finances" || FINANCES_ENABLED,
+  );
 
 export const HOME_OVERVIEW_PAGE_COUNT = HOME_OVERVIEW_PAGES.length;
 
