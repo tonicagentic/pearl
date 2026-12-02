@@ -1,0 +1,9 @@
+appId: com.tonicagentic.pearl
+---
+# Signed-out launch. The capable-line intro runs before the gate, so wait
+# for the email button instead of asserting it immediately.
+- launchApp
+- extendedWaitUntil:
+    visible: "Continue with Email"
+    timeout: 120000
+- assertVisible: "Continue with Apple"
