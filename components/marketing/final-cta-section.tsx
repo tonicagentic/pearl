@@ -12,7 +12,7 @@ export function FinalCtaSection({
     <MarketingSection id="get-started">
       <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
         <h2 className={marketingType.sectionTitle}>
-          Take it from here, Pearl.
+          Keep the work and the life in one place.
         </h2>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <Button

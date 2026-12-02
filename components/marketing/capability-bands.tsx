@@ -1,7 +1,6 @@
 "use client";
 
 import type { Spec } from "@json-render/core";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { PearlIcon } from "@/components/icons";
 import { MarketingJsonCard } from "@/components/marketing/marketing-json-card";
@@ -9,7 +8,7 @@ import { MarketingContainer } from "@/components/marketing/section";
 import { marketingType } from "@/components/marketing/type";
 import { cn } from "@/lib/utils";
 
-const everydaySpec: Spec = {
+const chatSpec: Spec = {
   root: "card",
   elements: {
     card: {
@@ -20,11 +19,11 @@ const everydaySpec: Spec = {
     table: {
       type: "Table",
       props: {
-        columns: ["Company", "Round", "Lead"],
+        columns: ["Client", "Scope", "Status"],
         rows: [
-          ["OpenAI", "$40B", "SoftBank"],
-          ["Anthropic", "$13B", "Spark"],
-          ["xAI", "$10B", "Valor"],
+          ["Northline Studio", "Brand refresh", "In progress"],
+          ["Harbor Co.", "Q2 retainer", "Invoiced"],
+          ["Mira Design", "Website rewrite", "Discovery"],
         ],
       },
       children: [],
@@ -53,13 +52,13 @@ function BandVisual({
   );
 }
 
-function EverydayVisual() {
+function ChatVisual() {
   return (
     <BandVisual>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
         <div className="flex justify-end">
           <p className="max-w-[85%] rounded-2xl bg-foreground px-3.5 py-2.5 text-sm leading-5 text-background">
-            What are the biggest AI investments this year?
+            What’s on my plate for Northline this week?
           </p>
         </div>
         <div className="flex items-start gap-2.5">
@@ -68,9 +67,10 @@ function EverydayVisual() {
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <p className="rounded-2xl bg-card px-3.5 py-2.5 text-sm leading-5 text-foreground shadow-sm">
-              Ranked by round size — here are the ones that moved the needle.
+              Using your lingo — deliverables, retainer hours, and the open
+              threads.
             </p>
-            <MarketingJsonCard spec={everydaySpec} />
+            <MarketingJsonCard spec={chatSpec} />
           </div>
         </div>
       </div>
@@ -78,19 +78,102 @@ function EverydayVisual() {
   );
 }
 
-function HandledVisual() {
+function ProjectsVisual() {
+  const actions = [
+    { verb: "Goal", rest: "Hit $12k months by June" },
+    { verb: "Project", rest: "Northline brand refresh" },
+    { verb: "Task", rest: "Send revised logo options" },
+    { verb: "Project", rest: "Personal taxes Q1" },
+    { verb: "Task", rest: "Book dentist · Thu" },
+  ] as const;
+
+  return (
+    <BandVisual>
+      <ul className="mx-auto flex w-full max-w-sm flex-col gap-2.5">
+        {actions.map((action) => (
+          <li
+            className="flex items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
+            key={action.verb + action.rest}
+          >
+            <span className="inline-flex shrink-0 rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium text-foreground">
+              {action.verb}
+            </span>
+            <span className="min-w-0 text-sm leading-snug text-muted-foreground">
+              {action.rest}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </BandVisual>
+  );
+}
+
+function FinancesVisual() {
+  return (
+    <BandVisual>
+      <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">
+            This month
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Income</p>
+              <p className="mt-0.5 text-lg font-medium tracking-tight text-foreground">
+                $8,420
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Spend</p>
+              <p className="mt-0.5 text-lg font-medium tracking-tight text-foreground">
+                $2,180
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 border-t border-border pt-3">
+            <p className="text-xs text-muted-foreground">Estimated tax set aside</p>
+            <p className="mt-0.5 text-sm font-medium text-foreground">
+              $2,105 · 1099 income
+            </p>
+          </div>
+        </div>
+        <ul className="flex flex-col gap-2">
+          {[
+            { label: "Client deposit · Harbor Co.", amount: "+$2,400" },
+            { label: "Adobe Creative Cloud", amount: "−$59.99" },
+            { label: "Mercury business checking", amount: "Synced" },
+          ].map((row) => (
+            <li
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm shadow-sm"
+              key={row.label}
+            >
+              <span className="min-w-0 truncate text-muted-foreground">
+                {row.label}
+              </span>
+              <span className="shrink-0 font-medium text-foreground">
+                {row.amount}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </BandVisual>
+  );
+}
+
+function AutomationsVisual() {
   const windows = [
     {
-      title: "Research",
-      body: "Compiling sources on SF neighborhood foot traffic…",
+      title: "Competitors",
+      body: "Northline peer launched a pricing page rewrite…",
     },
     {
-      title: "Sandbox",
-      body: "Building portfolio site · index.html",
+      title: "Inbox",
+      body: "3 client threads need a reply this morning…",
     },
     {
-      title: "Browser",
-      body: "Checking in-network MRI openings this week…",
+      title: "Signals",
+      body: "Industry newsletter flagged a grant deadline…",
     },
   ] as const;
 
@@ -126,32 +209,40 @@ function HandledVisual() {
   );
 }
 
-function TapListVisual() {
-  const actions = [
-    { verb: "Archive", rest: "61 newsletter threads in Gmail" },
-    { verb: "Draft", rest: "reply to Maya on the hiring thread" },
-    { verb: "Book", rest: "UCSF Imaging — Thu 2:40p" },
-    { verb: "Send", rest: "Mercury outreach (waiting on you)" },
-    { verb: "Ship", rest: "portfolio gallery behind password" },
-  ] as const;
-
+function CreateVisual() {
   return (
     <BandVisual>
-      <ul className="mx-auto flex w-full max-w-sm flex-col gap-2.5">
-        {actions.map((action) => (
-          <li
-            className="flex items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
-            key={action.verb + action.rest}
-          >
-            <span className="inline-flex shrink-0 rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium text-foreground">
-              {action.verb}
-            </span>
-            <span className="min-w-0 text-sm leading-snug text-muted-foreground">
-              {action.rest}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
+        <div className="flex justify-end">
+          <p className="max-w-[85%] rounded-2xl bg-foreground px-3.5 py-2.5 text-sm leading-5 text-background">
+            Draft a hero image and open a PR for the landing rewrite.
+          </p>
+        </div>
+        <div className="flex items-start gap-2.5">
+          <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+            <PearlIcon className="size-3.5 text-foreground" />
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+              <div
+                aria-hidden
+                className="h-24 bg-[linear-gradient(135deg,oklch(0.78_0.08_70),oklch(0.62_0.12_40),oklch(0.45_0.06_250))]"
+              />
+              <p className="px-3.5 py-2.5 text-xs text-muted-foreground">
+                Image ready in chat
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-card px-3.5 py-3 shadow-sm">
+              <p className="text-xs font-medium text-foreground">
+                PR #48 · landing-copy-reposition
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Cloud computer · waiting to merge · Vercel preview live
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
     </BandVisual>
   );
 }
@@ -186,58 +277,69 @@ export function CapabilityBands() {
       <MarketingContainer className="flex flex-col gap-20 sm:gap-28">
         <CapabilityBand
           body={
-            <>
-              <p>
-                Chat with Pearl in a single thread for whatever you need —
-                research, mail, planning. Persistent memory so answers fit how
-                you work.
-              </p>
-              <p>
-                Bigger undertakings stay organized in Projects. On web and iOS.
-              </p>
-            </>
+            <p>
+              Chat is a place for reliable answers and conversation tailored to
+              you. Pearl learns your lingo and builds a model of your world as
+              you use it, so its reasoning and analysis stay grounded in your
+              context.
+            </p>
           }
           copyFirst
-          title="Make everyday easier"
-          visual={<EverydayVisual />}
-        />
-
-        <CapabilityBand
-          body={
-            <>
-              <p>
-                Pearl can take longer jobs — research, build a site, work through
-                tools in a secure sandbox — and bring results back under your
-                direction. Sensitive steps wait for your approval.
-              </p>
-              <p>
-                For recurring or specialized work, spin up{" "}
-                <Link
-                  className="font-medium text-foreground underline underline-offset-4 hover:text-foreground/80"
-                  href="/marketplace"
-                >
-                  custom agents
-                </Link>{" "}
-                Pearl can delegate to.
-              </p>
-            </>
-          }
-          copyFirst={false}
-          title="Consider it handled"
-          visual={<HandledVisual />}
+          title="Chat that knows your world"
+          visual={<ChatVisual />}
         />
 
         <CapabilityBand
           body={
             <p>
-              Pearl surfaces next actions from what it knows you have on your
-              plate. Approve or kick off from chat; Pearl runs the work from
-              start to finish when you say go.
+              Goals, projects, and tasks live in the Pearl app, so you always
+              have up-to-date context about work and life — without the overkill
+              of most project management tools.
             </p>
           }
           copyFirst={false}
-          title="Tap it off your list"
-          visual={<TapListVisual />}
+          title="Goals, projects, and tasks"
+          visual={<ProjectsVisual />}
+        />
+
+        <CapabilityBand
+          body={
+            <p>
+              Connect your bank feeds and use Pearl as the books for a small
+              practice. Track spend and income, plan estimated tax, and work in
+              an interface shaped for 1099 income.
+            </p>
+          }
+          copyFirst
+          title="Finances for a small practice"
+          visual={<FinancesVisual />}
+        />
+
+        <CapabilityBand
+          body={
+            <p>
+              Set up automations to watch competitors, industry signals, the
+              news, X, and your inbox — so the important things surface without
+              you refreshing every tab.
+            </p>
+          }
+          copyFirst={false}
+          title="Automations that keep watch"
+          visual={<AutomationsVisual />}
+        />
+
+        <CapabilityBand
+          body={
+            <p>
+              Create easier with image generation in chat, and a coder that can
+              open and merge GitHub pull requests from a cloud computer. Manage
+              Vercel deployments, Neon databases, and Expo apps from the same
+              thread.
+            </p>
+          }
+          copyFirst
+          title="Create, ship, and manage"
+          visual={<CreateVisual />}
         />
       </MarketingContainer>
     </section>

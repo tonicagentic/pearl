@@ -10,6 +10,11 @@ import { marketingType } from "@/components/marketing/type";
 
 const FAQS = [
   {
+    question: "Who is Pearl for?",
+    answer:
+      "Self-employed professionals — freelancers, consultants, solo founders, and anyone balancing client work with the rest of life. Pearl was built by someone who’s self-employed, for people with the same kind of independence.",
+  },
+  {
     question: "Can I self-host Pearl?",
     answer:
       "Yes. Pearl is open source under Apache-2.0. Clone the repo, configure your environment, and run it on your own machine or deployment.",

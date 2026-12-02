@@ -42,14 +42,21 @@ export function HeroSection({
           <div className="flex flex-col items-center">
             <h1 className={marketingType.display} style={{ perspective: 1200 }}>
               <span className="inline-block opacity-0">
-                Pearl, your AI sidekick.
+                An AI assistant for self-employed professionals.
               </span>
             </h1>
             <p
               className={`mt-4 max-w-xl opacity-0 sm:mt-5 sm:max-w-2xl ${marketingType.body}`}
             >
-              An always-on collaborator who helps you keep momentum in work and
-              life.
+              Independence splits work and life across too many plates. Too much
+              stays in your head, or scattered across tools that add more to
+              track.
+            </p>
+            <p
+              className={`mt-3 max-w-xl opacity-0 sm:max-w-2xl ${marketingType.caption}`}
+            >
+              Built by someone who’s self-employed, for people with the same
+              kind of independence.
             </p>
             <div className="mt-6 flex items-center justify-center gap-2 opacity-0 sm:mt-7 md:gap-3">
               <HeroActions onGetStarted={onGetStarted} />
@@ -70,7 +77,7 @@ export function HeroSection({
       copy={
         <div className="flex flex-col items-center">
           <h1 className={marketingType.display} style={{ perspective: 1200 }}>
-            <HeroWords>Pearl, your AI sidekick.</HeroWords>
+            <HeroWords>An AI assistant for self-employed professionals.</HeroWords>
           </h1>
 
           <motion.p
@@ -81,8 +88,23 @@ export function HeroSection({
               reduceMotion ? { duration: 0 } : { duration: 1.1, ease: EASE }
             }
           >
-            An always-on collaborator who helps you keep momentum in work and
-            life.
+            Independence splits work and life across too many plates. Too much
+            stays in your head, or scattered across tools that add more to
+            track.
+          </motion.p>
+
+          <motion.p
+            animate={blurVisible}
+            className={`mt-3 max-w-xl sm:max-w-2xl ${marketingType.caption}`}
+            initial={reduceMotion ? false : blurHidden}
+            transition={
+              reduceMotion
+                ? { duration: 0 }
+                : { duration: 1, ease: EASE, delay: 0.35 }
+            }
+          >
+            Built by someone who’s self-employed, for people with the same kind
+            of independence.
           </motion.p>
 
           <motion.div

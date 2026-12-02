@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { PearlIcon } from "@/components/icons";
 import { GITHUB_URL } from "@/components/marketing/constants";
 import { MarketingContainer } from "@/components/marketing/section";
-import { cn } from "@/lib/utils";
 
 type FooterNavLink = {
   readonly href: string;
@@ -12,16 +11,12 @@ type FooterNavLink = {
 };
 
 const PRODUCT_LINKS: readonly FooterNavLink[] = [
-  { href: "/#features", label: "Features" },
-  { href: "/marketplace", label: "Marketplace" },
-  { href: "/business", label: "For businesses" },
+  { href: "/#capabilities", label: "Features" },
   { href: "/pricing", label: "Pricing" },
   { href: "/download", label: "Download" },
 ];
 
 const RESOURCE_LINKS: readonly FooterNavLink[] = [
-  { href: "/marketplace", label: "Marketplace" },
-  { href: "/business", label: "For businesses" },
   { href: "/#faq", label: "FAQ" },
   { href: GITHUB_URL, label: "GitHub", external: true },
 ];
@@ -96,7 +91,7 @@ export function MarketingFooter() {
               <span className="text-sm font-medium tracking-tight">Pearl</span>
             </Link>
             <p className="mt-4 max-w-xs font-serif text-base leading-relaxed text-foreground/90 italic">
-              Your AI sidekick.
+              An AI assistant for self-employed professionals.
             </p>
           </div>
 
@@ -106,16 +101,6 @@ export function MarketingFooter() {
                 <FooterLink href={link.href} label={link.label} />
               </li>
             ))}
-            <li>
-              <Link
-                className={cn(
-                  "text-sm text-muted-foreground transition-colors hover:text-foreground",
-                )}
-                href="/marketplace"
-              >
-                Explore more →
-              </Link>
-            </li>
           </FooterColumn>
 
           <FooterColumn title="Resources">

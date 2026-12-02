@@ -7,9 +7,9 @@ import { getGithubStars } from "@/lib/github-stars";
 import { getServerViewer } from "@/lib/session";
 import { getInitialSetupStatus } from "@/lib/setup";
 
-const HOME_TITLE = "Pearl — personal agent for clear thinking";
+const HOME_TITLE = "Pearl — an AI assistant for self-employed professionals";
 const HOME_DESCRIPTION =
-  "Pearl is a personal agent for thinking, research, writing, and keeping track of what matters.";
+  "Pearl is an AI assistant for self-employed professionals — chat grounded in your world, goals and projects in one place, and books for a small practice.";
 
 export const metadata: Metadata = {
   title: HOME_TITLE,

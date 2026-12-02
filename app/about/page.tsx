@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Pearl — personal agent for clear thinking",
+  title: "Pearl — an AI assistant for self-employed professionals",
   description:
-    "Pearl is a personal agent for thinking, research, writing, and email triage. Connect your own Gmail and other accounts; your data stays under your account.",
+    "Pearl is an AI assistant for self-employed professionals — chat, projects, finances, and email triage. Connect your own Gmail and other accounts; your data stays under your account.",
 };
 
 /**
@@ -18,13 +18,14 @@ export default function AboutPage() {
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">Pearl by Tonic Agentic</p>
         <h1 className="text-3xl font-semibold tracking-tight">
-          A personal agent for clear thinking
+          An AI assistant for self-employed professionals
         </h1>
         <p className="text-base leading-7 text-muted-foreground">
-          Pearl helps you think, research, write, and manage email. It runs as
-          your own agent on the web and on mobile. You sign in with your own
-          account and optionally connect services such as Gmail so Pearl can
-          search, draft, send, and organize mail on your behalf.
+          Pearl helps independent professionals think, research, write, keep
+          projects current, and manage email. It runs as your own assistant on
+          the web and on mobile. You sign in with your own account and
+          optionally connect services such as Gmail so Pearl can search, draft,
+          send, and organize mail on your behalf.
         </p>
       </div>
 

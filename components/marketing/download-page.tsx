@@ -13,7 +13,7 @@ const ROWS = [
   {
     id: "web",
     title: "Web",
-    body: "Full Pearl in the browser — chat, connections, agents, and settings.",
+    body: "Pearl in the browser — chat, projects, finances, connections, and agents.",
     icon: GlobeIcon,
     cta: "Open",
   },
@@ -56,7 +56,8 @@ function DownloadPageContent({
       <div className="mx-auto max-w-2xl">
         <h1 className={marketingType.sectionTitle}>Download</h1>
         <p className={`mt-4 ${marketingType.body}`}>
-          Use Pearl on the web and on iOS.
+          The same AI assistant for self-employed professionals — on the web
+          and on iOS.
         </p>
 
         <ul className="mt-12">
