@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Platform } from "react-native";
+import { router } from "expo-router";
 
+// RN form (not SwiftUI Host): Maestro can type into secure fields and press
+// Delete reliably. Other settings screens keep the native iOS Form look.
 import {
   SettingsButton,
   SettingsField,
@@ -9,7 +12,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
   SettingsSecureField,
-} from "@/components/settings/native";
+} from "@/components/settings/native/settings-form-rn";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { sessionInvalid } from "@/src/session-store";
@@ -33,6 +36,8 @@ export function AccountScreen() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordHint, setPasswordHint] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   useEffect(() => {
     if (viewerName != null) {
@@ -127,7 +132,7 @@ export function AccountScreen() {
         setCurrentPassword("");
         setNewPassword("");
         setConfirmPassword("");
-        setPasswordHint("Password updated.");
+        setPasswordHint("Password updated");
       } catch (cause) {
         setPasswordError(
           cause instanceof Error ? cause.message : "Could not change password.",
@@ -138,50 +143,63 @@ export function AccountScreen() {
     })();
   }, [confirmPassword, currentPassword, newPassword, passwordSaving]);
 
-  const confirmDeleteAccount = useCallback(() => {
-    const run = async () => {
-      try {
-        const credential = getAuthCookie();
-        const response = await fetch(`${AGENT_URL}/api/account`, {
-          method: "DELETE",
-          headers: {
-            "content-type": "application/json",
-            Origin: AGENT_URL,
-            ...(credential ? { authorization: `Bearer ${credential}` } : {}),
-          },
-        });
-        if (!response.ok) {
-          const body = (await response.json().catch(() => null)) as {
-            error?: string;
-          } | null;
-          throw new Error(body?.error ?? `Delete failed (${response.status}).`);
-        }
-        signOut();
-      } catch (cause) {
-        const message =
-          cause instanceof Error ? cause.message : "Could not delete account.";
-        if (Platform.OS === "web") {
-          window.alert(message);
-        } else {
-          Alert.alert("Could not delete account", message);
-        }
+  const runDeleteAccount = useCallback(async () => {
+    if (deleteBusy) return;
+    setDeleteBusy(true);
+    try {
+      const credential = getAuthCookie();
+      // Native fetch has no browser Origin. Do not forge one — the account
+      // DELETE route rejects Origin headers that don't match request.url
+      // (e.g. 127.0.0.1 vs 0.0.0.0 when the agent listens on all interfaces).
+      const response = await fetch(`${AGENT_URL}/api/account`, {
+        method: "DELETE",
+        headers: {
+          "content-type": "application/json",
+          ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+        },
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(body?.error ?? `Delete failed (${response.status}).`);
       }
-    };
+      // Clear session first, then dismiss settings so the sign-in gate is reachable.
+      signOut();
+      try {
+        if (router.canDismiss()) {
+          router.dismissAll();
+        }
+      } catch {
+        // Protected redirect still sends us to sign-in.
+      }
+    } catch (cause) {
+      setDeleteBusy(false);
+      setDeleteConfirmOpen(false);
+      const message =
+        cause instanceof Error ? cause.message : "Could not delete account.";
+      if (Platform.OS === "web") {
+        window.alert(message);
+      } else {
+        Alert.alert("Could not delete account", message);
+      }
+    }
+  }, [deleteBusy, signOut]);
 
+  const confirmDeleteAccount = useCallback(() => {
     const title = "Delete your Pearl account?";
     const body =
       "This removes your chats, projects, and connection grants on this host. It cannot be undone.";
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`)) {
-        void run();
+        void runDeleteAccount();
       }
       return;
     }
-    Alert.alert(title, body, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete account", style: "destructive", onPress: () => void run() },
-    ]);
-  }, [signOut]);
+    // In-app confirm (not UIKit Alert): SwiftUI SettingsButton → Alert is flaky
+    // under Maestro / Host, and the a11y tree often never sees the system sheet.
+    setDeleteConfirmOpen(true);
+  }, [runDeleteAccount]);
 
   if (!nameReady) {
     return <ActivityIndicator accessibilityLabel="Loading account" />;
@@ -217,6 +235,7 @@ export function AccountScreen() {
 
       <SettingsSection title="Password">
         <SettingsSecureField
+          testID="e2e-current-password"
           label="Current password"
           onChangeText={(value) => {
             setCurrentPassword(value);
@@ -226,6 +245,7 @@ export function AccountScreen() {
           value={currentPassword}
         />
         <SettingsSecureField
+          testID="e2e-new-password"
           label="New password"
           onChangeText={(value) => {
             setNewPassword(value);
@@ -235,6 +255,7 @@ export function AccountScreen() {
           value={newPassword}
         />
         <SettingsSecureField
+          testID="e2e-confirm-password"
           label="Confirm new password"
           onChangeText={(value) => {
             setConfirmPassword(value);
@@ -246,10 +267,22 @@ export function AccountScreen() {
       </SettingsSection>
 
       {passwordError ? (
-        <SettingsFormText tone="destructive">{passwordError}</SettingsFormText>
+        <SettingsFormText
+          tone="destructive"
+          accessibilityLabel={passwordError}
+          testID="e2e-password-error"
+        >
+          {passwordError}
+        </SettingsFormText>
       ) : null}
       {passwordHint ? (
-        <SettingsFormText tone="secondary">{passwordHint}</SettingsFormText>
+        <SettingsFormText
+          tone="secondary"
+          accessibilityLabel={passwordHint}
+          testID="e2e-password-hint"
+        >
+          {passwordHint}
+        </SettingsFormText>
       ) : null}
 
       <SettingsSection>
@@ -261,11 +294,43 @@ export function AccountScreen() {
       </SettingsSection>
 
       <SettingsSection>
-        <SettingsButton
-          destructive
-          label="Delete account"
-          onPress={confirmDeleteAccount}
-        />
+        {deleteConfirmOpen ? (
+          <>
+            <SettingsFormText
+              tone="destructive"
+              accessibilityLabel="Delete your Pearl account?"
+              testID="e2e-delete-account-confirm-title"
+            >
+              Delete your Pearl account?
+            </SettingsFormText>
+            <SettingsFormText tone="secondary">
+              This removes your chats, projects, and connection grants on this
+              host. It cannot be undone.
+            </SettingsFormText>
+            <SettingsButton
+              testID="e2e-delete-account-cancel"
+              label="Cancel"
+              onPress={() => {
+                if (deleteBusy) return;
+                setDeleteConfirmOpen(false);
+              }}
+            />
+            <SettingsButton
+              testID="e2e-delete-account-confirm"
+              destructive
+              disabled={deleteBusy}
+              label={deleteBusy ? "Deleting…" : "Delete account"}
+              onPress={() => void runDeleteAccount()}
+            />
+          </>
+        ) : (
+          <SettingsButton
+            testID="e2e-delete-account"
+            destructive
+            label="Delete account"
+            onPress={confirmDeleteAccount}
+          />
+        )}
       </SettingsSection>
     </SettingsForm>
   );

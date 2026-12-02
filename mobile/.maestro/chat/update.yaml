@@ -1,0 +1,20 @@
+appId: com.tonicagentic.pearl
+name: Chat — send message
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn:
+    text: "New chat"
+- tapOn:
+    text: "Message"
+    optional: true
+- inputText: "E2E ping — ignore this message"
+- tapOn:
+    text: "Send message"
+- extendedWaitUntil:
+    visible: "E2E ping — ignore this message"
+    timeout: 20000
+- assertVisible: 'Stop generating|Cancel sending|E2E ping — ignore this message'

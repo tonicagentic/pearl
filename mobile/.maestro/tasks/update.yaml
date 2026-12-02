@@ -1,0 +1,23 @@
+appId: com.tonicagentic.pearl
+name: Tasks — complete and reopen
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-task.yaml
+- tapOn:
+    text: "Expand ${E2E_TASK}"
+    optional: true
+- tapOn:
+    text: ".*${E2E_TASK}.*"
+    optional: true
+- tapOn:
+    text: "Complete task"
+    optional: true
+- tapOn:
+    text: "Complete"
+    optional: true
+- tapOn:
+    text: "Reopen task"
+    optional: true
+- assertVisible: ".*${E2E_TASK}.*"

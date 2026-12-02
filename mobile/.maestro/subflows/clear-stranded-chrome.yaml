@@ -1,0 +1,92 @@
+# Dismiss stranded settings modal / Expo menu / sheets / alerts without signing out.
+# Nested settings (Models → Settings root → dismiss) need multiple Back taps.
+appId: com.tonicagentic.pearl
+---
+- runFlow:
+    when:
+      visible: "Sign out of Pearl?"
+    commands:
+      - tapOn: "Cancel"
+- runFlow:
+    when:
+      visible: "Skip walkthrough"
+    commands:
+      - tapOn: "Skip walkthrough"
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# Expo dev client menu (shake / accidental open) blocks taps.
+- runFlow:
+    when:
+      visible: "Runtime version:"
+    commands:
+      - tapOn:
+          text: "Close"
+          optional: true
+      - runFlow:
+          when:
+            visible: "Runtime version:"
+          commands:
+            - tapOn:
+                point: "92%,8%"
+- runFlow:
+    when:
+      visible: "This is the developer menu"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Dismiss"
+    commands:
+      - tapOn: "Dismiss"
+- runFlow:
+    when:
+      visible:
+        id: "e2e-close-settings"
+    commands:
+      - tapOn:
+          id: "e2e-close-settings"
+- runFlow:
+    when:
+      visible: "Close settings"
+    commands:
+      - tapOn: "Close settings"
+# Open drawer left over from a prior flow — tap the scene edge to dismiss.
+- runFlow:
+    when:
+      visible: "Recent chats"
+      notVisible: "Ask Pearl"
+      notVisible: "Continue with Email"
+    commands:
+      - tapOn:
+          point: "95%,50%"
+      - waitForAnimationToEnd:
+          timeout: 2000
+
+# Action sheets / confirm dialogs left open from prior deletes.
+- runFlow:
+    when:
+      visible: "Cancel"
+      notVisible: "Open menu"
+      notVisible: "Continue with Email"
+    commands:
+      - tapOn: "Cancel"
+- repeat:
+    times: 6
+    commands:
+      - runFlow:
+          when:
+            visible: "Back"
+            notVisible: "Open menu"
+            notVisible: "Continue with Email"
+          commands:
+            - tapOn: "Back"
+            - waitForAnimationToEnd:
+                timeout: 2000
+- runFlow:
+    when:
+      visible: "Close settings"
+    commands:
+      - tapOn: "Close settings"

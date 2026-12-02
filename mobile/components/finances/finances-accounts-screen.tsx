@@ -70,6 +70,7 @@ export function FinancesAccountsPanel() {
         <View className="mb-4 gap-2 rounded-2xl border border-border p-4">
           <Text variant="label">Add group</Text>
           <TextField
+            accessibilityLabel="Group name"
             size="compact"
             value={newGroupName}
             onChangeText={setNewGroupName}

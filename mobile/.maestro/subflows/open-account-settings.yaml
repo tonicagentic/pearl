@@ -1,0 +1,37 @@
+# Open Account settings from the profile row (prefer e2e testID).
+appId: com.tonicagentic.pearl
+---
+- runFlow:
+    when:
+      visible:
+        id: "e2e-open-account"
+    commands:
+      - tapOn:
+          id: "e2e-open-account"
+- runFlow:
+    when:
+      visible: "${E2E_NAME}, ${E2E_EMAIL}"
+      notVisible: "Change password"
+    commands:
+      - tapOn: "${E2E_NAME}, ${E2E_EMAIL}"
+- runFlow:
+    when:
+      visible: "${E2E_EMAIL}"
+      notVisible: "Change password"
+    commands:
+      - tapOn: "${E2E_EMAIL}"
+- runFlow:
+    when:
+      visible: "${E2E_NAME}"
+      notVisible: "Change password"
+    commands:
+      - tapOn: "${E2E_NAME}"
+- extendedWaitUntil:
+    visible: 'Change password|Delete account|Name|Email'
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Change password"
+    optional: true
+- scrollUntilVisible:
+    element: "Delete account"
+    optional: true

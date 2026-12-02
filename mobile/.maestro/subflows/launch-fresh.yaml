@@ -1,0 +1,7 @@
+# Cold path to the signed-out gate (account / gate flows only).
+appId: com.tonicagentic.pearl
+---
+- runFlow: launch-app.yaml
+# Settings fullScreenModal can survive stopApp; dismiss before signing out.
+- runFlow: clear-stranded-chrome.yaml
+- runFlow: ensure-signed-out.yaml

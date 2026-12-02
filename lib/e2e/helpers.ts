@@ -1,0 +1,238 @@
+import { randomUUID } from "node:crypto";
+import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  getBillingAccount,
+  upsertBillingAccount,
+} from "@/lib/billing/accounts";
+import {
+  INCLUDED_USAGE_CENTS,
+  getAppleIapSubscriptionId,
+  getAppleUsagePackCredits,
+  getTrialCapCents,
+} from "@/lib/billing/config";
+import { db } from "@/lib/db/client";
+import { billingAccount, usageEvent, user } from "@/lib/db/schema";
+
+function calendarMonthPeriod(): { start: Date; end: Date } {
+  const now = new Date();
+  const start = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0),
+  );
+  const end = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0),
+  );
+  return { start, end };
+}
+
+/**
+ * Local-only Maestro helpers. Never available on Vercel production or when
+ * NODE_ENV is production. Opt in with PEARL_E2E_HELPERS=1 on a local agent.
+ */
+export function e2eHelpersEnabled(): boolean {
+  if (process.env.VERCEL_ENV === "production") return false;
+  if (process.env.NODE_ENV === "production") return false;
+  return process.env.PEARL_E2E_HELPERS === "1";
+}
+
+const CAPTURE_DIR = join(process.cwd(), "tmp");
+const RESET_CAPTURE_PATH = join(CAPTURE_DIR, "e2e-last-reset-url.json");
+
+export function captureE2eResetUrl(input: {
+  readonly email: string;
+  readonly url: string;
+}): void {
+  if (!e2eHelpersEnabled()) return;
+  mkdirSync(CAPTURE_DIR, { recursive: true });
+  writeFileSync(
+    RESET_CAPTURE_PATH,
+    JSON.stringify(
+      {
+        email: input.email.trim().toLowerCase(),
+        url: input.url,
+        capturedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+}
+
+export function readE2eResetCapture(): {
+  readonly email: string;
+  readonly url: string;
+  readonly token: string | null;
+  readonly capturedAt: string;
+} | null {
+  if (!e2eHelpersEnabled()) return null;
+  if (!existsSync(RESET_CAPTURE_PATH)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(RESET_CAPTURE_PATH, "utf8")) as {
+      email?: string;
+      url?: string;
+      capturedAt?: string;
+    };
+    if (!raw.email || !raw.url) return null;
+    const token = extractResetToken(raw.url);
+    return {
+      email: raw.email,
+      url: raw.url,
+      token,
+      capturedAt: raw.capturedAt ?? "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractResetToken(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const fromQuery = parsed.searchParams.get("token")?.trim();
+    if (fromQuery) return fromQuery;
+    // better-auth default: /api/auth/reset-password/<token>?callbackURL=…
+    const pathMatch = /\/reset-password\/([^/?#]+)/.exec(parsed.pathname);
+    if (pathMatch?.[1]) return decodeURIComponent(pathMatch[1]);
+  } catch {
+    // fall through
+  }
+  const queryMatch = /[?&]token=([^&]+)/.exec(url);
+  if (queryMatch?.[1]) return decodeURIComponent(queryMatch[1]);
+  const pathMatch = /\/reset-password\/([^/?#]+)/.exec(url);
+  return pathMatch?.[1] ? decodeURIComponent(pathMatch[1]) : null;
+}
+
+/** Insert a usage event that exhausts the friend-trial soft cap. */
+export async function exhaustFriendTrial(email: string): Promise<{
+  readonly ok: true;
+  readonly userId: string;
+  readonly spentCents: number;
+}> {
+  if (!e2eHelpersEnabled()) {
+    throw new Error("E2E helpers are disabled.");
+  }
+  const normalized = email.trim().toLowerCase();
+  const [row] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, normalized))
+    .limit(1);
+  if (!row) {
+    throw new Error(`No user for ${normalized}`);
+  }
+
+  const period = calendarMonthPeriod();
+  const spentCents = getTrialCapCents();
+  const idempotencyKey = `e2e-exhaust-${row.id}-${period.start.toISOString()}`;
+  await db.delete(usageEvent).where(eq(usageEvent.idempotencyKey, idempotencyKey));
+  await db.insert(usageEvent).values({
+    id: randomUUID(),
+    idempotencyKey,
+    userId: row.id,
+    periodStart: period.start,
+    source: "e2e",
+    costMicros: spentCents * 10_000,
+    costCents: spentCents,
+    billable: false,
+    metadata: { e2e: true },
+  });
+
+  return { ok: true, userId: row.id, spentCents };
+}
+
+/** Clear prior e2e exhaustion rows for a clean re-run. */
+export async function clearE2eExhaustion(email: string): Promise<void> {
+  if (!e2eHelpersEnabled()) return;
+  const normalized = email.trim().toLowerCase();
+  const [row] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, normalized))
+    .limit(1);
+  if (!row) return;
+  const period = calendarMonthPeriod();
+  await db
+    .delete(usageEvent)
+    .where(
+      and(
+        eq(usageEvent.userId, row.id),
+        eq(usageEvent.periodStart, period.start),
+        eq(usageEvent.source, "e2e"),
+      ),
+    );
+}
+
+/**
+ * Grant Apple subscription / usage pack without StoreKit (Maestro when Xcode
+ * StoreKit Testing is not attached). Auth'd user only.
+ */
+export async function grantE2eAppleIap(input: {
+  readonly userId: string;
+  readonly productId: string;
+}): Promise<{
+  readonly kind: "subscription" | "consumable";
+  readonly creditCents?: number;
+  readonly prepaidCreditCents?: number;
+  readonly status?: string;
+}> {
+  if (!e2eHelpersEnabled()) {
+    throw new Error("E2E helpers are disabled.");
+  }
+
+  const subscriptionId = getAppleIapSubscriptionId();
+  const packs = getAppleUsagePackCredits();
+  const existing = await getBillingAccount(input.userId);
+
+  if (input.productId === subscriptionId) {
+    const now = new Date();
+    const periodEnd = new Date(now);
+    periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
+    await upsertBillingAccount({
+      userId: input.userId,
+      stripeCustomerId: existing?.stripeCustomerId ?? null,
+      stripeSubscriptionId: existing?.stripeSubscriptionId ?? null,
+      status: "active",
+      periodStart: now,
+      periodEnd,
+      metronomeCustomerId: existing?.metronomeCustomerId ?? null,
+      usageCapCents: existing?.usageCapCents ?? INCLUDED_USAGE_CENTS,
+      paymentProvider: "apple",
+      appleOriginalTransactionId: `e2e-orig-${input.userId}`,
+      appleProductId: subscriptionId,
+      appleEnvironment: "Xcode",
+      prepaidCreditCents: existing?.prepaidCreditCents,
+    });
+    return { kind: "subscription", status: "active" };
+  }
+
+  const creditCents = packs[input.productId];
+  if (creditCents == null) {
+    throw new Error(`Unknown Apple product: ${input.productId}`);
+  }
+  if (!existing || existing.paymentProvider !== "apple") {
+    throw new Error("Subscribe with Apple before buying usage credits.");
+  }
+  if (!["active", "trialing"].includes(existing.status)) {
+    throw new Error("Apple subscription is not active.");
+  }
+
+  const [updated] = await db
+    .update(billingAccount)
+    .set({
+      prepaidCreditCents: sql`${billingAccount.prepaidCreditCents} + ${creditCents}`,
+      updatedAt: new Date(),
+    })
+    .where(eq(billingAccount.userId, input.userId))
+    .returning({ prepaidCreditCents: billingAccount.prepaidCreditCents });
+
+  return {
+    kind: "consumable",
+    creditCents,
+    prepaidCreditCents:
+      updated?.prepaidCreditCents ?? existing.prepaidCreditCents + creditCents,
+  };
+}

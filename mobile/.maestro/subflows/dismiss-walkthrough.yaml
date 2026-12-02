@@ -1,0 +1,33 @@
+# Dismiss first-run walkthrough when present. Safe to run when absent.
+# Do not key off "Ask Pearl" — that string is the home composer placeholder.
+appId: com.tonicagentic.pearl
+---
+- runFlow:
+    when:
+      visible: "Skip walkthrough"
+    commands:
+      - tapOn: "Skip walkthrough"
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+- runFlow:
+    when:
+      visible: "Walkthrough backdrop"
+    commands:
+      - runFlow:
+          when:
+            visible: "Next"
+          commands:
+            - tapOn: "Next"
+      - runFlow:
+          when:
+            visible: "Done"
+          commands:
+            - tapOn: "Done"
+      - runFlow:
+          when:
+            visible: "Skip walkthrough"
+          commands:
+            - tapOn: "Skip walkthrough"

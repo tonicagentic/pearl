@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Maestro E2E
+e2e-report/
+.maestro/.fixture.json
+.maestro/.maestro/

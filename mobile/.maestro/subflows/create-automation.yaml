@@ -1,0 +1,49 @@
+# Create an automation named ${E2E_AUTOMATION} from the home overview.
+# Empty hub shows New Automation; otherwise deep-link the editor.
+appId: com.tonicagentic.pearl
+---
+- runFlow: open-drawer.yaml
+- tapOn: "Automations"
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      visible: "New Automation"
+    commands:
+      - tapOn: "New Automation"
+- runFlow:
+    when:
+      notVisible: "Automation Name"
+    commands:
+      - openLink: pearl:///automations/new
+- extendedWaitUntil:
+    visible: "Automation Name"
+    timeout: 15000
+- tapOn: "Automation Name"
+- inputText: "${E2E_AUTOMATION}"
+- tapOn: "Add trigger"
+- waitForAnimationToEnd:
+    timeout: 3000
+# Trigger sheet rows are often missing from the a11y tree (backdrop). Prefer
+# label when present; otherwise tap the Daily row by position.
+- runFlow:
+    when:
+      visible: "Daily"
+    commands:
+      - tapOn: "Daily"
+- runFlow:
+    when:
+      notVisible: "Change trigger"
+      notVisible: "Tell the agent what it should do"
+    commands:
+      - tapOn:
+          point: "50%,52%"
+- extendedWaitUntil:
+    visible: "Tell the agent what it should do"
+    timeout: 10000
+- tapOn: "Tell the agent what it should do"
+- inputText: "E2E automation ping ${E2E_AUTOMATION}"
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible: "${E2E_AUTOMATION}"
+    timeout: 20000

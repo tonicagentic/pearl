@@ -1,0 +1,7 @@
+# Open the Plugins grants catalog via deep link.
+appId: com.tonicagentic.pearl
+---
+- openLink: pearl:///settings/plugins
+- extendedWaitUntil:
+    visible: 'Gmail|GitHub|Refresh catalog|Connect|Plugins'
+    timeout: 20000

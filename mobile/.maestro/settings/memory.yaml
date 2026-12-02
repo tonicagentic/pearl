@@ -1,0 +1,21 @@
+appId: com.tonicagentic.pearl
+name: Settings — memory remember/edit/forget
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Memory"
+- tapOn: "Memory"
+- tapOn: "Memory"
+- inputText: "${E2E_MEMORY}"
+- tapOn: "Remember"
+- assertVisible: "${E2E_MEMORY}"
+- tapOn: "Edit"
+- tapOn: "Text"
+- inputText: " edited"
+- tapOn: "Save"
+- tapOn: "Forget"
+- tapOn: "Forget"

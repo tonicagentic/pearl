@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Library — share note
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-note.yaml
+- tapOn: "${E2E_NOTE}"
+- tapOn:
+    text: "Share"
+    optional: true
+- tapOn:
+    text: "Share"
+    optional: true

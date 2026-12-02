@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Account — email sign-up
+tags:
+  - core
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- runFlow:
+    file: ../subflows/sign-up-with-vars.yaml
+    env:
+      EMAIL: ${E2E_SIGNUP_EMAIL}
+      PASSWORD: ${E2E_SIGNUP_PASSWORD}
+- runFlow: ../subflows/dismiss-walkthrough.yaml
+- assertVisible: 'Open menu|Today|Message'

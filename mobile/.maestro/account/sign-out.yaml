@@ -1,0 +1,18 @@
+appId: com.tonicagentic.pearl
+name: Account — sign out
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Sign out"
+- tapOn: "Sign out"
+- extendedWaitUntil:
+    visible: "Sign out of Pearl?"
+    timeout: 10000
+- tapOn:
+    point: "68%,56%"
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- assertVisible: "Continue with Email"

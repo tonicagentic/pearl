@@ -1,0 +1,21 @@
+# Sign up with E2E_EMAIL / E2E_PASSWORD / E2E_NAME from the runner.
+appId: com.tonicagentic.pearl
+---
+- tapOn: "Continue with Email"
+- tapOn:
+    id: "Email address"
+    optional: true
+- tapOn: "Email address"
+- inputText: ${E2E_EMAIL}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Create a password"
+    timeout: 15000
+- tapOn: "Password"
+- inputText: ${E2E_PASSWORD}
+- tapOn: "Confirm password"
+- inputText: ${E2E_PASSWORD}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: 'Ask Pearl|Today|Skip|Open menu|What can I help with\?|Message'
+    timeout: 60000

@@ -1,0 +1,22 @@
+appId: com.tonicagentic.pearl
+name: Account — Google Sign In
+tags:
+  - sandbox
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+# Soft skip when Metro lacks EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID / native module.
+- runFlow:
+    when:
+      notVisible: "Continue with Google"
+    commands:
+      - assertVisible: "Continue with Email"
+- runFlow:
+    when:
+      visible: "Continue with Google"
+    commands:
+      - tapOn: "Continue with Google"
+      - extendedWaitUntil:
+          visible: 'Open menu|Today|Continue with Email|Google|Choose an account'
+          timeout: 60000

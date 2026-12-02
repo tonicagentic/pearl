@@ -133,6 +133,7 @@ export function BillingGateScreen({
           </Text>
           {Platform.OS === "ios" ? (
             <Button
+              testID="e2e-billing-upgrade"
               label="Upgrade"
               loading={pending}
               loadingLabel="Purchasing…"
@@ -140,6 +141,7 @@ export function BillingGateScreen({
             />
           ) : (
             <Button
+              testID="e2e-billing-upgrade"
               label="Upgrade with Stripe"
               loading={pending}
               loadingLabel="Opening Stripe…"
@@ -164,6 +166,7 @@ export function BillingGateScreen({
               : "$29.99/mo includes $10 of usage. Overage bills to your card up to a $100 spend cap you can raise in Settings."}
           </Text>
           <Button
+            testID="e2e-billing-subscribe"
             label={Platform.OS === "ios" ? "Subscribe" : "Continue to Stripe"}
             loading={pending}
             loadingLabel={
@@ -173,6 +176,7 @@ export function BillingGateScreen({
           />
           {Platform.OS === "ios" ? (
             <Button
+              testID="e2e-billing-restore"
               label="Restore purchases"
               variant="secondary"
               loading={restoring}
@@ -183,7 +187,14 @@ export function BillingGateScreen({
           {polling ? (
             <View style={styles.row}>
               <ActivityIndicator />
-              <Text variant="secondary">
+              <Text
+                accessibilityLabel={
+                  Platform.OS === "ios"
+                    ? "Confirming purchase…"
+                    : "Waiting for payment to confirm…"
+                }
+                variant="secondary"
+              >
                 {Platform.OS === "ios"
                   ? "Confirming purchase…"
                   : "Waiting for payment to confirm…"}
@@ -193,7 +204,13 @@ export function BillingGateScreen({
         </>
       )}
       {error ? (
-        <Text variant="secondary" tone="destructive" accessibilityRole="alert">
+        <Text
+          testID="e2e-billing-error"
+          variant="secondary"
+          tone="destructive"
+          accessibilityRole="alert"
+          accessibilityLabel={error}
+        >
           {error}
         </Text>
       ) : null}

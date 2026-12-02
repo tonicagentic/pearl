@@ -1,0 +1,18 @@
+appId: com.tonicagentic.pearl
+name: Connections — Gmail connect/update/disconnect
+tags:
+  - sandbox
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- scrollUntilVisible:
+    element: "Gmail"
+- tapOn:
+    text: "Connect"
+    below: "Gmail"
+- extendedWaitUntil:
+    visible: "Connected"
+    timeout: 180000
+- tapOn: "Update"
+- tapOn: "Disconnect"
+- assertVisible: "Connect"

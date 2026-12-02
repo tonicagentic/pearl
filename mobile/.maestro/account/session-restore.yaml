@@ -1,0 +1,14 @@
+appId: com.tonicagentic.pearl
+name: Account — session restore after relaunch
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- assertVisible: 'Open menu|Today|Message'
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 'Open menu|Today|Message|Ask Pearl|Skip'
+    timeout: 60000
+- assertNotVisible: "Continue with Email"

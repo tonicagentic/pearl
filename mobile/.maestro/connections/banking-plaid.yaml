@@ -1,0 +1,14 @@
+appId: com.tonicagentic.pearl
+name: Connections — Plaid Link bank
+tags:
+  - sandbox
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Banking"
+- tapOn: "Banking"
+- tapOn: "Link bank"
+- extendedWaitUntil:
+    visible: 'Plaid|Continue|Link bank|Reconnect'
+    timeout: 60000

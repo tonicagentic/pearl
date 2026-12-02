@@ -1,0 +1,8 @@
+appId: com.tonicagentic.pearl
+name: Tasks — create
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-task.yaml

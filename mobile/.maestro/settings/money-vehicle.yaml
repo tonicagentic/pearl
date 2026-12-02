@@ -1,0 +1,23 @@
+appId: com.tonicagentic.pearl
+name: Settings — money save vehicle
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Lifestyle"
+- tapOn: "Lifestyle"
+- tapOn: "Vehicles"
+- tapOn:
+    text: "Add vehicle"
+    optional: true
+- tapOn: "Name"
+- inputText: "E2E Car"
+- tapOn:
+    text: "Save vehicle"
+    optional: true
+- tapOn:
+    text: "Save"
+    optional: true

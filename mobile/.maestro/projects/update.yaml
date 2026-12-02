@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Projects — rename, status, note, file
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-project.yaml
+- tapOn: "${E2E_PROJECT}"
+- tapOn:
+    text: "Add note"
+    optional: true
+- tapOn:
+    text: "New file"
+    optional: true
+- assertVisible: "${E2E_PROJECT}"

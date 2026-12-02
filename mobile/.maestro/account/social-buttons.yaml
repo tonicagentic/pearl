@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Account — social buttons on gate
+tags:
+  - core
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- assertVisible: "Continue with Email"
+- assertVisible: "Continue with Apple"
+- runFlow:
+    when:
+      visible: "Continue with Google"
+    commands:
+      - assertVisible: "Continue with Google"

@@ -468,6 +468,7 @@ export function NoteEditorScreen({
             ) : null}
 
             <TextInput
+              accessibilityLabel="Title"
               className="text-foreground text-[28px] font-bold leading-9"
               onBlur={() => {
                 void flushPendingSave();

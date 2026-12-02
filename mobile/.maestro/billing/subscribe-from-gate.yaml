@@ -1,0 +1,57 @@
+appId: com.tonicagentic.pearl
+name: Billing — subscribe from chat gate
+tags:
+  - billing
+---
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- tapOn: "Continue with Email"
+- tapOn: "Email address"
+- inputText: ${E2E_GATE_EMAIL}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Enter your password"
+    timeout: 15000
+- tapOn: "Password"
+- inputText: ${E2E_GATE_PASSWORD}
+- tapOn: "Continue"
+- runFlow: ../subflows/dismiss-walkthrough.yaml
+- extendedWaitUntil:
+    visible: 'Subscribe to Pearl|Monthly allowance used|Subscribe|Upgrade'
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-upgrade"
+    commands:
+      - tapOn:
+          id: "e2e-billing-upgrade"
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-subscribe"
+    commands:
+      - tapOn:
+          id: "e2e-billing-subscribe"
+- runFlow:
+    when:
+      visible: "Upgrade"
+      notVisible:
+        id: "e2e-billing-upgrade"
+    commands:
+      - tapOn:
+          text: "Upgrade"
+          optional: true
+- runFlow:
+    when:
+      visible: "Subscribe"
+      notVisible:
+        id: "e2e-billing-subscribe"
+    commands:
+      - tapOn:
+          text: "Subscribe"
+          optional: true
+- runFlow: ../subflows/storekit-confirm.yaml
+- extendedWaitUntil:
+    visible: 'Subscription active.|Subscribed \(Apple\)|Open menu|Today|Ask Pearl|Manage subscription'
+    timeout: 120000

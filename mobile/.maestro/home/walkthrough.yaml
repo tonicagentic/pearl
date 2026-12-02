@@ -1,0 +1,8 @@
+appId: com.tonicagentic.pearl
+name: Home — first-run walkthrough
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- assertVisible: 'Open menu|Today|Message|Ask Pearl'

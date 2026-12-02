@@ -16,6 +16,8 @@ import {
   VStack,
 } from "@expo/ui/swift-ui";
 import {
+  accessibilityIdentifier,
+  accessibilityLabel,
   buttonStyle,
   clipped,
   contentShape,
@@ -267,6 +269,8 @@ export function ChatHistoryListIOS({
                     type: "hierarchical",
                     style: "secondary",
                   }),
+                  accessibilityIdentifier("e2e-see-all"),
+                  accessibilityLabel("See all"),
                 ]}
               />
             ) : null}

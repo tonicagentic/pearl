@@ -41,6 +41,7 @@ export function DrawerPanel({
 } = {}) {
   useDrawerSettleHaptic();
   const {
+    open: drawerOpen,
     closeDrawer: closePearlDrawer,
     onSelectChatFromDrawer,
     notifyChatSelectedFromDrawer,
@@ -86,10 +87,8 @@ export function DrawerPanel({
     (page: HomeOverviewPage) => {
       closeDrawer();
       notifyChatSelectedFromDrawer({ tab: "pearl" });
-      // Home/Today clears any open thread so the carousel is visible.
-      if (page === "today") {
-        newChat();
-      }
+      // Clear any open thread so overview hubs (New / empty states) are visible.
+      newChat();
       setHomeOverviewPage(page, "tap");
       requestAnimationFrame(() => {
         router.navigate("/");
@@ -141,7 +140,13 @@ export function DrawerPanel({
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: drawerBackground }}>
+    <View
+      style={{ flex: 1, backgroundColor: drawerBackground }}
+      accessibilityElementsHidden={!drawerOpen}
+      importantForAccessibility={
+        drawerOpen ? "auto" : "no-hide-descendants"
+      }
+    >
       {/* List first — BlurView must mount after scrolling content to sample it. */}
       <ChatHistoryContent
         chrome="drawer"

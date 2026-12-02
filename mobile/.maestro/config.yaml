@@ -1,0 +1,19 @@
+# Pearl mobile Maestro suite — capability catalog for the iOS Simulator.
+# Run via `pnpm --dir mobile e2e` (see README.md).
+appId: com.tonicagentic.pearl
+name: Pearl mobile E2E
+flows:
+  - "account/**"
+  - "home/**"
+  - "chat/**"
+  - "projects/**"
+  - "tasks/**"
+  - "goals/**"
+  - "automations/**"
+  - "library/**"
+  - "finances/**"
+  - "settings/**"
+  - "connections/**"
+  - "billing/**"
+excludeTags:
+  - skip

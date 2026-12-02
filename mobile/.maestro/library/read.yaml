@@ -1,0 +1,10 @@
+appId: com.tonicagentic.pearl
+name: Library — open note
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-note.yaml
+- tapOn: "${E2E_NOTE}"
+- assertVisible: "${E2E_NOTE}"

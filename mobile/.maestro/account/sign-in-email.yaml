@@ -1,0 +1,11 @@
+appId: com.tonicagentic.pearl
+name: Account — email sign-in
+tags:
+  - core
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- runFlow: ../subflows/sign-in-with-env.yaml
+- runFlow: ../subflows/dismiss-walkthrough.yaml
+- assertVisible: 'Open menu|Today|Message'

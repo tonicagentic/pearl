@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Connections — Google Calendar connect cycle
+tags:
+  - sandbox
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- scrollUntilVisible:
+    element: "Google Calendar"
+- tapOn:
+    text: "Connect"
+    below: "Google Calendar"
+- extendedWaitUntil:
+    visible: 'Connected|Connect|Opening…'
+    timeout: 180000

@@ -2,13 +2,12 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { router, useNavigation, usePathname } from "expo-router";
+import { router, usePathname } from "expo-router";
 import {
   ChevronLeftIcon,
   InfoIcon,
@@ -86,19 +85,7 @@ export function SettingsModalChromeProvider({
   readonly children: ReactNode;
 }) {
   const pathname = usePathname();
-  const navigation = useNavigation();
   const [searchOpen, setSearchOpenRaw] = useState(false);
-  const [stackIndex, setStackIndex] = useState(
-    () => navigation.getState()?.index ?? 0,
-  );
-
-  useEffect(() => {
-    const sync = () => {
-      setStackIndex(navigation.getState()?.index ?? 0);
-    };
-    sync();
-    return navigation.addListener("state", sync);
-  }, [navigation]);
 
   const { isIndex, title } = useMemo(() => {
     const parts = pathname.split("/").filter(Boolean);
@@ -119,9 +106,9 @@ export function SettingsModalChromeProvider({
     };
   }, [pathname]);
 
-  // Prefer real stack history so a deep link like /settings/billing shows X
-  // (dismiss) rather than a dead back chevron with nowhere to pop.
-  const canGoBack = stackIndex > 0;
+  // Pathname-driven: settings index shows Close (dismiss modal); nested shows Back.
+  // Do not use root-stack navigation index — that stays >0 while the modal is open.
+  const canGoBack = !isIndex;
 
   const setSearchOpen = useCallback((open: boolean) => {
     setSearchOpenRaw(open);
@@ -173,14 +160,32 @@ function SettingsModalHeader({
 
   const onLeading = () => {
     if (canGoBack) {
+      if (router.canGoBack()) {
+        router.back();
+        return;
+      }
+      router.replace("/settings");
+      return;
+    }
+    try {
+      if (router.canDismiss()) {
+        router.dismiss();
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      if (router.canDismiss()) {
+        router.dismissAll();
+        return;
+      }
+    } catch {
+      // fall through
+    }
+    if (router.canGoBack()) {
       router.back();
-      return;
     }
-    if (router.canDismiss()) {
-      router.dismiss();
-      return;
-    }
-    router.back();
   };
 
   return (
@@ -195,6 +200,7 @@ function SettingsModalHeader({
     >
       <View style={styles.bar}>
         <Pressable
+          testID={canGoBack ? "e2e-settings-back" : "e2e-close-settings"}
           accessibilityRole="button"
           accessibilityLabel={canGoBack ? "Back" : "Close settings"}
           hitSlop={8}

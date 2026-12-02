@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Account — intro gate
+tags:
+  - core
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- assertVisible: "Continue with Email"
+# Apple is native on the iOS sim; Google only when EXPO_PUBLIC_GOOGLE_* is in Metro env.
+- assertVisible: "Continue with Apple"
+- runFlow:
+    when:
+      visible: "Continue with Google"
+    commands:
+      - assertVisible: "Continue with Google"

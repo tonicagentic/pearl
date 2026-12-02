@@ -1,0 +1,14 @@
+appId: com.tonicagentic.pearl
+name: Finances — add category
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-finance-group.yaml
+- tapOn: "New category"
+- inputText: "${E2E_CATEGORY}"
+- tapOn: "Add category"
+- extendedWaitUntil:
+    visible: "${E2E_CATEGORY}"
+    timeout: 15000

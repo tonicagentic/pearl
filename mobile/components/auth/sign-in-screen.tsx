@@ -361,6 +361,9 @@ export function SignInScreen({
     void signIn(trimmedEmail, password, frame);
   };
 
+  const FORGOT_SUCCESS =
+    "If an account exists for that email, we sent a reset link. Check your inbox.";
+
   const submitForgot = () => {
     clearMessages();
     if (!emailOk) {
@@ -369,10 +372,12 @@ export function SignInScreen({
     }
     void requestPasswordReset(trimmedEmail).then((ok) => {
       if (ok) {
-        setInfo(
-          "If an account exists for that email, we sent a reset link. Check your inbox.",
-        );
+        setLocalError(null);
+        setInfo(FORGOT_SUCCESS);
+        return;
       }
+      // requestPasswordReset sets signInError; clear success copy so error shows.
+      setInfo(null);
     });
   };
 
@@ -521,6 +526,26 @@ export function SignInScreen({
         >
           {subtitle}
         </Text>
+        {info && !handOffActive ? (
+          <Text
+            testID="forgot-password-sent"
+            accessibilityLabel={info}
+            accessibilityRole="text"
+            variant="secondary"
+            style={{ color: VIDEO_FG, textAlign: "center", marginTop: 8 }}
+          >
+            {info}
+          </Text>
+        ) : null}
+        {error && !handOffActive ? (
+          <Text
+            accessibilityRole="alert"
+            variant="secondary"
+            style={{ color: VIDEO_ERROR, textAlign: "center", marginTop: 8 }}
+          >
+            {error}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.fieldStage}>
@@ -619,26 +644,6 @@ export function SignInScreen({
             ) : null}
           </View>
         )}
-
-        {info && !handOffActive ? (
-          <Text
-            accessibilityRole="text"
-            variant="secondary"
-            style={{ color: VIDEO_MUTED, textAlign: "center" }}
-          >
-            {info}
-          </Text>
-        ) : null}
-
-        {error && !handOffActive ? (
-          <Text
-            accessibilityRole="alert"
-            variant="secondary"
-            style={{ color: VIDEO_ERROR, textAlign: "center" }}
-          >
-            {error}
-          </Text>
-        ) : null}
       </View>
 
       <View style={[styles.footer, { paddingBottom: 0 }]}>
@@ -651,6 +656,7 @@ export function SignInScreen({
               clearMessages();
               setFlow("forgot");
               setStep("email");
+              // Keep the email already entered on the password step.
               setPassword("");
               setConfirmPassword("");
             }}
@@ -862,6 +868,26 @@ export function SignInScreen({
             >
               {subtitle}
             </Text>
+            {info && !handOffActive ? (
+              <Text
+                testID="forgot-password-sent"
+                accessibilityLabel={info}
+                accessibilityRole="text"
+                variant="secondary"
+                className="mt-2 text-center"
+              >
+                {info}
+              </Text>
+            ) : null}
+            {error && !handOffActive ? (
+              <Text
+                accessibilityRole="alert"
+                variant="secondary"
+                style={{ color: destructiveColor, textAlign: "center", marginTop: 8 }}
+              >
+                {error}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.fieldStage}>
@@ -957,26 +983,6 @@ export function SignInScreen({
                 ) : null}
               </View>
             )}
-
-            {info && !handOffActive ? (
-              <Text
-                accessibilityRole="text"
-                variant="secondary"
-                className="text-center"
-              >
-                {info}
-              </Text>
-            ) : null}
-
-            {error && !handOffActive ? (
-              <Text
-                accessibilityRole="alert"
-                variant="secondary"
-                style={{ color: destructiveColor, textAlign: "center" }}
-              >
-                {error}
-              </Text>
-            ) : null}
           </View>
 
           <View style={styles.footer}>
@@ -989,6 +995,7 @@ export function SignInScreen({
                   clearMessages();
                   setFlow("forgot");
                   setStep("email");
+                  // Keep the email already entered on the password step.
                   setPassword("");
                   setConfirmPassword("");
                 }}

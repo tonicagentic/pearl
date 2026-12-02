@@ -1,0 +1,8 @@
+appId: com.tonicagentic.pearl
+name: Finances — add group
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-finance-group.yaml

@@ -1,0 +1,6 @@
+# Wait through the signed-out intro until the gate CTAs are visible.
+appId: com.tonicagentic.pearl
+---
+- extendedWaitUntil:
+    visible: 'Continue with Email|Continue with Apple'
+    timeout: 120000

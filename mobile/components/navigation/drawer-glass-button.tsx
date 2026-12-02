@@ -8,10 +8,12 @@ import { usePearlCardBackground } from "@/src/navigation-theme";
 /** Circular liquid-glass control matching ScreenChrome toolbar discs. */
 export function DrawerGlassButton({
   accessibilityLabel,
+  testID,
   onPress,
   children,
 }: {
   readonly accessibilityLabel: string;
+  readonly testID?: string;
   readonly onPress?: () => void;
   readonly children: ReactNode;
 }) {
@@ -37,6 +39,7 @@ export function DrawerGlassButton({
       <View
         accessible
         accessibilityLabel={accessibilityLabel}
+        testID={testID}
         style={styles.hit}
       >
         {inner}
@@ -48,6 +51,7 @@ export function DrawerGlassButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      testID={testID}
       hitSlop={8}
       onPress={onPress}
       style={({ pressed }) => [styles.hit, pressed ? styles.pressed : null]}

@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Settings — pick a model
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Models"
+- tapOn: "Models"
+- assertVisible: "Model"
+- tapOn:
+    text: "Model"
+    optional: true

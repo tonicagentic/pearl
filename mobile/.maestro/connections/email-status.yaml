@@ -1,0 +1,9 @@
+appId: com.tonicagentic.pearl
+name: Connections — email screen status
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- tapOn: "Email"
+- assertVisible: 'Email|Connected|Status|Gmail'

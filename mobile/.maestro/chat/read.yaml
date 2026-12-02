@@ -1,0 +1,25 @@
+appId: com.tonicagentic.pearl
+name: Chat — history lists thread
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn:
+    text: "New chat"
+- inputText: "E2E history marker"
+- tapOn:
+    text: "Send message"
+- extendedWaitUntil:
+    visible: "E2E history marker"
+    timeout: 20000
+- runFlow: ../subflows/open-drawer.yaml
+- extendedWaitUntil:
+    visible: "E2E history marker"
+    timeout: 15000
+- tapOn:
+    text: "See all"
+- extendedWaitUntil:
+    visible: "History"
+    timeout: 15000
+- assertVisible: "E2E history marker"

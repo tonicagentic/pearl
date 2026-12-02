@@ -24,6 +24,8 @@ export type SettingsSecureFieldProps = {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
   readonly placeholder?: string;
+  /** XCTest / Maestro id. */
+  readonly testID?: string;
 };
 
 export type SettingsButtonProps = {
@@ -34,6 +36,8 @@ export type SettingsButtonProps = {
   readonly variant?: "bordered" | "plain" | "borderedProminent";
   /** Wrap in Host for use outside SettingsForm (SheetScaffold list screens). */
   readonly hosted?: boolean;
+  /** XCTest / Maestro id (maps to SwiftUI accessibilityIdentifier on iOS). */
+  readonly testID?: string;
 };
 
 export type SettingsPickerOptionItem = {
@@ -59,4 +63,6 @@ export type SettingsLabeledValueProps = {
 export type SettingsFormTextProps = {
   readonly children: string;
   readonly tone?: "default" | "secondary" | "destructive";
+  readonly accessibilityLabel?: string;
+  readonly testID?: string;
 };

@@ -1,0 +1,35 @@
+# Create a project named ${E2E_PROJECT} via home overview New → Project.
+appId: com.tonicagentic.pearl
+---
+- runFlow: open-drawer.yaml
+- tapOn: "Projects"
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      visible: "New project"
+    commands:
+      - tapOn: "New project"
+- runFlow:
+    when:
+      notVisible: "Project name"
+      visible: "New"
+    commands:
+      - tapOn: "New"
+      - extendedWaitUntil:
+          visible: "Project"
+          timeout: 10000
+      - tapOn: "Project"
+- extendedWaitUntil:
+    visible: "Project name"
+    timeout: 10000
+- tapOn: "Project name"
+- inputText: "${E2E_PROJECT}"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Create project"
+    timeout: 10000
+- tapOn: "Create project"
+- extendedWaitUntil:
+    visible: "${E2E_PROJECT}"
+    timeout: 20000

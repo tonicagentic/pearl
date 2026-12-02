@@ -1,0 +1,28 @@
+appId: com.tonicagentic.pearl
+name: Tasks — delete
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-task.yaml
+- swipe:
+    from:
+      text: "Expand ${E2E_TASK}"
+    direction: LEFT
+- swipe:
+    from:
+      text: ".*${E2E_TASK}.*"
+    direction: LEFT
+    optional: true
+- tapOn:
+    text: "Delete task"
+    optional: true
+- tapOn:
+    text: "Delete"
+    optional: true
+- runFlow:
+    when:
+      visible: "Delete task?"
+    commands:
+      - tapOn: "Delete"
+- assertNotVisible: ".*${E2E_TASK}.*"

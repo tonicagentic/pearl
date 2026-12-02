@@ -167,6 +167,7 @@ export function DrawerNavFooter({
         <View style={styles.row}>
           <DrawerGlassButton
             accessibilityLabel={isAnonymous ? "Sign in" : "Settings"}
+            testID={isAnonymous ? "e2e-sign-in" : "e2e-open-settings"}
             onPress={onProfilePress}
           >
             {isAnonymous ? (

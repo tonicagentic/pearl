@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Connections — Better Stack connect cycle
+tags:
+  - sandbox
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- scrollUntilVisible:
+    element: "Better Stack"
+- tapOn:
+    text: "Connect"
+    below: "Better Stack"
+- extendedWaitUntil:
+    visible: 'Connected|Connect|Opening…'
+    timeout: 180000

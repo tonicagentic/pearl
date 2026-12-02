@@ -1,0 +1,12 @@
+appId: com.tonicagentic.pearl
+name: Finances — month overview
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Finances"
+- extendedWaitUntil:
+    visible: 'Finances|Spend|This month|Income|Accounts'
+    timeout: 20000

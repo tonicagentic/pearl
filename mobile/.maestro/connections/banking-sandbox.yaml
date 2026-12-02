@@ -1,0 +1,24 @@
+appId: com.tonicagentic.pearl
+name: Connections — banking sandbox bank
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Banking"
+- tapOn: "Banking"
+- runFlow:
+    when:
+      visible: "Create entity"
+    commands:
+      - tapOn: "Create entity"
+- tapOn:
+    text: "Add sandbox bank"
+    optional: true
+- tapOn:
+    text: "Sync"
+    optional: true
+- tapOn:
+    text: "Remove"
+    optional: true

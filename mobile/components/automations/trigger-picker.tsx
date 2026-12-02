@@ -37,8 +37,9 @@ export function TriggerPickerModal({
       onRequestClose={onClose}
     >
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss"
+        // Keep the dimmed backdrop from swallowing sheet row a11y (Maestro /
+        // VoiceOver otherwise only see "Dismiss").
+        accessible={false}
         className="flex-1 justify-end bg-foreground/40"
         onPress={onClose}
       >

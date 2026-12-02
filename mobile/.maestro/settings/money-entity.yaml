@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Settings — money add entity
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Tax"
+- tapOn: "Tax"
+- tapOn: "Entities"
+- tapOn: "Name"
+- inputText: "${E2E_ENTITY}"
+- tapOn: "Add entity"
+- assertVisible: "${E2E_ENTITY}"

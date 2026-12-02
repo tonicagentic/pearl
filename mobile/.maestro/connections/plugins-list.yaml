@@ -1,0 +1,40 @@
+appId: com.tonicagentic.pearl
+name: Connections — plugins catalog labels
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- assertVisible:
+    text: "Gmail"
+    optional: true
+- assertVisible:
+    text: "Google Calendar"
+    optional: true
+- assertVisible:
+    text: "Google Drive"
+    optional: true
+- assertVisible:
+    text: "GitHub"
+    optional: true
+- assertVisible:
+    text: "Vercel"
+    optional: true
+- assertVisible:
+    text: "Expo"
+    optional: true
+- assertVisible:
+    text: "Neon"
+    optional: true
+- assertVisible:
+    text: "Better Stack"
+    optional: true
+- assertVisible:
+    text: "Xero"
+    optional: true
+- assertVisible:
+    text: "Tempo"
+    optional: true
+- assertVisible:
+    text: "Google Sheets"
+    optional: true

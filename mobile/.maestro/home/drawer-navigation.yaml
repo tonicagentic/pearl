@@ -1,0 +1,44 @@
+appId: com.tonicagentic.pearl
+name: Home — drawer reaches workspace pages
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- assertVisible: "Home"
+- assertVisible: "Projects"
+- assertVisible: "Goals"
+- assertVisible: "Tasks"
+- assertVisible: "Automations"
+- assertVisible: "Library"
+- assertVisible: "Finances"
+- tapOn: "Projects"
+- extendedWaitUntil:
+    visible: 'Projects|New project|Create'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Goals"
+- extendedWaitUntil:
+    visible: 'Goals|Create a goal'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Tasks"
+- extendedWaitUntil:
+    visible: 'Tasks|Inbox|What needs doing\?'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Automations"
+- extendedWaitUntil:
+    visible: 'Automations|New'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Library"
+- extendedWaitUntil:
+    visible: 'Library|Notes'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Finances"
+- extendedWaitUntil:
+    visible: 'Finances|Spend|This month'
+    timeout: 15000

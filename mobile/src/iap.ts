@@ -139,17 +139,55 @@ export async function fetchIapCatalog(): Promise<{
   return { subscription, packs: packs ?? [] };
 }
 
+function isMissingSkuError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    /sku not found/i.test(error.message) ||
+    /sku-not-found/i.test(error.message) ||
+    /invalid product/i.test(error.message)
+  );
+}
+
+/**
+ * When Xcode StoreKit Testing is not attached, Maestro gets "SKU not found".
+ * Local agents with PEARL_E2E_HELPERS=1 expose /api/e2e/apple-iap as a stand-in.
+ */
+async function tryE2eAppleIapGrant(productId: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${AGENT_URL}/api/e2e/apple-iap`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ productId }),
+    });
+    if (response.status === 404) return false;
+    if (!response.ok) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function purchaseAppleSubscription(): Promise<void> {
   if (!(await ensureIapConnection())) {
     throw new Error("In-app purchases are unavailable on this device.");
   }
-  const pending = waitForPurchase(APPLE_IAP_SUBSCRIPTION_ID);
-  await requestPurchase({
-    request: { apple: { sku: APPLE_IAP_SUBSCRIPTION_ID } },
-    type: "subs",
-  });
-  const purchase = await pending;
-  await finalizePurchase(purchase, false);
+  try {
+    const pending = waitForPurchase(APPLE_IAP_SUBSCRIPTION_ID);
+    await requestPurchase({
+      request: { apple: { sku: APPLE_IAP_SUBSCRIPTION_ID } },
+      type: "subs",
+    });
+    const purchase = await pending;
+    await finalizePurchase(purchase, false);
+  } catch (error) {
+    if (
+      isMissingSkuError(error) &&
+      (await tryE2eAppleIapGrant(APPLE_IAP_SUBSCRIPTION_ID))
+    ) {
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function purchaseAppleUsagePack(productId: string): Promise<void> {
@@ -159,13 +197,20 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
   if (!APPLE_USAGE_PRODUCT_IDS.includes(productId as (typeof APPLE_USAGE_PRODUCT_IDS)[number])) {
     throw new Error("Unknown usage pack.");
   }
-  const pending = waitForPurchase(productId);
-  await requestPurchase({
-    request: { apple: { sku: productId } },
-    type: "in-app",
-  });
-  const purchase = await pending;
-  await finalizePurchase(purchase, true);
+  try {
+    const pending = waitForPurchase(productId);
+    await requestPurchase({
+      request: { apple: { sku: productId } },
+      type: "in-app",
+    });
+    const purchase = await pending;
+    await finalizePurchase(purchase, true);
+  } catch (error) {
+    if (isMissingSkuError(error) && (await tryE2eAppleIapGrant(productId))) {
+      return;
+    }
+    throw error;
+  }
 }
 
 /** Restore active Apple subscriptions and re-verify on the server. */

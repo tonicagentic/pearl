@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Connections — Connect handoff starts
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- scrollUntilVisible:
+    element: "Connect"
+    optional: true
+- tapOn:
+    text: "Connect"
+    index: 0
+- extendedWaitUntil:
+    visible: 'Opening…|Connect|Connected|Cancel'
+    timeout: 30000

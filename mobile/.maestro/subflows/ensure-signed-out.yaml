@@ -1,0 +1,70 @@
+# Reach the signed-out gate from whatever chrome the previous flow left open.
+# clearState is forbidden (uninstalls the Expo development client).
+#
+# iOS Alert.alert puts a second "Sign out" node on screen; Maestro's text index
+# is unreliable across tree orders, so confirm via the alert button point.
+appId: com.tonicagentic.pearl
+---
+- runFlow:
+    when:
+      visible: "Sign out of Pearl?"
+    commands:
+      - tapOn:
+          point: "68%,56%"
+- runFlow:
+    when:
+      visible: "Skip walkthrough"
+    commands:
+      - tapOn: "Skip walkthrough"
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+# Already on the gate — nothing to do
+- runFlow:
+    when:
+      visible: "Continue with Email"
+    commands:
+      - assertVisible: "Continue with Email"
+# Leave nested/stranded settings so drawer chrome returns
+- runFlow:
+    when:
+      notVisible: "Continue with Email"
+      visible: "Close settings"
+    commands:
+      - tapOn: "Close settings"
+      - waitForAnimationToEnd:
+          timeout: 3000
+- repeat:
+    times: 4
+    commands:
+      - runFlow:
+          when:
+            notVisible: "Continue with Email"
+            notVisible: "Open menu"
+            visible: "Back"
+          commands:
+            - tapOn: "Back"
+            - waitForAnimationToEnd:
+                timeout: 2000
+# Home / drawer → Settings → Sign out
+- runFlow:
+    when:
+      notVisible: "Continue with Email"
+    commands:
+      - runFlow: open-settings.yaml
+      - scrollUntilVisible:
+          element: "Sign out"
+          direction: DOWN
+          timeout: 25000
+      - tapOn: "Sign out"
+      - extendedWaitUntil:
+          visible: "Sign out of Pearl?"
+          timeout: 10000
+      - tapOn:
+          point: "68%,56%"
+# Make sure we actually landed on the gate before account flows continue.
+- extendedWaitUntil:
+    visible: 'Continue with Email|Continue with Apple'
+    timeout: 60000

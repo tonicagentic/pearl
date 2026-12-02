@@ -1,0 +1,14 @@
+appId: com.tonicagentic.pearl
+name: Settings — identity display name
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- runFlow: ../subflows/open-account-settings.yaml
+- tapOn: "Name"
+- eraseText
+- inputText: "E2E Name"
+- tapOn: "Save name"
+- assertVisible: 'Saved|Save name|E2E Name'

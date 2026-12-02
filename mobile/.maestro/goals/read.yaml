@@ -1,0 +1,24 @@
+appId: com.tonicagentic.pearl
+name: Goals — open detail
+tags:
+  - core
+---
+
+# Soft: open existing goal when present; otherwise assert hub create chrome.
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: "Goals"
+- extendedWaitUntil:
+    visible: 'Create a goal|New goal|Goals'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "${E2E_GOAL}"
+    commands:
+      - tapOn: "${E2E_GOAL}"
+      - assertVisible: "${E2E_GOAL}"
+- runFlow:
+    when:
+      notVisible: "${E2E_GOAL}"
+    commands:
+      - assertVisible: 'Create a goal|New goal'

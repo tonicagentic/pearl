@@ -1,0 +1,53 @@
+# Launch Pearl and attach to the local Metro bundler.
+# Used by launch-fresh (gate flows) and signed-in-ready only when no app chrome
+# is already visible. clearState uninstalls the Expo dev client — never use it.
+# Prefer stopApp:false so an Xcode-attached StoreKit Testing session (billing)
+# survives; clear-stranded-chrome recovers modal/drawer leftovers.
+appId: com.tonicagentic.pearl
+---
+- launchApp:
+    stopApp: false
+- openLink: pearl://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081
+- waitForAnimationToEnd:
+    timeout: 10000
+- runFlow:
+    when:
+      visible: "This is the developer menu"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Runtime version:"
+    commands:
+      - runFlow:
+          when:
+            visible: "Close"
+          commands:
+            - tapOn: "Close"
+      - runFlow:
+          when:
+            visible: "Runtime version:"
+          commands:
+            - tapOn:
+                point: "92%,8%"
+- runFlow:
+    when:
+      visible: "Reload"
+      notVisible: "Open menu"
+      notVisible: "Continue with Email"
+    commands:
+      - runFlow:
+          when:
+            visible: "Close"
+          commands:
+            - tapOn: "Close"
+      - runFlow:
+          when:
+            visible: "Reload"
+          commands:
+            - tapOn:
+                point: "92%,8%"
+- extendedWaitUntil:
+    visible: 'Continue with Email|Continue with Apple|Open menu|Skip|Ask Pearl|Today|Sign out of Pearl?|Search settings|Skip walkthrough|History|Recent chats|Home|Development servers|Unable to resolve|Something went wrong'
+    timeout: 120000
+

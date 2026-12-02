@@ -1,0 +1,8 @@
+appId: com.tonicagentic.pearl
+name: Projects — create
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-project.yaml

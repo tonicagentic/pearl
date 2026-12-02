@@ -1,0 +1,34 @@
+# Sign in with E2E_EMAIL / E2E_PASSWORD (existing account).
+# If the host has no user yet, complete the create-password branch instead.
+appId: com.tonicagentic.pearl
+---
+- tapOn: "Continue with Email"
+- tapOn: "Email address"
+- eraseText
+- inputText: ${E2E_EMAIL}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: 'Enter your password|Create a password'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "Create a password"
+    commands:
+      - tapOn: "Password"
+      - eraseText
+      - inputText: ${E2E_PASSWORD}
+      - tapOn: "Confirm password"
+      - eraseText
+      - inputText: ${E2E_PASSWORD}
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Enter your password"
+    commands:
+      - tapOn: "Password"
+      - eraseText
+      - inputText: ${E2E_PASSWORD}
+      - tapOn: "Continue"
+- extendedWaitUntil:
+    visible: 'Skip|Open menu|Ask Pearl|Today|Skip walkthrough'
+    timeout: 60000

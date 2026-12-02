@@ -1,0 +1,36 @@
+appId: com.tonicagentic.pearl
+name: Billing — purchase $25 usage credits
+tags:
+  - billing
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Billing"
+- tapOn: "Billing"
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-upgrade"
+    commands:
+      - tapOn:
+          id: "e2e-billing-upgrade"
+      - runFlow: ../subflows/storekit-confirm.yaml
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-subscribe"
+    commands:
+      - tapOn:
+          id: "e2e-billing-subscribe"
+      - runFlow: ../subflows/storekit-confirm.yaml
+- extendedWaitUntil:
+    visible:
+      id: "e2e-billing-pack-25"
+    timeout: 120000
+- tapOn:
+    id: "e2e-billing-pack-25"
+- runFlow: ../subflows/storekit-confirm.yaml
+- extendedWaitUntil:
+    visible: 'Usage credits added.|Prepaid credits|$25.00'
+    timeout: 120000

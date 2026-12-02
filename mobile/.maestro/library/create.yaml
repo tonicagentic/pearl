@@ -1,0 +1,8 @@
+appId: com.tonicagentic.pearl
+name: Library — create note
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-note.yaml

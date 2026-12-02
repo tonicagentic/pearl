@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Account — guest chat limit card
+tags:
+  - core
+---
+
+# Soft-skip: full guest+thread path needs anonymous chat. Assert signed-out gate only.
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- assertVisible: "Continue with Email"
+- runFlow:
+    when:
+      visible: "Sign in to chat more"
+    commands:
+      - assertVisible: "Sign in to chat more"

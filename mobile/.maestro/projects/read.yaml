@@ -1,0 +1,12 @@
+appId: com.tonicagentic.pearl
+name: Projects — open detail
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-project.yaml
+- tapOn: "${E2E_PROJECT}"
+- extendedWaitUntil:
+    visible: 'Status|Notes|Files|${E2E_PROJECT}'
+    timeout: 20000

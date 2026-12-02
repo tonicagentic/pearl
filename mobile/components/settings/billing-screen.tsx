@@ -2,6 +2,8 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Linking, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
+// RN form so Maestro can hit Upgrade / packs by testID (SwiftUI Form Host
+// often omits accessibilityIdentifier from the XCTest tree).
 import {
   SettingsButton,
   SettingsField,
@@ -9,7 +11,7 @@ import {
   SettingsFormText,
   SettingsLabeledValue,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/settings/native/settings-form-rn";
 import {
   fetchBillingStatus,
   startBillingCheckout,
@@ -139,6 +141,7 @@ export function BillingScreen() {
         openWebUrlExternally(await startBillingCheckout());
       }
     } catch (cause) {
+      setHint(null);
       setError(cause instanceof Error ? cause.message : "Could not start checkout.");
     } finally {
       setPending(null);
@@ -174,6 +177,7 @@ export function BillingScreen() {
         await refresh();
         setHint("Usage credits added.");
       } catch (cause) {
+        setHint(null);
         setError(
           cause instanceof Error ? cause.message : "Could not buy usage credits.",
         );
@@ -322,7 +326,10 @@ export function BillingScreen() {
           }
         >
           <SettingsLabeledValue label="Current" value="Friend trial" />
-          <SettingsLabeledValue label="Upgrade" value="Pearl Monthly · $29.99" />
+          <SettingsLabeledValue
+            label="Pearl Monthly"
+            value="$29.99/mo"
+          />
         </SettingsSection>
       ) : null}
 
@@ -337,6 +344,9 @@ export function BillingScreen() {
           }
         >
           <SettingsButton
+            testID={
+              status.trial ? "e2e-billing-upgrade" : "e2e-billing-subscribe"
+            }
             disabled={pending !== null}
             label={
               pending === "checkout"
@@ -355,6 +365,7 @@ export function BillingScreen() {
           />
           {Platform.OS === "ios" ? (
             <SettingsButton
+              testID="e2e-billing-restore"
               disabled={pending !== null}
               label={pending === "restore" ? "Restoring…" : "Restore purchases"}
               onPress={() => void restore()}
@@ -376,6 +387,13 @@ export function BillingScreen() {
           {APPLE_USAGE_PACKS.map((pack) => (
             <SettingsButton
               key={pack.productId}
+              testID={
+                pack.productId === "pearl_usage_10"
+                  ? "e2e-billing-pack-10"
+                  : pack.productId === "pearl_usage_25"
+                    ? "e2e-billing-pack-25"
+                    : "e2e-billing-pack-50"
+              }
               disabled={pending !== null}
               label={
                 pending === "pack" ? "Purchasing…" : pack.label
@@ -416,6 +434,7 @@ export function BillingScreen() {
       {status.hasPortal || status.paymentProvider === "apple" ? (
         <SettingsSection>
           <SettingsButton
+            testID="e2e-billing-manage"
             disabled={pending !== null}
             label={
               pending === "portal"
@@ -428,6 +447,7 @@ export function BillingScreen() {
           />
           {Platform.OS === "ios" && status.paymentProvider === "apple" ? (
             <SettingsButton
+              testID="e2e-billing-restore"
               disabled={pending !== null}
               label={pending === "restore" ? "Restoring…" : "Restore purchases"}
               onPress={() => void restore()}
@@ -439,9 +459,23 @@ export function BillingScreen() {
       {status.message && !status.allowed && !status.exempt ? (
         <SettingsFormText tone="secondary">{status.message}</SettingsFormText>
       ) : null}
-      {hint ? <SettingsFormText tone="secondary">{hint}</SettingsFormText> : null}
+      {hint ? (
+        <SettingsFormText
+          tone="secondary"
+          accessibilityLabel={hint}
+          testID="e2e-billing-hint"
+        >
+          {hint}
+        </SettingsFormText>
+      ) : null}
       {error ? (
-        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+        <SettingsFormText
+          tone="destructive"
+          accessibilityLabel={error}
+          testID="e2e-billing-error"
+        >
+          {error}
+        </SettingsFormText>
       ) : null}
     </SettingsForm>
   );

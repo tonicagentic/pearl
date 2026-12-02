@@ -360,7 +360,7 @@ export function MailHomeScreen() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
         router.push({
           pathname: "/notes/[id]",
-          params: { id: note.id, returnTo: "/" },
+          params: { id: note.id, returnTo: "/library" },
         });
       })
       .catch((cause) => {

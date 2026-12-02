@@ -203,6 +203,13 @@ export const auth = betterAuth({
     // Fire-and-forget so timing attacks cannot infer whether the email exists;
     // Better Auth already runs this via runInBackgroundOrAwait.
     sendResetPassword: async ({ user, url }) => {
+      // Local Maestro fixtures capture the raw token before email send.
+      const { captureE2eResetUrl, e2eHelpersEnabled } = await import(
+        "@/lib/e2e/helpers"
+      );
+      if (e2eHelpersEnabled()) {
+        captureE2eResetUrl({ email: user.email, url });
+      }
       void sendPasswordResetEmail({ to: user.email, url }).catch((error) => {
         console.error("[auth] failed to send password reset email", error);
       });

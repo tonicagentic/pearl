@@ -1,0 +1,4 @@
+appId: com.tonicagentic.pearl
+---
+- tapOn:
+    text: "Open menu"

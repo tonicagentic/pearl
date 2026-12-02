@@ -1,0 +1,41 @@
+appId: com.tonicagentic.pearl
+name: Billing — subscribe from Settings
+tags:
+  - billing
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Billing"
+- tapOn: "Billing"
+- scrollUntilVisible:
+    element: "Restore purchases"
+    direction: DOWN
+    timeout: 25000
+    optional: true
+- scrollUntilVisible:
+    element: "Manage subscription"
+    direction: DOWN
+    timeout: 10000
+    optional: true
+# Already subscribed from a prior billing flow — done.
+- runFlow:
+    when:
+      visible: "Manage subscription"
+    commands:
+      - assertVisible: "Manage subscription"
+# Fresh trial — purchase Upgrade.
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-upgrade"
+    commands:
+      - tapOn:
+          id: "e2e-billing-upgrade"
+      - runFlow: ../subflows/storekit-confirm.yaml
+      - extendedWaitUntil:
+          visible: 'Subscription active.|Subscribed \(Apple\)|Manage subscription'
+          timeout: 120000
+- extendedWaitUntil:
+    visible: 'Subscription active.|Subscribed \(Apple\)|Manage subscription'
+    timeout: 30000

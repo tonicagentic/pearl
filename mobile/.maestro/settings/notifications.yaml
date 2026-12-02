@@ -1,0 +1,10 @@
+appId: com.tonicagentic.pearl
+name: Settings — notifications enable
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- tapOn: "Notifications"
+- assertVisible: 'Notifications|Enable|On|Off — enable in Settings'

@@ -1,0 +1,21 @@
+appId: com.tonicagentic.pearl
+name: Library — edit note and reopen
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-note.yaml
+- tapOn: "${E2E_NOTE}"
+- tapOn:
+    text: "Start writing"
+    optional: true
+- inputText: " body"
+- tapOn:
+    text: "Back"
+    optional: true
+- extendedWaitUntil:
+    visible: "${E2E_NOTE}"
+    timeout: 15000
+- tapOn: "${E2E_NOTE}"
+- assertVisible: "${E2E_NOTE}"

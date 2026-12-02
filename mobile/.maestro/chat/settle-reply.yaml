@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Chat — wait for settled assistant reply
+tags:
+  - llm
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn:
+    text: "New chat"
+- inputText: "Reply with exactly: e2e-ok"
+- tapOn:
+    text: "Send message"
+- extendedWaitUntil:
+    visible: "e2e-ok"
+    timeout: 120000

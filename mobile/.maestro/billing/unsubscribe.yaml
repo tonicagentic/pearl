@@ -1,0 +1,40 @@
+appId: com.tonicagentic.pearl
+name: Billing — manage subscription / unsubscribe
+tags:
+  - billing
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Billing"
+- tapOn: "Billing"
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-upgrade"
+    commands:
+      - tapOn:
+          id: "e2e-billing-upgrade"
+      - runFlow: ../subflows/storekit-confirm.yaml
+- runFlow:
+    when:
+      visible:
+        id: "e2e-billing-subscribe"
+    commands:
+      - tapOn:
+          id: "e2e-billing-subscribe"
+      - runFlow: ../subflows/storekit-confirm.yaml
+- scrollUntilVisible:
+    element: "Manage subscription"
+    direction: DOWN
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "e2e-billing-manage"
+    timeout: 30000
+- tapOn:
+    id: "e2e-billing-manage"
+# Opens App Store subscriptions (Safari or system sheet). Soft assert.
+- extendedWaitUntil:
+    visible: 'Subscriptions|Cancel Subscription|Pearl|Manage|Sign In|Account'
+    timeout: 60000

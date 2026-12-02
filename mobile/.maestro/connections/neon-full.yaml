@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Connections — Neon connect cycle
+tags:
+  - sandbox
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-plugins.yaml
+- scrollUntilVisible:
+    element: "Neon"
+- tapOn:
+    text: "Connect"
+    below: "Neon"
+- extendedWaitUntil:
+    visible: 'Connected|Connect|Opening…'
+    timeout: 180000

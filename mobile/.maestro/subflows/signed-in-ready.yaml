@@ -1,0 +1,58 @@
+# Ensure we are signed in with E2E_EMAIL.
+# Reuses the running app + SecureStore session — only cold-launches when no
+# usable chrome is on screen. Does not sign out.
+appId: com.tonicagentic.pearl
+---
+# Cold launch only when the process looks dead / on a blank Expo shell.
+- runFlow:
+    when:
+      notVisible: "Open menu"
+      notVisible: "Today"
+      notVisible: "Ask Pearl"
+      notVisible: "Continue with Email"
+      notVisible: "Search settings"
+      notVisible: "Skip walkthrough"
+      notVisible: "Inbox"
+      notVisible: "Models"
+      notVisible: "History"
+      notVisible: "Recent chats"
+      notVisible: "Home"
+      notVisible: "Runtime version:"
+      notVisible: "Back"
+      notVisible: "Close settings"
+    commands:
+      - runFlow: launch-app.yaml
+- runFlow: clear-stranded-chrome.yaml
+- runFlow:
+    when:
+      visible: "Continue with Email"
+    commands:
+      - runFlow: sign-in-with-env.yaml
+      - runFlow: dismiss-walkthrough.yaml
+# Cold-launch recovery only when still no home *and* no settings/history chrome.
+- runFlow:
+    when:
+      notVisible: "Open menu"
+      notVisible: "Today"
+      notVisible: "Ask Pearl"
+      notVisible: "Continue with Email"
+      notVisible: "Skip walkthrough"
+      notVisible: "Search settings"
+      notVisible: "Close settings"
+      notVisible: "Appearance"
+      notVisible: "History"
+      notVisible: "Recent chats"
+      notVisible: "Home"
+    commands:
+      - runFlow: launch-app.yaml
+      - runFlow: clear-stranded-chrome.yaml
+      - runFlow:
+          when:
+            visible: "Continue with Email"
+          commands:
+            - runFlow: sign-in-with-env.yaml
+            - runFlow: dismiss-walkthrough.yaml
+- extendedWaitUntil:
+    visible: 'Open menu|Today|Ask Pearl|Skip walkthrough|Search settings|Close settings|History|Recent chats|Home'
+    timeout: 60000
+- runFlow: dismiss-walkthrough.yaml

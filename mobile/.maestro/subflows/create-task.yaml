@@ -1,0 +1,48 @@
+# Create a task named ${E2E_TASK} from the home overview Tasks page.
+# Drawer hubs are carousel pages on `/` — use the trailing New menu.
+appId: com.tonicagentic.pearl
+---
+- runFlow: open-drawer.yaml
+- tapOn: "Tasks"
+- waitForAnimationToEnd:
+    timeout: 3000
+- extendedWaitUntil:
+    visible: 'Inbox|Today|New'
+    timeout: 15000
+# Dev menu can steal the first New tap — dismiss then open create sheet.
+- runFlow:
+    when:
+      visible: "Runtime version:"
+    commands:
+      - tapOn: "Close"
+- tapOn: "New"
+- runFlow:
+    when:
+      visible: "Runtime version:"
+    commands:
+      - tapOn: "Close"
+      - tapOn: "New"
+- extendedWaitUntil:
+    visible: 'Task|Cancel'
+    timeout: 10000
+- tapOn: "Task"
+- extendedWaitUntil:
+    visible: "What needs doing?"
+    timeout: 10000
+- tapOn:
+    text: "Task title"
+    optional: true
+- tapOn:
+    text: "What needs doing?"
+    optional: true
+- inputText: "${E2E_TASK}"
+- tapOn: "Create task"
+# Hub only shows bucket counts (a11y "Inbox, N") — open Inbox to see the row.
+- extendedWaitUntil:
+    visible: "Inbox.*"
+    timeout: 15000
+- tapOn: "Inbox.*"
+# Collapsed rows use a11y "Expand ${title}".
+- extendedWaitUntil:
+    visible: ".*${E2E_TASK}.*"
+    timeout: 20000

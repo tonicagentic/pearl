@@ -1,0 +1,64 @@
+# Leave settings: pop nested screens then dismiss the modal.
+appId: com.tonicagentic.pearl
+---
+- repeat:
+    times: 5
+    commands:
+      - runFlow:
+          when:
+            visible: "Back"
+            notVisible: "Close settings"
+          commands:
+            - tapOn:
+                id: "e2e-settings-back"
+                optional: true
+            - tapOn:
+                text: "Back"
+                optional: true
+            - waitForAnimationToEnd:
+                timeout: 2000
+- runFlow:
+    when:
+      visible:
+        id: "e2e-close-settings"
+    commands:
+      - tapOn:
+          id: "e2e-close-settings"
+- runFlow:
+    when:
+      visible: "Close settings"
+    commands:
+      - tapOn: "Close settings"
+- runFlow:
+    when:
+      visible: "Search settings"
+      notVisible: "Open menu"
+    commands:
+      - tapOn:
+          id: "e2e-close-settings"
+          optional: true
+      - tapOn:
+          text: "Close settings"
+          optional: true
+# Closing the profile modal can leave the drawer open over home.
+- runFlow:
+    when:
+      visible: "Close drawer"
+    commands:
+      - tapOn: "Close drawer"
+      - waitForAnimationToEnd:
+          timeout: 2000
+- runFlow:
+    when:
+      visible: "Recent chats"
+      notVisible: "Open menu"
+    commands:
+      - tapOn:
+          text: "Close drawer"
+          optional: true
+      - tapOn:
+          point: "92%,50%"
+          optional: true
+- extendedWaitUntil:
+    visible: 'Open menu|Today|Ask Pearl|Continue with Email|Home|Chat'
+    timeout: 20000

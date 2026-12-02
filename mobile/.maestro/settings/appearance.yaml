@@ -1,0 +1,21 @@
+appId: com.tonicagentic.pearl
+name: Settings — appearance System/Light/Dark
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- tapOn: "Appearance"
+- assertVisible: "Theme"
+- tapOn: "Appearance"
+# SettingsPicker options from theme-preference.ts
+- tapOn:
+    text: "Dark"
+    optional: true
+- tapOn:
+    text: "Light"
+    optional: true
+- tapOn:
+    text: "System"
+    optional: true
+- assertVisible: "Appearance"

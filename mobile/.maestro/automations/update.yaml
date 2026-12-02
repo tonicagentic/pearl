@@ -1,0 +1,19 @@
+appId: com.tonicagentic.pearl
+name: Automations — rename and toggle
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-automation.yaml
+- tapOn: "${E2E_AUTOMATION}"
+- extendedWaitUntil:
+    visible: "Automation Name"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Save"
+    timeout: 15000
+- tapOn: "Automation Name"
+- eraseText
+- inputText: "${E2E_AUTOMATION} edited"
+- tapOn: "Save"
+- assertVisible: "${E2E_AUTOMATION} edited"

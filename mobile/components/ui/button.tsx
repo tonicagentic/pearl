@@ -50,9 +50,12 @@ export function Button({
   const textColor =
     quiet || secondary ? foregroundColor : buttonTextColor;
 
+  const accessibleLabel = loading ? (loadingLabel ?? label) : label;
+
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibleLabel}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={cn(
         "items-center justify-center active:opacity-90",

@@ -1,0 +1,22 @@
+appId: com.tonicagentic.pearl
+name: Settings — money save home
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Lifestyle"
+- tapOn: "Lifestyle"
+- tapOn: "Homes"
+- tapOn:
+    text: "Add home"
+    optional: true
+- tapOn:
+    text: "Address line 1"
+    optional: true
+- inputText: "1 E2E Street"
+- tapOn:
+    text: "Save home"
+    optional: true

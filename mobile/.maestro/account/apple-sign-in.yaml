@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Account — Apple Sign In
+tags:
+  - sandbox
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- tapOn:
+    id: ".*"
+    index: 0
+    optional: true
+# Native AppleAuthenticationButton — tap by coordinates fallback not portable.
+# Assert the control is present; completing Sign in with Apple needs a sandbox Apple ID.
+- assertVisible: "Continue with Email"

@@ -1,0 +1,13 @@
+appId: com.tonicagentic.pearl
+name: Settings — billing trial copy
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Billing"
+- tapOn: "Billing"
+- assertVisible: 'Pearl Monthly · $29.99|Upgrade|Subscribe|Restore purchases|Plan'
+- assertVisible: 'Restore purchases|Subscribe|Upgrade|Status'

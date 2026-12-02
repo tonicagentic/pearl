@@ -1,0 +1,102 @@
+{
+  "identifier" : "PearlE2E",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "10.0",
+      "familyShareable" : false,
+      "internalID" : "pearl_usage_10",
+      "localizations" : [
+        {
+          "description" : "$10 of Pearl usage credits",
+          "displayName" : "$10 usage credits",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "pearl_usage_10",
+      "referenceName" : "Usage 10",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "25.0",
+      "familyShareable" : false,
+      "internalID" : "pearl_usage_25",
+      "localizations" : [
+        {
+          "description" : "$25 of Pearl usage credits",
+          "displayName" : "$25 usage credits",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "pearl_usage_25",
+      "referenceName" : "Usage 25",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "50.0",
+      "familyShareable" : false,
+      "internalID" : "pearl_usage_50",
+      "localizations" : [
+        {
+          "description" : "$50 of Pearl usage credits",
+          "displayName" : "$50 usage credits",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "pearl_usage_50",
+      "referenceName" : "Usage 50",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "pearl_subs",
+      "localizations" : [
+
+      ],
+      "name" : "Pearl",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "pearl_monthly",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pearl Monthly with included usage",
+              "displayName" : "Pearl Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "pearl_monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Pearl Monthly",
+          "subscriptionGroupID" : "pearl_subs",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

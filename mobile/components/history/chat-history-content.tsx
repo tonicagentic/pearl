@@ -551,6 +551,7 @@ export function ChatHistoryListAndroid({
             {isDrawer && onSeeAll && rows.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="See all"
                 className="min-h-11 justify-center"
                 style={{ paddingHorizontal: DRAWER_ROW_PAD_X }}
                 onPress={onSeeAll}

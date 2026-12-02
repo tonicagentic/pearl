@@ -1,0 +1,12 @@
+appId: com.tonicagentic.pearl
+name: Chat — create new thread
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn:
+    text: "New chat"
+- extendedWaitUntil:
+    visible: 'Ask Pearl|Send message|Open menu|What can I help with\?'
+    timeout: 20000

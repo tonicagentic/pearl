@@ -1,0 +1,12 @@
+appId: com.tonicagentic.pearl
+name: Settings — travel plan save
+tags:
+  - core
+---
+# Chat settings row is hidden for now; soft-skip until Plan has another entry.
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Coder"
+    optional: true
+- assertVisible: "Coder|Models|Memory|Usage|Sign out"

@@ -14,6 +14,8 @@ import {
   useNativeState,
 } from "@expo/ui/swift-ui";
 import {
+  accessibilityIdentifier,
+  accessibilityLabel,
   buttonStyle,
   disabled,
   foregroundStyle,
@@ -89,6 +91,7 @@ export function SettingsSecureField({
   value,
   onChangeText,
   placeholder,
+  testID,
 }: SettingsSecureFieldProps) {
   const text = useNativeState(value);
   useEffect(() => {
@@ -101,6 +104,7 @@ export function SettingsSecureField({
         text={text}
         placeholder={placeholder}
         onTextChange={onChangeText}
+        modifiers={testID ? [accessibilityIdentifier(testID)] : []}
       />
     </LabeledContent>
   );
@@ -130,6 +134,7 @@ export function SettingsButton({
   destructive,
   variant = "bordered",
   hosted = false,
+  testID,
 }: SettingsButtonProps) {
   const button = (
     <Button
@@ -139,6 +144,7 @@ export function SettingsButton({
       modifiers={[
         buttonStyle(variant),
         ...(isDisabled ? [disabled(true)] : []),
+        ...(testID ? [accessibilityIdentifier(testID)] : []),
       ]}
     />
   );
@@ -180,6 +186,8 @@ export function SettingsPicker({
 export function SettingsFormText({
   children,
   tone = "default",
+  accessibilityLabel: a11yLabel,
+  testID,
 }: SettingsFormTextProps) {
   const style =
     tone === "destructive"
@@ -187,5 +195,16 @@ export function SettingsFormText({
       : tone === "secondary"
         ? foregroundStyle({ type: "hierarchical", style: "secondary" })
         : foregroundStyle({ type: "hierarchical", style: "primary" });
-  return <SwiftText modifiers={[style]}>{children}</SwiftText>;
+  const label = a11yLabel ?? children;
+  return (
+    <SwiftText
+      modifiers={[
+        style,
+        accessibilityLabel(label),
+        ...(testID ? [accessibilityIdentifier(testID)] : []),
+      ]}
+    >
+      {children}
+    </SwiftText>
+  );
 }

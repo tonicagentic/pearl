@@ -1,0 +1,48 @@
+appId: com.tonicagentic.pearl
+name: Account — delete account
+tags:
+  - core
+---
+
+- runFlow: ../subflows/launch-fresh.yaml
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- runFlow:
+    file: ../subflows/sign-up-with-vars.yaml
+    env:
+      EMAIL: ${E2E_DELETE_EMAIL}
+      PASSWORD: ${E2E_DELETE_PASSWORD}
+- runFlow: ../subflows/dismiss-walkthrough.yaml
+- runFlow: ../subflows/open-settings.yaml
+- runFlow:
+    when:
+      visible:
+        id: "e2e-open-account"
+    commands:
+      - tapOn:
+          id: "e2e-open-account"
+- runFlow:
+    when:
+      visible: "${E2E_DELETE_EMAIL}"
+      notVisible: "Delete account"
+    commands:
+      - tapOn: "${E2E_DELETE_EMAIL}"
+- extendedWaitUntil:
+    visible: "Delete account"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Delete account"
+- tapOn:
+    id: "e2e-delete-account"
+- extendedWaitUntil:
+    visible: "Delete your Pearl account?"
+    timeout: 15000
+- tapOn:
+    id: "e2e-delete-account-confirm"
+- runFlow: ../subflows/wait-for-sign-in-gate.yaml
+- runFlow:
+    file: ../subflows/sign-up-with-vars.yaml
+    env:
+      EMAIL: ${E2E_DELETE_EMAIL}
+      PASSWORD: ${E2E_DELETE_PASSWORD}
+- runFlow: ../subflows/dismiss-walkthrough.yaml
+- assertVisible: 'Open menu|Today|Message'

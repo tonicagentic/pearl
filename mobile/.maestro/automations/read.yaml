@@ -1,0 +1,9 @@
+appId: com.tonicagentic.pearl
+name: Automations — row visible
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-automation.yaml
+- assertVisible: "${E2E_AUTOMATION}"

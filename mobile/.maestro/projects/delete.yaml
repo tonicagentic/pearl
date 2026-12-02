@@ -1,0 +1,18 @@
+appId: com.tonicagentic.pearl
+name: Projects — delete
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-project.yaml
+- tapOn: "${E2E_PROJECT}"
+- tapOn:
+    text: "More"
+    optional: true
+- tapOn:
+    text: "Delete project"
+- extendedWaitUntil:
+    visible: 'Delete|Delete project?'
+    timeout: 10000
+- tapOn: "Delete"
+- assertNotVisible: "${E2E_PROJECT}"

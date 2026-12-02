@@ -1,0 +1,15 @@
+appId: com.tonicagentic.pearl
+name: Finances — rename group
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-finance-group.yaml
+- tapOn: "${E2E_GROUP}"
+- eraseText
+- inputText: "${E2E_GROUP} renamed"
+- tapOn: "Save group name"
+- extendedWaitUntil:
+    visible: "${E2E_GROUP} renamed"
+    timeout: 15000

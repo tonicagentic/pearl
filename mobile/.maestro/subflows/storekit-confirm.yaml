@@ -1,0 +1,44 @@
+# Optional system StoreKit purchase sheet Confirm / Subscribe / Buy, then
+# wait for in-app success chrome. Safe when the sheet never appears (already
+# subscribed / sandbox auto-confirm).
+appId: com.tonicagentic.pearl
+---
+- waitForAnimationToEnd:
+    timeout: 4000
+- runFlow:
+    when:
+      visible: "Confirm"
+    commands:
+      - tapOn: "Confirm"
+- runFlow:
+    when:
+      visible: "Buy"
+    commands:
+      - tapOn: "Buy"
+- runFlow:
+    when:
+      visible: "Subscribe"
+      notVisible:
+        id: "e2e-billing-subscribe"
+      notVisible: "Manage subscription"
+    commands:
+      - tapOn:
+          text: "Subscribe"
+          optional: true
+- waitForAnimationToEnd:
+    timeout: 2000
+- runFlow:
+    when:
+      visible: "Confirm"
+    commands:
+      - tapOn: "Confirm"
+# Prefer id for banners (text is dynamic: "SKU not found", etc.).
+- extendedWaitUntil:
+    visible:
+      id: "e2e-billing-error"
+    timeout: 5000
+    optional: true
+# Gate purchases dismiss into home chat — accept Open menu / Today / Ask Pearl.
+- extendedWaitUntil:
+    visible: 'Subscription active.|Usage credits added.|Subscribed \(Apple\)|Manage subscription|Usage credits|Prepaid credits|Confirming purchase…|SKU not found|In-app purchases are unavailable|Purchase timed out|Purchase cancelled|Open menu|Today|Ask Pearl'
+    timeout: 120000

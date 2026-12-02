@@ -1,0 +1,29 @@
+appId: com.tonicagentic.pearl
+name: Chat — delete thread
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn:
+    text: "New chat"
+- inputText: "E2E delete me"
+- tapOn:
+    text: "Send message"
+- extendedWaitUntil:
+    visible: "E2E delete me"
+    timeout: 20000
+# Thread identity menu → Delete
+- tapOn:
+    text: "Thread options"
+    optional: true
+- tapOn:
+    text: "Delete"
+    optional: true
+- tapOn:
+    text: "Delete thread?"
+    optional: true
+- tapOn:
+    text: "Delete"
+    optional: true

@@ -1,0 +1,11 @@
+appId: com.tonicagentic.pearl
+name: Library — delete note
+tags:
+  - core
+---
+
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-note.yaml
+- longPressOn: "${E2E_NOTE}"
+- tapOn: "Delete"
+- assertNotVisible: "${E2E_NOTE}"

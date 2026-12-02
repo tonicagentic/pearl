@@ -1,0 +1,18 @@
+# Sign up using EMAIL / PASSWORD env overrides (for dedicated signup/delete flows).
+appId: com.tonicagentic.pearl
+---
+- tapOn: "Continue with Email"
+- tapOn: "Email address"
+- inputText: ${EMAIL}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Create a password"
+    timeout: 15000
+- tapOn: "Password"
+- inputText: ${PASSWORD}
+- tapOn: "Confirm password"
+- inputText: ${PASSWORD}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: 'Skip|Open menu|Ask Pearl|Today'
+    timeout: 60000

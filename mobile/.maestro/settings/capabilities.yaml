@@ -1,0 +1,27 @@
+appId: com.tonicagentic.pearl
+name: Settings — capabilities create/edit/archive
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/open-settings.yaml
+- scrollUntilVisible:
+    element: "Capabilities"
+- tapOn: "Capabilities"
+- extendedWaitUntil:
+    visible: "New capability"
+    timeout: 15000
+- tapOn: "New capability"
+- extendedWaitUntil:
+    visible: "Name"
+    timeout: 10000
+- tapOn: "Name"
+- inputText: "E2E Capability"
+- tapOn:
+    text: "Summary"
+    optional: true
+- inputText: "E2E capability summary"
+- tapOn: "Save"
+- assertVisible: "E2E Capability"
+- tapOn: "Edit"
+- tapOn: "Archive"

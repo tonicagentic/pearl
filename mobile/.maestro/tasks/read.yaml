@@ -1,0 +1,16 @@
+appId: com.tonicagentic.pearl
+name: Tasks — open detail
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow: ../subflows/create-task.yaml
+- tapOn:
+    text: "Expand ${E2E_TASK}"
+    optional: true
+- tapOn:
+    text: ".*${E2E_TASK}.*"
+    optional: true
+- extendedWaitUntil:
+    visible: 'Notes|${E2E_TASK}|Complete task|Reopen task'
+    timeout: 15000
