@@ -41,8 +41,7 @@ function BandVisual({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-3xl border border-border",
-        "bg-[linear-gradient(160deg,var(--muted)_0%,oklch(0.96_0.01_80)_45%,oklch(0.94_0.02_50)_100%)]",
+        "relative overflow-hidden rounded-3xl border border-border bg-secondary",
         "p-5 sm:p-7",
         className,
       )}

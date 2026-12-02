@@ -39,23 +39,20 @@ export function HeroSection({
       <HeroStage
         copy={
           <div className="flex flex-col items-center">
+            <p className="mb-4 opacity-0">
+              <HeroBetaBadge />
+            </p>
             <h1 className={marketingType.display} style={{ perspective: 1200 }}>
               <span className="inline-block opacity-0">
-                An AI assistant for self-employed professionals.
+                Keep work and life in one place.
               </span>
             </h1>
             <p
               className={`mt-4 max-w-xl opacity-0 sm:mt-5 sm:max-w-2xl ${marketingType.body}`}
             >
-              Independence splits work and life across too many plates. Too much
-              stays in your head, or scattered across tools that add more to
-              track.
-            </p>
-            <p
-              className={`mt-3 max-w-xl opacity-0 sm:max-w-2xl ${marketingType.caption}`}
-            >
-              Built by someone who’s self-employed, for people with the same
-              kind of independence.
+              Pearl is an AI assistant for self-employed professionals. It
+              learns your world — chat, projects, finances, and the rest — so
+              less stays stuck in your head or scattered across tools.
             </p>
             <div className="mt-6 flex items-center justify-center gap-2 opacity-0 sm:mt-7 md:gap-3">
               <HeroActions onGetStarted={onGetStarted} />
@@ -71,8 +68,19 @@ export function HeroSection({
     <HeroStage
       copy={
         <div className="flex flex-col items-center">
+          <motion.p
+            animate={blurVisible}
+            className="mb-4"
+            initial={reduceMotion ? false : blurHidden}
+            transition={
+              reduceMotion ? { duration: 0 } : { duration: 0.8, ease: EASE }
+            }
+          >
+            <HeroBetaBadge />
+          </motion.p>
+
           <h1 className={marketingType.display} style={{ perspective: 1200 }}>
-            <HeroWords>An AI assistant for self-employed professionals.</HeroWords>
+            <HeroWords>Keep work and life in one place.</HeroWords>
           </h1>
 
           <motion.p
@@ -83,23 +91,9 @@ export function HeroSection({
               reduceMotion ? { duration: 0 } : { duration: 1.1, ease: EASE }
             }
           >
-            Independence splits work and life across too many plates. Too much
-            stays in your head, or scattered across tools that add more to
-            track.
-          </motion.p>
-
-          <motion.p
-            animate={blurVisible}
-            className={`mt-3 max-w-xl sm:max-w-2xl ${marketingType.caption}`}
-            initial={reduceMotion ? false : blurHidden}
-            transition={
-              reduceMotion
-                ? { duration: 0 }
-                : { duration: 1, ease: EASE, delay: 0.35 }
-            }
-          >
-            Built by someone who’s self-employed, for people with the same kind
-            of independence.
+            Pearl is an AI assistant for self-employed professionals. It learns
+            your world — chat, projects, finances, and the rest — so less stays
+            stuck in your head or scattered across tools.
           </motion.p>
 
           <motion.div
@@ -109,7 +103,7 @@ export function HeroSection({
             transition={
               reduceMotion
                 ? { duration: 0 }
-                : { duration: 1, ease: EASE, delay: 0.65 }
+                : { duration: 1, ease: EASE, delay: 0.45 }
             }
           >
             <HeroActions onGetStarted={onGetStarted} />
@@ -143,6 +137,14 @@ function HeroStage({
         </div>
       </MarketingContainer>
     </section>
+  );
+}
+
+function HeroBetaBadge() {
+  return (
+    <span className="inline-flex items-center rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+      Now in beta
+    </span>
   );
 }
 
