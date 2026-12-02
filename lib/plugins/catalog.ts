@@ -80,7 +80,7 @@ export type BuiltinPluginEntry = PluginCatalogEntry<BuiltinPluginId> & {
   readonly kind: "builtin";
 };
 
-export type CredentialPluginEntry = PluginCatalogEntry<string> & {
+export type CredentialPluginEntry = PluginCatalogEntry<CredentialPluginId> & {
   readonly kind: "credential";
 };
 
