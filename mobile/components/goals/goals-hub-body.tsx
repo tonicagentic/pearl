@@ -410,16 +410,6 @@ function GoalRow({
         >
           {goal.title}
         </Text>
-        {goal.notes ? (
-          <Text variant="secondary" className="mt-1" numberOfLines={3}>
-            {goal.notes}
-          </Text>
-        ) : null}
-        {goal.projectName ? (
-          <Text variant="caption" className="mt-1.5">
-            {goal.projectName}
-          </Text>
-        ) : null}
         {goal.targetDate ? (
           <View className="mt-2.5 rounded-xl border border-border/30 bg-background/60 px-3 py-2.5">
             <GoalTargetTimelineGraphic value={goal.targetDate} compact />
