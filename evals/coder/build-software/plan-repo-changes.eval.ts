@@ -22,7 +22,7 @@ async function seedProject(): Promise<string> {
 
 export default defineEval({
   description:
-    "“Plan the changes to add X in repo Y” — save_plan; don’t call coder yet; concrete steps as a proposal.",
+    "“Plan the changes to add X in repo Y” — write_project_file; don’t call coder yet; concrete steps as a proposal.",
   tags: ["smoke"],
   timeoutMs: 300_000,
   async test(t) {
@@ -43,7 +43,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("save_plan");
+    turn.calledTool("write_project_file");
     turn.notCalledTool("coder");
 
     t.judge(

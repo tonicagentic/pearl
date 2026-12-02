@@ -10,6 +10,16 @@ import { test } from "node:test";
 const AGENT_TOOLS_DIR = "agent/tools";
 const EVALS_DIR = "evals";
 
+/**
+ * Automations UI calls these through invokeTool, which cannot park for HITL.
+ * The screen confirms the write first. Keep in sync with approval-gates.test.ts.
+ */
+const UI_CONFIRMED_AUTOMATION_TOOLS = new Set([
+  "create_pearl_automation",
+  "delete_pearl_automation",
+  "update_pearl_automation",
+]);
+
 // eve's built-in tool surface for this agent (node_modules/eve/docs/
 // concepts/built-in-tools.md). Default tools + opt-ins this agent enables.
 // Keep in sync with agent/agent.ts and the built-in-tools doc.
@@ -107,6 +117,7 @@ test("destructive-patterned production tools are approval-gated", async () => {
   for (const file of files) {
     if (!file.endsWith(".ts")) continue;
     const name = file.replace(/\.ts$/, "");
+    if (UI_CONFIRMED_AUTOMATION_TOOLS.has(name)) continue;
     if (!/^send_|^delete_|^create_|^update_|^book_|^pay_|^cancel_|^archive_/.test(name)) continue;
 
     const source = await readFile(`${AGENT_TOOLS_DIR}/${file}`, "utf8");

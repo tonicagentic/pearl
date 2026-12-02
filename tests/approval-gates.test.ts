@@ -29,6 +29,18 @@ const fakeCtx = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   }) as never;
 
+/**
+ * Automations UI calls these through invokeTool, which cannot park for HITL.
+ * The screen confirms Create / Save / Delete before the call. A new
+ * create_/update_/delete_ tool still needs a gate — do not add names here
+ * unless that same UI constraint applies.
+ */
+const UI_CONFIRMED_AUTOMATION_TOOLS = new Set([
+  "create_pearl_automation",
+  "delete_pearl_automation",
+  "update_pearl_automation",
+]);
+
 /** Tool-name fragments that mark a tool as destructive. */
 const DESTRUCTIVE_PATTERNS: readonly RegExp[] = [
   /^send_/,
@@ -101,6 +113,7 @@ test("every destructive-patterned tool file declares an approval gate", async ()
 
   for (const file of files) {
     const name = file.replace(/\.ts$/, "");
+    if (UI_CONFIRMED_AUTOMATION_TOOLS.has(name)) continue;
     const isDestructive = DESTRUCTIVE_PATTERNS.some((pattern) =>
       pattern.test(name),
     );

@@ -44,3 +44,7 @@ yarn-error.*
 e2e-report/
 .maestro/.fixture.json
 .maestro/.maestro/
+
+# App Store listing can include the reviewer demo login. Do not commit it.
+store.config.json
+store/
