@@ -98,36 +98,6 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     1,
     "Creates a draft in the user's mailbox; a blind retry can double drafts — re-read the draft list first.",
   ),
-  list_icloud_calendar_accounts: policy(
-    true,
-    ["network", "timeout"],
-    2,
-    "DB read of linked iCloud calendar accounts, no side effect.",
-  ),
-  list_icloud_calendars: policy(
-    true,
-    ["network", "timeout"],
-    2,
-    "CalDAV calendar discovery read, no mutating side effect.",
-  ),
-  list_icloud_events: policy(
-    true,
-    ["network", "timeout"],
-    2,
-    "CalDAV event fetch in a time range, no mutating side effect.",
-  ),
-  search_icloud_events: policy(
-    true,
-    ["network", "timeout"],
-    2,
-    "CalDAV event fetch plus local filter, no mutating side effect.",
-  ),
-  get_icloud_event: policy(
-    true,
-    ["network", "timeout"],
-    2,
-    "CalDAV single-event read, no side effect.",
-  ),
   exa_agent_run: policy(
     false,
     [],

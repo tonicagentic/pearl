@@ -31,10 +31,10 @@ export type BuiltinPluginId =
   | "plan"
   | "tax";
 
-export type CredentialPluginId = "icloud-calendar";
+/** Reserved for non-OAuth credential plugins; none shipped for now. */
+export type CredentialPluginId = never;
 
 export type ComingSoonPluginId =
-  | "icloud-drive"
   | "pearl-cloud"
   | "postgres"
   | "shopify"
@@ -46,10 +46,14 @@ export type MarketplacePluginId =
   | AccountPluginId
   | TonicPluginId
   | BuiltinPluginId
-  | CredentialPluginId
   | ComingSoonPluginId;
 
-export type PluginMarkId = MarketplacePluginId | "sheets" | "xero";
+export type PluginMarkId =
+  | MarketplacePluginId
+  | "sheets"
+  | "xero"
+  | "icloud-calendar"
+  | "icloud-drive";
 
 export type PluginKind =
   | "account"
@@ -76,7 +80,7 @@ export type BuiltinPluginEntry = PluginCatalogEntry<BuiltinPluginId> & {
   readonly kind: "builtin";
 };
 
-export type CredentialPluginEntry = PluginCatalogEntry<CredentialPluginId> & {
+export type CredentialPluginEntry = PluginCatalogEntry<string> & {
   readonly kind: "credential";
 };
 
@@ -292,26 +296,9 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
 ] as const;
 
 /** Non-OAuth account plugins (Apple ID + app-specific password, etc.). */
-export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [
-  {
-    id: "icloud-calendar",
-    kind: "credential",
-    label: "iCloud Calendar",
-    detail: "Apple Calendar events and availability",
-    description:
-      "Connect iCloud Calendar with your Apple ID and an app-specific password so Pearl can read calendars, upcoming events, and availability from Apple Calendar. Credentials are encrypted at rest in Pearl’s database; the password is never shown again after you save it.",
-  },
-] as const;
+export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [];
 
 export const COMING_SOON_PLUGINS: readonly ComingSoonPluginEntry[] = [
-  {
-    id: "icloud-drive",
-    kind: "coming_soon",
-    label: "iCloud Drive",
-    detail: "Files and folders in iCloud",
-    description:
-      "iCloud Drive will connect here for files and folders you keep in Apple’s cloud. Connect is not available yet.",
-  },
   {
     id: "pearl-cloud",
     kind: "coming_soon",
@@ -371,12 +358,12 @@ export const PLUGIN_SECTIONS: readonly PluginSection[] = [
   {
     id: "calendar",
     title: "Calendar",
-    pluginIds: ["calendar", "icloud-calendar"],
+    pluginIds: ["calendar"],
   },
   {
     id: "storage",
     title: "Storage",
-    pluginIds: ["drive", "icloud-drive", "pearl-cloud"],
+    pluginIds: ["drive", "pearl-cloud"],
   },
   {
     id: "build",

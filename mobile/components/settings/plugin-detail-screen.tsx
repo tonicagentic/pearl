@@ -19,7 +19,6 @@ import {
 } from "../../../lib/plugins/capabilities";
 import {
   isConnectablePlugin,
-  isCredentialPlugin,
   type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
 
@@ -59,8 +58,7 @@ export function PluginDetailScreen({
           {plugin.description}
         </Text>
 
-        {(isConnectablePlugin(plugin) && plugin.connectionId === "calendar") ||
-        (isCredentialPlugin(plugin) && plugin.id === "icloud-calendar") ? (
+        {isConnectablePlugin(plugin) && plugin.connectionId === "calendar" ? (
           <CalendarManagePanel />
         ) : isConnectablePlugin(plugin) ? (
           plugin.connectionId === "gmail" ? (

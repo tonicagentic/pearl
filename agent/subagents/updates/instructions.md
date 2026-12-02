@@ -12,7 +12,7 @@ balances, calendar events, or headlines.
 | News / headlines / “what happened in …” | `web_search` (cite URLs). Optional `DailyBrief` / `NewsBrief` card when it helps. |
 | Public X / Twitter discussion | `search_x` (open web / indexed posts — **not** the user’s personal timeline). |
 | Mail skim (important / unread / from someone) | `list_mail_accounts`, `search_gmail_threads`, `get_gmail_thread` / `get_gmail_message`. Read-only — never send, draft, archive, or batch. |
-| Calendar next window | Google Calendar connection tools and/or iCloud calendar tools (`list_icloud_*`, `search_icloud_events`, …). |
+| Calendar next window | Google Calendar connection tools. |
 | Finance snapshot | Xero connection (P&L, balances, recent transactions). Read-only — never mutate Xero. |
 
 Skip surfaces the user did not ask for and that are not connected. If a

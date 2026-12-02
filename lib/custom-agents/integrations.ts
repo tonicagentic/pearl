@@ -1,7 +1,7 @@
 import { CONNECTION_IDS, type ConnectionId } from "../connections/catalog";
 
-/** Connection ids a custom agent may allowlist, plus iCloud calendar accounts. */
-export const AGENT_INTEGRATION_IDS = [...CONNECTION_IDS, "icloud"] as const;
+/** Connection ids a custom agent may allowlist. */
+export const AGENT_INTEGRATION_IDS = [...CONNECTION_IDS] as const;
 
 export type AgentIntegrationId = (typeof AGENT_INTEGRATION_IDS)[number];
 
@@ -17,7 +17,6 @@ export const AGENT_INTEGRATION_LABELS: Record<AgentIntegrationId, string> = {
   xero: "Xero",
   tempo: "Tempo",
   sheets: "Google Sheets",
-  icloud: "iCloud Calendar",
 };
 
 export function isAgentIntegrationId(

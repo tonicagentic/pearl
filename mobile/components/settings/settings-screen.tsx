@@ -3,27 +3,17 @@ import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   BellIcon,
-  BotIcon,
-  BrainIcon,
-  CalendarIcon,
   Building2Icon,
-  CloudIcon,
   Code2Icon,
   CoinsIcon,
-  HardDriveIcon,
   HomeIcon,
-  ImageIcon,
   IdCardIcon,
   LandmarkIcon,
-  LayoutTemplateIcon,
   ListTreeIcon,
   LogOutIcon,
   MailIcon,
-  MessageCircleIcon,
   MoonIcon,
   NotebookPenIcon,
-  ScanSearchIcon,
-  ShapesIcon,
   SparklesIcon,
   WalletIcon,
 } from "lucide-react-native";
@@ -36,7 +26,6 @@ import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
-import { agentHostname } from "@/src/agent-url";
 import { getAppVersionDetail } from "@/src/app-version";
 import { useAuth } from "@/src/auth";
 import { initials } from "@/src/initials";
@@ -44,11 +33,6 @@ import {
   fetchBillingStatus,
   type MobileBillingStatus,
 } from "@/src/billing-client";
-import {
-  getConnections,
-  type ConnectionStatus,
-} from "@/src/connections-client";
-import { listCalendarAccounts } from "@/src/calendar-accounts-client";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   getPushPermissionStatus,
@@ -60,11 +44,6 @@ const TERMS_URL = "https://pearl.diy/terms";
 import { listMailboxes } from "@/src/mailboxes-client";
 import { fetchCapabilities } from "@/src/capabilities-client";
 import { fetchMemories } from "@/src/memory-client";
-import {
-  getAgentUrl,
-  isHostedLocked,
-  subscribeAgentUrlBinding,
-} from "@/src/eve-transport";
 import {
   COMPOSER_MODELS,
   getModelSelection,
@@ -99,20 +78,10 @@ export function SettingsScreen() {
     getThemePreference,
   );
   const themeDetail = themePreferenceLabel(themePreference);
-  const agentUrl = useSyncExternalStore(
-    subscribeAgentUrlBinding,
-    getAgentUrl,
-    getAgentUrl,
-  );
   const selectedLabel =
     COMPOSER_MODELS.find((model) => model.key === selectedKey)?.label ??
     selectedKey;
-  const agentHostLabel = agentHostname(agentUrl);
-  const [connections, setConnections] = useState<
-    readonly ConnectionStatus[] | null
-  >(null);
   const [mailboxCount, setMailboxCount] = useState<number | null>(null);
-  const [calendarDetail, setCalendarDetail] = useState<string | null>(null);
   const [memoryDetail, setMemoryDetail] = useState("Facts Pearl keeps");
   const [capabilitiesDetail, setCapabilitiesDetail] = useState(
     "What you can sell",
@@ -147,13 +116,6 @@ export function SettingsScreen() {
           }
         })
         .catch(() => {});
-      void getConnections()
-        .then((next) => {
-          if (!cancelled) setConnections(next);
-        })
-        .catch(() => {
-          if (!cancelled) setConnections(null);
-        });
       void listMailboxes()
         .then((next) => {
           if (!cancelled) {
@@ -164,19 +126,6 @@ export function SettingsScreen() {
         })
         .catch(() => {
           if (!cancelled) setMailboxCount(null);
-        });
-      void listCalendarAccounts()
-        .then((icloud) => {
-          if (cancelled) return;
-          setCalendarDetail(
-            icloud.accounts.filter((item) => item.status === "connected")
-              .length > 0
-              ? "icloud-linked"
-              : "icloud-none",
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setCalendarDetail(null);
         });
       void fetchUsageSummary()
         .then((summary) => {
@@ -201,30 +150,18 @@ export function SettingsScreen() {
       : mailboxCount === 0
         ? "None connected"
         : `${mailboxCount} connected`;
-  const googleCalendarConnected =
-    connections?.some(
-      (item) => item.id === "calendar" && item.status === "connected",
-    ) ?? false;
-  const calendarRowDetail = (() => {
-    if (connections == null && calendarDetail == null) {
-      return "Google / iCloud";
-    }
-    const parts: string[] = [];
-    if (googleCalendarConnected) parts.push("Google");
-    if (calendarDetail === "icloud-linked") parts.push("iCloud");
-    if (parts.length === 0) {
-      if (connections != null || calendarDetail != null) {
-        return "None connected";
-      }
-      return "Google / iCloud";
-    }
-    return parts.join(" · ");
-  })();
-
   const confirmSignOut = () => {
     const complete = () => {
-      // Stack.Protected redirects to /sign-in once the session clears.
+      // Clear session first, then dismiss the settings fullScreenModal so a
+      // later Open Settings isn't a no-op push onto a stuck modal route.
       signOut();
+      try {
+        if (router.canDismiss()) {
+          router.dismissAll();
+        }
+      } catch {
+        // ignore — Protected redirect still sends us to sign-in
+      }
     };
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && window.confirm("Sign out of Pearl?")) {
@@ -254,7 +191,6 @@ export function SettingsScreen() {
     themeDetail,
   );
   const showEmail = search.matches("Email", emailDetail);
-  const showCalendar = search.matches("Calendar", calendarRowDetail);
   const showBanking = search.matches(
     "Banking",
     "Bank feeds",
@@ -285,27 +221,7 @@ export function SettingsScreen() {
     "Money",
     "Finances",
   );
-  const showChat = search.matches(
-    "Chat",
-    "Answers",
-    "Plan",
-    "Drafting",
-    "Analysis",
-    "Web and connected accounts",
-    "Travel and how you plan",
-    "Writing and style",
-    "PDF, images, tables, text",
-  );
-  const showResearch = search.matches("Research", "Deep research with citations");
   const showCoder = search.matches("Coder", "Build, PR, deploy");
-  const showVisualize = search.matches(
-    "Visualize",
-    "Graphics, diagrams, images",
-  );
-  const showDesign = search.matches(
-    "Design",
-    "Presentations, documents, layouts",
-  );
   const showModels = search.matches("Models", selectedLabel);
   const showMemory = search.matches("Memory", memoryDetail);
   const showCapabilities = search.matches(
@@ -315,16 +231,7 @@ export function SettingsScreen() {
     "product",
     "service",
   );
-  const showSchemas = search.matches("Schemas", "Precise concept definitions");
-  const showSkills = search.matches("Skills", "Custom and published");
   const showUsage = search.matches("Usage", usageDetail);
-  const showStorage = search.matches("Storage", "Chat, saved files, Drive");
-  const showConnected = search.matches(
-    "Connected agents",
-    "Private eve deployments",
-  );
-  const showSelfHost =
-    !isHostedLocked() && search.matches("Self-host", agentHostLabel);
   const showSignOut = search.matches("Sign out");
   const showNotifications = search.matches(
     "Notifications",
@@ -334,23 +241,12 @@ export function SettingsScreen() {
   );
 
   const showAccountSection =
-    showAccount ||
-    showAppearance ||
-    showEmail ||
-    showCalendar ||
-    showNotifications;
+    showAccount || showAppearance || showEmail || showNotifications;
   const showMoneySection =
     showBanking || showBooks || showMoneyTax || showLifestyle;
-  const showThink = showChat || showResearch;
-  const showMake = showCoder || showVisualize || showDesign;
-  const showAgent =
-    showModels ||
-    showMemory ||
-    showCapabilities ||
-    showSchemas ||
-    showSkills;
-  const showUsageSection = showUsage || showStorage || search.matches("Billing");
-  const showHostingCard = showConnected || showSelfHost;
+  const showMake = showCoder;
+  const showAgent = showModels || showMemory || showCapabilities;
+  const showUsageSection = showUsage || search.matches("Billing");
 
   return (
     <View style={{ flex: 1 }}>
@@ -363,10 +259,7 @@ export function SettingsScreen() {
                 email={viewerEmail}
                 onPress={() => router.push("/settings/account")}
                 showSeparator={
-                  showAppearance ||
-                  showEmail ||
-                  showCalendar ||
-                  showNotifications
+                  showAppearance || showEmail || showNotifications
                 }
               />
             ) : null}
@@ -376,7 +269,7 @@ export function SettingsScreen() {
                 label="Appearance"
                 detail={themeDetail}
                 onPress={() => router.push("/settings/appearance")}
-                showSeparator={showEmail || showCalendar || showNotifications}
+                showSeparator={showEmail || showNotifications}
               />
             ) : null}
             {showEmail ? (
@@ -385,17 +278,6 @@ export function SettingsScreen() {
                 label="Email"
                 detail={emailDetail}
                 onPress={() => router.push("/settings/email")}
-                showSeparator={showCalendar || showNotifications}
-              />
-            ) : null}
-            {showCalendar ? (
-              <SettingsRow
-                icon={
-                  <Icon as={CalendarIcon} className="size-5 text-rose-500" />
-                }
-                label="Calendar"
-                detail={calendarRowDetail}
-                onPress={() => router.push("/settings/calendar")}
                 showSeparator={showNotifications}
               />
             ) : null}
@@ -479,32 +361,6 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {showThink ? (
-          <Section title="Think">
-            {showChat ? (
-              <SettingsRow
-                icon={
-                  <Icon as={MessageCircleIcon} className="size-5 text-sky-500" />
-                }
-                label="Chat"
-                detail="Answers, plan, drafting, analysis"
-                onPress={() => router.push("/settings/chat")}
-                showSeparator={showResearch}
-              />
-            ) : null}
-            {showResearch ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ScanSearchIcon} className="size-5 text-violet-500" />
-                }
-                label="Research"
-                detail="Deep research with citations"
-                onPress={() => router.push("/settings/research")}
-              />
-            ) : null}
-          </Section>
-        ) : null}
-
         {showMake ? (
           <Section title="Make">
             {showCoder ? (
@@ -515,31 +371,6 @@ export function SettingsScreen() {
                 label="Coder"
                 detail="Build, PR, deploy"
                 onPress={() => router.push("/settings/plugins/coder")}
-                showSeparator={showVisualize || showDesign}
-              />
-            ) : null}
-            {showVisualize ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ImageIcon} className="size-5 text-fuchsia-500" />
-                }
-                label="Visualize"
-                detail="Graphics, diagrams, images"
-                onPress={() => router.push("/settings/visualize")}
-                showSeparator={showDesign}
-              />
-            ) : null}
-            {showDesign ? (
-              <SettingsRow
-                icon={
-                  <Icon
-                    as={LayoutTemplateIcon}
-                    className="size-5 text-violet-500"
-                  />
-                }
-                label="Design"
-                detail="Presentations, documents, layouts"
-                onPress={() => router.push("/settings/design")}
               />
             ) : null}
           </Section>
@@ -555,12 +386,7 @@ export function SettingsScreen() {
                 label="Models"
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
-                showSeparator={
-                  showMemory ||
-                  showCapabilities ||
-                  showSchemas ||
-                  showSkills
-                }
+                showSeparator={showMemory || showCapabilities}
               />
             ) : null}
             {showMemory ? (
@@ -571,9 +397,7 @@ export function SettingsScreen() {
                 label="Memory"
                 detail={memoryDetail}
                 onPress={() => router.push("/settings/memory")}
-                showSeparator={
-                  showCapabilities || showSchemas || showSkills
-                }
+                showSeparator={showCapabilities}
               />
             ) : null}
             {showCapabilities ? (
@@ -584,26 +408,6 @@ export function SettingsScreen() {
                 label="Capabilities"
                 detail={capabilitiesDetail}
                 onPress={() => router.push("/settings/capabilities")}
-                showSeparator={showSchemas || showSkills}
-              />
-            ) : null}
-            {showSchemas ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ShapesIcon} className="size-5 text-violet-500" />
-                }
-                label="Schemas"
-                detail="Precise concept definitions"
-                onPress={() => router.push("/settings/plugins/schema-designer")}
-                showSeparator={showSkills}
-              />
-            ) : null}
-            {showSkills ? (
-              <SettingsRow
-                icon={<Icon as={BrainIcon} className="size-5 text-amber-500" />}
-                label="Skills"
-                detail="Custom and published"
-                onPress={() => router.push("/settings/skills")}
               />
             ) : null}
           </Section>
@@ -617,51 +421,11 @@ export function SettingsScreen() {
                 label="Usage"
                 detail={usageDetail}
                 onPress={() => router.push("/settings/usage")}
-                showSeparator={showStorage || search.matches("Billing")}
-              />
-            ) : null}
-            {showStorage ? (
-              <SettingsRow
-                icon={
-                  <Icon as={HardDriveIcon} className="size-5 text-sky-600" />
-                }
-                label="Storage"
-                detail="Chat, saved files, Drive"
-                onPress={() => router.push("/settings/storage")}
                 showSeparator={search.matches("Billing")}
               />
             ) : null}
             <BillingRow matches={search.matches} />
           </Section>
-        ) : null}
-
-        {showHostingCard ? (
-          <SettingsCard>
-            {showConnected ? (
-              <SettingsRow
-                icon={
-                  <Icon as={BotIcon} className="size-5 text-muted-foreground" />
-                }
-                label="Connected agents"
-                detail="Private eve deployments"
-                onPress={() => router.push("/settings/connected-agents")}
-                showSeparator={showSelfHost}
-              />
-            ) : null}
-            {showSelfHost ? (
-              <SettingsRow
-                icon={
-                  <Icon
-                    as={CloudIcon}
-                    className="size-5 text-muted-foreground"
-                  />
-                }
-                label="Self-host"
-                detail={agentHostLabel}
-                onPress={() => router.push("/settings/self-host")}
-              />
-            ) : null}
-          </SettingsCard>
         ) : null}
 
         {showSignOut ? (
@@ -750,6 +514,7 @@ function AccountRow({
   return (
     <View>
       <Pressable
+        testID="e2e-open-account"
         accessibilityRole="button"
         accessibilityLabel={email ? `${title}, ${email}` : title}
         className="active:bg-muted/80"

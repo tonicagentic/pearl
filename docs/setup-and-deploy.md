@@ -505,32 +505,17 @@ Gmail, Calendar, Drive, Sheets, GitHub, Vercel, Expo, Xero, and Tempo stay
 unavailable until their connector env vars are set and the connectors are
 attached. Tempo also requires `TEMPO_MCP_URL`.
 
-### iCloud Calendar (CalDAV)
+### User secrets / Connected agents
 
-iCloud Calendar does not use Vercel Connect. Pearl stores an encrypted Apple
-app-specific password per linked account and talks to `caldav.icloud.com`.
+Prefer `USER_SECRETS_KEY` (32-byte base64 or 64-hex) for encrypting bearers for
+**Connected agents** (private eve deployments Pearl calls as remote agents).
+If unset, Pearl falls back to `ICLOUD_CALDAV_CREDENTIALS_KEY` (legacy). Users add
+agents under Settings → Connected agents. On each private deployment, accept that
+bearer on the eve channel and set `EVE_CALLBACK_TRUSTED_ORIGINS` to this Pearl
+origin.
 
-1. Generate a 32-byte key: `openssl rand -base64 32`
-2. Set it on the project (and locally in `.env.local`):
-
-```bash
-printf '%s' "<base64-key>" | vercel env add ICLOUD_CALDAV_CREDENTIALS_KEY production preview development
-```
-
-3. Run database migrations so `icloud_calendar_account` exists (`pnpm db:migrate`
-   or your usual Neon migrate path).
-4. Users connect from Settings → Calendar (mobile) or Plugins → iCloud Calendar
-   (web) with their Apple ID and an [app-specific password](https://support.apple.com/en-us/102654).
-
-Without `ICLOUD_CALDAV_CREDENTIALS_KEY`, the iCloud Calendar UI shows as
-unavailable; Google Calendar still works via `CALENDAR_CONNECTOR`.
-
-The same AES-GCM helper encrypts bearers for **Connected agents** (private eve
-deployments Pearl calls as remote agents). Prefer `USER_SECRETS_KEY` (same
-32-byte base64 or 64-hex format); if unset, Pearl falls back to
-`ICLOUD_CALDAV_CREDENTIALS_KEY`. Users add agents under Settings → Connected
-agents. On each private deployment, accept that bearer on the eve channel and
-set `EVE_CALLBACK_TRUSTED_ORIGINS` to this Pearl origin.
+iCloud Calendar (CalDAV) libraries and DB tables remain in the repo but are not
+exposed in product UI or agent tools for now.
 
 ### Gmail (REST + Vercel Connect)
 

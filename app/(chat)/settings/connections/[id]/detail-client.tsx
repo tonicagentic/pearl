@@ -15,7 +15,6 @@ import {
 } from "@/lib/plugins/capabilities";
 import {
   isConnectablePlugin,
-  isCredentialPlugin,
   type ResolvedPlugin,
 } from "@/lib/plugins/catalog";
 
@@ -27,8 +26,7 @@ export function PluginDetailClient({
   const builtinCapabilities =
     plugin.kind === "builtin" ? capabilitiesForPlugin(plugin.id) : null;
   const showCalendarPanel =
-    (isConnectablePlugin(plugin) && plugin.connectionId === "calendar") ||
-    (isCredentialPlugin(plugin) && plugin.id === "icloud-calendar");
+    isConnectablePlugin(plugin) && plugin.connectionId === "calendar";
 
   return (
     <div className="flex flex-col gap-6">
