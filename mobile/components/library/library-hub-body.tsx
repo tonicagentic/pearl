@@ -680,11 +680,13 @@ export function LibraryHubBody({
         case "empty":
           return (
             <Text variant="body" tone="muted" className="py-8 text-center">
-              {(items?.length ?? 0) > 0 ||
-              (quotes?.length ?? 0) > 0 ||
-              (notes?.length ?? 0) > 0
-                ? "No matches."
-                : "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here."}
+              {libraryEmptyCopy({
+                hasItems: (items?.length ?? 0) > 0,
+                hasQuotes: (quotes?.length ?? 0) > 0,
+                hasNotes: (notes?.length ?? 0) > 0,
+                filter,
+                scopeFilter,
+              })}
             </Text>
           );
         case "notes-header":
@@ -713,12 +715,16 @@ export function LibraryHubBody({
                     className="size-4 text-muted-foreground"
                   />
                 </View>
-                <View className="min-w-0 flex-1">
+                <View className="min-w-0 flex-1 gap-0.5">
                   <Text variant="label" numberOfLines={1}>
                     {item.note.title}
                   </Text>
-                  <Text variant="caption" tone="muted">
-                    {formatSynced(item.note.updatedAt)}
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {item.note.preview?.trim()
+                      ? item.note.preview
+                      : "Untitled"}
+                    {" · "}
+                    {formatNoteUpdatedAt(item.note.updatedAt)}
                     {item.note.projectName
                       ? ` · ${item.note.projectName}`
                       : ""}
@@ -843,37 +849,39 @@ export function LibraryHubBody({
               {item.index > 0 ? (
                 <View className="mx-4 h-px bg-border" />
               ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={item.item.basename}
-                className="min-h-12 flex-row items-center gap-3 px-4 py-3 active:opacity-80"
-                onPress={() => openFile(item.item)}
-                disabled={busyPath === item.item.pathname}
-              >
-                <View className="size-8 items-center justify-center rounded-lg bg-muted">
-                  <Icon
-                    as={item.item.kind === "image" ? ImageIcon : FileIcon}
-                    className="size-4 text-muted-foreground"
-                  />
-                </View>
-                <View className="min-w-0 flex-1">
-                  <Text variant="label" numberOfLines={1}>
-                    {item.item.basename}
-                  </Text>
-                  <Text variant="caption" tone="muted">
-                    {formatSize(item.item.size)} ·{" "}
-                    {formatSynced(item.item.uploadedAt)}
-                  </Text>
-                </View>
+              <View className="min-h-12 flex-row items-center gap-1 px-2 py-1">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={item.item.basename}
+                  className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 px-2 py-2 active:opacity-80"
+                  onPress={() => openFile(item.item)}
+                  disabled={busyPath === item.item.pathname}
+                >
+                  <View className="size-8 items-center justify-center rounded-lg bg-muted">
+                    <Icon
+                      as={item.item.kind === "image" ? ImageIcon : FileIcon}
+                      className="size-4 text-muted-foreground"
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1">
+                    <Text variant="label" numberOfLines={1}>
+                      {item.item.basename}
+                    </Text>
+                    <Text variant="caption" tone="muted">
+                      {formatSize(item.item.size)} ·{" "}
+                      {formatSynced(item.item.uploadedAt)}
+                    </Text>
+                  </View>
+                </Pressable>
                 {busyPath === item.item.pathname ? (
-                  <ActivityIndicator />
+                  <ActivityIndicator style={{ marginRight: 8 }} />
                 ) : (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Delete"
                     hitSlop={8}
                     onPress={() => confirmDelete(item.item)}
-                    className="p-1"
+                    className="p-2"
                   >
                     <Icon
                       as={Trash2Icon}
@@ -881,7 +889,7 @@ export function LibraryHubBody({
                     />
                   </Pressable>
                 )}
-              </Pressable>
+              </View>
             </View>
           );
         default:
@@ -893,6 +901,7 @@ export function LibraryHubBody({
       busyQuoteId,
       confirmDelete,
       confirmDeleteQuote,
+      filter,
       gap,
       images.length,
       items?.length,
@@ -903,6 +912,7 @@ export function LibraryHubBody({
       openNote,
       openQuoteChat,
       quotes?.length,
+      scopeFilter,
       tile,
     ],
   );
@@ -1158,4 +1168,41 @@ function formatSynced(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+/** Date + time so same-day notes stay distinguishable in the list. */
+function formatNoteUpdatedAt(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function libraryEmptyCopy(input: {
+  readonly hasItems: boolean;
+  readonly hasQuotes: boolean;
+  readonly hasNotes: boolean;
+  readonly filter: KindFilter;
+  readonly scopeFilter: ScopeFilter;
+}): string {
+  const hasAnything = input.hasItems || input.hasQuotes || input.hasNotes;
+  if (!hasAnything) {
+    return "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here.";
+  }
+  if (input.filter === "quotes") {
+    return "No quotes yet. Bookmark text from a chat to save it here.";
+  }
+  if (input.scopeFilter !== "all") {
+    if (input.hasQuotes) {
+      return "No matches in this scope. Quotes aren’t filtered by project — choose All to see them.";
+    }
+    return "No matches in this scope.";
+  }
+  return "No matches.";
 }

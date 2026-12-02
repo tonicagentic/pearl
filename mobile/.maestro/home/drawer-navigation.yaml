@@ -40,7 +40,7 @@ tags:
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Library"
 - extendedWaitUntil:
-    visible: 'Library|Notes'
+    visible: 'New note|Search library|Notes|All'
     timeout: 15000
 - runFlow:
     when:

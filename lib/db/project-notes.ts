@@ -25,8 +25,19 @@ export type ProjectNoteSummaryDto = {
   readonly projectName: string | null;
   readonly goalId: string | null;
   readonly title: string;
+  /** First line of markdown for list secondary text (may be empty). */
+  readonly preview: string | null;
   readonly updatedAt: string;
 };
+
+function notePreview(markdown: string): string | null {
+  const line = markdown
+    .replace(/^#+\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 100);
+  return line.length > 0 ? line : null;
+}
 
 function toDto(
   row: ProjectNote,
@@ -54,6 +65,7 @@ function toSummary(
     projectName,
     goalId: row.goalId,
     title: row.title,
+    preview: notePreview(row.markdown),
     updatedAt: row.updatedAt.toISOString(),
   };
 }

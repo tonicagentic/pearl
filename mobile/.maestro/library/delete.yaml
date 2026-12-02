@@ -6,6 +6,17 @@ tags:
 
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/create-note.yaml
-- longPressOn: "${E2E_NOTE}"
+- tapOn: "${E2E_NOTE}"
+- extendedWaitUntil:
+    visible: "Title"
+    timeout: 15000
+- tapOn: "More"
 - tapOn: "Delete"
-- assertNotVisible: "${E2E_NOTE}"
+- runFlow:
+    when:
+      visible: "Delete note?"
+    commands:
+      - tapOn: "Delete"
+- extendedWaitUntil:
+    notVisible: "${E2E_NOTE}"
+    timeout: 20000

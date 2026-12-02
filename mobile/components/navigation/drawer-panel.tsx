@@ -85,6 +85,11 @@ export function DrawerPanel({
 
   const openOverviewPage = useCallback(
     (page: HomeOverviewPage) => {
+      // Full Library screen has search + New note; carousel hub stays for swipe.
+      if (page === "library") {
+        go("/library");
+        return;
+      }
       closeDrawer();
       notifyChatSelectedFromDrawer({ tab: "pearl" });
       // Clear any open thread so overview hubs (New / empty states) are visible.
@@ -94,7 +99,7 @@ export function DrawerPanel({
         router.navigate("/");
       });
     },
-    [closeDrawer, newChat, notifyChatSelectedFromDrawer],
+    [closeDrawer, go, newChat, notifyChatSelectedFromDrawer],
   );
 
   // Footer Chat pill: empty-home compose (New Chat title + keyboard).

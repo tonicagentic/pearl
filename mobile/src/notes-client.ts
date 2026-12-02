@@ -6,6 +6,8 @@ export type NoteSummaryDto = {
   readonly projectName: string | null;
   readonly goalId: string | null;
   readonly title: string;
+  /** Present on fresh API payloads; may be missing from older cache entries. */
+  readonly preview?: string | null;
   readonly updatedAt: string;
 };
 

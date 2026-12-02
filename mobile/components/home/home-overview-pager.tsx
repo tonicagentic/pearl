@@ -72,7 +72,13 @@ function HubPage({
   );
 }
 
-function HubBody({ pageKey }: { pageKey: HomeOverviewPage }) {
+function HubBody({
+  pageKey,
+  composerBottom,
+}: {
+  pageKey: HomeOverviewPage;
+  composerBottom: number;
+}) {
   switch (pageKey) {
     case "today":
       return <TodayHubBody />;
@@ -85,7 +91,8 @@ function HubBody({ pageKey }: { pageKey: HomeOverviewPage }) {
     case "automations":
       return <AutomationsHubBody />;
     case "library":
-      return <LibraryHubBody />;
+      // LegendList needs its own bottom inset when nested in the pager ScrollView.
+      return <LibraryHubBody contentBottom={composerBottom} />;
     case "finances":
       return <FinancesHubBody />;
   }
@@ -194,7 +201,7 @@ export function HomeOverviewPager({ topPad = 0 }: HomeOverviewPagerProps) {
               bottomPad={bottomPad}
               topPad={topPad}
             >
-              <HubBody pageKey={pageKey} />
+              <HubBody pageKey={pageKey} composerBottom={bottomPad} />
             </HubPage>
           ))}
         </ScrollView>

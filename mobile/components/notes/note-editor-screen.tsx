@@ -37,6 +37,10 @@ import {
   type NoteDto,
   type NoteSummaryDto,
 } from "@/src/notes-client";
+import {
+  defaultNoteTitle,
+  notePreviewFromMarkdown,
+} from "@/src/note-title";
 import { queryKeys } from "@/src/query-client";
 
 const SAVE_DEBOUNCE_MS = 800;
@@ -149,6 +153,7 @@ export function NoteEditorScreen({
             projectName: row.projectName,
             goalId: row.goalId,
             title: row.title,
+            preview: notePreviewFromMarkdown(row.markdown),
             updatedAt: row.updatedAt,
           };
           const without = current.filter((item) => item.id !== row.id);
@@ -162,7 +167,10 @@ export function NoteEditorScreen({
   const persistNow = useCallback(async (): Promise<boolean> => {
     const current = noteRef.current;
     if (!current) return true;
-    const sentTitle = titleRef.current.trim() || noteRef.current?.title || "Note";
+    const sentTitle =
+      titleRef.current.trim() ||
+      noteRef.current?.title ||
+      defaultNoteTitle();
     const sentMarkdown = markdownRef.current;
     const dirty =
       sentTitle !== current.title || sentMarkdown !== current.markdown;
@@ -182,8 +190,9 @@ export function NoteEditorScreen({
         noteRef.current = row;
         // Only snap draft if the user hasn't typed further since this save.
         if (
-          (titleRef.current.trim() || noteRef.current?.title || "Note") ===
-            sentTitle &&
+          (titleRef.current.trim() ||
+            noteRef.current?.title ||
+            defaultNoteTitle()) === sentTitle &&
           markdownRef.current === sentMarkdown
         ) {
           setTitle(row.title);
@@ -232,7 +241,10 @@ export function NoteEditorScreen({
       }
       const current = noteRef.current;
       if (!current) return;
-      const sentTitle = titleRef.current.trim() || noteRef.current?.title || "Note";
+      const sentTitle =
+        titleRef.current.trim() ||
+        noteRef.current?.title ||
+        defaultNoteTitle();
       const sentMarkdown = markdownRef.current;
       if (
         sentTitle === current.title &&
@@ -266,7 +278,10 @@ export function NoteEditorScreen({
     const unsub = nav.addListener("beforeRemove", (event) => {
       const current = noteRef.current;
       if (!current) return;
-      const sentTitle = titleRef.current.trim() || noteRef.current?.title || "Note";
+      const sentTitle =
+        titleRef.current.trim() ||
+        noteRef.current?.title ||
+        defaultNoteTitle();
       const sentMarkdown = markdownRef.current;
       const dirty =
         sentTitle !== current.title ||
