@@ -9,4 +9,4 @@ tags:
 - scrollUntilVisible:
     element: "Coder"
     optional: true
-- assertVisible: "Coder|Models|Memory|Usage|Sign out"
+- assertVisible: "Memory|Usage|Sign out"

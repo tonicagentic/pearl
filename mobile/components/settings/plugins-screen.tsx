@@ -20,6 +20,7 @@ import {
   getConnections,
   type ConnectionStatus,
 } from "@/src/connections-client";
+import { GMAIL_ENABLED } from "@/src/feature-flags";
 
 /**
  * Plugins list: sectioned catalog rows that open detail screens.
@@ -86,32 +87,33 @@ export function PluginsScreen() {
         </Text>
       ) : null}
 
-      {PLUGIN_SECTIONS.filter((section) => section.id !== "build").map(
-        (section) => {
-          const plugins = pluginsForSection(section);
-          if (plugins.length === 0) return null;
-          return (
-            <Section key={section.id} title={section.title}>
-              {plugins.map((plugin, index) => (
-                <CatalogRow
-                  key={plugin.id}
-                  plugin={plugin}
-                  trailing={trailingForPlugin(plugin, statusById)}
-                  trailingAccent={
-                    plugin.kind === "credential" ||
-                    (isConnectablePlugin(plugin) &&
-                      (statusById.get(plugin.connectionId)?.status ===
-                        "not-connected" ||
-                        statusById.get(plugin.connectionId)?.status ===
-                          "available"))
-                  }
-                  showSeparator={index < plugins.length - 1}
-                />
-              ))}
-            </Section>
-          );
-        },
-      )}
+      {PLUGIN_SECTIONS.filter(
+        (section) =>
+          section.id !== "build" && (GMAIL_ENABLED || section.id !== "email"),
+      ).map((section) => {
+        const plugins = pluginsForSection(section);
+        if (plugins.length === 0) return null;
+        return (
+          <Section key={section.id} title={section.title}>
+            {plugins.map((plugin, index) => (
+              <CatalogRow
+                key={plugin.id}
+                plugin={plugin}
+                trailing={trailingForPlugin(plugin, statusById)}
+                trailingAccent={
+                  plugin.kind === "credential" ||
+                  (isConnectablePlugin(plugin) &&
+                    (statusById.get(plugin.connectionId)?.status ===
+                      "not-connected" ||
+                      statusById.get(plugin.connectionId)?.status ===
+                        "available"))
+                }
+                showSeparator={index < plugins.length - 1}
+              />
+            ))}
+          </Section>
+        );
+      })}
     </SheetScaffold>
   );
 }

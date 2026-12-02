@@ -33,7 +33,13 @@ import {
   fetchBillingStatus,
   type MobileBillingStatus,
 } from "@/src/billing-client";
-import { FINANCES_ENABLED } from "@/src/feature-flags";
+import {
+  CAPABILITIES_ENABLED,
+  CODER_SETTINGS_ENABLED,
+  FINANCES_ENABLED,
+  GMAIL_ENABLED,
+  MODELS_ENABLED,
+} from "@/src/feature-flags";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   getPushPermissionStatus,
@@ -104,30 +110,34 @@ export function SettingsScreen() {
           if (!cancelled) setMemoryDetail(memoryCountLabel(snapshot.entries.length));
         })
         .catch(() => {});
-      void fetchCapabilities(false)
-        .then((rows) => {
-          if (!cancelled) {
-            setCapabilitiesDetail(
-              rows.length === 0
-                ? "What you can sell"
-                : rows.length === 1
-                  ? "1 capability"
-                  : `${String(rows.length)} capabilities`,
-            );
-          }
-        })
-        .catch(() => {});
-      void listMailboxes()
-        .then((next) => {
-          if (!cancelled) {
-            setMailboxCount(
-              next.filter((item) => item.status === "connected").length,
-            );
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setMailboxCount(null);
-        });
+      if (CAPABILITIES_ENABLED) {
+        void fetchCapabilities(false)
+          .then((rows) => {
+            if (!cancelled) {
+              setCapabilitiesDetail(
+                rows.length === 0
+                  ? "What you can sell"
+                  : rows.length === 1
+                    ? "1 capability"
+                    : `${String(rows.length)} capabilities`,
+              );
+            }
+          })
+          .catch(() => {});
+      }
+      if (GMAIL_ENABLED) {
+        void listMailboxes()
+          .then((next) => {
+            if (!cancelled) {
+              setMailboxCount(
+                next.filter((item) => item.status === "connected").length,
+              );
+            }
+          })
+          .catch(() => {
+            if (!cancelled) setMailboxCount(null);
+          });
+      }
       void fetchUsageSummary()
         .then((summary) => {
           if (cancelled || !summary) return;
@@ -191,7 +201,8 @@ export function SettingsScreen() {
     "Dark",
     themeDetail,
   );
-  const showEmail = search.matches("Email", emailDetail);
+  const showEmail =
+    GMAIL_ENABLED && search.matches("Email", emailDetail);
   const showBanking = search.matches(
     "Banking",
     "Bank feeds",
@@ -222,16 +233,21 @@ export function SettingsScreen() {
     "Money",
     "Finances",
   );
-  const showCoder = search.matches("Coder", "Build, PR, deploy");
-  const showModels = search.matches("Models", selectedLabel);
+  const showCoder =
+    CODER_SETTINGS_ENABLED &&
+    search.matches("Coder", "Build, PR, deploy");
+  const showModels =
+    MODELS_ENABLED && search.matches("Models", selectedLabel);
   const showMemory = search.matches("Memory", memoryDetail);
-  const showCapabilities = search.matches(
-    "Capabilities",
-    capabilitiesDetail,
-    "sell",
-    "product",
-    "service",
-  );
+  const showCapabilities =
+    CAPABILITIES_ENABLED &&
+    search.matches(
+      "Capabilities",
+      capabilitiesDetail,
+      "sell",
+      "product",
+      "service",
+    );
   const showUsage = search.matches("Usage", usageDetail);
   const showSignOut = search.matches("Sign out");
   const showNotifications = search.matches(

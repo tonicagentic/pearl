@@ -11,6 +11,7 @@ import {
   type ConnectionId,
   type ConnectionStatus,
 } from "@/src/connections-client";
+import { GMAIL_ENABLED } from "@/src/feature-flags";
 import type { PluginMarkId } from "../../../lib/plugins/catalog";
 
 type SourceId = "web" | ConnectionId;
@@ -189,6 +190,7 @@ function showSource(
   ready: boolean,
 ): boolean {
   if (source.id === "web") return true;
+  if (source.id === "gmail" && !GMAIL_ENABLED) return false;
   if (source.id === "sheets" || source.id === "xero") {
     return (
       connections?.find((item) => item.id === source.id)?.status === "connected"

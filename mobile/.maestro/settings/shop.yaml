@@ -6,4 +6,4 @@ tags:
 # Shop lived under Chat; soft-skip while that row is hidden.
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-settings.yaml
-- assertVisible: "Coder|Models|Memory|Usage|Sign out"
+- assertVisible: "Memory|Usage|Sign out"

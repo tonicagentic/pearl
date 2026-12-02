@@ -2,6 +2,7 @@ appId: com.tonicagentic.pearl
 name: Connections — Gmail connect/update/disconnect
 tags:
   - sandbox
+  - skip
 ---
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-plugins.yaml
