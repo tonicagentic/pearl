@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { HeroFrame } from "@/components/marketing/hero-frame";
+import { HeroOrbitCards } from "@/components/marketing/hero-orbit";
 import { EASE, HeroWords } from "@/components/marketing/hero-word";
 import { MarketingContainer } from "@/components/marketing/section";
 import { marketingType } from "@/components/marketing/type";
@@ -34,10 +34,9 @@ export function HeroSection({
   }, []);
 
   // Plain markup until mount so SSR HTML matches the first client paint.
-  // Motion only mounts afterward — avoids transform/filter hydration mismatches.
   if (!mounted) {
     return (
-      <HeroLayout
+      <HeroStage
         copy={
           <div className="flex flex-col items-center">
             <h1 className={marketingType.display} style={{ perspective: 1200 }}>
@@ -63,17 +62,13 @@ export function HeroSection({
             </div>
           </div>
         }
-        media={
-          <div className="w-full opacity-0">
-            <HeroFrame static />
-          </div>
-        }
+        orbit={<HeroOrbitCards animate={false} reduceMotion />}
       />
     );
   }
 
   return (
-    <HeroLayout
+    <HeroStage
       copy={
         <div className="flex flex-col items-center">
           <h1 className={marketingType.display} style={{ perspective: 1200 }}>
@@ -121,24 +116,32 @@ export function HeroSection({
           </motion.div>
         </div>
       }
-      media={<HeroFrame />}
+      orbit={<HeroOrbitCards animate reduceMotion={reduceMotion} />}
     />
   );
 }
 
-function HeroLayout({
+function HeroStage({
   copy,
-  media,
+  orbit,
 }: {
   readonly copy: ReactNode;
-  readonly media: ReactNode;
+  readonly orbit: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-12 pt-32 pb-16 sm:gap-16 sm:pt-[148px] sm:pb-24" id="hero">
-      <MarketingContainer className="text-center" narrow>
-        {copy}
+    <section
+      className="relative overflow-hidden pt-28 pb-16 sm:pt-32 sm:pb-24"
+      id="hero"
+    >
+      <MarketingContainer className="relative">
+        <div className="relative mx-auto flex min-h-[min(78vh,820px)] flex-col justify-center md:min-h-[min(84vh,900px)]">
+          <div className="relative z-10 mx-auto w-full max-w-3xl text-center">
+            {copy}
+          </div>
+          {/* Desktop cards orbit absolutely; mobile cards flow under the CTAs */}
+          {orbit}
+        </div>
       </MarketingContainer>
-      <MarketingContainer>{media}</MarketingContainer>
     </section>
   );
 }
