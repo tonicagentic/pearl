@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Linking, Platform } from "react-native";
+import { ActivityIndicator, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 // RN form so Maestro can hit Upgrade / packs by testID (SwiftUI Form Host
@@ -20,14 +20,12 @@ import {
   type MobileBillingStatus,
 } from "@/src/billing-client";
 import {
+  manageAppleSubscription,
   purchaseAppleSubscription,
   purchaseAppleUsagePack,
   restoreApplePurchases,
 } from "@/src/iap";
-import {
-  APPLE_SUBSCRIPTIONS_MANAGE_URL,
-  APPLE_USAGE_PACKS,
-} from "@/src/iap-products";
+import { APPLE_USAGE_PACKS } from "@/src/iap-products";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import { formatSpendCents } from "@/src/usage-client";
 
@@ -194,7 +192,7 @@ export function BillingScreen() {
     setError(null);
     try {
       if (status?.paymentProvider === "apple") {
-        await Linking.openURL(APPLE_SUBSCRIPTIONS_MANAGE_URL);
+        await manageAppleSubscription();
       } else {
         openWebUrlExternally(await startBillingPortal());
       }

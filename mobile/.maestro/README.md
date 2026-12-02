@@ -15,13 +15,16 @@ reads as a capability catalog.
    (`npx expo run:ios` from `mobile/`, `EXPO_PUBLIC_AGENT_URL` pointing at that
    local agent).
 3. [Maestro CLI](https://maestro.mobile.dev) on your `PATH`.
-4. For billing flows: [`Pearl.xcscheme`](../ios/Pearl.xcodeproj/xcshareddata/xcschemes/Pearl.xcscheme)
-   should reference [`ios/Pearl/StoreKit.storekit`](../ios/Pearl/StoreKit.storekit)
-   (products `pearl_monthly`, `pearl_usage_10/25/50`). **simctl/Maestro cannot
-   load that config.** Prefer Product → Run from Xcode before billing so the
-   real StoreKit sheet appears; if SKUs are missing, the app falls back to
-   `/api/e2e/apple-iap` when the local agent has `PEARL_E2E_HELPERS=1`. Do not
-   force-quit the app mid-suite.
+4. Billing uses the App Store sandbox, not the local
+   [`StoreKit.storekit`](../StoreKit.storekit) catalog. Leave that file off
+   the Run scheme — attaching it replaces the sandbox. Run a
+   development-signed build (`appleTeamId` on the Pearl target). On the first
+   purchase, sign in with a Sandbox Apple Account from App Store Connect; the
+   sheet shows `[Environment: Sandbox]`. Manage that account in
+   Settings → Developer → Sandbox Apple Account. Products are
+   `pearl_monthly`, `pearl_usage_10`, `pearl_usage_25`, and `pearl_usage_50`.
+   If those SKUs are missing, the app falls back to `/api/e2e/apple-iap` when
+   the local agent has `PEARL_E2E_HELPERS=1`. Do not force-quit the app mid-suite.
 
 ## Commands
 

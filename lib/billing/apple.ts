@@ -45,7 +45,12 @@ async function createVerifier(
   environment: Environment,
 ): Promise<SignedDataVerifier> {
   const bundleId = getAppleIapBundleId();
-  const appAppleId = getAppleAppAppleId() ?? undefined;
+  // Apple's verifier requires the numeric app id for Production only.
+  // Sandbox transactions are checked against the bundle id.
+  const appAppleId =
+    environment === Environment.PRODUCTION
+      ? (getAppleAppAppleId() ?? undefined)
+      : undefined;
   if (environment === Environment.PRODUCTION && appAppleId == null) {
     throw new Error(
       "APPLE_APP_APPLE_ID is required to verify Production App Store transactions.",
@@ -60,19 +65,53 @@ async function createVerifier(
   );
 }
 
+function unsignedJwsPayload(jws: string): Record<string, unknown> | null {
+  const payload = jws.split(".")[1];
+  if (!payload) return null;
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as unknown;
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Prefer the environment named in the JWS, then the other signed environment. */
+function verifierEnvironments(jws: string): Environment[] {
+  const payload = unsignedJwsPayload(jws);
+  const data =
+    payload?.data && typeof payload.data === "object"
+      ? (payload.data as Record<string, unknown>)
+      : null;
+  const raw =
+    (typeof payload?.environment === "string" ? payload.environment : null) ??
+    (typeof data?.environment === "string" ? data.environment : null);
+  const hinted =
+    raw === Environment.SANDBOX
+      ? Environment.SANDBOX
+      : raw === Environment.PRODUCTION
+        ? Environment.PRODUCTION
+        : null;
+  const fallback = [Environment.PRODUCTION, Environment.SANDBOX];
+  return hinted
+    ? [hinted, ...fallback.filter((environment) => environment !== hinted)]
+    : fallback;
+}
+
 /**
- * Verify a StoreKit 2 JWS transaction. Tries Production first when configured,
- * then Sandbox (device sandbox purchases often look production-shaped).
+ * Verify a StoreKit 2 JWS from a device, the App Store Server API, or a
+ * server notification. Sandbox and Production are both signed by Apple.
+ * Xcode StoreKit Testing tokens are not accepted.
  */
 export async function verifyAppleTransactionJws(
   signedTransaction: string,
 ): Promise<JWSTransactionDecodedPayload> {
-  const attempts: Environment[] = [
-    Environment.PRODUCTION,
-    Environment.SANDBOX,
-  ];
   let lastError: unknown;
-  for (const environment of attempts) {
+  for (const environment of verifierEnvironments(signedTransaction)) {
     try {
       if (
         environment === Environment.PRODUCTION &&
@@ -94,12 +133,8 @@ export async function verifyAppleTransactionJws(
 export async function verifyAppleNotificationPayload(
   signedPayload: string,
 ): Promise<ResponseBodyV2DecodedPayload> {
-  const attempts: Environment[] = [
-    Environment.PRODUCTION,
-    Environment.SANDBOX,
-  ];
   let lastError: unknown;
-  for (const environment of attempts) {
+  for (const environment of verifierEnvironments(signedPayload)) {
     try {
       if (
         environment === Environment.PRODUCTION &&

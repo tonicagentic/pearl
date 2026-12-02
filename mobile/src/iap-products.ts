@@ -10,6 +10,3 @@ export const APPLE_USAGE_PACKS = [
 export const APPLE_USAGE_PRODUCT_IDS = APPLE_USAGE_PACKS.map(
   (pack) => pack.productId,
 );
-
-export const APPLE_SUBSCRIPTIONS_MANAGE_URL =
-  "https://apps.apple.com/account/subscriptions";

@@ -3,23 +3,30 @@ appId: com.tonicagentic.pearl
 - runFlow: open-drawer.yaml
 - waitForAnimationToEnd:
     timeout: 5000
+# Profile disc in the drawer footer. The testID is sometimes missing from the
+# XCTest tree under the glass shell; the accessibility label is "Settings".
 - extendedWaitUntil:
-    visible:
-      id: "e2e-open-settings"
+    visible: "Settings"
     timeout: 15000
-# Profile disc in the drawer footer (liquid-glass). Prefer testID — text taps
-# often miss the Pressable under the glass shell on iOS. Retry once if the
-# fullScreenModal does not appear (tap during drawer settle is a common miss).
-- tapOn:
-    id: "e2e-open-settings"
+- runFlow:
+    when:
+      visible:
+        id: "e2e-open-settings"
+    commands:
+      - tapOn:
+          id: "e2e-open-settings"
+- runFlow:
+    when:
+      notVisible: "Search settings"
+    commands:
+      - tapOn: "Settings"
 - waitForAnimationToEnd:
     timeout: 3000
 - runFlow:
     when:
       notVisible: "Search settings"
     commands:
-      - tapOn:
-          id: "e2e-open-settings"
+      - tapOn: "Settings"
       - waitForAnimationToEnd:
           timeout: 3000
 - extendedWaitUntil:

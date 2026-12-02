@@ -27,6 +27,20 @@ appId: com.tonicagentic.pearl
       visible: "Continue with Email"
     commands:
       - assertVisible: "Continue with Email"
+# Nested settings stay up after billing. Open menu can still be in the tree
+# underneath, so pop Back / close the modal before looking for the drawer.
+- runFlow:
+    when:
+      notVisible: "Continue with Email"
+      visible: "Back"
+    commands:
+      - runFlow: close-settings.yaml
+- runFlow:
+    when:
+      notVisible: "Continue with Email"
+      visible: "Search settings"
+    commands:
+      - runFlow: close-settings.yaml
 # Leave nested/stranded settings so drawer chrome returns
 - runFlow:
     when:

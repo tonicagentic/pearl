@@ -10,6 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.tonicagentic.pearl",
+      "appleTeamId": "5829T4LMH6",
       "usesAppleSignIn": true,
       "associatedDomains": [
         "webcredentials:pearl.diy",

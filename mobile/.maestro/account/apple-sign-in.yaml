@@ -6,10 +6,12 @@ tags:
 
 - runFlow: ../subflows/launch-fresh.yaml
 - runFlow: ../subflows/wait-for-sign-in-gate.yaml
-- tapOn:
-    id: ".*"
-    index: 0
-    optional: true
-# Native AppleAuthenticationButton — tap by coordinates fallback not portable.
-# Assert the control is present; completing Sign in with Apple needs a sandbox Apple ID.
-- assertVisible: "Continue with Email"
+- extendedWaitUntil:
+    visible: "Continue with Apple"
+    timeout: 30000
+- tapOn: "Continue with Apple"
+# System Sign in with Apple sheet. A fresh account needs an Apple ID entered
+# on that sheet; an ID already used with Pearl continues into the app.
+- extendedWaitUntil:
+    visible: 'Apple ID|Sign in with Apple|Apple Account|Share My Email|Hide My Email|Open menu|Today|Ask Pearl'
+    timeout: 45000

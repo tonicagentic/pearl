@@ -34,7 +34,14 @@ tags:
     timeout: 30000
 - tapOn:
     id: "e2e-billing-manage"
-# Opens App Store subscriptions (Safari or system sheet). Soft assert.
+# StoreKit manage-subscriptions sheet (sandbox), or the sign-in it asks for.
 - extendedWaitUntil:
-    visible: 'Subscriptions|Cancel Subscription|Pearl|Manage|Sign In|Account'
+    visible: 'Subscriptions|Cancel Subscription|Sandbox|Apple ID|Apple Account|Sign in|Sign In|No Subscriptions'
     timeout: 60000
+- tapOn:
+    text: "Done"
+    optional: true
+- tapOn:
+    text: "Close"
+    optional: true
+- runFlow: ../subflows/close-settings.yaml

@@ -10,6 +10,7 @@ import {
   requestPurchase,
   type Purchase,
 } from "expo-iap";
+import { showManageSubscriptionsIOS } from "expo-iap/build/modules/ios";
 
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import {
@@ -167,17 +168,30 @@ async function tryE2eAppleIapGrant(productId: string): Promise<boolean> {
   }
 }
 
+async function requestAndWaitForPurchase(input: {
+  readonly sku: string;
+  readonly type: "subs" | "in-app";
+}): Promise<Purchase> {
+  const pending = waitForPurchase(input.sku);
+  // Attach immediately so purchaseErrorListener rejections during
+  // requestPurchase do not log as "Uncaught (in promise)".
+  void pending.catch(() => {});
+  await requestPurchase({
+    request: { apple: { sku: input.sku } },
+    type: input.type,
+  });
+  return pending;
+}
+
 export async function purchaseAppleSubscription(): Promise<void> {
   if (!(await ensureIapConnection())) {
     throw new Error("In-app purchases are unavailable on this device.");
   }
   try {
-    const pending = waitForPurchase(APPLE_IAP_SUBSCRIPTION_ID);
-    await requestPurchase({
-      request: { apple: { sku: APPLE_IAP_SUBSCRIPTION_ID } },
+    const purchase = await requestAndWaitForPurchase({
+      sku: APPLE_IAP_SUBSCRIPTION_ID,
       type: "subs",
     });
-    const purchase = await pending;
     await finalizePurchase(purchase, false);
   } catch (error) {
     if (
@@ -198,12 +212,10 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
     throw new Error("Unknown usage pack.");
   }
   try {
-    const pending = waitForPurchase(productId);
-    await requestPurchase({
-      request: { apple: { sku: productId } },
+    const purchase = await requestAndWaitForPurchase({
+      sku: productId,
       type: "in-app",
     });
-    const purchase = await pending;
     await finalizePurchase(purchase, true);
   } catch (error) {
     if (isMissingSkuError(error) && (await tryE2eAppleIapGrant(productId))) {
@@ -211,6 +223,20 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
     }
     throw error;
   }
+}
+
+/**
+ * StoreKit subscription management sheet. Sandbox subscriptions live here,
+ * not on the production apps.apple.com subscriptions page.
+ */
+export async function manageAppleSubscription(): Promise<void> {
+  if (Platform.OS !== "ios") {
+    throw new Error("Apple subscriptions are managed on iOS.");
+  }
+  if (!(await ensureIapConnection())) {
+    throw new Error("In-app purchases are unavailable on this device.");
+  }
+  await showManageSubscriptionsIOS();
 }
 
 /** Restore active Apple subscriptions and re-verify on the server. */

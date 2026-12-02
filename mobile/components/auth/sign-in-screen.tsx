@@ -437,6 +437,8 @@ export function SignInScreen({
       ) : null}
       {appleAvailable ? (
         <AppleAuthentication.AppleAuthenticationButton
+          testID="e2e-apple-sign-in"
+          accessibilityLabel="Continue with Apple"
           buttonType={
             AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
           }

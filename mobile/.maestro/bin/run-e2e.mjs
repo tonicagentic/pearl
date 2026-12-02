@@ -502,120 +502,6 @@ function billingOnly(onlyFlows) {
   return onlyFlows.every((rel) => rel.startsWith("billing/"));
 }
 
-/** Booted simulator UDID, or null. */
-function bootedSimulatorUdid() {
-  const result = spawnSync(
-    "xcrun",
-    ["simctl", "list", "devices", "booted", "-j"],
-    { encoding: "utf8" },
-  );
-  if (result.status !== 0) return null;
-  try {
-    const json = JSON.parse(result.stdout || "{}");
-    for (const devices of Object.values(json.devices || {})) {
-      for (const device of devices) {
-        if (device?.state === "Booted" && device?.udid) return device.udid;
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
-
-/**
- * Scheme StoreKitConfigurationFileReference only applies when Xcode runs the
- * app. simctl/Maestro launchApp skips it → “SKU not found”. Ask Xcode to Run
- * Pearl so the local StoreKit catalog is active before billing flows.
- */
-function resolveSchemeStoreKitPath() {
-  const schemePath = join(
-    mobileRoot,
-    "ios",
-    "Pearl.xcodeproj",
-    "xcshareddata",
-    "xcschemes",
-    "Pearl.xcscheme",
-  );
-  if (!existsSync(schemePath)) return null;
-  const xml = readFileSync(schemePath, "utf8");
-  const match = xml.match(
-    /StoreKitConfigurationFileReference[^>]*identifier\s*=\s*"([^"]+)"/,
-  );
-  if (!match) return null;
-  return resolve(dirname(schemePath), match[1]);
-}
-
-async function launchPearlWithStoreKitFromXcode() {
-  const workspace = join(mobileRoot, "ios", "Pearl.xcworkspace");
-  if (!existsSync(workspace)) {
-    console.warn(
-      `[e2e] missing ${workspace}; open Xcode and Run Pearl with StoreKit.storekit attached before billing.`,
-    );
-    return;
-  }
-  const storekitPath = resolveSchemeStoreKitPath();
-  if (!storekitPath || !existsSync(storekitPath)) {
-    console.warn(
-      `[e2e] Pearl.xcscheme StoreKit path missing (${storekitPath ?? "unset"}). Fix StoreKitConfigurationFileReference before billing.`,
-    );
-    return;
-  }
-  console.log(`[e2e] StoreKit config → ${storekitPath}`);
-
-  const udid = bootedSimulatorUdid();
-  const destination = udid
-    ? `platform=iOS Simulator,id=${udid}`
-    : "platform=iOS Simulator,name=iPhone 17 Pro";
-
-  // Prefer an already-running app (manual Xcode Run with StoreKit attached).
-  // Do not terminate it — that drops the StoreKit Testing session. When SKUs
-  // are missing, mobile falls back to /api/e2e/apple-iap (PEARL_E2E_HELPERS=1).
-  const already = spawnSync("pgrep", ["-f", "Pearl.app/Pearl"], {
-    encoding: "utf8",
-  });
-  if (already.status === 0 && (already.stdout || "").trim()) {
-    console.log(
-      "[e2e] Pearl already running — leaving process up for StoreKit / E2E IAP fallback.",
-    );
-    return;
-  }
-
-  console.log(
-    `[e2e] Pearl not running; attempting brief Xcode debug (${destination})…`,
-  );
-
-  // Scheme StoreKit options only apply when Xcode launches the process.
-  // Correct dictionary form: `debug <workspace document> scheme …`
-  const script = `
-set workspacePOSIX to ${JSON.stringify(workspace)}
-tell application "Xcode"
-  activate
-  open workspacePOSIX
-  delay 2
-  set wd to first workspace document whose path is workspacePOSIX
-  set r to debug wd scheme "Pearl" run destination specifier ${JSON.stringify(destination)}
-  delay 8
-  return "debug:" & (status of r as string)
-end tell
-`;
-  const osa = spawnSync("osascript", ["-e", script], {
-    encoding: "utf8",
-    timeout: 45_000,
-  });
-  if (osa.status !== 0) {
-    console.warn(
-      `[e2e] Xcode StoreKit launch skipped (${(osa.stderr || osa.stdout || String(osa.status)).trim()}). Billing will use /api/e2e/apple-iap when StoreKit SKUs are missing.`,
-    );
-    return;
-  }
-  console.log(`[e2e] Xcode launch: ${(osa.stdout || "").trim() || "ok"}`);
-  await new Promise((r) => setTimeout(r, 5_000));
-  console.log(
-    "[e2e] Xcode launch attempted — Maestro uses stopApp:false; SKU misses fall back to E2E IAP helpers.",
-  );
-}
-
 async function main() {
   const onlyFlows = parseOnlyFlows();
   const mode = process.argv.includes("--billing")
@@ -645,10 +531,8 @@ async function main() {
 
   if (mode === "billing" || mode === "catalog" || billingOnly(onlyFlows)) {
     console.log(
-      "[e2e] StoreKit: scheme StoreKitConfigurationFileReference only loads via Xcode Run (not Maestro/simctl). Keeping Pearl up; SKU misses use /api/e2e/apple-iap.",
+      "[e2e] Billing uses the App Store sandbox (no local StoreKit configuration on the Run scheme). Sign in with a Sandbox Apple Account when the sheet shows [Environment: Sandbox]. Missing SKUs fall back to /api/e2e/apple-iap.",
     );
-    await launchPearlWithStoreKitFromXcode();
-    process.env.PEARL_E2E_STOREKIT_LIVE = "1";
   }
 
   let status;
@@ -720,7 +604,7 @@ ${parts
 
   if (status !== 0 && (mode === "billing" || mode === "catalog")) {
     console.warn(
-      "[e2e] Billing/IAP failed. If the app showed “In-app purchases are unavailable”, attach StoreKit.storekit to the run scheme and rebuild the dev client.",
+      "[e2e] Billing/IAP failed. Sandbox purchases need a development-signed build and a Sandbox Apple Account. The sheet should say [Environment: Sandbox].",
     );
   }
 
