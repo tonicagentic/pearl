@@ -11,6 +11,7 @@ import {
 } from "@apple/app-store-server-library";
 import { and, eq, sql } from "drizzle-orm";
 
+import { appleConsumableRefundId } from "@/lib/billing/apple-purchase";
 import {
   INCLUDED_USAGE_CENTS,
   getAppleAppAppleId,
@@ -416,7 +417,7 @@ export async function handleAppleNotification(
 
   if (type === NotificationTypeV2.REFUND) {
     const credit = creditCentsForProduct(productId);
-    if (credit != null && transaction.transactionId) {
+    if (credit != null && transaction.transactionId && credit > 0) {
       const [row] = await db
         .select()
         .from(appleIapTransaction)
@@ -427,14 +428,31 @@ export async function handleAppleNotification(
           ),
         )
         .limit(1);
-      if (row) {
-        await db
-          .update(billingAccount)
-          .set({
-            prepaidCreditCents: sql`greatest(0, ${billingAccount.prepaidCreditCents} - ${row.creditCents})`,
-            updatedAt: new Date(),
-          })
-          .where(eq(billingAccount.userId, account.userId));
+      if (row && row.creditCents > 0) {
+        const refundId = appleConsumableRefundId(transaction.transactionId);
+        const inserted = await recordAppleTransaction({
+          transactionId: refundId,
+          userId: account.userId,
+          productId,
+          kind: "consumable",
+          creditCents: row.creditCents,
+        });
+        if (inserted) {
+          try {
+            await db
+              .update(billingAccount)
+              .set({
+                prepaidCreditCents: sql`greatest(0, ${billingAccount.prepaidCreditCents} - ${row.creditCents})`,
+                updatedAt: new Date(),
+              })
+              .where(eq(billingAccount.userId, account.userId));
+          } catch (error) {
+            await db
+              .delete(appleIapTransaction)
+              .where(eq(appleIapTransaction.transactionId, refundId));
+            throw error;
+          }
+        }
       }
     } else if (isSubscriptionProduct(productId)) {
       await upsertBillingAccount({

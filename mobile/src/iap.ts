@@ -81,37 +81,77 @@ async function finalizePurchase(
   await finishTransaction({ purchase, isConsumable });
 }
 
-function waitForPurchase(sku: string): Promise<Purchase> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      updated.remove();
-      errored.remove();
+type PurchaseWait = {
+  readonly promise: Promise<Purchase>;
+  cancel: () => void;
+};
+
+function waitForPurchase(sku: string): PurchaseWait {
+  let removeUpdated = () => {};
+  let removeErrored = () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  let rejectPromise: (error: Error) => void = () => {};
+
+  const close = () => {
+    if (settled) return false;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    removeUpdated();
+    removeErrored();
+    return true;
+  };
+
+  const promise = new Promise<Purchase>((resolve, reject) => {
+    rejectPromise = reject;
+    timer = setTimeout(() => {
+      if (!close()) return;
       reject(new Error("Purchase timed out."));
     }, 120_000);
 
     const updated = purchaseUpdatedListener((purchase) => {
       if (purchase.productId !== sku) return;
-      clearTimeout(timeout);
-      updated.remove();
-      errored.remove();
+      if (purchase.purchaseState === "pending") {
+        if (!close()) return;
+        reject(new Error("Purchase is waiting for approval."));
+        return;
+      }
+      if (!close()) return;
       resolve(purchase);
     });
+    removeUpdated = () => updated.remove();
 
     const errored = purchaseErrorListener((error) => {
-      clearTimeout(timeout);
-      updated.remove();
-      errored.remove();
+      if (error.productId && error.productId !== sku) return;
+      if (!close()) return;
       const message = error.message || "Purchase failed.";
-      if (
-        error.code === "user-cancelled" ||
-        /cancel/i.test(message)
-      ) {
+      if (error.code === "user-cancelled" || /cancel/i.test(message)) {
         reject(new Error("Purchase cancelled."));
+        return;
+      }
+      if (
+        error.code === "deferred-payment" ||
+        error.code === "pending" ||
+        /pending approval/i.test(message)
+      ) {
+        reject(new Error("Purchase is waiting for approval."));
         return;
       }
       reject(new Error(message));
     });
+    removeErrored = () => errored.remove();
   });
+
+  // Store errors can reject after the caller has already moved on.
+  promise.catch(() => {});
+
+  return {
+    promise,
+    cancel() {
+      if (!close()) return;
+      rejectPromise(new Error("Purchase ended."));
+    },
+  };
 }
 
 export async function fetchIapCatalog(): Promise<{
@@ -139,12 +179,47 @@ export async function fetchIapCatalog(): Promise<{
   return { subscription, packs: packs ?? [] };
 }
 
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  return "Purchase failed.";
+}
+
+function errorCode(error: unknown): string {
+  if (!error || typeof error !== "object" || !("code" in error)) return "";
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : "";
+}
+
+function asPurchaseError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  return new Error(errorText(error));
+}
+
+/**
+ * StoreKit Testing is often not attached under Maestro. expo-iap reports that
+ * as code `sku-not-found` and message "Requested product could not be found",
+ * not the literal "SKU not found".
+ */
 function isMissingSkuError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
+  const code = errorCode(error);
+  if (
+    code === "sku-not-found" ||
+    code === "item-unavailable" ||
+    code === "E_ITEM_UNAVAILABLE"
+  ) {
+    return true;
+  }
+  const message = errorText(error);
   return (
-    /sku not found/i.test(error.message) ||
-    /sku-not-found/i.test(error.message) ||
-    /invalid product/i.test(error.message)
+    /sku not found/i.test(message) ||
+    /sku-not-found/i.test(message) ||
+    /could not be found/i.test(message) ||
+    /invalid product/i.test(message) ||
+    /not available for purchase/i.test(message)
   );
 }
 
@@ -171,22 +246,23 @@ export async function purchaseAppleSubscription(): Promise<void> {
   if (!(await ensureIapConnection())) {
     throw new Error("In-app purchases are unavailable on this device.");
   }
+  const pending = waitForPurchase(APPLE_IAP_SUBSCRIPTION_ID);
   try {
-    const pending = waitForPurchase(APPLE_IAP_SUBSCRIPTION_ID);
     await requestPurchase({
       request: { apple: { sku: APPLE_IAP_SUBSCRIPTION_ID } },
       type: "subs",
     });
-    const purchase = await pending;
+    const purchase = await pending.promise;
     await finalizePurchase(purchase, false);
   } catch (error) {
+    pending.cancel();
     if (
       isMissingSkuError(error) &&
       (await tryE2eAppleIapGrant(APPLE_IAP_SUBSCRIPTION_ID))
     ) {
       return;
     }
-    throw error;
+    throw asPurchaseError(error);
   }
 }
 
@@ -197,23 +273,33 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
   if (!APPLE_USAGE_PRODUCT_IDS.includes(productId as (typeof APPLE_USAGE_PRODUCT_IDS)[number])) {
     throw new Error("Unknown usage pack.");
   }
+  const pending = waitForPurchase(productId);
   try {
-    const pending = waitForPurchase(productId);
     await requestPurchase({
       request: { apple: { sku: productId } },
       type: "in-app",
     });
-    const purchase = await pending;
+    const purchase = await pending.promise;
     await finalizePurchase(purchase, true);
   } catch (error) {
+    pending.cancel();
     if (isMissingSkuError(error) && (await tryE2eAppleIapGrant(productId))) {
       return;
     }
-    throw error;
+    throw asPurchaseError(error);
   }
 }
 
-/** Restore active Apple subscriptions and re-verify on the server. */
+function isKnownUsagePack(productId: string): boolean {
+  return APPLE_USAGE_PRODUCT_IDS.includes(
+    productId as (typeof APPLE_USAGE_PRODUCT_IDS)[number],
+  );
+}
+
+/**
+ * Re-verify unfinished StoreKit transactions. Usage packs stay unfinished
+ * until the server accepts them, so Restore has to include those too.
+ */
 export async function restoreApplePurchases(): Promise<number> {
   if (!(await ensureIapConnection())) {
     throw new Error("In-app purchases are unavailable on this device.");
@@ -221,9 +307,12 @@ export async function restoreApplePurchases(): Promise<number> {
   const purchases = await getAvailablePurchases();
   let restored = 0;
   for (const purchase of purchases ?? []) {
-    if (purchase.productId !== APPLE_IAP_SUBSCRIPTION_ID) continue;
+    const consumable = isKnownUsagePack(purchase.productId);
+    const subscription = purchase.productId === APPLE_IAP_SUBSCRIPTION_ID;
+    if (!consumable && !subscription) continue;
+    if (purchase.purchaseState === "pending") continue;
     try {
-      await finalizePurchase(purchase, false);
+      await finalizePurchase(purchase, consumable);
       restored += 1;
     } catch {
       // continue other transactions
