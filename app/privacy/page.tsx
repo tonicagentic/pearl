@@ -20,7 +20,7 @@ export default function PrivacyPage() {
           Privacy policy
         </h1>
         <p className="text-sm text-muted-foreground">
-          Last updated: November 14, 2026
+          Last updated: December 2, 2026
         </p>
       </div>
 
@@ -30,7 +30,8 @@ export default function PrivacyPage() {
           <p>
             Pearl is a personal agent operated by Tonic Agentic
             (pearl.tonicagentic.com). This policy explains how Pearl handles
-            account data and Google user data when you use the service.
+            account data, Sign in with Apple and Google, AI model processing,
+            and Google user data when you use the service.
           </p>
         </section>
 
@@ -39,10 +40,41 @@ export default function PrivacyPage() {
             Account data
           </h2>
           <p>
-            Accounts are created with email and password or Sign in with
-            Vercel. Each account’s chats, projects, issues, skills, and profile
-            stay under that account. One account cannot read another account’s
-            chats or connections.
+            Accounts are created with email and password, Sign in with Apple,
+            Sign in with Google, or Sign in with Vercel. Each account’s chats,
+            projects, issues, skills, and profile stay under that account. One
+            account cannot read another account’s chats or connections.
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-base font-medium text-foreground">
+            Sign in with Apple
+          </h2>
+          <p>
+            When you use Sign in with Apple, Pearl receives an Apple user
+            identifier and, on the first authorization, the name and email
+            Apple shares (including a Hide My Email private relay address when
+            you choose that option). Pearl stores those values with your
+            account so you can sign in again. Pearl also stores an encrypted
+            Apple refresh token so that deleting your Pearl account can revoke
+            the Sign in with Apple grant with Apple. Pearl does not sell Apple
+            account data or use it for advertising.
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-base font-medium text-foreground">
+            AI model providers
+          </h2>
+          <p>
+            When you chat with Pearl, your messages, attachments, and the
+            context needed to answer (for example connected mail or calendar
+            snippets the agent retrieves for that turn) are sent to AI model
+            providers through the Vercel AI Gateway. Those providers process
+            the content to generate replies and tool results. Chat transcripts
+            and related tool results are stored in your Pearl account until you
+            delete them or delete your account.
           </p>
         </section>
 
@@ -151,10 +183,17 @@ export default function PrivacyPage() {
             calendars from Settings → Calendar / Plugins. You can delete your
             Pearl account from Settings. Deletion removes your Pearl account
             data from the hosted service (including encrypted iCloud calendar
-            credentials) and revokes connection grants Pearl holds for you.
+            credentials), revokes connection grants Pearl holds for you, and
+            revokes Sign in with Apple tokens Pearl stored for your account.
             You can also revoke Pearl’s access in your Google Account security
             settings, and revoke or rotate app-specific passwords in your
             Apple ID account.
+          </p>
+          <p>
+            Deleting your Pearl account does not cancel an App Store
+            subscription. Pearl Monthly renews until you cancel it in Apple ID
+            account settings (Settings → Apple Account → Subscriptions) or
+            from Profile → Billing → Manage subscription in the app.
           </p>
         </section>
 

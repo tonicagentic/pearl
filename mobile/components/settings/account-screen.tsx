@@ -189,7 +189,7 @@ export function AccountScreen() {
   const confirmDeleteAccount = useCallback(() => {
     const title = "Delete your Pearl account?";
     const body =
-      "This removes your chats, projects, and connection grants on this host. It cannot be undone.";
+      "This removes your chats, projects, and connection grants on this host. It cannot be undone. An App Store subscription keeps renewing until you cancel it in Apple ID account settings.";
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`)) {
         void runDeleteAccount();
@@ -305,7 +305,8 @@ export function AccountScreen() {
             </SettingsFormText>
             <SettingsFormText tone="secondary">
               This removes your chats, projects, and connection grants on this
-              host. It cannot be undone.
+              host. It cannot be undone. An App Store subscription keeps
+              renewing until you cancel it in Apple ID account settings.
             </SettingsFormText>
             <SettingsButton
               testID="e2e-delete-account-cancel"

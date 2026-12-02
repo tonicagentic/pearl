@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { APPLE_USAGE_PACKS } from "@/src/iap-products";
@@ -23,8 +24,8 @@ export default function AscIapPreviewScreen() {
     >
       <Text variant="title">Subscribe to Pearl</Text>
       <Text variant="body" tone="muted" style={styles.body}>
-        $29.99 per month via the App Store includes $10 of usage. Buy credit
-        packs when you need more, or enable automatic billing on the web.
+        $29.99 per month via the App Store includes $10 of usage. Buy App Store
+        credit packs when you need more.
       </Text>
       <Button label="Subscribe" onPress={() => {}} />
       <Button
@@ -32,13 +33,13 @@ export default function AscIapPreviewScreen() {
         variant="secondary"
         onPress={() => {}}
       />
+      <AppleSubscriptionDisclosure />
 
       <View style={styles.divider} />
 
       <Text variant="title">Usage credits</Text>
       <Text variant="body" tone="muted" style={styles.body}>
-        Buy App Store credit packs when you hit the included allowance. For
-        automatic usage billing, set it up at pearl.diy/billing on the web.
+        Buy App Store credit packs when you hit the included allowance.
       </Text>
       {APPLE_USAGE_PACKS.map((pack) => (
         <Button key={pack.productId} label={pack.label} onPress={() => {}} />

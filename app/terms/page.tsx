@@ -17,7 +17,7 @@ export default function TermsPage() {
           Terms of service
         </h1>
         <p className="text-sm text-muted-foreground">
-          Last updated: November 14, 2026
+          Last updated: December 2, 2026
         </p>
       </div>
 
@@ -50,6 +50,38 @@ export default function TermsPage() {
             OAuth grants. Pearl acts only on those connections to provide the
             features you use in the product. You can disconnect integrations or
             delete your account at any time from Settings.
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-base font-medium text-foreground">
+            Subscriptions and credits
+          </h2>
+          <p>
+            On iOS, Pearl Monthly is an auto-renewable App Store subscription
+            at $29.99 per month. It includes $10 of usage for the billing
+            period. Payment is charged to your Apple ID at confirmation. The
+            subscription renews automatically unless you cancel at least 24
+            hours before the end of the current period. Manage or cancel in
+            Apple ID account settings (Settings → Apple Account → Subscriptions)
+            or from Profile → Billing → Manage subscription in the app.
+          </p>
+          <p>
+            Optional App Store consumable credit packs add prepaid usage when
+            the included allowance is used: pearl_usage_10 ($10),
+            pearl_usage_25 ($25), and pearl_usage_50 ($50). Consumable credits
+            do not auto-renew.
+          </p>
+          <p>
+            Deleting your Pearl account removes chats, projects, and connection
+            grants on the hosted service. It does not cancel an App Store
+            subscription. Cancel Pearl Monthly in Apple ID account settings to
+            stop renewals.
+          </p>
+          <p>
+            On the web and Android, Pearl Monthly may be billed through Stripe
+            with optional usage invoicing up to a spend cap you set in
+            Settings.
           </p>
         </section>
 

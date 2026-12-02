@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 
+import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import {
@@ -127,34 +128,39 @@ export function BillingGateScreen({
             {status?.message ??
               "You used the included $20 of friend-trial usage for this month. Subscribe to Pearl ($29.99/mo) for more, or wait until next month."}
           </Text>
-          <Text variant="secondary" tone="muted" className="leading-[20px]">
-            Pearl Monthly: $29.99 · $10 included · prepaid packs or card overage
-            with a $100 spend cap.
-          </Text>
           {Platform.OS === "ios" ? (
-            <Button
-              testID="e2e-billing-upgrade"
-              label="Upgrade"
-              loading={pending}
-              loadingLabel="Purchasing…"
-              onPress={() => void subscribe()}
-            />
+            <>
+              <Button
+                testID="e2e-billing-upgrade"
+                label="Upgrade"
+                loading={pending}
+                loadingLabel="Purchasing…"
+                onPress={() => void subscribe()}
+              />
+              <AppleSubscriptionDisclosure />
+            </>
           ) : (
-            <Button
-              testID="e2e-billing-upgrade"
-              label="Upgrade with Stripe"
-              loading={pending}
-              loadingLabel="Opening Stripe…"
-              onPress={() => void subscribe()}
-            />
+            <>
+              <Text variant="secondary" tone="muted" className="leading-[20px]">
+                Pearl Monthly: $29.99 · $10 included · prepaid packs or card
+                overage with a $100 spend cap.
+              </Text>
+              <Button
+                testID="e2e-billing-upgrade"
+                label="Upgrade with Stripe"
+                loading={pending}
+                loadingLabel="Opening Stripe…"
+                onPress={() => void subscribe()}
+              />
+            </>
           )}
         </>
       ) : capReached && status?.paymentProvider === "apple" ? (
         <>
           <Text variant="title">Usage allowance used</Text>
           <Text variant="body" tone="muted" className="leading-[22px]">
-            Buy usage credits in Profile → Billing, or enable automatic usage
-            billing at pearl.diy/billing on the web ($100 default spend cap).
+            Buy App Store usage credits in Profile → Billing, or wait until the
+            period resets.
           </Text>
         </>
       ) : (
@@ -162,7 +168,7 @@ export function BillingGateScreen({
           <Text variant="title">Subscribe to Pearl</Text>
           <Text variant="body" tone="muted" className="leading-[22px]">
             {Platform.OS === "ios"
-              ? "$29.99/mo via the App Store includes $10 of usage. Buy credit packs when you need more, or enable automatic billing on the web."
+              ? "$29.99/mo via the App Store includes $10 of usage. Buy App Store credit packs when you need more."
               : "$29.99/mo includes $10 of usage. Overage bills to your card up to a $100 spend cap you can raise in Settings."}
           </Text>
           <Button
@@ -175,14 +181,17 @@ export function BillingGateScreen({
             onPress={() => void subscribe()}
           />
           {Platform.OS === "ios" ? (
-            <Button
-              testID="e2e-billing-restore"
-              label="Restore purchases"
-              variant="secondary"
-              loading={restoring}
-              loadingLabel="Restoring…"
-              onPress={() => void restore()}
-            />
+            <>
+              <Button
+                testID="e2e-billing-restore"
+                label="Restore purchases"
+                variant="secondary"
+                loading={restoring}
+                loadingLabel="Restoring…"
+                onPress={() => void restore()}
+              />
+              <AppleSubscriptionDisclosure />
+            </>
           ) : null}
           {polling ? (
             <View style={styles.row}>

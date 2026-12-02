@@ -80,6 +80,15 @@ export const account = pgTable("account", {
   refreshTokenExpiresAt: timestamp("refresh_token_expires_at"),
   scope: text("scope"),
   password: text("password"),
+  /**
+   * Encrypted native Sign in with Apple refresh token (from exchanging the
+   * authorization code). Used to revoke with Apple on account deletion.
+   * better-auth's refreshToken stays empty for the id-token mobile flow.
+   */
+  appleNativeRefreshTokenCiphertext: text(
+    "apple_native_refresh_token_ciphertext",
+  ),
+  appleNativeRefreshTokenKeyId: text("apple_native_refresh_token_key_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

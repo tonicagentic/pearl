@@ -226,7 +226,7 @@ export function blockMessage(reason: BillingBlockReason): string {
     case "payment_failed":
       return "Your last payment failed. Update your card to keep chatting.";
     case "cap_reached":
-      return "You reached your usage spend cap for this period. Buy a credit pack, enable automatic usage billing, or raise the cap in Settings to continue.";
+      return "You reached your usage spend cap for this period. Buy an App Store credit pack in Profile → Billing, or wait until the period resets.";
     case "trial_cap_reached":
       return "You used the included $20 of friend-trial usage for this month. Subscribe to Pearl ($29.99/mo) for more, or wait until next month.";
     case "guest_limit_reached":

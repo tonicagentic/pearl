@@ -25,6 +25,8 @@ export type SocialIdToken = {
   readonly token: string;
   readonly nonce?: string;
   readonly accessToken?: string;
+  /** Native Sign in with Apple authorization code — exchanged server-side for revoke-on-delete. */
+  readonly authorizationCode?: string;
   readonly email: string | null;
   readonly name: string | null;
 };
@@ -161,6 +163,7 @@ export async function requestAppleIdToken(): Promise<SocialIdToken> {
     provider: "apple",
     token: credential.identityToken,
     nonce: rawNonce,
+    authorizationCode: credential.authorizationCode ?? undefined,
     email: credential.email ?? null,
     name: nameParts.length > 0 ? nameParts.join(" ") : null,
   };

@@ -587,6 +587,19 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.name ?? id.name,
           false,
         );
+        // Best-effort: store Apple refresh token for revoke-on-delete.
+        if (id.authorizationCode) {
+          void fetch(`${AGENT_URL}/api/auth/apple-authorization-code`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              authorization: `Bearer ${result.credential}`,
+            },
+            body: JSON.stringify({
+              authorizationCode: id.authorizationCode,
+            }),
+          }).catch(() => {});
+        }
       } catch (cause) {
         setSignInState("error");
         const message = describeAppleSignInError(cause);

@@ -19,6 +19,7 @@ import {
   updateUsageCap,
   type MobileBillingStatus,
 } from "@/src/billing-client";
+import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
 import {
   manageAppleSubscription,
   purchaseAppleSubscription,
@@ -73,8 +74,8 @@ function planSummary(status: MobileBillingStatus): string {
   }
   if (status.paymentProvider === "apple") {
     return status.hasExtendedUsageBilling
-      ? `Apple subscription ($29.99/mo) plus automatic usage billing.${resetSentence}`
-      : `Apple subscription is $29.99/mo with $10 included. Buy packs or enable auto-billing for more.${resetSentence}`;
+      ? `Apple subscription ($29.99/mo) with extended usage billing.${resetSentence}`
+      : `Apple subscription is $29.99/mo with $10 included. Buy App Store credit packs when you need more.${resetSentence}`;
   }
   return `Subscription is $29.99/mo with $10 included; overage up to your spend cap.${resetSentence}`;
 }
@@ -334,11 +335,14 @@ export function BillingScreen() {
       {showSubscribe ? (
         <SettingsSection
           footer={
-            <SettingsFormText tone="secondary">
-              {Platform.OS === "ios"
-                ? "$29.99/mo via the App Store includes $10 of usage. Buy credit packs when you need more, or enable automatic billing on the web."
-                : "$29.99/mo includes $10 of usage. Overage bills to your card up to a $100 spend cap you can raise in Settings."}
-            </SettingsFormText>
+            Platform.OS === "ios" ? (
+              <AppleSubscriptionDisclosure />
+            ) : (
+              <SettingsFormText tone="secondary">
+                $29.99/mo includes $10 of usage. Overage bills to your card up
+                to a $100 spend cap you can raise in Settings.
+              </SettingsFormText>
+            )
           }
         >
           <SettingsButton
@@ -377,8 +381,7 @@ export function BillingScreen() {
           title="Usage credits"
           footer={
             <SettingsFormText tone="secondary">
-              Buy App Store credit packs when you hit the included allowance. For
-              automatic usage billing, set it up at pearl.diy/billing on the web.
+              Buy App Store credit packs when you hit the included allowance.
             </SettingsFormText>
           }
         >
