@@ -240,6 +240,14 @@ function AuthenticatedLayout() {
                           headerBackButtonDisplayMode: "minimal",
                         }}
                       />
+                      <Stack.Screen
+                        name="stream-playground"
+                        options={{
+                          title: "Stream playground",
+                          headerShown: true,
+                          headerBackButtonDisplayMode: "minimal",
+                        }}
+                      />
                     </Stack.Protected>
 
                     <Stack.Protected guard={appReady} redirectTo="/sign-in">
@@ -267,16 +275,6 @@ function AuthenticatedLayout() {
                         name="workbench/[id]"
                         options={{
                           title: "Repo",
-                          headerShown: true,
-                          headerBackButtonDisplayMode: "minimal",
-                        }}
-                      />
-                      {/* Reachable via pearl:///stream-playground; Settings gates
-                          visibility to __DEV__ or unlocked internal builds. */}
-                      <Stack.Screen
-                        name="stream-playground"
-                        options={{
-                          title: "Stream playground",
                           headerShown: true,
                           headerBackButtonDisplayMode: "minimal",
                         }}

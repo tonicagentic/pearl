@@ -24,10 +24,14 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
+import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   isAppleSignInAvailable,
   isGoogleSignInAvailable,
 } from "@/src/social-auth";
+
+const PRIVACY_URL = "https://pearl.diy/privacy";
+const TERMS_URL = "https://pearl.diy/terms";
 
 type GatePhase = "gate" | "email";
 type AuthFlow = "sign-up" | "sign-in" | "forgot";
@@ -472,6 +476,57 @@ export function SignInScreen({
           {error}
         </Text>
       ) : null}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 12,
+          marginTop: 8,
+        }}
+      >
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Privacy policy"
+          onPress={() => openWebUrlExternally(PRIVACY_URL)}
+        >
+          <Text
+            variant="caption"
+            className={onVideoGate ? undefined : "opacity-70 underline"}
+            style={
+              onVideoGate
+                ? { color: VIDEO_MUTED, textDecorationLine: "underline" }
+                : undefined
+            }
+          >
+            Privacy
+          </Text>
+        </Pressable>
+        <Text
+          variant="caption"
+          className={onVideoGate ? undefined : "opacity-40"}
+          style={onVideoGate ? { color: VIDEO_MUTED, opacity: 0.5 } : undefined}
+        >
+          ·
+        </Text>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Terms of service"
+          onPress={() => openWebUrlExternally(TERMS_URL)}
+        >
+          <Text
+            variant="caption"
+            className={onVideoGate ? undefined : "opacity-70 underline"}
+            style={
+              onVideoGate
+                ? { color: VIDEO_MUTED, textDecorationLine: "underline" }
+                : undefined
+            }
+          >
+            Terms
+          </Text>
+        </Pressable>
+      </View>
     </View>
   );
 

@@ -91,7 +91,9 @@ export function PluginsScreen() {
         (section) =>
           section.id !== "build" && (GMAIL_ENABLED || section.id !== "email"),
       ).map((section) => {
-        const plugins = pluginsForSection(section);
+        const plugins = pluginsForSection(section).filter(
+          (plugin) => plugin.kind !== "coming_soon",
+        );
         if (plugins.length === 0) return null;
         return (
           <Section key={section.id} title={section.title}>
