@@ -3,33 +3,15 @@ name: Goals — create (chat-first)
 tags:
   - core
 ---
-# Prefer Health row over ActionSheet "New" (avoids Expo menu collisions).
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Goals"
 - waitForAnimationToEnd:
     timeout: 3000
 - extendedWaitUntil:
-    visible: 'Create a Health goal|Create a goal|New'
+    visible: 'New goal'
     timeout: 15000
-- runFlow:
-    when:
-      visible: "Create a Health goal"
-    commands:
-      - tapOn: "Create a Health goal"
-- runFlow:
-    when:
-      notVisible: "I want to set a new"
-      visible: "Create a goal"
-    commands:
-      - tapOn: "Create a goal"
-- runFlow:
-    when:
-      notVisible: "I want to set a new"
-      visible: "New"
-    commands:
-      - tapOn: "New"
-      - tapOn: "Goal"
+- tapOn: "New goal"
 - extendedWaitUntil:
     visible: 'I want to set a new|Ask Pearl|Message|Stop'
     timeout: 20000

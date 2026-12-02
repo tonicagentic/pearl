@@ -10,18 +10,7 @@ import {
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
-import {
-  Building2Icon,
-  CheckIcon,
-  HeartIcon,
-  LaptopIcon,
-  MoreVerticalIcon,
-  PaletteIcon,
-  PlusIcon,
-  UsersIcon,
-  WalletIcon,
-  type LucideIcon,
-} from "lucide-react-native";
+import { CheckIcon, MoreVerticalIcon } from "lucide-react-native";
 import {
   useMutation,
   useQuery,
@@ -30,14 +19,11 @@ import {
 import { useCSSVariable } from "uniwind";
 
 import { GoalTargetTimelineGraphic } from "@/components/goals/goal-target-timeline";
-import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
-import { useAuth } from "@/src/auth";
-import { useActiveChat } from "@/src/chat-context";
 import {
   deleteGoalRequest,
   fetchAllGoals,
@@ -50,7 +36,6 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
-import { startGoalChat } from "@/src/start-goal-chat";
 
 if (
   Platform.OS === "android" &&
@@ -62,18 +47,6 @@ if (
 function animateList() {
   LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
 }
-
-const CREATE_AREAS: readonly {
-  readonly label: string;
-  readonly icon: LucideIcon;
-}[] = [
-  { label: "Health", icon: HeartIcon },
-  { label: "Relationships", icon: UsersIcon },
-  { label: "Finance", icon: WalletIcon },
-  { label: "Career", icon: Building2Icon },
-  { label: "Interests", icon: PaletteIcon },
-  { label: "Productivity", icon: LaptopIcon },
-];
 
 type GoalsHubRow =
   | { readonly type: "banner"; readonly message: string }
@@ -90,17 +63,10 @@ type GoalsHubRow =
       readonly goal: GoalDto;
       readonly index: number;
       readonly total: number;
-    }
-  | { readonly type: "create-header" }
-  | {
-      readonly type: "create-area";
-      readonly label: string;
-      readonly icon: LucideIcon;
-      readonly index: number;
     };
 
 /**
- * Goals hub body: active list, Done, Create a goal.
+ * Goals hub body: active list and Done.
  * Used by the drawer Goals screen and the home empty-chat Goals tab.
  * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
@@ -111,9 +77,6 @@ export function GoalsHubBody({
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
-  const { isAnonymous } = useAuth();
-  const { startNewChatWithMessage } = useActiveChat();
-  const drawer = usePearlDrawerOptional();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
@@ -183,22 +146,6 @@ export function GoalsHubBody({
       invalidateGoalsAndProjects();
     },
   });
-
-  const openGoalChat = useCallback(
-    (area?: string) => {
-      startGoalChat({
-        isAnonymous,
-        startNewChatWithMessage,
-        notifyChatSelectedFromDrawer:
-          drawer?.notifyChatSelectedFromDrawer ??
-          (() => {
-            /* drawer optional outside shell */
-          }),
-        area,
-      });
-    },
-    [drawer?.notifyChatSelectedFromDrawer, isAnonymous, startNewChatWithMessage],
-  );
 
   const toggleDone = useCallback(
     async (goal: GoalDto) => {
@@ -317,15 +264,6 @@ export function GoalsHubBody({
         });
       });
     }
-    rows.push({ type: "create-header" });
-    CREATE_AREAS.forEach((area, index) => {
-      rows.push({
-        type: "create-area",
-        label: area.label,
-        icon: area.icon,
-        index,
-      });
-    });
     return rows;
   }, [active, bannerError, done]);
 
@@ -375,46 +313,11 @@ export function GoalsHubBody({
           return (
             <SectionLabel className="mb-2.5">Done · {item.count}</SectionLabel>
           );
-        case "create-header":
-          return (
-            <Text variant="body" weight="semibold" className="mb-3">
-              Create a goal
-            </Text>
-          );
-        case "create-area":
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Create a ${item.label} goal`}
-              className={`flex-row items-center gap-3 bg-muted/35 px-3.5 py-3.5 active:bg-muted/50 ${
-                item.index === 0 ? "rounded-t-2xl" : "border-t border-border/40"
-              } ${
-                item.index === CREATE_AREAS.length - 1
-                  ? "mb-4 rounded-b-2xl"
-                  : ""
-              }`}
-              onPress={() => openGoalChat(item.label)}
-            >
-              <View className="h-9 w-9 items-center justify-center rounded-full bg-muted">
-                <Icon as={item.icon} className="size-4 text-foreground" />
-              </View>
-              <Text variant="body" weight="medium" className="min-w-0 flex-1">
-                {item.label}
-              </Text>
-              <Icon as={PlusIcon} className="size-4 text-muted-foreground" />
-            </Pressable>
-          );
         default:
           return null;
       }
     },
-    [
-      busyId,
-      confirmDelete,
-      goalsQuery,
-      openGoalChat,
-      toggleDone,
-    ],
+    [busyId, confirmDelete, goalsQuery, toggleDone],
   );
 
   if (goals === null && goalsQuery.isPending) {
@@ -431,8 +334,6 @@ export function GoalsHubBody({
             case "active":
             case "done":
               return `${row.type}:${row.goal.id}`;
-            case "create-area":
-              return `create:${row.label}`;
             case "done-header":
               return "done-header";
             default:

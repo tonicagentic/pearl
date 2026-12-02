@@ -10,7 +10,7 @@ import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { startGoalChat } from "@/src/start-goal-chat";
 
-/** Goals hub: Tracking list + chat-first Create a goal. */
+/** Goals hub: tracking list. New goal starts a chat from the header. */
 export function GoalsScreen() {
   const { isAnonymous } = useAuth();
   const { startNewChatWithMessage } = useActiveChat();

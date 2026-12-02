@@ -9,7 +9,7 @@ tags:
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Goals"
 - extendedWaitUntil:
-    visible: 'Create a goal|New goal|Goals'
+    visible: 'New goal|Goals'
     timeout: 15000
 - runFlow:
     when:
@@ -21,4 +21,4 @@ tags:
     when:
       notVisible: "${E2E_GOAL}"
     commands:
-      - assertVisible: 'Create a goal|New goal'
+      - assertVisible: 'New goal'

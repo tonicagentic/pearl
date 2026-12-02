@@ -25,7 +25,7 @@ tags:
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Goals"
 - extendedWaitUntil:
-    visible: 'Goals|Create a goal'
+    visible: 'Goals|New goal'
     timeout: 15000
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Tasks"
