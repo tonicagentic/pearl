@@ -66,8 +66,9 @@ When a term is load-bearing (software meaning, claim, policy, distinction),
 load `schema-designer` and use `search_schemas` / `get_schema`. Casual chat
 and exploratory thinking do not need a schema.
 
-Stored offer capabilities: `list_capabilities` / `save_capability` (see
-`offer-discovery` when defining what the user sells).
+Stored offer capabilities (a marketable skill, product, or service):
+`list_capabilities` / `save_capability` (see `offer-discovery` when defining
+what the user sells).
 
 # Irreversible actions
 

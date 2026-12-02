@@ -261,7 +261,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     false,
     [],
     1,
-    "Creating twice would duplicate the Goals row; a retry must re-list first instead of blind-inserting.",
+    "Creating twice would double the Goals row; a retry must re-read the list first instead of blind-inserting.",
   ),
   update_goal: policy(
     false,
@@ -403,9 +403,9 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
   ),
   pin_expo_preview: policy(
     true,
-    [],
-    1,
-    "Stores an https simulator preview URL on the Computer tab; no Expo call.",
+    ["timeout"],
+    2,
+    "Stores an https simulator preview URL on the Computer tab; an identical retry writes the same URL.",
   ),
   list_expo_projects: policy(
     true,
@@ -436,6 +436,48 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     ["network", "timeout"],
     2,
     "Read-only Vercel log fetch, no side effect.",
+  ),
+  add_update: policy(
+    false,
+    [],
+    1,
+    "Posting twice would double the activity feed; a retry must re-read the feed first.",
+  ),
+  create_pearl_automation: policy(
+    false,
+    [],
+    1,
+    "Creating twice would double the schedule; a retry must status check the automation list first.",
+  ),
+  update_pearl_automation: policy(
+    false,
+    [],
+    1,
+    "A retried update can overwrite a newer edit; re-read the automation before patching again.",
+  ),
+  delete_pearl_automation: policy(
+    false,
+    [],
+    1,
+    "Delete is not safe to replay blindly; status check that the schedule still exists first.",
+  ),
+  set_pearl_automation_enabled: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Enable or pause writes the same flag; a second call converges on that value.",
+  ),
+  desktop: policy(
+    false,
+    [],
+    1,
+    "Start can open a sandbox; a retry must status check the existing desktop before starting again.",
+  ),
+  web_search: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Exa search read, no mutating side effect.",
   ),
 };
 
