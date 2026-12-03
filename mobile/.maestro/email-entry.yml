@@ -1,0 +1,10 @@
+appId: com.tonicagentic.pearl
+---
+# Email step of the signed-out gate. Copy matches SignInScreen.
+- launchApp
+- extendedWaitUntil:
+    visible: "Continue with Email"
+    timeout: 120000
+- tapOn: "Continue with Email"
+- assertVisible: "Enter your email address"
+- assertVisible: "We’ll create an account if you’re new"
