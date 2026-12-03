@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   AppState,
   Platform,
@@ -15,6 +14,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   authorizeMailbox,
   listMailboxes,
@@ -260,7 +260,7 @@ export function EmailScreen() {
         ) : null}
 
         {loading && mailboxes == null ? (
-          <ActivityIndicator accessibilityLabel="Loading mailboxes" />
+          <LoadingCenter />
         ) : null}
 
         {mailboxes?.map((mailbox) => {

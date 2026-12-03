@@ -2,11 +2,8 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { PlusIcon } from "lucide-react-native";
-import {
-  LibraryHubBody,
-  parseKindParam,
-  type LibraryCreateNoteBind,
-} from "@/components/library/library-hub-body";
+import { LibraryHubBody } from "@/components/library/library-hub-body";
+import { parseKindParam, type LibraryCreateNoteBind } from "@/components/library/library-format";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { usePearlScreenBackground } from "@/src/navigation-theme";

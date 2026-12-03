@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -8,6 +7,7 @@ import {
   SettingsFormText,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   formatMeasurements,
   parseMeasurements,
@@ -72,7 +72,7 @@ export function ShopScreen() {
   };
 
   if (form === null) {
-    return <ActivityIndicator accessibilityLabel="Loading clothing sizes" />;
+    return <LoadingCenter />;
   }
 
   return (

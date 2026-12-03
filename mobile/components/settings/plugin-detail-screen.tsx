@@ -19,6 +19,7 @@ import {
 } from "../../../lib/plugins/capabilities";
 import {
   isConnectablePlugin,
+  type PluginMarkId,
   type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
 
@@ -43,7 +44,7 @@ export function PluginDetailScreen({
       <Stack.Screen options={{ title: plugin.label }} />
       <SheetScaffold>
         <View className="flex-row items-start gap-4 px-1">
-          <PluginLogo id={plugin.id} size={56} />
+          <PluginLogo id={plugin.id as PluginMarkId} size={56} />
           <View className="min-w-0 flex-1 gap-1">
             <Text variant="title">
               {plugin.label}

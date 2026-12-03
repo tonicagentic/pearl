@@ -1,5 +1,7 @@
 import type { IssueDto } from "../src/issues-client";
 import {
+  TASK_SMART_BUCKETS,
+  TASK_SMART_LIST_META,
   createDefaultsForBucket,
   issueInSmartBucket,
   issuesForSmartBucket,
@@ -29,6 +31,23 @@ function issue(
 const now = new Date("2026-03-15T12:00:00");
 
 describe("task-smart-lists", () => {
+  test("TASK_SMART_LIST_META is derived from TASK_SMART_BUCKETS", () => {
+    expect(TASK_SMART_LIST_META.map((meta) => meta.id)).toEqual([
+      ...TASK_SMART_BUCKETS,
+    ]);
+    expect(
+      TASK_SMART_LIST_META.map((meta) => meta.label),
+    ).toEqual([
+      "Inbox",
+      "Today",
+      "Upcoming",
+      "Anytime",
+      "Someday",
+      "Logbook",
+    ]);
+    expect(TASK_SMART_LIST_META.every((meta) => meta.icon === meta.id)).toBe(true);
+  });
+
   it("partitions inbox / today / upcoming / anytime / someday / logbook", () => {
     const rows = [
       issue({ id: "1", title: "Inbox undated", areaName: "Inbox" }),

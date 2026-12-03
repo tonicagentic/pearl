@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { router } from "expo-router";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press
@@ -13,6 +13,7 @@ import {
   SettingsSection,
   SettingsSecureField,
 } from "@/components/settings/native/settings-form-rn";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { sessionInvalid } from "@/src/session-store";
@@ -202,7 +203,7 @@ export function AccountScreen() {
   }, [runDeleteAccount]);
 
   if (!nameReady) {
-    return <ActivityIndicator accessibilityLabel="Loading account" />;
+    return <LoadingCenter />;
   }
 
   return (

@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import { CoderToolsList } from "@/components/settings/code-section";
 import { SettingsButton } from "@/components/settings/native";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import {
@@ -196,7 +196,7 @@ export function ConnectionPanel({
       <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
         <Text variant="label">Grant</Text>
         {loading && !grant ? (
-          <ActivityIndicator accessibilityLabel="Loading grant" />
+          <LoadingCenter />
         ) : null}
         {grant ? (
           <View className="gap-2">

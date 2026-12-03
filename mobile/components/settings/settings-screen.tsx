@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   BellIcon,
@@ -530,59 +530,26 @@ function AccountRow({
   const title = accountTitle(name, email);
   const mark = initials(name, email);
   return (
-    <View>
-      <Pressable
-        testID="e2e-open-account"
-        accessibilityRole="button"
-        accessibilityLabel={email ? `${title}, ${email}` : title}
-        className="active:bg-muted/80"
-        onPress={onPress}
-        style={accountStyles.row}
-      >
-        <View className="size-14 items-center justify-center rounded-[16px] bg-muted">
-          {mark ? (
-            <Text variant="title" weight="semibold">
-              {mark}
-            </Text>
-          ) : (
-            <Icon as={IdCardIcon} className="size-7 text-blue-500" />
-          )}
-        </View>
-        <View className="min-w-0 flex-1 gap-0.5">
-          <Text variant="title" numberOfLines={1}>
-            {title}
+    <SettingsRow
+      iconClassName="size-14 items-center justify-center rounded-[16px] bg-muted"
+      icon={
+        mark ? (
+          <Text variant="title" weight="semibold">
+            {mark}
           </Text>
-          <Text variant="secondary" numberOfLines={1}>
-            {email ?? "Email and password"}
-          </Text>
-        </View>
-        <Text variant="title" tone="muted" weight="light" className="opacity-40">
-          ›
-        </Text>
-      </Pressable>
-      {showSeparator ? (
-        <View
-          className="ml-[84px] bg-border"
-          style={accountStyles.separatorHairline}
-        />
-      ) : null}
-    </View>
+        ) : (
+          <Icon as={IdCardIcon} className="size-7 text-blue-500" />
+        )
+      }
+      label={title}
+      detail={email ?? "Email and password"}
+      onPress={onPress}
+      showSeparator={showSeparator}
+      testID="e2e-open-account"
+      accessibilityLabel={email ? `${title}, ${email}` : title}
+    />
   );
 }
-
-const accountStyles = StyleSheet.create({
-  row: {
-    minHeight: 84,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  separatorHairline: {
-    height: StyleSheet.hairlineWidth,
-  },
-});
 
 function memoryCountLabel(count: number): string {
   if (count === 0) return "None yet";

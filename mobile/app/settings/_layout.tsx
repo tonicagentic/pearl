@@ -40,7 +40,6 @@ export default function SettingsStackLayout() {
           options={{ title: "Connected agents" }}
         />
         <Stack.Screen name="self-host" options={{ title: "Self-host" }} />
-        <Stack.Screen name="money/index" options={{ title: "Money" }} />
         <Stack.Screen
           name="money/bank-feeds"
           options={{ title: "Banking" }}

@@ -5,7 +5,6 @@ import {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Alert,
   AppState,
   Platform,
@@ -20,6 +19,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   capabilitiesForConnection,
   type PluginCapabilities,
@@ -221,7 +221,7 @@ export function CalendarScreen() {
         ) : null}
 
         {loading && googleGrant == null ? (
-          <ActivityIndicator accessibilityLabel="Loading calendars" />
+          <LoadingCenter />
         ) : null}
 
         <SettingsSection title="Google Calendar">

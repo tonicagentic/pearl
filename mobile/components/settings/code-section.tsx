@@ -1,7 +1,7 @@
-import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import {
   PLUGIN_SECTIONS,
@@ -57,22 +57,6 @@ export function CoderToolsList({
   );
 }
 
-/** Connected accounts that still appear on the Plugins screen. */
-export function connectedPluginCount(
-  connections: readonly ConnectionStatus[],
-): number {
-  const ids = new Set<string>(
-    PLUGIN_SECTIONS.filter((section) => section.id !== CODE_SECTION_ID).flatMap(
-      (section) =>
-        pluginsForSection(section).flatMap((plugin) =>
-          isConnectablePlugin(plugin) ? [plugin.connectionId] : [],
-        ),
-    ),
-  );
-  return connections.filter(
-    (item) => item.status === "connected" && ids.has(item.id),
-  ).length;
-}
 
 function trailingForPlugin(
   plugin: ResolvedPlugin,
@@ -106,36 +90,23 @@ function CodePluginRow({
   readonly showSeparator?: boolean;
 }) {
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={plugin.label}
-        className="active:bg-muted/80"
-        onPress={() => router.push(`/settings/plugins/${plugin.id}`)}
-      >
-        <View className="flex-row items-center gap-3 px-4 py-3.5">
-          <PluginLogo id={plugin.id as PluginMarkId} />
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text variant="label">{plugin.label}</Text>
-            <Text variant="secondary" numberOfLines={2}>
-              {plugin.detail}
-            </Text>
-          </View>
-          <Text
-            variant="secondary"
-            tone={trailingAccent ? "primary" : "muted"}
-            weight="medium"
-            className="max-w-[28%] text-right"
-            numberOfLines={2}
-          >
-            {trailing}
-          </Text>
-          <Text variant="title" tone="muted" weight="light" className="opacity-40">
-            ›
-          </Text>
-        </View>
-      </Pressable>
-      {showSeparator ? <View className="ml-[68px] h-px bg-border" /> : null}
-    </View>
+    <SettingsRow
+      icon={<PluginLogo id={plugin.id as PluginMarkId} />}
+      label={plugin.label}
+      detail={plugin.detail}
+      trailing={
+        <Text
+          variant="secondary"
+          tone={trailingAccent ? "primary" : "muted"}
+          weight="medium"
+          className="max-w-[28%] text-right"
+          numberOfLines={2}
+        >
+          {trailing}
+        </Text>
+      }
+      onPress={() => router.push(`/settings/plugins/${plugin.id}`)}
+      showSeparator={showSeparator}
+    />
   );
 }

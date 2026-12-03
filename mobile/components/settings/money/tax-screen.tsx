@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -10,6 +9,7 @@ import {
   SettingsSection,
   SettingsSecureField,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchTaxProfile,
   putTaxProfile,
@@ -85,7 +85,7 @@ export function MoneyTaxScreen() {
   };
 
   if (loading && !profile) {
-    return <ActivityIndicator accessibilityLabel="Loading tax profile" />;
+    return <LoadingCenter />;
   }
 
   if (!profile) {

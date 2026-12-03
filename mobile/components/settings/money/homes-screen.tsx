@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -9,6 +8,7 @@ import {
   SettingsFormText,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceHome,
   fetchFinanceHomes,
@@ -56,7 +56,7 @@ export function MoneyHomesScreen() {
   };
 
   if (loading && homes.length === 0) {
-    return <ActivityIndicator accessibilityLabel="Loading homes" />;
+    return <LoadingCenter />;
   }
 
   return (

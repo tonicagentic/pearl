@@ -9,6 +9,7 @@ import {
 } from "lucide-react-native";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
@@ -109,9 +110,7 @@ export function UsageScreen() {
   if (loading && !summary) {
     return (
       <SheetScaffold>
-        <View className="items-center py-10">
-          <ActivityIndicator />
-        </View>
+        <LoadingCenter />
       </SheetScaffold>
     );
   }

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -9,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   BUILD_OPTIONS,
   EYE_COLOR_OPTIONS,
@@ -208,7 +208,7 @@ export function IdentityScreen() {
   };
 
   if (form === null) {
-    return <ActivityIndicator accessibilityLabel="Loading identity" />;
+    return <LoadingCenter />;
   }
 
   const eyeOptions = [

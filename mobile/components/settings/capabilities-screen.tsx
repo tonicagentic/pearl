@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -11,6 +11,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   archiveCapability,
   fetchCapabilities,
@@ -210,7 +211,7 @@ export function CapabilitiesScreen() {
       ) : null}
 
       {rows === null && !error ? (
-        <ActivityIndicator accessibilityLabel="Loading capabilities" />
+        <LoadingCenter />
       ) : rows === null ? null : visible.length === 0 ? (
         <SettingsFormText tone="secondary">
           Nothing here yet. Add a skill, product, or service you can sell.

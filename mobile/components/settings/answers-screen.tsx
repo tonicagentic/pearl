@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Stack, router, useFocusEffect } from "expo-router";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import {
   getConnections,
@@ -59,12 +60,6 @@ const SOURCES: readonly AnswerSource[] = [
     label: "Better Stack",
     detail: "Monitors, incidents, and logs",
     logo: "betterstack",
-  },
-  {
-    id: "calendar",
-    label: "Google Calendar",
-    detail: "Events and availability",
-    logo: "calendar",
   },
   {
     id: "drive",
@@ -238,52 +233,24 @@ function SourceRow({
   readonly showSeparator: boolean;
 }) {
   const href = pluginHref(source.id);
-  const body = (
-    <View className="flex-row items-center gap-3 px-4 py-3.5">
-      <PluginLogo id={source.logo} />
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text variant="label">{source.label}</Text>
-        <Text variant="secondary" numberOfLines={2}>
-          {source.detail}
-        </Text>
-      </View>
-      <Text
-        variant="secondary"
-        tone={trailingAccent ? "primary" : "muted"}
-        weight="medium"
-        className="max-w-[28%] text-right"
-        numberOfLines={2}
-      >
-        {trailing}
-      </Text>
-      <Text
-        accessibilityElementsHidden={!href}
-        importantForAccessibility={href ? "auto" : "no"}
-        variant="title"
-        tone="muted"
-        weight="light"
-        className={href ? "opacity-40" : "opacity-0"}
-      >
-        ›
-      </Text>
-    </View>
-  );
-
   return (
-    <View>
-      {href ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={source.label}
-          className="active:bg-muted/80"
-          onPress={() => router.push(href)}
+    <SettingsRow
+      icon={<PluginLogo id={source.logo} />}
+      label={source.label}
+      detail={source.detail}
+      trailing={
+        <Text
+          variant="secondary"
+          tone={trailingAccent ? "primary" : "muted"}
+          weight="medium"
+          className="max-w-[28%] text-right"
+          numberOfLines={2}
         >
-          {body}
-        </Pressable>
-      ) : (
-        body
-      )}
-      {showSeparator ? <View className="ml-[68px] h-px bg-border" /> : null}
-    </View>
+          {trailing}
+        </Text>
+      }
+      onPress={href ? () => router.push(href) : undefined}
+      showSeparator={showSeparator}
+    />
   );
 }

@@ -18,14 +18,28 @@ export type TaskSmartListMeta = {
   readonly icon: "inbox" | "today" | "upcoming" | "anytime" | "someday" | "logbook";
 };
 
-export const TASK_SMART_LIST_META: readonly TaskSmartListMeta[] = [
-  { id: "inbox", label: "Inbox", icon: "inbox" },
-  { id: "today", label: "Today", icon: "today" },
-  { id: "upcoming", label: "Upcoming", icon: "upcoming" },
-  { id: "anytime", label: "Anytime", icon: "anytime" },
-  { id: "someday", label: "Someday", icon: "someday" },
-  { id: "logbook", label: "Logbook", icon: "logbook" },
-];
+const TASK_SMART_LIST_META_LABELS: Record<TaskSmartBucket, string> = {
+  inbox: "Inbox",
+  today: "Today",
+  upcoming: "Upcoming",
+  anytime: "Anytime",
+  someday: "Someday",
+  logbook: "Logbook",
+};
+
+const TASK_SMART_LIST_META_ICONS: Record<TaskSmartBucket, TaskSmartListMeta["icon"]> = {
+  inbox: "inbox",
+  today: "today",
+  upcoming: "upcoming",
+  anytime: "anytime",
+  someday: "someday",
+  logbook: "logbook",
+};
+
+/** Derived from TASK_SMART_BUCKETS so the two lists cannot drift. */
+export const TASK_SMART_LIST_META: readonly TaskSmartListMeta[] = TASK_SMART_BUCKETS.map(
+  (id) => ({ id, label: TASK_SMART_LIST_META_LABELS[id], icon: TASK_SMART_LIST_META_ICONS[id] }),
+);
 
 export function isTaskSmartBucket(value: string): value is TaskSmartBucket {
   return (TASK_SMART_BUCKETS as readonly string[]).includes(value);

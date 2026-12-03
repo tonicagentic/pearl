@@ -2,9 +2,13 @@
 const DELEGATION_TOOLS = new Set([
   "agent",
   "coder",
+  "designer",
   "editor",
+  "list-builder",
+  "mail",
   "researcher",
   "reviewer",
+  "updates",
 ]);
 
 export type AssistantMessagePart = {

@@ -144,9 +144,13 @@ export function SubagentRunsProvider({
 export const DELEGATION_TOOLS = new Set([
   "agent",
   "coder",
+  "designer",
   "editor",
+  "list-builder",
+  "mail",
   "researcher",
   "reviewer",
+  "updates",
 ]);
 
 type ToolCallPartState = {

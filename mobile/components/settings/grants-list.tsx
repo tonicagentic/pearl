@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Linking,
   Platform,
@@ -10,6 +9,7 @@ import {
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { Button } from "@/components/ui/button";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import {
   authorizeConnection,
@@ -169,7 +169,7 @@ export function GrantsList() {
       />
 
       {loading && !grants ? (
-        <ActivityIndicator accessibilityLabel="Loading grants" />
+        <LoadingCenter />
       ) : null}
       {error ? (
         <Text

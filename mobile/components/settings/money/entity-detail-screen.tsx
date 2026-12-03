@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -10,6 +9,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceEntities,
   patchFinanceEntity,
@@ -86,7 +86,7 @@ export function MoneyEntityDetailScreen({
   };
 
   if (loading && !entity) {
-    return <ActivityIndicator accessibilityLabel="Loading entity" />;
+    return <LoadingCenter />;
   }
 
   if (!entity) {
@@ -120,9 +120,9 @@ export function MoneyEntityDetailScreen({
         ) : (
           <SettingsPicker
             label="Tax class"
-            value={taxClass}
+            selection={taxClass}
             optionItems={TAX_CLASS_OPTIONS}
-            onValueChange={setTaxClass}
+            onSelectionChange={setTaxClass}
           />
         )}
         <SettingsField
@@ -137,7 +137,7 @@ export function MoneyEntityDetailScreen({
         <SettingsSection title="Ownership">
           {entity.owners.map((o) => (
             <SettingsFormText key={o.ownerEntityId} tone="secondary">
-              {o.ownerName} · {o.percent}%
+              {`${o.ownerName} · ${o.percent}%`}
             </SettingsFormText>
           ))}
         </SettingsSection>

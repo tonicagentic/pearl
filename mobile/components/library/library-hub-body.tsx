@@ -36,11 +36,15 @@ import {
 } from "@/components/library/library-image-viewer";
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { EmptyState } from "@/components/ui/empty-state";
+import { groupedRowClassName } from "@/components/ui/grouped-list";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Icon } from "@/components/ui/icon";
 import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
+import { PillChip } from "@/components/ui/pill-chip";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
@@ -75,14 +79,17 @@ import {
   type QuoteDto,
 } from "@/src/quotes-client";
 import { setPendingQuoteScroll } from "@/src/pending-quote-scroll";
+import {
+  formatNoteUpdatedAt,
+  formatSize,
+  formatSynced,
+  libraryEmptyCopy,
+  type KindFilter,
+  type ScopeFilter,
+  type LibraryCreateNoteBind,
+} from "./library-format";
+export type { LibraryCreateNoteBind };
 
-export type KindFilter =
-  | "all"
-  | "notes"
-  | "files"
-  | "images"
-  | "quotes"
-  | "templates";
 
 const LIBRARY_KIND_TABS: readonly PillSubnavTab<KindFilter>[] = [
   { key: "all", label: "All" },
@@ -93,32 +100,9 @@ const LIBRARY_KIND_TABS: readonly PillSubnavTab<KindFilter>[] = [
   { key: "templates", label: "Templates" },
 ];
 
-type ScopeFilter =
-  | "all"
-  | "unlinked"
-  | { readonly projectId: string }
-  | { readonly goalId: string };
 
 const LIBRARY_STALE_MS = 60_000;
 
-export function parseKindParam(raw: string | string[] | undefined): KindFilter {
-  const value = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
-  if (
-    value === "notes" ||
-    value === "files" ||
-    value === "images" ||
-    value === "quotes" ||
-    value === "templates"
-  ) {
-    return value;
-  }
-  return "all";
-}
-
-export type LibraryCreateNoteBind = {
-  readonly createNote: () => void;
-  readonly creatingNote: boolean;
-};
 
 /**
  * Shared Library hub body (filters, scope chips, notes/files/images/quotes list).
@@ -199,7 +183,10 @@ export function LibraryHubBody({
   const items = libraryQuery.data?.artifacts ?? null;
   const quotes = quotesQuery.data ?? null;
   const notes = notesQuery.data ?? null;
-  const projectLinks = libraryQuery.data?.projectLinks ?? [];
+  const projectLinks = useMemo(
+    () => libraryQuery.data?.projectLinks ?? [],
+    [libraryQuery.data],
+  );
   const loadError =
     libraryQuery.error ??
     quotesQuery.error ??
@@ -679,15 +666,16 @@ export function LibraryHubBody({
           );
         case "empty":
           return (
-            <Text variant="body" tone="muted" className="py-8 text-center">
-              {libraryEmptyCopy({
+            <EmptyState
+              text={libraryEmptyCopy({
                 hasItems: (items?.length ?? 0) > 0,
                 hasQuotes: (quotes?.length ?? 0) > 0,
                 hasNotes: (notes?.length ?? 0) > 0,
                 filter,
                 scopeFilter,
               })}
-            </Text>
+              className="py-8"
+            />
           );
         case "notes-header":
           return (
@@ -698,11 +686,12 @@ export function LibraryHubBody({
         case "note":
           return (
             <View
-              className={`overflow-hidden bg-muted/35 ${
-                item.index === 0 ? "rounded-t-2xl" : ""
-              } ${item.index === item.total - 1 ? "mb-6 rounded-b-2xl" : ""}`}
+              className={groupedRowClassName({
+                index: item.index,
+                total: item.total,
+                bottomMarginClass: "mb-6",
+              })}
             >
-              {item.index > 0 ? <View className="mx-4 h-px bg-border" /> : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={item.note.title}
@@ -842,13 +831,12 @@ export function LibraryHubBody({
         case "file":
           return (
             <View
-              className={`overflow-hidden bg-muted/35 ${
-                item.index === 0 ? "rounded-t-2xl" : ""
-              } ${item.index === item.total - 1 ? "mb-4 rounded-b-2xl" : ""}`}
+              className={groupedRowClassName({
+                index: item.index,
+                total: item.total,
+                bottomMarginClass: "mb-4",
+              })}
             >
-              {item.index > 0 ? (
-                <View className="mx-4 h-px bg-border" />
-              ) : null}
               <View className="min-h-12 flex-row items-center gap-1 px-2 py-1">
                 <Pressable
                   accessibilityRole="button"
@@ -984,18 +972,18 @@ export function LibraryHubBody({
           className="max-h-11 grow-0"
           contentContainerClassName={`gap-1.5 pb-3 ${scopePadClass}`}
         >
-          <FilterChip
+          <PillChip
             label="All"
             selected={scopeFilter === "all"}
             onPress={() => setScopeFilter("all")}
           />
-          <FilterChip
+          <PillChip
             label="Unlinked"
             selected={scopeFilter === "unlinked"}
             onPress={() => setScopeFilter("unlinked")}
           />
           {projectOptions.map((project) => (
-            <FilterChip
+            <PillChip
               key={`project:${project.projectId}`}
               label={project.projectName}
               selected={
@@ -1007,7 +995,7 @@ export function LibraryHubBody({
             />
           ))}
           {goalOptions.map((goal) => (
-            <FilterChip
+            <PillChip
               key={`goal:${goal.goalId}`}
               label={goal.title}
               selected={
@@ -1036,15 +1024,7 @@ export function LibraryHubBody({
       ) : null}
 
       {pending ? (
-        <View
-          className={
-            scrollable
-              ? "flex-1 items-center justify-center"
-              : "items-center py-6"
-          }
-        >
-          <ActivityIndicator />
-        </View>
+        <LoadingCenter />
       ) : (
         list
       )}
@@ -1122,87 +1102,3 @@ function LibraryImageTile({
   );
 }
 
-function FilterChip({
-  label,
-  selected,
-  onPress,
-}: {
-  readonly label: string;
-  readonly selected: boolean;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      className={
-        selected
-          ? "rounded-full border border-border/50 bg-muted px-3 py-1.5"
-          : "rounded-full border border-transparent px-3 py-1.5"
-      }
-    >
-      <Text
-        variant="secondary"
-        weight="medium"
-        tone={selected ? "default" : "muted"}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function formatSize(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatSynced(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-/** Date + time so same-day notes stay distinguishable in the list. */
-function formatNoteUpdatedAt(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function libraryEmptyCopy(input: {
-  readonly hasItems: boolean;
-  readonly hasQuotes: boolean;
-  readonly hasNotes: boolean;
-  readonly filter: KindFilter;
-  readonly scopeFilter: ScopeFilter;
-}): string {
-  const hasAnything = input.hasItems || input.hasQuotes || input.hasNotes;
-  if (!hasAnything) {
-    return "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here.";
-  }
-  if (input.filter === "quotes") {
-    return "No quotes yet. Bookmark text from a chat to save it here.";
-  }
-  if (input.scopeFilter !== "all") {
-    if (input.hasQuotes) {
-      return "No matches in this scope. Quotes aren’t filtered by project — choose All to see them.";
-    }
-    return "No matches in this scope.";
-  }
-  return "No matches.";
-}

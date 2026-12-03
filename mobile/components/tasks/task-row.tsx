@@ -15,6 +15,7 @@ import {
   updateIssueRequest,
   type IssueDto,
 } from "@/src/issues-client";
+import { localTodayIso } from "@/src/task-smart-lists";
 
 /** Single task row — tap to expand notes/dates in place (Things-style). */
 export function TaskRow({
@@ -52,7 +53,7 @@ export function TaskRow({
   }, [issue.description, issue.dueDate, issue.id, issue.reviewDate, issue.title]);
 
   const resolved = issue.status === "resolved";
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localTodayIso();
   const meta = [
     issue.dueDate
       ? `${issue.dueDate < today ? "Overdue" : "Due"} ${issue.dueDate}`

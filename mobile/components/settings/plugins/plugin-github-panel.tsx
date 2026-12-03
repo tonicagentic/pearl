@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import { CoderToolsList } from "@/components/settings/code-section";
 import { SettingsButton } from "@/components/settings/native";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import {
@@ -187,7 +187,7 @@ export function GithubReposCatalogSection() {
       ) : null}
 
       {loading && !catalog ? (
-        <ActivityIndicator accessibilityLabel="Loading repositories" />
+        <LoadingCenter />
       ) : null}
 
       {error ? (

@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ActivityIndicator,
   AppState,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import { CoderToolsList } from "@/components/settings/code-section";
 import { SettingsButton } from "@/components/settings/native";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import {
@@ -151,7 +151,7 @@ export function VercelProjectsSection({
       ) : null}
 
       {loading && !catalog ? (
-        <ActivityIndicator accessibilityLabel="Loading projects" />
+        <LoadingCenter />
       ) : null}
 
       {error ? (
@@ -358,7 +358,7 @@ export function VercelResourcesSections({
     <View className="gap-4">
       {loading && !catalog ? (
         <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-          <ActivityIndicator accessibilityLabel="Loading Vercel resources" />
+          <LoadingCenter />
         </View>
       ) : null}
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -9,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceVehicle,
   patchFinanceVehicle,
@@ -85,7 +85,7 @@ export function MoneyVehicleDetailScreen({
   };
 
   if (loading && !vehicle) {
-    return <ActivityIndicator accessibilityLabel="Loading vehicle" />;
+    return <LoadingCenter />;
   }
 
   if (!vehicle) {

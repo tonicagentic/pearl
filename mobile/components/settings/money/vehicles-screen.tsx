@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -9,6 +8,7 @@ import {
   SettingsFormText,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceVehicle,
   fetchFinanceVehicles,
@@ -58,7 +58,7 @@ export function MoneyVehiclesScreen() {
   };
 
   if (loading && vehicles.length === 0) {
-    return <ActivityIndicator accessibilityLabel="Loading vehicles" />;
+    return <LoadingCenter />;
   }
 
   return (

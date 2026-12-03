@@ -5,7 +5,6 @@ import {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -22,6 +21,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createSkillRequest,
   deleteSkillRequest,
@@ -218,7 +218,7 @@ export function SkillsScreen() {
         </SettingsSection>
 
         {skills === null ? (
-          <ActivityIndicator accessibilityLabel="Loading skills" />
+          <LoadingCenter />
         ) : sorted.length === 0 ? (
           <SettingsFormText tone="secondary">
             No custom skills yet. Create one, or install a published skill

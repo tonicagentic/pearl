@@ -121,8 +121,8 @@ function useCardElapsed(
 }
 
 /**
- * Sticky activity caption: keep the last non-empty live line and crossfade
- * updates instead of collapsing the reserved second header line.
+ * Sticky activity caption: keep the last non-empty live line while the card
+ * is live, and stop rendering once the run settles.
  */
 function useStickyActivity(
   activity: string | undefined,

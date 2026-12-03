@@ -33,7 +33,6 @@ import {
 import { OverviewBlurEntrance } from "@/components/home/overview-blur-entrance";
 import { useHomeWalkthrough } from "@/components/home/home-walkthrough";
 import { TodayHubBody } from "@/components/home/today-hub-body";
-import { LibraryHubBody } from "@/components/library/library-hub-body";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
 import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
 import { overviewProjectHref } from "@/src/overview-ui";
@@ -90,9 +89,6 @@ function HubBody({
       return <TasksHubBody inlineLists />;
     case "automations":
       return <AutomationsHubBody />;
-    case "library":
-      // LegendList needs its own bottom inset when nested in the pager ScrollView.
-      return <LibraryHubBody contentBottom={composerBottom} />;
     case "finances":
       return <FinancesHubBody />;
   }

@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { Stack } from "expo-router";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 
 export type CapabilityRow = {
@@ -100,53 +101,25 @@ function CapabilityFact({
   readonly row: CapabilityRow;
   readonly showSeparator: boolean;
 }) {
-  const body = (
-    <View className="flex-row items-center gap-3 px-4 py-3.5">
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text variant="label">{row.label}</Text>
-        <Text variant="secondary" numberOfLines={3}>
-          {row.detail}
-        </Text>
-      </View>
-      {row.trailing ? (
-        <Text
-          variant="secondary"
-          tone={row.trailingAccent ? "primary" : "muted"}
-          weight="medium"
-          className="max-w-[34%] text-right"
-          numberOfLines={2}
-        >
-          {row.trailing}
-        </Text>
-      ) : null}
-      <Text
-        accessibilityElementsHidden={!row.onPress}
-        importantForAccessibility={row.onPress ? "auto" : "no"}
-        variant="title"
-        tone="muted"
-        weight="light"
-        className={row.onPress ? "opacity-40" : "opacity-0"}
-      >
-        ›
-      </Text>
-    </View>
-  );
-
   return (
-    <View>
-      {row.onPress ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={row.label}
-          className="active:bg-muted/80"
-          onPress={row.onPress}
-        >
-          {body}
-        </Pressable>
-      ) : (
-        body
-      )}
-      {showSeparator ? <View className="ml-4 h-px bg-border" /> : null}
-    </View>
+    <SettingsRow
+      label={row.label}
+      detail={row.detail}
+      trailing={
+        row.trailing ? (
+          <Text
+            variant="secondary"
+            tone={row.trailingAccent ? "primary" : "muted"}
+            weight="medium"
+            className="max-w-[34%] text-right"
+            numberOfLines={2}
+          >
+            {row.trailing}
+          </Text>
+        ) : null
+      }
+      onPress={row.onPress}
+      showSeparator={showSeparator}
+    />
   );
 }

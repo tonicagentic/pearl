@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Ban,
   CheckIcon,
@@ -81,17 +81,13 @@ function useCardElapsed(
   live: boolean,
 ): string | undefined {
   const [now, setNow] = useState(() => Date.now());
-  const settledAtRef = useRef<number | undefined>(undefined);
-
-  if (live) {
-    settledAtRef.current = undefined;
-  } else if (
-    settledAtRef.current === undefined &&
-    startedAt !== undefined
-  ) {
-    settledAtRef.current = Date.now();
+  const [hasRun, setHasRun] = useState(false);
+  if (live && startedAt !== undefined) {
+    setHasRun(true);
   }
 
+  // Tick the elapsed clock only while the run is live; once live goes
+  // false the last tick freezes the elapsed display.
   useEffect(() => {
     if (!live) return undefined;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -100,26 +96,26 @@ function useCardElapsed(
 
   const ms = elapsedMsForRun({
     startedAt,
-    settledAt: live ? undefined : settledAtRef.current,
     now,
-    live: live || settledAtRef.current !== undefined,
+    live: hasRun,
   });
   return ms === undefined ? undefined : formatElapsed(ms);
 }
 
+/**
+ * Sticky activity caption: keep the last non-empty live line while the card
+ * is live, and stop rendering once the run settles.
+ */
 function useStickyActivity(
   activity: string | undefined,
   live: boolean,
 ): string | undefined {
-  const lastRef = useRef<string | undefined>(undefined);
+  const [last, setLast] = useState<string | undefined>(undefined);
   if (live && activity && activity.length > 0) {
-    lastRef.current = activity;
+    setLast(activity);
   }
-  if (!live) {
-    lastRef.current = undefined;
-    return undefined;
-  }
-  return activity && activity.length > 0 ? activity : lastRef.current;
+  if (!live) return undefined;
+  return activity && activity.length > 0 ? activity : last;
 }
 
 export function TaskCard({
@@ -144,7 +140,7 @@ export function TaskCard({
   readonly result?: ReactNode | undefined;
   readonly className?: string;
   readonly onPress?: () => void;
-  /** Shows a chevron when the header opens a transcript. */
+  /** Shows a chevron when the header is pressable (opens the subagent). */
   readonly expandable?: boolean;
   /** Entering motion only on first mount of a new call id. */
   readonly animateEnter?: boolean;
@@ -165,16 +161,16 @@ export function TaskCard({
           variant="secondary"
           tone="default"
           numberOfLines={2}
-          className="min-w-0 flex-1 text-[13px] leading-snug"
+          className="min-w-0 flex-1"
         >
           {label}
         </Text>
         {meta !== undefined && (
           <Text
             variant="caption"
-            tone="default"
+            tone="muted"
             numberOfLines={1}
-            className={cn(mono, "max-w-24 shrink-0 opacity-55")}
+            className={cn(mono, "max-w-24 shrink-0")}
           >
             {meta}
           </Text>
@@ -182,8 +178,8 @@ export function TaskCard({
         {elapsed !== undefined && (
           <Text
             variant="caption"
-            tone="default"
-            className={cn(mono, "shrink-0 tabular-nums opacity-55")}
+            tone="muted"
+            className={cn(mono, "shrink-0 tabular-nums")}
           >
             {elapsed}
           </Text>
@@ -197,8 +193,6 @@ export function TaskCard({
           <ThinkingStatesLabel
             label={stickyActivity}
             shimmer={live}
-            className="opacity-55"
-            textClassName="text-[12.5px] leading-snug"
           />
         </View>
       ) : null}
@@ -208,7 +202,6 @@ export function TaskCard({
   return (
     <Animated.View
       entering={nativeMotion ? stepEnter : undefined}
-      data-slot="task-card"
       className={cn(
         paper,
         "w-full overflow-hidden rounded-2xl bg-card dark:bg-card",
@@ -218,7 +211,7 @@ export function TaskCard({
       {pressable ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Open ${meta ?? label} transcript`}
+          accessibilityLabel={`Open ${meta ?? label}`}
           onPress={onPress}
         >
           {header}
@@ -228,7 +221,6 @@ export function TaskCard({
       )}
       {isRenderable(result) && (
         <View
-          data-slot="task-card-result"
           className="border-t border-border/60 px-3.5 py-2.5"
         >
           {typeof result === "string" || typeof result === "number" ? (

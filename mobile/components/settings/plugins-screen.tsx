@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
 import { router } from "expo-router";
 
 import { GrantsList } from "@/components/settings/grants-list";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Button } from "@/components/ui/button";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { Section } from "@/components/ui/section";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import {
   PLUGIN_SECTIONS,
@@ -74,7 +75,7 @@ export function PluginsScreen() {
       />
 
       {loading && !connections ? (
-        <ActivityIndicator accessibilityLabel="Loading plugins" />
+        <LoadingCenter />
       ) : null}
       {error ? (
         <Text
@@ -151,34 +152,21 @@ function CatalogRow({
   readonly showSeparator?: boolean;
 }) {
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={plugin.label}
-        className="active:bg-muted/80"
-        onPress={() => router.push(`/settings/plugins/${plugin.id}`)}
-      >
-        <View className="flex-row items-center gap-3 px-4 py-3.5">
-          <PluginLogo id={plugin.id as PluginMarkId} />
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text variant="label">{plugin.label}</Text>
-            <Text variant="secondary" numberOfLines={2}>
-              {plugin.detail}
-            </Text>
-          </View>
-          <Text
-            variant="secondary"
-            tone={trailingAccent ? "primary" : "muted"}
-            weight="medium"
-          >
-            {trailing}
-          </Text>
-          <Text variant="title" tone="muted" weight="light" className="opacity-40">
-            ›
-          </Text>
-        </View>
-      </Pressable>
-      {showSeparator ? <View className="ml-[68px] h-px bg-border" /> : null}
-    </View>
+    <SettingsRow
+      icon={<PluginLogo id={plugin.id as PluginMarkId} />}
+      label={plugin.label}
+      detail={plugin.detail}
+      trailing={
+        <Text
+          variant="secondary"
+          tone={trailingAccent ? "primary" : "muted"}
+          weight="medium"
+        >
+          {trailing}
+        </Text>
+      }
+      onPress={() => router.push(`/settings/plugins/${plugin.id}`)}
+      showSeparator={showSeparator}
+    />
   );
 }

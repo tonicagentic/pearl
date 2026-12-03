@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -11,6 +10,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceHealthPlan,
   fetchFinanceHealth,
@@ -90,7 +90,7 @@ export function MoneyInsuranceScreen() {
   };
 
   if (loading && plans.length === 0 && vehicles.length === 0) {
-    return <ActivityIndicator accessibilityLabel="Loading insurance" />;
+    return <LoadingCenter />;
   }
 
   return (

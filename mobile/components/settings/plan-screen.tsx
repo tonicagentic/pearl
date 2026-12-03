@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -9,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   CABIN_OPTIONS,
   DEPTH_OPTIONS,
@@ -81,7 +81,7 @@ export function PlanScreen() {
   };
 
   if (form === null) {
-    return <ActivityIndicator accessibilityLabel="Loading plan settings" />;
+    return <LoadingCenter />;
   }
 
   return (

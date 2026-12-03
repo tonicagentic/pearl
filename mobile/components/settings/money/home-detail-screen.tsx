@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 
 import {
   SettingsButton,
@@ -9,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceHome,
   patchFinanceHome,
@@ -99,7 +99,7 @@ export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
   };
 
   if (loading && !home) {
-    return <ActivityIndicator accessibilityLabel="Loading home" />;
+    return <LoadingCenter />;
   }
 
   if (!home) {

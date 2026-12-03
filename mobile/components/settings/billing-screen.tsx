@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Platform } from "react-native";
+import { Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 // RN form so Maestro can hit Upgrade / packs by testID (SwiftUI Form Host
@@ -12,6 +12,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/settings/native/settings-form-rn";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchBillingStatus,
   startBillingCheckout,
@@ -233,7 +234,7 @@ export function BillingScreen() {
   }, [capDollars, pending, refresh]);
 
   if (loading && !status) {
-    return <ActivityIndicator accessibilityLabel="Loading billing" />;
+    return <LoadingCenter />;
   }
 
   if (!status) {

@@ -8,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   BROWSER_TIMEOUT_MINUTES,
   CODER_TIMEOUT_MINUTES,
@@ -89,7 +90,7 @@ export function ComputerUseScreen() {
       ) : null}
 
       {settings == null && error == null ? (
-        <ActivityIndicator accessibilityLabel="Loading computer use settings" />
+        <LoadingCenter />
       ) : null}
 
       {settings ? (

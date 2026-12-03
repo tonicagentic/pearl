@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -10,6 +10,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   addMemory,
   clearMemories,
@@ -172,7 +173,7 @@ export function MemoryScreen() {
       ) : null}
 
       {snapshot === null && !error ? (
-        <ActivityIndicator accessibilityLabel="Loading memories" />
+        <LoadingCenter />
       ) : snapshot === null ? null : entries.length === 0 ? (
         <SettingsFormText tone="secondary">
           No memories yet. Add one above, or ask Pearl to remember a preference

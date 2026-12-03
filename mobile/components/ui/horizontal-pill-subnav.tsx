@@ -1,6 +1,6 @@
-import { Pressable, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
-import { Text } from "@/components/ui/text";
+import { PillChip } from "@/components/ui/pill-chip";
 import { cn } from "@/lib/utils";
 
 export type PillSubnavTab<T extends string = string> = {
@@ -27,31 +27,14 @@ export function HorizontalPillSubnav<T extends string>({
       className={cn("mb-3", className)}
       contentContainerClassName="flex-row items-center gap-1.5"
     >
-      {tabs.map(({ key, label }) => {
-        const selected = value === key;
-        return (
-          <Pressable
-            key={key}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            onPress={() => onChange(key)}
-            className={cn(
-              "shrink-0 rounded-full px-3 py-1.5",
-              selected
-                ? "border border-border/50 bg-muted"
-                : "border border-transparent",
-            )}
-          >
-            <Text
-              variant="secondary"
-              weight="medium"
-              tone={selected ? "default" : "muted"}
-            >
-              {label}
-            </Text>
-          </Pressable>
-        );
-      })}
+      {tabs.map(({ key, label }) => (
+        <PillChip
+          key={key}
+          label={label}
+          selected={value === key}
+          onPress={() => onChange(key)}
+        />
+      ))}
       <View className="w-1" />
     </ScrollView>
   );

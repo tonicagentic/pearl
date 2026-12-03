@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
 import { useRouter } from "expo-router";
 
 import {
@@ -10,6 +9,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/settings/native";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceEntity,
   fetchFinanceEntities,
@@ -82,7 +82,7 @@ export function MoneyEntitiesScreen() {
   };
 
   if (loading && entities.length === 0) {
-    return <ActivityIndicator accessibilityLabel="Loading entities" />;
+    return <LoadingCenter />;
   }
 
   return (
@@ -96,9 +96,9 @@ export function MoneyEntitiesScreen() {
         />
         <SettingsPicker
           label="Tax class"
-          value={taxClass}
+          selection={taxClass}
           optionItems={TAX_CLASS_OPTIONS}
-          onValueChange={setTaxClass}
+          onSelectionChange={setTaxClass}
         />
       </SettingsSection>
       <SettingsSection>

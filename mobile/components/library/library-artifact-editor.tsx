@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
-  Pressable,
   ScrollView,
   Share,
   View,
@@ -11,11 +10,14 @@ import {
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Sharing from "expo-sharing";
-import { EllipsisIcon, ShareIcon } from "lucide-react-native";
+import { EllipsisIcon, FileIcon, ShareIcon } from "lucide-react-native";
 
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { Icon } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
@@ -291,7 +293,7 @@ export function LibraryArtifactEditor({
           </Text>
         ) : null}
         {error && !editable ? (
-          <Text className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          <Text variant="caption" tone="destructive">
             {error}
           </Text>
         ) : null}
@@ -305,14 +307,12 @@ export function LibraryArtifactEditor({
             variant="document"
           />
         ) : (
-          <Pressable
-            className="rounded-full bg-foreground px-4 py-2.5 self-start"
+          <Button
+            label="Share / Open"
+            variant="quiet"
+            size="inline"
             onPress={() => void shareFile()}
-          >
-            <Text className="text-sm font-medium text-background">
-              Share / Open
-            </Text>
-          </Pressable>
+          />
         )}
 
         {projectLinks.length > 0 ? (
@@ -321,16 +321,13 @@ export function LibraryArtifactEditor({
               Linked projects
             </Text>
             {projectLinks.map((link) => (
-              <Pressable
+              <SettingsRow
                 key={`${link.projectId}:${link.pathname}`}
-                className="rounded-xl border border-border px-3 py-2"
+                icon={<Icon as={FileIcon} className="size-4 text-muted-foreground" />}
+                label={link.projectName}
+                detail={link.title}
                 onPress={() => openProject(link.projectId)}
-              >
-                <Text variant="label">{link.projectName}</Text>
-                <Text variant="caption" tone="muted">
-                  {link.title}
-                </Text>
-              </Pressable>
+              />
             ))}
           </View>
         ) : null}
