@@ -15,7 +15,7 @@ import {
 // snapshot on the next eve build.
 //
 // When the parent chat belongs to a project, mount that project's Vercel Drive
-// at /workspace/drive so coder shares files with other project agents.
+// at /workspace/drive so coder sessions for the project share files.
 export const environment = VercelSandbox.environment({
   prepare: async (sandbox) => {
     await installCodeTooling(sandbox, { vercel: true });
