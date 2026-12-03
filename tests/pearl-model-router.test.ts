@@ -14,7 +14,10 @@ import {
 import {
   PEARL_AUTO_MODEL_IDS,
   PEARL_AUTO_OPTION_DESCRIPTIONS,
+  PEARL_CONVERSATION_MODEL,
+  PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
+  PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
   resolvePinnedModelForStep,
@@ -253,6 +256,7 @@ describe("pearl auto options", () => {
   it("defaults routine and quick path to inkling-2-mini", () => {
     assert.equal(PEARL_ROUTINE_MODEL, "thinkingmachines/inkling-2-mini");
     assert.equal(PEARL_QUICK_MODEL, PEARL_ROUTINE_MODEL);
+    assert.equal(PEARL_QUICK_FALLBACK, PEARL_CONVERSATION_MODEL);
   });
 
   it("drops the US region pin on mini (ZDR only)", () => {
@@ -265,18 +269,24 @@ describe("pearl auto options", () => {
     assert.equal(PEARL_ROUTINE_GATEWAY_OPTIONS.disallowPromptTraining, true);
   });
 
-  it("covers mini, Sol, and Ultramarine with prod-grounded descriptions", () => {
+  it("covers mini, Small, Muse Spark, and Ultramarine with prod-grounded descriptions", () => {
+    assert.equal(PEARL_REASONING_MODEL, "thinkingmachines/inkling-2-small");
     assert.deepEqual([...PEARL_AUTO_MODEL_IDS].sort(), [
-      "openai/gpt-6.1-sol",
+      "meta/muse-spark-open",
       "paperinstruments/ultramarine-1-flash",
       "thinkingmachines/inkling-2-mini",
+      "thinkingmachines/inkling-2-small",
     ]);
     assert.match(
       PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_ROUTINE_MODEL],
       /feelings|sitting-with|short factual/i,
     );
     assert.match(
-      PEARL_AUTO_OPTION_DESCRIPTIONS["openai/gpt-6.1-sol"],
+      PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_REASONING_MODEL],
+      /abstract|puzzles|proofs|math/i,
+    );
+    assert.match(
+      PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_CONVERSATION_MODEL],
       /judgment|nuance|drafting/i,
     );
     assert.match(
@@ -310,14 +320,17 @@ describe("resolvePinnedModelForStep", () => {
     };
   }
 
-  it("applies ZDR to every client pin; US zone except mini", () => {
+  it("applies ZDR to every client pin; US zone except Inkling", () => {
     clearOverride();
     for (const [key, model] of Object.entries(CLIENT_MODEL_KEYS)) {
       const selection = resolvePinnedModelForStep([markerMessage(key)]);
       assert.equal(selection.model, model);
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
       assert.equal(gatewayOf(selection).disallowPromptTraining, true);
-      if (model === "thinkingmachines/inkling-2-mini") {
+      if (
+        model === "thinkingmachines/inkling-2-mini" ||
+        model === "thinkingmachines/inkling-2-small"
+      ) {
         assert.equal(gatewayOf(selection).inferenceRegion, undefined);
       } else {
         assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
@@ -347,10 +360,13 @@ describe("resolvePinnedModelForStep", () => {
   });
 });
 
-describe("coder Apex default", () => {
-  it("uses callstack/apex as the fast primary without ZDR filters", () => {
-    assert.equal(CODER_TIERS.fast.primary, "callstack/apex");
+describe("coder Flint default", () => {
+  it("uses recursive/flint-v1.1 as the fast primary without ZDR filters", () => {
+    assert.equal(CODER_TIERS.fast.primary, "recursive/flint-v1.1");
+    assert.equal(CODER_TIERS.fast.fallback, "zai/glm-5.3-flash");
     assert.equal(CODER_TIERS.fast.omitGatewayPolicy, true);
+    assert.equal(CODER_TIERS.frontier.primary, "amazon/ergo-1.0");
+    assert.equal(CODER_TIERS.frontier.fallback, "meta/muse-spark-open");
     assert.equal(CODER_TIERS.frontier.omitGatewayPolicy, false);
   });
 });

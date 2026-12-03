@@ -17,9 +17,10 @@ export type CoderTier = "fast" | "frontier";
 
 export const CODER_TIERS = {
   fast: {
-    primary: "callstack/apex",
+    primary: "recursive/flint-v1.1",
     fallback: "zai/glm-5.3-flash",
-    // Apex's only gateway provider fails US/ZDR/no-training filters.
+    // Flint's only provider has no ZDR, no-training, or US zone pin.
+    // The filter applies to the fallback too, so this tier omits it.
     omitGatewayPolicy: true,
     profile:
       "Routine coding for this stack: scaffolding, renames, docs, " +
@@ -27,8 +28,8 @@ export const CODER_TIERS = {
       "fixups when the failure is clear.",
   },
   frontier: {
-    primary: "openai/gpt-6-astra",
-    fallback: "spacexai/grok-4.7",
+    primary: "amazon/ergo-1.0",
+    fallback: "meta/muse-spark-open",
     omitGatewayPolicy: false,
     profile:
       "Hard coding: races, auth, multi-package refactors, unclear bugs, " +
@@ -36,9 +37,8 @@ export const CODER_TIERS = {
   },
 } as const;
 
-/** Cheap decision model; confidence fallback is configured per call. */
+/** Cheap decision model. Open-weight language models cannot serve Decide. */
 export const CODER_DECISION_MODEL = "typesafe-ai/jev";
-export const CODER_DECISION_FALLBACK = "openai/gpt-6-luna-decisions";
 
 /** Accept fast only when the decision model is this confident. */
 export const CODER_FAST_THRESHOLD = 0.85;
@@ -168,12 +168,6 @@ export async function classifyWithDecision(input: string): Promise<CoderTier> {
     providerOptions: {
       gateway: {
         ...GATEWAY_PROVIDER_OPTIONS,
-        models: [
-          {
-            model: CODER_DECISION_FALLBACK,
-            when: { question: "tier", confidenceBelow: 0.6 },
-          },
-        ],
         tags: ["role:coder-router", "agent:coder"],
       },
     },

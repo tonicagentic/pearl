@@ -9,7 +9,8 @@
 // path from a client-supplied string to a model id, so an arbitrary client
 // payload can never select an unreviewed model.
 
-export const DEFAULT_MODEL = "openai/gpt-6.1-sol";
+/** Subagent baseline when a child has no router of its own. Open-weight, US + ZDR. */
+export const DEFAULT_MODEL = "meta/muse-spark-open";
 
 // "auto" is the composer default: missing marker or the auto key both mean
 // eve auto() chooses the model (agent/model-router.ts).
@@ -17,6 +18,7 @@ export const AUTO_MODEL_KEY = "auto";
 
 export const CLIENT_MODEL_KEYS = {
   "inkling-2-mini": "thinkingmachines/inkling-2-mini",
+  "inkling-2-small": "thinkingmachines/inkling-2-small",
   "gpt-6.1-sol": "openai/gpt-6.1-sol",
   "glm-5.3-flash": "zai/glm-5.3-flash",
   "muse-spark-open": "meta/muse-spark-open",

@@ -135,9 +135,9 @@ describe("resolvePinnedModelForStep", () => {
     };
   }
 
-  it("keeps DEFAULT_MODEL as Sol for subagents and the allowlist baseline", () => {
+  it("keeps DEFAULT_MODEL as Muse Spark Open for subagents", () => {
     clearOverride();
-    assert.equal(DEFAULT_MODEL, "openai/gpt-6.1-sol");
+    assert.equal(DEFAULT_MODEL, "meta/muse-spark-open");
     const selection = resolvePinnedModelForStep([]);
     assert.equal(selection.model, DEFAULT_MODEL);
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
@@ -145,18 +145,22 @@ describe("resolvePinnedModelForStep", () => {
     assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
   });
 
-  it("applies the full policy to every client choice", () => {
+  it("applies ZDR to every client choice; US zone except Inkling", () => {
     clearOverride();
     for (const [key, model] of Object.entries(CLIENT_MODEL_KEYS)) {
       const selection = resolvePinnedModelForStep([markerMessage(key)]);
       assert.equal(selection.model, model);
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
       assert.equal(gatewayOf(selection).disallowPromptTraining, true);
-      assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+      if (model.startsWith("thinkingmachines/inkling-2-")) {
+        assert.equal(gatewayOf(selection).inferenceRegion, undefined);
+      } else {
+        assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+      }
     }
   });
 
-  it("falls back to GPT 6.1 Sol when an old picker key is sent", () => {
+  it("falls back to the default model when an old picker key is sent", () => {
     clearOverride();
     const selection = resolvePinnedModelForStep([markerMessage("gpt-6-sol")]);
     assert.equal(selection.model, DEFAULT_MODEL);

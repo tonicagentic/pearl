@@ -28,7 +28,9 @@ describe("subagentRowTitle", () => {
 
 describe("modelLabelForId", () => {
   it("maps known gateway ids to composer labels", () => {
+    assert.equal(modelLabelForId("amazon/ergo-1.0"), "Ergo 1.0");
     assert.equal(modelLabelForId("openai/gpt-6-astra"), "GPT 6 Astra");
+    assert.equal(modelLabelForId("recursive/flint-v1.1"), "Flint v1.1");
     assert.equal(modelLabelForId("callstack/apex"), "Apex");
   });
 

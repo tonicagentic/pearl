@@ -91,11 +91,22 @@ export type ModelTokenRates = {
 export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
   Record<string, ModelTokenRates>
 > = {
+  // recursive lists Flint at $0. The provider has no ZDR agreement.
+  "recursive/flint-v1.1": {
+    inputMicrosPerMillion: 0,
+    outputMicrosPerMillion: 0,
+  },
   // fireworks, the ZDR endpoint — $0.15 / $0.50 / $0.015 cache read
   "thinkingmachines/inkling-2-mini": {
     inputMicrosPerMillion: 150_000,
     outputMicrosPerMillion: 500_000,
     cacheReadMicrosPerMillion: 15_000,
+  },
+  // fireworks / modal / together, the ZDR endpoints — $0.30 / $1 / $0.03
+  "thinkingmachines/inkling-2-small": {
+    inputMicrosPerMillion: 300_000,
+    outputMicrosPerMillion: 1_000_000,
+    cacheReadMicrosPerMillion: 30_000,
   },
   // openai — $2 / $10 / $0.10 cache read / $2.50 cache write
   "openai/gpt-6.1-sol": {
@@ -121,6 +132,13 @@ export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
     inputMicrosPerMillion: 2_000_000,
     outputMicrosPerMillion: 6_000_000,
     cacheReadMicrosPerMillion: 500_000,
+  },
+  // bedrock, the ZDR + US endpoint — $1 / $3 / $0.03 cache read / $1.25 cache write
+  "amazon/ergo-1.0": {
+    inputMicrosPerMillion: 1_000_000,
+    outputMicrosPerMillion: 3_000_000,
+    cacheReadMicrosPerMillion: 30_000,
+    cacheWriteMicrosPerMillion: 1_250_000,
   },
   // openai — $10 / $50 / $1 cache read / $12.50 cache write
   "openai/gpt-6-astra": {

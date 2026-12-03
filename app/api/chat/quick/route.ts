@@ -156,8 +156,8 @@ export async function POST(request: Request) {
           stopWhen: hasToolCall("escalate"),
           providerOptions: {
             gateway: {
-              // Mini has no US zone pin; ZDR only. Sol fallback keeps full policy
-              // via models[] if the primary is unavailable.
+              // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
+              // the primary is unavailable.
               ...PEARL_ROUTINE_GATEWAY_OPTIONS,
               models: [PEARL_QUICK_FALLBACK],
               tags: ["auto:mini", "agent:pearl", "path:quick"],

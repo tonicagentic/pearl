@@ -30,13 +30,19 @@ export type { PearlLane };
 /** Routine default / auto fallback — feelings, lookups, short answers, explain. */
 export const PEARL_ROUTINE_MODEL = "thinkingmachines/inkling-2-mini";
 
+/** Abstract reasoning — puzzles, proofs, math, and multi-step conceptual turns. */
+export const PEARL_REASONING_MODEL = "thinkingmachines/inkling-2-small";
+
 /** Quick path uses the same routine model as auto's fallback. */
 export const PEARL_QUICK_MODEL = PEARL_ROUTINE_MODEL;
-export const PEARL_QUICK_FALLBACK = "openai/gpt-6.1-sol";
+/** Harder conversation after Inkling — Auto and the quick-path fallback. */
+export const PEARL_CONVERSATION_MODEL = "meta/muse-spark-open";
+export const PEARL_QUICK_FALLBACK = PEARL_CONVERSATION_MODEL;
 
 /**
- * Mini (and Ultramarine) often lack a catalog US zone pin; ZDR + no-training
- * without inferenceRegion. Sol keeps the full US + ZDR policy.
+ * Mini, Small, and Ultramarine often lack a catalog US zone pin; ZDR +
+ * no-training without inferenceRegion. Muse Spark keeps the full US + ZDR
+ * policy.
  */
 export const PEARL_ROUTINE_GATEWAY_OPTIONS = {
   ...GATEWAY_ZDR_PROVIDER_OPTIONS,
@@ -88,7 +94,12 @@ export const PEARL_AUTO_OPTION_DESCRIPTIONS = {
     "Default Pearl: light conversation, brief mood shares, short factual " +
     "answers with search, everyday explanations, mail/calendar lookups — " +
     "fast and cheap. Prefer this for most turns.",
-  "openai/gpt-6.1-sol":
+  [PEARL_REASONING_MODEL]:
+    "Abstract reasoning without a source document: puzzles, proofs, math, " +
+    "formal logic, conceptual what-ifs, and multi-step problems that need " +
+    "careful thought. Prefer this when the question is a reasoning task, " +
+    "not everyday chat, personal drafting, or a long document.",
+  [PEARL_CONVERSATION_MODEL]:
     "Harder judgment, careful multi-step reasoning, drafting, or emotional " +
     "sit-with turns where a quiet accompanying voice matters — plain " +
     "reflection without therapist/person-performing care, when nuance beats " +
@@ -133,15 +144,28 @@ export const pearlAutoModel = auto({
         },
       },
     },
-    "openai/gpt-6.1-sol": {
-      description: PEARL_AUTO_OPTION_DESCRIPTIONS["openai/gpt-6.1-sol"],
-      model: "openai/gpt-6.1-sol",
+    [PEARL_REASONING_MODEL]: {
+      description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_REASONING_MODEL],
+      model: PEARL_REASONING_MODEL,
+      reasoning: "medium",
+      modelOptions: {
+        providerOptions: {
+          gateway: {
+            ...PEARL_ROUTINE_GATEWAY_OPTIONS,
+            tags: ["agent:pearl", "auto:inkling-small"],
+          },
+        },
+      },
+    },
+    [PEARL_CONVERSATION_MODEL]: {
+      description: PEARL_AUTO_OPTION_DESCRIPTIONS[PEARL_CONVERSATION_MODEL],
+      model: PEARL_CONVERSATION_MODEL,
       reasoning: "low",
       modelOptions: {
         providerOptions: {
           gateway: {
             ...GATEWAY_PROVIDER_OPTIONS,
-            tags: ["agent:pearl", "auto:sol"],
+            tags: ["agent:pearl", "auto:muse-spark"],
           },
         },
       },
@@ -218,9 +242,10 @@ export function latestUserText(
 }
 
 function gatewayPolicyForPinnedModel(model: string) {
-  // Mini / Ultramarine lack a reliable US zone pin in the catalog.
+  // Mini, Small, and Ultramarine lack a reliable US zone pin in the catalog.
   if (
     model === PEARL_ROUTINE_MODEL ||
+    model === PEARL_REASONING_MODEL ||
     model.startsWith("paperinstruments/ultramarine")
   ) {
     return { ...PEARL_ROUTINE_GATEWAY_OPTIONS };
@@ -269,7 +294,7 @@ export function resolvePinnedModelForStep(messages: ScannedMessageLike) {
   if (override) return pinnedSelection(override);
   const pinned = readClientModelSelection(messages);
   if (pinned) return pinnedSelection(pinned);
-  // Missing / auto marker → Auto would route; tests that hit this expect Sol
-  // as the DEFAULT_MODEL identity for subagents and the allowlist baseline.
+  // Missing / auto marker → Auto would route; tests that hit this expect
+  // DEFAULT_MODEL, the open-weight baseline subagents use.
   return pinnedSelection(DEFAULT_MODEL);
 }

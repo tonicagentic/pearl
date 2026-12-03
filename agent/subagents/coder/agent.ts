@@ -11,7 +11,7 @@ import { resolveCoderModel } from "./model-router.ts";
  * submits iOS builds through Expo EAS. Omitted in Plan mode so planning
  * cannot mutate code.
  *
- * Model is chosen when the subagent is selected (Sol by default, Astra when
+ * Model is chosen when the subagent is selected (Flint by default, Ergo when
  * hard or after failures) via AI Gateway — see model-router.ts. Eve requires
  * dynamic subagents to return a static model; per-call nesting of
  * defineModelDynamic is rejected with REACTION_FAILED.
