@@ -6,6 +6,7 @@ import {
   insertAutomationMirror,
   normalizeWriteInput,
 } from "@/lib/automations";
+import { toScheduleDisplayName } from "@/lib/automations/schedule";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 import pearlAutomations from "../schedules/pearl-automations.ts";
@@ -73,7 +74,9 @@ export default defineTool({
 
       const client = await schedules(pearlAutomations);
       const record = await client.create({
-        name: fields.name,
+        // Schedule labels reject spaces and most punctuation. The title the
+        // user typed stays on the payload and the automation row.
+        name: toScheduleDisplayName(fields.name),
         expression: input.expression,
         payload: {
           name: fields.name,

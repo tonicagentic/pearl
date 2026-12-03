@@ -2,6 +2,7 @@ export {
   formatScheduleSummary,
   localParts,
   normalizeTriggerConfig,
+  toScheduleDisplayName,
   toScheduleExpression,
   triggerKindLabel,
 } from "@/lib/automations/schedule";

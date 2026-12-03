@@ -4,12 +4,29 @@ import { describe, it } from "node:test";
 import {
   formatScheduleSummary,
   normalizeTriggerConfig,
+  toScheduleDisplayName,
   toScheduleExpression,
 } from "../lib/automations/schedule.ts";
 
 const TZ = "America/Los_Angeles";
 /** Monday Nov 26, 2026 10:08 PM Pacific = Tue Nov 27 06:08 UTC. */
 const NOW = new Date("2026-11-27T06:08:00.000Z");
+
+describe("schedule display names", () => {
+  it("turns titles with spaces into eve schedule labels", () => {
+    assert.equal(toScheduleDisplayName("Morning news"), "Morning-news");
+    assert.equal(toScheduleDisplayName("Daily Brief"), "Daily-Brief");
+  });
+
+  it("keeps letters, digits, dots, and underscores", () => {
+    assert.equal(toScheduleDisplayName("brief_v2.1"), "brief_v2.1");
+  });
+
+  it("falls back when a title has no ASCII letters or digits", () => {
+    assert.equal(toScheduleDisplayName("新闻"), "automation");
+    assert.equal(toScheduleDisplayName("..."), "automation");
+  });
+});
 
 describe("automation schedule mapping", () => {
   it("defaults once to local date and time", () => {

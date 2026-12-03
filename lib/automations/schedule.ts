@@ -175,6 +175,25 @@ export function normalizeTriggerConfig(
   }
 }
 
+/**
+ * eve schedule labels must start with an ASCII letter or digit and may
+ * contain only letters, digits, ".", "_", and "-". The automation title
+ * shown in the app stays the user's text; this is only the schedule label.
+ */
+const SCHEDULE_DISPLAY_NAME = /^[0-9A-Za-z][0-9A-Za-z._-]{0,255}$/;
+
+export function toScheduleDisplayName(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^0-9A-Za-z._]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+/, "")
+    .replace(/-+$/, "")
+    .slice(0, 256);
+  return SCHEDULE_DISPLAY_NAME.test(slug) ? slug : "automation";
+}
+
 /** Map a friendly trigger to an eve ScheduleExpression. */
 export function toScheduleExpression(
   kind: PearlAutomationTriggerKind,
