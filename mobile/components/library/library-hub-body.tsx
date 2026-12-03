@@ -122,7 +122,7 @@ export type LibraryCreateNoteBind = {
 
 /**
  * Shared Library hub body (filters, scope chips, notes/files/images/quotes list).
- * Used by the drawer Library screen and the home overview carousel.
+ * Used by the drawer Library screen.
  * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
 export function LibraryHubBody({

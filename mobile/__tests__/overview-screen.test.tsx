@@ -246,7 +246,8 @@ describe("Overview screen UI", () => {
     expect(screen.getByText("Goals")).toBeTruthy();
     expect(screen.getByText("Tasks")).toBeTruthy();
     expect(screen.getByText("Automations")).toBeTruthy();
-    expect(screen.getByText("Library")).toBeTruthy();
+    // Library lives in the drawer, not the home carousel.
+    expect(screen.queryByText("Library")).toBeNull();
     // Finances is gated off for App Store (FINANCES_ENABLED=false).
     expect(screen.queryByText("Finances")).toBeNull();
     expect(screen.getByText("Today agenda")).toBeTruthy();

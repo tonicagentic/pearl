@@ -20,7 +20,6 @@ const ALL_HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "goals", label: "Goals" },
   { key: "tasks", label: "Tasks" },
   { key: "automations", label: "Automations" },
-  { key: "library", label: "Library" },
   { key: "finances", label: "Finances" },
 ] as const;
 

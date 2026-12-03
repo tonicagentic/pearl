@@ -85,7 +85,7 @@ export function DrawerPanel({
 
   const openOverviewPage = useCallback(
     (page: HomeOverviewPage) => {
-      // Full Library screen has search + New note; carousel hub stays for swipe.
+      // Library is a full screen (search + New note), not a home carousel page.
       if (page === "library") {
         go("/library");
         return;
