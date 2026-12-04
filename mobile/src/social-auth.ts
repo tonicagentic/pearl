@@ -119,7 +119,11 @@ export function describeGoogleSignInError(cause: unknown): string {
       return "Google Play Services aren’t available on this device.";
     }
   }
-  return cause instanceof Error ? cause.message : String(cause);
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (/account not linked/i.test(message)) {
+    return "This email is already linked to an existing Pearl account. Sign in with that account's method instead.";
+  }
+  return message;
 }
 
 function randomNonce(length = 32): string {
@@ -184,5 +188,9 @@ export function describeAppleSignInError(cause: unknown): string {
   ) {
     return "Apple sign-in was cancelled.";
   }
-  return cause instanceof Error ? cause.message : String(cause);
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (/account not linked/i.test(message)) {
+    return "This email is already linked to an existing Pearl account. Sign in with that account's method instead.";
+  }
+  return message;
 }

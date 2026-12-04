@@ -182,6 +182,12 @@ export const auth = betterAuth({
       enabled: true,
       trustedProviders: trustedSocialProviders,
       allowDifferentEmails: true,
+      // Implicitly linking an Apple/Google sign-in to an existing local
+      // user with the same email must not require that user's email to
+      // be verified first; otherwise better-auth rejects the sign-in
+      // with "account not linked". Pearl shares one account per email,
+      // so allow the link even if the local user hasn't verified yet.
+      requireLocalEmailVerified: false,
     },
   },
   secret: betterAuthSecret ?? "eve-chat-template-unconfigured-secret",

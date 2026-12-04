@@ -15,6 +15,7 @@ import {
 } from "@/lib/plugins/capabilities";
 import {
   isConnectablePlugin,
+  type PluginMarkId,
   type ResolvedPlugin,
 } from "@/lib/plugins/catalog";
 
@@ -40,7 +41,7 @@ export function PluginDetailClient({
       </p>
 
       <header className="flex items-start gap-4">
-        <PluginLogo id={plugin.id} className="size-14 rounded-[14px]" />
+        <PluginLogo id={plugin.id as PluginMarkId} className="size-14 rounded-[14px]" />
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold">{plugin.label}</h1>
           <p className="text-sm text-muted-foreground">{plugin.detail}</p>
