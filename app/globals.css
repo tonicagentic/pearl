@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "tw-shimmer";
 @source "../node_modules/streamdown/dist/*.js";
 
@@ -23,10 +24,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Absolute steps so a 3px base (--radius) does not underflow sm/md. */
+  --radius-sm: 0.125rem;
+  --radius-md: var(--radius);
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
   --font-sans: -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, monospace;
 
@@ -38,70 +40,185 @@
   --text-secondary--line-height: 18px;
   --text-body: 15px;
   --text-body--line-height: 24px;
+  --text-body--letter-spacing: -0.02em;
   --text-label: 17px;
   --text-label--line-height: 26px;
+  --text-label--letter-spacing: -0.02em;
   --text-title: 22px;
   --text-title--line-height: 28px;
+  --text-title--letter-spacing: -0.02em;
   --text-display: 28px;
   --text-display--line-height: 34px;
+  --text-display--letter-spacing: -0.02em;
+
+  /*
+   * Motion design tokens
+   * --------------------
+   * Overlays / menus: tw-animate-css `animate-in` / `animate-out` (+ fade/zoom/slide).
+   * Chat / prompts: prefer `animate-slide-up` or keep `animate-in slide-in-from-bottom-*`.
+   * Tool expand: `animate-enter` (soft blur+fade).
+   * Loading: shimmer + `animate-spin` / `animate-pulse-soft`.
+   */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-emphasized: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --duration-instant: 75ms;
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --duration-deliberate: 500ms;
+
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease-standard);
+
+  --shadow-sm: 0 1px 8px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 2px 12px 0 rgb(0 0 0 / 0.02), 0 4px 16px 0 rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 6px 44px 0 rgb(0 0 0 / 0.15), 0 4px 8px 0 rgb(0 0 0 / 0.03);
+
+  /* Named presets → `animate-fade-in`, `animate-enter`, … */
+  @keyframes pearl-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes pearl-fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+  /* soft-enter: do not name `enter` — tw-animate-css owns that keyframe. */
+  @keyframes soft-enter {
+    from {
+      opacity: 0;
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+    }
+  }
+  @keyframes pearl-scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes slide-up-fade {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes slide-down-fade {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes pulse-soft {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  --animate-fade-in: pearl-fade-in var(--duration-fast) var(--ease-out) both;
+  --animate-fade-out: pearl-fade-out var(--duration-fast) var(--ease-in) both;
+  --animate-enter: soft-enter var(--duration-normal) var(--ease-out) both;
+  --animate-scale-in: pearl-scale-in var(--duration-normal) var(--ease-out) both;
+  --animate-slide-up: slide-up-fade var(--duration-normal) var(--ease-out) both;
+  --animate-slide-down: slide-down-fade var(--duration-fast) var(--ease-out) both;
+  --animate-pulse-soft: pulse-soft 2s var(--ease-standard) infinite;
 }
 
 :root,
 .light {
   color-scheme: light;
   /*
-   * Notion-aligned light surfaces:
-   * base/page white, warm muted chrome, soft secondary border, 8px radius.
+   * Cosmos-aligned light surfaces:
+   * page white, warm gray chrome (#fcfbfa / #f2f1f0), 12% ink borders,
+   * primary #0d0d0d, tighter 3px control radius.
    */
-  --background: oklch(1 0.0001 263.28);
-  --foreground: oklch(0.16 0 0);
-  --card: oklch(1 0.0001 263.28);
-  --card-foreground: oklch(0.16 0 0);
-  --popover: oklch(1 0.0001 263.28);
-  --popover-foreground: oklch(0.16 0 0);
-  --primary: oklch(0.19 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.9796 0.0016 67.01);
-  --secondary-foreground: oklch(0.19 0 0);
-  --muted: oklch(0.9796 0.0016 67.01);
-  --muted-foreground: oklch(0.6 0 0);
-  --accent: oklch(0.9796 0.0016 67.01);
-  --accent-foreground: oklch(0.19 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.159 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.159 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.159 0 0);
+  --primary: oklch(0.159 0 0);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.989 0.0017 67.8);
+  --secondary-foreground: oklch(0.159 0 0);
+  --muted: oklch(0.959 0.0017 67.8);
+  --muted-foreground: oklch(0.528 0.0053 34.3);
+  --accent: oklch(0.989 0.0017 67.8);
+  --accent-foreground: oklch(0.159 0 0);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9523 0.0028 84.6);
-  --input: oklch(0.9523 0.0028 84.6);
-  --ring: oklch(0.708 0 0);
-  --radius: 0.5rem;
+  --border: oklch(0.159 0 0 / 0.12);
+  --input: oklch(0.159 0 0 / 0.12);
+  --ring: oklch(0.159 0 0 / 0.24);
+  --radius: 0.1875rem;
   /* Soft warm wash for saved Library quotes in chat threads. */
   --quote-highlight: oklch(0.93 0.06 95 / 0.7);
 }
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  /* Surfaces aligned with mobile dark (gray-975 / gray-950). */
+  --background: oklch(0.191 0 0);
+  --foreground: oklch(1 0 0);
+  --card: oklch(0.245 0.0015 17.26);
+  --card-foreground: oklch(1 0 0);
+  --popover: oklch(0.245 0.0015 17.26);
+  --popover-foreground: oklch(1 0 0);
+  --primary: oklch(0.97 0 0);
+  --primary-foreground: oklch(0.191 0 0);
+  --secondary: oklch(0.245 0.0015 17.26);
+  --secondary-foreground: oklch(1 0 0);
+  --muted: oklch(0.314 0.0014 17.23);
+  --muted-foreground: oklch(0.652 0.0024 17.22);
+  --accent: oklch(0.245 0.0015 17.26);
+  --accent-foreground: oklch(1 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: oklch(1 0 0 / 0.12);
+  --input: oklch(1 0 0 / 0.12);
+  --ring: oklch(1 0 0 / 0.24);
   --quote-highlight: oklch(0.45 0.08 95 / 0.45);
 }
 
 /* CSS Custom Highlight API — saved quote excerpts in chat threads. */
 ::highlight(pearl-quote) {
   background-color: var(--quote-highlight);
+}
+
+/* Wiki / markdown prose: Cosmos-like tracking without their type scale. */
+.prose {
+  letter-spacing: -0.02em;
+}
+
+.prose :where(h1, h2) {
+  font-weight: 300;
+  letter-spacing: -0.02em;
 }
 
 * {
@@ -197,11 +314,21 @@ html[data-eve-chat-sidebar="closed"] [data-desktop-sidebar] {
   .shimmer-text::before {
     animation: none !important;
   }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
 @custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
 
+/* Collapsible height with Pearl's --collapsible-panel-height fallback (tw-animate covers accordion). */
 @theme inline {
   @keyframes collapsible-down {
     from {
@@ -225,22 +352,8 @@ html[data-eve-chat-sidebar="closed"] [data-desktop-sidebar] {
       height: 0;
     }
   }
-  @keyframes accordion-down {
-    from {
-      height: 0;
-    }
-    to {
-      height: var(--radix-accordion-content-height, auto);
-    }
-  }
-  @keyframes accordion-up {
-    from {
-      height: var(--radix-accordion-content-height, auto);
-    }
-    to {
-      height: 0;
-    }
-  }
-  --animate-accordion-down: accordion-down 0.2s ease-out;
-  --animate-accordion-up: accordion-up 0.2s ease-out;
+  --animate-collapsible-down: collapsible-down var(--duration-normal, 0.2s)
+    var(--ease-out, ease-out);
+  --animate-collapsible-up: collapsible-up var(--duration-normal, 0.2s)
+    var(--ease-out, ease-out);
 }

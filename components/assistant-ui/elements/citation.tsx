@@ -441,7 +441,7 @@ export function MessageSources({ className }: ComponentProps<"div">) {
           aria-hidden
           strokeWidth={2.25}
           className={cn(
-            "size-3.5 shrink-0 opacity-55 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+            "size-3.5 shrink-0 opacity-55 transition-transform duration-200 ease-[var(--ease-emphasized)] motion-reduce:transition-none",
             open ? "rotate-0" : "-rotate-90",
           )}
         />
