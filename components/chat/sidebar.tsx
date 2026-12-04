@@ -6,6 +6,7 @@ import {
   EllipsisIcon,
   FolderKanbanIcon,
   InboxIcon,
+  BookOpenIcon,
   LibraryIcon,
   PanelLeftIcon,
   PlusIcon,
@@ -76,6 +77,7 @@ export function ChatSidebar({
   const tasksActive = pathname?.startsWith("/tasks") ?? false;
   const automationsActive = pathname?.startsWith("/automations") ?? false;
   const libraryActive = pathname?.startsWith("/library") ?? false;
+  const wikiActive = pathname?.startsWith("/wiki") ?? false;
   const projectsActive = pathname?.startsWith("/projects") ?? false;
   const agentsActive = pathname?.startsWith("/agents") ?? false;
   const financesActive = pathname?.startsWith("/finances") ?? false;
@@ -211,6 +213,16 @@ export function ChatSidebar({
         >
           <LibraryIcon className="size-4" />
           Library
+        </Link>
+        <Link
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+            wikiActive ? activeRowClass : inactiveRowClass,
+          )}
+          href="/wiki"
+        >
+          <BookOpenIcon className="size-4" />
+          Wiki
         </Link>
       </div>
 

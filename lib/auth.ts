@@ -111,6 +111,9 @@ const trustedOrigins =
     : [
         "http://localhost:*",
         "http://127.0.0.1:*",
+        // Portless stable local URL (http://pearl.localhost).
+        "http://pearl.localhost",
+        "http://*.localhost",
         "http://10.*:*",
         "http://172.16.*:*",
         "http://172.17.*:*",
@@ -143,6 +146,9 @@ const allowedHosts = [
   "localhost:3001",
   "127.0.0.1:3000",
   "127.0.0.1:3001",
+  // Portless proxy host (no port in the browser URL).
+  "pearl.localhost",
+  "*.localhost",
   ...localLanAgentHosts(),
   "*.vercel.app",
   "pearl.diy",

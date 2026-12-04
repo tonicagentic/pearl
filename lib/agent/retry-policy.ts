@@ -189,6 +189,37 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Project file upsert is last-write-wins by slug; an identical retry stores identical content.",
   ),
+  // Personal Wiki (encrypted life/systems docs).
+  list_wiki_pages: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "DB read of wiki outline, no side effect.",
+  ),
+  read_wiki_page: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Decrypt-and-read one wiki page, no side effect.",
+  ),
+  search_wiki: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Decrypt-and-scan wiki search, no side effect.",
+  ),
+  write_wiki_page: policy(
+    false,
+    [],
+    1,
+    "Create/update can double pages or race versions; a retry must re-read the page first instead of blind-writing.",
+  ),
+  delete_wiki_page: policy(
+    false,
+    [],
+    1,
+    "Soft-delete is approval-gated; a retry must status check that the page is still live first — never blind-delete again.",
+  ),
   builder: policy(
     false,
     [],

@@ -23,6 +23,9 @@ import {
   usageReservation,
   userProfile,
   userSkill,
+  wikiPage,
+  wikiPageRevision,
+  wikiUserKey,
   workbenchPin,
 } from "@/lib/db/schema";
 
@@ -125,6 +128,14 @@ export async function reassignAnonymousUserData(input: {
       .update(icloudCalendarAccount)
       .set({ userId: toUserId })
       .where(eq(icloudCalendarAccount.userId, fromUserId)),
+    database
+      .update(wikiPage)
+      .set({ userId: toUserId })
+      .where(eq(wikiPage.userId, fromUserId)),
+    database
+      .update(wikiPageRevision)
+      .set({ userId: toUserId })
+      .where(eq(wikiPageRevision.userId, fromUserId)),
     // Primary-key tables: keep the real account's row when both exist.
     database
       .delete(userProfile)
@@ -132,6 +143,9 @@ export async function reassignAnonymousUserData(input: {
     database
       .delete(billingAccount)
       .where(eq(billingAccount.userId, fromUserId)),
+    database
+      .delete(wikiUserKey)
+      .where(eq(wikiUserKey.userId, fromUserId)),
   ] as const;
 
   if (typeof (database as { batch?: unknown }).batch === "function") {

@@ -1,4 +1,4 @@
 {
   "name": "pearl",
-  "script": "dev:eve"
+  "script": "dev"
 }

@@ -1906,3 +1906,91 @@ export const plaidItemIndex = pgTable(
 );
 
 export type PlaidItemIndex = typeof plaidItemIndex.$inferSelect;
+
+/**
+ * Per-user envelope key for the Wiki. The master key (`WIKI_MASTER_KEY`) wraps
+ * a random 32-byte data key; page title/body ciphertext is encrypted with that
+ * data key. Structure (ids, parent, order, version) stays plaintext.
+ */
+export const wikiUserKey = pgTable("wiki_user_key", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  /** base64(iv || authTag || wrapped data key) */
+  dataKeyCiphertext: text("data_key_ciphertext").notNull(),
+  keyId: text("key_id").notNull().default("v1"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type WikiUserKey = typeof wikiUserKey.$inferSelect;
+
+export type WikiRevisionActor = "user" | "agent";
+
+/**
+ * One Wiki page. Nested via parentId (same tree shape as areas). Titles may
+ * duplicate. Soft-delete cascades to the subtree at write time.
+ */
+export const wikiPage = pgTable(
+  "wiki_page",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    parentId: text("parent_id").references((): AnyPgColumn => wikiPage.id, {
+      onDelete: "cascade",
+    }),
+    sortIndex: integer("sort_index").notNull().default(0),
+    version: integer("version").notNull().default(1),
+    titleCiphertext: text("title_ciphertext").notNull(),
+    bodyCiphertext: text("body_ciphertext").notNull(),
+    deletedAt: timestamp("deleted_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_wiki_page_user").on(table.userId),
+    index("idx_wiki_page_user_parent").on(table.userId, table.parentId),
+    index("idx_wiki_page_user_deleted").on(table.userId, table.deletedAt),
+  ],
+);
+
+export type WikiPage = typeof wikiPage.$inferSelect;
+
+/**
+ * Append-only history for wiki pages. Each settled save (or coalesced update
+ * of the open revision) stores encrypted title + body. Tree position is not
+ * versioned; restore brings back title and body only.
+ */
+export const wikiPageRevision = pgTable(
+  "wiki_page_revision",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    pageId: text("page_id")
+      .notNull()
+      .references(() => wikiPage.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    titleCiphertext: text("title_ciphertext").notNull(),
+    bodyCiphertext: text("body_ciphertext").notNull(),
+    actor: text("actor", { enum: ["user", "agent"] }).notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_wiki_page_revision_page").on(table.pageId),
+    uniqueIndex("idx_wiki_page_revision_page_version").on(
+      table.pageId,
+      table.version,
+    ),
+    index("idx_wiki_page_revision_user").on(table.userId),
+  ],
+);
+
+export type WikiPageRevision = typeof wikiPageRevision.$inferSelect;

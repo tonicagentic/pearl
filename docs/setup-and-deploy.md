@@ -505,6 +505,13 @@ Gmail, Calendar, Drive, Sheets, GitHub, Vercel, Expo, Xero, and Tempo stay
 unavailable until their connector env vars are set and the connectors are
 attached. Tempo also requires `TEMPO_MCP_URL`.
 
+### Wiki encryption
+
+Set `WIKI_MASTER_KEY` (32-byte base64 or 64-hex) to enable the personal Wiki.
+Pearl wraps a per-user data key with this master key and encrypts page titles
+and bodies at rest. Losing the master key makes every wiki unreadable. Keep it
+in Vercel env (and `.env.local` for local), separate from `USER_SECRETS_KEY`.
+
 ### User secrets / Connected agents
 
 Prefer `USER_SECRETS_KEY` (32-byte base64 or 64-hex) for encrypting bearers for
