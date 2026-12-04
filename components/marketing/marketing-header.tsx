@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { PearlIcon } from "@/components/icons";
+import { Logotype } from "@/components/brand/logotype";
 import { GithubStarsButton } from "@/components/marketing/github-stars-button";
 import { MarketingContainer } from "@/components/marketing/section";
 import { Button } from "@/components/ui/button";
@@ -31,9 +31,8 @@ export function MarketingHeader({
         className="pointer-events-none absolute inset-0 -z-10 bg-background/85 backdrop-blur-md"
       />
       <MarketingContainer className="flex items-center gap-4 py-4">
-        <Link className="flex shrink-0 items-center gap-2 text-foreground" href="/">
-          <PearlIcon className="size-5" />
-          <span className="text-sm font-medium tracking-tight">Pearl</span>
+        <Link className="flex shrink-0 items-center text-foreground" href="/">
+          <Logotype className="h-5 w-auto" product="pearl" />
         </Link>
 
         <nav
