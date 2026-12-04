@@ -1,5 +1,8 @@
-import { defineParentSandbox } from "eve/sandbox";
+import { defineSandbox } from "eve/sandbox";
+import { JustBashSandbox } from "eve/sandbox/just-bash";
 
-// Share the root just-bash filesystem. A declared subagent with no sandbox
-// file gets eve's default, which is a Vercel Sandbox on Vercel.
-export default defineParentSandbox();
+// Own sandbox so this subagent can keep managed skills. Sharing the parent
+// sandbox is disallowed when the child declares skill files.
+export const environment = JustBashSandbox.environment();
+
+export default defineSandbox(async () => environment.open());
