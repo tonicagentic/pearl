@@ -34,6 +34,7 @@ export type BankFeedItem = {
   updatedAt: string;
   lastSyncedAt: string | null;
   lastRefreshedAt: string | null;
+  lastSuccessfulUpdate: string | null;
 };
 
 function sourceLabel(source: string): AccountRegisterRow["sourceLabel"] {
@@ -156,6 +157,7 @@ export async function listAccountsForRegister(): Promise<{
         updatedAt: p.updatedAt.toISOString(),
         lastSyncedAt: synced ? synced.toISOString() : null,
         lastRefreshedAt: p.lastRefreshedAt?.toISOString() ?? null,
+        lastSuccessfulUpdate: p.lastSuccessfulUpdate?.toISOString() ?? null,
       };
     }),
   };

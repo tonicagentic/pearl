@@ -1,3 +1,4 @@
+import { runClassifyAfterLedgerChange } from "@/lib/finance/agent-coach";
 import { withUserDb } from "@/lib/finance/db";
 import { findUserIdForPlaidItem } from "@/lib/finance/plaid-item-index";
 import { plaidConfigured } from "@/lib/finance/plaid";
@@ -69,7 +70,8 @@ export async function POST(request: Request) {
         return { found: false as const };
       }
       const sync = await syncPlaidItem(item.id);
-      return { found: true as const, id: item.id, ...sync };
+      const classify = await runClassifyAfterLedgerChange(sync);
+      return { found: true as const, id: item.id, ...sync, classify };
     });
 
     return Response.json({ ok: true, webhookCode, ...result });

@@ -1,3 +1,4 @@
+import { runClassifyAfterLedgerChange } from "@/lib/finance/agent-coach";
 import { buildAccountsPayload } from "@/lib/finance/api-v1";
 import { withUserDb } from "@/lib/finance/db";
 import { getPlaidEnv, plaidConfigured } from "@/lib/finance/plaid";
@@ -43,11 +44,16 @@ export async function POST(request: Request) {
         return Response.json(result, { status: 400 });
       }
 
+      const classify = await runClassifyAfterLedgerChange(
+        { added: 1 },
+        { force: true },
+      );
       const payload = await buildAccountsPayload();
       return Response.json({
         itemId: result.itemId,
         feeds: payload.feeds,
         accounts: payload.accounts,
+        classify,
       });
     } catch (err) {
       return Response.json(

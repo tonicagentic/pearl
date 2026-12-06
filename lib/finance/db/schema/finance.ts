@@ -104,6 +104,11 @@ export const financePlaidItems = finance.table(
     lastRefreshedAt: timestamp("last_refreshed_at"),
     /** Last successful `/transactions/sync` that finished cleanly. */
     lastSyncedAt: timestamp("last_synced_at"),
+    /**
+     * Plaid `item.status.transactions.last_successful_update` — when Plaid last
+     * successfully checked the institution (may be older than lastSyncedAt).
+     */
+    lastSuccessfulUpdate: timestamp("last_successful_update"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

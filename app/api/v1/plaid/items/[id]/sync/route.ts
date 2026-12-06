@@ -1,3 +1,4 @@
+import { runClassifyAfterLedgerChange } from "@/lib/finance/agent-coach";
 import { syncPlaidItemById } from "@/lib/finance/plaid-link";
 import { plaidConfigured } from "@/lib/finance/plaid";
 import { prisma } from "@/lib/finance/prisma";
@@ -26,6 +27,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     try {
       const sync = await syncPlaidItemById(id);
+      const classify = await runClassifyAfterLedgerChange(sync);
       const refreshed = await prisma.plaidItem.findUnique({
         where: { id },
         select: { status: true },
@@ -33,6 +35,7 @@ export async function POST(request: Request, context: RouteContext) {
       return Response.json({
         ok: true,
         ...sync,
+        classify,
         status: refreshed?.status ?? "active",
       });
     } catch (err) {

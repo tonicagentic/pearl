@@ -332,12 +332,13 @@ See the [Vercel env run docs](https://vercel.com/docs/cli/env) for more examples
 
 Finance schema migrations are not part of `pnpm db:migrate` (they live under
 `lib/finance/db/migrations/`). After pulling code that adds
-`plaid_items.last_refreshed_at` / `last_synced_at`, apply as the Neon **owner**
-role (not `finance_app`):
+`plaid_items.last_refreshed_at` / `last_synced_at` / `last_successful_update`,
+apply as the Neon **owner** role (not `finance_app`):
 
 ```bash
 # Neon SQL editor, or:
 DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-freshness-migration.mjs
+DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-last-successful-update-migration.mjs
 ```
 
 Also enable the **Transactions Refresh** add-on in the Plaid Dashboard.

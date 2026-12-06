@@ -109,6 +109,7 @@ export async function buildTransactionsListPayload(filters: TransactionListFilte
         status: true,
         lastSyncedAt: true,
         lastRefreshedAt: true,
+        lastSuccessfulUpdate: true,
         updatedAt: true,
       },
     }),

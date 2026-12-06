@@ -25,6 +25,15 @@ export type BankFeed = {
   updatedAt: string;
   lastSyncedAt: string | null;
   lastRefreshedAt: string | null;
+  lastSuccessfulUpdate: string | null;
+};
+
+export type PlaidFeedsFreshness = {
+  asOf: string | null;
+  lastRefreshedAt: string | null;
+  staleItemCount: number;
+  needsReconnectCount: number;
+  itemCount: number;
 };
 
 export type FinanceEntity = {
@@ -365,6 +374,7 @@ export async function fetchTransactions(params: URLSearchParams) {
     nextCursor: string | null;
     hasMore: boolean;
     filterOptions: FilterOptions;
+    freshness?: PlaidFeedsFreshness;
   }>(
     await fetch(`/api/v1/finances/transactions?${params.toString()}`, {
       cache: "no-store",
@@ -655,6 +665,29 @@ export async function syncPlaidItem(id: string) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({}),
+    }),
+  );
+}
+
+/** Sync every linked bank. Pass allowRefresh:false for open-Finances catch-up. */
+export async function syncAllPlaidFeeds(opts?: {
+  allowRefresh?: boolean;
+  forceRefresh?: boolean;
+}) {
+  return readJson<{
+    itemCount: number;
+    okCount: number;
+    failCount: number;
+    feeds: BankFeed[];
+    freshness: PlaidFeedsFreshness;
+  }>(
+    await fetch("/api/v1/plaid/sync-all", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        allowRefresh: opts?.allowRefresh ?? true,
+        forceRefresh: opts?.forceRefresh ?? false,
+      }),
     }),
   );
 }

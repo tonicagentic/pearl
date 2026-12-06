@@ -13,7 +13,16 @@ import {
   type CategoryGroup,
 } from "@/components/finances/api";
 
-export function ChartOfAccountsPanel() {
+export function ChartOfAccountsPanel({
+  heading,
+  description,
+  compact = false,
+}: {
+  readonly heading?: string;
+  readonly description?: string;
+  /** Hide the page-level title when embedded in onboarding. */
+  readonly compact?: boolean;
+} = {}) {
   const [groups, setGroups] = useState<CategoryGroup[]>([]);
   const [period, setPeriod] = useState<{ year: number; month: number } | null>(
     null,
@@ -150,16 +159,20 @@ export function ChartOfAccountsPanel() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-lg font-semibold">Chart of accounts</h1>
-        <p className="text-sm text-muted-foreground">
-          Lifestyle categories for spend
-          {period
-            ? ` · actuals for ${period.month}/${period.year}`
-            : ""}
-          .
-        </p>
-      </header>
+      {compact ? null : (
+        <header>
+          <h1 className="text-lg font-semibold">
+            {heading ?? "Chart of accounts"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {description ?? "Lifestyle categories for spend"}
+            {period
+              ? ` · actuals for ${period.month}/${period.year}`
+              : ""}
+            .
+          </p>
+        </header>
+      )}
 
       {error ? (
         <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">

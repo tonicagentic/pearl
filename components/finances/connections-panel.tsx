@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePlaidLink } from "react-plaid-link";
+import { formatDistanceToNow } from "date-fns";
 import { Loader2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -18,11 +19,23 @@ import {
   type FinanceAccount,
   type FinanceEntity,
 } from "@/components/finances/api";
+import { formatFeedCheckedLabel } from "@/lib/finance/plaid-freshness";
 
 export function ConnectionsPanel({
   onReconcileAccount,
+  onLinked,
+  hideXero = false,
+  hideHeader = false,
+  heading,
+  description,
 }: {
   readonly onReconcileAccount?: (accountId: string) => void;
+  /** Fired after a successful new bank link (not reconnect/remove). */
+  readonly onLinked?: () => void;
+  readonly hideXero?: boolean;
+  readonly hideHeader?: boolean;
+  readonly heading?: string;
+  readonly description?: string;
 } = {}) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [feeds, setFeeds] = useState<BankFeed[]>([]);
@@ -95,6 +108,7 @@ export function ConnectionsPanel({
       setBusy("link");
       setError(null);
       try {
+        const wasReconnect = Boolean(reconnectItemId);
         if (reconnectItemId) {
           await exchangePlaid({ plaidItemId: reconnectItemId });
         } else {
@@ -108,13 +122,14 @@ export function ConnectionsPanel({
         await reload();
         const token = await createLinkToken();
         if (token.linkToken) setLinkToken(token.linkToken);
+        if (!wasReconnect) onLinked?.();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not link bank.");
       } finally {
         setBusy(null);
       }
     },
-    [entityId, reconnectItemId, reload],
+    [entityId, reconnectItemId, reload, onLinked],
   );
 
   const { open, ready } = usePlaidLink({
@@ -174,6 +189,7 @@ export function ConnectionsPanel({
     try {
       await sandboxLinkBank(entityId);
       await reload();
+      onLinked?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sandbox link failed.");
     } finally {
@@ -272,12 +288,17 @@ export function ConnectionsPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-lg font-semibold">Connections</h1>
-        <p className="text-sm text-muted-foreground">
-          Link banks with Plaid for your ledger. Xero stays read-only for chat.
-        </p>
-      </header>
+      {hideHeader ? null : (
+        <header>
+          <h1 className="text-lg font-semibold">
+            {heading ?? "Connections"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {description ??
+              "Link banks with Plaid for your ledger. Xero stays read-only for chat."}
+          </p>
+        </header>
+      )}
 
       {error ? (
         <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -366,9 +387,12 @@ export function ConnectionsPanel({
                   <div className="text-xs text-muted-foreground">
                     {feed.accountCount} account{feed.accountCount === 1 ? "" : "s"} ·{" "}
                     {feed.status}
-                    {feed.lastSyncedAt
-                      ? ` · synced ${new Date(feed.lastSyncedAt).toLocaleString("en-US")}`
-                      : ""}
+                    {(() => {
+                      const checked = formatFeedCheckedLabel(feed, (date) =>
+                        formatDistanceToNow(date, { addSuffix: true }),
+                      );
+                      return checked ? ` · ${checked}` : "";
+                    })()}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -448,34 +472,36 @@ export function ConnectionsPanel({
         )}
       </section>
 
-      <section className="rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-medium">Xero</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Read-only organisation access for chat. Does not edit Xero.
-            </p>
+      {hideXero ? null : (
+        <section className="rounded-lg border bg-card p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-medium">Xero</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Read-only organisation access for chat. Does not edit Xero.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => void onXero("authorize")}
+              >
+                Connect / Update
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => void onXero("revoke")}
+              >
+                Disconnect
+              </Button>
+            </div>
           </div>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void onXero("authorize")}
-            >
-              Connect / Update
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() => void onXero("revoke")}
-            >
-              Disconnect
-            </Button>
-          </div>
-        </div>
-      </section>
+        </section>
+      )}
     </div>
   );
 }

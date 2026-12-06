@@ -1,3 +1,4 @@
+import { runClassifyAfterLedgerChange } from "@/lib/finance/agent-coach";
 import { buildAccountsPayload } from "@/lib/finance/api-v1";
 import {
   exchangePublicToken,
@@ -27,11 +28,15 @@ export async function POST(request: Request) {
 
       if (body.plaidItemId) {
         const sync = await markPlaidItemReconnected(body.plaidItemId);
+        const classify = await runClassifyAfterLedgerChange(sync, {
+          force: true,
+        });
         const payload = await buildAccountsPayload();
         return Response.json({
           itemId: body.plaidItemId,
           reconnected: true,
           sync,
+          classify,
           feeds: payload.feeds,
         });
       }
@@ -48,8 +53,13 @@ export async function POST(request: Request) {
         entityId: body.entityId.trim(),
         institutionName: body.institutionName ?? null,
       });
+      // Always classify after link so Spend is not stuck in Uncategorized.
+      const classify = await runClassifyAfterLedgerChange(
+        { added: 1 },
+        { force: true },
+      );
       const payload = await buildAccountsPayload();
-      return Response.json({ itemId, feeds: payload.feeds });
+      return Response.json({ itemId, feeds: payload.feeds, classify });
     } catch (err) {
       return Response.json(
         { error: err instanceof Error ? err.message : "Exchange failed" },

@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { formatDistanceToNow } from "date-fns";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
+import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import { IncomePanel } from "@/components/finances/income-panel";
 import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
@@ -14,11 +17,19 @@ import { TransactionsRegister } from "@/components/finances/transactions-registe
 import {
   fetchAccounts,
   fetchSpendSummary,
+  syncAllPlaidFeeds,
+  type BankFeed,
   type FinanceAccount,
+  type PlaidFeedsFreshness,
   type TransactionFilters,
 } from "@/components/finances/api";
 import { buildSpendSankeyGraph } from "@/lib/finance/spend-sankey";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
+import {
+  PLAID_OPEN_SYNC_DEBOUNCE_MS,
+  buildPlaidFeedsFreshness,
+  formatPlaidFreshnessLabel,
+} from "@/lib/finance/plaid-freshness";
 import { cn } from "@/lib/utils";
 
 export type FinancesTab =
@@ -38,6 +49,8 @@ const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "tasks", label: "Tasks" },
 ] as const;
 
+const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
+
 function currentYearMonth(d = new Date()) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
@@ -54,9 +67,27 @@ function monthLabel(year: number, month: number) {
   }).format(new Date(year, month - 1, 1));
 }
 
-function filtersFromHref(href: string): TransactionFilters {
-  const q = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
-  const params = new URLSearchParams(q);
+function parseYearMonthParam(
+  yearRaw: string | null,
+  monthRaw: string | null,
+): { year: number; month: number } {
+  const now = currentYearMonth();
+  const yearNum = Number(yearRaw);
+  const monthNum = Number(monthRaw);
+  const year =
+    Number.isFinite(yearNum) && yearNum >= 2000 && yearNum <= 2100
+      ? Math.trunc(yearNum)
+      : now.year;
+  const month =
+    Number.isFinite(monthNum) && monthNum >= 1 && monthNum <= 12
+      ? Math.trunc(monthNum)
+      : now.month;
+  return { year, month };
+}
+
+function filtersFromSearchParams(
+  params: URLSearchParams,
+): TransactionFilters {
   return {
     q: params.get("q") ?? undefined,
     accountId: params.get("accountId") ?? undefined,
@@ -71,23 +102,92 @@ function filtersFromHref(href: string): TransactionFilters {
   };
 }
 
+function filtersFromHref(href: string): TransactionFilters {
+  const q = href.includes("?") ? href.slice(href.indexOf("?") + 1) : "";
+  return filtersFromSearchParams(new URLSearchParams(q));
+}
+
+function parseTab(raw: string | null): FinancesTab | null {
+  if (!raw || !TAB_KEYS.has(raw)) return null;
+  return raw as FinancesTab;
+}
+
+function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
+  return buildPlaidFeedsFreshness(feeds);
+}
+
+let lastOpenSyncAt = 0;
+
 /** One Finances view with in-place tabs (project / goal style). */
 export function FinancesHub({
   initialTab = "spend",
 }: {
   readonly initialTab?: FinancesTab;
 }) {
+  const searchParams = useSearchParams();
   const now = currentYearMonth();
-  const [tab, setTab] = useState<FinancesTab>(initialTab);
-  const [year, setYear] = useState(now.year);
-  const [month, setMonth] = useState(now.month);
-  const [txnFilters, setTxnFilters] = useState<TransactionFilters>({});
+
+  const urlYearMonth = parseYearMonthParam(
+    searchParams.get("year"),
+    searchParams.get("month"),
+  );
+  const urlTab = parseTab(searchParams.get("tab")) ?? initialTab;
+
+  const [tab, setTab] = useState<FinancesTab>(urlTab);
+  const [year, setYear] = useState(urlYearMonth.year);
+  const [month, setMonth] = useState(urlYearMonth.month);
+  const [txnFilters, setTxnFilters] = useState<TransactionFilters>(() =>
+    filtersFromSearchParams(new URLSearchParams(searchParams.toString())),
+  );
   const [reconcileAccountId, setReconcileAccountId] = useState("");
   const [summary, setSummary] = useState<MonthSpendSummary | null>(null);
   const [loadingSpend, setLoadingSpend] = useState(false);
   const [spendError, setSpendError] = useState<string | null>(null);
   const [spendAccountId, setSpendAccountId] = useState("");
   const [spendAccounts, setSpendAccounts] = useState<FinanceAccount[]>([]);
+  const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
+  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
+  const [updatingFeeds, setUpdatingFeeds] = useState(false);
+  const yearRef = useRef(year);
+  const monthRef = useRef(month);
+  const spendAccountIdRef = useRef(spendAccountId);
+  const tabRef = useRef(tab);
+  yearRef.current = year;
+  monthRef.current = month;
+  spendAccountIdRef.current = spendAccountId;
+  tabRef.current = tab;
+
+  // Honor deep links when the query string changes (category back-link, etc.).
+  useEffect(() => {
+    const nextTab = parseTab(searchParams.get("tab"));
+    if (nextTab) setTab(nextTab);
+    if (searchParams.get("year") || searchParams.get("month")) {
+      const ym = parseYearMonthParam(
+        searchParams.get("year"),
+        searchParams.get("month"),
+      );
+      setYear(ym.year);
+      setMonth(ym.month);
+    }
+    if (
+      nextTab === "transactions" ||
+      searchParams.has("categoryId") ||
+      searchParams.has("from") ||
+      searchParams.has("inboxOnly")
+    ) {
+      setTxnFilters(
+        filtersFromSearchParams(new URLSearchParams(searchParams.toString())),
+      );
+      if (!nextTab && searchParams.has("categoryId")) {
+        // Keep current tab; category pages are separate routes.
+      } else if (
+        searchParams.get("tab") === "transactions" ||
+        (searchParams.has("from") && searchParams.get("tab") === "transactions")
+      ) {
+        setTab("transactions");
+      }
+    }
+  }, [searchParams]);
 
   const loadSpend = useCallback(
     async (y: number, m: number, accountId: string) => {
@@ -107,25 +207,62 @@ export function FinancesHub({
     [],
   );
 
+  const refreshAccounts = useCallback(async () => {
+    try {
+      const payload = await fetchAccounts();
+      setSpendAccounts(payload.accounts);
+      setHasFeeds(payload.feeds.length > 0);
+      setFreshness(
+        payload.feeds.length > 0 ? freshnessFromFeeds(payload.feeds) : null,
+      );
+      return payload;
+    } catch {
+      setHasFeeds(false);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
-    if (tab !== "spend") return;
     let cancelled = false;
-    void fetchAccounts()
-      .then((payload) => {
-        if (!cancelled) setSpendAccounts(payload.accounts);
-      })
-      .catch(() => {
-        /* picker still usable empty */
-      });
+    void refreshAccounts().then((payload) => {
+      if (cancelled || !payload || payload.feeds.length === 0) return;
+      const nowMs = Date.now();
+      if (nowMs - lastOpenSyncAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) {
+        return;
+      }
+      lastOpenSyncAt = nowMs;
+      setUpdatingFeeds(true);
+      void syncAllPlaidFeeds({ allowRefresh: false })
+        .then((result) => {
+          if (cancelled) return;
+          setFreshness(result.freshness);
+          return refreshAccounts().then(() => {
+            if (!cancelled && tabRef.current === "spend") {
+              void loadSpend(
+                yearRef.current,
+                monthRef.current,
+                spendAccountIdRef.current,
+              );
+            }
+          });
+        })
+        .catch(() => {
+          /* keep showing last known freshness */
+        })
+        .finally(() => {
+          if (!cancelled) setUpdatingFeeds(false);
+        });
+    });
     return () => {
       cancelled = true;
     };
-  }, [tab]);
+  }, [refreshAccounts, loadSpend]);
 
   useEffect(() => {
     if (tab !== "spend") return;
+    if (hasFeeds === false) return;
     void loadSpend(year, month, spendAccountId);
-  }, [tab, year, month, spendAccountId, loadSpend]);
+  }, [tab, year, month, spendAccountId, loadSpend, hasFeeds]);
 
   const graph = useMemo(
     () =>
@@ -135,6 +272,25 @@ export function FinancesHub({
           })
         : null,
     [summary, spendAccountId],
+  );
+
+  const freshnessLabel = useMemo(
+    () =>
+      formatPlaidFreshnessLabel(
+        freshness ?? {
+          itemCount: 0,
+          asOf: null,
+          lastRefreshedAt: null,
+          staleItemCount: 0,
+          needsReconnectCount: 0,
+        },
+        {
+          updating: updatingFeeds,
+          formatDistance: (date) =>
+            formatDistanceToNow(date, { addSuffix: true }),
+        },
+      ),
+    [freshness, updatingFeeds],
   );
 
   const prev = shiftMonth(year, month, -1);
@@ -147,6 +303,28 @@ export function FinancesHub({
     setTxnFilters(filters);
     setTab("transactions");
   };
+
+  if (hasFeeds === null) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+        Loading finances…
+      </div>
+    );
+  }
+
+  if (hasFeeds === false) {
+    return (
+      <FinancesOnboarding
+        onComplete={() => {
+          setHasFeeds(true);
+          void refreshAccounts().then(() => {
+            void loadSpend(year, month, spendAccountId);
+          });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -186,6 +364,11 @@ export function FinancesHub({
                 {monthLabel(year, month)}
                 {summary ? ` · spent ${summary.totalSpentLabel}` : null}
               </p>
+              {freshnessLabel ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {freshnessLabel}
+                </p>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-sm">

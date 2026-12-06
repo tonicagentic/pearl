@@ -1,13 +1,18 @@
-/** Soft Transactions Refresh throttle — keeps view-time refresh within ~past day. */
-export const PLAID_REFRESH_MAX_AGE_MS = 18 * 60 * 60 * 1000;
+/** Soft Transactions Refresh throttle — ask the bank about every 6 hours. */
+export const PLAID_REFRESH_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-/** Treat ledger sync older than this as stale in UI copy. */
+/** Treat institution data older than this as stale in UI copy. */
 export const PLAID_SYNC_STALE_MS = 24 * 60 * 60 * 1000;
+
+/** Client debounce for open-Finances sync-all. */
+export const PLAID_OPEN_SYNC_DEBOUNCE_MS = 5 * 60 * 1000;
 
 export type PlaidFeedFreshnessInput = {
   status: string;
   lastSyncedAt: Date | string | null;
   lastRefreshedAt?: Date | string | null;
+  /** Plaid institution check time (`last_successful_update`). */
+  lastSuccessfulUpdate?: Date | string | null;
   /** Fallback when lastSyncedAt is null (legacy rows). */
   updatedAt?: Date | string | null;
 };
@@ -24,6 +29,15 @@ function toDate(value: Date | string | null | undefined): Date | null {
   if (!value) return null;
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Prefer institution check time; fall back to when Pearl last synced. */
+export function resolveItemAsOf(item: PlaidFeedFreshnessInput): Date | null {
+  return (
+    toDate(item.lastSuccessfulUpdate) ??
+    toDate(item.lastSyncedAt) ??
+    toDate(item.updatedAt)
+  );
 }
 
 export function resolveItemSyncedAt(item: PlaidFeedFreshnessInput): Date | null {
@@ -44,7 +58,7 @@ export function buildPlaidFeedsFreshness(
   }
 
   const now = Date.now();
-  let oldestSync: Date | null = null;
+  let oldestAsOf: Date | null = null;
   let newestRefresh: Date | null = null;
   let staleItemCount = 0;
   let needsReconnectCount = 0;
@@ -53,10 +67,10 @@ export function buildPlaidFeedsFreshness(
     if (item.status !== "active") {
       needsReconnectCount += 1;
     }
-    const synced = resolveItemSyncedAt(item);
-    if (synced) {
-      if (!oldestSync || synced < oldestSync) oldestSync = synced;
-      if (item.status === "active" && now - synced.getTime() > PLAID_SYNC_STALE_MS) {
+    const asOf = resolveItemAsOf(item);
+    if (asOf) {
+      if (!oldestAsOf || asOf < oldestAsOf) oldestAsOf = asOf;
+      if (item.status === "active" && now - asOf.getTime() > PLAID_SYNC_STALE_MS) {
         staleItemCount += 1;
       }
     } else if (item.status === "active") {
@@ -69,7 +83,7 @@ export function buildPlaidFeedsFreshness(
   }
 
   return {
-    asOf: oldestSync?.toISOString() ?? null,
+    asOf: oldestAsOf?.toISOString() ?? null,
     lastRefreshedAt: newestRefresh?.toISOString() ?? null,
     staleItemCount,
     needsReconnectCount,
@@ -77,7 +91,7 @@ export function buildPlaidFeedsFreshness(
   };
 }
 
-/** Relative label for the Transactions register (no "realtime" claims). */
+/** Relative label for the Finances hub (no "realtime" claims). */
 export function formatPlaidFreshnessLabel(
   freshness: PlaidFeedsFreshness,
   opts?: { updating?: boolean; formatDistance: (date: Date) => string },
@@ -107,15 +121,27 @@ export function formatPlaidFreshnessLabel(
   return base;
 }
 
+/** Per-feed relative label: "checked 3 hours ago". */
+export function formatFeedCheckedLabel(
+  item: PlaidFeedFreshnessInput,
+  formatDistance: (date: Date) => string,
+): string | null {
+  const asOf = resolveItemAsOf(item);
+  if (!asOf) return null;
+  return `checked ${formatDistance(asOf)}`;
+}
+
 export function shouldRefreshPlaidItem(input: {
   status: string;
+  lastSuccessfulUpdate?: Date | string | null;
   lastRefreshedAt: Date | string | null;
   forceRefresh?: boolean;
   now?: Date;
 }): boolean {
   if (input.status !== "active") return false;
   if (input.forceRefresh) return true;
-  const last = toDate(input.lastRefreshedAt);
+  const last =
+    toDate(input.lastSuccessfulUpdate) ?? toDate(input.lastRefreshedAt);
   if (!last) return true;
   const now = input.now ?? new Date();
   return now.getTime() - last.getTime() >= PLAID_REFRESH_MAX_AGE_MS;

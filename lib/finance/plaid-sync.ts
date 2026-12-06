@@ -289,6 +289,7 @@ export async function ensurePlaidItemFresh(
       status: true,
       accessTokenEnc: true,
       lastRefreshedAt: true,
+      lastSuccessfulUpdate: true,
     },
   });
 
@@ -299,6 +300,7 @@ export async function ensurePlaidItemFresh(
     allowRefresh &&
     shouldRefreshPlaidItem({
       status: item.status,
+      lastSuccessfulUpdate: item.lastSuccessfulUpdate,
       lastRefreshedAt: item.lastRefreshedAt,
       forceRefresh: opts?.forceRefresh,
     })
@@ -336,10 +338,49 @@ export async function ensurePlaidItemFresh(
   return { ...sync, refreshed, refreshSkipped };
 }
 
+/**
+ * Read Plaid's institution last_successful_update into plaid_items.
+ * Best-effort — sync still succeeds if /item/get fails.
+ */
+export async function recordPlaidItemSuccessfulUpdate(plaidItemId: string) {
+  const item = await prisma.plaidItem.findUnique({
+    where: { id: plaidItemId },
+    select: { accessTokenEnc: true },
+  });
+  if (!item) return null;
+
+  try {
+    const client = getPlaidClient();
+    const accessToken = decryptSecret(item.accessTokenEnc);
+    const res = await client.item.get({ access_token: accessToken });
+    const raw =
+      res.status?.transactions?.last_successful_update ??
+      (res as { item?: { status?: { transactions?: { last_successful_update?: string | null } } } })
+        .item?.status?.transactions?.last_successful_update ??
+      null;
+    if (!raw) return null;
+    const when = new Date(raw);
+    if (Number.isNaN(when.getTime())) return null;
+    await prisma.plaidItem.update({
+      where: { id: plaidItemId },
+      data: { lastSuccessfulUpdate: when },
+    });
+    return when;
+  } catch (err) {
+    console.warn(
+      "[plaid] item.get last_successful_update failed for",
+      plaidItemId,
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  }
+}
+
 export async function syncPlaidItem(plaidItemId: string) {
   try {
     await syncPlaidBalances(plaidItemId);
     const result = await syncPlaidTransactions(plaidItemId);
+    await recordPlaidItemSuccessfulUpdate(plaidItemId);
     await markPlaidItemStatus(plaidItemId, "active");
     return result;
   } catch (err) {

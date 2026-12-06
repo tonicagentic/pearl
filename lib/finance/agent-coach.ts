@@ -1655,6 +1655,41 @@ export async function runDailyReconcilePass(
   };
 }
 
+/**
+ * Categorize + bill-match + auto-clear after a ledger-changing sync.
+ * Use `force` after Link so the first Spend view is categorized even when
+ * the initial sync returned zero rows (Plaid still warming up).
+ */
+export async function runClassifyAfterLedgerChange(
+  sync: { added?: number; modified?: number; removed?: number },
+  opts?: { force?: boolean },
+) {
+  const changed =
+    (sync.added ?? 0) + (sync.modified ?? 0) + (sync.removed ?? 0) > 0;
+  if (!changed && !opts?.force) return null;
+
+  const runId = `post-sync-${Date.now()}`;
+  const categorize = await runDailyCategorizePass(runId);
+  const { runBillMatchPass } = await import("@/lib/finance/bill-match");
+  const billMatch = await runBillMatchPass();
+  const reconcile = await runDailyReconcilePass(runId);
+  return {
+    runId,
+    categorize: {
+      inboxCount: categorize.inboxCount,
+      appliedCount: categorize.appliedCount,
+    },
+    billMatch: {
+      checked: billMatch.checked,
+      matchedCount: billMatch.matchedCount,
+    },
+    reconcile: {
+      checked: reconcile.checked,
+      clearedCount: reconcile.clearedCount,
+    },
+  };
+}
+
 /** Sync Plaid → categorize inbox → auto-clear high-confidence lines. */
 export async function runDailyBooksPass(
   runId?: string,
@@ -1670,7 +1705,8 @@ export async function runDailyBooksPass(
         skipped: true as const,
       }
     : {
-        ...(await syncAllPlaidItems({ allowRefresh: false })),
+        // Cron asks the bank when last successful update is older than ~6h.
+        ...(await syncAllPlaidItems({ allowRefresh: true })),
         skipped: false as const,
       };
 
