@@ -27,6 +27,7 @@ import { beginStreamTrace, traceStream } from "../stream-trace";
 import {
   absorbContentDelta,
   clearLiveReplyText,
+  flushLiveReplyPublish,
 } from "../live-reply-text";
 import { hasPendingAction, pendingMessageLabel } from "../message-projection";
 import {
@@ -193,11 +194,20 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             }
           }
         }
+      } else if (
+        event.type === "content.completed" ||
+        event.type.startsWith("call.") ||
+        event.type === "interaction.opened" ||
+        event.type === "turn.started"
+      ) {
+        // Structural — flush coalesced text so tools / new parts paint now.
+        flushLiveReplyPublish(store);
       } else if (event.type === "turn.settled") {
         const outcome =
           typeof (event.data as { outcome?: unknown }).outcome === "string"
             ? (event.data as { outcome: string }).outcome
             : undefined;
+        flushLiveReplyPublish(store);
         if (shouldClearCatchUpOnEvent({ type: event.type, outcome })) {
           binding.catchUpHold = [];
           clearLiveReplyText(store);
@@ -205,6 +215,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         syncObs();
         traceStream("settled");
       } else if (event.type === "session.ended") {
+        flushLiveReplyPublish(store);
         binding.catchUpHold = [];
         clearLiveReplyText(store);
         syncObs();

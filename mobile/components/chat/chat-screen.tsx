@@ -67,6 +67,7 @@ import {
   type PendingApproval,
 } from "@/src/message-projection";
 import { readQuickPathStream } from "../../../lib/chat/quick-path-stream";
+import { TextDeltaCoalescer } from "../../../lib/stream-coalescer";
 import { canUseQuickPath } from "../../../lib/pearl-lane";
 import { DEFAULT_MODEL_KEY, getModelSelection } from "@/src/model-selection";
 import { getRemoteAgentSelection } from "@/src/remote-agent-selection";
@@ -182,6 +183,13 @@ export function ChatScreen({
   const [quickStreamOwner, setQuickStreamOwner] = useState<object | null>(null);
   const quickStreamOwnerRef = useRef<object | null>(null);
   quickStreamOwnerRef.current = quickStreamOwner;
+  // One React update per frame for quick-path text deltas.
+  const quickTextCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
+  if (!quickTextCoalescerRef.current) {
+    quickTextCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      setQuickStreamingText((current) => current + delta);
+    });
+  }
   const { setChatId, tabs, preferDetail, canvasOpen, openFile } =
     useWorkspace();
   const [computerOpen, setComputerOpen] = useState(false);
@@ -663,6 +671,7 @@ export function ChatScreen({
     return quickTurns.filter((turn) => !imported.has(turn.id));
   }, [quickTurns, messages]);
   // Per-delta text for this store only — another session's deltas do not paint here.
+  // Publishes are frame-coalesced in live-reply-text so this is ~1/frame, not /token.
   const liveReplyVersion = useSyncExternalStore(
     (listener) => subscribeLiveReplyText(store, listener),
     () => getLiveReplyVersion(store),
@@ -673,7 +682,9 @@ export function ChatScreen({
     reconcileLiveReplyWithSnapshot(store, messages);
   }, [messages, store]);
 
-  const projectedMessages = useMemo(() => {
+  // Snapshot projection — do not depend on liveReplyVersion (avoids full
+  // toThreadMessages on every coalesced text frame).
+  const projectedBase = useMemo(() => {
     const pending = confirmed
       ? null
       : hasError && localSend
@@ -699,18 +710,10 @@ export function ChatScreen({
       isRunning,
       awaitingReply,
     );
-    const withLive = applyLiveReplyOverlay(
-      base as Parameters<typeof applyLiveReplyOverlay>[0],
-      getLiveReplyParts(store),
-    );
-    const withSpoken = appendSpokenTurnMessages(
-      withLive as ThreadMessageLike[],
+    return appendSpokenTurnMessages(
+      base as ThreadMessageLike[],
       pendingSpoken,
     );
-    // Only paint in-flight quick text that belongs to this store.
-    const showQuickStream =
-      quickStreaming && quickStreamOwner === store ? quickStreamingText : "";
-    return appendQuickTurnMessages(withSpoken, pendingQuick, showQuickStream);
   }, [
     messages,
     events,
@@ -721,12 +724,30 @@ export function ChatScreen({
     hasError,
     awaitingReply,
     pendingSpoken,
+    store,
+  ]);
+
+  // Live tail patches the open assistant part; quick overlay stays on top.
+  const projectedMessages = useMemo(() => {
+    const withLive = applyLiveReplyOverlay(
+      projectedBase as Parameters<typeof applyLiveReplyOverlay>[0],
+      getLiveReplyParts(store),
+    );
+    const showQuickStream =
+      quickStreaming && quickStreamOwner === store ? quickStreamingText : "";
+    return appendQuickTurnMessages(
+      withLive as ThreadMessageLike[],
+      pendingQuick,
+      showQuickStream,
+    );
+  }, [
+    projectedBase,
+    store,
+    liveReplyVersion,
     pendingQuick,
     quickStreaming,
     quickStreamingText,
     quickStreamOwner,
-    store,
-    liveReplyVersion,
   ]);
 
   // Drop attachment holds once eve's user row carries a displayable image.
@@ -977,9 +998,10 @@ export function ChatScreen({
                 onTextDelta: (delta) => {
                   // Only grow the overlay while this store is still on screen.
                   if (!stillOrigin()) return;
-                  ctx.setQuickStreamingText((current) => current + delta);
+                  quickTextCoalescerRef.current?.enqueue(delta);
                 },
               });
+              quickTextCoalescerRef.current?.flushNow();
               if (result.outcome === "answered") {
                 if (stillOrigin()) {
                   ctx.setQuickTurns([...result.turns]);
@@ -1005,6 +1027,7 @@ export function ChatScreen({
           } catch {
             // Fall through to eve.
           }
+          quickTextCoalescerRef.current?.flushNow();
           if (stillOrigin()) {
             ctx.setQuickTurns(priorQuick);
             ctx.setQuickStreaming(false);

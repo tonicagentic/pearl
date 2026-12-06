@@ -11,6 +11,11 @@ import {
 } from "@/lib/chat/eve-session-recovery";
 import { planTurnPersist } from "@/lib/chat/persist-turn";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
+import {
+  absorbWebContentDelta,
+  clearWebLiveReply,
+  flushWebLiveReply,
+} from "@/lib/chat/web-live-reply";
 import { cn } from "@/lib/utils";
 import {
   CompositeAttachmentAdapter,
@@ -447,6 +452,8 @@ function AssistantChatSurfaceInner({
 
   useEffect(() => {
     activeChatIdRef.current = chatId;
+    // Mid-line live overlay belongs to one chat — drop it on switch.
+    clearWebLiveReply();
   }, [chatId]);
 
   useEffect(() => {
@@ -478,6 +485,45 @@ function AssistantChatSurfaceInner({
 
   const persistStreamEvent = useCallback(
     (event: SessionStreamEvent) => {
+      // Paint mid-line tokens ahead of eve's endOfLine snapshot fold.
+      if (event.type === "content.delta") {
+        const data = event.data as {
+          readonly delta?: unknown;
+          readonly partId?: unknown;
+          readonly kind?: unknown;
+        };
+        if (
+          typeof data.delta === "string" &&
+          typeof data.partId === "string"
+        ) {
+          const kind =
+            typeof data.kind === "string" ? data.kind : undefined;
+          const turnId =
+            typeof event.scope?.turnId === "string"
+              ? event.scope.turnId
+              : undefined;
+          absorbWebContentDelta({
+            turnId,
+            partId: data.partId,
+            kind,
+            delta: data.delta,
+          });
+        }
+      } else if (
+        event.type === "content.completed" ||
+        event.type.startsWith("call.") ||
+        event.type === "interaction.opened" ||
+        event.type === "turn.started"
+      ) {
+        flushWebLiveReply();
+      } else if (
+        event.type === "turn.settled" ||
+        event.type === "session.ended"
+      ) {
+        flushWebLiveReply();
+        clearWebLiveReply();
+      }
+
       const id = activeChatIdRef.current;
 
       if (!id) {

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,6 +19,7 @@ import { getRemoteAgentSelection } from "@/app/_components/remote-agent-selectio
 import { readQuickPathStream } from "@/lib/chat/quick-path-stream";
 import type { QuickTurn } from "@/lib/chat/quick-turns";
 import { canUseQuickPath } from "@/lib/pearl-lane";
+import { TextDeltaCoalescer } from "@/lib/stream-coalescer";
 
 export type QuickPathOutcome = "answered" | "escalate" | "ineligible" | "error";
 
@@ -61,6 +63,12 @@ export function QuickPathProvider({
   const [turns, setTurnsState] = useState<readonly QuickTurn[]>(initialTurns);
   const [streamingText, setStreamingText] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const textCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
+  if (!textCoalescerRef.current) {
+    textCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      setStreamingText((current) => current + delta);
+    });
+  }
 
   useEffect(() => {
     setTurnsState(initialTurns);
@@ -71,6 +79,7 @@ export function QuickPathProvider({
   }, []);
 
   const clearTurns = useCallback(() => {
+    textCoalescerRef.current?.flushNow();
     setTurnsState([]);
     setStreamingText("");
   }, []);
@@ -120,6 +129,7 @@ export function QuickPathProvider({
         });
 
         if (response.status === 409) {
+          textCoalescerRef.current?.flushNow();
           setTurnsState((current) =>
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
@@ -129,9 +139,10 @@ export function QuickPathProvider({
 
         const result = await readQuickPathStream(response, {
           onTextDelta: (delta) => {
-            setStreamingText((current) => current + delta);
+            textCoalescerRef.current?.enqueue(delta);
           },
         });
+        textCoalescerRef.current?.flushNow();
 
         if (result.outcome === "escalate") {
           setTurnsState((current) =>
@@ -156,6 +167,7 @@ export function QuickPathProvider({
         setStreamingText("");
         return "answered";
       } catch {
+        textCoalescerRef.current?.flushNow();
         setTurnsState((current) =>
           current.filter((turn) => turn.id !== optimisticUser.id),
         );

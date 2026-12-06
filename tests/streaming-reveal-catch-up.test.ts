@@ -16,7 +16,7 @@ test("snapStreamingReveal shows the buffered catch-up text immediately with no f
   assert.equal(progress.fadeFromWord, 6);
 });
 
-test("snapStreamingReveal paces only growth after the snapped backlog", () => {
+test("after snap, the next single word shows immediately with tip fade", () => {
   __resetStreamingRevealForTests();
   snapStreamingReveal();
   const backlog = tokenize("one two three four five six");
@@ -26,9 +26,17 @@ test("snapStreamingReveal paces only growth after the snapped backlog", () => {
 
   const grown = tokenize("one two three four five six seven");
   const next = advanceStreamingReveal(grown, 20, 1_010);
-  assert.equal(next.fadeFromWord, 6);
-  assert.ok(next.shown >= 6);
-  assert.ok(next.shown <= 7);
+  assert.equal(next.shown, 7, "full buffer is visible immediately");
+  assert.equal(next.fadeFromWord, 6, "tip fade starts at previous frontier");
+});
+
+test("burst of many words in one advance shows all with no tip fade", () => {
+  __resetStreamingRevealForTests();
+  const words = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ");
+  const tokens = tokenize(words);
+  const progress = advanceStreamingReveal(tokens, 20, 1_000);
+  assert.equal(progress.shown, 120);
+  assert.equal(progress.fadeFromWord, 120);
 });
 
 test("keyed reveal progress keeps concurrent parts isolated", () => {

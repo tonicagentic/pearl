@@ -18,7 +18,7 @@ describe("snapStreamingReveal", () => {
     expect(progress.fadeFromWord).toBe(6);
   });
 
-  it("paces only growth after the snapped backlog", () => {
+  it("shows the next single word immediately with tip fade after snap", () => {
     snapStreamingReveal();
     const backlog = tokenize("one two three four five six");
     const first = advanceStreamingReveal(backlog, 20, 1_000);
@@ -26,11 +26,17 @@ describe("snapStreamingReveal", () => {
     expect(first.fadeFromWord).toBe(6);
 
     const grown = tokenize("one two three four five six seven");
-    // Tiny dt so the new word is not fully painted yet — fade floor stays at 6.
     const next = advanceStreamingReveal(grown, 20, 1_010);
+    expect(next.shown).toBe(7);
     expect(next.fadeFromWord).toBe(6);
-    expect(next.shown).toBeGreaterThanOrEqual(6);
-    expect(next.shown).toBeLessThanOrEqual(7);
+  });
+
+  it("shows a 120-token burst immediately with no tip fade", () => {
+    const words = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ");
+    const tokens = tokenize(words);
+    const progress = advanceStreamingReveal(tokens, 20, 1_000);
+    expect(progress.shown).toBe(120);
+    expect(progress.fadeFromWord).toBe(120);
   });
 
   it("keeps concurrent keyed reveals isolated", () => {

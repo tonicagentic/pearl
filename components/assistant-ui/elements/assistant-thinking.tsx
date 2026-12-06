@@ -9,6 +9,11 @@ import {
   subscribeWaitingLabel,
 } from "@/lib/waiting-label";
 import {
+  getWebLiveReplyText,
+  getWebLiveReplyVersion,
+  subscribeWebLiveReply,
+} from "@/lib/chat/web-live-reply";
+import {
   createThinkingStateDweller,
   deriveLiveThinkingState,
   type ThinkingMessagePart,
@@ -21,7 +26,11 @@ import {
 // While a subagent row is live, the status line stays quiet (the row owns
 // "Waiting for subagent").
 
-function isAnswerPhase(parts: readonly ThinkingMessagePart[]): boolean {
+function isAnswerPhase(
+  parts: readonly ThinkingMessagePart[],
+  liveText: string,
+): boolean {
+  if (liveText.trim().length > 0) return true;
   for (let i = parts.length - 1; i >= 0; i -= 1) {
     const part = parts[i];
     if (!part) continue;
@@ -47,6 +56,15 @@ export function AssistantThinking() {
     getWaitingLabel,
     getWaitingLabel,
   );
+  const liveReplyVersion = useSyncExternalStore(
+    subscribeWebLiveReply,
+    getWebLiveReplyVersion,
+    getWebLiveReplyVersion,
+  );
+  const liveText = useMemo(() => {
+    void liveReplyVersion;
+    return getWebLiveReplyText();
+  }, [liveReplyVersion]);
   const events = useEveEvents();
   const agents = useEveAgents();
   const statusType = useAuiState((s) => s.message.status?.type);
@@ -54,7 +72,10 @@ export function AssistantThinking() {
     (s) => s.message.parts as readonly ThinkingMessagePart[],
   );
 
-  const answerPhase = useMemo(() => isAnswerPhase(parts), [parts]);
+  const answerPhase = useMemo(
+    () => isAnswerPhase(parts, liveText),
+    [parts, liveText],
+  );
   const derived = useMemo(
     () =>
       deriveLiveThinkingState({

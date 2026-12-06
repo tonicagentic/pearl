@@ -17,6 +17,10 @@ import {
 import { openWebUrl } from "@/src/open-web-url";
 import { traceStream } from "@/src/stream-trace";
 import {
+  splitClosedAndOpen,
+  stabilizeStreamingMarkdown,
+} from "../../../../lib/markdown-tail";
+import {
   useStreamingReveal,
   type StreamingReveal,
 } from "../../../../lib/streaming-text-reveal";
@@ -662,27 +666,9 @@ class StreamingMarkdownRenderer extends MarkdownRenderer {
 }
 
 /**
- * Close dangling inline markers so Marked can paint bold/code while the
- * model is mid-token (avoids flashing raw `**` during the paced reveal).
- */
-function stabilizeStreamingMarkdown(src: string): string {
-  let s = src;
-  // Unclosed fence — show body as plain until the closer lands.
-  const fence = "```";
-  const fenceCount = s.split(fence).length - 1;
-  if (fenceCount % 2 === 1) {
-    s += `\n${fence}`;
-  }
-  const ticks = (s.match(/`/g) || []).length;
-  if (ticks % 2 === 1) s += "`";
-  const bolds = (s.match(/\*\*/g) || []).length;
-  if (bolds % 2 === 1) s += "**";
-  return s;
-}
-
-/**
- * Streaming answers: Marked on the revealed prefix (desktop StreamingMarkdownText)
- * with per-word st-fade on the paced tail. Settled messages keep selectable Marked.
+ * Streaming answers: Marked on settled closed blocks + open tail
+ * (desktop StreamingMarkdownText) with tip fade on the newest word.
+ * Settled messages keep selectable Marked.
  */
 const StreamingMarkdownText: FC<
   MarkdownTextProps & {
@@ -697,27 +683,58 @@ const StreamingMarkdownText: FC<
   const { typeStyle } = useMarkdownTypeStyle(variant);
   const motion = useMotion();
   const baseOptions = useMarkdownOptions(variant);
-  const { revealed, clip, writing, fadeFromWord } = reveal;
+  const { revealed, clip, writing, fadeFromWord, tokens, visibleCount } =
+    reveal;
 
   // Partial last word via clip — matches StreamingText smoother.
-  const displayText = stabilizeStreamingMarkdown(
-    clip > 0 ? text.slice(0, clip) : text.slice(0, revealed),
-  );
+  const visible =
+    clip > 0 ? text.slice(0, clip) : text.slice(0, revealed);
 
-  const rendererRef = useRef<StreamingMarkdownRenderer | null>(null);
-  if (!rendererRef.current) {
-    rendererRef.current = new StreamingMarkdownRenderer(displayText);
+  const tipWord =
+    animateFade &&
+    motion &&
+    visibleCount > 0 &&
+    fadeFromWord < visibleCount &&
+    tokens[visibleCount - 1]
+      ? tokens[visibleCount - 1]!.text.trim()
+      : "";
+  const settledSource =
+    tipWord && tokens[visibleCount - 1]
+      ? visible.slice(0, tokens[visibleCount - 1]!.start)
+      : visible;
+
+  const { closed, open } = useMemo(
+    () => splitClosedAndOpen(settledSource),
+    [settledSource],
+  );
+  const openSource =
+    open.length === 0 && !tipWord && visible.length > 0 ? visible : open;
+  const openDisplay = stabilizeStreamingMarkdown(openSource);
+
+  const closedRenderer = useMemo(
+    () => new MarkdownRenderer(closed),
+    [closed],
+  );
+  const closedOptions = useMemo(
+    () => ({ ...baseOptions, renderer: closedRenderer }),
+    [baseOptions, closedRenderer],
+  );
+  const closedElements = useMarkdown(closed || " ", closedOptions);
+
+  const openRendererRef = useRef<StreamingMarkdownRenderer | null>(null);
+  if (!openRendererRef.current) {
+    openRendererRef.current = new StreamingMarkdownRenderer(openDisplay);
   }
-  rendererRef.current.beginPaint(
-    fadeFromWord,
-    Boolean(motion && animateFade),
+  // Tip already peeled off — open tail has no st-fade words.
+  openRendererRef.current.beginPaint(
+    Number.POSITIVE_INFINITY,
+    false,
   );
-
-  const options = useMemo(
-    () => ({ ...baseOptions, renderer: rendererRef.current! }),
+  const openOptions = useMemo(
+    () => ({ ...baseOptions, renderer: openRendererRef.current! }),
     [baseOptions],
   );
-  const elements = useMarkdown(displayText || " ", options);
+  const openElements = useMarkdown(openDisplay || " ", openOptions);
 
   if (!text && !writing) {
     return <View className="aui-md-root" />;
@@ -729,24 +746,35 @@ const StreamingMarkdownText: FC<
     color: typeStyle.color ?? "#0d0d0d",
   } as TextStyle;
 
+  const renderElements = (elements: ReactNode[], keyPrefix: string) =>
+    elements.map((element, index) => {
+      if (isViewHost(element)) {
+        return <Fragment key={`${keyPrefix}-v-${index}`}>{element}</Fragment>;
+      }
+      return (
+        <RNText key={`${keyPrefix}-t-${index}`} style={typeStyle}>
+          {element}
+        </RNText>
+      );
+    });
+
   return (
     <View
       className="aui-md-root"
       style={{ gap: BLOCK_GAP }}
       accessibilityState={{ busy: writing }}
     >
-      {displayText
-        ? elements.map((element, index) => {
-            if (isViewHost(element)) {
-              return <Fragment key={`md-v-${index}`}>{element}</Fragment>;
-            }
-            return (
-              <RNText key={`md-t-${index}`} style={typeStyle}>
-                {element}
-              </RNText>
-            );
-          })
-        : null}
+      {closed ? renderElements(closedElements, "md-c") : null}
+      {openDisplay ? renderElements(openElements, "md-o") : null}
+      {tipWord ? (
+        <RNText style={wordStyle}>
+          <StreamingWord
+            word={tipWord}
+            style={wordStyle}
+            fade={Boolean(motion && animateFade)}
+          />
+        </RNText>
+      ) : null}
       {writing ? (
         <RNText style={wordStyle}>
           <StreamingDotCursor style={wordStyle} />

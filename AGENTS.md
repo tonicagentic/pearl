@@ -29,37 +29,38 @@ itself is stale.
 
 ## Mobile chat streaming (Expo)
 
-Desktop parity for assistant replies on Expo: pace at ~20 wps, render Marked
-on the revealed prefix while live, fade only the paced tail, then hand off to
-selectable settled Marked (no whole-reply FadeIn dump).
+Desktop parity for assistant replies on Expo: show the full received buffer
+immediately (no typewriter rate), coalesce UI publishes to ~one frame
+(~8–16ms), render Marked on the open tail while live, optional tip fade on
+the newest word, then hand off to selectable settled Marked (no whole-reply
+FadeIn dump). Caret blink must not drive reveal.
 
 ### Do not regress these
 
 1. **Live deltas ahead of line commits.** eve folds `content.delta` into
    `snapshot.messages` only at NDJSON `endOfLine`. Mobile accumulates every
-   delta in `mobile/src/live-reply-text.ts` via `onEvent`, then
+   delta in `lib/chat/live-reply-text.ts` via `onEvent`, then
    `applyLiveReplyOverlay` in `chat-screen` merges it into projected messages.
-   Treat omitted `kind` as text (eve often skips it); reject explicit non-text
-   (`reasoning`, …).
+   Notify React about once per frame, not per token. Treat omitted `kind` as
+   text (eve often skips it); reject explicit non-text (`reasoning`, …).
 
 2. **Reveal progress must survive remounts.** High-frequency delta re-renders
    remount the markdown tree. `useStreamingReveal` in
-   `lib/streaming-text-reveal.ts` keeps module-level wall-clock progress
-   (`turnShown` / `turnFadeFromWord`). Never restart the rAF loop on every
-   `ready` change — that left the UI on a lone `●` cursor with a huge
-   buffered backlog. Only the live (`streaming`) instance mutates that
-   module state; settled/user bubbles must not reset it during render.
+   `lib/streaming-text-reveal.ts` keeps keyed module progress
+   (`shown` / `fadeFromWord`). Show the full buffer immediately — never
+   re-pace already-buffered text. Only the live (`streaming`) instance mutates
+   that module state; settled/user bubbles must not reset it during render.
    First paint of a turn snaps any already-buffered text with **no fade**
-   (opening a previous thread must not replay word-fade). Pace/fade only after
-   live growth. User `messageEnter` / Sources `actionBarEnter` only for
+   (opening a previous thread must not replay word-fade). Tip-fade only on
+   single-word growth. User `messageEnter` / Sources `actionBarEnter` only for
    in-session live sends/settles — not transcript hydrate.
 
-3. **Marked while streaming + per-word fade.**
+3. **Marked while streaming + tip fade.**
    `StreamingMarkdownText` in `mobile/.../markdown-text.tsx` runs
-   `react-native-marked` on the clipped visible prefix
+   `react-native-marked` on settled closed blocks plus the open tail
    (`stabilizeStreamingMarkdown` closes dangling `**` / `` ` `` so raw
    markers do not flash). `StreamingMarkdownRenderer` wraps leaf words in
-   `StreamingWord` and fades only indices `>= fadeFromWord` (catch-up floor).
+   `StreamingWord` and fades only indices `>= fadeFromWord` (tip).
    Settled path stays selectable (`TextInput` on iOS).
 
 4. **Thinking chrome until a painted word.** Keep timeline/thinking visible
@@ -68,12 +69,14 @@ selectable settled Marked (no whole-reply FadeIn dump).
 
 ### Symptom → check
 
-- Long blank + single `●` while Stop is active → reveal remount/rAF regress
-  or live buffer rejecting deltas (`kind` gating).
+- Long blank + single `●` while Stop is active → live buffer rejecting
+  deltas (`kind` gating) or coalescer never flushing.
 - Raw `**` / `- ` mid-stream → stabilize helper or Marked path bypassed
   (plain `StreamingWord` only).
 - Whole answer dumps at settle → switching to settled Marked before
   `reveal.writing` is false, or a FadeIn wrapper on settle.
+- UI feels artificially paced → typewriter drip reintroduced in
+  `streaming-text-reveal` (must show full buffer).
 
 <!-- BEGIN:nextjs-agent-rules -->
 

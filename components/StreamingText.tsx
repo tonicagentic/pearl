@@ -47,6 +47,7 @@ const TICK = String.fromCharCode(96);
 const FENCE = TICK + TICK + TICK;
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
+/** Tip-fade + caret blink only — reveal is driven by the received buffer, not these timers. */
 export const STREAMING_TEXT_STYLES = [
   "@keyframes st-fade { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: blur(0); } }",
   "@keyframes st-blink { 0%, 45% { opacity: 1; } 55%, 100% { opacity: 0; } }",
