@@ -83,7 +83,6 @@ async function ResolvedTasks({
   const issues = [...openIssues, ...resolvedIssues].map((row) => ({
     id: row.id,
     title: row.title,
-    description: row.description,
     status: row.status,
     dueDate: row.dueDate,
     reviewDate: row.reviewDate,

@@ -32,6 +32,7 @@ import type {
   SessionStreamEvent,
   PrepareSend,
 } from "eve/client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import { ErrorToast } from "@/app/_components/error-toast";
@@ -77,8 +78,6 @@ import {
   ReadFileToolUI,
   WriteFileToolUI,
 } from "@/components/assistant-ui/elements/file-tool.aui";
-import { BrowserToolUI } from "@/components/assistant-ui/elements/browser-tool.aui";
-import { DesktopToolUI } from "@/components/assistant-ui/elements/desktop-tool.aui";
 import { GenerateImageToolUI } from "@/components/assistant-ui/elements/generate-image-tool.aui";
 import { GenerateSvgToolUI } from "@/components/assistant-ui/elements/generate-svg-tool.aui";
 import {
@@ -86,15 +85,12 @@ import {
   useCanvas,
 } from "@/components/assistant-ui/elements/canvas-context";
 import { ChatQuotesProvider } from "@/components/assistant-ui/elements/chat-quotes-context";
-import { CanvasLibraryPanel } from "@/components/assistant-ui/elements/canvas-library-panel";
 import {
   CanvasSplitBody,
   CanvasSplitLine,
   CanvasTabStrip,
 } from "@/components/assistant-ui/elements/canvas-split";
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
-import { MermaidBlock } from "@/components/assistant-ui/elements/mermaid-block";
-import { SceneViewer } from "@/components/assistant-ui/elements/scene-viewer";
 import { isEditableCanvasPath } from "@/lib/design/file-preview";
 import { previewKindForPath } from "@/lib/design/preview-kind";
 import type { BrowserTabInfo } from "@/lib/browser/types";
@@ -114,6 +110,42 @@ import { ActiveCustomAgentProvider } from "@/components/custom-agents/active-cus
 import { AgentThreadChrome } from "@/components/custom-agents/agent-thread-chrome";
 import { ThreadActionsMenu } from "@/components/chat/thread-actions-menu";
 import { EveAuthorization } from "@/components/eve-authorization";
+
+const BrowserToolUI = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/browser-tool.aui").then(
+      (m) => m.BrowserToolUI,
+    ),
+  { ssr: false },
+);
+const DesktopToolUI = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/desktop-tool.aui").then(
+      (m) => m.DesktopToolUI,
+    ),
+  { ssr: false },
+);
+const CanvasLibraryPanel = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/canvas-library-panel").then(
+      (m) => m.CanvasLibraryPanel,
+    ),
+  { ssr: false },
+);
+const MermaidBlock = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/mermaid-block").then(
+      (m) => m.MermaidBlock,
+    ),
+  { ssr: false },
+);
+const SceneViewer = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/scene-viewer").then(
+      (m) => m.SceneViewer,
+    ),
+  { ssr: false },
+);
 import {
   appendClientChatEvents,
   checkClientSendLimit,
@@ -1083,7 +1115,7 @@ function AssistantChatSurfaceInner({
       <CanvasProvider chatId={chatId}>
       <ChatQuotesProvider chatId={chatId}>
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start gap-2 px-2 py-2 md:px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-[var(--chat-chrome-height)] items-center gap-2 px-2 md:px-3">
             <AgentThreadChrome />
             {/* ml-auto keeps canvas/thread actions on the right even when
                 AgentThreadChrome is null (no left sibling for justify-between). */}

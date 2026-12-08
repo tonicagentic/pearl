@@ -21,7 +21,8 @@ export type TaskSmartListMeta = {
 export type SmartListIssue = {
   readonly id: string;
   readonly title: string;
-  readonly description: string | null;
+  /** Optional — hub lists omit bodies to keep the payload slim. */
+  readonly description?: string | null;
   readonly status: "open" | "resolved";
   readonly dueDate: string | null;
   readonly reviewDate: string | null;

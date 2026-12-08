@@ -21,8 +21,16 @@ import {
   versionForCall,
   type CanvasDocument,
 } from "@/components/assistant-ui/elements/canvas-context";
-import { MermaidBlock } from "@/components/assistant-ui/elements/mermaid-block";
+import dynamic from "next/dynamic";
 import { WorkspaceFileLink } from "@/components/assistant-ui/elements/workspace-file-link";
+
+const MermaidBlock = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/mermaid-block").then(
+      (m) => m.MermaidBlock,
+    ),
+  { ssr: false },
+);
 import { WorkspaceSvgPreview } from "@/components/assistant-ui/elements/workspace-svg-preview";
 import {
   isMermaidWorkspacePath,

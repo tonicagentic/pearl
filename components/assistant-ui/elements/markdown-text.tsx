@@ -33,8 +33,16 @@ import {
   WorkspaceSvgPreview,
   isWorkspaceSvgPath,
 } from "@/components/assistant-ui/elements/workspace-svg-preview";
-import { MermaidBlock } from "@/components/assistant-ui/elements/mermaid-block";
+import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
+
+const MermaidBlock = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/mermaid-block").then(
+      (m) => m.MermaidBlock,
+    ),
+  { ssr: false },
+);
 import {
   CitationChip,
   childrenToPlainText,

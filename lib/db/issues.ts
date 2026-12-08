@@ -447,6 +447,26 @@ const issueSelection = {
   listName: taskList.name,
 };
 
+/** Hub lists omit body text — detail routes still use `issueSelection`. */
+const issueHubSelection = {
+  id: issue.id,
+  title: issue.title,
+  description: sql<string | null>`null`.as("description"),
+  status: issue.status,
+  dueDate: issue.dueDate,
+  reviewDate: issue.reviewDate,
+  createdAt: issue.createdAt,
+  resolvedAt: issue.resolvedAt,
+  areaId: issue.areaId,
+  areaName: area.name,
+  projectId: issue.projectId,
+  goalId: issue.goalId,
+  listId: issue.listId,
+  listItemId: issue.listItemId,
+  listOccurrence: issue.listOccurrence,
+  listName: taskList.name,
+};
+
 function issuesWithAreaQuery() {
   return db
     .select(issueSelection)
@@ -455,10 +475,18 @@ function issuesWithAreaQuery() {
     .leftJoin(taskList, eq(issue.listId, taskList.id));
 }
 
+function issuesHubQuery() {
+  return db
+    .select(issueHubSelection)
+    .from(issue)
+    .innerJoin(area, eq(issue.areaId, area.id))
+    .leftJoin(taskList, eq(issue.listId, taskList.id));
+}
+
 export async function listOpenIssues(
   userId: string,
 ): Promise<IssueWithArea[]> {
-  return issuesWithAreaQuery()
+  return issuesHubQuery()
     .where(and(eq(issue.userId, userId), eq(issue.status, "open")))
     .orderBy(
       asc(sql`coalesce(${issue.reviewDate}, ${issue.dueDate})`),
@@ -504,7 +532,7 @@ export async function listRecentlyResolvedIssues(
   userId: string,
   sinceIso: string,
 ): Promise<IssueWithArea[]> {
-  return issuesWithAreaQuery()
+  return issuesHubQuery()
     .where(
       and(
         eq(issue.userId, userId),

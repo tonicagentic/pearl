@@ -5,6 +5,7 @@ import {
   HistoryIcon,
   Trash2Icon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -13,28 +14,46 @@ import { Input } from "@/components/ui/input";
 import type { WikiPageDto, WikiPageMetaDto } from "@/lib/db/wiki";
 
 import { WikiChildLinks, WikiTree } from "./wiki-tree";
-import { WikiEditor } from "./wiki-editor";
 import { WikiHistorySheet } from "./wiki-history-sheet";
+
+const WikiEditor = dynamic(
+  () => import("./wiki-editor").then((m) => m.WikiEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="text-muted-foreground flex min-h-[12rem] items-center justify-center text-sm">
+        Loading editor…
+      </div>
+    ),
+  },
+);
 
 const SAVE_DEBOUNCE_MS = 1500;
 
 export function WikiWorkspace({
   initialPageId = null,
+  initialPages,
+  initialPage = null,
 }: {
   readonly initialPageId?: string | null;
+  readonly initialPages?: readonly WikiPageMetaDto[];
+  readonly initialPage?: WikiPageDto | null;
 }) {
   const router = useRouter();
-  const [pages, setPages] = useState<WikiPageMetaDto[]>([]);
-  const [page, setPage] = useState<WikiPageDto | null>(null);
-  const [title, setTitle] = useState("");
-  const [markdown, setMarkdown] = useState("");
+  const seeded = Boolean(initialPages);
+  const [pages, setPages] = useState<WikiPageMetaDto[]>(() =>
+    initialPages ? [...initialPages] : [],
+  );
+  const [page, setPage] = useState<WikiPageDto | null>(initialPage);
+  const [title, setTitle] = useState(initialPage?.title ?? "");
+  const [markdown, setMarkdown] = useState(initialPage?.markdown ?? "");
   const [trashMode, setTrashMode] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(seeded);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const versionRef = useRef(1);
-  const skipNextSave = useRef(false);
+  const versionRef = useRef(initialPage?.version ?? 1);
+  const skipNextSave = useRef(Boolean(initialPage));
 
   const refreshTree = useCallback(async (trash = trashMode) => {
     const response = await fetch(
@@ -70,6 +89,20 @@ export function WikiWorkspace({
   }, []);
 
   useEffect(() => {
+    if (seeded) {
+      if (!initialPageId && initialPage?.id) {
+        router.replace(`/wiki/${initialPage.id}`);
+      } else if (initialPageId && !initialPage) {
+        // Seeded tree but missing page body — fetch client-side.
+        void loadPage(initialPageId).catch((cause) => {
+          setError(
+            cause instanceof Error ? cause.message : "Failed to load page.",
+          );
+        });
+      }
+      return;
+    }
+
     let cancelled = false;
     void (async () => {
       try {

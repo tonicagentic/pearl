@@ -35,19 +35,27 @@ export function SessionChatPage({
   const [clientError, setClientError] = useState<string | null>(null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const currentChatIdRef = useRef(chatId);
+  const activeChatRef = useRef<ActiveChat | null>(null);
   const provisionalCreateStartedRef = useRef(new Set<string>());
   const settledPendingMessagesRef = useRef(new Set<string>());
   const isProvisionalChat = isProvisionalChatId(chatId);
   const router = useRouter();
   const toastError = clientError && dismissedError !== clientError ? clientError : null;
-  const isLoadingChat = !activeChat && !isProvisionalChat;
+  const surfaceReady =
+    isProvisionalChat || (activeChat !== null && activeChat.id === chatId);
 
   useEffect(() => {
     currentChatIdRef.current = chatId;
   }, [chatId]);
 
   useEffect(() => {
-    setActiveChat(null);
+    activeChatRef.current = activeChat;
+  }, [activeChat]);
+
+  useEffect(() => {
+    // Drop stale chat data when switching threads; keep matching id so a
+    // just-applied route sync is not wiped before the surface mounts.
+    setActiveChat((current) => (current?.id === chatId ? current : null));
     setPendingUserMessage(null);
     settledPendingMessagesRef.current = new Set();
   }, [chatId]);
@@ -179,44 +187,95 @@ export function SessionChatPage({
 
     const abortController = new AbortController();
     let cancelled = false;
+    const storageMode = setupStatus.storageMode;
 
-    void (async () => {
-      try {
-        const chat = await getClientChat(setupStatus.storageMode, chatId);
-
-        if (cancelled) {
-          return;
-        }
-
-        if (!chat) {
-          setClientError("Chat not found.");
-          return;
-        }
-
-        setActiveChat(chat);
-        const nextPendingUserMessage = getRestorablePendingUserMessage(
-          chat.pendingUserMessage,
-          settledPendingMessagesRef.current,
-        );
-
-        setPendingUserMessage(nextPendingUserMessage);
-
-        if (!nextPendingUserMessage) {
-          clearPendingChatMessage(chatId);
-        }
-        setClientError(null);
-        void markClientChatRead(setupStatus.storageMode, chatId).catch(() => {
-          // Unread will clear on the next successful open.
-        });
-      } catch (error) {
-        if (!cancelled && !abortController.signal.aborted) {
-          setClientError(
-            error instanceof Error ? error.message : "Failed to load chat history.",
-          );
-        }
+    const applyLoadedChat = (chat: ActiveChat) => {
+      setActiveChat(chat);
+      const nextPendingUserMessage = getRestorablePendingUserMessage(
+        chat.pendingUserMessage,
+        settledPendingMessagesRef.current,
+      );
+      setPendingUserMessage(nextPendingUserMessage);
+      if (!nextPendingUserMessage) {
+        clearPendingChatMessage(chatId);
       }
-    })();
+      setClientError(null);
+      void markClientChatRead(storageMode, chatId).catch(() => {
+        // Unread will clear on the next successful open.
+      });
+    };
 
+    const fetchChat = () => {
+      void (async () => {
+        try {
+          const chat = await getClientChat(storageMode, chatId);
+          if (cancelled) return;
+          if (!chat) {
+            setClientError("Chat not found.");
+            return;
+          }
+          applyLoadedChat(chat);
+        } catch (error) {
+          if (!cancelled && !abortController.signal.aborted) {
+            setClientError(
+              error instanceof Error
+                ? error.message
+                : "Failed to load chat history.",
+            );
+          }
+        }
+      })();
+    };
+
+    // Database mode: RSC AgentChatRouteSync is authoritative. Skip the client
+    // GET unless sync never arrives for this chatId.
+    if (storageMode === "database") {
+      const syncReady = (): boolean => {
+        if (activeChatRef.current?.id === chatId) {
+          void markClientChatRead(storageMode, chatId).catch(() => {});
+          return true;
+        }
+        const sync = (
+          window as Window & { __eveChatRouteSync?: ChatRouteSyncDetail }
+        ).__eveChatRouteSync;
+        if (sync?.chatId !== chatId) {
+          return false;
+        }
+        if (sync.activeChat) {
+          applyLoadedChat(sync.activeChat);
+        } else {
+          setClientError("Chat not found.");
+        }
+        return true;
+      };
+
+      if (syncReady()) {
+        return () => {
+          cancelled = true;
+          abortController.abort();
+        };
+      }
+
+      const onSync = (event: Event) => {
+        const detail = (event as CustomEvent<ChatRouteSyncDetail>).detail;
+        if (cancelled || detail.chatId !== chatId) return;
+        syncReady();
+      };
+      window.addEventListener(CHAT_ROUTE_SYNC_EVENT, onSync);
+      const missTimeout = window.setTimeout(() => {
+        if (cancelled || syncReady()) return;
+        fetchChat();
+      }, 2500);
+
+      return () => {
+        cancelled = true;
+        abortController.abort();
+        window.removeEventListener(CHAT_ROUTE_SYNC_EVENT, onSync);
+        window.clearTimeout(missTimeout);
+      };
+    }
+
+    fetchChat();
     return () => {
       cancelled = true;
       abortController.abort();
@@ -255,13 +314,9 @@ export function SessionChatPage({
     );
   }, []);
 
-  // The runtime seeds its store on mount, so remount once the chat has loaded
-  // (or failed) rather than replaying an empty event list.
-  const surfaceKey = isProvisionalChat
-    ? `${chatId}:provisional`
-    : activeChat
-      ? `${chatId}:loaded`
-      : `${chatId}:unresolved`;
+  // One mount per chatId once history is ready — avoid unresolved→loaded
+  // remounts that re-init useEveAgentRuntime.
+  const surfaceKey = isProvisionalChat ? `${chatId}:provisional` : chatId;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -272,14 +327,18 @@ export function SessionChatPage({
         />
       ) : null}
 
-      <AssistantChatSurface
-        activeChat={activeChat}
-        chatId={isProvisionalChat ? null : chatId}
-        key={surfaceKey}
-        pendingUserMessage={pendingUserMessage}
-        onActiveChatUpdated={handleActiveChatUpdated}
-        onPendingUserMessageSettled={handlePendingUserMessageSettled}
-      />
+      {surfaceReady ? (
+        <AssistantChatSurface
+          activeChat={activeChat}
+          chatId={isProvisionalChat ? null : chatId}
+          key={surfaceKey}
+          pendingUserMessage={pendingUserMessage}
+          onActiveChatUpdated={handleActiveChatUpdated}
+          onPendingUserMessageSettled={handlePendingUserMessageSettled}
+        />
+      ) : (
+        <div className="bg-background flex min-h-0 flex-1 flex-col" />
+      )}
 
       <div className="hidden" aria-hidden>
         {children}

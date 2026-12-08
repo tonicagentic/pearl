@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { ensureUserForPrincipal, listGoalIssues } from "@/lib/db/issues";
-import { getGoal } from "@/lib/db/project-goals";
+import { getGoal, type ProjectGoalDto } from "@/lib/db/project-goals";
 import { listGoalNotes } from "@/lib/db/project-notes";
-import { listGoalUpdates } from "@/lib/db/project-updates";
+import {
+  listGoalUpdates,
+  type ProjectUpdateDto,
+} from "@/lib/db/project-updates";
 import { listGoalChats, listProjects } from "@/lib/db/projects";
 import { getGoalStatusSummary } from "@/lib/goals/status-summary";
 import { getServerViewer } from "@/lib/session";
@@ -64,13 +67,12 @@ async function ResolvedGoal({
   const goal = await getGoal(viewer.id, id);
   if (!goal) notFound();
 
-  const [issues, notes, updates, chats, projects, summary] = await Promise.all([
+  const [issues, notes, updates, chats, projects] = await Promise.all([
     listGoalIssues(viewer.id, id),
     listGoalNotes(viewer.id, id),
     listGoalUpdates(viewer.id, id),
     listGoalChats(viewer.id, id),
     listProjects(viewer.id),
-    getGoalStatusSummary(viewer.id, id).catch(() => null),
   ]);
 
   return (
@@ -103,7 +105,38 @@ async function ResolvedGoal({
         updatedAt: row.updatedAt.toISOString(),
       }))}
       projects={projects.map((row) => ({ id: row.id, label: row.name }))}
-      statusOverview={summary?.overview ?? ""}
+      statusOverview={
+        <Suspense
+          fallback={
+            <span className="text-muted-foreground">Summarizing activity…</span>
+          }
+        >
+          <GoalStatusOverview
+            userId={viewer.id}
+            goalId={id}
+            goal={goal}
+            updates={updates}
+          />
+        </Suspense>
+      }
     />
   );
+}
+
+async function GoalStatusOverview({
+  userId,
+  goalId,
+  goal,
+  updates,
+}: {
+  readonly userId: string;
+  readonly goalId: string;
+  readonly goal: ProjectGoalDto;
+  readonly updates: readonly ProjectUpdateDto[];
+}): Promise<ReactNode> {
+  const summary = await getGoalStatusSummary(userId, goalId, {
+    goal,
+    updates,
+  }).catch(() => null);
+  return summary?.overview?.trim() || "No overview yet.";
 }

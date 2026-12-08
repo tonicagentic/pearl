@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import {
+  useEffect,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 
 import {
   deleteGoalAction,
@@ -61,7 +66,7 @@ export function GoalWorkspace({
   readonly updates: readonly ProjectUpdateDto[];
   readonly chats: readonly ChatProps[];
   readonly projects: readonly ProjectOption[];
-  readonly statusOverview: string;
+  readonly statusOverview: ReactNode;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -240,7 +245,7 @@ export function GoalWorkspace({
                 : "No status yet"}
             </p>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              {statusOverview.trim() || "No overview yet."}
+              {statusOverview}
             </p>
           </div>
 

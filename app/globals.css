@@ -180,6 +180,8 @@
   --radius: 0.1875rem;
   /* Soft warm wash for saved Library quotes in chat threads. */
   --quote-highlight: oklch(0.93 0.06 95 / 0.7);
+  /* Dual absolute chrome rows (shell nav + thread actions) over the thread. */
+  --chat-chrome-height: 2.75rem;
 }
 
 .dark {

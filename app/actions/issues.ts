@@ -56,8 +56,11 @@ function revalidateIssues(
   revalidatePath("/tasks");
   if (issueId) revalidatePath(`/tasks/${issueId}`);
   if (projectId) revalidatePath(`/projects/${projectId}`);
-  if (goalId) revalidatePath(`/goals/${goalId}`);
-  revalidatePath("/goals");
+  // Only touch goal surfaces when the issue is linked to a goal.
+  if (goalId) {
+    revalidatePath(`/goals/${goalId}`);
+    revalidatePath("/goals");
+  }
 }
 
 export type IssueActionInput = {

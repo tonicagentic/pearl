@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { ensureWikiBootstrap, getWikiPage } from "@/lib/db/wiki";
+import { getServerViewer } from "@/lib/session";
+import { getSetupStatus } from "@/lib/setup";
+
 import { WikiWorkspace } from "../wiki-workspace";
 
 export const metadata: Metadata = {
@@ -39,5 +43,27 @@ async function ResolvedWikiPage({
   readonly params: Promise<{ readonly pageId: string }>;
 }) {
   const { pageId } = await params;
-  return <WikiWorkspace initialPageId={pageId} />;
+  const setupStatus = await getSetupStatus();
+  const viewer = await getServerViewer(setupStatus);
+
+  if (!viewer || setupStatus.storageMode !== "database") {
+    return (
+      <div className="flex flex-1 items-center justify-center px-4 text-sm text-muted-foreground">
+        Sign in with durable storage configured to use the wiki.
+      </div>
+    );
+  }
+
+  const [bootstrap, initialPage] = await Promise.all([
+    ensureWikiBootstrap(viewer.id),
+    getWikiPage(viewer.id, pageId),
+  ]);
+
+  return (
+    <WikiWorkspace
+      initialPageId={pageId}
+      initialPages={bootstrap.pages}
+      initialPage={initialPage}
+    />
+  );
 }

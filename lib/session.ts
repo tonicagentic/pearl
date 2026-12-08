@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { cache } from "react";
 import { auth } from "@/lib/auth";
 import type { SetupStatus, Viewer } from "@/lib/chat/types";
 import { getPasswordSessionFromHeaders } from "@/lib/password-auth";
@@ -11,50 +12,54 @@ const PASSWORD_VIEWER: Viewer = {
   name: "eve user",
 };
 
-export async function getServerViewer(
-  setupStatus?: SetupStatus,
-  /**
-   * Prefer the Route Handler's `request.headers` when available. Mobile sends a
-   * Bearer token; nested server-action `headers()` calls can miss it.
-   */
-  incomingHeaders?: Headers,
-): Promise<Viewer | null> {
-  const status = setupStatus ?? (await getSetupStatus());
+export const getServerViewer = cache(
+  async (
+    setupStatus?: SetupStatus,
+    /**
+     * Prefer the Route Handler's `request.headers` when available. Mobile sends a
+     * Bearer token; nested server-action `headers()` calls can miss it.
+     */
+    incomingHeaders?: Headers,
+  ): Promise<Viewer | null> => {
+    const status = setupStatus ?? (await getSetupStatus());
 
-  if (!status.appReady) {
-    return null;
-  }
-
-  const requestHeaders = incomingHeaders ?? (await headers());
-
-  if (status.authMode === "local-dev") {
-    return PASSWORD_VIEWER;
-  }
-
-  if (status.authMode === "password") {
-    return getPasswordSessionFromHeaders(requestHeaders) ? PASSWORD_VIEWER : null;
-  }
-
-  if (status.authMode !== "vercel" && status.authMode !== "email") {
-    return null;
-  }
-
-  try {
-    const session = await auth.api.getSession({
-      headers: requestHeaders,
-    });
-
-    if (!session?.user) {
+    if (!status.appReady) {
       return null;
     }
 
-    return {
-      email: session.user.email,
-      id: session.user.id,
-      image: session.user.image ?? null,
-      name: session.user.name,
-    };
-  } catch {
-    return null;
-  }
-}
+    const requestHeaders = incomingHeaders ?? (await headers());
+
+    if (status.authMode === "local-dev") {
+      return PASSWORD_VIEWER;
+    }
+
+    if (status.authMode === "password") {
+      return getPasswordSessionFromHeaders(requestHeaders)
+        ? PASSWORD_VIEWER
+        : null;
+    }
+
+    if (status.authMode !== "vercel" && status.authMode !== "email") {
+      return null;
+    }
+
+    try {
+      const session = await auth.api.getSession({
+        headers: requestHeaders,
+      });
+
+      if (!session?.user) {
+        return null;
+      }
+
+      return {
+        email: session.user.email,
+        id: session.user.id,
+        image: session.user.image ?? null,
+        name: session.user.name,
+      };
+    } catch {
+      return null;
+    }
+  },
+);

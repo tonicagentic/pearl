@@ -1,8 +1,16 @@
 "use client";
 
 import { defineRegistry, useActions } from "@json-render/react";
-import { MermaidBlock } from "@/components/assistant-ui/elements/mermaid-block";
+import dynamic from "next/dynamic";
 import { chatCatalog } from "@/lib/json-render/catalog";
+
+const MermaidBlock = dynamic(
+  () =>
+    import("@/components/assistant-ui/elements/mermaid-block").then(
+      (m) => m.MermaidBlock,
+    ),
+  { ssr: false },
+);
 import {
   chartDeltaTone,
   chartSeriesLayout,

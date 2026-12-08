@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { SetupStatus } from "@/lib/chat/types";
 import { isDatabaseConfigured, isDatabaseSchemaReady } from "@/lib/db/client";
 
@@ -55,7 +56,7 @@ export function getInitialSetupStatus(): SetupStatus {
   });
 }
 
-export async function getSetupStatus(): Promise<SetupStatus> {
+export const getSetupStatus = cache(async (): Promise<SetupStatus> => {
   const databaseConfigured = isDatabaseConfigured();
   const betterAuthReady = isVercelAuthConfigured() || isEmailAuthConfigured();
   // Local development does not require Upstash; enforceRateLimit no-ops when
@@ -69,7 +70,7 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     : false;
 
   return createSetupStatus({ databaseSchemaReady });
-}
+});
 
 export async function isAppConfigured() {
   const status = await getSetupStatus();

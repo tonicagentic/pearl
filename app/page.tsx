@@ -78,8 +78,24 @@ async function ResolvedHome({
 
 function HomeFallback() {
   const setupStatus = getInitialSetupStatus();
+  // Logged-in / app-ready sessions should not flash marketing chrome while
+  // viewer resolution suspends.
+  if (setupStatus.appReady) {
+    return <ChatShellSkeleton />;
+  }
   return (
     <MarketingHomePage authMode={setupStatus.authMode} githubStars={null} />
+  );
+}
+
+function ChatShellSkeleton() {
+  return (
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      <div className="hidden w-64 shrink-0 border-r border-border bg-background md:block" />
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="bg-background flex min-h-0 flex-1 flex-col" />
+      </div>
+    </div>
   );
 }
 

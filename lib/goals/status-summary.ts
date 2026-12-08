@@ -165,11 +165,16 @@ async function cachedOverview(
 export async function getGoalStatusSummary(
   userId: string,
   goalId: string,
+  preloaded?: {
+    readonly goal?: ProjectGoalDto | null;
+    readonly updates?: readonly ProjectUpdateDto[];
+  },
 ): Promise<GoalStatusSummary | null> {
-  const goal = await getGoal(userId, goalId);
+  const goal = preloaded?.goal ?? (await getGoal(userId, goalId));
   if (!goal) return null;
 
-  const updates = await listGoalUpdates(userId, goalId);
+  const updates =
+    preloaded?.updates ?? (await listGoalUpdates(userId, goalId));
   const pack = buildPack(goal, updates);
 
   if (pack.updates.length === 0) {

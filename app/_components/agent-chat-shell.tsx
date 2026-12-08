@@ -18,6 +18,7 @@ import {
 } from "@/app/_components/agent-chat-events";
 import {
   ChatShellProvider,
+  SidebarOpenProvider,
   useChatShell,
 } from "@/app/_components/chat-shell-context";
 import { AuthDisplayLoggedOut } from "@/components/auth/auth-display";
@@ -256,7 +257,6 @@ export function AgentChatShell({
     () => ({
       activeChatId,
       deleteChat: handleDeleteChat,
-      desktopSidebarOpen,
       removeChat,
       requestSignIn,
       setActiveChatId,
@@ -267,7 +267,6 @@ export function AgentChatShell({
     }),
     [
       activeChatId,
-      desktopSidebarOpen,
       handleDeleteChat,
       removeChat,
       requestSignIn,
@@ -276,6 +275,14 @@ export function AgentChatShell({
       updateChatTitle,
       viewerState,
     ],
+  );
+
+  const sidebarOpenValue = useMemo(
+    () => ({
+      desktopSidebarOpen,
+      setDesktopSidebarOpen: setDesktopSidebarOpenPersisted,
+    }),
+    [desktopSidebarOpen, setDesktopSidebarOpenPersisted],
   );
 
   const sidebar = (
@@ -323,71 +330,79 @@ export function AgentChatShell({
 
   return (
     <ChatShellProvider value={contextValue}>
-      <SidebarCookieScript />
-      <div className="flex h-dvh overflow-hidden bg-background text-foreground">
-        <div
-          data-desktop-sidebar
-          data-state={desktopSidebarOpen ? "open" : "closed"}
-          className={cn(
-            // Closed uses `hidden` (not w-0): flex min-size + the aside's
-            // border-r otherwise leave a hairline that collides with the
-            // main-pane open control.
-            "shrink-0 overflow-hidden",
-            desktopSidebarOpen
-              ? "hidden w-64 border-r border-border md:block"
-              : "hidden",
-          )}
-        >
-          {sidebar}
-        </div>
-
-        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-start justify-between px-2 py-2 md:px-3">
-            <div className="pointer-events-auto flex items-center gap-1">
-              <Button
-                aria-label="Open sidebar"
-                className="md:hidden"
-                onClick={() => setMobileSidebarOpen(true)}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <MenuIcon className="size-4" />
-              </Button>
-              {/* Nav sidebar toggle stays on the left; canvas panel toggle
-                  lives in the chat chrome on the right. */}
-              <Button
-                aria-label={
-                  desktopSidebarOpen ? "Close sidebar" : "Open sidebar"
-                }
-                className="hidden md:inline-flex"
-                onClick={() =>
-                  setDesktopSidebarOpenPersisted(!desktopSidebarOpen)
-                }
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <PanelLeftIcon className="size-4" />
-              </Button>
-            </div>
-            {topRightActions}
+      <SidebarOpenProvider value={sidebarOpenValue}>
+        <SidebarCookieScript />
+        <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+          <div
+            data-desktop-sidebar
+            data-state={desktopSidebarOpen ? "open" : "closed"}
+            className={cn(
+              // Closed uses `hidden` (not w-0): flex min-size + the aside's
+              // border-r otherwise leave a hairline that collides with the
+              // main-pane open control.
+              "shrink-0 overflow-hidden",
+              desktopSidebarOpen
+                ? "hidden w-64 border-r border-border md:block"
+                : "hidden",
+            )}
+          >
+            {sidebar}
           </div>
 
-          {children}
-        </main>
+          <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[var(--chat-chrome-height)] items-center justify-between px-2 md:px-3">
+              <div className="pointer-events-auto flex items-center gap-1">
+                <Button
+                  aria-label="Open sidebar"
+                  className="md:hidden"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <MenuIcon className="size-4" />
+                </Button>
+                {/* Nav sidebar toggle stays on the left; canvas panel toggle
+                    lives in the chat chrome on the right. */}
+                <Button
+                  aria-label={
+                    desktopSidebarOpen ? "Close sidebar" : "Open sidebar"
+                  }
+                  className="hidden md:inline-flex"
+                  onClick={() =>
+                    setDesktopSidebarOpenPersisted(!desktopSidebarOpen)
+                  }
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <PanelLeftIcon className="size-4" />
+                </Button>
+              </div>
+              {topRightActions}
+            </div>
 
-        <div
-          className={cn(
-            "fixed inset-0 z-40 bg-foreground/50 transition-opacity md:hidden",
-            mobileSidebarOpen
-              ? "pointer-events-auto opacity-100"
-              : "pointer-events-none opacity-0",
-          )}
-          onClick={() => setMobileSidebarOpen(false)}
-        />
-        {mobileSidebarOpen ? (
-          <div className="fixed inset-y-0 left-0 z-50 md:hidden">
+            {children}
+          </main>
+
+          <div
+            className={cn(
+              "fixed inset-0 z-40 bg-foreground/50 transition-opacity md:hidden",
+              mobileSidebarOpen
+                ? "pointer-events-auto opacity-100"
+                : "pointer-events-none opacity-0",
+            )}
+            onClick={() => setMobileSidebarOpen(false)}
+          />
+          {/* Keep one mobile drawer mounted — show/hide instead of remounting
+              ChatSidebar + Suspense on every open. */}
+          <div
+            className={cn(
+              "fixed inset-y-0 left-0 z-50 transition-transform duration-200 ease-out md:hidden",
+              mobileSidebarOpen ? "translate-x-0" : "-translate-x-full",
+            )}
+            inert={!mobileSidebarOpen ? true : undefined}
+          >
             <Suspense
               fallback={
                 <SidebarShellFallback className="w-[84vw] max-w-80 border-r" />
@@ -410,21 +425,24 @@ export function AgentChatShell({
               />
             </Suspense>
           </div>
-        ) : null}
 
-        <SignInModal
-          authMode={setupStatusState.authMode}
-          callbackPath={signInCallbackPath}
-          disabled={!setupReady}
-          onBeforeSignIn={() => {
-            if (draftBeforeSignIn) {
-              window.sessionStorage.setItem("eve-chat-draft", draftBeforeSignIn);
-            }
-          }}
-          onOpenChange={setAuthDialogOpen}
-          open={authDialogOpen}
-        />
-      </div>
+          <SignInModal
+            authMode={setupStatusState.authMode}
+            callbackPath={signInCallbackPath}
+            disabled={!setupReady}
+            onBeforeSignIn={() => {
+              if (draftBeforeSignIn) {
+                window.sessionStorage.setItem(
+                  "eve-chat-draft",
+                  draftBeforeSignIn,
+                );
+              }
+            }}
+            onOpenChange={setAuthDialogOpen}
+            open={authDialogOpen}
+          />
+        </div>
+      </SidebarOpenProvider>
     </ChatShellProvider>
   );
 }

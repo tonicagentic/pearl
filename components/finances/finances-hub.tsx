@@ -1,18 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
 import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
-import { IncomePanel } from "@/components/finances/income-panel";
-import { PlanPanel } from "@/components/finances/plan-panel";
-import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
-import { SpendSankey } from "@/components/finances/spend-sankey";
-import { TransactionsRegister } from "@/components/finances/transactions-register";
 import {
   fetchAccounts,
   fetchSpendSummary,
@@ -32,6 +28,35 @@ import {
   formatPlaidFreshnessLabel,
 } from "@/lib/finance/plaid-freshness";
 import { cn } from "@/lib/utils";
+
+const SpendSankey = dynamic(
+  () =>
+    import("@/components/finances/spend-sankey").then((m) => m.SpendSankey),
+  { ssr: false },
+);
+const IncomePanel = dynamic(
+  () =>
+    import("@/components/finances/income-panel").then((m) => m.IncomePanel),
+  { ssr: false },
+);
+const PlanPanel = dynamic(
+  () => import("@/components/finances/plan-panel").then((m) => m.PlanPanel),
+  { ssr: false },
+);
+const TransactionsRegister = dynamic(
+  () =>
+    import("@/components/finances/transactions-register").then(
+      (m) => m.TransactionsRegister,
+    ),
+  { ssr: false },
+);
+const ReconcilePanel = dynamic(
+  () =>
+    import("@/components/finances/reconcile-panel").then(
+      (m) => m.ReconcilePanel,
+    ),
+  { ssr: false },
+);
 
 export type FinancesTab =
   | "spend"
@@ -136,17 +161,31 @@ let lastInboxClassifyAt = 0;
 /** One Finances view with in-place tabs (project / goal style). */
 export function FinancesHub({
   initialTab = "spend",
+  initialAccounts,
+  initialFeeds,
+  initialSpend = null,
+  initialYear,
+  initialMonth,
 }: {
   readonly initialTab?: FinancesTab;
+  readonly initialAccounts?: readonly FinanceAccount[];
+  readonly initialFeeds?: readonly BankFeed[];
+  readonly initialSpend?: MonthSpendSummary | null;
+  readonly initialYear?: number;
+  readonly initialMonth?: number;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const now = currentYearMonth();
+  const seededAccounts = initialAccounts ? [...initialAccounts] : [];
+  const seededFeeds = initialFeeds ? [...initialFeeds] : [];
 
   const urlYearMonth = parseYearMonthParam(
-    searchParams.get("year"),
-    searchParams.get("month"),
+    searchParams.get("year") ??
+      (initialYear != null ? String(initialYear) : null),
+    searchParams.get("month") ??
+      (initialMonth != null ? String(initialMonth) : null),
   );
   const urlTab = parseTab(searchParams.get("tab")) ?? initialTab;
 
@@ -157,15 +196,29 @@ export function FinancesHub({
     filtersFromSearchParams(new URLSearchParams(searchParams.toString())),
   );
   const [reconcileAccountId, setReconcileAccountId] = useState("");
-  const [summary, setSummary] = useState<MonthSpendSummary | null>(null);
+  const [summary, setSummary] = useState<MonthSpendSummary | null>(
+    () => initialSpend,
+  );
   const [loadingSpend, setLoadingSpend] = useState(false);
   const [spendError, setSpendError] = useState<string | null>(null);
   const [spendAccountId, setSpendAccountId] = useState("");
-  const [spendAccounts, setSpendAccounts] = useState<FinanceAccount[]>([]);
-  const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
-  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
+  const [spendAccounts, setSpendAccounts] =
+    useState<FinanceAccount[]>(seededAccounts);
+  const [hasFeeds, setHasFeeds] = useState<boolean | null>(() =>
+    initialFeeds ? seededFeeds.length > 0 : null,
+  );
+  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(() =>
+    seededFeeds.length > 0 ? freshnessFromFeeds(seededFeeds) : null,
+  );
   const [updatingFeeds, setUpdatingFeeds] = useState(false);
   const [classifyingInbox, setClassifyingInbox] = useState(false);
+  const skipInitialSpendFetchRef = useRef(
+    Boolean(
+      initialSpend &&
+        urlYearMonth.year === (initialYear ?? urlYearMonth.year) &&
+        urlYearMonth.month === (initialMonth ?? urlYearMonth.month),
+    ),
+  );
   const yearRef = useRef(year);
   const monthRef = useRef(month);
   const spendAccountIdRef = useRef(spendAccountId);
@@ -308,46 +361,88 @@ export function FinancesHub({
 
   useEffect(() => {
     let cancelled = false;
-    void refreshAccounts().then((payload) => {
-      if (cancelled || !payload || payload.feeds.length === 0) return;
+    let cancelScheduled: (() => void) | undefined;
+
+    const scheduleBackgroundSync = (
+      accounts: FinanceAccount[],
+      feeds: BankFeed[],
+    ) => {
+      if (feeds.length === 0) return;
       const nowMs = Date.now();
       if (nowMs - lastOpenSyncAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) {
-        void maybeClassifyDirtyInbox(payload.accounts);
+        void maybeClassifyDirtyInbox(accounts);
         return;
       }
       lastOpenSyncAt = nowMs;
-      setUpdatingFeeds(true);
-      void syncAllPlaidFeeds({ allowRefresh: false })
-        .then((result) => {
-          if (cancelled) return;
-          setFreshness(result.freshness);
-          return refreshAccounts().then((next) => {
-            if (cancelled || !next) return;
-            if (tabRef.current === "spend") {
-              void loadSpend(
-                yearRef.current,
-                monthRef.current,
-                spendAccountIdRef.current,
-              );
-            }
-            return maybeClassifyDirtyInbox(next.accounts);
+      // Defer Plaid sync until after first paint so RSC data can show first.
+      const start = () => {
+        if (cancelled) return;
+        setUpdatingFeeds(true);
+        void syncAllPlaidFeeds({ allowRefresh: false })
+          .then((result) => {
+            if (cancelled) return;
+            setFreshness(result.freshness);
+            return refreshAccounts().then((next) => {
+              if (cancelled || !next) return;
+              if (tabRef.current === "spend") {
+                void loadSpend(
+                  yearRef.current,
+                  monthRef.current,
+                  spendAccountIdRef.current,
+                );
+              }
+              return maybeClassifyDirtyInbox(next.accounts);
+            });
+          })
+          .catch(() => {
+            /* keep showing last known freshness */
+          })
+          .finally(() => {
+            if (!cancelled) setUpdatingFeeds(false);
           });
-        })
-        .catch(() => {
-          /* keep showing last known freshness */
-        })
-        .finally(() => {
-          if (!cancelled) setUpdatingFeeds(false);
+      };
+      const idleWindow = window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout: number },
+        ) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof idleWindow.requestIdleCallback === "function") {
+        const idleId = idleWindow.requestIdleCallback(start, {
+          timeout: 2500,
         });
-    });
+        cancelScheduled = () => idleWindow.cancelIdleCallback?.(idleId);
+        return;
+      }
+      const timeoutId = window.setTimeout(start, 400);
+      cancelScheduled = () => window.clearTimeout(timeoutId);
+    };
+
+    if (initialAccounts) {
+      scheduleBackgroundSync(seededAccounts, seededFeeds);
+    } else {
+      void refreshAccounts().then((payload) => {
+        if (cancelled || !payload) return;
+        scheduleBackgroundSync(payload.accounts, payload.feeds);
+      });
+    }
+
     return () => {
       cancelled = true;
+      cancelScheduled?.();
     };
-  }, [refreshAccounts, loadSpend, maybeClassifyDirtyInbox]);
+    // Mount-once bootstrap: RSC seed or client fetch, then deferred Plaid sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (tab !== "spend") return;
     if (hasFeeds === false) return;
+    if (skipInitialSpendFetchRef.current) {
+      skipInitialSpendFetchRef.current = false;
+      return;
+    }
     void loadSpend(year, month, spendAccountId);
   }, [tab, year, month, spendAccountId, loadSpend, hasFeeds]);
 

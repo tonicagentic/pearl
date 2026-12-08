@@ -2,10 +2,16 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { FinancesHub } from "@/components/finances/finances-hub";
+import type { BankFeed, FinanceAccount } from "@/components/finances/api";
 import {
   FinancesCard,
   FinancesLoading,
 } from "@/components/finances/finances-shell";
+import { buildAccountsPayload } from "@/lib/finance/api-v1";
+import { withUserDb } from "@/lib/finance/db";
+import { currentYearMonth } from "@/lib/finance/money";
+import { getMonthSpendSummaryCached } from "@/lib/finance/spend-cache";
+import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -37,5 +43,19 @@ async function ResolvedFinances() {
     );
   }
 
-  return <FinancesHub />;
+  const { year, month } = currentYearMonth();
+  const [accountsPayload, initialSpend] = await Promise.all([
+    withUserDb(viewer.id, () => buildAccountsPayload()),
+    getMonthSpendSummaryCached(viewer.id, year, month).catch(() => null),
+  ]);
+
+  return (
+    <FinancesHub
+      initialAccounts={accountsPayload.accounts as FinanceAccount[]}
+      initialFeeds={accountsPayload.feeds as BankFeed[]}
+      initialSpend={initialSpend as MonthSpendSummary | null}
+      initialYear={year}
+      initialMonth={month}
+    />
+  );
 }

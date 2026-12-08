@@ -283,25 +283,14 @@ export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
 }) => {
-  const threadEmpty = useAuiState(isNewChatView);
-  const quick = useOptionalQuickPath();
-  const hasQuick =
-    Boolean(quick?.turns.length) ||
-    Boolean(quick?.streamingText) ||
-    Boolean(quick?.isStreaming);
-  const isEmpty = threadEmpty && !hasQuick;
-
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} />
+      <ThreadRoot autoFocus={autoFocus} />
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
-  isEmpty,
-  autoFocus,
-}) => {
+const ThreadRoot: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
   const { Welcome } = useContext(ThreadComponentsContext);
   const quick = useOptionalQuickPath();
   const hasQuick =
@@ -324,7 +313,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
         data-slot="aui_thread-viewport"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
       >
-        <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4">
+        <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-[var(--chat-chrome-height)]">
           {Welcome && !hasQuick ? (
             <AuiIf condition={isNewChatView}>
               <Welcome />
@@ -347,10 +336,9 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              // mt-auto docks the composer on empty threads; sticky keeps it
-              // pinned once there is scrollable transcript content.
-              "aui-thread-viewport-footer bg-background mt-auto flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
-              !isEmpty && "sticky bottom-0 rounded-t-(--composer-radius)",
+              // Same dock mode empty and non-empty so the first send does not
+              // jump from mt-auto-only to sticky.
+              "aui-thread-viewport-footer bg-background sticky bottom-0 mt-auto flex flex-col gap-4 overflow-visible rounded-t-(--composer-radius) pb-4 md:pb-6",
             )}
           >
             <ThreadScrollToBottom />
