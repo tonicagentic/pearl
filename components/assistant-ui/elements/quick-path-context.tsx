@@ -35,6 +35,8 @@ export type QuickPathSendContext = {
 type QuickPathContextValue = {
   readonly turns: readonly QuickTurn[];
   readonly streamingText: string;
+  /** One-line local tool wait label while a tool runs (before text arrives). */
+  readonly toolStatus: string | null;
   readonly isStreaming: boolean;
   readonly setTurns: (turns: readonly QuickTurn[]) => void;
   readonly clearTurns: () => void;
@@ -62,10 +64,12 @@ export function QuickPathProvider({
 }) {
   const [turns, setTurnsState] = useState<readonly QuickTurn[]>(initialTurns);
   const [streamingText, setStreamingText] = useState("");
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const textCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
   if (!textCoalescerRef.current) {
     textCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      setToolStatus(null);
       setStreamingText((current) => current + delta);
     });
   }
@@ -82,6 +86,7 @@ export function QuickPathProvider({
     textCoalescerRef.current?.flushNow();
     setTurnsState([]);
     setStreamingText("");
+    setToolStatus(null);
   }, []);
 
   const tryQuickSend = useCallback(
@@ -111,6 +116,7 @@ export function QuickPathProvider({
 
       setIsStreaming(true);
       setStreamingText("");
+      setToolStatus(null);
       const optimisticUser: QuickTurn = {
         id: `quick:pending:${Date.now()}`,
         role: "user",
@@ -134,12 +140,16 @@ export function QuickPathProvider({
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
           setStreamingText("");
+          setToolStatus(null);
           return "escalate";
         }
 
         const result = await readQuickPathStream(response, {
           onTextDelta: (delta) => {
             textCoalescerRef.current?.enqueue(delta);
+          },
+          onToolStatus: (label) => {
+            setToolStatus(label);
           },
         });
         textCoalescerRef.current?.flushNow();
@@ -149,6 +159,7 @@ export function QuickPathProvider({
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
           setStreamingText("");
+          setToolStatus(null);
           return "escalate";
         }
         if (result.outcome === "error") {
@@ -156,6 +167,7 @@ export function QuickPathProvider({
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
           setStreamingText("");
+          setToolStatus(null);
           return "error";
         }
 
@@ -165,6 +177,7 @@ export function QuickPathProvider({
         setTurnsState(result.turns);
         send.onTurns(result.turns, result.title);
         setStreamingText("");
+        setToolStatus(null);
         return "answered";
       } catch {
         textCoalescerRef.current?.flushNow();
@@ -172,6 +185,7 @@ export function QuickPathProvider({
           current.filter((turn) => turn.id !== optimisticUser.id),
         );
         setStreamingText("");
+        setToolStatus(null);
         return "error";
       } finally {
         setIsStreaming(false);
@@ -184,12 +198,21 @@ export function QuickPathProvider({
     () => ({
       turns,
       streamingText,
+      toolStatus,
       isStreaming,
       setTurns,
       clearTurns,
       tryQuickSend,
     }),
-    [turns, streamingText, isStreaming, setTurns, clearTurns, tryQuickSend],
+    [
+      turns,
+      streamingText,
+      toolStatus,
+      isStreaming,
+      setTurns,
+      clearTurns,
+      tryQuickSend,
+    ],
   );
 
   return (

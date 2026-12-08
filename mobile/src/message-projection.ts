@@ -901,8 +901,9 @@ export function appendQuickTurnMessages(
   projected: readonly ThreadMessageLike[],
   quick: readonly { readonly id: string; readonly role: "user" | "assistant"; readonly text: string }[],
   streamingText = "",
+  statusLabel = "",
 ): ThreadMessageLike[] {
-  if (quick.length === 0 && !streamingText) {
+  if (quick.length === 0 && !streamingText && !statusLabel) {
     return projected as ThreadMessageLike[];
   }
   const overlay: ThreadMessageLike[] = quick.map((turn) => ({
@@ -919,6 +920,15 @@ export function appendQuickTurnMessages(
       status: { type: "running" },
       metadata: {
         custom: { quickPath: true, streaming: true },
+      },
+    });
+  } else if (statusLabel) {
+    overlay.push({
+      role: "assistant",
+      content: [{ type: "text" as const, text: statusLabel }],
+      status: { type: "running" },
+      metadata: {
+        custom: { quickPath: true, streaming: true, toolStatus: true },
       },
     });
   }

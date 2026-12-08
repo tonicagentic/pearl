@@ -51,6 +51,11 @@ export const GMAIL_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/gmail.modify",
 ] as const;
 
+/** Google Calendar REST / MCP — read calendars and events. */
+export const CALENDAR_OAUTH_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
 /** Google Sheets MCP (developer preview) — read and edit spreadsheets. */
 export const SHEETS_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets",
@@ -80,6 +85,9 @@ export function connectionTokenParams(id: ConnectionId): {
 } {
   if (id === "gmail") {
     return { scopes: [...GMAIL_OAUTH_SCOPES] };
+  }
+  if (id === "calendar") {
+    return { scopes: [...CALENDAR_OAUTH_SCOPES] };
   }
   if (id === "sheets") {
     return { scopes: [...SHEETS_OAUTH_SCOPES] };

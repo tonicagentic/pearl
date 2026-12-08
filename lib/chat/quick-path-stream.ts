@@ -2,6 +2,16 @@ import type { QuickTurn } from "./quick-turns.ts";
 
 export type QuickPathStreamEvent =
   | { readonly type: "text-delta"; readonly delta: string }
+  | {
+      readonly type: "tool-start";
+      readonly toolName: string;
+      readonly label: string;
+    }
+  | {
+      readonly type: "tool-end";
+      readonly toolName: string;
+      readonly label: string;
+    }
   | { readonly type: "escalate" }
   | {
       readonly type: "done";
@@ -29,6 +39,51 @@ function parseLine(line: string): QuickPathStreamEvent | null {
   return null;
 }
 
+function handleEvent(
+  event: QuickPathStreamEvent,
+  handlers: {
+    readonly onTextDelta?: (delta: string) => void;
+    readonly onToolStatus?: (label: string | null) => void;
+    readonly onEscalate?: () => void;
+    readonly onDone?: (payload: {
+      readonly turns: readonly QuickTurn[];
+      readonly chatId: string;
+      readonly title?: string;
+    }) => void;
+    readonly onError?: (message: string) => void;
+  },
+  state: {
+    escalated: boolean;
+    donePayload: {
+      readonly turns: readonly QuickTurn[];
+      readonly chatId: string;
+      readonly title?: string;
+    } | null;
+    errorMessage: string | null;
+  },
+): void {
+  if (event.type === "text-delta") {
+    handlers.onTextDelta?.(event.delta);
+  } else if (event.type === "tool-start") {
+    handlers.onToolStatus?.(event.label);
+  } else if (event.type === "tool-end") {
+    handlers.onToolStatus?.(null);
+  } else if (event.type === "escalate") {
+    state.escalated = true;
+    handlers.onEscalate?.();
+  } else if (event.type === "done") {
+    state.donePayload = {
+      turns: event.turns,
+      chatId: event.chatId,
+      ...(typeof event.title === "string" ? { title: event.title } : {}),
+    };
+    handlers.onDone?.(state.donePayload);
+  } else if (event.type === "error") {
+    state.errorMessage = event.message;
+    handlers.onError?.(event.message);
+  }
+}
+
 /**
  * Consume the quick-path NDJSON stream from `/api/chat/quick`.
  */
@@ -36,6 +91,7 @@ export async function readQuickPathStream(
   response: Response,
   handlers: {
     readonly onTextDelta?: (delta: string) => void;
+    readonly onToolStatus?: (label: string | null) => void;
     readonly onEscalate?: () => void;
     readonly onDone?: (payload: {
       readonly turns: readonly QuickTurn[];
@@ -63,15 +119,19 @@ export async function readQuickPathStream(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let escalated = false;
-  let donePayload:
-    | {
-        readonly turns: readonly QuickTurn[];
-        readonly chatId: string;
-        readonly title?: string;
-      }
-    | null = null;
-  let errorMessage: string | null = null;
+  const state: {
+    escalated: boolean;
+    donePayload: {
+      readonly turns: readonly QuickTurn[];
+      readonly chatId: string;
+      readonly title?: string;
+    } | null;
+    errorMessage: string | null;
+  } = {
+    escalated: false,
+    donePayload: null,
+    errorMessage: null,
+  };
 
   while (true) {
     const { done, value } = await reader.read();
@@ -82,54 +142,25 @@ export async function readQuickPathStream(
     for (const line of lines) {
       const event = parseLine(line);
       if (!event) continue;
-      if (event.type === "text-delta") {
-        handlers.onTextDelta?.(event.delta);
-      } else if (event.type === "escalate") {
-        escalated = true;
-        handlers.onEscalate?.();
-      } else if (event.type === "done") {
-        donePayload = {
-          turns: event.turns,
-          chatId: event.chatId,
-          ...(typeof event.title === "string" ? { title: event.title } : {}),
-        };
-        handlers.onDone?.(donePayload);
-      } else if (event.type === "error") {
-        errorMessage = event.message;
-        handlers.onError?.(event.message);
-      }
+      handleEvent(event, handlers, state);
     }
   }
 
   if (buffer.trim()) {
     const event = parseLine(buffer);
-    if (event?.type === "text-delta") handlers.onTextDelta?.(event.delta);
-    if (event?.type === "escalate") {
-      escalated = true;
-      handlers.onEscalate?.();
-    }
-    if (event?.type === "done") {
-      donePayload = {
-        turns: event.turns,
-        chatId: event.chatId,
-        ...(typeof event.title === "string" ? { title: event.title } : {}),
-      };
-      handlers.onDone?.(donePayload);
-    }
-    if (event?.type === "error") {
-      errorMessage = event.message;
-      handlers.onError?.(event.message);
-    }
+    if (event) handleEvent(event, handlers, state);
   }
 
-  if (escalated) return { outcome: "escalate" };
-  if (errorMessage) return { outcome: "error", message: errorMessage };
-  if (donePayload) {
+  if (state.escalated) return { outcome: "escalate" };
+  if (state.errorMessage) {
+    return { outcome: "error", message: state.errorMessage };
+  }
+  if (state.donePayload) {
     return {
       outcome: "answered",
-      turns: donePayload.turns,
-      chatId: donePayload.chatId,
-      ...(donePayload.title ? { title: donePayload.title } : {}),
+      turns: state.donePayload.turns,
+      chatId: state.donePayload.chatId,
+      ...(state.donePayload.title ? { title: state.donePayload.title } : {}),
     };
   }
   return { outcome: "error", message: "Quick path ended without a reply." };

@@ -1,0 +1,900 @@
+/**
+ * AI SDK tools for the session-free local chat path.
+ * Call app helpers with the signed-in user id — never eve defineTool / ctx.session.
+ */
+
+import { tool } from "ai";
+import { z } from "zod";
+
+import {
+  getCalendarEvent,
+  listCalendarEvents,
+  listCalendars,
+  resolveCalendarToken,
+} from "@/lib/agent/calendar-api";
+import { localWebSearch } from "@/lib/agent/exa-search";
+import {
+  createGmailDraft,
+  getGmailMessage,
+  getGmailThread,
+  listGmailDrafts,
+  listGmailLabels,
+  searchGmailThreads,
+} from "@/lib/agent/gmail-api";
+import {
+  getGithubFileContents,
+  getGithubIssue,
+  getGithubPullRequest,
+  resolveGithubToken,
+  searchGithubRepositories,
+} from "@/lib/agent/github-api";
+import {
+  getVercelDeployment,
+  getVercelProject,
+  listVercelDeployments,
+  listVercelProjectDomains,
+  listVercelProjects,
+  listVercelTeams,
+  resolveVercelToken,
+} from "@/lib/agent/vercel-api";
+import { getLocalWeather } from "@/lib/agent/weather-api";
+import { getProfileForPrincipal } from "@/agent/lib/user-profile";
+import { getWikiPage, listWikiPages, searchWiki } from "@/lib/db/wiki";
+import {
+  getGmailTokenForMailbox,
+  listMailAccounts,
+} from "@/lib/mail/accounts";
+import {
+  listProfileMemory,
+  MemoryUnavailableError,
+  mutateProfileMemory,
+} from "@/lib/memory/profile-document";
+import { MemoryInputError } from "@/lib/memory/file-document";
+
+export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
+  escalate: "Opening full agent",
+  list_mail_accounts: "Checking your mailboxes",
+  search_gmail_threads: "Checking your mail",
+  get_gmail_thread: "Reading a thread",
+  get_gmail_message: "Reading a message",
+  list_gmail_labels: "Listing mail labels",
+  list_gmail_drafts: "Listing drafts",
+  create_gmail_draft: "Creating a draft",
+  list_calendars: "Checking your calendars",
+  list_calendar_events: "Checking your calendar",
+  get_calendar_event: "Reading an event",
+  search_github_repositories: "Searching GitHub",
+  get_github_file_contents: "Reading a GitHub file",
+  get_github_issue: "Reading a GitHub issue",
+  get_github_pull_request: "Reading a pull request",
+  list_vercel_teams: "Checking Vercel teams",
+  list_vercel_projects: "Listing Vercel projects",
+  get_vercel_project: "Reading a Vercel project",
+  list_vercel_deployments: "Listing deployments",
+  get_vercel_deployment: "Reading a deployment",
+  list_vercel_project_domains: "Listing domains",
+  web_search: "Searching the web",
+  list_memories: "Reading your memories",
+  add_memory: "Saving a memory",
+  update_memory: "Updating a memory",
+  remove_memory: "Removing a memory",
+  list_wiki_pages: "Listing wiki pages",
+  search_wiki: "Searching the wiki",
+  read_wiki_page: "Reading a wiki page",
+  get_profile: "Loading your profile",
+  get_weather: "Checking the weather",
+};
+
+function memoryError(error: unknown): { readonly status: "error"; readonly error: string } {
+  if (error instanceof MemoryInputError || error instanceof MemoryUnavailableError) {
+    return { status: "error", error: error.message };
+  }
+  return {
+    status: "error",
+    error: error instanceof Error ? error.message : "Memory request failed.",
+  };
+}
+
+async function resolveMailboxToken(
+  userId: string,
+  accountId?: string | null,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly token: string;
+      readonly emailLabel: string | null;
+      readonly accountId: string | null;
+    }
+  | { readonly ok: false; readonly error: string }
+> {
+  try {
+    const resolved = await getGmailTokenForMailbox(userId, accountId);
+    return {
+      ok: true,
+      token: resolved.token,
+      emailLabel: resolved.mailbox.emailLabel,
+      accountId: resolved.mailbox.id,
+    };
+  } catch (cause) {
+    return {
+      ok: false,
+      error:
+        cause instanceof Error
+          ? cause.message
+          : "Gmail token unavailable. Connect a mailbox in Settings → Email.",
+    };
+  }
+}
+
+/** Build the in-process tool set for one local-chat turn. */
+export function createLocalChatTools(input: {
+  readonly userId: string;
+  readonly authMode: string;
+}) {
+  const { userId, authMode } = input;
+  return {
+    escalate: tool({
+      description:
+        "Open the full Pearl agent for this message. Call this instead of " +
+        "answering when the user needs send-email approval, wiki write/delete, " +
+        "browser, desktop, sandbox, workspace/project files, subagents, " +
+        "automations, Drive, Sheets, Xero, GitHub/Vercel writes, image " +
+        "generation, or other work outside the local tools.",
+      inputSchema: z.object({
+        reason: z.string().optional(),
+      }),
+      execute: async () => ({ escalated: true }),
+    }),
+
+    list_mail_accounts: tool({
+      description:
+        "List connected Gmail mailboxes for this user (id and email label).",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const rows = await listMailAccounts(userId);
+          return {
+            status: "ok" as const,
+            accounts: rows.map((row) => ({
+              id: row.id,
+              emailLabel: row.emailLabel,
+              nickname: row.nickname,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list mail accounts.",
+          };
+        }
+      },
+    }),
+
+    search_gmail_threads: tool({
+      description:
+        "Search Gmail threads with Gmail query syntax (is:unread, from:…). " +
+        "Returns metadata and snippets — use get_gmail_thread for bodies.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+        query: z.string().nullish(),
+        pageSize: z.number().int().min(1).max(20).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const result = await searchGmailThreads(auth.token, {
+            query: input.query ?? undefined,
+            pageSize: input.pageSize ?? 10,
+          });
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            ...result,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error ? cause.message : "Search failed.",
+          };
+        }
+      },
+    }),
+
+    get_gmail_thread: tool({
+      description: "Read a Gmail thread by id, including message bodies.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+        threadId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const thread = await getGmailThread(auth.token, input.threadId);
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            thread,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error ? cause.message : "Read thread failed.",
+          };
+        }
+      },
+    }),
+
+    get_gmail_message: tool({
+      description: "Read a single Gmail message by id.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+        messageId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const message = await getGmailMessage(auth.token, input.messageId);
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            message,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error ? cause.message : "Read message failed.",
+          };
+        }
+      },
+    }),
+
+    list_gmail_labels: tool({
+      description: "List Gmail labels for a connected mailbox.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const labels = await listGmailLabels(auth.token);
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            labels,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "List labels failed.",
+          };
+        }
+      },
+    }),
+
+    list_gmail_drafts: tool({
+      description: "List Gmail drafts for a connected mailbox.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+        pageSize: z.number().int().min(1).max(20).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const drafts = await listGmailDrafts(
+            auth.token,
+            input.pageSize ?? 10,
+          );
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            drafts,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "List drafts failed.",
+          };
+        }
+      },
+    }),
+
+    create_gmail_draft: tool({
+      description:
+        "Create a Gmail draft (does not send). For sending mail that needs " +
+        "approval, call escalate instead.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+        to: z.string().min(1),
+        cc: z.string().nullish(),
+        bcc: z.string().nullish(),
+        subject: z.string().min(1).max(998),
+        body: z.string().min(1),
+        threadId: z.string().nullish(),
+        inReplyTo: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const draft = await createGmailDraft(auth.token, input);
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            draft,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Create draft failed.",
+          };
+        }
+      },
+    }),
+
+    list_calendars: tool({
+      description: "List the signed-in user's Google calendars.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const auth = await resolveCalendarToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const calendars = await listCalendars(auth.token);
+          return { status: "ok" as const, calendars };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list calendars.",
+          };
+        }
+      },
+    }),
+
+    list_calendar_events: tool({
+      description:
+        "List or search upcoming Google Calendar events. Prefer ISO-8601 " +
+        "timeMin/timeMax. Defaults to the primary calendar.",
+      inputSchema: z.object({
+        calendarId: z.string().nullish(),
+        timeMin: z.string().nullish(),
+        timeMax: z.string().nullish(),
+        query: z.string().nullish(),
+        maxResults: z.number().int().min(1).max(50).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveCalendarToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const events = await listCalendarEvents(auth.token, input);
+          return { status: "ok" as const, events };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list events.",
+          };
+        }
+      },
+    }),
+
+    get_calendar_event: tool({
+      description: "Read one Google Calendar event by id.",
+      inputSchema: z.object({
+        calendarId: z.string().nullish(),
+        eventId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveCalendarToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const event = await getCalendarEvent(auth.token, input);
+          return { status: "ok" as const, event };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read event.",
+          };
+        }
+      },
+    }),
+
+    web_search: tool({
+      description:
+        "Search the public web for current information. Prefer this for news, " +
+        "facts, how-tos, and anything outside mail, calendar, wiki, GitHub, " +
+        "Vercel, profile, or memories. Most general questions should use this.",
+      inputSchema: z.object({
+        query: z.string().min(1),
+        numResults: z.number().int().min(1).max(10).nullish(),
+      }),
+      execute: async (toolInput) =>
+        localWebSearch({
+          userId,
+          query: toolInput.query,
+          numResults: toolInput.numResults,
+        }),
+    }),
+
+    list_memories: tool({
+      description:
+        "List durable long-term memories (indexed facts and preferences) for " +
+        "this user. Call before self-reflection, or when recalling what you " +
+        "already know about them.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const snapshot = await listProfileMemory(authMode, userId);
+          return { status: "ok" as const, ...snapshot };
+        } catch (error) {
+          return memoryError(error);
+        }
+      },
+    }),
+
+    add_memory: tool({
+      description:
+        "Save a durable fact or preference to long-term memory. Use for " +
+        "self-reflection takeaways the user wants remembered. Keep it one " +
+        "short sentence.",
+      inputSchema: z.object({
+        text: z.string().min(1).max(2000),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const snapshot = await mutateProfileMemory(authMode, userId, {
+            type: "add",
+            text: toolInput.text,
+          });
+          return { status: "ok" as const, ...snapshot };
+        } catch (error) {
+          return memoryError(error);
+        }
+      },
+    }),
+
+    update_memory: tool({
+      description:
+        "Rewrite an existing memory by index (from list_memories). Use when " +
+        "a fact changed or a reflection should replace an older note.",
+      inputSchema: z.object({
+        index: z.number().int().min(0),
+        text: z.string().min(1).max(2000),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const snapshot = await mutateProfileMemory(authMode, userId, {
+            type: "update",
+            index: toolInput.index,
+            text: toolInput.text,
+          });
+          return { status: "ok" as const, ...snapshot };
+        } catch (error) {
+          return memoryError(error);
+        }
+      },
+    }),
+
+    remove_memory: tool({
+      description:
+        "Remove a durable memory by index (from list_memories) when it is " +
+        "wrong or no longer wanted.",
+      inputSchema: z.object({
+        index: z.number().int().min(0),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const snapshot = await mutateProfileMemory(authMode, userId, {
+            type: "remove",
+            index: toolInput.index,
+          });
+          return { status: "ok" as const, ...snapshot };
+        } catch (error) {
+          return memoryError(error);
+        }
+      },
+    }),
+
+    list_wiki_pages: tool({
+      description: "List the user's Wiki page titles and ids.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const pages = await listWikiPages(userId);
+          return {
+            status: "ok" as const,
+            pages: pages.map((page) => ({
+              id: page.id,
+              title: page.title,
+              parentId: page.parentId,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list wiki pages.",
+          };
+        }
+      },
+    }),
+
+    search_wiki: tool({
+      description:
+        "Search the user's Wiki by substring in titles and bodies. Then use " +
+        "read_wiki_page for full content.",
+      inputSchema: z.object({
+        query: z.string().min(1),
+      }),
+      execute: async (input) => {
+        try {
+          const hits = await searchWiki(userId, input.query.trim());
+          return {
+            status: "ok" as const,
+            hits: hits.map((hit) => ({
+              id: hit.id,
+              title: hit.title,
+              snippet: hit.snippet,
+              parentId: hit.parentId,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not search the wiki.",
+          };
+        }
+      },
+    }),
+
+    read_wiki_page: tool({
+      description: "Read a Wiki page by id (title and markdown body).",
+      inputSchema: z.object({
+        pageId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        try {
+          const page = await getWikiPage(userId, input.pageId.trim());
+          if (!page) {
+            return { status: "error" as const, error: "Wiki page not found." };
+          }
+          return {
+            status: "ok" as const,
+            page: {
+              id: page.id,
+              title: page.title,
+              markdown: page.markdown,
+              parentId: page.parentId,
+            },
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read the wiki page.",
+          };
+        }
+      },
+    }),
+
+    get_profile: tool({
+      description:
+        "Load this user's structured profile (name, sizing, home, plan " +
+        "preferences). Call when identity context matters — not every turn.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const result = await getProfileForPrincipal({
+            principalType: "user",
+            principalId: userId,
+          });
+          return { success: true as const, ...result };
+        } catch (cause) {
+          return {
+            success: false as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not load profile.",
+          };
+        }
+      },
+    }),
+
+    search_github_repositories: tool({
+      description:
+        "Search GitHub repositories the signed-in user can see (GitHub search " +
+        "syntax). Prefer this for finding repos by name or topic.",
+      inputSchema: z.object({
+        query: z.string().min(1),
+        perPage: z.number().int().min(1).max(20).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveGithubToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const result = await searchGithubRepositories(auth.token, input);
+          return { status: "ok" as const, ...result };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "GitHub search failed.",
+          };
+        }
+      },
+    }),
+
+    get_github_file_contents: tool({
+      description: "Read a file from a GitHub repository (text contents).",
+      inputSchema: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        path: z.string().min(1),
+        ref: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveGithubToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const file = await getGithubFileContents(auth.token, input);
+          return { status: "ok" as const, file };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read GitHub file.",
+          };
+        }
+      },
+    }),
+
+    get_github_issue: tool({
+      description: "Read a GitHub issue by owner/repo/number.",
+      inputSchema: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        issueNumber: z.number().int().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveGithubToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const issue = await getGithubIssue(auth.token, input);
+          return { status: "ok" as const, issue };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read GitHub issue.",
+          };
+        }
+      },
+    }),
+
+    get_github_pull_request: tool({
+      description: "Read a GitHub pull request by owner/repo/number.",
+      inputSchema: z.object({
+        owner: z.string().min(1),
+        repo: z.string().min(1),
+        pullNumber: z.number().int().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveGithubToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const pull = await getGithubPullRequest(auth.token, input);
+          return { status: "ok" as const, pull };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read pull request.",
+          };
+        }
+      },
+    }),
+
+    list_vercel_teams: tool({
+      description:
+        "List Vercel teams on the signed-in Connect grant, plus the username.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const result = await listVercelTeams(auth.token);
+          return { status: "ok" as const, ...result };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list Vercel teams.",
+          };
+        }
+      },
+    }),
+
+    list_vercel_projects: tool({
+      description:
+        "List Vercel projects. Pass teamId for a team account; omit for the " +
+        "personal account. Call list_vercel_teams first when unsure.",
+      inputSchema: z.object({
+        teamId: z.string().nullish(),
+        limit: z.number().int().min(1).max(50).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const result = await listVercelProjects(auth.token, input);
+          return { status: "ok" as const, ...result };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list Vercel projects.",
+          };
+        }
+      },
+    }),
+
+    get_vercel_project: tool({
+      description: "Read one Vercel project by id.",
+      inputSchema: z.object({
+        projectId: z.string().min(1),
+        teamId: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const project = await getVercelProject(auth.token, input);
+          return { status: "ok" as const, project };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read Vercel project.",
+          };
+        }
+      },
+    }),
+
+    list_vercel_deployments: tool({
+      description: "List recent deployments for a Vercel project.",
+      inputSchema: z.object({
+        projectId: z.string().min(1),
+        teamId: z.string().nullish(),
+        limit: z.number().int().min(1).max(20).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const deployments = await listVercelDeployments(auth.token, input);
+          return { status: "ok" as const, deployments };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list deployments.",
+          };
+        }
+      },
+    }),
+
+    get_vercel_deployment: tool({
+      description: "Read one Vercel deployment by id/uid.",
+      inputSchema: z.object({
+        deploymentId: z.string().min(1),
+        teamId: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const deployment = await getVercelDeployment(auth.token, input);
+          return { status: "ok" as const, deployment };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read deployment.",
+          };
+        }
+      },
+    }),
+
+    list_vercel_project_domains: tool({
+      description: "List domains for a Vercel project.",
+      inputSchema: z.object({
+        projectId: z.string().min(1),
+        teamId: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveVercelToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const domains = await listVercelProjectDomains(auth.token, input);
+          return { status: "ok" as const, domains };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list domains.",
+          };
+        }
+      },
+    }),
+
+    get_weather: tool({
+      description: "Get the current weather for a city.",
+      inputSchema: z.object({
+        city: z.string().min(1),
+      }),
+      execute: async (input) => getLocalWeather(input.city),
+    }),
+  };
+}
+
+export type LocalChatTools = ReturnType<typeof createLocalChatTools>;

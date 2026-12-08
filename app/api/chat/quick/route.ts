@@ -2,22 +2,22 @@ import { randomUUID } from "node:crypto";
 import {
   gateway,
   hasToolCall,
+  stepCountIs,
   streamText,
-  tool,
 } from "ai";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import {
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
 } from "@/agent/model-router";
-import {
-  QUICK_PATH_ESCALATE_DESCRIPTION,
-  QUICK_PATH_SYSTEM_PROMPT,
-} from "@/lib/chat/quick-path-prompt";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
+import {
+  createLocalChatTools,
+  LOCAL_CHAT_TOOL_LABELS,
+} from "@/lib/chat/local-chat-tools";
+import { QUICK_PATH_SYSTEM_PROMPT } from "@/lib/chat/quick-path-prompt";
 import { toQuickTurns, type QuickTurn } from "@/lib/chat/quick-turns";
 import {
   assertCanSpend,
@@ -42,6 +42,10 @@ type HistoryMessage = {
 
 function encodeEvent(event: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(event)}\n`);
+}
+
+function toolLabel(toolName: string): string {
+  return LOCAL_CHAT_TOOL_LABELS[toolName] ?? "Working";
 }
 
 export async function POST(request: Request) {
@@ -144,16 +148,11 @@ export async function POST(request: Request) {
           model: gateway(PEARL_QUICK_MODEL),
           system: QUICK_PATH_SYSTEM_PROMPT,
           messages: historyMessages,
-          tools: {
-            escalate: tool({
-              description: QUICK_PATH_ESCALATE_DESCRIPTION,
-              inputSchema: z.object({
-                reason: z.string().optional(),
-              }),
-              execute: async () => ({ escalated: true }),
-            }),
-          },
-          stopWhen: hasToolCall("escalate"),
+          tools: createLocalChatTools({
+            userId: viewer.id,
+            authMode: setupStatus.authMode,
+          }),
+          stopWhen: [hasToolCall("escalate"), stepCountIs(6)],
           providerOptions: {
             gateway: {
               // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
@@ -178,12 +177,39 @@ export async function POST(request: Request) {
             controller.enqueue(
               encodeEvent({ type: "text-delta", delta }),
             );
-          } else if (part.type === "tool-call" && part.toolName === "escalate") {
-            // Always honor escalate — the prompt says "write nothing else".
-            // Models sometimes stream a short monologue before the tool call;
-            // keeping that text as the answer leaks internal reasoning.
-            escalated = true;
-            controller.enqueue(encodeEvent({ type: "escalate" }));
+          } else if (part.type === "tool-call") {
+            const toolName =
+              "toolName" in part && typeof part.toolName === "string"
+                ? part.toolName
+                : "tool";
+            if (toolName === "escalate") {
+              // Always honor escalate — the prompt says "write nothing else".
+              // Models sometimes stream a short monologue before the tool call;
+              // keeping that text as the answer leaks internal reasoning.
+              escalated = true;
+              controller.enqueue(encodeEvent({ type: "escalate" }));
+              continue;
+            }
+            controller.enqueue(
+              encodeEvent({
+                type: "tool-start",
+                toolName,
+                label: toolLabel(toolName),
+              }),
+            );
+          } else if (part.type === "tool-result") {
+            const toolName =
+              "toolName" in part && typeof part.toolName === "string"
+                ? part.toolName
+                : "tool";
+            if (toolName === "escalate") continue;
+            controller.enqueue(
+              encodeEvent({
+                type: "tool-end",
+                toolName,
+                label: toolLabel(toolName),
+              }),
+            );
           }
         }
 

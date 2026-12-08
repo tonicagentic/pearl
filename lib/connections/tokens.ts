@@ -34,6 +34,23 @@ export async function getGmailUserToken(userId: string): Promise<string> {
   return token;
 }
 
+/**
+ * Resolve the signed-in user's Google Calendar OAuth bearer via Vercel Connect.
+ * Tokens stay in the app runtime — never passed into the sandbox.
+ */
+export async function getCalendarUserToken(userId: string): Promise<string> {
+  const connector = connectionConfiguration("calendar").connector;
+  if (!connector) {
+    throw new Error(
+      "Calendar is not configured. Attach CALENDAR_CONNECTOR, then connect Google Calendar in Settings.",
+    );
+  }
+  return getToken(connector, {
+    subject: connectionSubjectForUser(userId),
+    ...connectionTokenParams("calendar"),
+  });
+}
+
 /** Resolve the signed-in user's Vercel OAuth bearer via Vercel Connect. */
 export async function getVercelUserToken(userId: string): Promise<string> {
   const connector = connectionConfiguration("vercel").connector;

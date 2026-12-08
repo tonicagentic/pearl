@@ -116,10 +116,18 @@ export function laneNeedsImageSurface(
 }
 
 /**
- * Cap on stored quick-path turns (user + assistant) before opening an eve
+ * Cap on stored local-chat turns (user + assistant) before opening an eve
  * session so memory and compaction exist for longer threads.
  */
-export const QUICK_PATH_MAX_TURNS = 6;
+export const QUICK_PATH_MAX_TURNS = 24;
+
+/**
+ * Asks that need the durable eve runtime (sandbox, browser, desktop, files,
+ * parked approvals, subagents, automations, image gen). Everything else can
+ * stay on the session-free local path; the model still has an escalate tool.
+ */
+const DURABLE_RUNTIME_CUES =
+  /\b(browser|desktop|sandbox|workspace\s+file|project\s+file|write\s+(?:a\s+)?file|edit\s+(?:the\s+)?file|subagent|delegate|automation|generate\s+(?:an?\s+)?(?:image|svg|logo|illustration)|draw\s+(?:an?\s+)?(?:image|picture|logo)|open\s+(?:this\s+)?(?:in\s+)?(?:the\s+)?(?:browser|page)|screenshot|remote\s+desktop)\b/i;
 
 export type QuickPathEligibility = {
   readonly text: string;
@@ -134,8 +142,8 @@ export type QuickPathEligibility = {
 };
 
 /**
- * Whether this send can use the session-free quick path.
- * Ambiguous / tools / analysis / think heuristics go straight to eve.
+ * Whether this send can use the session-free local chat path (everyday tools,
+ * no durable eve workflow). Hard excludes and durable-runtime cues go to eve.
  */
 export function canUseQuickPath(input: QuickPathEligibility): boolean {
   if (input.hasEveSession) return false;
@@ -147,5 +155,6 @@ export function canUseQuickPath(input: QuickPathEligibility): boolean {
   if (input.quickTurnCount >= QUICK_PATH_MAX_TURNS) return false;
   const trimmed = input.text.trim();
   if (!trimmed) return false;
-  return classifyPearlHeuristic(trimmed) === "voice";
+  if (DURABLE_RUNTIME_CUES.test(trimmed)) return false;
+  return true;
 }

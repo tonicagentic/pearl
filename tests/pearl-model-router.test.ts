@@ -176,32 +176,47 @@ describe("canUseQuickPath", () => {
     assert.equal(canUseQuickPath({ ...base, hasPinnedModel: true }), false);
   });
 
-  it("rejects tool, analysis, and think cues", () => {
+  it("allows everyday tool asks on the local path", () => {
     assert.equal(
       canUseQuickPath({ ...base, text: "What's on my calendar tomorrow?" }),
+      true,
+    );
+    assert.equal(
+      canUseQuickPath({ ...base, text: "Check my email" }),
+      true,
+    );
+    assert.equal(
+      canUseQuickPath({ ...base, text: "What's the weather in SF?" }),
+      true,
+    );
+  });
+
+  it("rejects durable-runtime cues so eve handles them", () => {
+    assert.equal(
+      canUseQuickPath({ ...base, text: "Open this in the browser" }),
       false,
     );
     assert.equal(
-      canUseQuickPath({ ...base, text: "Summarize this contract for diligence" }),
+      canUseQuickPath({ ...base, text: "Write a file in the workspace" }),
       false,
     );
     assert.equal(
-      canUseQuickPath({ ...base, text: "Draft a blog post about our launch" }),
+      canUseQuickPath({ ...base, text: "Generate an image of a cat" }),
       false,
     );
   });
 
-  it("rejects ambiguous long chat so eve handles it", () => {
+  it("allows longer chat that still fits under the turn cap", () => {
     const ambiguous =
       "I have been wondering about the relationship between cities and memory " +
       "for a while now, and I want to explore that carefully with some nuance " +
       "across a few different angles before settling anywhere. There is history, " +
       "architecture, and personal association mixed together in ways that feel " +
       "worth sitting with rather than rushing toward a conclusion today.";
-    assert.equal(canUseQuickPath({ ...base, text: ambiguous }), false);
+    assert.equal(canUseQuickPath({ ...base, text: ambiguous }), true);
   });
 
-  it("rejects once the quick transcript hits the turn cap", () => {
+  it("rejects once the local transcript hits the turn cap", () => {
     assert.equal(
       canUseQuickPath({ ...base, quickTurnCount: QUICK_PATH_MAX_TURNS }),
       false,

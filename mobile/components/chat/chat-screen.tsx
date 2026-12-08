@@ -178,6 +178,7 @@ export function ChatScreen({
   } = useActiveChat();
   const { offline } = useNetworkStatus();
   const [quickStreamingText, setQuickStreamingText] = useState("");
+  const [quickToolStatus, setQuickToolStatus] = useState<string | null>(null);
   const [quickStreaming, setQuickStreaming] = useState(false);
   /** Store that started the in-flight quick path — paint only while it is active. */
   const [quickStreamOwner, setQuickStreamOwner] = useState<object | null>(null);
@@ -187,6 +188,7 @@ export function ChatScreen({
   const quickTextCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
   if (!quickTextCoalescerRef.current) {
     quickTextCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      setQuickToolStatus(null);
       setQuickStreamingText((current) => current + delta);
     });
   }
@@ -735,10 +737,15 @@ export function ChatScreen({
     );
     const showQuickStream =
       quickStreaming && quickStreamOwner === store ? quickStreamingText : "";
+    const showQuickStatus =
+      quickStreaming && quickStreamOwner === store && !showQuickStream
+        ? (quickToolStatus ?? "")
+        : "";
     return appendQuickTurnMessages(
       withLive as ThreadMessageLike[],
       pendingQuick,
       showQuickStream,
+      showQuickStatus,
     );
   }, [
     projectedBase,
@@ -747,6 +754,7 @@ export function ChatScreen({
     pendingQuick,
     quickStreaming,
     quickStreamingText,
+    quickToolStatus,
     quickStreamOwner,
   ]);
 
@@ -776,6 +784,7 @@ export function ChatScreen({
     if (quickStreamOwner === store) return;
     setQuickStreaming(false);
     setQuickStreamingText("");
+    setQuickToolStatus(null);
   }, [store, quickStreaming, quickStreamOwner]);
 
   const quickStreamActive =
@@ -979,6 +988,7 @@ export function ChatScreen({
           ctx.setQuickStreamOwner(originStore);
           ctx.setQuickStreaming(true);
           ctx.setQuickStreamingText("");
+          setQuickToolStatus(null);
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
           try {
             const credential = getAuthCookie();
@@ -1000,6 +1010,10 @@ export function ChatScreen({
                   if (!stillOrigin()) return;
                   quickTextCoalescerRef.current?.enqueue(delta);
                 },
+                onToolStatus: (label) => {
+                  if (!stillOrigin()) return;
+                  setQuickToolStatus(label);
+                },
               });
               quickTextCoalescerRef.current?.flushNow();
               if (result.outcome === "answered") {
@@ -1007,6 +1021,7 @@ export function ChatScreen({
                   ctx.setQuickTurns([...result.turns]);
                   ctx.setQuickStreaming(false);
                   ctx.setQuickStreamingText("");
+                  setQuickToolStatus(null);
                   ctx.setQuickStreamOwner(null);
                 }
                 if (result.chatId) {
@@ -1032,6 +1047,7 @@ export function ChatScreen({
             ctx.setQuickTurns(priorQuick);
             ctx.setQuickStreaming(false);
             ctx.setQuickStreamingText("");
+            setQuickToolStatus(null);
             ctx.setQuickStreamOwner(null);
           }
         }
