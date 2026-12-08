@@ -164,16 +164,16 @@ describe("canUseQuickPath", () => {
     assert.equal(canUseQuickPath(base), true);
   });
 
-  it("rejects once an eve session exists", () => {
-    assert.equal(canUseQuickPath({ ...base, hasEveSession: true }), false);
+  it("allows chats that already have an eve session, project, or pinned model", () => {
+    assert.equal(canUseQuickPath({ ...base, hasEveSession: true }), true);
+    assert.equal(canUseQuickPath({ ...base, hasProject: true }), true);
+    assert.equal(canUseQuickPath({ ...base, hasPinnedModel: true }), true);
   });
 
-  it("rejects attachments, agents, project, and pinned models", () => {
+  it("rejects attachments and custom/remote agents", () => {
     assert.equal(canUseQuickPath({ ...base, hasAttachments: true }), false);
     assert.equal(canUseQuickPath({ ...base, hasCustomAgent: true }), false);
     assert.equal(canUseQuickPath({ ...base, hasRemoteAgent: true }), false);
-    assert.equal(canUseQuickPath({ ...base, hasProject: true }), false);
-    assert.equal(canUseQuickPath({ ...base, hasPinnedModel: true }), false);
   });
 
   it("allows everyday tool asks on the local path", () => {
@@ -206,7 +206,7 @@ describe("canUseQuickPath", () => {
     );
   });
 
-  it("allows longer chat that still fits under the turn cap", () => {
+  it("allows longer chat without a turn-cap eligibility gate", () => {
     const ambiguous =
       "I have been wondering about the relationship between cities and memory " +
       "for a while now, and I want to explore that carefully with some nuance " +
@@ -214,15 +214,12 @@ describe("canUseQuickPath", () => {
       "architecture, and personal association mixed together in ways that feel " +
       "worth sitting with rather than rushing toward a conclusion today.";
     assert.equal(canUseQuickPath({ ...base, text: ambiguous }), true);
-  });
-
-  it("rejects once the local transcript hits the turn cap", () => {
     assert.equal(
       canUseQuickPath({ ...base, quickTurnCount: QUICK_PATH_MAX_TURNS }),
-      false,
+      true,
     );
     assert.equal(
-      canUseQuickPath({ ...base, quickTurnCount: QUICK_PATH_MAX_TURNS - 1 }),
+      canUseQuickPath({ ...base, quickTurnCount: QUICK_PATH_MAX_TURNS + 20 }),
       true,
     );
   });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 /**
  * Tokenizer + tip-fade helper for streaming assistant text.
@@ -189,17 +189,10 @@ export function useStreamingReveal(
   const ready = tokens.length;
   const progress = getProgress(revealKey);
 
+  // Parent already re-renders when `text` grows — derive from module progress
+  // only. Mid-render setState used to discard that pass and tokenize twice.
   if (streaming) {
     advanceStreamingReveal(tokens, DEFAULT_WORDS_PER_SECOND, nowMs(), revealKey);
-  }
-
-  const shownTarget = streaming ? ready : ready;
-  const [shown, setShown] = useState(shownTarget);
-
-  // Keep React state in lockstep with module progress (drives re-renders when
-  // text grows). No rAF typewriter pump — the coalesced buffer is the clock.
-  if (shown !== shownTarget) {
-    setShown(shownTarget);
   }
 
   // Leaving streaming entirely — or unmounting the live turn — resets so the
@@ -210,13 +203,13 @@ export function useStreamingReveal(
     }
   }, [streaming, revealKey]);
 
-  const visibleCount = Math.min(shown, ready);
+  const visibleCount = ready;
   const lastToken = visibleCount > 0 ? tokens[visibleCount - 1]! : null;
   const revealed = lastToken ? lastToken.end : 0;
   const clip = lastToken
     ? lastToken.start + lastToken.text.trimEnd().length
     : 0;
-  const writing = streaming || visibleCount < ready;
+  const writing = streaming;
   const fadeFrom = streaming ? progress.fadeFromChar : text.length;
   const fadeFromWord = streaming ? progress.fadeFromWord : ready;
 

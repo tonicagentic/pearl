@@ -96,13 +96,11 @@ export function QuickPathProvider({
     }): Promise<QuickPathOutcome> => {
       const text = input.text.trim();
       const send = getSendContext();
-      if (send.hasEveSession) return "ineligible";
-
       const pinned = getModelSelection() !== DEFAULT_MODEL_KEY;
       if (
         !canUseQuickPath({
           text,
-          hasEveSession: false,
+          hasEveSession: send.hasEveSession,
           hasAttachments: input.hasAttachments,
           hasCustomAgent: Boolean(send.customAgentId),
           hasRemoteAgent: Boolean(getRemoteAgentSelection()),

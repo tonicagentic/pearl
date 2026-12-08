@@ -29,7 +29,10 @@ import {
   getChatForUser,
   saveQuickTurnsForUser,
 } from "@/lib/db/queries";
-import { canUseQuickPath } from "@/lib/pearl-lane";
+import {
+  canUseQuickPath,
+  QUICK_PATH_MODEL_HISTORY_TURNS,
+} from "@/lib/pearl-lane";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -131,7 +134,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const historyMessages: HistoryMessage[] = existingTurns.map((turn) => ({
+  // Full quickTurns stay stored; only a trailing window goes to the mini model.
+  const modelHistory = existingTurns.slice(-QUICK_PATH_MODEL_HISTORY_TURNS);
+  const historyMessages: HistoryMessage[] = modelHistory.map((turn) => ({
     role: turn.role,
     content: turn.text,
   }));

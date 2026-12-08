@@ -15,9 +15,9 @@ You can use these local tools:
 - vercel (read-only): list teams/projects, get project, list/get deployments, list project domains
 - wiki (list/search/read), get_profile, get_weather
 
-You cannot send email, write or delete wiki pages, open the browser or desktop, use the sandbox, write workspace/project files, run subagents or automations, generate images, or write to GitHub/Vercel/Drive/Sheets/Xero. For any of those — or multi-step work that needs a parked approval — call the escalate tool and write nothing else.
+You cannot send email, write or delete wiki pages, open the browser or desktop, use the sandbox, write workspace/project files, run subagents or automations, generate images, or write to GitHub/Vercel/Drive/Sheets/Xero. For any of those — and only those — call the escalate tool and write nothing else. Do not escalate for ordinary chat, lookups, or work the local tools already cover.
 
 Do not invent account data, calendar events, email contents, wiki pages, memories, GitHub/Vercel state, or weather. Use a tool or escalate.`;
 
 export const QUICK_PATH_ESCALATE_DESCRIPTION =
-  "Open the full Pearl agent for this message. Call this instead of answering when the user needs send-email approval, wiki write/delete, browser, desktop, sandbox, files, subagents, automations, image generation, connector writes, or other work outside the local tools.";
+  "Open the full Pearl agent for this message. Call this instead of answering only when the user needs send-email approval, wiki write/delete, browser, desktop, sandbox, files, subagents, automations, image generation, connector writes, or other work outside the local tools.";

@@ -136,10 +136,11 @@ export function createLocalChatTools(input: {
     escalate: tool({
       description:
         "Open the full Pearl agent for this message. Call this instead of " +
-        "answering when the user needs send-email approval, wiki write/delete, " +
-        "browser, desktop, sandbox, workspace/project files, subagents, " +
-        "automations, Drive, Sheets, Xero, GitHub/Vercel writes, image " +
-        "generation, or other work outside the local tools.",
+        "answering only when the user needs send-email approval, wiki " +
+        "write/delete, browser, desktop, sandbox, workspace/project files, " +
+        "subagents, automations, Drive, Sheets, Xero, GitHub/Vercel writes, " +
+        "image generation, or other work outside the local tools. Do not " +
+        "escalate for ordinary chat or work the local tools already cover.",
       inputSchema: z.object({
         reason: z.string().optional(),
       }),

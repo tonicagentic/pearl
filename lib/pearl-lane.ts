@@ -116,10 +116,14 @@ export function laneNeedsImageSurface(
 }
 
 /**
- * Cap on stored local-chat turns (user + assistant) before opening an eve
- * session so memory and compaction exist for longer threads.
+ * Max stored quick turns fed to the mini model per request. Full transcript
+ * stays in the DB; only this trailing window is sent so long chats stay fast.
+ * @deprecated Prefer {@link QUICK_PATH_MODEL_HISTORY_TURNS}.
  */
-export const QUICK_PATH_MAX_TURNS = 24;
+export const QUICK_PATH_MAX_TURNS = 40;
+
+/** Trailing quick-turn window passed to the mini model (see quick route). */
+export const QUICK_PATH_MODEL_HISTORY_TURNS = QUICK_PATH_MAX_TURNS;
 
 /**
  * Asks that need the durable eve runtime (sandbox, browser, desktop, files,
@@ -131,28 +135,32 @@ const DURABLE_RUNTIME_CUES =
 
 export type QuickPathEligibility = {
   readonly text: string;
+  /** Ignored — quick path stays available after an eve session exists. */
   readonly hasEveSession: boolean;
   readonly hasAttachments: boolean;
   readonly hasCustomAgent: boolean;
   readonly hasRemoteAgent: boolean;
+  /** Ignored — project context no longer forces eve. */
   readonly hasProject: boolean;
+  /** Ignored — pinned model no longer forces eve (quick always uses mini). */
   readonly hasPinnedModel: boolean;
-  /** Already-stored quick turns on the chat (user + assistant). */
+  /** Ignored — long threads stay on quick; the API windows model history. */
   readonly quickTurnCount: number;
 };
 
 /**
  * Whether this send can use the session-free local chat path (everyday tools,
- * no durable eve workflow). Hard excludes and durable-runtime cues go to eve.
+ * no durable eve workflow). Custom/remote agents, attachments, and
+ * durable-runtime cues go to eve; session/project/pinned no longer block.
  */
 export function canUseQuickPath(input: QuickPathEligibility): boolean {
-  if (input.hasEveSession) return false;
+  void input.hasEveSession;
+  void input.hasProject;
+  void input.hasPinnedModel;
+  void input.quickTurnCount;
   if (input.hasAttachments) return false;
   if (input.hasCustomAgent) return false;
   if (input.hasRemoteAgent) return false;
-  if (input.hasProject) return false;
-  if (input.hasPinnedModel) return false;
-  if (input.quickTurnCount >= QUICK_PATH_MAX_TURNS) return false;
   const trimmed = input.text.trim();
   if (!trimmed) return false;
   if (DURABLE_RUNTIME_CUES.test(trimmed)) return false;

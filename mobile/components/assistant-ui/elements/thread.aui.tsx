@@ -644,9 +644,10 @@ export const Thread: FC<ThreadProps> = ({
         followFrameRef.current = null;
         if (!followsEndRef.current) return;
         const { contentHeight, viewportHeight } = metricsRef.current;
+        // Snap with the growing reply — animated follow lags overlapping scrolls.
         listRef.current?.scrollToOffset({
           offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
-          animated: true,
+          animated: false,
         });
       });
     },
