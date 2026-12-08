@@ -14,21 +14,21 @@ export function MoneyBooksScreen() {
     <SheetScaffold>
       <SettingsCard>
         <SettingsRow
-          icon={<Icon as={ListTreeIcon} className="size-5 text-sky-600" />}
+          icon={<Icon as={ListTreeIcon} className="size-5 text-foreground" />}
           label="Chart of accounts"
           detail="Groups and categories"
           onPress={() => router.push("/settings/money/chart-of-accounts")}
           showSeparator
         />
         <SettingsRow
-          icon={<Icon as={StoreIcon} className="size-5 text-amber-600" />}
+          icon={<Icon as={StoreIcon} className="size-5 text-foreground" />}
           label="Merchants"
           detail="Known payees and keys"
           onPress={() => router.push("/settings/money/merchants")}
           showSeparator
         />
         <SettingsRow
-          icon={<Icon as={ReceiptIcon} className="size-5 text-violet-600" />}
+          icon={<Icon as={ReceiptIcon} className="size-5 text-foreground" />}
           label="Bank rules"
           detail="Auto-categorize and contacts"
           onPress={() => router.push("/settings/money/bank-rules")}

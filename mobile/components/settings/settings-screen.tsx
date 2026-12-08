@@ -163,7 +163,7 @@ export function SettingsScreen() {
         : `${mailboxCount} connected`;
   const confirmSignOut = () => {
     const complete = () => {
-      // Clear session first, then dismiss the settings fullScreenModal so a
+      // Clear session first, then dismiss the settings page sheet so a
       // later Open Settings isn't a no-op push onto a stuck modal route.
       signOut();
       try {
@@ -283,7 +283,7 @@ export function SettingsScreen() {
             ) : null}
             {showAppearance ? (
               <SettingsRow
-                icon={<Icon as={MoonIcon} className="size-5 text-indigo-500" />}
+                icon={<Icon as={MoonIcon} className="size-5 text-foreground" />}
                 label="Appearance"
                 detail={themeDetail}
                 onPress={() => router.push("/settings/appearance")}
@@ -292,7 +292,7 @@ export function SettingsScreen() {
             ) : null}
             {showEmail ? (
               <SettingsRow
-                icon={<Icon as={MailIcon} className="size-5 text-sky-600" />}
+                icon={<Icon as={MailIcon} className="size-5 text-foreground" />}
                 label="Email"
                 detail={emailDetail}
                 onPress={() => router.push("/settings/email")}
@@ -302,7 +302,7 @@ export function SettingsScreen() {
             {showNotifications ? (
               <SettingsRow
                 icon={
-                  <Icon as={BellIcon} className="size-5 text-muted-foreground" />
+                  <Icon as={BellIcon} className="size-5 text-foreground" />
                 }
                 label="Notifications"
                 detail={
@@ -338,7 +338,7 @@ export function SettingsScreen() {
             {showBanking ? (
               <SettingsRow
                 icon={
-                  <Icon as={LandmarkIcon} className="size-5 text-emerald-600" />
+                  <Icon as={LandmarkIcon} className="size-5 text-foreground" />
                 }
                 label="Banking"
                 detail="Plaid and linked accounts"
@@ -349,7 +349,7 @@ export function SettingsScreen() {
             {showBooks ? (
               <SettingsRow
                 icon={
-                  <Icon as={ListTreeIcon} className="size-5 text-sky-600" />
+                  <Icon as={ListTreeIcon} className="size-5 text-foreground" />
                 }
                 label="Books"
                 detail="Chart of accounts, merchants, rules"
@@ -360,7 +360,7 @@ export function SettingsScreen() {
             {showMoneyTax ? (
               <SettingsRow
                 icon={
-                  <Icon as={Building2Icon} className="size-5 text-rose-600" />
+                  <Icon as={Building2Icon} className="size-5 text-foreground" />
                 }
                 label="Tax"
                 detail="Filing profile and entities"
@@ -370,7 +370,7 @@ export function SettingsScreen() {
             ) : null}
             {showLifestyle ? (
               <SettingsRow
-                icon={<Icon as={HomeIcon} className="size-5 text-teal-600" />}
+                icon={<Icon as={HomeIcon} className="size-5 text-foreground" />}
                 label="Lifestyle"
                 detail="Homes, vehicles, insurance"
                 onPress={() => router.push("/settings/money/lifestyle")}
@@ -384,7 +384,7 @@ export function SettingsScreen() {
             {showCoder ? (
               <SettingsRow
                 icon={
-                  <Icon as={Code2Icon} className="size-5 text-emerald-600" />
+                  <Icon as={Code2Icon} className="size-5 text-foreground" />
                 }
                 label="Coder"
                 detail="Build, PR, deploy"
@@ -399,7 +399,7 @@ export function SettingsScreen() {
             {showModels ? (
               <SettingsRow
                 icon={
-                  <Icon as={SparklesIcon} className="size-5 text-violet-500" />
+                  <Icon as={SparklesIcon} className="size-5 text-foreground" />
                 }
                 label="Models"
                 detail={selectedLabel}
@@ -410,7 +410,7 @@ export function SettingsScreen() {
             {showMemory ? (
               <SettingsRow
                 icon={
-                  <Icon as={NotebookPenIcon} className="size-5 text-rose-500" />
+                  <Icon as={NotebookPenIcon} className="size-5 text-foreground" />
                 }
                 label="Memory"
                 detail={memoryDetail}
@@ -421,7 +421,7 @@ export function SettingsScreen() {
             {showCapabilities ? (
               <SettingsRow
                 icon={
-                  <Icon as={SparklesIcon} className="size-5 text-emerald-500" />
+                  <Icon as={SparklesIcon} className="size-5 text-foreground" />
                 }
                 label="Capabilities"
                 detail={capabilitiesDetail}
@@ -435,7 +435,7 @@ export function SettingsScreen() {
           <Section title="Usage">
             {showUsage ? (
               <SettingsRow
-                icon={<Icon as={CoinsIcon} className="size-5 text-amber-500" />}
+                icon={<Icon as={CoinsIcon} className="size-5 text-foreground" />}
                 label="Usage"
                 detail={usageDetail}
                 onPress={() => router.push("/settings/usage")}
@@ -538,7 +538,7 @@ function AccountRow({
             {mark}
           </Text>
         ) : (
-          <Icon as={IdCardIcon} className="size-7 text-blue-500" />
+          <Icon as={IdCardIcon} className="size-7 text-foreground" />
         )
       }
       label={title}

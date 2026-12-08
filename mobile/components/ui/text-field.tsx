@@ -16,9 +16,12 @@ import { TEXT_METRICS, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 
 export type TextFieldSize = "default" | "compact";
+export type TextFieldVariant = "filled" | "plain";
 
 export type TextFieldProps = TextInputProps & {
   readonly size?: TextFieldSize;
+  /** `plain` is for settings rows: no pill fill or border. */
+  readonly variant?: TextFieldVariant;
 };
 
 const FIELD = {
@@ -36,12 +39,26 @@ const FIELD = {
     font: TEXT_METRICS.body.fontSize,
     line: 20,
   },
+  plain: {
+    height: 36,
+    padX: 0,
+    radius: 0,
+    font: TEXT_METRICS.label.fontSize,
+    line: 22,
+  },
 } as const;
 
 /** Themed text field for auth and form surfaces. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
   function TextField(
-    { style, placeholderTextColor, className, size = "default", ...props },
+    {
+      style,
+      placeholderTextColor,
+      className,
+      size = "default",
+      variant = "filled",
+      ...props
+    },
     ref,
   ) {
     const foregroundColor = useCSSVariable("--color-foreground") as
@@ -52,7 +69,8 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
       | undefined;
     const borderColor = useCSSVariable("--color-border") as string | undefined;
     const fillColor = useCSSVariable("--color-muted") as string | undefined;
-    const metrics = FIELD[size];
+    const plain = variant === "plain";
+    const metrics = plain ? FIELD.plain : FIELD[size];
     const padY = (metrics.height - metrics.line) / 2;
 
     return (
@@ -60,7 +78,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
         ref={ref}
         className={cn(
           textVariants({
-            variant: size === "compact" ? "body" : "label",
+            variant: !plain && size === "compact" ? "body" : "label",
             weight: "regular",
             includeSize: false,
           }),
@@ -76,12 +94,12 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
             paddingTop: padY,
             paddingBottom: padY,
             borderRadius: metrics.radius,
-            borderWidth: 1,
+            borderWidth: plain ? 0 : 1,
             fontSize: metrics.font,
             lineHeight: metrics.line,
             color: foregroundColor,
-            borderColor,
-            backgroundColor: fillColor,
+            borderColor: plain ? "transparent" : borderColor,
+            backgroundColor: plain ? "transparent" : fillColor,
             ...(Platform.OS === "android"
               ? { includeFontPadding: false }
               : null),

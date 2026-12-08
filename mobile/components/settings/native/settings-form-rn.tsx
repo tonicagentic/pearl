@@ -6,6 +6,7 @@ import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
+import { usePearlHairlineBorder } from "@/src/navigation-theme";
 
 import type {
   SettingsButtonProps,
@@ -31,6 +32,7 @@ export function SettingsSection({
   footer,
   children,
 }: SettingsSectionProps) {
+  const borderColor = usePearlHairlineBorder();
   return (
     <View className="gap-1.5">
       {title ? (
@@ -38,7 +40,12 @@ export function SettingsSection({
           {title}
         </Text>
       ) : null}
-      <View className="overflow-hidden rounded-[10px] bg-card">{children}</View>
+      <View
+        className="overflow-hidden rounded-[18px] bg-card"
+        style={{ borderWidth: 1, borderColor }}
+      >
+        {children}
+      </View>
       {footer ? <View className="px-1 pt-1">{footer}</View> : null}
     </View>
   );
@@ -54,6 +61,7 @@ export function SettingsField({
   return (
     <FieldRow label={label}>
       <TextField
+        variant="plain"
         autoCorrect={false}
         multiline={multiline}
         onChangeText={onChangeText}
@@ -75,6 +83,7 @@ export function SettingsSecureField({
   return (
     <FieldRow label={label}>
       <TextField
+        variant="plain"
         testID={testID}
         accessibilityLabel={label}
         autoCapitalize="none"
@@ -115,6 +124,7 @@ export function SettingsButton({
   hosted: _hosted,
   testID,
 }: SettingsButtonProps) {
+  const borderColor = usePearlHairlineBorder();
   return (
     <Pressable
       testID={testID}
@@ -123,9 +133,10 @@ export function SettingsButton({
       disabled={isDisabled}
       onPress={onPress}
       className={cn(
-        "min-h-11 items-center justify-center overflow-hidden rounded-[10px] bg-card active:opacity-80",
+        "min-h-11 items-center justify-center overflow-hidden rounded-[18px] bg-card active:opacity-80",
         isDisabled && "opacity-50",
       )}
+      style={{ borderWidth: 1, borderColor }}
     >
       <Text
         variant="label"

@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import {
   ChevronLeftIcon,
@@ -14,14 +14,12 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { DrawerGlassButton } from "@/components/navigation/drawer-glass-button";
+import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
-import {
-  usePearlMutedBackground,
-  usePearlScreenBackground,
-} from "@/src/navigation-theme";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 const TITLE_BY_SEGMENT: Record<string, string> = {
   index: "Settings",
@@ -154,9 +152,8 @@ function SettingsModalHeader({
   readonly searchOpen: boolean;
   readonly onToggleSearch: () => void;
 }) {
-  const insets = useSafeAreaInsets();
+  // Page sheet already clears the status bar; keep a small pad under the grabber.
   const backgroundColor = usePearlScreenBackground();
-  const mutedColor = usePearlMutedBackground();
 
   const onLeading = () => {
     if (canGoBack) {
@@ -194,24 +191,20 @@ function SettingsModalHeader({
         styles.header,
         {
           backgroundColor,
-          paddingTop: Math.max(insets.top, 8),
         },
       ]}
     >
       <View style={styles.bar}>
-        <Pressable
+        <DrawerGlassButton
           testID={canGoBack ? "e2e-settings-back" : "e2e-close-settings"}
-          accessibilityRole="button"
           accessibilityLabel={canGoBack ? "Back" : "Close settings"}
-          hitSlop={8}
           onPress={onLeading}
-          style={[styles.circle, { backgroundColor: mutedColor }]}
         >
           <Icon
             as={canGoBack ? ChevronLeftIcon : XIcon}
             className="size-5 text-foreground"
           />
-        </Pressable>
+        </DrawerGlassButton>
 
         <Text
           variant="label"
@@ -223,28 +216,22 @@ function SettingsModalHeader({
         </Text>
 
         {isIndex ? (
-          <Pressable
-            accessibilityRole="button"
+          <DrawerGlassButton
             accessibilityLabel={searchOpen ? "Close search" : "Search settings"}
-            hitSlop={8}
             onPress={onToggleSearch}
-            style={[styles.circle, { backgroundColor: mutedColor }]}
           >
             <Icon
               as={searchOpen ? XIcon : SearchIcon}
               className="size-4 text-foreground"
             />
-          </Pressable>
+          </DrawerGlassButton>
         ) : title !== "About" ? (
-          <Pressable
-            accessibilityRole="button"
+          <DrawerGlassButton
             accessibilityLabel="About"
-            hitSlop={8}
             onPress={() => router.push("/settings/about")}
-            style={[styles.circle, { backgroundColor: mutedColor }]}
           >
             <Icon as={InfoIcon} className="size-4 text-foreground" />
-          </Pressable>
+          </DrawerGlassButton>
         ) : (
           <View style={styles.circleSpacer} />
         )}
@@ -255,6 +242,7 @@ function SettingsModalHeader({
 
 const styles = StyleSheet.create({
   header: {
+    paddingTop: 12,
     paddingBottom: 8,
   },
   bar: {
@@ -264,16 +252,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 12,
   },
-  circle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   circleSpacer: {
-    width: 36,
-    height: 36,
+    width: HEADER_CONTROL_SIZE,
+    height: HEADER_CONTROL_SIZE,
   },
   title: {
     flex: 1,

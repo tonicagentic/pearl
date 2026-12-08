@@ -34,8 +34,7 @@ export function SettingsRow({
       {icon ? (
         <View
           className={
-            iconClassName ??
-            "size-9 items-center justify-center overflow-hidden rounded-[10px] bg-muted"
+            iconClassName ?? "size-6 items-center justify-center"
           }
         >
           {icon}
@@ -85,7 +84,9 @@ export function SettingsRow({
       )}
       {showSeparator ? (
         <View
-          className="ml-[52px] h-px bg-border"
+          className={
+            icon ? "ml-[50px] h-px bg-border" : "ml-3.5 h-px bg-border"
+          }
           style={styles.separatorHairline}
         />
       ) : null}

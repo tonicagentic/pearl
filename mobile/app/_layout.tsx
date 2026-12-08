@@ -291,7 +291,7 @@ function AuthenticatedLayout() {
                         name="settings"
                         options={{
                           headerShown: false,
-                          presentation: "fullScreenModal",
+                          presentation: "modal",
                           animation: "slide_from_bottom",
                         }}
                       />

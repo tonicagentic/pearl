@@ -1,36 +1,40 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, Platform, View } from "react-native";
 import { router } from "expo-router";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press
-// Delete reliably. Other settings screens keep the native iOS Form look.
+// Delete reliably.
 import {
   SettingsButton,
   SettingsField,
   SettingsForm,
   SettingsFormText,
-  SettingsLabeledValue,
   SettingsSection,
   SettingsSecureField,
 } from "@/components/settings/native/settings-form-rn";
+import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { sessionInvalid } from "@/src/session-store";
 
 /**
- * Account settings: better-auth name + email, an in-app password change,
+ * Account settings: better-auth name + email, password change via a sheet,
  * and account deletion. Identity’s display name stays separate (fit / health
  * context).
  */
 export function AccountScreen() {
   const { viewerEmail, viewerName, setViewerName, signOut } = useAuth();
   const [name, setName] = useState(viewerName ?? "");
+  const [nameDraft, setNameDraft] = useState(viewerName ?? "");
   const [nameReady, setNameReady] = useState(Boolean(viewerName));
+  const [nameSheetOpen, setNameSheetOpen] = useState(false);
   const [nameSaving, setNameSaving] = useState(false);
   const [nameHint, setNameHint] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
 
+  const [passwordSheetOpen, setPasswordSheetOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -43,18 +47,37 @@ export function AccountScreen() {
   useEffect(() => {
     if (viewerName != null) {
       setName(viewerName);
+      setNameDraft(viewerName);
       setNameReady(true);
     }
   }, [viewerName]);
 
   useEffect(() => {
     if (nameReady || !viewerEmail) return;
-    setName((current) => current || viewerEmail.split("@")[0] || "");
+    const fallback = viewerEmail.split("@")[0] || "";
+    setName((current) => current || fallback);
+    setNameDraft((current) => current || fallback);
     setNameReady(true);
   }, [nameReady, viewerEmail]);
 
+  const openNameSheet = useCallback(() => {
+    setNameDraft(name);
+    setNameError(null);
+    setNameHint(null);
+    setNameSheetOpen(true);
+  }, [name]);
+
+  const openPasswordSheet = useCallback(() => {
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordError(null);
+    setPasswordHint(null);
+    setPasswordSheetOpen(true);
+  }, []);
+
   const onSaveName = useCallback(() => {
-    const trimmed = name.trim();
+    const trimmed = nameDraft.trim();
     if (!trimmed || nameSaving) return;
     setNameSaving(true);
     setNameError(null);
@@ -79,7 +102,9 @@ export function AccountScreen() {
         }
         setViewerName(trimmed);
         setName(trimmed);
+        setNameDraft(trimmed);
         setNameHint("Saved.");
+        setNameSheetOpen(false);
       } catch (cause) {
         setNameError(
           cause instanceof Error ? cause.message : "Could not save name.",
@@ -88,7 +113,7 @@ export function AccountScreen() {
         setNameSaving(false);
       }
     })();
-  }, [name, nameSaving, setViewerName]);
+  }, [nameDraft, nameSaving, setViewerName]);
 
   const onChangePassword = useCallback(() => {
     if (passwordSaving) return;
@@ -134,6 +159,7 @@ export function AccountScreen() {
         setNewPassword("");
         setConfirmPassword("");
         setPasswordHint("Password updated");
+        setPasswordSheetOpen(false);
       } catch (cause) {
         setPasswordError(
           cause instanceof Error ? cause.message : "Could not change password.",
@@ -207,134 +233,169 @@ export function AccountScreen() {
   }
 
   return (
-    <SettingsForm>
-      <SettingsSection title="Profile">
-        <SettingsField
-          label="Name"
-          onChangeText={(value) => {
-            setName(value);
-            setNameHint(null);
-            setNameError(null);
-          }}
-          value={name}
-        />
-        <SettingsLabeledValue label="Email" value={viewerEmail ?? "—"} />
-      </SettingsSection>
-
-      {nameError ? (
-        <SettingsFormText tone="destructive">{nameError}</SettingsFormText>
-      ) : null}
-      {nameHint ? <SettingsFormText tone="secondary">{nameHint}</SettingsFormText> : null}
-
-      <SettingsSection>
-        <SettingsButton
-          disabled={nameSaving || !name.trim()}
-          label={nameSaving ? "Saving…" : "Save name"}
-          onPress={onSaveName}
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Password">
-        <SettingsSecureField
-          testID="e2e-current-password"
-          label="Current password"
-          onChangeText={(value) => {
-            setCurrentPassword(value);
-            setPasswordHint(null);
-            setPasswordError(null);
-          }}
-          value={currentPassword}
-        />
-        <SettingsSecureField
-          testID="e2e-new-password"
-          label="New password"
-          onChangeText={(value) => {
-            setNewPassword(value);
-            setPasswordHint(null);
-            setPasswordError(null);
-          }}
-          value={newPassword}
-        />
-        <SettingsSecureField
-          testID="e2e-confirm-password"
-          label="Confirm new password"
-          onChangeText={(value) => {
-            setConfirmPassword(value);
-            setPasswordHint(null);
-            setPasswordError(null);
-          }}
-          value={confirmPassword}
-        />
-      </SettingsSection>
-
-      {passwordError ? (
-        <SettingsFormText
-          tone="destructive"
-          accessibilityLabel={passwordError}
-          testID="e2e-password-error"
-        >
-          {passwordError}
-        </SettingsFormText>
-      ) : null}
-      {passwordHint ? (
-        <SettingsFormText
-          tone="secondary"
-          accessibilityLabel={passwordHint}
-          testID="e2e-password-hint"
-        >
-          {passwordHint}
-        </SettingsFormText>
-      ) : null}
-
-      <SettingsSection>
-        <SettingsButton
-          disabled={passwordSaving}
-          label={passwordSaving ? "Updating…" : "Change password"}
-          onPress={onChangePassword}
-        />
-      </SettingsSection>
-
-      <SettingsSection>
-        {deleteConfirmOpen ? (
-          <>
-            <SettingsFormText
-              tone="destructive"
-              accessibilityLabel="Delete your Pearl account?"
-              testID="e2e-delete-account-confirm-title"
-            >
-              Delete your Pearl account?
-            </SettingsFormText>
-            <SettingsFormText tone="secondary">
-              This removes your chats, projects, and connection grants on this
-              host. It cannot be undone. An App Store subscription keeps
-              renewing until you cancel it in Apple ID account settings.
-            </SettingsFormText>
-            <SettingsButton
-              testID="e2e-delete-account-cancel"
-              label="Cancel"
-              onPress={() => {
-                if (deleteBusy) return;
-                setDeleteConfirmOpen(false);
-              }}
-            />
-            <SettingsButton
-              testID="e2e-delete-account-confirm"
-              destructive
-              disabled={deleteBusy}
-              label={deleteBusy ? "Deleting…" : "Delete account"}
-              onPress={() => void runDeleteAccount()}
-            />
-          </>
-        ) : (
-          <SettingsButton
-            testID="e2e-delete-account"
-            destructive
-            label="Delete account"
-            onPress={confirmDeleteAccount}
+    <>
+      <SettingsForm>
+        <SettingsSection title="Profile">
+          <SettingsRow
+            label="Name"
+            detail={name || "—"}
+            onPress={openNameSheet}
+            showSeparator
+            accessibilityLabel={`Name, ${name || "not set"}`}
           />
+          <SettingsRow
+            label="Email"
+            detail={viewerEmail ?? "—"}
+            accessibilityLabel={`Email, ${viewerEmail ?? "not set"}`}
+          />
+        </SettingsSection>
+
+        <SettingsSection title="Security">
+          <SettingsRow
+            label="Change password"
+            onPress={openPasswordSheet}
+            accessibilityLabel="Change password"
+          />
+        </SettingsSection>
+
+        {passwordHint ? (
+          <SettingsFormText
+            tone="secondary"
+            accessibilityLabel={passwordHint}
+            testID="e2e-password-hint"
+          >
+            {passwordHint}
+          </SettingsFormText>
+        ) : null}
+
+        {deleteConfirmOpen ? (
+          <SettingsSection>
+            <View className="gap-3 px-4 py-3">
+              <SettingsFormText
+                tone="destructive"
+                accessibilityLabel="Delete your Pearl account?"
+                testID="e2e-delete-account-confirm-title"
+              >
+                Delete your Pearl account?
+              </SettingsFormText>
+              <SettingsFormText tone="secondary">
+                This removes your chats, projects, and connection grants on this
+                host. It cannot be undone. An App Store subscription keeps
+                renewing until you cancel it in Apple ID account settings.
+              </SettingsFormText>
+              <SettingsButton
+                testID="e2e-delete-account-cancel"
+                label="Cancel"
+                onPress={() => {
+                  if (deleteBusy) return;
+                  setDeleteConfirmOpen(false);
+                }}
+              />
+              <SettingsButton
+                testID="e2e-delete-account-confirm"
+                destructive
+                disabled={deleteBusy}
+                label={deleteBusy ? "Deleting…" : "Delete account"}
+                onPress={() => void runDeleteAccount()}
+              />
+            </View>
+          </SettingsSection>
+        ) : (
+          <SettingsSection>
+            <SettingsRow
+              testID="e2e-delete-account"
+              label="Delete account"
+              labelDestructive
+              onPress={confirmDeleteAccount}
+            />
+          </SettingsSection>
         )}
-      </SettingsSection>
-    </SettingsForm>
+      </SettingsForm>
+
+      <SettingsEditSheet
+        open={nameSheetOpen}
+        onClose={() => setNameSheetOpen(false)}
+        title="Edit name"
+        footer={
+          <SettingsButton
+            disabled={nameSaving || !nameDraft.trim()}
+            label={nameSaving ? "Saving…" : "Save name"}
+            onPress={onSaveName}
+          />
+        }
+      >
+        <SettingsSection>
+          <SettingsField
+            label="Display name"
+            onChangeText={(value) => {
+              setNameDraft(value);
+              setNameHint(null);
+              setNameError(null);
+            }}
+            value={nameDraft}
+          />
+        </SettingsSection>
+        {nameError ? (
+          <SettingsFormText tone="destructive">{nameError}</SettingsFormText>
+        ) : null}
+      </SettingsEditSheet>
+
+      <SettingsEditSheet
+        open={passwordSheetOpen}
+        onClose={() => setPasswordSheetOpen(false)}
+        title="Change password"
+        footer={
+          <SettingsButton
+            testID="e2e-change-password-submit"
+            disabled={passwordSaving}
+            label={passwordSaving ? "Updating…" : "Update password"}
+            onPress={onChangePassword}
+          />
+        }
+      >
+        <SettingsSection>
+          <SettingsSecureField
+            testID="e2e-current-password"
+            label="Current password"
+            onChangeText={(value) => {
+              setCurrentPassword(value);
+              setPasswordHint(null);
+              setPasswordError(null);
+            }}
+            value={currentPassword}
+          />
+          <SettingsSecureField
+            testID="e2e-new-password"
+            label="New password"
+            onChangeText={(value) => {
+              setNewPassword(value);
+              setPasswordHint(null);
+              setPasswordError(null);
+            }}
+            value={newPassword}
+          />
+          <SettingsSecureField
+            testID="e2e-confirm-password"
+            label="Confirm new password"
+            onChangeText={(value) => {
+              setConfirmPassword(value);
+              setPasswordHint(null);
+              setPasswordError(null);
+            }}
+            value={confirmPassword}
+          />
+        </SettingsSection>
+        {passwordError ? (
+          <SettingsFormText
+            tone="destructive"
+            accessibilityLabel={passwordError}
+            testID="e2e-password-error"
+          >
+            {passwordError}
+          </SettingsFormText>
+        ) : null}
+      </SettingsEditSheet>
+    </>
   );
 }
 

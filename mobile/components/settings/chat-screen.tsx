@@ -25,7 +25,7 @@ export function ChatScreen() {
     <SheetScaffold>
       <View className="gap-1 px-1 pb-2">
         <View className="mb-2 flex-row items-center gap-2">
-          <Icon as={MessageCircleIcon} className="size-5 text-sky-500" />
+          <Icon as={MessageCircleIcon} className="size-5 text-foreground" />
           <Text variant="body" weight="semibold">
             Chat
           </Text>
@@ -40,7 +40,7 @@ export function ChatScreen() {
           icon={
             <Icon
               as={MessageCircleQuestionIcon}
-              className="size-5 text-sky-500"
+              className="size-5 text-foreground"
             />
           }
           label="Answers"
@@ -50,7 +50,7 @@ export function ChatScreen() {
         />
         <SettingsRow
           icon={
-            <Icon as={ClipboardListIcon} className="size-5 text-amber-500" />
+            <Icon as={ClipboardListIcon} className="size-5 text-foreground" />
           }
           label="Plan"
           detail="Travel and how you plan"
@@ -58,14 +58,14 @@ export function ChatScreen() {
           showSeparator
         />
         <SettingsRow
-          icon={<Icon as={PenLineIcon} className="size-5 text-indigo-500" />}
+          icon={<Icon as={PenLineIcon} className="size-5 text-foreground" />}
           label="Drafting"
           detail="Writing and style"
           onPress={() => router.push("/settings/drafting")}
           showSeparator
         />
         <SettingsRow
-          icon={<Icon as={FileSearchIcon} className="size-5 text-sky-600" />}
+          icon={<Icon as={FileSearchIcon} className="size-5 text-foreground" />}
           label="Analysis"
           detail="PDF, images, tables, text"
           onPress={() => router.push("/settings/analysis")}

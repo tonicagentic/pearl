@@ -14,14 +14,14 @@ export function MoneyTaxesScreen() {
     <SheetScaffold>
       <SettingsCard>
         <SettingsRow
-          icon={<Icon as={Building2Icon} className="size-5 text-rose-600" />}
+          icon={<Icon as={Building2Icon} className="size-5 text-foreground" />}
           label="Tax profile"
           detail="Filing status and residency"
           onPress={() => router.push("/settings/money/tax")}
           showSeparator
         />
         <SettingsRow
-          icon={<Icon as={BriefcaseIcon} className="size-5 text-orange-600" />}
+          icon={<Icon as={BriefcaseIcon} className="size-5 text-foreground" />}
           label="Entities"
           detail="Pass-through LLCs and businesses"
           onPress={() => router.push("/settings/money/entities")}

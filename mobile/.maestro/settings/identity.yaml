@@ -8,7 +8,11 @@ tags:
 - runFlow: ../subflows/open-settings.yaml
 - runFlow: ../subflows/open-account-settings.yaml
 - tapOn: "Name"
+- extendedWaitUntil:
+    visible: "Save name"
+    timeout: 10000
+- tapOn: "Display name"
 - eraseText
 - inputText: "E2E Name"
 - tapOn: "Save name"
-- assertVisible: 'Saved|Save name|E2E Name'
+- assertVisible: 'E2E Name'
