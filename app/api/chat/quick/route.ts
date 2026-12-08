@@ -179,11 +179,11 @@ export async function POST(request: Request) {
               encodeEvent({ type: "text-delta", delta }),
             );
           } else if (part.type === "tool-call" && part.toolName === "escalate") {
-            // Plan: escalate only wins when no visible text has streamed yet.
-            if (!text.trim()) {
-              escalated = true;
-              controller.enqueue(encodeEvent({ type: "escalate" }));
-            }
+            // Always honor escalate — the prompt says "write nothing else".
+            // Models sometimes stream a short monologue before the tool call;
+            // keeping that text as the answer leaks internal reasoning.
+            escalated = true;
+            controller.enqueue(encodeEvent({ type: "escalate" }));
           }
         }
 
