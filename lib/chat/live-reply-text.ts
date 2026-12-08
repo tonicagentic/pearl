@@ -229,9 +229,8 @@ export function pushLiveReplyDelta(
       decision.markNonText && !state.nonTextPartIds.has(partId);
     if (needsNonText || nextTurnId !== state.turnId) {
       const nonTextPartIds = needsNonText
-        ? new Set(state.nonTextPartIds)
+        ? new Set(state.nonTextPartIds).add(partId)
         : state.nonTextPartIds;
-      if (needsNonText) nonTextPartIds.add(partId);
       bucket.state = {
         ...state,
         turnId: nextTurnId,
