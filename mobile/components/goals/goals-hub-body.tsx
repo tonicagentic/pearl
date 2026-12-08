@@ -19,7 +19,6 @@ import {
 } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
-import { GoalTargetTimelineGraphic } from "@/components/goals/goal-target-timeline";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -368,7 +367,7 @@ export function GoalsHubBody({
               return `${row.type}:${index}`;
           }
         }}
-        estimatedItemSize={108}
+        estimatedItemSize={64}
         recycleItems
         contentContainerStyle={{
           paddingHorizontal: 20,
@@ -408,7 +407,7 @@ function GoalRow({
     | undefined;
 
   return (
-    <View className="flex-row items-start px-3 py-2.5">
+    <View className="flex-row items-center px-3 py-2.5">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${goal.title}`}
@@ -422,17 +421,12 @@ function GoalRow({
         >
           {goal.title}
         </Text>
-        {goal.targetDate ? (
-          <View className="mt-2 rounded-lg bg-background/45 px-2.5 py-1.5">
-            <GoalTargetTimelineGraphic value={goal.targetDate} compact />
-          </View>
-        ) : null}
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Goal options"
         disabled={busy}
-        className="-mr-1 -mt-0.5 h-8 w-8 items-center justify-center rounded-full active:bg-muted"
+        className="-mr-1 h-8 w-8 items-center justify-center rounded-full active:bg-muted"
         onPress={onMore}
       >
         {busy ? (
