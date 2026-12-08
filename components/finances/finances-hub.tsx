@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
@@ -11,12 +11,12 @@ import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
-import { FinancesTasksPanel } from "@/components/finances/finances-tasks-panel";
 import { TaxPanel } from "@/components/finances/tax-panel";
 import { TransactionsRegister } from "@/components/finances/transactions-register";
 import {
   fetchAccounts,
   fetchSpendSummary,
+  runFinanceClassify,
   syncAllPlaidFeeds,
   type BankFeed,
   type FinanceAccount,
@@ -25,6 +25,7 @@ import {
 } from "@/components/finances/api";
 import { buildSpendSankeyGraph } from "@/lib/finance/spend-sankey";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
+import { monthBounds } from "@/lib/finance/money";
 import {
   PLAID_OPEN_SYNC_DEBOUNCE_MS,
   buildPlaidFeedsFreshness,
@@ -36,17 +37,15 @@ export type FinancesTab =
   | "spend"
   | "income"
   | "tax"
-  | "transactions"
-  | "reconcile"
-  | "tasks";
+  | "accounts"
+  | "reconcile";
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
   { key: "tax", label: "Tax" },
-  { key: "transactions", label: "Transactions" },
+  { key: "accounts", label: "Accounts" },
   { key: "reconcile", label: "Reconcile" },
-  { key: "tasks", label: "Tasks" },
 ] as const;
 
 const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
@@ -108,7 +107,10 @@ function filtersFromHref(href: string): TransactionFilters {
 }
 
 function parseTab(raw: string | null): FinancesTab | null {
-  if (!raw || !TAB_KEYS.has(raw)) return null;
+  if (!raw) return null;
+  // Legacy deep links used `transactions`; Tasks tab was removed.
+  if (raw === "transactions") return "accounts";
+  if (!TAB_KEYS.has(raw)) return null;
   return raw as FinancesTab;
 }
 
@@ -116,7 +118,18 @@ function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
   return buildPlaidFeedsFreshness(feeds);
 }
 
+function monthFilterBounds(year: number, month: number) {
+  const { start, end } = monthBounds(year, month);
+  return {
+    from: start.toISOString().slice(0, 10),
+    to: end.toISOString().slice(0, 10),
+    year: String(year),
+    month: String(month),
+  };
+}
+
 let lastOpenSyncAt = 0;
+let lastInboxClassifyAt = 0;
 
 /** One Finances view with in-place tabs (project / goal style). */
 export function FinancesHub({
@@ -124,6 +137,8 @@ export function FinancesHub({
 }: {
   readonly initialTab?: FinancesTab;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const now = currentYearMonth();
 
@@ -148,17 +163,49 @@ export function FinancesHub({
   const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
   const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
   const [updatingFeeds, setUpdatingFeeds] = useState(false);
+  const [classifyingInbox, setClassifyingInbox] = useState(false);
   const yearRef = useRef(year);
   const monthRef = useRef(month);
   const spendAccountIdRef = useRef(spendAccountId);
   const tabRef = useRef(tab);
+  const syncingUrlRef = useRef(false);
   yearRef.current = year;
   monthRef.current = month;
   spendAccountIdRef.current = spendAccountId;
   tabRef.current = tab;
 
+  const writeHubUrl = useCallback(
+    (next: {
+      tab?: FinancesTab;
+      year?: number;
+      month?: number;
+      extra?: Record<string, string | undefined>;
+    }) => {
+      const p = new URLSearchParams(searchParams.toString());
+      const nextTab = next.tab ?? tabRef.current;
+      const nextYear = next.year ?? yearRef.current;
+      const nextMonth = next.month ?? monthRef.current;
+      p.set("tab", nextTab);
+      p.set("year", String(nextYear));
+      p.set("month", String(nextMonth));
+      if (next.extra) {
+        for (const [key, value] of Object.entries(next.extra)) {
+          if (value == null || value === "") p.delete(key);
+          else p.set(key, value);
+        }
+      }
+      syncingUrlRef.current = true;
+      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
   // Honor deep links when the query string changes (category back-link, etc.).
   useEffect(() => {
+    if (syncingUrlRef.current) {
+      syncingUrlRef.current = false;
+      return;
+    }
     const nextTab = parseTab(searchParams.get("tab"));
     if (nextTab) setTab(nextTab);
     if (searchParams.get("year") || searchParams.get("month")) {
@@ -170,7 +217,7 @@ export function FinancesHub({
       setMonth(ym.month);
     }
     if (
-      nextTab === "transactions" ||
+      nextTab === "accounts" ||
       searchParams.has("categoryId") ||
       searchParams.has("from") ||
       searchParams.has("inboxOnly")
@@ -181,10 +228,13 @@ export function FinancesHub({
       if (!nextTab && searchParams.has("categoryId")) {
         // Keep current tab; category pages are separate routes.
       } else if (
+        searchParams.get("tab") === "accounts" ||
         searchParams.get("tab") === "transactions" ||
-        (searchParams.has("from") && searchParams.get("tab") === "transactions")
+        (searchParams.has("from") &&
+          (searchParams.get("tab") === "accounts" ||
+            searchParams.get("tab") === "transactions"))
       ) {
-        setTab("transactions");
+        setTab("accounts");
       }
     }
   }, [searchParams]);
@@ -207,6 +257,37 @@ export function FinancesHub({
     [],
   );
 
+  const maybeClassifyDirtyInbox = useCallback(
+    async (accounts: FinanceAccount[]) => {
+      const inboxCount = accounts.reduce((s, a) => s + (a.inboxCount ?? 0), 0);
+      if (inboxCount <= 0) return;
+      const nowMs = Date.now();
+      if (nowMs - lastInboxClassifyAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
+      lastInboxClassifyAt = nowMs;
+      setClassifyingInbox(true);
+      try {
+        await runFinanceClassify();
+        await refreshAccountsRef.current?.();
+        if (tabRef.current === "spend") {
+          void loadSpend(
+            yearRef.current,
+            monthRef.current,
+            spendAccountIdRef.current,
+          );
+        }
+      } catch {
+        /* classify is best-effort on open */
+      } finally {
+        setClassifyingInbox(false);
+      }
+    },
+    [loadSpend],
+  );
+
+  const refreshAccountsRef = useRef<
+    (() => Promise<{ accounts: FinanceAccount[]; feeds: BankFeed[] } | null>) | null
+  >(null);
+
   const refreshAccounts = useCallback(async () => {
     try {
       const payload = await fetchAccounts();
@@ -221,6 +302,7 @@ export function FinancesHub({
       return null;
     }
   }, []);
+  refreshAccountsRef.current = refreshAccounts;
 
   useEffect(() => {
     let cancelled = false;
@@ -228,6 +310,7 @@ export function FinancesHub({
       if (cancelled || !payload || payload.feeds.length === 0) return;
       const nowMs = Date.now();
       if (nowMs - lastOpenSyncAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) {
+        void maybeClassifyDirtyInbox(payload.accounts);
         return;
       }
       lastOpenSyncAt = nowMs;
@@ -236,14 +319,16 @@ export function FinancesHub({
         .then((result) => {
           if (cancelled) return;
           setFreshness(result.freshness);
-          return refreshAccounts().then(() => {
-            if (!cancelled && tabRef.current === "spend") {
+          return refreshAccounts().then((next) => {
+            if (cancelled || !next) return;
+            if (tabRef.current === "spend") {
               void loadSpend(
                 yearRef.current,
                 monthRef.current,
                 spendAccountIdRef.current,
               );
             }
+            return maybeClassifyDirtyInbox(next.accounts);
           });
         })
         .catch(() => {
@@ -256,7 +341,7 @@ export function FinancesHub({
     return () => {
       cancelled = true;
     };
-  }, [refreshAccounts, loadSpend]);
+  }, [refreshAccounts, loadSpend, maybeClassifyDirtyInbox]);
 
   useEffect(() => {
     if (tab !== "spend") return;
@@ -299,9 +384,57 @@ export function FinancesHub({
     next.year > now.year ||
     (next.year === now.year && next.month > now.month);
 
+  const selectTab = (key: FinancesTab) => {
+    setTab(key);
+    if (key === "accounts") {
+      const hasTxnScope = Boolean(
+        txnFilters.from ||
+          txnFilters.to ||
+          txnFilters.inboxOnly ||
+          txnFilters.categoryId ||
+          txnFilters.groupId ||
+          txnFilters.groupName ||
+          txnFilters.accountId,
+      );
+      if (!hasTxnScope) {
+        const bounds = monthFilterBounds(year, month);
+        setTxnFilters({
+          ...txnFilters,
+          ...bounds,
+        });
+      }
+    }
+    writeHubUrl({ tab: key });
+  };
+
   const openTransactions = (filters: TransactionFilters = {}) => {
-    setTxnFilters(filters);
-    setTab("transactions");
+    const bounds = monthFilterBounds(year, month);
+    setTxnFilters({
+      ...bounds,
+      ...filters,
+      year: filters.year ?? bounds.year,
+      month: filters.month ?? bounds.month,
+    });
+    setTab("accounts");
+    writeHubUrl({
+      tab: "accounts",
+      extra: {
+        from: filters.from ?? bounds.from,
+        to: filters.to ?? bounds.to,
+        inboxOnly: filters.inboxOnly ? "1" : undefined,
+        categoryId: filters.categoryId,
+        accountId: filters.accountId,
+        groupId: filters.groupId,
+        groupName: filters.groupName,
+      },
+    });
+  };
+
+  const openInboxReview = () => {
+    openTransactions({
+      ...monthFilterBounds(year, month),
+      inboxOnly: true,
+    });
   };
 
   if (hasFeeds === null) {
@@ -326,6 +459,8 @@ export function FinancesHub({
     );
   }
 
+  const inboxSpent = summary?.inboxSpent ?? 0;
+
   return (
     <div className="flex flex-col gap-6">
       <nav
@@ -341,7 +476,7 @@ export function FinancesHub({
               type="button"
               role="tab"
               aria-selected={selected}
-              onClick={() => setTab(key)}
+              onClick={() => selectTab(key)}
               className={cn(
                 "shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
                 selected
@@ -367,6 +502,7 @@ export function FinancesHub({
               {freshnessLabel ? (
                 <p className="mt-1 text-xs text-muted-foreground">
                   {freshnessLabel}
+                  {classifyingInbox ? " · categorizing inbox…" : null}
                 </p>
               ) : null}
             </div>
@@ -397,6 +533,7 @@ export function FinancesHub({
                   onClick={() => {
                     setYear(prev.year);
                     setMonth(prev.month);
+                    writeHubUrl({ year: prev.year, month: prev.month });
                   }}
                   className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
@@ -413,6 +550,7 @@ export function FinancesHub({
                     if (nextDisabled) return;
                     setYear(next.year);
                     setMonth(next.month);
+                    writeHubUrl({ year: next.year, month: next.month });
                   }}
                   className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
                 >
@@ -421,6 +559,33 @@ export function FinancesHub({
               </nav>
             </div>
           </header>
+
+          {summary && inboxSpent > 0.0001 ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium text-foreground">
+                  {summary.inboxSpentLabel}
+                </span>{" "}
+                still needs a category and is not in the spend total above.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={openInboxReview}
+                  className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted"
+                >
+                  Review inbox
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTab("reconcile")}
+                  className="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
+                >
+                  Run classify
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {loadingSpend && !summary ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -453,7 +618,9 @@ export function FinancesHub({
                 </>
               ) : (
                 <p className="py-4 text-center text-sm text-muted-foreground">
-                  No spending this month.
+                  {inboxSpent > 0.0001
+                    ? "No categorized spending this month yet."
+                    : "No spending this month."}
                 </p>
               )}
               <SpendBillsSection
@@ -471,10 +638,25 @@ export function FinancesHub({
 
       {tab === "tax" ? <TaxPanel /> : null}
 
-      {tab === "transactions" ? (
+      {tab === "accounts" ? (
         <TransactionsRegister
           filters={txnFilters}
-          onFiltersChange={setTxnFilters}
+          onFiltersChange={(next) => {
+            setTxnFilters(next);
+            writeHubUrl({
+              tab: "accounts",
+              extra: {
+                from: next.from,
+                to: next.to,
+                accountId: next.accountId,
+                categoryId: next.categoryId,
+                inboxOnly: next.inboxOnly ? "1" : undefined,
+                groupId: next.groupId,
+                groupName: next.groupName,
+                q: next.q,
+              },
+            });
+          }}
         />
       ) : null}
 
@@ -482,10 +664,17 @@ export function FinancesHub({
         <ReconcilePanel
           accountId={reconcileAccountId}
           onAccountIdChange={setReconcileAccountId}
+          onClassified={() => {
+            void refreshAccounts().then(() => {
+              void loadSpend(
+                yearRef.current,
+                monthRef.current,
+                spendAccountIdRef.current,
+              );
+            });
+          }}
         />
       ) : null}
-
-      {tab === "tasks" ? <FinancesTasksPanel /> : null}
     </div>
   );
 }

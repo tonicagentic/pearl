@@ -69,15 +69,13 @@ export function FinancesCategoryScreen({
   const category = useMemo(() => {
     if (!summary) return null;
     if (isUncategorized) {
-      return (
-        summary.categories.find((c) => c.categoryId == null) ?? {
-          categoryId: null,
-          groupId: null,
-          name: "Uncategorized",
-          groupName: "Inbox",
-          amount: 0,
-        }
-      );
+      return {
+        categoryId: null,
+        groupId: null,
+        name: "Uncategorized",
+        groupName: "Inbox",
+        amount: summary.inboxSpent ?? 0,
+      };
     }
     return (
       summary.categories.find((c) => c.categoryId === categoryId) ?? null
@@ -86,7 +84,9 @@ export function FinancesCategoryScreen({
 
   const shareLabel =
     summary && category
-      ? percentLabel(category.amount, summary.totalSpent)
+      ? isUncategorized
+        ? "Needs review"
+        : percentLabel(category.amount, summary.totalSpent)
       : null;
 
   const filters = useMemo(() => {

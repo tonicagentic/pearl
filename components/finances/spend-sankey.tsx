@@ -25,6 +25,9 @@ const WIDTH = 720;
 const HEIGHT = 420;
 const NODE_WIDTH = 14;
 const NODE_PADDING = 18;
+/** Room for “Spent $…” on the left and group names + amounts on the right. */
+const LABEL_GUTTER_LEFT = 108;
+const LABEL_GUTTER_RIGHT = 176;
 
 function nodeFill(kind: SpendSankeyNode["kind"]) {
   switch (kind) {
@@ -75,8 +78,8 @@ export function SpendSankey({
       .nodePadding(NODE_PADDING)
       .nodeAlign(sankeyRight)
       .extent([
-        [8, 8],
-        [WIDTH - 8, HEIGHT - 8],
+        [LABEL_GUTTER_LEFT, 8],
+        [WIDTH - LABEL_GUTTER_RIGHT, HEIGHT - 8],
       ]);
 
     const input: SankeyGraph<SpendSankeyNode, SpendSankeyLink> = {

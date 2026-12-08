@@ -13,7 +13,7 @@ export default async function FinancesTransactionsRedirect({
 }) {
   const sp = await searchParams;
   const p = new URLSearchParams();
-  p.set("tab", "transactions");
+  p.set("tab", "accounts");
   for (const [key, value] of Object.entries(sp)) {
     if (key === "tab") continue;
     const v = Array.isArray(value) ? value[0] : value;

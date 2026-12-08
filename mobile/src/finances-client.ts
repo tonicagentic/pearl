@@ -40,6 +40,8 @@ export type MonthSpendSummary = {
   to: string;
   totalSpent: number;
   totalSpentLabel: string;
+  inboxSpent?: number;
+  inboxSpentLabel?: string;
   groups: MonthSpendGroup[];
   categories: MonthSpendCategory[];
   bills?: MonthSpendBill[];

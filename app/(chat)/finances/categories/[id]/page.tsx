@@ -92,21 +92,24 @@ async function ResolvedCategory({
 
   const summary = await getMonthSpendSummaryCached(viewer.id, year, month);
   const category = isUncategorized
-    ? summary.categories.find((c) => c.categoryId == null) ?? {
+    ? {
         categoryId: null,
         groupId: null,
         name: "Uncategorized",
         groupName: "Inbox",
-        amount: 0,
+        amount: summary.inboxSpent,
       }
     : summary.categories.find((c) => c.categoryId === id) ?? null;
 
   const name = category?.name ?? (isUncategorized ? "Uncategorized" : "Category");
   const amount = category?.amount ?? 0;
+  const shareBase = summary.totalSpent + summary.inboxSpent;
   const share =
-    summary.totalSpent < 0.0001
+    shareBase < 0.0001
       ? "0%"
-      : `${Math.round((amount / summary.totalSpent) * 100)}% of spend`;
+      : isUncategorized
+        ? "Needs review"
+        : `${Math.round((amount / summary.totalSpent) * 100)}% of spend`;
 
   // Ensure TransactionsRegister sees the right filters on this URL.
   const from = summary.from.slice(0, 10);

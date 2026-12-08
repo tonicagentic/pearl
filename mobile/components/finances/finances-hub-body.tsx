@@ -183,11 +183,45 @@ export function FinancesHubBody({
     (next.year === now.year && next.month > now.month);
 
   const openTransactions = (filters: FinancesTxnListFilters = {}) => {
-    setTxnFilters(filters);
+    const start = new Date(year, month - 1, 1);
+    const end = new Date(year, month, 1);
+    const monthFrom =
+      summary?.from?.slice(0, 10) ?? start.toISOString().slice(0, 10);
+    const monthTo =
+      summary?.to?.slice(0, 10) ?? end.toISOString().slice(0, 10);
+    setTxnFilters({
+      year: String(year),
+      month: String(month),
+      from: monthFrom,
+      to: monthTo,
+      ...filters,
+    });
     setTab("accounts");
   };
 
-  const subnav = <FinancesSubnav tab={tab} onTabChange={setTab} />;
+  const openInboxReview = () => {
+    openTransactions({ inboxOnly: "1" });
+  };
+
+  const onTabChange = (next: FinancesTab) => {
+    if (next === "accounts") {
+      const hasScope = Boolean(
+        txnFilters.from ||
+          txnFilters.to ||
+          txnFilters.inboxOnly ||
+          txnFilters.categoryId ||
+          txnFilters.groupId ||
+          txnFilters.accountId,
+      );
+      if (!hasScope) {
+        openTransactions({});
+        return;
+      }
+    }
+    setTab(next);
+  };
+
+  const subnav = <FinancesSubnav tab={tab} onTabChange={onTabChange} />;
   const horizontalPad = scrollable ? 20 : 0;
 
   if (tab === "accounts") {
@@ -338,6 +372,29 @@ export function FinancesHubBody({
             </Pressable>
           ) : summary ? (
             <View style={{ gap: 20 }}>
+              {(summary.inboxSpent ?? 0) > 0.0001 ? (
+                <View
+                  style={{
+                    borderWidth: 1,
+                    borderColor,
+                    borderRadius: 12,
+                    padding: 14,
+                    gap: 10,
+                  }}
+                >
+                  <Text variant="secondary" tone="muted">
+                    <Text weight="medium" style={{ color: foregroundColor }}>
+                      {summary.inboxSpentLabel ?? "Inbox"}
+                    </Text>{" "}
+                    still needs a category and is not in the spend total.
+                  </Text>
+                  <Pressable onPress={openInboxReview}>
+                    <Text variant="caption" weight="medium">
+                      Review inbox
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
               {graph && graph.nodes.length > 0 ? (
                 <>
                   <View
@@ -373,7 +430,9 @@ export function FinancesHubBody({
                 </>
               ) : (
                 <Text variant="body" tone="muted" className="py-4 text-center">
-                  No spending this month.
+                  {(summary.inboxSpent ?? 0) > 0.0001
+                    ? "No categorized spending this month yet."
+                    : "No spending this month."}
                 </Text>
               )}
               <SpendBillsSection

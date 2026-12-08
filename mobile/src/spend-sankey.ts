@@ -1,6 +1,6 @@
 import type { MonthSpendSummary } from "@/src/finances-client";
 
-export type SpendSankeyNodeKind = "spent" | "group" | "category";
+export type SpendSankeyNodeKind = "spent" | "group";
 
 export type SpendSankeyNode = {
   id: string;
@@ -82,6 +82,7 @@ export function financesGroupHref(opts: {
   return `/finances/group?${p.toString()}`;
 }
 
+/** High-level spend flow only: Spent → group. Categories stay in the list below. */
 export function buildSpendSankeyGraph(
   summary: MonthSpendSummary,
   opts?: { readonly accountId?: string | null },
@@ -116,12 +117,10 @@ export function buildSpendSankeyGraph(
     },
   ];
   const links: SpendSankeyLink[] = [];
-  const groupIdByKey = new Map<string, string>();
 
   for (const g of summary.groups) {
     if (g.amount < 0.0001) continue;
     const id = g.groupId ? `group:${g.groupId}` : `group-name:${g.name}`;
-    groupIdByKey.set(g.groupId ?? `name:${g.name}`, id);
     nodes.push({
       id,
       label: g.name,
@@ -136,29 +135,6 @@ export function buildSpendSankeyGraph(
       }),
     });
     links.push({ source: SPENT_ID, target: id, value: g.amount });
-  }
-
-  for (const c of summary.categories) {
-    if (c.amount < 0.0001) continue;
-    const groupKey = c.groupId ?? `name:${c.groupName}`;
-    const groupNodeId = groupIdByKey.get(groupKey);
-    if (!groupNodeId) continue;
-    const id = c.categoryId
-      ? `category:${c.categoryId}`
-      : `category-uncat:${c.name}`;
-    nodes.push({
-      id,
-      label: c.name,
-      amount: c.amount,
-      amountLabel: moneyLabel(c.amount),
-      kind: "category",
-      href: financesCategoryHref({
-        categoryId: c.categoryId,
-        year: summary.year,
-        month: summary.month,
-      }),
-    });
-    links.push({ source: groupNodeId, target: id, value: c.amount });
   }
 
   return {

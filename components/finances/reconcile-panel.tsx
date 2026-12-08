@@ -58,9 +58,11 @@ function groupByRule(items: UnclearedItem[]): RuleSection[] {
 export function ReconcilePanel({
   accountId = "",
   onAccountIdChange,
+  onClassified,
 }: {
   readonly accountId?: string;
   readonly onAccountIdChange?: (id: string) => void;
+  readonly onClassified?: () => void;
 } = {}) {
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [groups, setGroups] = useState<CategoryGroup[]>([]);
@@ -209,6 +211,7 @@ export function ReconcilePanel({
         `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
       );
       await reload(accountId);
+      onClassified?.();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not run classify.",
@@ -224,8 +227,8 @@ export function ReconcilePanel({
         <div>
           <h1 className="text-lg font-semibold">Reconcile</h1>
           <p className="text-sm text-muted-foreground">
-            Organized by bank rules. Run classify to apply rules, create
-            merchants, then auto-clear eligible lines.
+            Clear inbox and match the books. Run classify to apply bank rules
+            and merchants, then mark categorized lines cleared.
           </p>
         </div>
         <Button

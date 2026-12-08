@@ -153,7 +153,8 @@ export function FinancesReconcilePanel({
   return (
     <View className="gap-0 pb-2">
       <Text variant="body" tone="muted" className="mb-3">
-        Grouped by bank rules. Run classify to apply rules and auto-clear.
+        Clear inbox and match the books. Run classify to apply bank rules, then
+        mark categorized lines cleared.
       </Text>
 
       <Button

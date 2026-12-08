@@ -43,8 +43,12 @@ export type MonthSpendSummary = {
   label: string;
   from: string;
   to: string;
+  /** Categorized lifestyle spend only (excludes Inbox + pending). */
   totalSpent: number;
   totalSpentLabel: string;
+  /** Uncategorized / Inbox expense in the month (cleared from headline). */
+  inboxSpent: number;
+  inboxSpentLabel: string;
   groups: MonthSpendGroup[];
   categories: MonthSpendCategory[];
   bills: MonthSpendBill[];
@@ -57,7 +61,8 @@ export type MonthSpendSummary = {
 
 /**
  * Lean month spend rollup for the Finances Sankey: one groupBy + one category
- * lookup. Expense + tax_payment only — no full P&L / income lines.
+ * lookup. Settled expense on lifestyle groups only — Inbox and pending are
+ * tracked separately so the headline total is trustworthy.
  */
 export async function getMonthSpendSummary(input: {
   userId: string;
@@ -68,6 +73,17 @@ export async function getMonthSpendSummary(input: {
   return withUserDb(input.userId, () =>
     computeMonthSpendSummary(input.year, input.month, input.accountId),
   );
+}
+
+function isInboxCategory(opts: {
+  categoryId: string | null;
+  slug: string | null | undefined;
+  groupKind: string | null | undefined;
+}): boolean {
+  if (!opts.categoryId) return true;
+  if (opts.slug === "uncategorized") return true;
+  if (opts.groupKind === "inbox") return true;
+  return false;
 }
 
 async function computeMonthSpendSummary(
@@ -84,6 +100,7 @@ async function computeMonthSpendSummary(
     where: {
       date: { gte: start, lt: end },
       type: { in: ["expense", "tax_payment"] },
+      pending: false,
       ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
     },
     _sum: { amount: true },
@@ -105,7 +122,13 @@ async function computeMonthSpendSummary(
             name: true,
             slug: true,
             group: {
-              select: { id: true, name: true, slug: true, sortOrder: true },
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                kind: true,
+                sortOrder: true,
+              },
             },
           },
         });
@@ -117,6 +140,7 @@ async function computeMonthSpendSummary(
     name: string;
     groupName: string;
     groupSort: number;
+    groupKind: string | null;
     amount: number;
   };
 
@@ -131,7 +155,12 @@ async function computeMonthSpendSummary(
     if (cat?.slug === "transfers" || cat?.slug === "credit-card-payments") {
       continue;
     }
+    // Income / savings / debt / tax estimates are cash_only — not lifestyle spend.
+    if (cat && cat.group.kind === "cash_only") {
+      continue;
+    }
 
+    const groupKind = cat?.group.kind ?? "inbox";
     const groupName = cat?.group.name ?? "Inbox";
     const groupId = cat?.group.id ?? null;
     const name = cat?.name ?? "Uncategorized";
@@ -146,6 +175,7 @@ async function computeMonthSpendSummary(
         name,
         groupName,
         groupSort: cat?.group.sortOrder ?? 999,
+        groupKind,
         amount: amt,
       });
     }
@@ -155,11 +185,29 @@ async function computeMonthSpendSummary(
     (c) => c.amount > 0.0001,
   );
 
+  let inboxSpent = 0;
+  const lifestyleLines: Acc[] = [];
+  for (const c of categoryLines) {
+    if (
+      isInboxCategory({
+        categoryId: c.categoryId,
+        slug: c.categoryId
+          ? catById.get(c.categoryId)?.slug
+          : "uncategorized",
+        groupKind: c.groupKind,
+      })
+    ) {
+      inboxSpent += c.amount;
+      continue;
+    }
+    lifestyleLines.push(c);
+  }
+
   const groupMap = new Map<
     string,
     { groupId: string | null; name: string; amount: number; sort: number }
   >();
-  for (const c of categoryLines) {
+  for (const c of lifestyleLines) {
     const gKey = c.groupId ?? `name:${c.groupName}`;
     const prev = groupMap.get(gKey);
     if (prev) prev.amount += c.amount;
@@ -177,7 +225,7 @@ async function computeMonthSpendSummary(
     .sort((a, b) => b.amount - a.amount || a.sort - b.sort)
     .map(({ groupId, name, amount }) => ({ groupId, name, amount }));
 
-  const categoryOut = categoryLines
+  const categoryOut = lifestyleLines
     .sort((a, b) => b.amount - a.amount)
     .map(({ categoryId, groupId, name, groupName, amount }) => ({
       categoryId,
@@ -201,6 +249,7 @@ async function computeMonthSpendSummary(
         billId: { not: null },
         date: { gte: start, lt: end },
         type: { in: ["expense", "tax_payment"] },
+        pending: false,
         ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
       },
       _sum: { amount: true },
@@ -259,6 +308,8 @@ async function computeMonthSpendSummary(
     to: end.toISOString(),
     totalSpent,
     totalSpentLabel: formatMoney(totalSpent),
+    inboxSpent,
+    inboxSpentLabel: formatMoney(inboxSpent),
     groups,
     categories: categoryOut,
     bills: billLines,

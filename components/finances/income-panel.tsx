@@ -79,7 +79,7 @@ export function IncomePanel() {
         <div>
           <h1 className="text-lg font-semibold">Income</h1>
           <p className="text-sm text-muted-foreground">
-            {income?.period.label ?? year}
+            Year to date · {income?.period.label ?? year}
             {income ? ` · ${income.totals.totalIncomeLabel}` : null}
           </p>
         </div>

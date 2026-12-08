@@ -134,7 +134,9 @@ export function TransactionsRegister({
     filters.categoryId ||
       filters.groupId ||
       filters.groupName ||
-      filters.inboxOnly,
+      filters.inboxOnly ||
+      filters.from ||
+      filters.to,
   );
   const showAccountPicker = !accountId && !isDrilldown;
 
@@ -477,7 +479,7 @@ export function TransactionsRegister({
     return (
       <div className="flex flex-col gap-6">
         <header>
-          <h1 className="text-lg font-semibold">Transactions</h1>
+          <h1 className="text-lg font-semibold">Accounts</h1>
           <p className="text-sm text-muted-foreground">
             Choose an account to view its register.
           </p>
@@ -554,8 +556,7 @@ export function TransactionsRegister({
         </div>
         <div>
           <h1 className="text-lg font-semibold">
-            {selectedAccount?.name ??
-              (isDrilldown ? "Transactions" : "Transactions")}
+            {selectedAccount?.name ?? "Accounts"}
           </h1>
           <p className="text-sm text-muted-foreground">
             {selectedAccount
@@ -573,6 +574,18 @@ export function TransactionsRegister({
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
           />
+          <button
+            type="button"
+            aria-pressed={inboxOnly}
+            onClick={() => setParam("inboxOnly", inboxOnly ? "" : "1")}
+            className={
+              inboxOnly
+                ? "inline-flex h-9 items-center rounded-md border border-border/50 bg-muted px-3 text-sm font-medium"
+                : "inline-flex h-9 items-center rounded-md border px-3 text-sm text-muted-foreground hover:text-foreground"
+            }
+          >
+            Inbox
+          </button>
           <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
             From
             <input

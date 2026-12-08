@@ -117,11 +117,10 @@ export function FinancesIncomePanel() {
           <Text variant="body" weight="semibold">
             {year}
           </Text>
-          {income ? (
-            <Text variant="caption" style={{ color: mutedColor }}>
-              {income.period.label}
-            </Text>
-          ) : null}
+          <Text variant="caption" style={{ color: mutedColor }}>
+            Year to date
+            {income ? ` · ${income.period.label}` : null}
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"

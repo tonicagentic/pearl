@@ -1044,10 +1044,25 @@ export async function runDailyCategorizePass(
 
   const categories = await prisma.category.findMany({
     where: { isArchived: false },
-    select: { id: true, slug: true, name: true },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      group: { select: { slug: true, kind: true } },
+    },
   });
   const slugToId = new Map(categories.map((c) => [c.slug, c.id]));
   const idToSlug = new Map(categories.map((c) => [c.id, c.slug]));
+  const idToMeta = new Map(
+    categories.map((c) => [
+      c.id,
+      {
+        slug: c.slug,
+        groupSlug: c.group.slug,
+        groupKind: c.group.kind,
+      },
+    ]),
+  );
   const transfersId = slugToId.get("transfers");
   const ccPaymentsId = slugToId.get("credit-card-payments");
   const transferCategoryIds = new Set(
@@ -1313,13 +1328,27 @@ export async function runDailyCategorizePass(
     runId,
   });
 
-  for (const u of typeUpdates) {
-    if (!result.appliedDetails.some((d) => d.transactionId === u.transactionId)) {
-      continue;
-    }
+  const { txnTypeForCategoryMeta } = await import(
+    "@/lib/finance/txn-type-for-category"
+  );
+  const typeByTxn = new Map(typeUpdates.map((u) => [u.transactionId, u.type]));
+  for (const d of result.appliedDetails) {
+    const meta = idToMeta.get(d.categoryId);
+    const coerced = meta
+      ? txnTypeForCategoryMeta({
+          categorySlug: meta.slug,
+          groupSlug: meta.groupSlug,
+          groupKind: meta.groupKind,
+        })
+      : null;
+    const hinted = typeByTxn.get(d.transactionId);
+    const nextType = coerced ?? hinted ?? null;
+    if (!nextType) continue;
+    const row = inboxRows.find((t) => t.id === d.transactionId);
+    if (row && row.type === nextType) continue;
     await prisma.transaction.update({
-      where: { id: u.transactionId },
-      data: { type: u.type },
+      where: { id: d.transactionId },
+      data: { type: nextType },
     });
   }
 

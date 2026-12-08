@@ -283,6 +283,15 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     }
   }
 
+  // Chart placement wins when the client did not set type explicitly.
+  if (categoryId && nextType === undefined) {
+    const { txnTypeForCategoryId } = await import(
+      "@/lib/finance/txn-type-for-category"
+    );
+    const coerced = await txnTypeForCategoryId(categoryId);
+    if (coerced) nextType = coerced;
+  }
+
   if (categoryId || contactId || merchantId) {
     const { learnMerchantFromTxn } = await import(
       "@/lib/finance/api-v1-classify"

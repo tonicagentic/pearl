@@ -150,9 +150,15 @@ export function FinancesTransactionList({
   );
 
   const isDrilldown = Boolean(
-    filters.categoryId || filters.groupId || filters.groupName,
+    filters.categoryId ||
+      filters.groupId ||
+      filters.groupName ||
+      filters.inboxOnly ||
+      filters.from ||
+      filters.to,
   );
   const showAccountPicker = !effectiveFilters.accountId && !isDrilldown;
+  const inboxOnly = effectiveFilters.inboxOnly === "1";
 
   const pushFilters = useCallback(
     (next: FinancesTxnListFilters) => {
@@ -198,6 +204,7 @@ export function FinancesTransactionList({
     filters.groupId,
     filters.groupName,
     filters.accountId,
+    filters.inboxOnly,
     filters.from,
     filters.to,
     filters.q,
@@ -455,6 +462,27 @@ export function FinancesTransactionList({
         onChangeText={setSearchDraft}
         placeholder="Search transactions"
       />
+      <Pressable
+        onPress={() =>
+          pushFilters({
+            ...effectiveFilters,
+            inboxOnly: inboxOnly ? undefined : "1",
+          })
+        }
+        style={{
+          alignSelf: "flex-start",
+          borderWidth: 1,
+          borderColor,
+          borderRadius: 999,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          opacity: inboxOnly ? 1 : 0.7,
+        }}
+      >
+        <Text variant="caption" weight="medium">
+          Inbox
+        </Text>
+      </Pressable>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Text variant="caption" tone="muted">
