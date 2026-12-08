@@ -6,14 +6,12 @@ import {
 export type FinancesTab =
   | "spend"
   | "income"
-  | "tax"
   | "accounts"
   | "reconcile";
 
 export const FINANCES_TABS: readonly PillSubnavTab<FinancesTab>[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
-  { key: "tax", label: "Tax" },
   { key: "accounts", label: "Accounts" },
   { key: "reconcile", label: "Reconcile" },
 ] as const;

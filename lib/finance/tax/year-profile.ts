@@ -440,23 +440,27 @@ export async function ensureTaxYearParams(year: number) {
     tablesJson: JSON.stringify(tables),
   };
 
-  if (source) {
+  const notes = source
+    ? `Copied structure from ${source.year}; tables regenerated for ${year}.`
+    : `Seeded default tables for ${year}.`;
+
+  try {
     const created = await prisma.taxYearParams.create({
-      data: {
-        ...payload,
-        notes: `Copied structure from ${source.year}; tables regenerated for ${year}.`,
-      },
+      data: { ...payload, notes },
     });
     return { ok: true as const, created: true, params: created };
+  } catch (err) {
+    // Parallel Income tab loads can race on first seed — treat as already created.
+    const code =
+      err && typeof err === "object" && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (code === "P2002") {
+      const raced = await prisma.taxYearParams.findUnique({ where: { year } });
+      if (raced) return { ok: true as const, created: false, params: raced };
+    }
+    throw err;
   }
-
-  const created = await prisma.taxYearParams.create({
-    data: {
-      ...payload,
-      notes: `Seeded default tables for ${year}.`,
-    },
-  });
-  return { ok: true as const, created: true, params: created };
 }
 
 export async function yearsWithTaxData(): Promise<number[]> {

@@ -1,6 +1,21 @@
 import { prisma } from "./prisma";
 import { estimateTaxes } from "./tax-estimator";
-import { monthBounds } from "./money";
+import { formatMoney, monthBounds } from "./money";
+
+const MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 export type ReportPeriod =
   | { kind: "month"; year: number; month: number }
@@ -241,6 +256,50 @@ export async function incomeStatement(opts: {
     operatingNet: totalIncome - totalExpenses,
     netAfterTax: totalIncome - totalExpenses - totalTaxes,
   };
+}
+
+/** Per-month income totals for a calendar year (with running YTD). */
+export async function incomeMonthsForYear(
+  year: number,
+  entityId?: string,
+) {
+  const months = await Promise.all(
+    Array.from({ length: 12 }, async (_, i) => {
+      const month = i + 1;
+      const { start, end } = monthBounds(year, month);
+      const pnl = await incomeStatement({
+        from: start,
+        to: end,
+        entityId,
+      });
+      return {
+        month,
+        label: MONTH_SHORT[i]!,
+        totalIncome: pnl.totalIncome,
+        totalTaxes: pnl.totalTaxes,
+        operatingNet: pnl.operatingNet,
+        netAfterTax: pnl.netAfterTax,
+      };
+    }),
+  );
+
+  let ytdIncome = 0;
+  let ytdTaxes = 0;
+  return months.map((m) => {
+    ytdIncome += m.totalIncome;
+    ytdTaxes += m.totalTaxes;
+    return {
+      ...m,
+      ytdIncome,
+      ytdTaxes,
+      totalIncomeLabel: formatMoney(m.totalIncome),
+      totalTaxesLabel: formatMoney(m.totalTaxes),
+      operatingNetLabel: formatMoney(m.operatingNet, { signed: true }),
+      netAfterTaxLabel: formatMoney(m.netAfterTax, { signed: true }),
+      ytdIncomeLabel: formatMoney(ytdIncome),
+      ytdTaxesLabel: formatMoney(ytdTaxes),
+    };
+  });
 }
 
 export async function taxPaymentsLedger(year: number) {

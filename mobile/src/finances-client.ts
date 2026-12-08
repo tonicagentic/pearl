@@ -1000,6 +1000,23 @@ export type IncomeStatementLine = {
   amountLabel: string;
 };
 
+export type IncomeMonthRow = {
+  month: number;
+  label: string;
+  totalIncome: number;
+  totalTaxes: number;
+  operatingNet: number;
+  netAfterTax: number;
+  ytdIncome: number;
+  ytdTaxes: number;
+  totalIncomeLabel: string;
+  totalTaxesLabel: string;
+  operatingNetLabel: string;
+  netAfterTaxLabel: string;
+  ytdIncomeLabel: string;
+  ytdTaxesLabel: string;
+};
+
 export type IncomeStatementPayload = {
   period: { kind: string; label: string; from: string; to: string };
   totals: {
@@ -1018,6 +1035,7 @@ export type IncomeStatementPayload = {
   expenses: IncomeStatementLine[];
   taxes: IncomeStatementLine[];
   expenseGroups: { name: string; amount: number; amountLabel: string }[];
+  months?: IncomeMonthRow[];
 };
 
 export type TaxSummaryPayload = {
@@ -1025,6 +1043,36 @@ export type TaxSummaryPayload = {
   years: number[];
   hasParams: boolean;
   paramsHint: string | null;
+  byKind?: {
+    kind: string;
+    label: string;
+    income: number;
+    incomeLabel: string;
+    tax: number;
+    taxLabel: string;
+  }[];
+  byCharacter?: {
+    character: string;
+    kind: string;
+    kindLabel: string;
+    label: string;
+    income: number;
+    incomeLabel: string;
+    tax: number;
+    taxLabel: string;
+  }[];
+  owedCurve?: {
+    month: number;
+    label: string;
+    expectedTotal: number;
+    expectedTotalLabel: string;
+    stacks: {
+      kind: string;
+      label: string;
+      amount: number;
+      amountLabel: string;
+    }[];
+  }[];
   liability: {
     federal: number;
     state: number;
@@ -1095,6 +1143,22 @@ export async function fetchIncomeStatement(
   const params = new URLSearchParams({
     period: "ytd",
     year: String(year),
+  });
+  const response = await fetch(
+    `${AGENT_URL}/api/v1/income-statement?${params}`,
+    { headers: authHeaders() },
+  );
+  return readJson<IncomeStatementPayload>(response);
+}
+
+export async function fetchIncomeStatementMonth(
+  year: number,
+  month: number,
+): Promise<IncomeStatementPayload> {
+  const params = new URLSearchParams({
+    period: "month",
+    year: String(year),
+    month: String(month),
   });
   const response = await fetch(
     `${AGENT_URL}/api/v1/income-statement?${params}`,

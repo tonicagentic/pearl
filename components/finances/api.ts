@@ -1050,6 +1050,23 @@ export type IncomeStatementLine = {
   amountLabel: string;
 };
 
+export type IncomeMonthRow = {
+  month: number;
+  label: string;
+  totalIncome: number;
+  totalTaxes: number;
+  operatingNet: number;
+  netAfterTax: number;
+  ytdIncome: number;
+  ytdTaxes: number;
+  totalIncomeLabel: string;
+  totalTaxesLabel: string;
+  operatingNetLabel: string;
+  netAfterTaxLabel: string;
+  ytdIncomeLabel: string;
+  ytdTaxesLabel: string;
+};
+
 export type IncomeStatementPayload = {
   period: { kind: string; label: string; from: string; to: string };
   totals: {
@@ -1068,6 +1085,7 @@ export type IncomeStatementPayload = {
   expenses: IncomeStatementLine[];
   taxes: IncomeStatementLine[];
   expenseGroups: { name: string; amount: number; amountLabel: string }[];
+  months?: IncomeMonthRow[];
 };
 
 export type TaxSummaryPayload = {
@@ -1137,12 +1155,53 @@ export type TaxSummaryPayload = {
     filingStatus: string;
     residentState: string;
   };
+  byKind?: {
+    kind: string;
+    label: string;
+    income: number;
+    incomeLabel: string;
+    tax: number;
+    taxLabel: string;
+  }[];
+  byCharacter?: {
+    character: string;
+    kind: string;
+    kindLabel: string;
+    label: string;
+    income: number;
+    incomeLabel: string;
+    tax: number;
+    taxLabel: string;
+  }[];
+  owedCurve?: {
+    month: number;
+    label: string;
+    expectedTotal: number;
+    expectedTotalLabel: string;
+    stacks: {
+      kind: string;
+      label: string;
+      amount: number;
+      amountLabel: string;
+    }[];
+  }[];
 };
 
 export async function fetchIncomeStatement(year: number) {
   const params = new URLSearchParams({
     period: "ytd",
     year: String(year),
+  });
+  return readJson<IncomeStatementPayload>(
+    await fetch(`/api/v1/income-statement?${params}`, { cache: "no-store" }),
+  );
+}
+
+export async function fetchIncomeStatementMonth(year: number, month: number) {
+  const params = new URLSearchParams({
+    period: "month",
+    year: String(year),
+    month: String(month),
   });
   return readJson<IncomeStatementPayload>(
     await fetch(`/api/v1/income-statement?${params}`, { cache: "no-store" }),

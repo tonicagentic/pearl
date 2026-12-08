@@ -5,6 +5,7 @@ import {
   parseTablesJson,
   statusOrSingle,
   type TaxComputation,
+  type TaxComputeInput,
   type TaxCapitalLine,
   type TaxIncomeLine,
 } from "./tax";
@@ -38,14 +39,23 @@ function isStateJurisdiction(j: string | null | undefined, state: string) {
   return false;
 }
 
-export async function computeTaxesForYear(
+export type TaxComputeBundle = {
+  input: TaxComputeInput;
+  computation: TaxComputation;
+};
+
+/** Load params + activities and run the year tax engine (or null if profile missing). */
+export async function loadTaxComputeBundle(
   year: number,
-): Promise<TaxComputation | null> {
+): Promise<TaxComputeBundle | null> {
   const profile = await prisma.taxProfile.findFirst();
+  const { ensureTaxYearParams, getOrCreateTaxYearProfile } = await import(
+    "./tax/year-profile"
+  );
+  await ensureTaxYearParams(year);
   const params = await prisma.taxYearParams.findUnique({ where: { year } });
   if (!profile || !params) return null;
 
-  const { getOrCreateTaxYearProfile } = await import("./tax/year-profile");
   const { planOverlapsYear, premiumInYear } = await import("./health-plans");
   const [activities, events, allHealthPlans, capitalGains, yearProfile, bizExpenses] =
     await Promise.all([
@@ -177,7 +187,7 @@ export async function computeTaxesForYear(
     )
     .reduce((s, e) => s + e.amount, 0);
 
-  const computation = computeTaxes({
+  const input: TaxComputeInput = {
     year,
     filingStatus,
     residentState,
@@ -207,7 +217,9 @@ export async function computeTaxesForYear(
     priorYearFederalTax: yearProfile.priorYearFederalTax,
     priorYearStateTax: yearProfile.priorYearStateTax,
     priorYearLocalTax: yearProfile.priorYearLocalTax,
-  });
+  };
+
+  const computation = computeTaxes(input);
 
   computation.legacy.healthDeductionSource = healthSource;
   if (healthSource === "plans") {
@@ -220,7 +232,14 @@ export async function computeTaxesForYear(
     }
   }
 
-  return computation;
+  return { input, computation };
+}
+
+export async function computeTaxesForYear(
+  year: number,
+): Promise<TaxComputation | null> {
+  const bundle = await loadTaxComputeBundle(year);
+  return bundle?.computation ?? null;
 }
 
 /** Federal 1040-ES / state approximate due dates for a calendar year. */

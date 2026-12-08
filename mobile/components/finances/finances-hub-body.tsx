@@ -16,7 +16,6 @@ import {
   FinancesSubnav,
   type FinancesTab,
 } from "@/components/finances/finances-subnav";
-import { FinancesTaxPanel } from "@/components/finances/finances-tax-panel";
 import {
   FinancesTransactionList,
   type FinancesTxnListFilters,
@@ -41,10 +40,16 @@ import { buildSpendSankeyGraph } from "@/src/spend-sankey";
 const FINANCES_TAB_KEYS = new Set<FinancesTab>([
   "spend",
   "income",
-  "tax",
   "accounts",
   "reconcile",
 ]);
+
+function parseFinancesTab(raw: string | undefined): FinancesTab | null {
+  if (!raw) return null;
+  if (raw === "tax") return "income";
+  if (!FINANCES_TAB_KEYS.has(raw as FinancesTab)) return null;
+  return raw as FinancesTab;
+}
 
 function paramOne(
   value: string | string[] | undefined,
@@ -119,8 +124,9 @@ export function FinancesHubBody({
     if (!hasTxnDeepLink) return;
     appliedDeepLink.current = true;
 
-    if (tabParam && FINANCES_TAB_KEYS.has(tabParam as FinancesTab)) {
-      setTab(tabParam as FinancesTab);
+    const parsedTab = parseFinancesTab(tabParam);
+    if (parsedTab) {
+      setTab(parsedTab);
     } else if (from || to || accountId) {
       setTab("accounts");
     }
@@ -450,7 +456,6 @@ export function FinancesHubBody({
 
       {tab === "income" ? <FinancesIncomePanel /> : null}
 
-      {tab === "tax" ? <FinancesTaxPanel /> : null}
 
       {tab === "reconcile" ? <FinancesReconcilePanel /> : null}
     </>

@@ -68,7 +68,9 @@ export async function collapseImportPlaidDuplicates(opts?: {
       categoryId: true,
       type: true,
       why: true,
-      category: { select: { slug: true, kind: true } },
+      category: {
+        select: { slug: true, group: { select: { kind: true } } },
+      },
     },
   });
 
@@ -90,11 +92,11 @@ export async function collapseImportPlaidDuplicates(opts?: {
     const keepIsInbox =
       !keep.categoryId ||
       keep.category?.slug === "uncategorized" ||
-      keep.category?.kind === "inbox";
+      keep.category?.group.kind === "inbox";
     const dropHasRealCategory =
       Boolean(drop.categoryId) &&
       drop.category?.slug !== "uncategorized" &&
-      drop.category?.kind !== "inbox";
+      drop.category?.group.kind !== "inbox";
 
     if (keepIsInbox && dropHasRealCategory) {
       await prisma.transaction.update({

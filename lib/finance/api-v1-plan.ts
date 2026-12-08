@@ -19,6 +19,7 @@ import {
 } from "@/lib/finance/vehicles";
 import { formatHomeLocality } from "@/lib/finance/homes";
 import {
+  incomeMonthsForYear,
   incomeStatement,
   parseReportPeriod,
   periodBounds,
@@ -42,10 +43,11 @@ export async function buildIncomeStatementPayload(
   const sp = Object.fromEntries(searchParams.entries());
   const period = parseReportPeriod(sp);
   const bounds = periodBounds(period);
+  const entity = entityId ?? sp.entityId;
   const pnl = await incomeStatement({
     from: bounds.from,
     to: bounds.to,
-    entityId: entityId ?? sp.entityId,
+    entityId: entity,
   });
 
   const line = (
@@ -73,6 +75,11 @@ export async function buildIncomeStatementPayload(
     }))
     .sort((a, b) => b.amount - a.amount);
 
+  const months =
+    period.kind === "ytd"
+      ? await incomeMonthsForYear(period.year, entity ?? undefined)
+      : undefined;
+
   return {
     period: {
       kind: period.kind,
@@ -96,6 +103,7 @@ export async function buildIncomeStatementPayload(
     expenses: pnl.expenses.map((l) => line(l)),
     taxes: pnl.taxes.map((l) => line(l)),
     expenseGroups,
+    ...(months ? { months } : {}),
   };
 }
 

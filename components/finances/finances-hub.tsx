@@ -11,7 +11,6 @@ import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
-import { TaxPanel } from "@/components/finances/tax-panel";
 import { TransactionsRegister } from "@/components/finances/transactions-register";
 import {
   fetchAccounts,
@@ -36,14 +35,12 @@ import { cn } from "@/lib/utils";
 export type FinancesTab =
   | "spend"
   | "income"
-  | "tax"
   | "accounts"
   | "reconcile";
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
-  { key: "tax", label: "Tax" },
   { key: "accounts", label: "Accounts" },
   { key: "reconcile", label: "Reconcile" },
 ] as const;
@@ -110,6 +107,8 @@ function parseTab(raw: string | null): FinancesTab | null {
   if (!raw) return null;
   // Legacy deep links used `transactions`; Tasks tab was removed.
   if (raw === "transactions") return "accounts";
+  // Former Tax tab folded into Income.
+  if (raw === "tax") return "income";
   if (!TAB_KEYS.has(raw)) return null;
   return raw as FinancesTab;
 }
@@ -635,8 +634,6 @@ export function FinancesHub({
       ) : null}
 
       {tab === "income" ? <IncomePanel /> : null}
-
-      {tab === "tax" ? <TaxPanel /> : null}
 
       {tab === "accounts" ? (
         <TransactionsRegister

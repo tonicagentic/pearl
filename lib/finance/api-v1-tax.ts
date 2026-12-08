@@ -1,8 +1,18 @@
 import { format } from "date-fns";
-import { estimateDueDates, computeTaxesForYear } from "@/lib/finance/tax-estimator";
+import {
+  estimateDueDates,
+  loadTaxComputeBundle,
+} from "@/lib/finance/tax-estimator";
 import { formatMoney } from "@/lib/finance/money";
 import { prisma, safeFindMany } from "@/lib/finance/prisma";
+import { incomeMonthsForYear } from "@/lib/finance/reports";
 import {
+  allocateTaxByCharacter,
+  buildExpectedOwedCurve,
+  rollupTaxByKind,
+} from "@/lib/finance/tax/allocate-by-character";
+import {
+  ensureTaxYearParams,
   getOrCreateTaxYearProfile,
   last4FromEnc,
   listBlankPresence,
@@ -43,9 +53,12 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
   const dataYears = await yearsWithTaxData();
   const years = listSelectableTaxYears({ fromData: dataYears });
 
-  const [computation, profile, yearProfile, activities, events, params] =
+  // Seed code defaults when this year has no rates row yet.
+  await ensureTaxYearParams(year);
+
+  const [bundle, profile, yearProfile, activities, events, params, months] =
     await Promise.all([
-      computeTaxesForYear(year),
+      loadTaxComputeBundle(year),
       prisma.taxProfile.findFirst(),
       getOrCreateTaxYearProfile(year),
       prisma.taxActivity.findMany({
@@ -55,7 +68,9 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
       }),
       prisma.taxEvent.findMany({ where: { year }, orderBy: { date: "asc" } }),
       prisma.taxYearParams.findUnique({ where: { year } }),
+      incomeMonthsForYear(year),
     ]);
+  const computation = bundle?.computation ?? null;
 
   const dues = estimateDueDates(year);
 
@@ -138,6 +153,30 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
 
   const fileDue = originalFilingDeadline(year);
   const extensionDue = extensionFilingDeadline(year);
+
+  let byCharacter: ReturnType<typeof allocateTaxByCharacter> = [];
+  let byKind: ReturnType<typeof rollupTaxByKind> = [];
+  let owedCurve: ReturnType<typeof buildExpectedOwedCurve> = [];
+  if (bundle != null) {
+    try {
+      byCharacter = allocateTaxByCharacter(bundle.input, bundle.computation);
+      byKind = rollupTaxByKind(byCharacter);
+      owedCurve = buildExpectedOwedCurve({
+        byKind,
+        monthIncomes: months.map((m) => ({
+          month: m.month,
+          label: m.label,
+          ytdIncome: m.ytdIncome,
+        })),
+        year,
+      });
+    } catch {
+      // Keep liability/timeline even if attribution chart fails.
+      byCharacter = [];
+      byKind = [];
+      owedCurve = [];
+    }
+  }
 
   return {
     year,
@@ -227,6 +266,36 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
     })),
     limitations: computation?.limitations ?? [],
     notes: computation?.legacy.notes ?? [],
+    byKind: byKind.map((row) => ({
+      kind: row.kind,
+      label: row.label,
+      income: row.income,
+      incomeLabel: formatMoney(row.income),
+      tax: row.tax,
+      taxLabel: formatMoney(row.tax),
+    })),
+    byCharacter: byCharacter.map((row) => ({
+      character: row.character,
+      kind: row.kind,
+      kindLabel: row.kindLabel,
+      label: row.label,
+      income: row.income,
+      incomeLabel: formatMoney(row.income),
+      tax: row.tax,
+      taxLabel: formatMoney(row.tax),
+    })),
+    owedCurve: owedCurve.map((point) => ({
+      month: point.month,
+      label: point.label,
+      expectedTotal: point.expectedTotal,
+      expectedTotalLabel: formatMoney(point.expectedTotal),
+      stacks: point.stacks.map((s) => ({
+        kind: s.kind,
+        label: s.label,
+        amount: s.amount,
+        amountLabel: formatMoney(s.amount),
+      })),
+    })),
   };
 }
 
