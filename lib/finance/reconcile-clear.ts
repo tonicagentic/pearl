@@ -46,7 +46,11 @@ export function hasAutoClearTrustSignal(input: {
   now?: Date;
   settleDays?: number;
 }): boolean {
-  if (input.type === "transfer" && input.categorySlug === "transfers") {
+  if (
+    input.type === "transfer" &&
+    (input.categorySlug === "transfers" ||
+      input.categorySlug === "credit-card-payments")
+  ) {
     return true;
   }
   if ((input.plaidTxnId ?? "").startsWith("import:")) {

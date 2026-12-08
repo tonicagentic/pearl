@@ -168,7 +168,7 @@ export function FinancesReconcilePanel({
           void runFinanceClassify()
             .then((result) => {
               setSummary(
-                `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
+                `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · transfers ${result.transfers?.pairedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
               );
               setSelected(new Set());
               return refresh();

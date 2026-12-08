@@ -5,6 +5,7 @@ import {
 import { runBillMatchPass } from "@/lib/finance/bill-match";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { withUserDb } from "@/lib/finance/db";
+import { pairTransferLegs } from "@/lib/finance/transfer-pair";
 
 export async function POST(request: Request) {
   const session = await requirePearlSession(request);
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
       const runId = `manual-${Date.now()}`;
       const categorize = await runDailyCategorizePass(runId);
       const billMatch = await runBillMatchPass();
+      const transfers = await pairTransferLegs();
       const reconcile = await runDailyReconcilePass(runId);
       return Response.json({
         runId,
@@ -24,6 +26,10 @@ export async function POST(request: Request) {
         billMatch: {
           checked: billMatch.checked,
           matchedCount: billMatch.matchedCount,
+        },
+        transfers: {
+          checked: transfers.checked,
+          pairedCount: transfers.pairedCount,
         },
         reconcile: {
           checked: reconcile.checked,

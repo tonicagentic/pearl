@@ -208,7 +208,7 @@ export function ReconcilePanel({
     try {
       const result = await runFinanceClassify();
       setSummary(
-        `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
+        `Categorized ${result.categorize.appliedCount} of ${result.categorize.inboxCount} · bills ${result.billMatch?.matchedCount ?? 0} · transfers ${result.transfers?.pairedCount ?? 0} · cleared ${result.reconcile.clearedCount}`,
       );
       await reload(accountId);
       onClassified?.();

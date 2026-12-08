@@ -79,6 +79,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         billId: t.billId ?? null,
         bill: t.bill ? { id: t.bill.id, name: t.bill.name } : null,
         trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
+        transferPairId: t.transferPairId ?? null,
         pending: t.pending,
       };
 

@@ -1016,6 +1016,7 @@ export const financeTransactions = finance.table(
     index("transactions_merchant_id_idx").on(t.merchantId),
     index("transactions_account_date_idx").on(t.accountId, t.date),
     index("transactions_counterparty_account_id_idx").on(t.counterpartyAccountId),
+    index("transactions_transfer_pair_id_idx").on(t.transferPairId),
     index("transactions_trip_id_idx").on(t.tripId),
     index("transactions_bill_id_idx").on(t.billId),
   ]

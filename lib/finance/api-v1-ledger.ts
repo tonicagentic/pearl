@@ -243,7 +243,14 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
 
   const existing = await prisma.transaction.findUnique({
     where: { id },
-    select: { id: true, memo: true, date: true, accountId: true, type: true },
+    select: {
+      id: true,
+      memo: true,
+      date: true,
+      accountId: true,
+      type: true,
+      transferPairId: true,
+    },
   });
   if (!existing) throw new Error("Transaction not found");
 
@@ -281,6 +288,11 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     if (existing.type === "transfer") {
       nextType = "expense";
     }
+  }
+
+  if (counterpartyAccountId === null && existing.transferPairId) {
+    const { clearTransferPair } = await import("@/lib/finance/transfer-pair");
+    await clearTransferPair({ transactionId: id });
   }
 
   // Chart placement wins when the client did not set type explicitly.
@@ -356,6 +368,16 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     counterpartyAccountId !== undefined
   ) {
     revalidateFinanceSpend(getUserId(), [updated.date]);
+  }
+
+  if (counterpartyAccountId) {
+    const { pairTransactionWithCounterparty } = await import(
+      "@/lib/finance/transfer-pair"
+    );
+    await pairTransactionWithCounterparty({
+      transactionId: id,
+      counterpartyAccountId,
+    });
   }
 
   return updated;

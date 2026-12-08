@@ -425,6 +425,7 @@ export function TransactionsRegister({
         merchant: result.item.merchant ?? null,
         billId: result.item.billId ?? null,
         bill: result.item.bill ?? null,
+        transferPairId: result.item.transferPairId ?? null,
         counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
@@ -659,12 +660,18 @@ export function TransactionsRegister({
                           {row.memo || "Untitled"}
                         </div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {row.counterpartyAccount?.name
-                            ? `Transfer → ${row.counterpartyAccount.name}`
-                            : row.merchant?.name
-                              ? `Merchant ${row.merchant.name}`
-                              : statusLabel(row.status)}
-                          {!row.counterpartyAccount?.name && row.category?.name
+                          {row.transferPairId
+                            ? row.counterpartyAccount?.name
+                              ? `Paired transfer → ${row.counterpartyAccount.name}`
+                              : "Paired transfer"
+                            : row.counterpartyAccount?.name
+                              ? `Transfer → ${row.counterpartyAccount.name}`
+                              : row.merchant?.name
+                                ? `Merchant ${row.merchant.name}`
+                                : statusLabel(row.status)}
+                          {!row.counterpartyAccount?.name &&
+                          !row.transferPairId &&
+                          row.category?.name
                             ? ` · What ${
                                 row.category.code
                                   ? `${row.category.code} ${row.category.name}`
@@ -823,6 +830,12 @@ export function TransactionsRegister({
                         </option>
                       ))}
                   </select>
+                  {detail.transferPairId ? (
+                    <span className="text-xs text-muted-foreground">
+                      Paired transfer — clearing “Transfer to…” unlinks both
+                      legs.
+                    </span>
+                  ) : null}
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-xs text-muted-foreground">

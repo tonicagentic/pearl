@@ -1701,6 +1701,8 @@ export async function runClassifyAfterLedgerChange(
   const categorize = await runDailyCategorizePass(runId);
   const { runBillMatchPass } = await import("@/lib/finance/bill-match");
   const billMatch = await runBillMatchPass();
+  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
+  const transfers = await pairTransferLegs();
   const reconcile = await runDailyReconcilePass(runId);
   return {
     runId,
@@ -1711,6 +1713,10 @@ export async function runClassifyAfterLedgerChange(
     billMatch: {
       checked: billMatch.checked,
       matchedCount: billMatch.matchedCount,
+    },
+    transfers: {
+      checked: transfers.checked,
+      pairedCount: transfers.pairedCount,
     },
     reconcile: {
       checked: reconcile.checked,
@@ -1747,6 +1753,8 @@ export async function runDailyBooksPass(
   const billMatch = await runBillMatchPass({
     limit: opts?.reconcileLimit ?? 500,
   });
+  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
+  const transfers = await pairTransferLegs();
   const reconcile = await runDailyReconcilePass(id, {
     limit: opts?.reconcileLimit ?? 500,
   });
@@ -1760,12 +1768,13 @@ export async function runDailyBooksPass(
         : `Plaid: ${sync.okCount}/${sync.itemCount} item(s) ok.`,
       `Categorize: applied ${categorize.appliedCount} of ${categorize.inboxCount} inbox.`,
       `Bills: matched ${billMatch.matchedCount} of ${billMatch.checked}.`,
+      `Transfers: paired ${transfers.pairedCount} of ${transfers.checked} legs.`,
       `Reconcile: cleared ${reconcile.clearedCount} of ${reconcile.checked} uncleared.`,
     ].join(" "),
     confidence: 1,
     status: "applied",
     runId: id,
-    payload: { sync, categorize, billMatch, reconcile },
+    payload: { sync, categorize, billMatch, transfers, reconcile },
   });
 
   return {
@@ -1773,6 +1782,7 @@ export async function runDailyBooksPass(
     sync,
     categorize,
     billMatch,
+    transfers,
     reconcile,
     insightId: summary.id,
   };

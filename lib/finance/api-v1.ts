@@ -180,6 +180,7 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
         : null,
       billId: t.billId ?? null,
       bill: t.bill ? { id: t.bill.id, name: t.bill.name } : null,
+      transferPairId: t.transferPairId ?? null,
       counterpartyAccount: t.counterpartyAccount
         ? {
             id: t.counterpartyAccount.id,

@@ -408,6 +408,7 @@ export function FinancesTransactionList({
         merchant: result.item.merchant ?? null,
         billId: result.item.billId ?? null,
         bill: result.item.bill ?? null,
+        transferPairId: result.item.transferPairId ?? null,
         counterpartyAccount: result.item.counterpartyAccount ?? null,
         why: result.item.why ?? null,
         status:
@@ -692,6 +693,11 @@ export function FinancesTransactionList({
                       ))}
                   </View>
                 </ScrollView>
+                {detail.transferPairId ? (
+                  <Text variant="caption" tone="muted">
+                    Paired transfer — clearing Transfer to… unlinks both legs.
+                  </Text>
+                ) : null}
               </View>
               <View style={{ gap: 6 }}>
                 <Text variant="caption" tone="muted">
@@ -1016,14 +1022,20 @@ export function FinancesTransactionList({
                 {item.memo?.trim() || "Untitled"}
               </Text>
               <Text variant="secondary" tone="muted" numberOfLines={1}>
-                {item.counterpartyAccount?.name
-                  ? `Transfer → ${item.counterpartyAccount.name}`
-                  : item.merchant?.name
-                    ? `Merchant ${item.merchant.name}`
-                    : item.status
-                      ? statusLabel(item.status)
-                      : ""}
-                {!item.counterpartyAccount?.name && item.category?.name
+                {item.transferPairId
+                  ? item.counterpartyAccount?.name
+                    ? `Paired transfer → ${item.counterpartyAccount.name}`
+                    : "Paired transfer"
+                  : item.counterpartyAccount?.name
+                    ? `Transfer → ${item.counterpartyAccount.name}`
+                    : item.merchant?.name
+                      ? `Merchant ${item.merchant.name}`
+                      : item.status
+                        ? statusLabel(item.status)
+                        : ""}
+                {!item.counterpartyAccount?.name &&
+                !item.transferPairId &&
+                item.category?.name
                   ? ` · What ${
                       item.category.code
                         ? `${item.category.code} ${item.category.name}`

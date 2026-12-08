@@ -96,6 +96,7 @@ export type RegisterTransaction = {
   merchant?: { id: string; name: string } | null;
   billId?: string | null;
   bill?: { id: string; name: string } | null;
+  transferPairId?: string | null;
   counterpartyAccount?: { id: string; name: string; type: string } | null;
 };
 
@@ -587,6 +588,7 @@ export async function runFinanceClassify() {
     runId: string;
     categorize: { inboxCount: number; appliedCount: number };
     billMatch?: { checked: number; matchedCount: number };
+    transfers?: { checked: number; pairedCount: number };
     reconcile: { checked: number; clearedCount: number };
   }>(
     await fetch("/api/v1/finances/run-classify", {
