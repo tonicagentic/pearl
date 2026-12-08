@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, View, useColorScheme } from "react-native";
 import { router, usePathname } from "expo-router";
 import { runOnJS } from "react-native-reanimated";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   FolderKanbanIcon,
   HomeIcon,
@@ -25,9 +26,16 @@ import {
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { Icon } from "@/components/ui/icon";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /** Icon row above the home indicator. Composer closed-padding adds this. */
 export const HOME_TAB_BAR_ROW = 48;
+
+/**
+ * How far list content dissolves above the icon row. Chat keeps this at
+ * zero so the fade stays inside the bar and does not cover the composer.
+ */
+export const HOME_TAB_BAR_FADE = 56;
 
 export function homeTabBarHeight(bottomInset: number): number {
   return HOME_TAB_BAR_ROW + Math.max(bottomInset, 8);
@@ -72,6 +80,95 @@ export function tabBarInsetForPath(pathname: string): number {
   if (path.startsWith("/settings") || path.startsWith("/sign-in")) return 0;
   if (isEditorPath(path)) return 0;
   return HOME_TAB_BAR_ROW;
+}
+
+function useKeyboardOpen(): boolean {
+  const [keyboardOpen, setKeyboardOpen] = useState(() =>
+    KeyboardController.isVisible(),
+  );
+  const syncKeyboard = useCallback((open: boolean) => {
+    setKeyboardOpen(open);
+  }, []);
+
+  useKeyboardHandler(
+    {
+      onStart: (event) => {
+        "worklet";
+        runOnJS(syncKeyboard)(event.height > 0);
+      },
+      onEnd: (event) => {
+        "worklet";
+        runOnJS(syncKeyboard)(event.height > 0);
+      },
+    },
+    [syncKeyboard],
+  );
+
+  return keyboardOpen;
+}
+
+function composerCoversTabBar(
+  pathname: string,
+  page: HomeOverviewPage,
+): boolean {
+  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
+  if (path === "/chat") return true;
+  return path === "/" && page === "chat";
+}
+
+/**
+ * Bottom scrim for the floating tab bar. Lists dissolve above the icons;
+ * chat keeps the fade inside the bar so it does not cover the composer.
+ * Mount it under the drawer dim so an open menu washes the fade too.
+ */
+export function HomeTabBarScrim({
+  suppressed = false,
+}: {
+  readonly suppressed?: boolean;
+}) {
+  const pathname = usePathname();
+  const { page } = useHomeOverview();
+  const insets = useSafeAreaInsets();
+  const background = usePearlScreenBackground();
+  const keyboardOpen = useKeyboardOpen();
+  const hidden = suppressed || keyboardOpen || isEditorPath(pathname);
+
+  if (hidden) return null;
+
+  const paddingBottom = Math.max(insets.bottom, 8);
+  const lead = composerCoversTabBar(pathname, page) ? 0 : HOME_TAB_BAR_FADE;
+  const height = lead + HOME_TAB_BAR_ROW + paddingBottom;
+  // Opaque by the time content reaches the icon glyphs.
+  const fadeEnd = (lead + HOME_TAB_BAR_ROW * 0.34) / height;
+
+  return (
+    <View pointerEvents="none" style={[styles.scrim, { height }]}>
+      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
+        <Defs>
+          <LinearGradient id="homeTabBarScrim" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={background} stopOpacity="0" />
+            <Stop
+              offset={String(fadeEnd * 0.45)}
+              stopColor={background}
+              stopOpacity="0.35"
+            />
+            <Stop
+              offset={String(fadeEnd * 0.82)}
+              stopColor={background}
+              stopOpacity="0.88"
+            />
+            <Stop
+              offset={String(fadeEnd)}
+              stopColor={background}
+              stopOpacity="1"
+            />
+            <Stop offset="1" stopColor={background} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#homeTabBarScrim)" />
+      </Svg>
+    </View>
+  );
 }
 
 /**
@@ -158,26 +255,7 @@ export function PersistentTabBar() {
   const hidden = isEditorPath(pathname);
   const { newChat } = useActiveChat();
   const drawer = usePearlDrawerOptional();
-  const [keyboardOpen, setKeyboardOpen] = useState(() =>
-    KeyboardController.isVisible(),
-  );
-  const syncKeyboard = useCallback((open: boolean) => {
-    setKeyboardOpen(open);
-  }, []);
-
-  useKeyboardHandler(
-    {
-      onStart: (event) => {
-        "worklet";
-        runOnJS(syncKeyboard)(event.height > 0);
-      },
-      onEnd: (event) => {
-        "worklet";
-        runOnJS(syncKeyboard)(event.height > 0);
-      },
-    },
-    [syncKeyboard],
-  );
+  const keyboardOpen = useKeyboardOpen();
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {
@@ -197,6 +275,12 @@ export function PersistentTabBar() {
 }
 
 const styles = StyleSheet.create({
+  scrim: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   bar: {
     position: "absolute",
     left: 0,

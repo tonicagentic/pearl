@@ -73,6 +73,7 @@ jest.mock("@/src/network-status", () => ({
 
 jest.mock("@/src/navigation-theme", () => ({
   usePearlForeground: () => "#111111",
+  usePearlScreenBackground: () => "#000000",
 }));
 
 jest.mock("@/components/goals/goals-hub-body", () => {

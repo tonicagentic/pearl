@@ -24,7 +24,10 @@ import {
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import { SpendSankey } from "@/components/finances/spend-sankey";
-import { HOME_TAB_BAR_ROW } from "@/components/home/home-tab-bar";
+import {
+  HOME_TAB_BAR_FADE,
+  HOME_TAB_BAR_ROW,
+} from "@/components/home/home-tab-bar";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import {
@@ -471,7 +474,7 @@ export function FinancesHubBody({
         style={{ flex: 1, backgroundColor }}
         contentContainerStyle={{
           paddingHorizontal: horizontalPad,
-          paddingBottom: 32 + HOME_TAB_BAR_ROW,
+          paddingBottom: 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE,
         }}
         contentInsetAdjustmentBehavior="automatic"
       >
@@ -481,7 +484,7 @@ export function FinancesHubBody({
   }
 
   return (
-    <View style={{ paddingBottom: 32 + HOME_TAB_BAR_ROW }}>
+    <View style={{ paddingBottom: 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE }}>
       {panels}
     </View>
   );

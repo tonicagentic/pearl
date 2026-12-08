@@ -12,7 +12,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
-import { homeTabBarHeight } from "@/components/home/home-tab-bar";
+import {
+  HOME_TAB_BAR_FADE,
+  homeTabBarHeight,
+} from "@/components/home/home-tab-bar";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
@@ -60,7 +63,7 @@ export function HomeMoreView() {
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const top = headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
-  const bottom = homeTabBarHeight(insets.bottom) + 16;
+  const bottom = homeTabBarHeight(insets.bottom) + HOME_TAB_BAR_FADE + 16;
   const card =
     (useCSSVariable("--color-card") as string | undefined) ?? "#212020";
   const muted =

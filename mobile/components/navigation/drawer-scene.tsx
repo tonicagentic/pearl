@@ -7,7 +7,10 @@ import Animated, {
 } from "react-native-reanimated";
 import { useDrawerProgress } from "expo-router/drawer";
 
-import { PersistentTabBar } from "@/components/home/home-tab-bar";
+import {
+  HomeTabBarScrim,
+  PersistentTabBar,
+} from "@/components/home/home-tab-bar";
 import {
   usePearlMutedBackground,
   usePearlScreenBackground,
@@ -64,6 +67,8 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
         ]}
       >
         <View style={styles.content}>{children}</View>
+        {/* Under the dim wash so an open drawer fades the scrim with the scene. */}
+        <HomeTabBarScrim />
         <Animated.View
           pointerEvents="none"
           style={[

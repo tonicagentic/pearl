@@ -2,7 +2,10 @@ import { Platform } from "react-native";
 import { router } from "expo-router";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
-import { HOME_TAB_BAR_ROW } from "@/components/home/home-tab-bar";
+import {
+  HOME_TAB_BAR_FADE,
+  HOME_TAB_BAR_ROW,
+} from "@/components/home/home-tab-bar";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { useStackSearch } from "@/src/use-stack-search";
 
@@ -28,7 +31,7 @@ export function ChatHistoryScreen() {
         }}
         search={search}
         showInlineSearch={Platform.OS !== "ios"}
-        contentBottomInset={HOME_TAB_BAR_ROW}
+        contentBottomInset={HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE}
       />
     </ScreenChrome>
   );
