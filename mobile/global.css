@@ -50,8 +50,8 @@
     }
 
     @variant dark {
-      /* Surfaces from reference edit-profile dark UI. */
-      --color-background: #141414;
+      /* Page field is pure black; cards stay lifted so controls still separate. */
+      --color-background: #000000;
       --color-foreground: #ffffff;
       --color-card: #212020;
       --color-card-foreground: #ffffff;

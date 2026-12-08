@@ -7,6 +7,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useDrawerProgress } from "expo-router/drawer";
 
+import { PersistentTabBar } from "@/components/home/home-tab-bar";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /**
@@ -46,6 +47,7 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
             { backgroundColor: "#000" },
           ]}
         />
+        <PersistentTabBar />
       </View>
     </View>
   );

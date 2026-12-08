@@ -1,4 +1,11 @@
-import type { ProjectStatus } from "@/lib/db/schema";
+/** Matches `ProjectStatus` in the database schema. Kept local so mobile can share this file without loading the schema. */
+type ProjectStatus =
+  | "backlog"
+  | "planned"
+  | "in_progress"
+  | "ongoing"
+  | "completed"
+  | "canceled";
 
 export type ProjectListSectionId = "in_progress" | "backlog" | "done";
 

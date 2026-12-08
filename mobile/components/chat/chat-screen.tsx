@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Platform, View } from "react-native";
-import { router, useNavigation } from "expo-router";
+import { router, useNavigation, usePathname } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
@@ -19,6 +19,7 @@ import {
   SquarePenIcon,
 } from "lucide-react-native";
 
+import { tabBarInsetForPath } from "@/components/home/home-tab-bar";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
@@ -1604,6 +1605,9 @@ export function ChatScreen({
     toggleComputer,
   ]);
 
+  const pathname = usePathname();
+  const composerBottomExtra = tabBarInsetForPath(pathname);
+
   const body = (
     <ChatScreenBody
       billingReady={billingReady}
@@ -1639,6 +1643,7 @@ export function ChatScreen({
       setChatProject={setChatProject}
       signupOpen={signupOpen}
       setSignupOpen={setSignupOpen}
+      composerBottomExtra={composerBottomExtra}
     />
   );
 

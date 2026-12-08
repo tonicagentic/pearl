@@ -16,7 +16,7 @@ const FALLBACKS = {
     primary: "#2A9D8F",
   },
   dark: {
-    background: "#141414",
+    background: "#000000",
     card: "#212020",
     foreground: "#FFFFFF",
     border: "#2A2A2A",

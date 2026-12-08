@@ -4,12 +4,14 @@ import {
   LIQUID_GLASS_SHADOW_DARK,
   LIQUID_GLASS_SHADOW_LIGHT,
 } from "@/components/assistant-ui/elements/composer-morph";
+import { useComposerChrome } from "@/components/assistant-ui/elements/composer-chrome";
 import { ComposerOwnsHitlContext } from "@/components/assistant-ui/elements/composer-owns-hitl";
 import {
   groupedIconButtonHitSlop,
   iconButtonClassName,
 } from "@/components/assistant-ui/elements/icon-button";
 import { LiquidGlassShell } from "@/components/ui/liquid-glass";
+import { KeyboardController } from "@/src/keyboard-controller";
 import { usePearlCardBackground } from "@/src/navigation-theme";
 import { useCSSVariable } from "uniwind";
 import { File } from "@/components/assistant-ui/elements/file";
@@ -138,6 +140,7 @@ import {
   Platform,
   Pressable,
   Share,
+  StyleSheet,
   useColorScheme,
   View,
   type ViewProps,
@@ -208,6 +211,11 @@ export type ThreadProps = {
   textReplyPending?: boolean;
   /** Guest hit the free-message limit — don't steal focus into the composer. */
   signupBlocked?: boolean | undefined;
+  /**
+   * Extra closed-composer inset so the field sits above the empty-home tab
+   * bar. Zero on threads and every screen that is not that home tab.
+   */
+  composerBottomExtra?: number | undefined;
 };
 
 /** Distance from the end that counts as “pinned” for follow + the FAB. */
@@ -469,6 +477,7 @@ export const Thread: FC<ThreadProps> = ({
   waitingAction,
   textReplyPending = false,
   signupBlocked = false,
+  composerBottomExtra = 0,
 }) => {
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -807,6 +816,7 @@ export const Thread: FC<ThreadProps> = ({
                 autoFocus={autoFocus && !signupBlocked}
                 focusNewChatKey={focusNewChatKey}
                 conversationId={conversationId}
+                bottomExtra={composerBottomExtra}
               />
             </WalkthroughHost>
           </View>
@@ -865,16 +875,30 @@ const AndroidWelcome: FC = () => {
 
 const IosWelcome: FC = () => {
   const keyboardHeight = useContext(KeyboardHeightContext)!;
+  const chrome = useComposerChrome();
   const fadeStyle = useAnimatedStyle(() => ({
     // Fade any custom welcome content before the shrinking viewport moves it.
     opacity: interpolate(keyboardHeight.value, [0, 100], [1, 0], Extrapolation.CLAMP),
   }));
-  // Flex shell (not ScrollView) so HomeOverviewPager owns horizontal swipes.
-  // Per-page vertical ScrollViews keep composer clearance + keyboard dismiss.
+  const dismissComposer = useCallback(() => {
+    if (!KeyboardController.isVisible()) return;
+    chrome?.collapseNow();
+    void KeyboardController.dismiss();
+  }, [chrome]);
+  // Flex shell. The welcome is the centered greeting; hubs are siblings.
+  // The greeting fades out while the keyboard is up and does not receive
+  // touches, so a tap on that black field dismisses the composer.
   return (
-    <Animated.View style={[{ flex: 1 }, fadeStyle]}>
-      <WelcomeSlot />
-    </Animated.View>
+    <View style={{ flex: 1 }}>
+      <Pressable
+        accessible={false}
+        onPress={dismissComposer}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View pointerEvents="none" style={[{ flex: 1 }, fadeStyle]}>
+        <WelcomeSlot />
+      </Animated.View>
+    </View>
   );
 };
 

@@ -4,10 +4,8 @@ import { useCSSVariable } from "uniwind";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { TasksHubBody } from "@/components/tasks/tasks-hub-body";
-import {
-  TaskMagicPlusFab,
-  TASK_MAGIC_PLUS_CLEARANCE,
-} from "@/components/tasks/task-magic-plus-fab";
+import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
+import { taskHubContentBottom } from "@/components/ui/hub-list-padding";
 import { TaskQuickAddCard } from "@/components/tasks/task-quick-add-card";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
 
@@ -43,7 +41,7 @@ export function TasksScreen({
           areaRootName={areaRootName}
           defaultAreaName={defaultAreaName}
           scrollable
-          contentBottom={TASK_MAGIC_PLUS_CLEARANCE}
+          contentBottom={taskHubContentBottom()}
         />
 
         <TaskMagicPlusFab

@@ -84,8 +84,8 @@ const STEP_COPY: Record<
     body: "Ask Pearl questions, and it can search the web, your workspace, and connected apps, and work with you to reason through things on your mind.",
   },
   carousel: {
-    title: "Workspace views",
-    body: "Swipe between workspace views to manage projects, goals, tasks, and more.",
+    title: "New chat, projects, and goals",
+    body: "Home starts a new chat. Projects and Goals are one tap away, and More has tasks, automations, and the rest.",
   },
 };
 
@@ -287,9 +287,8 @@ export function WalkthroughHost({
   );
 }
 
-/** Match home-overview-title-carousel strip metrics. */
-const TITLE_SLOT_WIDTH = 268;
-const TITLE_SLOT_HEIGHT = 32;
+/** Fallback hole before the tab bar reports a frame. */
+const TAB_BAR_HOLE_HEIGHT = 48;
 
 function holeFromFrame(frame: WalkthroughFrame | null): WalkthroughFrame | null {
   if (!frame) return null;
@@ -301,25 +300,17 @@ function holeFromFrame(frame: WalkthroughFrame | null): WalkthroughFrame | null 
   };
 }
 
-/**
- * Header-portal measures are unreliable under a Modal — always synthesize a
- * tight hole over the title strip (Finances | Today | Projects).
- */
-function resolveCarouselHole(
+/** Bottom strip until WalkthroughHost measures the tab bar. */
+function resolveTabBarFallback(
   windowWidth: number,
-  headerHeight: number,
-  insetTop: number,
+  windowHeight: number,
+  insetBottom: number,
 ): WalkthroughFrame {
-  const height = TITLE_SLOT_HEIGHT + HOLE_PAD * 2;
-  const width = TITLE_SLOT_WIDTH + HOLE_PAD * 2;
-  // Center the title strip in the nav bar below the status area.
-  const barTop = insetTop;
-  const barHeight = Math.max(headerHeight - insetTop, TITLE_SLOT_HEIGHT + 8);
-  const y = barTop + Math.max(0, (barHeight - height) / 2);
+  const height = TAB_BAR_HOLE_HEIGHT + HOLE_PAD * 2;
   return {
-    x: Math.max(0, (windowWidth - width) / 2),
-    y: Math.max(insetTop, y),
-    width,
+    x: 12,
+    y: Math.max(0, windowHeight - insetBottom - height - 4),
+    width: Math.max(0, windowWidth - 24),
     height,
   };
 }
@@ -337,8 +328,8 @@ function calloutTopForHole(
   headerHeight: number,
 ): number {
   const height = cardHeight > 0 ? cardHeight : CALLOUT_FALLBACK_HEIGHT;
-  if (step === "composer") {
-    // Sit just above the composer hole.
+  if (step === "composer" || step === "carousel") {
+    // Sit just above the composer or the tab bar.
     return Math.max(minTop, hole.y - height - CALLOUT_GAP);
   }
   // Below the spotlight and fully under the native header (title + toolbar).
@@ -388,15 +379,20 @@ export function HomeWalkthroughOverlay() {
   const resolveHole = useCallback(
     (forStep: HomeWalkthroughStep): WalkthroughFrame | null => {
       if (forStep === "carousel") {
-        return resolveCarouselHole(
-          windowWidth,
-          resolvedHeaderHeight,
-          insets.top,
+        return (
+          holeFromFrame(frames.carousel) ??
+          resolveTabBarFallback(windowWidth, windowHeight, insets.bottom)
         );
       }
       return holeFromFrame(frames.composer);
     },
-    [frames.composer, insets.top, resolvedHeaderHeight, windowWidth],
+    [
+      frames.carousel,
+      frames.composer,
+      insets.bottom,
+      windowHeight,
+      windowWidth,
+    ],
   );
 
   const applyHole = useCallback(

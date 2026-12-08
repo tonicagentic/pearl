@@ -3,7 +3,7 @@
  * Flip these when a hub is finished enough to show again.
  */
 
-/** Home carousel, drawer, and Settings → Money. Routes stay for later. */
+/** Home More sheet, drawer, and Settings → Money. Routes stay for later. */
 export const FINANCES_ENABLED = false;
 
 /** Settings → Agent → Models. Route stays for later. */

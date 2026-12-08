@@ -1,59 +1,40 @@
 import { View } from "react-native";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
-import { HomeOverviewPager } from "@/components/home/home-overview-pager";
-import { HomeOverviewProvider } from "@/components/home/home-overview-context";
-import { HomeOverviewTitleCarousel } from "@/components/home/home-overview-title-carousel";
+import { HomeOverviewHub } from "@/components/home/home-overview-hub";
+import { HomeOverviewProvider, useHomeOverview } from "@/components/home/home-overview-context";
+import { HOME_TAB_BAR_ROW, HomeTabBar } from "@/components/home/home-tab-bar";
+import { NewChatWelcome } from "@/components/home/home-new-chat-welcome";
 
-/**
- * Empty new-chat welcome: endless Today / Projects / Goals pager.
- * Title carousel lives in ScreenChrome on real home; page variant includes
- * it inline for tests / standalone use.
- *
- * Index state is a module store (not React context) so the nav header portal
- * and body pager stay in sync.
- */
+/** Empty-chat welcome inside the thread. Hubs live beside the thread. */
 export function ChatEmptyOverview() {
-  return <TrackScreen variant="welcome" />;
+  // Composer (~72) plus the tab row, so the greeting sits above both.
+  return <NewChatWelcome bottomInset={HOME_TAB_BAR_ROW + 88} />;
 }
 
 /**
- * Overview body used as the chat empty Welcome and (in tests) as a page.
- * Expects `HomeOverviewProvider` above when `variant="welcome"` (MailHomeScreen).
- * Page variant wraps its own provider + title strip.
+ * Standalone empty home (tests): New chat greeting, Projects, or Goals,
+ * with the bottom tab bar.
  */
-export function TrackScreen({
-  variant = "page",
-}: {
-  readonly variant?: "page" | "welcome";
-} = {}) {
-  const insets = useSafeAreaInsets();
-  const headerHeight = useHeaderHeight();
+export function TrackScreen() {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
-  const welcome = variant === "welcome";
-  const welcomeTopPad =
-    headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
-
-  if (welcome) {
-    return (
-      <View className="w-full flex-1" style={{ flex: 1 }}>
-        <HomeOverviewPager topPad={welcomeTopPad} />
-      </View>
-    );
-  }
 
   return (
     <HomeOverviewProvider>
       <View style={{ flex: 1, backgroundColor }}>
-        <View className="items-center py-2">
-          <HomeOverviewTitleCarousel />
-        </View>
-        <HomeOverviewPager topPad={8} />
+        <TrackBody />
+        <HomeTabBar />
       </View>
     </HomeOverviewProvider>
   );
+}
+
+function TrackBody() {
+  const { page } = useHomeOverview();
+  if (page === "projects" || page === "goals") {
+    return <HomeOverviewHub page={page} />;
+  }
+  return <NewChatWelcome bottomInset={HOME_TAB_BAR_ROW + 16} />;
 }

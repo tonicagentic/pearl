@@ -19,44 +19,71 @@ import { DrawerLinkRow } from "@/components/navigation/drawer-rows";
 import { useActiveChat } from "@/src/chat-context";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
 
-type OverviewRow = {
+type TabRow = {
+  readonly kind: "tab";
   readonly label: string;
   readonly page: HomeOverviewPage;
   readonly Icon: LucideIcon;
 };
 
-/** Primary destinations — map onto the home overview carousel. */
-const OVERVIEW_ROWS: readonly OverviewRow[] = [
-  { label: "Home", page: "today", Icon: HomeIcon },
-  { label: "Projects", page: "projects", Icon: FolderKanbanIcon },
-  { label: "Goals", page: "goals", Icon: TargetIcon },
-  { label: "Tasks", page: "tasks", Icon: ListTodoIcon },
-  { label: "Automations", page: "automations", Icon: ZapIcon },
-  { label: "Library", page: "library", Icon: LibraryIcon },
+type RouteRow = {
+  readonly kind: "route";
+  readonly label: string;
+  readonly href: string;
+  readonly Icon: LucideIcon;
+};
+
+type DrawerRow = TabRow | RouteRow;
+
+/** Home tabs, then the destinations that live under More. */
+const ROWS: readonly DrawerRow[] = [
+  { kind: "tab", label: "Home", page: "chat", Icon: HomeIcon },
+  { kind: "tab", label: "Projects", page: "projects", Icon: FolderKanbanIcon },
+  { kind: "tab", label: "Goals", page: "goals", Icon: TargetIcon },
+  { kind: "route", label: "Tasks", href: "/tasks", Icon: ListTodoIcon },
+  { kind: "route", label: "Automations", href: "/automations", Icon: ZapIcon },
+  { kind: "route", label: "Library", href: "/library", Icon: LibraryIcon },
   ...(FINANCES_ENABLED
-    ? ([{ label: "Finances", page: "finances", Icon: WalletIcon }] as const)
+    ? ([
+        {
+          kind: "route",
+          label: "Finances",
+          href: "/finances",
+          Icon: WalletIcon,
+        },
+      ] as const)
     : []),
 ];
 
-/** Home + primary drawer destinations (carousel pages on `/`). */
+/** Home tabs plus the rest of the workspace. */
 export function DrawerPrimaryLinks({
   onOpenOverviewPage,
+  onOpenRoute,
 }: {
   readonly onOpenOverviewPage: (page: HomeOverviewPage) => void;
+  readonly onOpenRoute: (href: string) => void;
 }) {
   const pathname = usePathname();
   const { activeChatId } = useActiveChat();
   const { page: overviewPage } = useHomeOverview();
   const onHomePath = pathname === "/" || pathname === "";
-  // Highlight from carousel index while on empty home (not mid-thread).
-  const useCarouselSelection = onHomePath && activeChatId == null;
+  const useTabSelection = onHomePath && activeChatId == null;
 
   return (
     <>
-      {OVERVIEW_ROWS.map((row) => {
-        const selected = useCarouselSelection
-          ? overviewPage === row.page
-          : false;
+      {ROWS.map((row) => {
+        if (row.kind === "route") {
+          return (
+            <DrawerLinkRow
+              key={row.href}
+              label={row.label}
+              icon={row.Icon}
+              onPress={() => onOpenRoute(row.href)}
+              selected={false}
+            />
+          );
+        }
+        const selected = useTabSelection && overviewPage === row.page;
         return (
           <DrawerLinkRow
             key={row.page}

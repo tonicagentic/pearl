@@ -85,21 +85,16 @@ export function DrawerPanel({
 
   const openOverviewPage = useCallback(
     (page: HomeOverviewPage) => {
-      // Library is a full screen (search + New note), not a home carousel page.
-      if (page === "library") {
-        go("/library");
-        return;
-      }
       closeDrawer();
       notifyChatSelectedFromDrawer({ tab: "pearl" });
-      // Clear any open thread so overview hubs (New / empty states) are visible.
+      // Clear any open thread so the tab (New chat / Projects / Goals) shows.
       newChat();
       setHomeOverviewPage(page, "tap");
       requestAnimationFrame(() => {
         router.navigate("/");
       });
     },
-    [closeDrawer, go, newChat, notifyChatSelectedFromDrawer],
+    [closeDrawer, newChat, notifyChatSelectedFromDrawer],
   );
 
   // Footer Chat pill: empty-home compose (New Chat title + keyboard).
@@ -113,7 +108,7 @@ export function DrawerPanel({
     }
     notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
-    setHomeOverviewPage("today", "tap");
+    setHomeOverviewPage("chat", "tap");
     requestAnimationFrame(() => {
       router.navigate("/");
       setTimeout(() => focusComposerInput(), 60);
@@ -139,7 +134,10 @@ export function DrawerPanel({
 
   const scrollingHeader = (
     <View style={styles.navBlock}>
-      <DrawerPrimaryLinks onOpenOverviewPage={openOverviewPage} />
+      <DrawerPrimaryLinks
+        onOpenOverviewPage={openOverviewPage}
+        onOpenRoute={go}
+      />
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
   );

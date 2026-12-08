@@ -5,14 +5,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActionSheetIOS, Alert, AppState, Platform, View } from "react-native";
+import { Alert, AppState, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   MoreHorizontalIcon,
+  PlusIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { runOnJS } from "react-native-reanimated";
 import { useCSSVariable } from "uniwind";
 
 import { ChatScreen } from "@/components/chat/chat-screen";
@@ -27,9 +27,9 @@ import {
 import {
   setHomeOverviewPage,
   HomeOverviewProvider,
+  useHomeOverview,
 } from "@/components/home/home-overview-context";
-import { HomeOverviewTitleCarousel } from "@/components/home/home-overview-title-carousel";
-import { HomeOverviewTrailingButton } from "@/components/home/home-overview-trailing-button";
+import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import {
   armHomeWalkthrough,
   HomeWalkthroughOverlay,
@@ -42,7 +42,6 @@ import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-car
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
-import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import {
   PEARL_IDENTITY_ACCENT,
@@ -54,11 +53,6 @@ import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
-import {
-  KeyboardController,
-  useKeyboardHandler,
-} from "@/src/keyboard-controller";
-import { createNoteRequest } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { overviewProjectHref } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
@@ -66,9 +60,9 @@ import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
 /**
- * Mail-style home: history sidebar left; empty new chat shows Today / Projects /
- * Goals in the thread welcome. An active Pearl chat shows New chat +
- * thread details on the right. Profile lives in the drawer dock.
+ * Mail-style home: history sidebar left; empty home is New chat, Projects,
+ * or Goals. The tab bar lives on the drawer scene, including over a thread.
+ * Profile lives in the drawer dock.
  */
 export function MailHomeScreen() {
   const backgroundColor = useCSSVariable("--color-background") as
@@ -85,6 +79,7 @@ export function MailHomeScreen() {
   } = useAuth();
   usePrefetchHomeWalkthroughCompleted();
   const walkthrough = useHomeWalkthrough();
+  const { page: overviewPage } = useHomeOverview();
   const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
   const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
@@ -102,13 +97,8 @@ export function MailHomeScreen() {
     [],
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
-  // Empty-home compose: + becomes X so users can dismiss back to the carousel.
-  const [composingEmptyHome, setComposingEmptyHome] = useState(() =>
-    KeyboardController.isVisible(),
-  );
   const homeFocusedRef = useRef(false);
   const billingReadyRef = useRef(billingReady);
   billingReadyRef.current = billingReady;
@@ -161,7 +151,7 @@ export function MailHomeScreen() {
       return;
     }
     dismissKeyboard();
-    setHomeOverviewPage("today", "tap");
+    setHomeOverviewPage("chat", "tap");
     startHomeWalkthrough();
   }, [
     activeChatId,
@@ -176,7 +166,7 @@ export function MailHomeScreen() {
   useEffect(() => {
     if (walkthrough.step !== "carousel") return;
     dismissKeyboard();
-    setHomeOverviewPage("today", "tap");
+    setHomeOverviewPage("chat", "tap");
   }, [walkthrough.step]);
 
   useFocusEffect(
@@ -308,35 +298,6 @@ export function MailHomeScreen() {
     ]);
   }, [activeChatId, deleteChat]);
 
-  const showEmptyCreateMenu = !showPearlThreadChrome && !isAnonymous;
-
-  const syncComposingEmptyHome = useCallback((open: boolean) => {
-    setComposingEmptyHome(open);
-  }, []);
-
-  useKeyboardHandler(
-    {
-      onStart: (event) => {
-        "worklet";
-        runOnJS(syncComposingEmptyHome)(event.height > 0);
-      },
-      onEnd: (event) => {
-        "worklet";
-        runOnJS(syncComposingEmptyHome)(event.height > 0);
-      },
-    },
-    [syncComposingEmptyHome],
-  );
-
-  const dismissEmptyCompose = useCallback(() => {
-    dismissKeyboard();
-    void KeyboardController.dismiss();
-  }, []);
-
-  const createTask = useCallback(() => {
-    setCreateTaskOpen(true);
-  }, []);
-
   const createGoal = useCallback(() => {
     startGoalChat({
       isAnonymous,
@@ -353,50 +314,6 @@ export function MailHomeScreen() {
   const createProject = useCallback(() => {
     setCreateProjectOpen(true);
   }, []);
-
-  const createNote = useCallback(() => {
-    void createNoteRequest()
-      .then((note) => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-        router.push({
-          pathname: "/notes/[id]",
-          params: { id: note.id, returnTo: "/library" },
-        });
-      })
-      .catch((cause) => {
-        Alert.alert(
-          "Could not create note",
-          cause instanceof Error ? cause.message : "Try again.",
-        );
-      });
-  }, [queryClient]);
-
-  const createMenuItems = useMemo(
-    () =>
-      [
-        {
-          label: "Task",
-          systemImage: "checkmark.circle",
-          onPress: createTask,
-        },
-        {
-          label: "Goal",
-          systemImage: "target",
-          onPress: createGoal,
-        },
-        {
-          label: "Project",
-          systemImage: "folder",
-          onPress: createProject,
-        },
-        {
-          label: "Note",
-          systemImage: "note.text",
-          onPress: createNote,
-        },
-      ] as const,
-    [createGoal, createNote, createProject, createTask],
-  );
 
   const threadMenuItems = useMemo(
     () =>
@@ -433,30 +350,6 @@ export function MailHomeScreen() {
       projectLabel,
     ],
   );
-
-  const openEmptyCreateMenu = useCallback(() => {
-    if (Platform.OS === "ios") {
-      const labels = createMenuItems.map((item) => item.label);
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: [...labels, "Cancel"],
-          cancelButtonIndex: labels.length,
-        },
-        (index) => {
-          if (index == null || index >= labels.length) return;
-          createMenuItems[index]?.onPress();
-        },
-      );
-      return;
-    }
-    Alert.alert("New", undefined, [
-      ...createMenuItems.map((item) => ({
-        text: item.label,
-        onPress: item.onPress,
-      })),
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [createMenuItems]);
 
   const openThreadDetails = useCallback(() => {
     Alert.alert("Thread", undefined, [
@@ -508,21 +401,25 @@ export function MailHomeScreen() {
     projectLabel,
   ]);
 
+  const emptyHome = activeChatId == null;
+  const onProjectsTab = emptyHome && overviewPage === "projects";
+  const onGoalsTab = emptyHome && overviewPage === "goals";
+
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
-    const emptyHome = !showPearlThreadChrome;
     return [
       {
-        type: "custom",
-        // One control for create + dismiss — rotates in place (no Menu swap).
-        hidesSharedBackground: true,
-        hidden: !emptyHome || (!showEmptyCreateMenu && !composingEmptyHome),
-        render: () => (
-          <HomeOverviewTrailingButton
-            composing={composingEmptyHome}
-            onCreatePress={openEmptyCreateMenu}
-            onDismissPress={dismissEmptyCompose}
-          />
-        ),
+        label: "New project",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: createProject,
+        hidden: !onProjectsTab || isAnonymous,
+      },
+      {
+        label: "New goal",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: createGoal,
+        hidden: !onGoalsTab || isAnonymous,
       },
       {
         label: "New chat",
@@ -547,20 +444,23 @@ export function MailHomeScreen() {
       },
     ];
   }, [
-    composingEmptyHome,
-    dismissEmptyCompose,
-    openEmptyCreateMenu,
+    createGoal,
+    createProject,
+    isAnonymous,
+    onGoalsTab,
+    onProjectsTab,
     openNewChat,
     openThreadDetails,
     projectAsTitle,
-    showEmptyCreateMenu,
     showPearlThreadChrome,
     threadMenuItems,
   ]);
 
-  const overviewTitleSlot =
-    projectTitleSlot ??
-    (!showPearlThreadChrome ? <HomeOverviewTitleCarousel /> : null);
+  const overviewTitle = onProjectsTab
+    ? "Projects"
+    : onGoalsTab
+      ? "Goals"
+      : "";
 
   return (
     <HomeOverviewProvider>
@@ -568,18 +468,26 @@ export function MailHomeScreen() {
         <ScreenChrome
           wrapBody={false}
           leading="history"
-          titleSlot={overviewTitleSlot}
+          title={projectTitleSlot ? "" : overviewTitle}
+          titleSlot={projectTitleSlot}
           actions={chromeActions}
         >
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
             {!billingReady ? (
               <BillingGateScreen onReady={markBillingReady} />
+            ) : onProjectsTab || onGoalsTab ? (
+              <HomeOverviewHub
+                page={onProjectsTab ? "projects" : "goals"}
+                onCreateProject={createProject}
+              />
             ) : (
               <ChatScreen embedded />
             )}
           </View>
 
-          {billingReady && guestHasThread ? <SignInForNewChatCard /> : null}
+          {billingReady && guestHasThread && !onProjectsTab && !onGoalsTab ? (
+            <SignInForNewChatCard />
+          ) : null}
 
           <ThreadCostDrawer
             open={costOpen}
@@ -604,14 +512,6 @@ export function MailHomeScreen() {
                   "Check your connection and try again.",
                 );
               });
-            }}
-          />
-          <CreateTaskModal
-            open={createTaskOpen}
-            onClose={() => setCreateTaskOpen(false)}
-            onCreated={() => {
-              setCreateTaskOpen(false);
-              void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
             }}
           />
           <CreateProjectModal

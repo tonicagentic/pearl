@@ -30,9 +30,8 @@ type HomeOverviewContextValue = {
 type Listener = () => void;
 
 /**
- * Module store — React Navigation mounts `headerTitle` outside the screen
- * tree, so a React context under MailHomeScreen never reaches the title
- * carousel. Title + body share this store instead.
+ * Module store — the drawer and the home screen do not share a React parent,
+ * so the selected tab lives here instead of in context.
  */
 let overviewIndex = 0;
 const listeners = new Set<Listener>();
@@ -87,7 +86,7 @@ function registerTitleScroller(scrollTo: ScrollToIndex | null): void {
   titleScroller = scrollTo;
 }
 
-/** Reset to Today (tests). Do not call on every home mount — drawer jumps set index first. */
+/** Reset to New chat (tests). Do not call on every home mount — drawer jumps set index first. */
 export function resetHomeOverviewIndex(): void {
   if (overviewIndex === 0) return;
   overviewIndex = 0;

@@ -169,6 +169,8 @@ export type ComposerDockProps = {
   autoFocus?: boolean;
   focusNewChatKey: number;
   conversationId?: string | null;
+  /** Added to the closed dock so it clears the empty-home tab bar. */
+  bottomExtra?: number;
 };
 
 /** Floating composer inset; lives under `IosKeyboardLayout` so it can track the keyboard. */
@@ -179,6 +181,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   autoFocus,
   focusNewChatKey,
   conversationId,
+  bottomExtra = 0,
 }) => {
   const insets = useSafeAreaInsets();
   const keyboardHeight = useContext(KeyboardHeightContext);
@@ -190,15 +193,17 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   // Side inset follows chrome (sticky keeps full width while menus are open);
   // bottom pad still tracks the real keyboard so the dock sits correctly.
   const dockStyle = useAnimatedStyle(() => {
+    const closedBottom =
+      bottomExtra > 0 ? safeBottom + bottomExtra + 8 : minimizedBottom;
     if (!floats) {
-      return { paddingBottom: safeBottom + 8 };
+      return { paddingBottom: safeBottom + 8 + bottomExtra };
     }
     const live = chromeApi?.liveActive.value ?? 0;
     // Live call and HITL keep the expanded floating inset (no mini-player tuck).
     if (live > 0.5 || hitlActive) {
       return {
         paddingHorizontal: COMPOSER_EDGE,
-        paddingBottom: minimizedBottom,
+        paddingBottom: closedBottom,
       };
     }
     const lifted = keyboardHeight?.value ?? 0;
@@ -221,7 +226,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
       paddingBottom: interpolate(
         keyboardProgress,
         [0, 1],
-        [minimizedBottom, COMPOSER_EDGE],
+        [closedBottom, COMPOSER_EDGE],
         Extrapolation.CLAMP,
       ),
     };

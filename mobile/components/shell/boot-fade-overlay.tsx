@@ -17,7 +17,7 @@ const SPLASH_IMAGE_WIDTH = 200;
 
 const SPLASH_BG = {
   light: "#F7F7F8",
-  dark: "#141414",
+  dark: "#000000",
 } as const;
 
 const LOGO_OUT_MS = 550;

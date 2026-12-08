@@ -85,6 +85,7 @@ export type ChatScreenBodyProps = {
   ) => Promise<void>;
   readonly signupOpen: boolean;
   readonly setSignupOpen: (open: boolean) => void;
+  readonly composerBottomExtra?: number;
 };
 
 /** Runtime providers, thread, computer sheet, and chat overlays. */
@@ -123,6 +124,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     setChatProject,
     signupOpen,
     setSignupOpen,
+    composerBottomExtra = 0,
   } = props;
 
   return (
@@ -148,6 +150,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}
                     signupBlocked={needsSignup}
+                    composerBottomExtra={composerBottomExtra}
                   />
                   <BottomSheetModal
                     ref={computerSheetRef}

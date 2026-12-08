@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const { getDefaultConfig } = require("expo/metro-config");
 const { withAui } = require("@assistant-ui/metro");
@@ -58,8 +59,43 @@ const isRealReactNativeOrigin = (originPath) =>
 const isUniwindOrigin = (originPath) =>
   originPath.includes(`${nodeModules}uniwind${path.sep}`);
 
+function fileExists(candidate) {
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** `@/lib/utils` lives in mobile. Other `@/lib/*` helpers live in the repo `lib/`. */
+function sharedLibModule(moduleName) {
+  if (!moduleName.startsWith("@/lib/") || moduleName === "@/lib/utils") {
+    return null;
+  }
+  const rel = moduleName.slice("@/".length);
+  const mobileBase = path.resolve(__dirname, rel);
+  if (
+    fileExists(`${mobileBase}.ts`) ||
+    fileExists(`${mobileBase}.tsx`) ||
+    fileExists(path.join(mobileBase, "index.ts"))
+  ) {
+    return null;
+  }
+  const sharedBase = path.resolve(repoRoot, rel);
+  if (fileExists(`${sharedBase}.ts`)) return `${sharedBase}.ts`;
+  if (fileExists(`${sharedBase}.tsx`)) return `${sharedBase}.tsx`;
+  if (fileExists(path.join(sharedBase, "index.ts"))) {
+    return path.join(sharedBase, "index.ts");
+  }
+  return null;
+}
+
 const previousResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const shared = sharedLibModule(moduleName);
+  if (shared) {
+    return context.resolveRequest(context, shared, platform);
+  }
   // Uniwind 1.12 redirects this react-native-web export to
   // uniwind/components/InputAccessoryView, but it ships no web wrapper for it.
   // Keep the actual react-native-web implementation for this import only.

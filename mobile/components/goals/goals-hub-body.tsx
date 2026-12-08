@@ -72,8 +72,10 @@ type GoalsHubRow =
  */
 export function GoalsHubBody({
   scrollable = false,
+  contentBottom,
 }: {
   readonly scrollable?: boolean;
+  readonly contentBottom?: number;
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
@@ -344,7 +346,9 @@ export function GoalsHubBody({
         recycleItems
         contentContainerStyle={{
           paddingHorizontal: 20,
-          paddingBottom: hubListContentBottom({ withFab: false, extra: 32 }),
+          paddingBottom:
+            contentBottom ??
+            hubListContentBottom({ withFab: false, extra: 32 }),
         }}
         contentInsetAdjustmentBehavior="automatic"
         renderItem={renderHubRow}
