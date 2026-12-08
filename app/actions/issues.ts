@@ -13,6 +13,7 @@ import {
   resolveIssue,
   updateIssue,
 } from "@/lib/db/issues";
+import { getGoal } from "@/lib/db/project-goals";
 import { getProject } from "@/lib/db/projects";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -47,11 +48,16 @@ async function requireViewer() {
   return viewer;
 }
 
-function revalidateIssues(projectId?: string | null) {
+function revalidateIssues(
+  projectId?: string | null,
+  goalId?: string | null,
+  issueId?: string,
+) {
   revalidatePath("/tasks");
-  if (projectId) {
-    revalidatePath(`/projects/${projectId}`);
-  }
+  if (issueId) revalidatePath(`/tasks/${issueId}`);
+  if (projectId) revalidatePath(`/projects/${projectId}`);
+  if (goalId) revalidatePath(`/goals/${goalId}`);
+  revalidatePath("/goals");
 }
 
 export type IssueActionInput = {
@@ -60,6 +66,7 @@ export type IssueActionInput = {
   readonly areaId?: string;
   readonly areaName?: string;
   readonly projectId?: string | null;
+  readonly goalId?: string | null;
   readonly dueDate?: string | null;
   readonly reviewDate?: string | null;
 };
@@ -113,16 +120,25 @@ export async function createIssueAction(input: IssueActionInput) {
     projectId = owned.id;
   }
 
+  let goalId: string | null = null;
+  if (input.goalId !== undefined && input.goalId !== null && input.goalId !== "") {
+    const owned = await getGoal(viewer.id, input.goalId);
+    if (!owned) throw new Error("Unknown goal.");
+    goalId = owned.id;
+    if (!projectId && owned.projectId) projectId = owned.projectId;
+  }
+
   const issue = await createIssue(viewer.id, {
     title,
     description: input.description?.trim() || null,
     areaId,
     projectId,
+    goalId,
     dueDate,
     reviewDate,
   });
 
-  revalidateIssues(projectId);
+  revalidateIssues(projectId, goalId, issue.id);
 
   return issue;
 }
@@ -145,6 +161,29 @@ export async function updateIssueAction(id: string, input: IssueActionInput) {
     }
   }
 
+  let projectId: string | null | undefined = undefined;
+  if (input.projectId !== undefined) {
+    if (input.projectId === null || input.projectId === "") {
+      projectId = null;
+    } else {
+      const owned = await getProject(viewer.id, input.projectId);
+      if (!owned) throw new Error("Unknown project.");
+      projectId = owned.id;
+    }
+  }
+
+  let goalId: string | null | undefined = undefined;
+  if (input.goalId !== undefined) {
+    if (input.goalId === null || input.goalId === "") {
+      goalId = null;
+    } else {
+      const owned = await getGoal(viewer.id, input.goalId);
+      if (!owned) throw new Error("Unknown goal.");
+      goalId = owned.id;
+    }
+  }
+
+  const existing = await getIssue(viewer.id, id);
   await updateIssue(viewer.id, id, {
     ...(input.title !== undefined ? { title: input.title.trim() } : {}),
     ...(input.description !== undefined
@@ -153,11 +192,17 @@ export async function updateIssueAction(id: string, input: IssueActionInput) {
     ...(input.areaId !== undefined
       ? { areaId: input.areaId }
       : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
+    ...(goalId !== undefined ? { goalId } : {}),
     ...(dueDate !== undefined ? { dueDate } : {}),
     ...(reviewDate !== undefined ? { reviewDate } : {}),
   });
 
-  revalidateIssues();
+  revalidateIssues(
+    projectId ?? existing?.projectId,
+    goalId ?? existing?.goalId,
+    id,
+  );
 }
 
 export async function resolveIssueAction(id: string) {
@@ -170,13 +215,17 @@ export async function resolveIssueAction(id: string) {
   }
 
   await resolveIssue(viewer.id, id);
-  revalidateIssues();
+  revalidateIssues(issue.projectId, issue.goalId, id);
 }
 
 export async function reopenIssueAction(id: string) {
   const viewer = await requireViewer();
+  const issue = await getIssue(viewer.id, id);
+  if (!issue) {
+    throw new Error("Issue not found.");
+  }
   await reopenIssue(viewer.id, id);
-  revalidateIssues();
+  revalidateIssues(issue.projectId, issue.goalId, id);
 }
 
 export async function deleteIssueAction(id: string) {
@@ -189,6 +238,6 @@ export async function deleteIssueAction(id: string) {
   }
 
   await deleteIssue(viewer.id, id);
-  revalidateIssues();
+  revalidateIssues(issue.projectId, issue.goalId, id);
 }
 

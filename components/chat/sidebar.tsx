@@ -10,6 +10,7 @@ import {
   LibraryIcon,
   PanelLeftIcon,
   PlusIcon,
+  TargetIcon,
   Trash2Icon,
   WalletIcon,
   ZapIcon,
@@ -75,6 +76,7 @@ export function ChatSidebar({
   const onChatRoute = pathname === "/" || pathname?.startsWith("/chat") || false;
   const newSessionActive = activeChatId === null && onChatRoute;
   const tasksActive = pathname?.startsWith("/tasks") ?? false;
+  const goalsActive = pathname?.startsWith("/goals") ?? false;
   const automationsActive = pathname?.startsWith("/automations") ?? false;
   const libraryActive = pathname?.startsWith("/library") ?? false;
   const wikiActive = pathname?.startsWith("/wiki") ?? false;
@@ -193,6 +195,16 @@ export function ChatSidebar({
         >
           <InboxIcon className="size-4" />
           Tasks
+        </Link>
+        <Link
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+            goalsActive ? activeRowClass : inactiveRowClass,
+          )}
+          href="/goals"
+        >
+          <TargetIcon className="size-4" />
+          Goals
         </Link>
         <Link
           className={cn(

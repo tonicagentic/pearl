@@ -1,53 +1,25 @@
-import type { ProjectDto, ProjectStatus } from "@/src/projects-client";
+import type { ProjectDto } from "@/src/projects-client";
+import {
+  groupProjectsByStatus as groupShared,
+  type ProjectListSection as SharedSection,
+  type ProjectListSectionId,
+} from "@/lib/projects/list-sections";
 
-export type ProjectListSectionId = "in_progress" | "backlog" | "done";
+export type { ProjectListSectionId };
 
-export type ProjectListSection = {
-  readonly id: ProjectListSectionId;
-  readonly label: string;
-  readonly projects: readonly ProjectDto[];
-};
-
-const SECTION_ORDER: readonly {
-  readonly id: ProjectListSectionId;
-  readonly label: string;
-  readonly statuses: readonly ProjectStatus[];
-}[] = [
-  {
-    id: "in_progress",
-    label: "In Progress",
-    statuses: ["in_progress", "ongoing", "planned"],
-  },
-  {
-    id: "backlog",
-    label: "Backlog",
-    statuses: ["backlog"],
-  },
-  {
-    id: "done",
-    label: "Done",
-    statuses: ["completed", "canceled"],
-  },
-];
-
-function sortByUpdatedAt(a: ProjectDto, b: ProjectDto): number {
-  return b.updatedAt.localeCompare(a.updatedAt);
-}
+export type ProjectListSection = SharedSection<ProjectDto>;
 
 /** Group projects into In Progress / Backlog / Done (omit empty Done). */
 export function groupProjectsByStatus(
   projects: readonly ProjectDto[],
 ): readonly ProjectListSection[] {
-  return SECTION_ORDER.map((section) => ({
-    id: section.id,
-    label: section.label,
-    projects: projects
-      .filter((project) => section.statuses.includes(project.status))
-      .sort(sortByUpdatedAt),
-  })).filter(
-    (section) =>
-      section.projects.length > 0 ||
-      section.id === "in_progress" ||
-      section.id === "backlog",
-  );
+  return groupShared(
+    projects.map((p) => ({
+      ...p,
+      updatedAt:
+        typeof p.updatedAt === "string"
+          ? p.updatedAt
+          : new Date(p.updatedAt).toISOString(),
+    })),
+  ) as readonly ProjectListSection[];
 }
