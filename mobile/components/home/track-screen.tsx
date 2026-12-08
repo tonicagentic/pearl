@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { useCSSVariable } from "uniwind";
 
+import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import { HomeOverviewProvider, useHomeOverview } from "@/components/home/home-overview-context";
 import { HOME_TAB_BAR_ROW, HomeTabBar } from "@/components/home/home-tab-bar";
@@ -36,5 +37,6 @@ function TrackBody() {
   if (page === "projects" || page === "goals") {
     return <HomeOverviewHub page={page} />;
   }
+  if (page === "more") return <HomeMoreView />;
   return <NewChatWelcome bottomInset={HOME_TAB_BAR_ROW + 16} />;
 }

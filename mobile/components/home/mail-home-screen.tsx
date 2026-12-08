@@ -29,6 +29,7 @@ import {
   HomeOverviewProvider,
   useHomeOverview,
 } from "@/components/home/home-overview-context";
+import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import {
   armHomeWalkthrough,
@@ -112,10 +113,11 @@ export function MailHomeScreen() {
   // identity churn does not wipe mid-compose.
   const pearlComposeArmedRef = useRef(false);
 
-  // A live Pearl thread takes the trailing slot for New chat + details.
-  const pearlThreadActive =
-    activeChatId != null && activeCustomAgent == null;
-  const showPearlThreadChrome = pearlThreadActive;
+  // Thread chrome only on the chat tab. Projects, Goals, and More replace it.
+  const showPearlThreadChrome =
+    overviewPage === "chat" &&
+    activeChatId != null &&
+    activeCustomAgent == null;
 
   const armPearlCompose = useCallback(() => {
     if (pearlComposeArmedRef.current) return;
@@ -401,9 +403,9 @@ export function MailHomeScreen() {
     projectLabel,
   ]);
 
-  const emptyHome = activeChatId == null;
-  const onProjectsTab = emptyHome && overviewPage === "projects";
-  const onGoalsTab = emptyHome && overviewPage === "goals";
+  const onProjectsTab = overviewPage === "projects";
+  const onGoalsTab = overviewPage === "goals";
+  const onMoreTab = overviewPage === "more";
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
@@ -460,7 +462,9 @@ export function MailHomeScreen() {
     ? "Projects"
     : onGoalsTab
       ? "Goals"
-      : "";
+      : onMoreTab
+        ? "More"
+        : "";
 
   return (
     <HomeOverviewProvider>
@@ -480,12 +484,18 @@ export function MailHomeScreen() {
                 page={onProjectsTab ? "projects" : "goals"}
                 onCreateProject={createProject}
               />
+            ) : onMoreTab ? (
+              <HomeMoreView />
             ) : (
               <ChatScreen embedded />
             )}
           </View>
 
-          {billingReady && guestHasThread && !onProjectsTab && !onGoalsTab ? (
+          {billingReady &&
+          guestHasThread &&
+          !onProjectsTab &&
+          !onGoalsTab &&
+          !onMoreTab ? (
             <SignInForNewChatCard />
           ) : null}
 

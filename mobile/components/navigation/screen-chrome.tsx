@@ -440,6 +440,10 @@ export function ScreenChrome({
           autoCapitalize={search.autoCapitalize ?? "none"}
           onChangeText={search.onChangeText}
           onCancelButtonPress={search.onCancelButtonPress}
+          // iOS 26 drops `automatic` search into the bottom toolbar, which
+          // sits on the tab bar. Keep it under the navigation title instead.
+          placement="stacked"
+          allowToolbarIntegration={false}
         />
       ) : null}
     </>

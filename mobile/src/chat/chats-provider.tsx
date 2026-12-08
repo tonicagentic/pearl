@@ -8,6 +8,7 @@ import {
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { SessionStore } from "eve/client";
+import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { getAuthCookie } from "../eve-transport";
 import {
   getRemoteAgentSelection,
@@ -403,6 +404,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const selectChat = useCallback(
     async (chatId: string): Promise<boolean> => {
+      // A thread belongs on the chat tab. Hub pages stay put until this.
+      setHomeOverviewPage("chat", "tap");
       const generation = ++selectionGeneration.current;
       if (chatId === activeChatIdRef.current) {
         const active = activeStoreRef.current;

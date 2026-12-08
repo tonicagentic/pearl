@@ -1,15 +1,16 @@
-export type HomeOverviewPage = "chat" | "projects" | "goals";
+export type HomeOverviewPage = "chat" | "projects" | "goals" | "more";
 
 export type HomeOverviewPageDef = {
   readonly key: HomeOverviewPage;
   readonly label: string;
 };
 
-/** Empty-home tabs. Tasks, Automations, Library, and Finances live under More. */
+/** Empty-home tabs. More is a card grid for the rest of the workspace. */
 export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "chat", label: "Home" },
   { key: "projects", label: "Projects" },
   { key: "goals", label: "Goals" },
+  { key: "more", label: "More" },
 ];
 
 export const HOME_OVERVIEW_PAGE_COUNT = HOME_OVERVIEW_PAGES.length;

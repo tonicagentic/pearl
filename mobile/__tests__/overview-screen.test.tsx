@@ -31,7 +31,37 @@ jest.mock("react-native-safe-area-context", () => ({
 
 jest.mock("uniwind", () => ({
   useCSSVariable: () => "#111111",
+  withUniwind: (component: unknown) => component,
 }));
+
+jest.mock("@/components/navigation/drawer-context", () => ({
+  usePearlDrawerOptional: () => null,
+}));
+
+jest.mock("@/src/chat-context", () => ({
+  useActiveChat: () => ({ newChat: () => {} }),
+}));
+
+jest.mock("@/src/keyboard-controller", () => ({
+  KeyboardController: { isVisible: () => false, dismiss: async () => {} },
+  useKeyboardHandler: () => {},
+}));
+
+jest.mock("lucide-react-native", () => {
+  const React = require("react");
+  const StubIcon = React.forwardRef(() => null);
+  StubIcon.displayName = "StubIcon";
+  return new Proxy(
+    {},
+    {
+      get: (_target, name) => {
+        if (typeof name !== "string") return undefined;
+        if (name === "__esModule") return false;
+        return StubIcon;
+      },
+    },
+  );
+});
 
 jest.mock("@/src/auth", () => ({
   useAuth: () => ({ viewerName: "Alex Tester" }),
@@ -143,6 +173,17 @@ describe("Overview screen UI", () => {
     await waitFor(() => {
       expect(screen.getByText("Active goals")).toBeTruthy();
     });
+
+    fireEvent.press(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => {
+      expect(screen.getByText("Tasks")).toBeTruthy();
+    });
+    expect(screen.getByText("Automations")).toBeTruthy();
+    expect(screen.getByText("Library")).toBeTruthy();
+    expect(screen.queryByText("Active goals")).toBeNull();
+
+    fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/tasks");
   });
 
   it("opens a project on the home stack from Overview", async () => {

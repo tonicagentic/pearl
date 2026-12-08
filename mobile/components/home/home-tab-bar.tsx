@@ -1,26 +1,15 @@
 import { useCallback, useState } from "react";
-import {
-  Modal,
-  Pressable,
-  StyleSheet,
-  View,
-  useColorScheme,
-} from "react-native";
+import { Pressable, StyleSheet, View, useColorScheme } from "react-native";
 import { router, usePathname } from "expo-router";
 import { runOnJS } from "react-native-reanimated";
 import {
   FolderKanbanIcon,
   HomeIcon,
   LayoutGridIcon,
-  LibraryIcon,
-  ListTodoIcon,
   TargetIcon,
-  WalletIcon,
-  ZapIcon,
   type LucideIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
@@ -35,9 +24,7 @@ import {
 } from "@/components/home/home-overview-context";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { Icon } from "@/components/ui/icon";
-import { Text } from "@/components/ui/text";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
-import { FINANCES_ENABLED } from "@/src/feature-flags";
 
 /** Icon row above the home indicator. Composer closed-padding adds this. */
 export const HOME_TAB_BAR_ROW = 48;
@@ -56,21 +43,7 @@ const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
   { key: "projects", label: "Projects", Icon: FolderKanbanIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
-];
-
-type MoreRow = {
-  readonly label: string;
-  readonly href: string;
-  readonly Icon: LucideIcon;
-};
-
-const MORE_ROWS: readonly MoreRow[] = [
-  { label: "Tasks", href: "/tasks", Icon: ListTodoIcon },
-  { label: "Automations", href: "/automations", Icon: ZapIcon },
-  { label: "Library", href: "/library", Icon: LibraryIcon },
-  ...(FINANCES_ENABLED
-    ? ([{ label: "Finances", href: "/finances", Icon: WalletIcon }] as const)
-    : []),
+  { key: "more", label: "More", Icon: LayoutGridIcon },
 ];
 
 const EDITOR_EXACT = new Set([
@@ -102,8 +75,7 @@ export function tabBarInsetForPath(pathname: string): number {
 }
 
 /**
- * Icon tab bar. More opens the rest of the workspace and does not change
- * the selected tab.
+ * Icon tab bar. More is a home page of cards, same as Projects and Goals.
  */
 export function HomeTabBar({
   suppressed = false,
@@ -117,17 +89,12 @@ export function HomeTabBar({
   const insets = useSafeAreaInsets();
   const scheme = useColorScheme();
   const { page } = useHomeOverview();
-  const [moreOpen, setMoreOpen] = useState(false);
-  const card =
-    (useCSSVariable("--color-card") as string | undefined) ??
-    (scheme === "dark" ? "#212020" : "#FFFFFF");
   const pill =
     scheme === "dark" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)";
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {
       dismissKeyboard();
-      setMoreOpen(false);
       if (onSelectTab) {
         onSelectTab(key);
         return;
@@ -136,13 +103,6 @@ export function HomeTabBar({
     },
     [onSelectTab],
   );
-
-  const openMoreRow = useCallback((href: string) => {
-    setMoreOpen(false);
-    requestAnimationFrame(() => {
-      router.navigate(href as never);
-    });
-  }, []);
 
   return (
     <>
@@ -183,62 +143,8 @@ export function HomeTabBar({
               </Pressable>
             );
           })}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More"
-            accessibilityState={{ selected: moreOpen }}
-            onPress={() => setMoreOpen(true)}
-            style={styles.hit}
-          >
-            <View
-              style={[
-                styles.pill,
-                moreOpen ? { backgroundColor: pill } : null,
-                { opacity: moreOpen ? 1 : 0.5 },
-              ]}
-            >
-              <Icon as={LayoutGridIcon} size={22} className="text-foreground" />
-            </View>
-          </Pressable>
         </WalkthroughHost>
       </View>
-
-      <Modal
-        visible={moreOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMoreOpen(false)}
-      >
-        <View style={styles.modalFill}>
-          <Pressable
-            accessibilityLabel="Dismiss more"
-            onPress={() => setMoreOpen(false)}
-            style={styles.backdrop}
-          />
-          <View
-            style={[
-              styles.sheet,
-              {
-                backgroundColor: card,
-                marginBottom: homeTabBarHeight(insets.bottom) + 8,
-              },
-            ]}
-          >
-            {MORE_ROWS.map((row) => (
-              <Pressable
-                key={row.href}
-                accessibilityRole="button"
-                accessibilityLabel={row.label}
-                onPress={() => openMoreRow(row.href)}
-                style={styles.moreRow}
-              >
-                <Icon as={row.Icon} size={20} className="text-foreground" />
-                <Text variant="body">{row.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      </Modal>
     </>
   );
 }
@@ -317,26 +223,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
-  },
-  modalFill: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  sheet: {
-    marginHorizontal: 12,
-    borderRadius: 20,
-    overflow: "hidden",
-    paddingVertical: 6,
-  },
-  moreRow: {
-    minHeight: 52,
-    paddingHorizontal: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
   },
 });
