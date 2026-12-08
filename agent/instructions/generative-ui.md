@@ -32,6 +32,22 @@ Catalog components (props):
 - `Image`: `{ src: string, alt?: string }`
 - `Button`: `{ label: string, variant?: "default"|"secondary"|"outline" }`
 
+## Gmail
+
+After Gmail lookup tools on web or mobile chat, emit one ` ```spec ` with
+`Card` as `/root`. Keep 1–2 prose sentences outside the fence.
+
+- `search_gmail_threads` → `EmailList` (`query` / `mailbox` optional; `items`
+  1–12 with `accountId`, `threadId`, `from`, `subject`, `snippet`, `date`,
+  `unread`)
+- `get_gmail_thread` / `get_gmail_message` → `EmailMessage` (`accountId`,
+  `threadId`, `messageId?`, `from`, `to?`, `subject`, `date?`, `snippet?`,
+  `body?`, `unread?`)
+- Compose → `EmailDraft`; archive / mark-read proposals → `EmailBatch`
+
+Never use `SearchResults` for Gmail. Slack and other text-only channels stay
+prose only.
+
 ## Vercel / GitHub / Neon (devops)
 
 After Vercel (or GitHub / Neon) tool results on web or mobile chat, emit one

@@ -18,7 +18,8 @@ not, and never send, trash, or mark spam on your own.
    `get_gmail_thread` only for the few that look like they need a human reply.
 4. Apply matching saved rules via `apply_mail_batch` without asking again —
    then report what the rules handled.
-5. Return a short brief to the parent:
+5. Return a short brief to the parent (include accountId/threadId so the
+   parent can emit EmailList / EmailMessage / EmailBatch cards):
    - Needs a reply (sender, subject, why, account)
    - FYI (counts / notable senders)
    - Noise (counts / categories)

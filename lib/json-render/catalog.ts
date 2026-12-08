@@ -71,6 +71,16 @@ const mailBatchItem = z.object({
   from: z.string().nullable(),
 });
 
+const emailListItem = z.object({
+  accountId: z.string(),
+  threadId: z.string(),
+  from: z.string().nullable(),
+  subject: z.string().nullable(),
+  snippet: z.string().nullable(),
+  date: z.string().nullable(),
+  unread: z.boolean().nullable(),
+});
+
 const dayEvent = z.object({
   title: z.string(),
   time: z.string(),
@@ -599,6 +609,33 @@ export const chatCatalog = defineCatalog(schema, {
       description:
         "Table reservation card with party size, date, seating; Confirm/Cancel reply into chat",
     },
+    EmailMessage: {
+      props: z.object({
+        accountId: z.string().nullable(),
+        threadId: z.string(),
+        messageId: z.string().nullable(),
+        from: z.string(),
+        to: z.string().nullable(),
+        subject: z.string(),
+        date: z.string().nullable(),
+        snippet: z.string().nullable(),
+        body: z.string().nullable(),
+        unread: z.boolean().nullable(),
+      }),
+      description:
+        "Single found or opened Gmail message/thread with from, subject, date, " +
+        "snippet or body; Draft reply button continues the chat for create_gmail_draft",
+    },
+    EmailList: {
+      props: z.object({
+        query: z.string().nullable(),
+        mailbox: z.string().nullable(),
+        items: z.array(emailListItem).min(1).max(12),
+      }),
+      description:
+        "Gmail search or triage list (from, subject, snippet, date, unread). " +
+        "Use after search_gmail_threads — not SearchResults. Cleanup mutations use EmailBatch",
+    },
     EmailDraft: {
       props: z.object({
         to: z.string(),
@@ -1024,10 +1061,11 @@ export const chatCatalog = defineCatalog(schema, {
 export type ChatCatalog = typeof chatCatalog;
 
 export const JSON_RENDER_CUSTOM_RULES = [
-  "Emit a UI spec for structured answers of these kinds: web/product search, location or place maps, news briefs, daily multi-story briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
-  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, PlaceMap, NewsBrief, DailyBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
+  "Emit a UI spec for structured answers of these kinds: web/product search, location or place maps, news briefs, daily multi-story briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email messages/lists/drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
+  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, PlaceMap, NewsBrief, DailyBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
   "For two-way % races prefer ComparisonBar; for multi-region shares use RegionChart; for a single metric series use Chart; for OWID/census use IndicatorCard. Use ComparisonCard for two options with traits and a named pick (not %). Use Timeline for past/now/future event axes (not session tool chrome). Use MathBlock for worked expression steps; ScoreBreakdown for rubric verdicts. Use Model3D for https GLB/glTF; WebPreview for sandboxed https live previews. Use ChessBoard for FEN; TerminalBlock for command output; AudioPlayback for https audio. Keep 1–2 sentences of prose outside the fence.",
-  "EmailDraft, EmailBatch, CreateEvent, Booking, and GoalDefinition include built-in confirm buttons that reply with tool-ready messages. When the user sends those confirmations, call create_gmail_draft / send_gmail_message / apply_mail_batch, the calendar create path, or create_goal immediately with the stated params (approvals still apply). Use GoalList for “what am I working toward?” after list_goals.",
+  "After search_gmail_threads emit EmailList (not SearchResults). After get_gmail_thread or get_gmail_message emit EmailMessage. Use EmailDraft for compose; EmailBatch for archive/mark-read proposals.",
+  "EmailDraft, EmailBatch, EmailMessage (Draft reply), CreateEvent, Booking, and GoalDefinition include built-in confirm buttons that reply with tool-ready messages. When the user sends those confirmations, call create_gmail_draft / send_gmail_message / apply_mail_batch, the calendar create path, or create_goal immediately with the stated params (approvals still apply). Use GoalList for “what am I working toward?” after list_goals.",
   "EnvVarList must list variable NAMES only — never values, secrets, or connection strings. NeonBranch.endpointHost is a hostname only.",
   "Buttons that continue the conversation must bind press to the reply action with a concrete message string. Do not invent component names outside this catalog.",
   "Image, Video, PdfArtifact, AudioPlayback, Model3D, and WebPreview URLs must be https. Prefer the dedicated answer components over assembling the same layout from Stack/Text alone.",

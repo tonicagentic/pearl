@@ -30,6 +30,8 @@ export type AnswerThreadSample = {
     | "answer-goal-definition"
     | "answer-goal-list"
     | "answer-booking"
+    | "answer-email-message"
+    | "answer-email-list"
     | "answer-email-draft"
     | "answer-email-batch"
     | "answer-surf"
@@ -858,6 +860,76 @@ export const ANSWER_THREAD_SAMPLES: readonly AnswerThreadSample[] = [
           date: "Friday, July 24 · 7:00 PM",
           seating: "indoor",
           reminder: true,
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-email-message",
+    "Email message",
+    "Find the Acme invoice.",
+    "Found it:",
+    "card",
+    {
+      card: {
+        type: "Card",
+        props: { title: null, description: null },
+        children: ["message"],
+      },
+      message: {
+        type: "EmailMessage",
+        props: {
+          accountId: "acct_1",
+          threadId: "thread_invoice",
+          messageId: "msg_invoice",
+          from: "billing@acme.test",
+          to: "alex@example.com",
+          subject: "Invoice #4821 for March",
+          date: "Mar 12",
+          snippet: "Please find attached invoice #4821 for March services.",
+          body: "Hi Alex,\n\nPlease find attached invoice #4821 for March services.\n\nThanks,\nAcme Billing",
+          unread: true,
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-email-list",
+    "Email list",
+    "Search mail for invoices.",
+    "Matching threads:",
+    "card",
+    {
+      card: {
+        type: "Card",
+        props: { title: null, description: null },
+        children: ["list"],
+      },
+      list: {
+        type: "EmailList",
+        props: {
+          query: "invoice",
+          mailbox: "alex@example.com",
+          items: [
+            {
+              accountId: "acct_1",
+              threadId: "thread_invoice",
+              from: "billing@acme.test",
+              subject: "Invoice #4821 for March",
+              snippet: "Please find attached invoice #4821 for March services.",
+              date: "Mar 12",
+              unread: true,
+            },
+            {
+              accountId: "acct_1",
+              threadId: "thread_receipt",
+              from: "receipts@vendor.test",
+              subject: "Your receipt from Vendor",
+              snippet: "Thanks for your purchase.",
+              date: "Mar 8",
+              unread: false,
+            },
+          ],
         },
       },
     },

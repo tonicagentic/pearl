@@ -39,6 +39,7 @@ import {
   emailBatchConfirmMessage,
   emailDraftSaveMessage,
   emailDraftSendMessage,
+  emailMessageDraftReplyMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
   goalDefinitionSaveMessage,
@@ -1714,6 +1715,118 @@ export const chatRegistry: ComponentRegistry = {
       </View>
     );
   },
+  EmailMessage: ({ element }) => {
+    const from = asString(element.props.from);
+    const subject = asString(element.props.subject);
+    const threadId = asString(element.props.threadId);
+    const accountId =
+      element.props.accountId == null
+        ? null
+        : asString(element.props.accountId);
+    const messageId =
+      element.props.messageId == null
+        ? null
+        : asString(element.props.messageId);
+    const to = element.props.to == null ? null : asString(element.props.to);
+    const date =
+      element.props.date == null ? null : asString(element.props.date);
+    const body =
+      element.props.body != null
+        ? asString(element.props.body)
+        : element.props.snippet != null
+          ? asString(element.props.snippet)
+          : null;
+    const unread = element.props.unread === true;
+    return (
+      <View className="flex-col gap-3">
+        <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
+          <View className="flex-row items-baseline gap-1.5">
+            {unread ? (
+              <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
+            ) : null}
+            <Text variant="caption" className="min-w-0 flex-1">
+              From {from}
+            </Text>
+            {date ? <Text variant="caption">{date}</Text> : null}
+          </View>
+          {to ? <Text variant="caption">To {to}</Text> : null}
+          <Text variant="body" weight="medium">
+            {subject}
+          </Text>
+          {body ? (
+            <Text variant="secondary" className="leading-relaxed">
+              {body}
+            </Text>
+          ) : null}
+        </View>
+        <ReplyButtons
+          primary={{
+            label: "Draft reply",
+            message: emailMessageDraftReplyMessage({
+              accountId,
+              threadId,
+              messageId,
+              from,
+              subject,
+            }),
+          }}
+        />
+      </View>
+    );
+  },
+  EmailList: ({ element }) => {
+    const query =
+      element.props.query == null ? null : asString(element.props.query);
+    const mailbox =
+      element.props.mailbox == null ? null : asString(element.props.mailbox);
+    const header = [mailbox, query].filter(Boolean).join(" · ");
+    const items = asObjectArray(element.props.items).map((item) => ({
+      accountId: asString(item.accountId),
+      threadId: asString(item.threadId),
+      from: item.from == null ? null : asString(item.from),
+      subject: item.subject == null ? null : asString(item.subject),
+      snippet: item.snippet == null ? null : asString(item.snippet),
+      date: item.date == null ? null : asString(item.date),
+      unread: item.unread === true,
+    }));
+    return (
+      <View className="flex-col gap-3">
+        {header ? <Text variant="caption">{header}</Text> : null}
+        <View className="flex-col gap-2">
+          {items.map((item) => (
+            <View
+              key={`${item.accountId}:${item.threadId}`}
+              className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+            >
+              <View className="flex-row items-baseline gap-1.5">
+                {item.unread ? (
+                  <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
+                ) : null}
+                <Text
+                  variant="caption"
+                  weight="medium"
+                  className="min-w-0 flex-1"
+                >
+                  {item.from ?? "Unknown"}
+                </Text>
+                {item.date ? (
+                  <Text variant="caption">{item.date}</Text>
+                ) : null}
+              </View>
+              <Text variant="secondary" weight="medium">
+                {item.subject ?? item.threadId}
+              </Text>
+              {item.snippet ? (
+                <Text variant="caption" className="leading-relaxed" numberOfLines={2}>
+                  {item.snippet}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  },
   EmailDraft: ({ element }) => {
     const draft = {
       to: asString(element.props.to),
@@ -1732,17 +1845,17 @@ export const chatRegistry: ComponentRegistry = {
     };
     return (
       <View className="flex-col gap-3">
-        <View className="flex-col gap-1">
+        <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
           <Text variant="caption">To {draft.to}</Text>
           {draft.cc ? <Text variant="caption">Cc {draft.cc}</Text> : null}
           {draft.bcc ? <Text variant="caption">Bcc {draft.bcc}</Text> : null}
           <Text variant="body" weight="medium">
             {draft.subject}
           </Text>
+          <Text variant="secondary" className="leading-relaxed">
+            {draft.body}
+          </Text>
         </View>
-        <Text variant="secondary" className="leading-relaxed">
-          {draft.body}
-        </Text>
         <ReplyButtons
           primary={{
             label: "Send",
@@ -1778,12 +1891,20 @@ export const chatRegistry: ComponentRegistry = {
               key={`${item.accountId}:${item.threadId}`}
               className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
             >
+              <View className="flex-row items-baseline gap-1.5">
+                <Text
+                  variant="caption"
+                  weight="medium"
+                  className="min-w-0 flex-1"
+                >
+                  {item.from ?? "Unknown"}
+                </Text>
+                <Text variant="caption">
+                  {item.action === "archive" ? "Archive" : "Mark read"}
+                </Text>
+              </View>
               <Text variant="secondary" weight="medium">
                 {item.subject ?? item.threadId}
-              </Text>
-              <Text variant="caption">
-                {item.from ? `${item.from} · ` : ""}
-                {item.action === "archive" ? "Archive" : "Mark read"}
               </Text>
             </View>
           ))}

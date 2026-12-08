@@ -66,6 +66,24 @@ export function emailBatchConfirmMessage(
   return ["Apply this mail batch with apply_mail_batch:", ...lines].join("\n");
 }
 
+export function emailMessageDraftReplyMessage(props: {
+  readonly accountId?: string | null;
+  readonly threadId: string;
+  readonly messageId?: string | null;
+  readonly from: string;
+  readonly subject: string;
+}): string {
+  const parts = [
+    "Draft a reply to this email with create_gmail_draft:",
+    `threadId=${props.threadId}`,
+    props.accountId ? `accountId=${props.accountId}` : null,
+    props.messageId ? `messageId=${props.messageId}` : null,
+    `from=${props.from}`,
+    `subject=${props.subject}`,
+  ];
+  return parts.filter(Boolean).join("\n");
+}
+
 export function createEventConfirmMessage(props: {
   readonly title: string;
   readonly start: string;

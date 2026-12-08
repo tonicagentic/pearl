@@ -45,6 +45,8 @@ export type ThreadSampleId =
   | "answer-event"
   | "answer-create-event"
   | "answer-booking"
+  | "answer-email-message"
+  | "answer-email-list"
   | "answer-email-draft"
   | "answer-email-batch"
   | "answer-surf"

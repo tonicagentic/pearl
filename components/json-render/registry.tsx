@@ -45,6 +45,7 @@ import {
   emailBatchConfirmMessage,
   emailDraftSaveMessage,
   emailDraftSendMessage,
+  emailMessageDraftReplyMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
   goalDefinitionSaveMessage,
@@ -1375,29 +1376,135 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         </div>
       );
     },
+    EmailMessage: ({ props }) => {
+      const actions = useActions();
+      const unread = props.unread === true;
+      const body = props.body ?? props.snippet;
+      return (
+        <div className="flex flex-col gap-3">
+          <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
+            <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+              {unread ? (
+                <span
+                  aria-hidden
+                  className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
+                />
+              ) : null}
+              <span className="min-w-0">
+                <span className="text-foreground font-medium">From</span>{" "}
+                {props.from}
+              </span>
+              {props.date ? (
+                <span className="text-muted-foreground ml-auto shrink-0">
+                  {props.date}
+                </span>
+              ) : null}
+            </div>
+            {props.to ? (
+              <div className="text-muted-foreground text-[12px]">
+                <span className="font-medium">To</span> {props.to}
+              </div>
+            ) : null}
+            <div className="text-foreground text-[14px] font-medium">
+              {props.subject}
+            </div>
+            {body ? (
+              <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
+                {body}
+              </pre>
+            ) : null}
+          </div>
+          <UiButton
+            type="button"
+            size="sm"
+            onClick={() =>
+              void actions.execute({
+                action: "reply",
+                params: {
+                  message: emailMessageDraftReplyMessage({
+                    accountId: props.accountId,
+                    threadId: props.threadId,
+                    messageId: props.messageId,
+                    from: props.from,
+                    subject: props.subject,
+                  }),
+                },
+              })
+            }
+          >
+            Draft reply
+          </UiButton>
+        </div>
+      );
+    },
+    EmailList: ({ props }) => (
+      <div className="flex flex-col gap-3">
+        {props.query || props.mailbox ? (
+          <div className="text-muted-foreground text-[12px]">
+            {[props.mailbox, props.query].filter(Boolean).join(" · ")}
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-2">
+          {props.items.map((item) => {
+            const unread = item.unread === true;
+            return (
+              <div
+                key={`${item.accountId}:${item.threadId}`}
+                className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+              >
+                <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+                  {unread ? (
+                    <span
+                      aria-hidden
+                      className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
+                    />
+                  ) : null}
+                  <span className="text-foreground min-w-0 truncate font-medium">
+                    {item.from ?? "Unknown"}
+                  </span>
+                  {item.date ? (
+                    <span className="ml-auto shrink-0">{item.date}</span>
+                  ) : null}
+                </div>
+                <div className="text-foreground text-[13px] font-medium">
+                  {item.subject ?? item.threadId}
+                </div>
+                {item.snippet ? (
+                  <div className="text-muted-foreground line-clamp-2 text-[12px] leading-relaxed">
+                    {item.snippet}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    ),
     EmailDraft: ({ props }) => {
       const actions = useActions();
       return (
         <div className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex flex-col gap-1 text-[12px]">
-            <div>
+          <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
+            <div className="text-muted-foreground text-[12px]">
               <span className="font-medium">To</span> {props.to}
             </div>
             {props.cc ? (
-              <div>
+              <div className="text-muted-foreground text-[12px]">
                 <span className="font-medium">Cc</span> {props.cc}
               </div>
             ) : null}
             {props.bcc ? (
-              <div>
+              <div className="text-muted-foreground text-[12px]">
                 <span className="font-medium">Bcc</span> {props.bcc}
               </div>
             ) : null}
-            <div className="text-foreground text-[14px] font-medium">{props.subject}</div>
+            <div className="text-foreground text-[14px] font-medium">
+              {props.subject}
+            </div>
+            <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
+              {props.body}
+            </pre>
           </div>
-          <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
-            {props.body}
-          </pre>
           <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
@@ -1461,12 +1568,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 key={`${item.accountId}:${item.threadId}`}
                 className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
               >
+                <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+                  <span className="text-foreground min-w-0 truncate font-medium">
+                    {item.from ?? "Unknown"}
+                  </span>
+                  <span className="ml-auto shrink-0">
+                    {item.action === "archive" ? "Archive" : "Mark read"}
+                  </span>
+                </div>
                 <div className="text-foreground text-[13px] font-medium">
                   {item.subject ?? item.threadId}
-                </div>
-                <div className="text-muted-foreground text-[12px]">
-                  {item.from ? `${item.from} · ` : ""}
-                  {item.action === "archive" ? "Archive" : "Mark read"}
                 </div>
               </div>
             ))}

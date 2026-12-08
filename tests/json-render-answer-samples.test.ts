@@ -28,6 +28,8 @@ const EXPECTED_ROOT_CHILD: Record<string, string> = {
   "answer-goal-definition": "GoalDefinition",
   "answer-goal-list": "GoalList",
   "answer-booking": "Booking",
+  "answer-email-message": "EmailMessage",
+  "answer-email-list": "EmailList",
   "answer-email-draft": "EmailDraft",
   "answer-email-batch": "EmailBatch",
   "answer-surf": "SurfReport",
@@ -93,8 +95,8 @@ function assistantText(sample: (typeof ANSWER_THREAD_SAMPLES)[number]): string {
 }
 
 describe("answer thread samples", () => {
-  it("includes sixty-four answer fixtures", () => {
-    assert.equal(ANSWER_THREAD_SAMPLES.length, 64);
+  it("includes sixty-six answer fixtures", () => {
+    assert.equal(ANSWER_THREAD_SAMPLES.length, 66);
   });
 
   for (const sample of ANSWER_THREAD_SAMPLES) {
