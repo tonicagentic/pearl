@@ -90,7 +90,7 @@ export function PlanPanel() {
     setBusy(true);
     try {
       await resolveBillSuggestion(id, "accept");
-      await load(year, month);
+      await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept");
     } finally {
@@ -102,7 +102,7 @@ export function PlanPanel() {
     setBusy(true);
     try {
       await resolveBillSuggestion(id, "dismiss");
-      await load(year, month);
+      await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not dismiss");
     } finally {
@@ -125,7 +125,7 @@ export function PlanPanel() {
       setGoalName("");
       setGoalTarget("");
       setGoalSetAside("");
-      await load(year, month);
+      await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add goal");
     } finally {
@@ -139,7 +139,7 @@ export function PlanPanel() {
       await patchMoneyGoal(id, {
         fundedAmount: Math.max(0, fundedAmount + delta),
       });
-      await load(year, month);
+      await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update goal");
     } finally {
@@ -170,7 +170,7 @@ export function PlanPanel() {
         monthlyContribution: Number(contribution) || 0,
         strategyKey,
       });
-      await load(year, month);
+      await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save plan");
     } finally {
@@ -436,7 +436,7 @@ export function PlanPanel() {
                     disabled={busy}
                     onClick={() =>
                       void patchMoneyGoal(g.id, { isActive: false }).then(() =>
-                        load(year, month),
+                        load(year, month, ++loadSeq.current),
                       )
                     }
                   >
