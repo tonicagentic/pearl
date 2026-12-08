@@ -166,6 +166,14 @@ export const RELATIONS: Record<string, Record<string, RelationDef>> = {
     recurringSeries: { target: "recurringSeries", kind: "one", local: "id", foreign: "billId" },
     homeLine: { target: "homeLine", kind: "one", local: "id", foreign: "billId" },
     healthPlan: { target: "healthPlan", kind: "one", local: "id", foreign: "billId" },
+    suggestions: { target: "billSuggestion", kind: "many", local: "id", foreign: "billId" },
+  },
+  billSuggestion: {
+    category: { target: "category", kind: "one", local: "categoryId", foreign: "id" },
+    bill: { target: "bill", kind: "one", local: "billId", foreign: "id" },
+  },
+  moneyGoal: {
+    category: { target: "category", kind: "one", local: "categoryId", foreign: "id" },
   },
   contact: {
     transactions: { target: "transaction", kind: "many", local: "id", foreign: "contactId" },
@@ -390,6 +398,14 @@ export type RelationTypes = {
     recurringSeries: { target: "recurringSeries"; many: false; optional: true };
     homeLine: { target: "homeLine"; many: false; optional: true };
     healthPlan: { target: "healthPlan"; many: false; optional: true };
+    suggestions: { target: "billSuggestion"; many: true; optional: false };
+  };
+  billSuggestion: {
+    category: { target: "category"; many: false; optional: true };
+    bill: { target: "bill"; many: false; optional: true };
+  };
+  moneyGoal: {
+    category: { target: "category"; many: false; optional: true };
   };
   contact: {
     transactions: { target: "transaction"; many: true; optional: false };

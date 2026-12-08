@@ -1703,6 +1703,8 @@ export async function runClassifyAfterLedgerChange(
   );
   const dedupe = await collapseImportPlaidDuplicates();
   const categorize = await runDailyCategorizePass(runId);
+  const { runBillDetectPass } = await import("@/lib/finance/bill-detect");
+  const billDetect = await runBillDetectPass();
   const { runBillMatchPass } = await import("@/lib/finance/bill-match");
   const billMatch = await runBillMatchPass();
   const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
@@ -1717,6 +1719,10 @@ export async function runClassifyAfterLedgerChange(
     categorize: {
       inboxCount: categorize.inboxCount,
       appliedCount: categorize.appliedCount,
+    },
+    billDetect: {
+      checked: billDetect.checked,
+      suggestedCount: billDetect.suggestedCount,
     },
     billMatch: {
       checked: billMatch.checked,
@@ -1761,6 +1767,8 @@ export async function runDailyBooksPass(
     limit: opts?.reconcileLimit ?? 500,
     rebuildMemory: true,
   });
+  const { runBillDetectPass } = await import("@/lib/finance/bill-detect");
+  const billDetect = await runBillDetectPass();
   const { runBillMatchPass } = await import("@/lib/finance/bill-match");
   const billMatch = await runBillMatchPass({
     limit: opts?.reconcileLimit ?? 500,
@@ -1780,6 +1788,7 @@ export async function runDailyBooksPass(
         : `Plaid: ${sync.okCount}/${sync.itemCount} item(s) ok.`,
       `Dedupe: collapsed ${dedupe.collapsedCount} of ${dedupe.checked} legs.`,
       `Categorize: applied ${categorize.appliedCount} of ${categorize.inboxCount} inbox.`,
+      `Bill detect: ${billDetect.suggestedCount} suggestion(s).`,
       `Bills: matched ${billMatch.matchedCount} of ${billMatch.checked}.`,
       `Transfers: paired ${transfers.pairedCount} of ${transfers.checked} legs.`,
       `Reconcile: cleared ${reconcile.clearedCount} of ${reconcile.checked} uncleared.`,
@@ -1787,7 +1796,15 @@ export async function runDailyBooksPass(
     confidence: 1,
     status: "applied",
     runId: id,
-    payload: { sync, dedupe, categorize, billMatch, transfers, reconcile },
+    payload: {
+      sync,
+      dedupe,
+      categorize,
+      billDetect,
+      billMatch,
+      transfers,
+      reconcile,
+    },
   });
 
   return {
@@ -1795,6 +1812,7 @@ export async function runDailyBooksPass(
     sync,
     dedupe,
     categorize,
+    billDetect,
     billMatch,
     transfers,
     reconcile,

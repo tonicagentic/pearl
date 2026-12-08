@@ -368,7 +368,7 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
       dateLabel: b.nextDate ? format(b.nextDate, "MMM d, yyyy") : null,
       amount: b.amount,
       amountLabel: formatMoney(b.amount),
-      href: "/bills",
+      href: "/finances?tab=plan",
     });
   }
 

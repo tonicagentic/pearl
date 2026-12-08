@@ -11,6 +11,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
+import { FinancesPlanPanel } from "@/components/finances/finances-plan-panel";
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
 import {
   FinancesSubnav,
@@ -40,6 +41,7 @@ import { buildSpendSankeyGraph } from "@/src/spend-sankey";
 const FINANCES_TAB_KEYS = new Set<FinancesTab>([
   "spend",
   "income",
+  "plan",
   "accounts",
   "reconcile",
 ]);
@@ -455,6 +457,7 @@ export function FinancesHubBody({
       ) : null}
 
       {tab === "income" ? <FinancesIncomePanel /> : null}
+      {tab === "plan" ? <FinancesPlanPanel /> : null}
 
 
       {tab === "reconcile" ? <FinancesReconcilePanel /> : null}

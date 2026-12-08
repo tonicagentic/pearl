@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { createBill } from "@/components/finances/api";
+import { createBill, patchBill } from "@/components/finances/api";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
 
 const CADENCES = [
@@ -25,11 +25,14 @@ export function SpendBillsSection({
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState("monthly");
+  const [nextDate, setNextDate] = useState("");
   const [categoryId, setCategoryId] = useState(
     summary.billCategoryOptions[0]?.id ?? "",
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editNextDate, setEditNextDate] = useState("");
 
   const onAdd = async () => {
     const trimmed = name.trim();
@@ -43,12 +46,42 @@ export function SpendBillsSection({
         categoryId,
         amount: amt,
         cadence,
+        nextDate: nextDate || null,
       });
       setName("");
       setAmount("");
+      setNextDate("");
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add bill.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onArchive = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchBill(id, { isActive: false });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not archive bill.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSaveNextDate = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchBill(id, { nextDate: editNextDate || null });
+      setEditingId(null);
+      setEditNextDate("");
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update due date.");
     } finally {
       setBusy(false);
     }
@@ -67,14 +100,14 @@ export function SpendBillsSection({
       {summary.bills.length === 0 ? (
         <p className="mb-3 text-sm text-muted-foreground">
           No active bills yet. Add rent, subscriptions, and other recurring
-          payments.
+          payments — or confirm suggestions on Plan.
         </p>
       ) : (
         <ul className="mb-4 flex flex-col gap-2">
           {summary.bills.map((b) => (
             <li
               key={b.id}
-              className="flex items-baseline justify-between gap-3 text-sm"
+              className="flex flex-col gap-1 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-3"
             >
               <span className="min-w-0">
                 <span className="font-medium">{b.name}</span>
@@ -82,6 +115,56 @@ export function SpendBillsSection({
                   {b.groupName} · {b.categoryName}
                   {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : ""}
                 </span>
+                {editingId === b.id ? (
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="date"
+                      className="h-7 rounded-md border bg-background px-2 text-xs"
+                      value={editNextDate}
+                      onChange={(e) => setEditNextDate(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void onSaveNextDate(b.id)}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditingId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </span>
+                ) : (
+                  <span className="mt-1 flex gap-2">
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      onClick={() => {
+                        setEditingId(b.id);
+                        setEditNextDate(
+                          b.nextDate ? b.nextDate.slice(0, 10) : "",
+                        );
+                      }}
+                    >
+                      Edit due
+                    </button>
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      disabled={busy}
+                      onClick={() => void onArchive(b.id)}
+                    >
+                      Archive
+                    </button>
+                  </span>
+                )}
               </span>
               <span className="shrink-0 text-right tabular-nums">
                 <span className="block font-medium">{b.monthPaidLabel}</span>
@@ -129,6 +212,15 @@ export function SpendBillsSection({
               </option>
             ))}
           </select>
+        </label>
+        <label className="flex w-36 flex-col gap-1 text-sm">
+          <span className="text-xs text-muted-foreground">Next due</span>
+          <input
+            type="date"
+            className="h-8 rounded-md border bg-background px-2 text-sm"
+            value={nextDate}
+            onChange={(e) => setNextDate(e.target.value)}
+          />
         </label>
         <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm">
           <span className="text-xs text-muted-foreground">Category</span>

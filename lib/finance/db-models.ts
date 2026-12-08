@@ -9,6 +9,8 @@ export const MODEL_TABLES = {
   entity: s.financeEntities,
   account: s.financeAccounts,
   bill: s.financeBills,
+  billSuggestion: s.financeBillSuggestions,
+  moneyGoal: s.financeMoneyGoals,
   transaction: s.financeTransactions,
   home: s.financeHomes,
   vehicle: s.financeVehicles,

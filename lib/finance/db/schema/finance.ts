@@ -210,6 +210,68 @@ export const financeBills = finance.table(
   ]
 );
 
+/** Suggested recurring bills detected from transaction history. */
+export const financeBillSuggestions = finance.table(
+  "bill_suggestions",
+  {
+    id: id(),
+    userId: userId(),
+    fingerprint: text("fingerprint").notNull(),
+    name: text("name").notNull(),
+    amount: money("amount").notNull().default("0"),
+    cadence: text("cadence").notNull().default("monthly"),
+    categoryId: text("category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
+    sampleTxnIds: text("sample_txn_ids").notNull().default("[]"), // JSON string[]
+    hitCount: integer("hit_count").notNull().default(0),
+    lastSeenAt: timestamp("last_seen_at"),
+    nextDate: timestamp("next_date"),
+    status: text("status").notNull().default("pending"), // pending | accepted | dismissed
+    billId: text("bill_id").references(() => financeBills.id, {
+      onDelete: "set null",
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("bill_suggestions_user_fingerprint_unique").on(
+      t.userId,
+      t.fingerprint,
+    ),
+    index("bill_suggestions_user_status_idx").on(t.userId, t.status),
+    index("bill_suggestions_category_id_idx").on(t.categoryId),
+    index("bill_suggestions_bill_id_idx").on(t.billId),
+  ],
+);
+
+/** Save-for / want-to-spend goals for the Plan tab. */
+export const financeMoneyGoals = finance.table(
+  "money_goals",
+  {
+    id: id(),
+    userId: userId(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("save"), // save | spend
+    targetAmount: money("target_amount").notNull().default("0"),
+    fundedAmount: money("funded_amount").notNull().default("0"),
+    targetDate: timestamp("target_date"),
+    monthlySetAside: money("monthly_set_aside").notNull().default("0"),
+    priority: integer("priority").notNull().default(0),
+    isActive: boolean("is_active").notNull().default(true),
+    categoryId: text("category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("money_goals_user_active_idx").on(t.userId, t.isActive),
+    index("money_goals_category_id_idx").on(t.categoryId),
+  ],
+);
+
 // --- Homes (organize housing budget by place) ---
 
 export const financeHomes = finance.table(
@@ -1395,6 +1457,10 @@ export type FinanceCategory = typeof financeCategories.$inferSelect;
 export type NewFinanceCategory = typeof financeCategories.$inferInsert;
 export type FinanceBill = typeof financeBills.$inferSelect;
 export type NewFinanceBill = typeof financeBills.$inferInsert;
+export type FinanceBillSuggestion = typeof financeBillSuggestions.$inferSelect;
+export type NewFinanceBillSuggestion = typeof financeBillSuggestions.$inferInsert;
+export type FinanceMoneyGoal = typeof financeMoneyGoals.$inferSelect;
+export type NewFinanceMoneyGoal = typeof financeMoneyGoals.$inferInsert;
 export type FinanceHome = typeof financeHomes.$inferSelect;
 export type NewFinanceHome = typeof financeHomes.$inferInsert;
 export type FinanceVehicle = typeof financeVehicles.$inferSelect;

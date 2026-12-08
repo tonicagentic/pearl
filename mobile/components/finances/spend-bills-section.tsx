@@ -6,6 +6,7 @@ import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import {
   createFinanceBill,
+  patchFinanceBill,
   type MonthSpendSummary,
 } from "@/src/finances-client";
 
@@ -41,6 +42,7 @@ export function SpendBillsSection({
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState("monthly");
+  const [nextDate, setNextDate] = useState("");
   const [categoryId, setCategoryId] = useState(options[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,13 +61,28 @@ export function SpendBillsSection({
         categoryId: cat,
         amount: amt,
         cadence,
+        nextDate: nextDate || null,
       });
       setName("");
       setAmount("");
+      setNextDate("");
       setShowAdd(false);
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add bill.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onArchive = async (id: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchFinanceBill(id, { isActive: false });
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not archive bill.");
     } finally {
       setBusy(false);
     }
@@ -126,6 +143,14 @@ export function SpendBillsSection({
                   {b.groupName} · {b.categoryName}
                   {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : ""}
                 </Text>
+                <Pressable
+                  disabled={busy}
+                  onPress={() => void onArchive(b.id)}
+                >
+                  <Text variant="caption" style={{ color: mutedColor }}>
+                    Archive
+                  </Text>
+                </Pressable>
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text
@@ -171,6 +196,12 @@ export function SpendBillsSection({
             onChangeText={setAmount}
             placeholder="Amount"
             keyboardType="decimal-pad"
+          />
+          <TextField
+            size="compact"
+            value={nextDate}
+            onChangeText={setNextDate}
+            placeholder="Next due YYYY-MM-DD"
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {CADENCES.map((c) => (

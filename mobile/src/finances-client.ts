@@ -293,6 +293,175 @@ export async function patchFinanceBill(
   }>(response);
 }
 
+export type PlanSummaryPayload = {
+  year: number;
+  month: number;
+  monthLabel: string;
+  upcoming: Array<{
+    id: string;
+    kind: string;
+    title: string;
+    detail: string;
+    date: string | null;
+    dateLabel: string | null;
+    amount: number | null;
+    amountLabel: string | null;
+    href: string;
+  }>;
+  upcomingNext30Days: { count: number; total: number; totalLabel: string };
+  upcomingNext90Days: { count: number; total: number; totalLabel: string };
+  envelopes: Array<{
+    categoryId: string;
+    label: string;
+    groupName: string;
+    cashPlan: number;
+    cashPlanLabel: string;
+    cashActual: number;
+    cashActualLabel: string;
+    remaining: number;
+    remainingLabel: string;
+  }>;
+  envelopeTotals: {
+    planned: number;
+    plannedLabel: string;
+    actual: number;
+    actualLabel: string;
+    goalsSetAside: number;
+    goalsSetAsideLabel: string;
+    reserved: number;
+    reservedLabel: string;
+  };
+  goals: Array<{
+    id: string;
+    name: string;
+    kind: "save" | "spend";
+    targetAmount: number;
+    targetAmountLabel: string;
+    fundedAmount: number;
+    fundedAmountLabel: string;
+    progressPercent: number;
+    monthlySetAside: number;
+    monthlySetAsideLabel: string;
+    isActive: boolean;
+  }>;
+  billSuggestions: Array<{
+    id: string;
+    name: string;
+    amountLabel: string;
+    cadence: string;
+    categoryName: string | null;
+    hitCount: number;
+    nextDateLabel: string | null;
+  }>;
+  recentBillLinks: Array<{
+    transactionId: string;
+    memo: string | null;
+    amountLabel: string;
+    dateLabel: string;
+    billName: string;
+  }>;
+  future: {
+    plan: {
+      monthlyContribution: number;
+      strategyKey: string;
+      horizonYears: number;
+    };
+    portfolio: {
+      requiredNestEggLabel: string;
+      fundedPercentLabel: string;
+      gapLabel: string;
+    };
+    projection: {
+      crossoverYearRealLabel: string | null;
+      endingRealLabel: string;
+    };
+  };
+};
+
+export async function fetchPlanSummary(year: number, month: number) {
+  const params = new URLSearchParams({
+    year: String(year),
+    month: String(month),
+  });
+  const response = await fetch(
+    `${AGENT_URL}/api/v1/finances/plan-summary?${params}`,
+    { headers: authHeaders() },
+  );
+  return readJson<PlanSummaryPayload>(response);
+}
+
+export async function postPlanSummaryAction(input: {
+  action: "apply_median_budget" | "upsert_envelope";
+  year: number;
+  month: number;
+  categoryId?: string;
+  cashPlan?: number;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/plan-summary`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<PlanSummaryPayload>(response);
+}
+
+export async function createMoneyGoal(input: {
+  name: string;
+  kind?: "save" | "spend";
+  targetAmount: number;
+  fundedAmount?: number;
+  monthlySetAside?: number;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/money-goals`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ goals: PlanSummaryPayload["goals"]; createdId: string }>(
+    response,
+  );
+}
+
+export async function patchMoneyGoal(
+  id: string,
+  input: {
+    fundedAmount?: number;
+    isActive?: boolean;
+    monthlySetAside?: number;
+  },
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/money-goals/${id}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<{ goal: PlanSummaryPayload["goals"][number] }>(response);
+}
+
+export async function resolveBillSuggestion(
+  id: string,
+  action: "accept" | "dismiss",
+) {
+  const response = await fetch(`${AGENT_URL}/api/v1/bill-suggestions/${id}`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ action }),
+  });
+  return readJson<Record<string, unknown>>(response);
+}
+
+export async function upsertFuturePlan(input: {
+  monthlyContribution?: number;
+  strategyKey?: string;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/future`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  return readJson<Record<string, unknown>>(response);
+}
+
 export async function fetchFinancesTransactions(
   params: URLSearchParams,
 ): Promise<FinancesTransactionsPayload> {

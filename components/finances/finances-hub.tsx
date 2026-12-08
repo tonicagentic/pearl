@@ -7,6 +7,7 @@ import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "lucide-react";
 
 import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import { IncomePanel } from "@/components/finances/income-panel";
+import { PlanPanel } from "@/components/finances/plan-panel";
 import { ReconcilePanel } from "@/components/finances/reconcile-panel";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
@@ -35,12 +36,14 @@ import { cn } from "@/lib/utils";
 export type FinancesTab =
   | "spend"
   | "income"
+  | "plan"
   | "accounts"
   | "reconcile";
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
+  { key: "plan", label: "Plan" },
   { key: "accounts", label: "Accounts" },
   { key: "reconcile", label: "Reconcile" },
 ] as const;
@@ -634,6 +637,8 @@ export function FinancesHub({
       ) : null}
 
       {tab === "income" ? <IncomePanel /> : null}
+
+      {tab === "plan" ? <PlanPanel /> : null}
 
       {tab === "accounts" ? (
         <TransactionsRegister

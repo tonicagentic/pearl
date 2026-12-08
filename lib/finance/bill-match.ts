@@ -1,4 +1,8 @@
+import { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
+import { fingerprintMemo } from "@/lib/finance/merchant-categorize";
 import { prisma } from "@/lib/finance/prisma";
+
+export { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
 
 const AMOUNT_TOLERANCE = 0.05;
 const DATE_WINDOW_DAYS = 7;
@@ -34,34 +38,18 @@ function dateMatches(txnDate: Date, nextDate: Date | null) {
   return daysBetween(txnDate, nextDate) <= DATE_WINDOW_DAYS;
 }
 
-export function advanceBillNextDate(
-  from: Date,
-  cadence: string,
-): Date {
-  const next = new Date(from);
-  switch (cadence) {
-    case "weekly":
-      next.setDate(next.getDate() + 7);
-      break;
-    case "semi_annual":
-      next.setMonth(next.getMonth() + 6);
-      break;
-    case "annual":
-      next.setFullYear(next.getFullYear() + 1);
-      break;
-    case "one_time":
-      break;
-    case "monthly":
-    default:
-      next.setMonth(next.getMonth() + 1);
-      break;
-  }
-  return next;
-}
+type BillRow = {
+  id: string;
+  categoryId: string;
+  amount: number;
+  cadence: string;
+  nextDate: Date | null;
+  fingerprints: Set<string>;
+};
 
 /**
- * Match categorized uncleared expenses to active bills by category + amount +
- * date window, then set billId (and advance nextDate when present).
+ * Match categorized expenses to active bills by category + amount + date,
+ * preferring merchant fingerprint affinity from prior linked transactions.
  */
 export async function runBillMatchPass(opts?: { limit?: number }) {
   const limit = opts?.limit ?? 500;
@@ -71,7 +59,7 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
   });
   const uncategorizedId = uncategorized?.id ?? null;
 
-  const [bills, candidates] = await Promise.all([
+  const [rawBills, candidates, linkedHistory] = await Promise.all([
     prisma.bill.findMany({
       where: { isActive: true },
       select: {
@@ -97,17 +85,43 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
         date: true,
         amount: true,
         categoryId: true,
+        memo: true,
       },
       orderBy: [{ date: "desc" }, { id: "desc" }],
       take: limit,
     }),
+    prisma.transaction.findMany({
+      where: {
+        billId: { not: null },
+        pending: false,
+        type: { in: ["expense", "tax_payment"] },
+      },
+      select: { billId: true, memo: true },
+      orderBy: [{ date: "desc" }],
+      take: 2000,
+    }),
   ]);
 
-  if (bills.length === 0 || candidates.length === 0) {
-    return { checked: candidates.length, matchedCount: 0 };
+  if (rawBills.length === 0 || candidates.length === 0) {
+    return { checked: candidates.length, matchedCount: 0, matches: [] as Array<{ transactionId: string; billId: string }> };
   }
 
-  const billsByCategory = new Map<string, typeof bills>();
+  const fpsByBill = new Map<string, Set<string>>();
+  for (const row of linkedHistory) {
+    if (!row.billId) continue;
+    const fp = fingerprintMemo(row.memo);
+    if (!fp) continue;
+    const set = fpsByBill.get(row.billId) ?? new Set<string>();
+    set.add(fp);
+    fpsByBill.set(row.billId, set);
+  }
+
+  const bills: BillRow[] = rawBills.map((b) => ({
+    ...b,
+    fingerprints: fpsByBill.get(b.id) ?? new Set(),
+  }));
+
+  const billsByCategory = new Map<string, BillRow[]>();
   for (const bill of bills) {
     const list = billsByCategory.get(bill.categoryId) ?? [];
     list.push(bill);
@@ -115,18 +129,24 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
   }
 
   const usedBillIds = new Set<string>();
+  const matches: Array<{ transactionId: string; billId: string }> = [];
   let matchedCount = 0;
 
   for (const txn of candidates) {
     if (!txn.categoryId) continue;
-    const pool = billsByCategory.get(txn.categoryId) ?? [];
-    const match = pool.find(
+    const pool = (billsByCategory.get(txn.categoryId) ?? []).filter(
       (b) =>
         !usedBillIds.has(b.id) &&
         amountsClose(txn.amount, b.amount) &&
         dateMatches(txn.date, b.nextDate),
     );
-    if (!match) continue;
+    if (pool.length === 0) continue;
+
+    const txnFp = fingerprintMemo(txn.memo);
+    const affinity = pool.filter(
+      (b) => txnFp && b.fingerprints.has(txnFp),
+    );
+    const match = (affinity[0] ?? pool[0])!;
 
     usedBillIds.add(match.id);
     await prisma.transaction.update({
@@ -135,16 +155,17 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
     });
 
     if (match.nextDate && match.cadence !== "one_time") {
+      const advanced = advanceBillNextDate(match.nextDate, match.cadence);
+      match.nextDate = advanced;
       await prisma.bill.update({
         where: { id: match.id },
-        data: {
-          nextDate: advanceBillNextDate(match.nextDate, match.cadence),
-        },
+        data: { nextDate: advanced },
       });
     }
 
     matchedCount += 1;
+    matches.push({ transactionId: txn.id, billId: match.id });
   }
 
-  return { checked: candidates.length, matchedCount };
+  return { checked: candidates.length, matchedCount, matches };
 }

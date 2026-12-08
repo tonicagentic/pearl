@@ -304,6 +304,106 @@ export async function fetchSpendSummary(
   );
 }
 
+export type PlanSummaryPayload = import("@/lib/finance/plan-summary").PlanSummaryPayload;
+
+export async function fetchPlanSummary(year: number, month: number) {
+  const p = new URLSearchParams({
+    year: String(year),
+    month: String(month),
+  });
+  return readJson<PlanSummaryPayload>(
+    await fetch(`/api/v1/finances/plan-summary?${p.toString()}`, {
+      cache: "no-store",
+    }),
+  );
+}
+
+export async function postPlanSummaryAction(input: {
+  action: "apply_median_budget" | "upsert_envelope";
+  year: number;
+  month: number;
+  categoryId?: string;
+  cashPlan?: number;
+}) {
+  return readJson<PlanSummaryPayload>(
+    await fetch("/api/v1/finances/plan-summary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function createMoneyGoal(input: {
+  name: string;
+  kind?: "save" | "spend";
+  targetAmount: number;
+  fundedAmount?: number;
+  targetDate?: string | null;
+  monthlySetAside?: number;
+  notes?: string | null;
+}) {
+  return readJson<{
+    goals: import("@/lib/finance/money-goals").MoneyGoalPayload[];
+    createdId: string;
+  }>(
+    await fetch("/api/v1/money-goals", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function patchMoneyGoal(
+  id: string,
+  input: {
+    name?: string;
+    kind?: "save" | "spend";
+    targetAmount?: number;
+    fundedAmount?: number;
+    targetDate?: string | null;
+    monthlySetAside?: number;
+    isActive?: boolean;
+    notes?: string | null;
+  },
+) {
+  return readJson<{
+    goal: import("@/lib/finance/money-goals").MoneyGoalPayload;
+  }>(
+    await fetch(`/api/v1/money-goals/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function resolveBillSuggestion(
+  id: string,
+  action: "accept" | "dismiss",
+) {
+  return readJson<Record<string, unknown>>(
+    await fetch(`/api/v1/bill-suggestions/${id}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action }),
+    }),
+  );
+}
+
+export async function upsertFuturePlan(
+  input: import("@/lib/finance/future-math").UpsertFuturePlanInput,
+) {
+  return readJson<import("@/lib/finance/future-math").FuturePayload>(
+    await fetch("/api/v1/future", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
 export type FinanceBill = {
   id: string;
   name: string;
