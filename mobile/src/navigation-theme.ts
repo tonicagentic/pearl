@@ -61,9 +61,10 @@ export function usePearlSecondaryBackground(): string {
   return token ?? FALLBACKS[scheme].secondary;
 }
 
-/** Drawer panel surface — secondary so it reads against the scene background. */
+/** Drawer panel surface — solid black / white so the muted scene peeks behind it. */
 export function usePearlDrawerBackground(): string {
-  return usePearlSecondaryBackground();
+  const scheme = usePearlColorScheme();
+  return scheme === "dark" ? "#000000" : "#FFFFFF";
 }
 
 /**

@@ -8,7 +8,10 @@ import Animated, {
 import { useDrawerProgress } from "expo-router/drawer";
 
 import { PersistentTabBar } from "@/components/home/home-tab-bar";
-import { usePearlScreenBackground } from "@/src/navigation-theme";
+import {
+  usePearlMutedBackground,
+  usePearlScreenBackground,
+} from "@/src/navigation-theme";
 
 /**
  * Scene shell for Expo Router Drawer (`drawerType: "back"`).
@@ -17,7 +20,7 @@ import { usePearlScreenBackground } from "@/src/navigation-theme";
  * margin host. UIKit measures UINavigationBar safe area through ancestor
  * transforms; wrapping the nested stack broke Liquid Glass headers so they
  * sat under the Dynamic Island. The drawer still reveals this scene behind
- * the panel; we only dim while open.
+ * the panel; we wash it with muted while open.
  *
  * Nested back vs drawer swipe is locked from ScreenChrome via
  * useLockDrawerSwipeOnStackBack (setOptions on the drawer parent).
@@ -25,12 +28,13 @@ import { usePearlScreenBackground } from "@/src/navigation-theme";
 export function DrawerScene({ children }: { readonly children: ReactNode }) {
   const progress = useDrawerProgress();
   const sheetFill = usePearlScreenBackground();
+  const mutedFill = usePearlMutedBackground();
 
   const dimStyle = useAnimatedStyle(() => ({
     opacity: interpolate(
       progress.value,
       [0, 1],
-      [0, 0.08],
+      [0, 0.72],
       Extrapolation.CLAMP,
     ),
   }));
@@ -44,7 +48,7 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
           style={[
             StyleSheet.absoluteFill,
             dimStyle,
-            { backgroundColor: "#000" },
+            { backgroundColor: mutedFill },
           ]}
         />
         <PersistentTabBar />
