@@ -68,10 +68,12 @@ export function SourceSection({
 
 export function GoalRow({
   goal,
+  href,
   onToggle,
   onDelete,
 }: {
   readonly goal: ProjectGoalDto;
+  readonly href: string;
   readonly onToggle: () => void;
   readonly onDelete: () => void;
 }) {
@@ -93,9 +95,7 @@ export function GoalRow({
       <Pressable
         className="min-w-0 flex-1"
         onLongPress={onDelete}
-        onPress={() =>
-          router.push(`/goals/${encodeURIComponent(goal.id)}`)
-        }
+        onPress={() => router.push(href)}
       >
         <Text
           variant="body"

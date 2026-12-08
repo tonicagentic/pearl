@@ -109,6 +109,8 @@ import {
   type ProjectWorkspaceDto,
 } from "@/src/projects-client";
 import {
+  drawerGoalHref,
+  overviewGoalHref,
   projectChromeLeading,
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
@@ -1254,6 +1256,9 @@ export function ProjectDetailScreen({
         {tab === "goals" ? (
           <ProjectGoalsTab
             goals={goals}
+            goalHref={
+              entryFrom === "overview" ? overviewGoalHref : drawerGoalHref
+            }
             onAdd={promptNewGoal}
             onToggle={toggleGoal}
             onDelete={(goal) => {

@@ -1,7 +1,10 @@
 import {
+  drawerGoalHref,
   drawerProjectHref,
   firstNameFrom,
+  goalReturnHref,
   overviewDateLabel,
+  overviewGoalHref,
   overviewGoalsLead,
   overviewGreeting,
   overviewProjectHref,
@@ -62,5 +65,16 @@ describe("Overview home contracts", () => {
     expect(projectChromeLeading("drawer")).toBe("drawer");
     expect(projectChromeLeading("overview")).toBe("back");
     expect(projectChromeLeading(undefined)).toBe("back");
+  });
+
+  it("pushes Goals-tab goals onto the home stack", () => {
+    expect(overviewGoalHref("ep 1")).toBe("/goal/ep%201");
+    expect(goalReturnHref("ep 1", "overview")).toBe("/goal/ep%201");
+  });
+
+  it("pushes drawer goals onto the goals stack", () => {
+    expect(drawerGoalHref("ep 1")).toBe("/goals/ep%201");
+    expect(goalReturnHref("ep 1", "drawer")).toBe("/goals/ep%201");
+    expect(goalReturnHref("ep 1", undefined)).toBe("/goals/ep%201");
   });
 });

@@ -35,6 +35,10 @@ import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useChats } from "@/src/chat-context";
 import {
+  goalReturnHref,
+  type GoalEntryFrom,
+} from "@/src/overview-ui";
+import {
   attachChatToGoal,
   createChat,
   type ChatListItem,
@@ -78,8 +82,11 @@ const GOAL_TABS: readonly PillSubnavTab<GoalTab>[] = [
 /** Goal detail: edit fields, tasks, chats, and notes. */
 export function GoalDetailScreen({
   goalId,
+  entryFrom,
 }: {
   readonly goalId: string;
+  /** Which stack pushed this screen. System back pops that stack. */
+  readonly entryFrom?: GoalEntryFrom;
 }) {
   const queryClient = useQueryClient();
   const { chats, selectChat, setActiveProjectId } = useChats();
@@ -98,6 +105,18 @@ export function GoalDetailScreen({
     useEntityDetailChrome<GoalTab>("details");
   const [statusOverview, setStatusOverview] = useState("");
   const [statusLoading, setStatusLoading] = useState(false);
+  const goalReturnTo = goalReturnHref(goalId, entryFrom);
+  const leaveGoal = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    if (entryFrom === "overview") {
+      router.navigate("/");
+      return;
+    }
+    router.replace("/goals");
+  }, [entryFrom]);
   const backgroundColor = usePearlScreenBackground();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
@@ -132,11 +151,10 @@ export function GoalDetailScreen({
         cause instanceof Error ? cause.message : "Failed to load goal.";
       setError(message);
       if (message.toLowerCase().includes("not found")) {
-        if (router.canGoBack()) router.back();
-        else router.replace("/goals");
+        leaveGoal();
       }
     }
-  }, [applyWorkspace, goalId, loadStatusSummary]);
+  }, [applyWorkspace, goalId, leaveGoal, loadStatusSummary]);
 
   useEffect(() => {
     let cancelled = false;
@@ -154,15 +172,14 @@ export function GoalDetailScreen({
           cause instanceof Error ? cause.message : "Failed to load goal.";
         setError(message);
         if (message.toLowerCase().includes("not found")) {
-          if (router.canGoBack()) router.back();
-          else router.replace("/goals");
+          leaveGoal();
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyWorkspace, goalId, loadStatusSummary]);
+  }, [applyWorkspace, goalId, leaveGoal, loadStatusSummary]);
 
   const invalidate = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
@@ -252,8 +269,7 @@ export function GoalDetailScreen({
           void deleteGoalRequest(goalId)
             .then(() => {
               invalidate();
-              if (router.canGoBack()) router.back();
-              else router.replace("/goals");
+              leaveGoal();
             })
             .catch((cause) => {
               setError(
@@ -265,7 +281,7 @@ export function GoalDetailScreen({
         },
       },
     ]);
-  }, [goalId, invalidate]);
+  }, [goalId, invalidate, leaveGoal]);
 
   const setProject = useCallback(
     (projectId: string | null, projectName: string | null) => {
@@ -477,7 +493,7 @@ export function GoalDetailScreen({
           pathname: "/notes/[id]",
           params: {
             id: note.id,
-            returnTo: `/goals/${encodeURIComponent(goalId)}`,
+            returnTo: goalReturnTo,
           },
         });
       })
@@ -486,7 +502,7 @@ export function GoalDetailScreen({
           cause instanceof Error ? cause.message : "Could not create note.",
         );
       });
-  }, [goalId, reload, workspace?.goal.projectId]);
+  }, [goalId, goalReturnTo, reload, workspace?.goal.projectId]);
 
   const linkExistingNote = useCallback(() => {
     void queryClient
@@ -688,15 +704,7 @@ export function GoalDetailScreen({
 
   if (workspace === null && !error) {
     return (
-      <ScreenChrome
-        title="Goal"
-        leading="back"
-        onBack={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace("/goals");
-        }}
-        contentPaddingTop={0}
-      >
+      <ScreenChrome title="Goal" leading="back" contentPaddingTop={0}>
         <LoadingCenter />
       </ScreenChrome>
     );
@@ -706,10 +714,6 @@ export function GoalDetailScreen({
     <ScreenChrome
       title="Goal"
       leading="back"
-      onBack={() => {
-        if (router.canGoBack()) router.back();
-        else router.replace("/goals");
-      }}
       contentPaddingTop={0}
       actions={chromeActions}
     >
@@ -770,8 +774,8 @@ export function GoalDetailScreen({
 
         {tab === "notes" ? (
           <GoalNotesTab
-            goalId={goalId}
             notes={goalNotes}
+            returnTo={goalReturnTo}
             onAdd={createNote}
             onDelete={deleteNote}
             contentBottom={contentBottom}

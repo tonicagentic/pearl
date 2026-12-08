@@ -90,3 +90,24 @@ export function projectChromeLeading(
 ): "drawer" | "back" {
   return entryFrom === "drawer" ? "drawer" : "back";
 }
+
+export type GoalEntryFrom = "overview" | "drawer" | undefined;
+
+/** Home-stack push from the Goals tab — native slide + system back. */
+export function overviewGoalHref(goalId: string): string {
+  return `/goal/${encodeURIComponent(goalId)}`;
+}
+
+/** Goals-stack push from the drawer list — system back pops to that list. */
+export function drawerGoalHref(goalId: string): string {
+  return `/goals/${encodeURIComponent(goalId)}`;
+}
+
+export function goalReturnHref(
+  goalId: string,
+  entryFrom: GoalEntryFrom,
+): string {
+  return entryFrom === "overview"
+    ? overviewGoalHref(goalId)
+    : drawerGoalHref(goalId);
+}

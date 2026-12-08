@@ -10,12 +10,14 @@ import type { ProjectGoalDto } from "@/src/projects-client";
 
 export function ProjectGoalsTab({
   goals,
+  goalHref,
   onAdd,
   onToggle,
   onDelete,
   contentBottom,
 }: {
   readonly goals: readonly ProjectGoalDto[];
+  readonly goalHref: (goalId: string) => string;
   readonly onAdd: () => void;
   readonly onToggle: (goal: ProjectGoalDto) => void;
   readonly onDelete: (goal: ProjectGoalDto) => void;
@@ -39,6 +41,7 @@ export function ProjectGoalsTab({
             renderItem={({ item: goal }) => (
               <GoalRow
                 goal={goal}
+                href={goalHref(goal.id)}
                 onDelete={() => {
                   Alert.alert("Delete goal?", goal.title, [
                     { text: "Cancel", style: "cancel" },

@@ -10,14 +10,15 @@ import { SourceHeader } from "@/components/entity-detail/source-header";
 import type { GoalNoteSummaryDto } from "@/src/goals-client";
 
 export function GoalNotesTab({
-  goalId,
   notes,
+  returnTo,
   onAdd,
   onDelete,
   contentBottom,
 }: {
-  readonly goalId: string;
   readonly notes: readonly GoalNoteSummaryDto[];
+  /** Stack path that opened this goal, so the note pops back onto it. */
+  readonly returnTo: string;
   readonly onAdd: () => void;
   readonly onDelete: (note: GoalNoteSummaryDto) => void;
   readonly contentBottom: number;
@@ -44,7 +45,7 @@ export function GoalNotesTab({
                     pathname: "/notes/[id]",
                     params: {
                       id: note.id,
-                      returnTo: `/goals/${encodeURIComponent(goalId)}`,
+                      returnTo,
                     },
                   })
                 }

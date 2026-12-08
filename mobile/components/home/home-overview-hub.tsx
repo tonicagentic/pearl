@@ -6,7 +6,7 @@ import { GoalsHubBody } from "@/components/goals/goals-hub-body";
 import { homeTabBarHeight } from "@/components/home/home-tab-bar";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
-import { overviewProjectHref } from "@/src/overview-ui";
+import { overviewGoalHref, overviewProjectHref } from "@/src/overview-ui";
 
 /**
  * Projects or Goals on the empty home, under the nav and above the tab bar.
@@ -33,7 +33,11 @@ export function HomeOverviewHub({
           contentBottom={bottom}
         />
       ) : (
-        <GoalsHubBody scrollable contentBottom={bottom} />
+        <GoalsHubBody
+          scrollable
+          contentBottom={bottom}
+          goalHref={overviewGoalHref}
+        />
       )}
     </View>
   );

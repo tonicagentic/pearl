@@ -5,12 +5,13 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
+  StyleSheet,
   UIManager,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
-import { CheckIcon, MoreVerticalIcon } from "lucide-react-native";
+import { MoreVerticalIcon } from "lucide-react-native";
 import {
   useMutation,
   useQuery,
@@ -36,6 +37,7 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
+import { drawerGoalHref } from "@/src/overview-ui";
 
 if (
   Platform.OS === "android" &&
@@ -73,9 +75,12 @@ type GoalsHubRow =
 export function GoalsHubBody({
   scrollable = false,
   contentBottom,
+  goalHref = drawerGoalHref,
 }: {
   readonly scrollable?: boolean;
   readonly contentBottom?: number;
+  /** Stack path for a goal. Home tab pushes `/goal/:id`; the drawer list pushes `/goals/:id`. */
+  readonly goalHref?: (goalId: string) => string;
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
@@ -84,6 +89,11 @@ export function GoalsHubBody({
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const cardColor = useCSSVariable("--color-card") as string | undefined;
+  const cardStyle = useMemo(
+    () => [styles.card, { backgroundColor: cardColor ?? "#212020" }],
+    [cardColor],
+  );
 
   const goalsQuery = useQuery({
     queryKey: queryKeys.goals,
@@ -217,6 +227,27 @@ export function GoalsHubBody({
     [deleteGoal],
   );
 
+  const openGoalMenu = useCallback(
+    (goal: GoalDto) => {
+      const done = goal.status === "done";
+      Alert.alert(goal.title, undefined, [
+        {
+          text: done ? "Reopen goal" : "Complete goal",
+          onPress: () => {
+            void toggleDone(goal);
+          },
+        },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => confirmDelete(goal),
+        },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    },
+    [confirmDelete, toggleDone],
+  );
+
   const active = useMemo(
     () => (goals ?? []).filter((goal) => goal.status === "active"),
     [goals],
@@ -293,21 +324,16 @@ export function GoalsHubBody({
         case "done":
           return (
             <View
-              className={`overflow-hidden bg-muted/35 ${
-                item.index === 0 ? "rounded-t-2xl" : "border-t border-border/40"
-              } ${
-                item.index === item.total - 1
-                  ? item.type === "active"
-                    ? "mb-7 rounded-b-2xl"
-                    : "mb-7 rounded-b-2xl"
-                  : ""
+              className={`rounded-2xl border border-border/70 ${
+                item.index === item.total - 1 ? "mb-7" : "mb-2"
               }`}
+              style={cardStyle}
             >
               <GoalRow
                 goal={item.goal}
                 busy={busyId === item.goal.id}
-                onToggle={toggleDone}
-                onMore={() => confirmDelete(item.goal)}
+                onOpen={() => router.push(goalHref(item.goal.id))}
+                onMore={() => openGoalMenu(item.goal)}
               />
             </View>
           );
@@ -319,7 +345,7 @@ export function GoalsHubBody({
           return null;
       }
     },
-    [busyId, confirmDelete, goalsQuery, toggleDone],
+    [busyId, cardStyle, goalHref, goalsQuery, openGoalMenu],
   );
 
   if (goals === null && goalsQuery.isPending) {
@@ -342,7 +368,7 @@ export function GoalsHubBody({
               return `${row.type}:${index}`;
           }
         }}
-        estimatedItemSize={72}
+        estimatedItemSize={108}
         recycleItems
         contentContainerStyle={{
           paddingHorizontal: 20,
@@ -368,12 +394,12 @@ export function GoalsHubBody({
 function GoalRow({
   goal,
   busy,
-  onToggle,
+  onOpen,
   onMore,
 }: {
   readonly goal: GoalDto;
   readonly busy: boolean;
-  readonly onToggle: (goal: GoalDto) => Promise<void>;
+  readonly onOpen: () => void;
   readonly onMore: () => void;
 }) {
   const done = goal.status === "done";
@@ -382,30 +408,12 @@ function GoalRow({
     | undefined;
 
   return (
-    <View className="flex-row items-start gap-3 px-3.5 py-3.5">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={done ? "Reopen goal" : "Complete goal"}
-        disabled={busy}
-        className={`mt-0.5 h-7 w-7 items-center justify-center rounded-md border ${done ? "border-border bg-muted" : "border-foreground/30"}`}
-        onPress={() => void onToggle(goal)}
-      >
-        {busy ? (
-          <ActivityIndicator
-            size="small"
-            color={placeholderColor ?? undefined}
-          />
-        ) : done ? (
-          <Icon as={CheckIcon} className="size-4 text-foreground" />
-        ) : null}
-      </Pressable>
+    <View className="flex-row items-start px-3 py-2.5">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${goal.title}`}
         className="min-w-0 flex-1 active:opacity-80"
-        onPress={() =>
-          router.push(`/goals/${encodeURIComponent(goal.id)}`)
-        }
+        onPress={onOpen}
       >
         <Text
           variant="body"
@@ -415,7 +423,7 @@ function GoalRow({
           {goal.title}
         </Text>
         {goal.targetDate ? (
-          <View className="mt-2.5 rounded-xl border border-border/30 bg-background/60 px-3 py-2.5">
+          <View className="mt-2 rounded-lg bg-background/45 px-2.5 py-1.5">
             <GoalTargetTimelineGraphic value={goal.targetDate} compact />
           </View>
         ) : null}
@@ -423,11 +431,32 @@ function GoalRow({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Goal options"
-        className="h-9 w-9 items-center justify-center rounded-full active:bg-muted"
+        disabled={busy}
+        className="-mr-1 -mt-0.5 h-8 w-8 items-center justify-center rounded-full active:bg-muted"
         onPress={onMore}
       >
-        <Icon as={MoreVerticalIcon} className="size-4 text-muted-foreground" />
+        {busy ? (
+          <ActivityIndicator
+            size="small"
+            color={placeholderColor ?? undefined}
+          />
+        ) : (
+          <Icon
+            as={MoreVerticalIcon}
+            className="size-4 text-muted-foreground"
+          />
+        )}
       </Pressable>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+});
