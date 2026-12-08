@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
-import { FolderIcon } from "lucide-react-native";
+import { EllipsisIcon, FolderIcon, ListIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { ChatHistoryListIOS } from "@/components/history/chat-history-list";
@@ -25,8 +25,8 @@ import type { ChatHistorySearchFeed } from "@/components/history/chat-history-ty
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import {
   DRAWER_EDGE,
-  DRAWER_ROW_PAD_X,
   DrawerChatRow,
+  DrawerLinkRow,
 } from "@/components/navigation/drawer-rows";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
@@ -537,27 +537,33 @@ export function ChatHistoryListAndroid({
         ListFooterComponent={
           <>
             {!search.active && hasMoreChats ? (
-              <Pressable
-                accessibilityRole="button"
-                className="min-h-12 justify-center rounded-lg px-3"
-                disabled={chatsLoading}
-                onPress={() => void loadMoreChats()}
-              >
-                <Text className="text-sm text-muted-foreground">
-                  {chatsLoading ? "Loading…" : "Load more"}
-                </Text>
-              </Pressable>
+              isDrawer ? (
+                <DrawerLinkRow
+                  label={chatsLoading ? "Loading…" : "Load more"}
+                  icon={EllipsisIcon}
+                  onPress={() => {
+                    if (!chatsLoading) void loadMoreChats();
+                  }}
+                />
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  className="min-h-12 justify-center rounded-lg px-3"
+                  disabled={chatsLoading}
+                  onPress={() => void loadMoreChats()}
+                >
+                  <Text className="text-sm text-muted-foreground">
+                    {chatsLoading ? "Loading…" : "Load more"}
+                  </Text>
+                </Pressable>
+              )
             ) : null}
             {isDrawer && onSeeAll && rows.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="See all"
-                className="min-h-11 justify-center"
-                style={{ paddingHorizontal: DRAWER_ROW_PAD_X }}
+              <DrawerLinkRow
+                label="See all"
+                icon={ListIcon}
                 onPress={onSeeAll}
-              >
-                <Text className="text-sm text-muted-foreground">See all…</Text>
-              </Pressable>
+              />
             ) : null}
           </>
         }
