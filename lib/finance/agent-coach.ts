@@ -1698,6 +1698,10 @@ export async function runClassifyAfterLedgerChange(
   if (!changed && !opts?.force) return null;
 
   const runId = `post-sync-${Date.now()}`;
+  const { collapseImportPlaidDuplicates } = await import(
+    "@/lib/finance/txn-dedupe"
+  );
+  const dedupe = await collapseImportPlaidDuplicates();
   const categorize = await runDailyCategorizePass(runId);
   const { runBillMatchPass } = await import("@/lib/finance/bill-match");
   const billMatch = await runBillMatchPass();
@@ -1706,6 +1710,10 @@ export async function runClassifyAfterLedgerChange(
   const reconcile = await runDailyReconcilePass(runId);
   return {
     runId,
+    dedupe: {
+      checked: dedupe.checked,
+      collapsedCount: dedupe.collapsedCount,
+    },
     categorize: {
       inboxCount: categorize.inboxCount,
       appliedCount: categorize.appliedCount,
@@ -1745,6 +1753,10 @@ export async function runDailyBooksPass(
         skipped: false as const,
       };
 
+  const { collapseImportPlaidDuplicates } = await import(
+    "@/lib/finance/txn-dedupe"
+  );
+  const dedupe = await collapseImportPlaidDuplicates();
   const categorize = await runDailyCategorizePass(id, {
     limit: opts?.reconcileLimit ?? 500,
     rebuildMemory: true,
@@ -1766,6 +1778,7 @@ export async function runDailyBooksPass(
       sync.skipped
         ? "Plaid sync skipped."
         : `Plaid: ${sync.okCount}/${sync.itemCount} item(s) ok.`,
+      `Dedupe: collapsed ${dedupe.collapsedCount} of ${dedupe.checked} legs.`,
       `Categorize: applied ${categorize.appliedCount} of ${categorize.inboxCount} inbox.`,
       `Bills: matched ${billMatch.matchedCount} of ${billMatch.checked}.`,
       `Transfers: paired ${transfers.pairedCount} of ${transfers.checked} legs.`,
@@ -1774,12 +1787,13 @@ export async function runDailyBooksPass(
     confidence: 1,
     status: "applied",
     runId: id,
-    payload: { sync, categorize, billMatch, transfers, reconcile },
+    payload: { sync, dedupe, categorize, billMatch, transfers, reconcile },
   });
 
   return {
     runId: id,
     sync,
+    dedupe,
     categorize,
     billMatch,
     transfers,

@@ -679,6 +679,7 @@ export async function runFinanceClassify() {
   });
   return readJson<{
     runId: string;
+    dedupe?: { checked: number; collapsedCount: number };
     categorize: { inboxCount: number; appliedCount: number };
     billMatch?: { checked: number; matchedCount: number };
     transfers?: { checked: number; pairedCount: number };

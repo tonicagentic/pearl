@@ -9,7 +9,12 @@ import {
 } from "./plaid-freshness";
 import { ensurePlaidItemWebhook } from "./plaid-webhook";
 import { ensureDefaultChartOfAccounts } from "./default-chart";
+import { moneyNum } from "./money";
 import { revalidateFinanceSpend } from "./spend-cache";
+import {
+  fingerprintDateWindow,
+  pickFingerprintTwin,
+} from "./txn-dedupe";
 
 /** Map Plaid API errors to a `plaid_items.status` value. */
 export function plaidItemStatusFromError(err: unknown): string {
@@ -184,30 +189,53 @@ export async function syncPlaidTransactions(plaidItemId: string) {
           continue;
         }
 
-        // Collapse same-day fingerprint dupes (Plaid can re-issue transaction_id).
-        const dayStart = new Date(op.date);
-        dayStart.setUTCHours(0, 0, 0, 0);
-        const dayEnd = new Date(dayStart);
-        dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
-        const twin = await prisma.transaction.findFirst({
+        // Collapse fingerprint dupes: import: stubs (memo may differ) or
+        // same-memo Plaid re-issues within ±1 calendar day.
+        const window = fingerprintDateWindow(op.date);
+        const twinCandidates = await prisma.transaction.findMany({
           where: {
             accountId: op.accountId,
             amount: op.amount,
-            date: { gte: dayStart, lt: dayEnd },
-            memo: op.memo,
+            date: { gte: window.gte, lt: window.lt },
             plaidTxnId: { not: null },
           },
-          select: { id: true, plaidTxnId: true },
+          select: {
+            id: true,
+            accountId: true,
+            date: true,
+            amount: true,
+            memo: true,
+            plaidTxnId: true,
+          },
         });
+        const twin = pickFingerprintTwin(
+          {
+            accountId: op.accountId,
+            date: op.date,
+            amount: op.amount,
+            memo: op.memo,
+          },
+          twinCandidates.map((row) => ({
+            id: row.id,
+            accountId: row.accountId,
+            date: row.date,
+            amount: moneyNum(row.amount),
+            memo: row.memo ?? "",
+            plaidTxnId: row.plaidTxnId,
+          })),
+        );
         if (twin) {
           await prisma.transaction.update({
             where: { id: twin.id },
+            // Preserve categoryId, billId, type, reconcile — only bank facts + id.
             data: {
               plaidTxnId: op.plaidTxnId,
               date: op.date,
               amount: op.amount,
               memo: op.memo,
               pending: op.pending,
+              accountId: op.accountId,
+              entityId: op.entityId,
             },
           });
           modified += 1;
