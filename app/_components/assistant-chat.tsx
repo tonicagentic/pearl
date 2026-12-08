@@ -1083,9 +1083,11 @@ function AssistantChatSurfaceInner({
       <CanvasProvider chatId={chatId}>
       <ChatQuotesProvider chatId={chatId}>
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-between gap-2 px-2 py-2 md:px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start gap-2 px-2 py-2 md:px-3">
             <AgentThreadChrome />
-            <div className="pointer-events-auto flex items-center gap-1">
+            {/* ml-auto keeps canvas/thread actions on the right even when
+                AgentThreadChrome is null (no left sibling for justify-between). */}
+            <div className="pointer-events-auto ml-auto flex items-center gap-1">
               <CanvasSidebarToggle />
               <ThreadActionsMenu chatId={chatId} />
             </div>

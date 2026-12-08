@@ -263,8 +263,10 @@ button:disabled,
   cursor: not-allowed;
 }
 
+/* Pre-hydration: keep the desktop sidebar unmounted-looking so its border
+   cannot sit under the main-pane open control before React applies state. */
 html[data-eve-chat-sidebar="closed"] [data-desktop-sidebar] {
-  width: 0;
+  display: none;
 }
 
 /* transitions.dev shimmer-text (also .t-shimmer) */

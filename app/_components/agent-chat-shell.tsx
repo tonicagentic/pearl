@@ -1,7 +1,7 @@
 "use client";
 
 import { MenuIcon, PanelLeftIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useServerInsertedHTML } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -283,9 +283,11 @@ export function AgentChatShell({
     // cacheComponents it must sit behind a Suspense boundary or prerendering
     // the static shell fails. The fallback keeps the desktop pane's width so
     // the shell doesn't shift when the sidebar streams in.
-    <Suspense fallback={<SidebarShellFallback className="w-64" />}>
+    <Suspense fallback={<SidebarShellFallback className="w-64 border-r-0" />}>
       <ChatSidebar
         activeChatId={activeChatId}
+        // Border lives on the desktop pane wrapper so it collapses cleanly.
+        className="border-r-0"
         chats={history}
         hasMoreChats={Boolean(nextCursor)}
         isLoadingChats={historyLoading}
@@ -295,7 +297,6 @@ export function AgentChatShell({
         onNavigate={handleSidebarNavigate}
         onNewChat={startNewChat}
         onSignIn={() => requestSignIn()}
-        onToggleSidebar={() => setDesktopSidebarOpenPersisted(false)}
         setupStatus={setupStatusState}
         viewer={viewerState}
       />
@@ -326,9 +327,15 @@ export function AgentChatShell({
       <div className="flex h-dvh overflow-hidden bg-background text-foreground">
         <div
           data-desktop-sidebar
+          data-state={desktopSidebarOpen ? "open" : "closed"}
           className={cn(
-            "hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-in-out md:block",
-            desktopSidebarOpen ? "w-64" : "w-0",
+            // Closed uses `hidden` (not w-0): flex min-size + the aside's
+            // border-r otherwise leave a hairline that collides with the
+            // main-pane open control.
+            "shrink-0 overflow-hidden",
+            desktopSidebarOpen
+              ? "hidden w-64 border-r border-border md:block"
+              : "hidden",
           )}
         >
           {sidebar}
@@ -347,18 +354,22 @@ export function AgentChatShell({
               >
                 <MenuIcon className="size-4" />
               </Button>
-              {!desktopSidebarOpen ? (
-                <Button
-                  aria-label="Open sidebar"
-                  className="hidden md:inline-flex"
-                  onClick={() => setDesktopSidebarOpenPersisted(true)}
-                  size="icon-sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <PanelLeftIcon className="size-4" />
-                </Button>
-              ) : null}
+              {/* Nav sidebar toggle stays on the left; canvas panel toggle
+                  lives in the chat chrome on the right. */}
+              <Button
+                aria-label={
+                  desktopSidebarOpen ? "Close sidebar" : "Open sidebar"
+                }
+                className="hidden md:inline-flex"
+                onClick={() =>
+                  setDesktopSidebarOpenPersisted(!desktopSidebarOpen)
+                }
+                size="icon-sm"
+                type="button"
+                variant="ghost"
+              >
+                <PanelLeftIcon className="size-4" />
+              </Button>
             </div>
             {topRightActions}
           </div>
@@ -377,22 +388,26 @@ export function AgentChatShell({
         />
         {mobileSidebarOpen ? (
           <div className="fixed inset-y-0 left-0 z-50 md:hidden">
-            <Suspense fallback={<SidebarShellFallback className="w-[84vw] max-w-80" />}>
-            <ChatSidebar
-              activeChatId={activeChatId}
-              chats={history}
-              className="w-[84vw] max-w-80"
-              hasMoreChats={Boolean(nextCursor)}
-              isLoadingChats={historyLoading}
-              isLoadingMore={loadingMore}
-              onDeleteChat={handleDeleteChat}
-              onLoadMoreChats={loadMoreChats}
-              onNavigate={handleSidebarNavigate}
-              onNewChat={startNewChat}
-              onSignIn={() => requestSignIn()}
-              setupStatus={setupStatusState}
-              viewer={viewerState}
-            />
+            <Suspense
+              fallback={
+                <SidebarShellFallback className="w-[84vw] max-w-80 border-r" />
+              }
+            >
+              <ChatSidebar
+                activeChatId={activeChatId}
+                chats={history}
+                className="w-[84vw] max-w-80"
+                hasMoreChats={Boolean(nextCursor)}
+                isLoadingChats={historyLoading}
+                isLoadingMore={loadingMore}
+                onDeleteChat={handleDeleteChat}
+                onLoadMoreChats={loadMoreChats}
+                onNavigate={handleSidebarNavigate}
+                onNewChat={startNewChat}
+                onSignIn={() => requestSignIn()}
+                setupStatus={setupStatusState}
+                viewer={viewerState}
+              />
             </Suspense>
           </div>
         ) : null}
@@ -425,10 +440,16 @@ function SidebarShellFallback({ className }: { readonly className?: string }) {
   );
 }
 
+/** Pre-hydration sidebar cookie hint — injected via SSR stream, not as a
+ *  client-rendered `<script>` (React 19 warns on those and never runs them). */
 function SidebarCookieScript() {
   const source = `try{var match=document.cookie.match(/(?:^|; )${SIDEBAR_COOKIE_NAME}=([^;]*)/);var value=match?decodeURIComponent(match[1]):"";if(value==="closed"){document.documentElement.dataset.eveChatSidebar="closed";}}catch{}`;
 
-  return <script dangerouslySetInnerHTML={{ __html: source }} />;
+  useServerInsertedHTML(() => (
+    <script dangerouslySetInnerHTML={{ __html: source }} />
+  ));
+
+  return null;
 }
 
 function readSidebarCookie() {

@@ -20,7 +20,6 @@ import { ComposerRemoteAgentPicker } from "@/app/_components/remote-agent-picker
 import { buildApprovalBrief } from "@/lib/chat/approval-brief";
 import { splitPasteBlocks } from "@/lib/chat/large-paste";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
-import { ThreadSuggestedPrompts } from "@/components/assistant-ui/elements/suggested-prompts.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
 import { AssistantInlineText } from "@/components/json-render/chat-json-render";
 import { proseFromMessageText } from "@/lib/json-render/inline-spec";
@@ -247,7 +246,7 @@ const ThreadComponentsContext =
   createContext<ThreadComponents>(EMPTY_COMPONENTS);
 
 // Startup exposes a loading placeholder thread; treat it as a new chat so
-// the composer mounts centered. Loads after startup keep the docked layout.
+// the composer docks to the bottom like an active thread.
 const isNewChatView = (s: AssistantState) =>
   s.thread.messages.length === 0 &&
   (!s.thread.isLoading || s.threads.isLoading);
@@ -325,12 +324,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
         data-slot="aui_thread-viewport"
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
       >
-        <div
-          className={cn(
-            "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4",
-            isEmpty && "justify-center",
-          )}
-        >
+        <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-4">
           {Welcome && !hasQuick ? (
             <AuiIf condition={isNewChatView}>
               <Welcome />
@@ -353,15 +347,15 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "aui-thread-viewport-footer bg-background flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
-              !isEmpty &&
-                "sticky bottom-0 mt-auto rounded-t-(--composer-radius)",
+              // mt-auto docks the composer on empty threads; sticky keeps it
+              // pinned once there is scrollable transcript content.
+              "aui-thread-viewport-footer bg-background mt-auto flex flex-col gap-4 overflow-visible pb-4 md:pb-6",
+              !isEmpty && "sticky bottom-0 rounded-t-(--composer-radius)",
             )}
           >
             <ThreadScrollToBottom />
             <ThreadFollowupSuggestions />
             <WaitingActionDock />
-            <ThreadSuggestedPrompts />
             <Composer autoFocus={autoFocus} />
           </ThreadPrimitive.ViewportFooter>
         </div>
