@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
+/** Reads searchParams then redirects — cannot be instant-prerendered. */
+export const instant = false;
+
 /**
  * Legacy `/finances/transactions` URLs fold into the hub Transactions tab,
  * preserving drill-down query params (month, category, account, …).
