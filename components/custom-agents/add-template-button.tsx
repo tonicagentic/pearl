@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { CHAT_AGENTS_CHANGED_EVENT } from "@/app/_components/agent-chat-events";
 import { addAgentFromTemplateAction } from "@/app/actions/agent-templates";
 import { ProjectPickerDialog } from "@/app/_components/project-picker-dialog";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export function AddTemplateButton({
           slug,
           projectId: targetProjectId,
         });
+        window.dispatchEvent(new Event(CHAT_AGENTS_CHANGED_EVENT));
         router.push(`/chat/${row.chatId}`);
         router.refresh();
       } catch (cause) {

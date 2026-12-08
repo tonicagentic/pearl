@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BotIcon } from "lucide-react";
 import { Suspense } from "react";
 
-import { AgentAccentMark } from "@/components/custom-agents/agent-identity-pill";
+import { AddTemplateButton } from "@/components/custom-agents/add-template-button";
+import { listAgentTemplates } from "@/lib/custom-agents/templates";
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { listCustomAgents } from "@/lib/custom-agents/store";
 import { listProjects } from "@/lib/db/projects";
@@ -23,9 +25,8 @@ export default function AgentsPage() {
           <header>
             <h1 className="text-lg font-semibold">Agents</h1>
             <p className="text-sm text-muted-foreground">
-              Durable teammates scoped to a project. Each project has a manager;
-              add more from Library → Templates. Separate from Connected agents
-              under Settings.
+              Durable teammates scoped to a project. Open one to resume its
+              thread. Connected agents under Settings are separate.
             </p>
           </header>
           <Suspense
@@ -58,10 +59,15 @@ async function ResolvedAgents() {
     attributes: { name: viewer.name, email: viewer.email },
   });
 
-  const [agents, projects] = await Promise.all([
+  const [agents, projects, templates] = await Promise.all([
     listCustomAgents(viewer.id),
     listProjects(viewer.id),
+    listAgentTemplates(viewer.id),
   ]);
+
+  const featured = templates
+    .filter((row) => row.featured)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
 
   type AgentRow = (typeof agents)[number];
   const byProject = new Map<
@@ -86,18 +92,18 @@ async function ResolvedAgents() {
   const groups = [...byProject.entries()].sort((a, b) =>
     a[1].name.localeCompare(b[1].name),
   );
+  const projectOptions = projects.map((row) => ({
+    id: row.id,
+    name: row.name,
+  }));
 
   return (
     <>
       <section className="flex flex-col gap-3">
         <h2 className="text-sm font-semibold">Your agents</h2>
-        <CreateAgentForm
-          projects={projects.map((row) => ({ id: row.id, name: row.name }))}
-        />
         {agents.length === 0 ? (
           <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
-            No agents yet. Create a project (it gets a manager), then add more
-            here or from Library → Templates.
+            No agents yet. Add a suggested role below, or create your own.
           </p>
         ) : (
           <div className="flex flex-col gap-5">
@@ -123,16 +129,7 @@ async function ResolvedAgents() {
                           href={`/chat/${row.chatId}`}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <AgentAccentMark
-                              accent={row.accent}
-                              markShape={row.markShape}
-                              markTalk={row.markTalk}
-                              markBrows={row.markBrows}
-                              markGaze={row.markGaze}
-                              size="md"
-                              motion="off"
-                              eyeMotion="off"
-                            />
+                            <BotIcon className="size-4 shrink-0 text-muted-foreground" />
                             <div className="min-w-0">
                               <div className="truncate text-sm font-medium">
                                 {row.name}
@@ -163,13 +160,50 @@ async function ResolvedAgents() {
         )}
       </section>
 
-      <p className="text-sm text-muted-foreground">
-        Browse ready-made roles in{" "}
-        <Link className="underline underline-offset-2" href="/library">
-          Library → Templates
-        </Link>
-        .
-      </p>
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold">Suggested agents</h2>
+        <p className="text-sm text-muted-foreground">
+          Ready-made durable roles. Add one into a project to open its thread.
+        </p>
+        {featured.length === 0 ? (
+          <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+            No suggested agents yet.
+          </p>
+        ) : (
+          <ul className="divide-y rounded-lg border bg-card">
+            {featured.map((row) => (
+              <li
+                key={row.slug}
+                className="flex items-center gap-3 px-3 py-3"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {row.name}
+                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                        {row.category}
+                      </span>
+                    </div>
+                    <div className="line-clamp-2 text-xs text-muted-foreground">
+                      {row.description}
+                    </div>
+                  </div>
+                </div>
+                <AddTemplateButton
+                  addedChatId={row.addedChatId}
+                  slug={row.slug}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold">Add your own</h2>
+        <CreateAgentForm projects={projectOptions} />
+      </section>
     </>
   );
 }

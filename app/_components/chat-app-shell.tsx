@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { AgentChatBootstrapSync } from "@/app/_components/agent-chat-bootstrap-sync";
 import { AgentChatShell } from "@/app/_components/agent-chat-shell";
+import { listCustomAgents } from "@/lib/custom-agents/store";
 import { listChatsPageByUser } from "@/lib/db/queries";
 import { getServerViewer } from "@/lib/session";
 import { getInitialSetupStatus, getSetupStatus } from "@/lib/setup";
@@ -16,6 +17,7 @@ export function ChatAppShell({ children }: { readonly children: ReactNode }) {
     <AgentChatShell
       initialChats={[]}
       initialNextCursor={null}
+      initialAgents={[]}
       setupStatus={setupStatus}
       viewer={null}
     >
@@ -33,13 +35,23 @@ async function ResolvedChatBootstrap() {
   const setupStatus = await getSetupStatus();
   const viewer = await getServerViewer(setupStatus);
   const appReady = setupStatus.appReady;
-  const initialChatsPage =
-    viewer && appReady && setupStatus.storageMode === "database"
-      ? await listChatsPageByUser(viewer.id)
-      : { items: [], nextCursor: null };
+  const canLoad =
+    Boolean(viewer) && appReady && setupStatus.storageMode === "database";
+  const [initialChatsPage, agents] = canLoad
+    ? await Promise.all([
+        listChatsPageByUser(viewer!.id),
+        listCustomAgents(viewer!.id),
+      ])
+    : [{ items: [], nextCursor: null }, []];
 
   return (
     <AgentChatBootstrapSync
+      agents={agents.map((row) => ({
+        id: row.id,
+        name: row.name,
+        chatId: row.chatId,
+        projectName: row.projectName,
+      }))}
       chats={initialChatsPage.items}
       nextCursor={initialChatsPage.nextCursor}
       setupStatus={setupStatus}

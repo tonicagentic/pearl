@@ -325,12 +325,6 @@ export function ChatScreen({
     };
   }, [embedded, navigation, activeChatId, chromeRevealed, newChatEntry]);
 
-  // Pearl tab should always be a Pearl draft — clear custom-agent context.
-  useEffect(() => {
-    if (!embedded) return;
-    if (activeCustomAgent != null) newChat();
-  }, [embedded, activeCustomAgent, newChat]);
-
   // Auto-present Computer for browser/non-text tabs. Text write_file claims
   // stay as an inline Writing card until the user opens the canvas. Project-
   // linked Pearl threads keep sandbox on Sources — never open Computer there.

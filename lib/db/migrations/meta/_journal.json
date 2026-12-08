@@ -484,6 +484,13 @@
       "when": 1797500000000,
       "tag": "0071_wiki",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0072_intentional_agent_templates",
+      "breakpoints": true
     }
   ]
 }

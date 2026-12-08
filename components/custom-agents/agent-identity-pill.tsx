@@ -1,5 +1,6 @@
 "use client";
 
+import { BotIcon } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import {
@@ -563,28 +564,27 @@ export function AgentAccentMark({
 }
 
 /**
- * Grok-style attachment pill: accent mark + agent name. Replaces the
- * Computer toolbar control on custom-agent threads.
+ * Attachment pill: bot icon + agent name on custom-agent threads.
  */
 export function AgentIdentityPill({
   name,
-  accent = DEFAULT_AGENT_MARK_ACCENT,
-  markShape = DEFAULT_AGENT_MARK_SHAPE,
-  markTalk = DEFAULT_AGENT_MARK_TALK,
-  markBrows = DEFAULT_AGENT_MARK_BROWS,
-  markGaze = DEFAULT_AGENT_MARK_GAZE,
-  motion = "idle",
-  heightRatio = DEFAULT_AGENT_MARK_HEIGHT_RATIO,
   className,
   onClick,
 }: {
   readonly name: string;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly accent?: string;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markShape?: AgentMarkShape;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markTalk?: AgentMarkTalk;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markBrows?: AgentMarkBrows;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markGaze?: AgentMarkGaze;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly motion?: AgentMarkMotion;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly heightRatio?: number;
   readonly className?: string;
   readonly onClick?: () => void;
@@ -598,15 +598,7 @@ export function AgentIdentityPill({
 
   const body = (
     <>
-      <AgentAccentMark
-        accent={accent}
-        markShape={markShape}
-        markTalk={markTalk}
-        markBrows={markBrows}
-        markGaze={markGaze}
-        motion={motion}
-        heightRatio={heightRatio}
-      />
+      <BotIcon className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">{label}</span>
     </>
   );

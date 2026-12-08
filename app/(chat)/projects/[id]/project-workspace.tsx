@@ -19,7 +19,7 @@ import {
 import { createGoalAction } from "@/app/actions/goals";
 import { createNoteAction } from "@/app/actions/notes";
 import { CreateAgentForm } from "@/app/(chat)/agents/create-agent-form";
-import { AgentAccentMark } from "@/components/custom-agents/agent-identity-pill";
+import { BotIcon } from "lucide-react";
 import { AgentDirectory } from "@/components/custom-agents/agent-directory";
 import { GoalRow, type GoalRowData } from "@/components/goals/goal-row";
 import { ProjectMark } from "@/components/projects/project-mark";
@@ -504,16 +504,7 @@ export function ProjectWorkspace({
                       href={`/chat/${row.chatId}`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <AgentAccentMark
-                          accent={row.accent}
-                          markShape={row.markShape}
-                          markTalk={row.markTalk}
-                          markBrows={row.markBrows}
-                          markGaze={row.markGaze}
-                          size="md"
-                          motion="off"
-                          eyeMotion="off"
-                        />
+                        <BotIcon className="size-4 shrink-0 text-muted-foreground" />
                         <div className="min-w-0">
                           <div className="truncate text-sm font-medium">
                             {row.name}

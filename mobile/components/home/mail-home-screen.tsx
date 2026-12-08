@@ -113,11 +113,13 @@ export function MailHomeScreen() {
   // identity churn does not wipe mid-compose.
   const pearlComposeArmedRef = useRef(false);
 
-  // Thread chrome only on the chat tab. Projects, Goals, and More replace it.
+  // Thread chrome on the chat tab (Pearl or durable agent). Projects / Goals /
+  // More replace it.
   const showPearlThreadChrome =
-    overviewPage === "chat" &&
-    activeChatId != null &&
-    activeCustomAgent == null;
+    overviewPage === "chat" && activeChatId != null;
+  const showAgentThreadChrome = showPearlThreadChrome && activeCustomAgent != null;
+  const showPlainPearlThreadChrome =
+    showPearlThreadChrome && activeCustomAgent == null;
 
   const armPearlCompose = useCallback(() => {
     if (pearlComposeArmedRef.current) return;
@@ -369,13 +371,31 @@ export function MailHomeScreen() {
   }, [threadMenuItems]);
 
   // Project-linked Pearl thread: title is the project (identity menu owns
-  // change/remove/cost/delete). Unlinked Pearl keeps the ellipsis menu.
+  // change/remove/cost/delete). Durable agents use the agent name. Unlinked
+  // Pearl keeps the ellipsis menu.
   const projectAsTitle =
-    showPearlThreadChrome &&
+    showPlainPearlThreadChrome &&
     Boolean(activeProjectId) &&
     Boolean(projectLabel);
 
   const projectTitleSlot = useMemo(() => {
+    if (showAgentThreadChrome && activeCustomAgent) {
+      return (
+        <ThreadIdentityMenu
+          name={activeCustomAgent.name}
+          accent={activeCustomAgent.accent}
+          markShape={activeCustomAgent.markShape}
+          markTalk={activeCustomAgent.markTalk}
+          markBrows={activeCustomAgent.markBrows}
+          markGaze={activeCustomAgent.markGaze}
+          canManageThread
+          showAgentSettings
+          onViewCost={openCost}
+          onDelete={confirmDelete}
+          allowAgentSwitch={false}
+        />
+      );
+    }
     if (!projectAsTitle || !projectLabel) return null;
     return (
       <ThreadIdentityMenu
@@ -395,12 +415,14 @@ export function MailHomeScreen() {
     );
   }, [
     activeChatId,
+    activeCustomAgent,
     clearProject,
     confirmDelete,
     openCost,
     openProjectPicker,
     projectAsTitle,
     projectLabel,
+    showAgentThreadChrome,
   ]);
 
   const onProjectsTab = overviewPage === "projects";
@@ -433,14 +455,14 @@ export function MailHomeScreen() {
       {
         type: "spacer",
         width: 8,
-        hidden: !showPearlThreadChrome || projectAsTitle,
+        hidden: !showPlainPearlThreadChrome || projectAsTitle,
       },
       {
         type: "menu",
         label: "Thread details",
         systemImage: "ellipsis",
         icon: MoreHorizontalIcon,
-        hidden: !showPearlThreadChrome || projectAsTitle,
+        hidden: !showPlainPearlThreadChrome || projectAsTitle,
         onPress: openThreadDetails,
         items: [...threadMenuItems],
       },
@@ -455,6 +477,7 @@ export function MailHomeScreen() {
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,
+    showPlainPearlThreadChrome,
     threadMenuItems,
   ]);
 

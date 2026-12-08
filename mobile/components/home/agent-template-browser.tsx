@@ -5,18 +5,15 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { BotIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
-import {
-  AgentMark,
-  pearlMarkMetrics,
-} from "@/components/custom-agents/agent-mark";
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import {
   AGENT_INTEGRATION_LABELS,
   type AgentIntegrationId,
 } from "../../../lib/custom-agents/integrations";
-import { DEFAULT_AGENT_MARK_HEIGHT_RATIO } from "../../../lib/custom-agents/mark";
 import type {
   AgentTemplateDetail,
   AgentTemplateSummary,
@@ -25,14 +22,6 @@ import {
   fetchAgentTemplate,
   fetchAgentTemplates,
 } from "@/src/agent-templates-client";
-
-const LIST_MARK = 36;
-const LIST_METRICS = pearlMarkMetrics(LIST_MARK, DEFAULT_AGENT_MARK_HEIGHT_RATIO);
-const DETAIL_MARK = 72;
-const DETAIL_METRICS = pearlMarkMetrics(
-  DETAIL_MARK,
-  DEFAULT_AGENT_MARK_HEIGHT_RATIO,
-);
 
 /** Filterable template rows for directory or in-sheet create flow. */
 export function AgentTemplateList({
@@ -148,22 +137,7 @@ export function AgentTemplateList({
               className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-3 active:opacity-80"
               onPress={() => onSelect(row.slug)}
             >
-              <View
-                style={{
-                  width: LIST_METRICS.width,
-                  height: LIST_METRICS.layoutHeight,
-                }}
-              >
-                <AgentMark
-                  accent={row.accent}
-                  size={LIST_MARK}
-                  markShape={row.markShape}
-                  markTalk={row.markTalk}
-                  markBrows={row.markBrows}
-                  markGaze={row.markGaze}
-                  motion="off"
-                />
-              </View>
+              <Icon as={BotIcon} className="size-4 text-muted-foreground" />
               <View className="min-w-0 flex-1">
                 <Text variant="label" weight="semibold" numberOfLines={1}>
                   {row.name}
@@ -207,24 +181,8 @@ export function AgentTemplateDetailBody({
 
   return (
     <View className="gap-5 pb-2">
-      <View className="flex-row items-start gap-4">
-        <View
-          style={{
-            width: DETAIL_METRICS.width,
-            height: DETAIL_METRICS.layoutHeight,
-          }}
-        >
-          <AgentMark
-            accent={template.accent}
-            size={DETAIL_MARK}
-            markShape={template.markShape}
-            markTalk={template.markTalk}
-            markBrows={template.markBrows}
-            markGaze={template.markGaze}
-            motion="idle"
-            eyeMotion="idle"
-          />
-        </View>
+      <View className="flex-row items-start gap-3">
+        <Icon as={BotIcon} className="mt-1 size-5 text-muted-foreground" />
         <View className="min-w-0 flex-1 gap-1">
           <Text variant="title" weight="semibold">
             {template.name}

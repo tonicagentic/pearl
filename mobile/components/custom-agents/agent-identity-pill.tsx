@@ -1,59 +1,45 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { BotIcon } from "lucide-react-native";
 
-import { AgentMark } from "@/components/custom-agents/agent-mark";
-import {
-  DEFAULT_AGENT_MARK_ACCENT,
-  DEFAULT_AGENT_MARK_BROWS,
-  DEFAULT_AGENT_MARK_GAZE,
-  DEFAULT_AGENT_MARK_HEIGHT_RATIO,
-  DEFAULT_AGENT_MARK_SHAPE,
-  DEFAULT_AGENT_MARK_TALK,
-  type AgentMarkBrows,
-  type AgentMarkGaze,
-  type AgentMarkMotion,
-  type AgentMarkShape,
-  type AgentMarkTalk,
+import { Icon } from "@/components/ui/icon";
+import type {
+  AgentMarkBrows,
+  AgentMarkGaze,
+  AgentMarkMotion,
+  AgentMarkShape,
+  AgentMarkTalk,
 } from "../../../lib/custom-agents/mark";
 
 const PILL_CHROME =
   "h-8 max-w-[11rem] flex-row items-center gap-1.5 rounded-full border border-border bg-muted/50 px-1.5 pr-2.5";
 
-/** Mobile Grok-style attachment pill for Pearl / custom-agent threads. */
+/** Attachment pill for Pearl / custom-agent threads. */
 export function AgentIdentityPill({
   name,
-  accent = DEFAULT_AGENT_MARK_ACCENT,
-  markShape = DEFAULT_AGENT_MARK_SHAPE,
-  markTalk = DEFAULT_AGENT_MARK_TALK,
-  markBrows = DEFAULT_AGENT_MARK_BROWS,
-  markGaze = DEFAULT_AGENT_MARK_GAZE,
-  motion = "idle",
-  heightRatio = DEFAULT_AGENT_MARK_HEIGHT_RATIO,
   onPress,
 }: {
   readonly name: string;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly accent?: string;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markShape?: AgentMarkShape;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markTalk?: AgentMarkTalk;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markBrows?: AgentMarkBrows;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly markGaze?: AgentMarkGaze;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly motion?: AgentMarkMotion;
+  /** @deprecated Kept for call-site compatibility; unused. */
   readonly heightRatio?: number;
   readonly onPress?: () => void;
 }) {
   const label = name.trim() || "Agent";
   const body = (
     <>
-      <AgentMark
-        accent={accent}
-        size={16}
-        markShape={markShape}
-        markTalk={markTalk}
-        markBrows={markBrows}
-        markGaze={markGaze}
-        motion={motion}
-        heightRatio={heightRatio}
-      />
+      <Icon as={BotIcon} className="size-4 text-muted-foreground" />
       <Text
         numberOfLines={1}
         className="shrink text-xs font-medium text-foreground"

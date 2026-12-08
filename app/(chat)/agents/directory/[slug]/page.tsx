@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BotIcon } from "lucide-react";
+
 import { AddTemplateButton } from "@/components/custom-agents/add-template-button";
-import { AgentAccentMark } from "@/components/custom-agents/agent-identity-pill";
 import {
   AGENT_INTEGRATION_LABELS,
   type AgentIntegrationId,
@@ -55,15 +56,7 @@ export default async function AgentDirectoryDetailPage({
           </Link>
 
           <header className="flex items-start gap-4">
-            <AgentAccentMark
-              accent={template.accent}
-              markShape={template.markShape}
-              markTalk={template.markTalk}
-              markBrows={template.markBrows}
-              markGaze={template.markGaze}
-              size="lg"
-              motion="idle"
-            />
+            <BotIcon className="mt-1 size-5 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <h1 className="text-lg font-semibold">{template.name}</h1>
               <p className="text-sm text-muted-foreground">by Pearl</p>

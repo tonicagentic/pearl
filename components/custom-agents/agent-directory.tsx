@@ -1,10 +1,10 @@
 "use client";
 
+import { BotIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { AddTemplateButton } from "@/components/custom-agents/add-template-button";
-import { AgentAccentMark } from "@/components/custom-agents/agent-identity-pill";
 import { Input } from "@/components/ui/input";
 import type { AgentTemplateSummary } from "@/lib/custom-agents/template-types";
 import { cn } from "@/lib/utils";
@@ -96,15 +96,7 @@ export function AgentDirectory({
                 className="flex items-start gap-3 rounded-lg border bg-card p-3 hover:bg-muted/40"
                 href={`/agents/directory/${row.slug}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`}
               >
-                <AgentAccentMark
-                  accent={row.accent}
-                  markShape={row.markShape}
-                  markTalk={row.markTalk}
-                  markBrows={row.markBrows}
-                  markGaze={row.markGaze}
-                  size="lg"
-                  motion="burst"
-                />
+                <BotIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{row.name}</div>
                   <div className="text-xs text-muted-foreground">by Pearl</div>
@@ -140,15 +132,7 @@ export function AgentDirectory({
                     className="flex min-w-0 flex-1 items-center gap-2.5 hover:opacity-90"
                     href={`/agents/directory/${row.slug}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`}
                   >
-                    <AgentAccentMark
-                      accent={row.accent}
-                      markShape={row.markShape}
-                      markTalk={row.markTalk}
-                      markBrows={row.markBrows}
-                      markGaze={row.markGaze}
-                      size="md"
-                      motion="burst"
-                    />
+                    <BotIcon className="size-4 shrink-0 text-muted-foreground" />
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">
                         {row.name}{" "}

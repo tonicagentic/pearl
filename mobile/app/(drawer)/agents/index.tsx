@@ -1,6 +1,5 @@
-import { Redirect } from "expo-router";
+import { AgentsScreen } from "@/components/home/agents-screen";
 
-/** Delegate list is parked; restore `AgentsScreen` here when it returns. */
 export default function Agents() {
-  return <Redirect href="/" />;
+  return <AgentsScreen />;
 }

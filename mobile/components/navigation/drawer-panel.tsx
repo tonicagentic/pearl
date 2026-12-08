@@ -1,6 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import { BotIcon, PlusIcon } from "lucide-react-native";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import {
@@ -18,6 +19,7 @@ import {
 import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links";
 import {
   DRAWER_EDGE,
+  DrawerLinkRow,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
@@ -25,6 +27,10 @@ import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
+import {
+  fetchCustomAgents,
+  type CustomAgentDto,
+} from "@/src/custom-agents-client";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
 
 type DrawerPanelNav = {
@@ -63,10 +69,26 @@ export function DrawerPanel({
     [closeDrawer, onSelectChatFromDrawer],
   );
   const { isAnonymous } = useAuth();
-  const { newChat } = useActiveChat();
+  const { activeChatId, newChat } = useActiveChat();
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
   const footerInset = useDrawerNavFooterInset();
+  const [agents, setAgents] = useState<readonly CustomAgentDto[]>([]);
+
+  useEffect(() => {
+    if (isAnonymous || !drawerOpen) return;
+    let cancelled = false;
+    void fetchCustomAgents()
+      .then((rows) => {
+        if (!cancelled) setAgents(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setAgents([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerOpen, isAnonymous]);
 
   const go = useCallback(
 
@@ -138,6 +160,27 @@ export function DrawerPanel({
         onOpenOverviewPage={openOverviewPage}
         onOpenRoute={go}
       />
+      {!isAnonymous ? (
+        <>
+          <DrawerSectionLabel>Agents</DrawerSectionLabel>
+          {agents.map((agent) => (
+            <DrawerLinkRow
+              key={agent.id}
+              label={agent.name}
+              icon={BotIcon}
+              selected={activeChatId === agent.chatId}
+              onPress={() => {
+                void openChatFromDrawer(agent.chatId);
+              }}
+            />
+          ))}
+          <DrawerLinkRow
+            label="Add agent"
+            icon={PlusIcon}
+            onPress={() => go("/agents")}
+          />
+        </>
+      ) : null}
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
   );

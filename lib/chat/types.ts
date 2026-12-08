@@ -23,6 +23,14 @@ export type ChatListPage = {
   readonly nextCursor: string | null;
 };
 
+/** Durable custom agent row for the chat sidebar Agents section. */
+export type SidebarAgentItem = {
+  readonly id: string;
+  readonly name: string;
+  readonly chatId: string;
+  readonly projectName: string | null;
+};
+
 export type SetupStatus = {
   readonly appReady: boolean;
   readonly authMode: AuthMode;
