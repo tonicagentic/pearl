@@ -212,8 +212,31 @@ describe("canUseQuickPath", () => {
       false,
     );
     assert.equal(
+      canUseQuickPath({ ...base, text: "Write a project file for the plan" }),
+      false,
+    );
+    assert.equal(
+      canUseQuickPath({ ...base, text: "Create an automation for Mondays" }),
+      false,
+    );
+    assert.equal(
       canUseQuickPath({ ...base, text: "Generate an image of a cat" }),
       false,
+    );
+  });
+
+  it("allows read-only project file and automation inventory on quick path", () => {
+    assert.equal(
+      canUseQuickPath({ ...base, text: "What project files do I have?" }),
+      true,
+    );
+    assert.equal(
+      canUseQuickPath({ ...base, text: "Find the file about onboarding" }),
+      true,
+    );
+    assert.equal(
+      canUseQuickPath({ ...base, text: "What automations do I have?" }),
+      true,
     );
   });
 
@@ -256,6 +279,21 @@ describe("waitingLabelForText", () => {
     assert.equal(
       waitingLabelForText("What projects do I have?"),
       "Listing your projects",
+    );
+  });
+
+  it("names tasks, files, and automations waits specifically", () => {
+    assert.equal(
+      waitingLabelForText("What are my open issues?"),
+      "Checking your tasks",
+    );
+    assert.equal(
+      waitingLabelForText("Show my project files"),
+      "Listing project files",
+    );
+    assert.equal(
+      waitingLabelForText("What automations do I have?"),
+      "Listing your automations",
     );
   });
 

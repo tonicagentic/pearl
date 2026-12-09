@@ -85,6 +85,7 @@ export async function POST(request: Request) {
 
   let chatId = typeof body?.chatId === "string" ? body.chatId.trim() : "";
   let existingTurns: QuickTurn[] = [];
+  let chatProjectId: string | null = null;
 
   if (chatId) {
     const chat = await getChatForUser(chatId, viewer.id);
@@ -109,6 +110,7 @@ export async function POST(request: Request) {
       );
     }
     existingTurns = [...chat.quickTurns];
+    chatProjectId = chat.projectId ?? null;
   } else {
     if (
       !canUseQuickPath({
@@ -168,9 +170,10 @@ export async function POST(request: Request) {
           tools: createLocalChatTools({
             userId: viewer.id,
             authMode: setupStatus.authMode,
+            chatProjectId,
           }),
-          // Tool → answer is enough; avoid long tool chains.
-          stopWhen: [hasToolCall("escalate"), stepCountIs(3)],
+          // Allow list → read (e.g. project files) then answer.
+          stopWhen: [hasToolCall("escalate"), stepCountIs(4)],
           prepareStep: ({ stepNumber, steps }) => {
             // Chitchat / drafting: no mail/web/weather — escalate only.
             if (stepNumber === 0 && (lane === "voice" || lane === "think")) {
@@ -179,11 +182,11 @@ export async function POST(request: Request) {
                 toolChoice: "auto" as const,
               };
             }
-            // After any tool results: answer instead of chaining more tools.
-            if (
-              stepNumber > 0 &&
-              steps.some((step) => (step.toolCalls?.length ?? 0) > 0)
-            ) {
+            // After two tool rounds: answer instead of longer chains.
+            const toolRounds = steps.filter(
+              (step) => (step.toolCalls?.length ?? 0) > 0,
+            ).length;
+            if (stepNumber > 0 && toolRounds >= 2) {
               return { toolChoice: "none" as const };
             }
             return {};

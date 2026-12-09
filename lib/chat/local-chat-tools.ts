@@ -39,6 +39,13 @@ import {
 } from "@/lib/agent/vercel-api";
 import { getLocalWeather } from "@/lib/agent/weather-api";
 import { getProfileForPrincipal } from "@/agent/lib/user-profile";
+import { listCapabilitiesForPrincipal } from "@/agent/lib/capabilities";
+import { listAutomations } from "@/lib/automations/store";
+import {
+  listAreas,
+  listOpenIssues,
+  type AreaNode,
+} from "@/lib/db/issues";
 import {
   listAllGoals,
   listProjectGoals,
@@ -50,6 +57,7 @@ import {
   listProjects,
 } from "@/lib/db/projects";
 import { getWikiPage, listWikiPages, searchWiki } from "@/lib/db/wiki";
+import { issueState, todayIso } from "@/lib/issues";
 import {
   getGmailTokenForMailbox,
   listMailAccounts,
@@ -60,6 +68,11 @@ import {
   mutateProfileMemory,
 } from "@/lib/memory/profile-document";
 import { MemoryInputError } from "@/lib/memory/file-document";
+import {
+  listProjectFiles,
+  readProjectFileByArtifactId,
+  readProjectFileBySlug,
+} from "@/lib/project-files";
 
 export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   escalate: "Opening full agent",
@@ -93,9 +106,25 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   read_wiki_page: "Reading a wiki page",
   list_goals: "Checking your goals",
   list_projects: "Listing your projects",
+  list_issues: "Checking your tasks",
+  list_project_files: "Listing project files",
+  read_project_file: "Reading a project file",
+  list_automations: "Listing your automations",
+  list_capabilities: "Listing your capabilities",
   get_profile: "Loading your profile",
   get_weather: "Checking the weather",
 };
+
+function* areaPaths(
+  node: AreaNode,
+  ancestors: readonly string[] = [],
+): Generator<readonly [string, string]> {
+  const path = [...ancestors, node.name].join(" › ");
+  yield [node.id, path] as const;
+  for (const child of node.children) {
+    yield* areaPaths(child, [...ancestors, node.name]);
+  }
+}
 
 function memoryError(error: unknown): { readonly status: "error"; readonly error: string } {
   if (error instanceof MemoryInputError || error instanceof MemoryUnavailableError) {
@@ -142,18 +171,30 @@ async function resolveMailboxToken(
 export function createLocalChatTools(input: {
   readonly userId: string;
   readonly authMode: string;
+  /** Active chat's Pearl project, if any — defaults list/read project files. */
+  readonly chatProjectId?: string | null;
 }) {
   const { userId, authMode } = input;
+  const chatProjectId = input.chatProjectId?.trim() || null;
+
+  function resolveProjectId(explicit?: string | null): string | null {
+    const fromArg = explicit?.trim();
+    if (fromArg) return fromArg;
+    return chatProjectId;
+  }
+
   return {
     escalate: tool({
       description:
         "Open the full Pearl agent for this message. Call this instead of " +
         "answering only when the user needs send-email approval, wiki " +
-        "write/delete, create/update goals or projects, browser, desktop, " +
-        "sandbox, workspace/project files, subagents, automations, Drive, " +
-        "Sheets, Xero, GitHub/Vercel writes, image generation, or other work " +
-        "outside the local tools. Do not escalate for ordinary chat, " +
-        "list_projects/list_goals, or work the local tools already cover.",
+        "write/delete, create/update goals, projects, or tasks/issues, " +
+        "create/update/delete automations, write project files, browser, " +
+        "desktop, sandbox, subagents, Drive, Sheets, Xero, GitHub/Vercel " +
+        "writes, image generation, billing/OAuth settings actions, or other " +
+        "work outside the local tools. Do not escalate for ordinary chat or " +
+        "local list/read tools (projects, goals, issues, files, " +
+        "automations, capabilities, profile, wiki).",
       inputSchema: z.object({
         reason: z.string().optional(),
       }),
@@ -617,8 +658,9 @@ export function createLocalChatTools(input: {
       description:
         "List the user's Pearl workspace projects (name, status, priority, " +
         "target date, open issue count). Not Vercel/GitHub projects — use " +
-        "list_vercel_projects for those. Use for \"what projects do I have?\" " +
-        "— escalate for project files, create/update, or sandbox work.",
+        "list_vercel_projects for those. Use for \"what projects do I have?\". " +
+        "For Library files on a project use list_project_files / " +
+        "read_project_file. Escalate to create or update a project.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
@@ -649,6 +691,249 @@ export function createLocalChatTools(input: {
                 ? cause.message
                 : "Could not list projects.",
             projects: [] as const,
+          };
+        }
+      },
+    }),
+
+    list_issues: tool({
+      description:
+        "List the user's issues (open loops / tasks that need attention). " +
+        "Defaults to active issues. Pass state \"dormant\" for parked items. " +
+        "Use for \"what needs my attention?\". Escalate to create or resolve.",
+      inputSchema: z.object({
+        state: z.enum(["active", "dormant", "resolved"]).optional(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const [rows, tree] = await Promise.all([
+            listOpenIssues(userId),
+            listAreas(userId),
+          ]);
+          const pathById = new Map<string, string>();
+          for (const node of tree) {
+            for (const [id, path] of areaPaths(node)) {
+              pathById.set(id, path);
+            }
+          }
+          const today = todayIso();
+          const issues = rows
+            .map((row) => ({
+              id: row.id,
+              title: row.title,
+              description: row.description,
+              area: pathById.get(row.areaId) ?? row.areaName,
+              state: issueState(row),
+              dueDate: row.dueDate,
+              reviewDate: row.reviewDate,
+              overdue: row.dueDate !== null && row.dueDate < today,
+            }))
+            .filter(
+              (issue) =>
+                toolInput.state === undefined || issue.state === toolInput.state,
+            )
+            .sort((a, b) => {
+              const rank = (issue: (typeof issues)[number]) =>
+                issue.state === "dormant" ? 2 : issue.overdue ? 0 : 1;
+              if (rank(a) !== rank(b)) return rank(a) - rank(b);
+              return (a.dueDate ?? a.reviewDate ?? "9999-12-31") <
+                (b.dueDate ?? b.reviewDate ?? "9999-12-31")
+                ? -1
+                : 1;
+            });
+          return { status: "ok" as const, issues };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list issues.",
+            issues: [] as const,
+          };
+        }
+      },
+    }),
+
+    list_project_files: tool({
+      description:
+        "List Library files linked to a Pearl project (id, title, pathname). " +
+        "Defaults to the chat's project when attached. Pass projectId otherwise. " +
+        "Then use read_project_file. Escalate to write or edit project files.",
+      inputSchema: z.object({
+        projectId: z.string().optional(),
+      }),
+      execute: async (toolInput) => {
+        const projectId = resolveProjectId(toolInput.projectId);
+        if (!projectId) {
+          return {
+            status: "error" as const,
+            error:
+              "No project given. Attach the chat to a project or pass projectId.",
+            files: [] as const,
+          };
+        }
+        try {
+          const owned = await getProject(userId, projectId);
+          if (!owned) {
+            return {
+              status: "error" as const,
+              error: "Unknown project id.",
+              files: [] as const,
+            };
+          }
+          const files = await listProjectFiles(userId, projectId);
+          return {
+            status: "ok" as const,
+            projectId,
+            files: files.map((row) => ({
+              id: row.id,
+              title: row.title,
+              pathname: row.pathname,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list project files.",
+            files: [] as const,
+          };
+        }
+      },
+    }),
+
+    read_project_file: tool({
+      description:
+        "Read a Pearl project markdown Library file. Pass artifactId from " +
+        "list_project_files, or slug (+ projectId). Defaults to the chat's " +
+        "project when attached. Escalate to write or edit.",
+      inputSchema: z.object({
+        artifactId: z.string().optional(),
+        slug: z.string().optional(),
+        projectId: z.string().optional(),
+      }),
+      execute: async (toolInput) => {
+        const projectId = resolveProjectId(toolInput.projectId);
+        if (!projectId) {
+          return {
+            status: "error" as const,
+            error:
+              "No project given. Attach the chat to a project or pass projectId.",
+          };
+        }
+        try {
+          const owned = await getProject(userId, projectId);
+          if (!owned) {
+            return { status: "error" as const, error: "Unknown project id." };
+          }
+          const file = toolInput.artifactId?.trim()
+            ? await readProjectFileByArtifactId({
+                userId,
+                projectId,
+                artifactId: toolInput.artifactId.trim(),
+              })
+            : toolInput.slug?.trim()
+              ? await readProjectFileBySlug({
+                  userId,
+                  projectId,
+                  slug: toolInput.slug.trim(),
+                })
+              : null;
+          if (!file) {
+            return {
+              status: "error" as const,
+              error:
+                "File not found. Pass artifactId from list_project_files, or a slug.",
+            };
+          }
+          return {
+            status: "ok" as const,
+            id: file.artifact.id,
+            projectId,
+            title: file.title,
+            slug: file.slug,
+            path: file.path,
+            markdown: file.markdown,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read the project file.",
+          };
+        }
+      },
+    }),
+
+    list_automations: tool({
+      description:
+        "List the user's Pearl automations (name, schedule summary, enabled). " +
+        "Use for \"what automations do I have?\". Escalate to create, update, " +
+        "enable/disable, or delete an automation.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const rows = await listAutomations(userId);
+          return {
+            status: "ok" as const,
+            automations: rows.map((row) => ({
+              id: row.id,
+              name: row.name,
+              enabled: row.enabled,
+              triggerKind: row.triggerKind,
+              scheduleSummary: row.scheduleSummary,
+              timezone: row.timezone,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list automations.",
+            automations: [] as const,
+          };
+        }
+      },
+    }),
+
+    list_capabilities: tool({
+      description:
+        "List this user's capabilities — marketable skills, products, or " +
+        "services they can sell. Defaults to active and exploring. Use for " +
+        "offer / career questions. Escalate to save or archive capabilities.",
+      inputSchema: z.object({
+        kind: z.enum(["skill", "product", "service"]).optional(),
+        status: z.enum(["active", "exploring", "archived"]).optional(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const statuses =
+            toolInput.status !== undefined
+              ? ([toolInput.status] as const)
+              : undefined;
+          const capabilities = await listCapabilitiesForPrincipal(
+            { principalType: "user", principalId: userId },
+            {
+              kind: toolInput.kind,
+              statuses,
+            },
+          );
+          return { status: "ok" as const, capabilities };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list capabilities.",
+            capabilities: [] as const,
           };
         }
       },

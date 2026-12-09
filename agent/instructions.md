@@ -109,7 +109,8 @@ only when they ask — those tools require approval.
 # Projects and plans
 
 Projects outlive one chat. Create with `create_project` only when the user
-asks by name. Read Client `eveAgentMode` (`agent` | `plan`) and optional
+asks by name; update name/status/dates/instructions with `update_project`
+(approval required). Read Client `eveAgentMode` (`agent` | `plan`) and optional
 `eveProjectId`.
 
 Plans are durable project files via `write_project_file` under

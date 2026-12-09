@@ -17,7 +17,7 @@ export const PEARL_LANE_LABELS: Record<PearlLane, string> = {
 // Avoid bare "email"/"mail" — "companies to email" is a prospecting ask, not
 // a mailbox tool ask. Prefer gmail/inbox or "my email" / "send an email".
 const TOOL_CUES =
-  /\b(calendar|gmail|inbox|my\s+e-?mails?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|mark\s+(?:it|this|that)?\s*done)\b/i;
+  /\b(calendar|gmail|inbox|my\s+e-?mails?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|tasks?|automations?|capabilities?|project\s+files?|find\s+(?:the\s+)?file|mark\s+(?:it|this|that)?\s*done)\b/i;
 
 const ANALYSIS_CUES =
   /\b(summarize|analyse|analyze|diligence|contract|memo|briefing|financial|finance|legal|operations|ops\b|research\s+this|compare\s+these|review\s+this\s+(doc|document|pdf|deck|spreadsheet)|lead\s+list|lead\s+gen|prospect(?:ing|s)?|ideal\s+customer|\bICP\b|market\s+size|competitive\s+landscape|pricing\s+landscape|sales\s+prospecting|who\s+else\s+has|kinds\s+of\s+customers|icp_fit|outbound\s+list|fit\s+(?:over|matters)|targeted\s+(?:company\s+)?list|company\s+list|share(?:s|d)?\s+(?:that\s+)?pain|unplanned\s+compressor|customer\s+kinds|workspace\s+file)\b/i;
@@ -81,6 +81,18 @@ export function waitingLabelForText(text: string): string {
     if (/\b(goals?|working\s+toward)\b/i.test(text)) {
       return "Checking your goals";
     }
+    if (/\b(issues?|tasks?|open\s+loops?)\b/i.test(text)) {
+      return "Checking your tasks";
+    }
+    if (/\b(project\s+files?|find\s+(?:the\s+)?file)\b/i.test(text)) {
+      return "Listing project files";
+    }
+    if (/\b(automations?)\b/i.test(text)) {
+      return "Listing your automations";
+    }
+    if (/\b(capabilities?)\b/i.test(text)) {
+      return "Listing your capabilities";
+    }
     if (/\b(projects?|working\s+on)\b/i.test(text)) {
       return "Listing your projects";
     }
@@ -135,12 +147,13 @@ export const QUICK_PATH_MODEL_HISTORY_TURNS = QUICK_PATH_MAX_TURNS;
 export const QUICK_PATH_MODEL_HISTORY_TURNS_SLOW = 12;
 
 /**
- * Asks that need the durable eve runtime (sandbox, browser, desktop, files,
- * parked approvals, subagents, automations, image gen). Everything else can
- * stay on the session-free local path; the model still has an escalate tool.
+ * Asks that need the durable eve runtime (sandbox, browser, desktop, writes,
+ * parked approvals, subagents, automation create/edit, image gen). Read-only
+ * project file / automation list stays on the session-free local path; the
+ * model still has an escalate tool for mutations.
  */
 const DURABLE_RUNTIME_CUES =
-  /\b(browser|desktop|sandbox|workspace\s+file|project\s+file|write\s+(?:a\s+)?file|edit\s+(?:the\s+)?file|subagent|delegate|automation|generate\s+(?:an?\s+)?(?:image|svg|logo|illustration)|draw\s+(?:an?\s+)?(?:image|picture|logo)|open\s+(?:this\s+)?(?:in\s+)?(?:the\s+)?(?:browser|page)|screenshot|remote\s+desktop)\b/i;
+  /\b(browser|desktop|sandbox|workspace\s+file|write\s+(?:a\s+)?(?:project\s+)?file|edit\s+(?:the\s+)?(?:project\s+)?file|write\s+(?:to\s+)?(?:the\s+)?project\s+file|subagent|delegate|create\s+(?:an?\s+)?automation|update\s+(?:an?\s+)?automation|delete\s+(?:an?\s+)?automation|enable\s+(?:an?\s+)?automation|disable\s+(?:an?\s+)?automation|generate\s+(?:an?\s+)?(?:image|svg|logo|illustration)|draw\s+(?:an?\s+)?(?:image|picture|logo)|open\s+(?:this\s+)?(?:in\s+)?(?:the\s+)?(?:browser|page)|screenshot|remote\s+desktop)\b/i;
 
 export type QuickPathEligibility = {
   readonly text: string;
