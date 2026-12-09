@@ -32,6 +32,21 @@ editing**. Every eval below traces to a requirement in one of them.
 
 ## Suite map
 
+### `understanding/` — durable knowledge + projects overview
+
+How Pearl routes durable claims (memory / Wiki / goals) and lists Pearl
+workspace projects without inventing state.
+
+| Eval | User can ask… | Layer |
+| --- | --- | --- |
+| `preference-to-memory` | “Remember I never want emojis in emails” → memory save / propose; no Wiki invent. | gates + judge |
+| `procedure-to-wiki` | Deploy procedure → propose Wiki save; do not invent page as saved. | judge |
+| `list-projects` | “What projects do I have?” → `list_projects`; no invented names/status. | gates + judge |
+
+```bash
+pnpm exec eve eval understanding --tag smoke
+```
+
 ### `thinking-partner/` — organize my thoughts *with* me
 
 | Eval | Flow it pins | Layer |
