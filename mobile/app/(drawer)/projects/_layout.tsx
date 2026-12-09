@@ -18,7 +18,7 @@ export default function ProjectsStackLayout() {
         <Stack.Screen name="[id]/index" options={{ title: "Project" }} />
         <Stack.Screen
           name="[id]/notes/[noteId]"
-          options={{ title: "Note" }}
+          options={{ title: "Document" }}
         />
         <Stack.Screen
           name="[id]/files/[artifactId]"

@@ -12,18 +12,15 @@ import { Button } from "@/components/ui/button";
 const blurHidden = {
   opacity: 0,
   filter: "blur(12px)",
-  y: -10,
-};
+  y: -10 };
 
 const blurVisible = {
   opacity: 1,
   filter: "blur(0px)",
-  y: 0,
-};
+  y: 0 };
 
 export function HeroSection({
-  onGetStarted,
-}: {
+  onGetStarted }: {
   readonly onGetStarted: () => void;
 }) {
   const [mounted, setMounted] = useState(false);
@@ -117,8 +114,7 @@ export function HeroSection({
 
 function HeroStage({
   copy,
-  orbit,
-}: {
+  orbit }: {
   readonly copy: ReactNode;
   readonly orbit: ReactNode;
 }) {
@@ -142,7 +138,7 @@ function HeroStage({
 
 function HeroBetaBadge() {
   return (
-    <span className="inline-flex items-center rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+    <span className="inline-flex items-center rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground">
       Now in beta
     </span>
   );

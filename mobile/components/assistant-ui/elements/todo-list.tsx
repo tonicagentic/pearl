@@ -5,26 +5,22 @@ import { Platform, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+  withTiming } from "react-native-reanimated";
 
 import {
   latestTodoSnapshot,
   todoProgress,
-  type AgentTodo,
-} from "../../../../lib/agent-todos";
+  type AgentTodo } from "../../../../lib/agent-todos";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import {
   ShimmerLabel,
   stepEnter,
-  useMotion,
-} from "@/components/assistant-ui/elements/surfaces";
+  useMotion } from "@/components/assistant-ui/elements/surfaces";
 
 function StatusMark({
   status,
-  justCompleted,
-}: {
+  justCompleted }: {
   readonly status: AgentTodo["status"];
   readonly justCompleted: boolean;
 }) {
@@ -36,53 +32,51 @@ function StatusMark({
   }, [justCompleted, scale]);
   const style = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
-    opacity: scale.value,
-  }));
+    opacity: scale.value }));
 
   if (status === "completed") {
     return (
       <Animated.View style={style}>
-        <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/55" />
+ <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-foreground/55" />
       </Animated.View>
     );
   }
   if (status === "in_progress") {
     return (
-      <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-foreground/70" />
+ <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-foreground/70" />
     );
   }
   if (status === "cancelled") {
     return (
-      <View className="mt-1 size-3 shrink-0 rounded-full border border-dashed border-foreground/25" />
+ <View className="mt-1 size-3 shrink-0 rounded-full border border-dashed border-foreground/25" />
     );
   }
   return (
-    <View className="mt-1 size-3 shrink-0 rounded-full border border-foreground/35" />
+ <View className="mt-1 size-3 shrink-0 rounded-full border border-foreground/35" />
   );
 }
 
 function TodoRow({
   item,
-  justCompleted,
-}: {
+  justCompleted }: {
   readonly item: AgentTodo;
   readonly justCompleted: boolean;
 }) {
   const done = item.status === "completed" || item.status === "cancelled";
   return (
-    <View className="flex-row items-start gap-2">
+ <View className="flex-row items-start gap-2">
       <StatusMark status={item.status} justCompleted={justCompleted} />
       <Text
         variant="secondary"
         tone={done ? "muted" : "default"}
-        className={cn("min-w-0 flex-1", done && "line-through opacity-90")}
+ className={cn("min-w-0 flex-1", done && "line-through opacity-90")}
       >
         {item.content}
       </Text>
       {item.priority === "high" && !done ? (
         <Text
           variant="caption"
-          className="pt-0.5 uppercase tracking-wide opacity-45"
+ className="pt-0.5 opacity-45"
           tone="default"
         >
           High
@@ -94,8 +88,7 @@ function TodoRow({
 
 function TodoListCard({
   items,
-  updating,
-}: {
+  updating }: {
   readonly items: readonly AgentTodo[];
   readonly updating: boolean;
 }) {
@@ -119,8 +112,7 @@ function TodoListCard({
   }, [fraction, width]);
 
   const barStyle = useAnimatedStyle(() => ({
-    width: `${width.value}%`,
-  }));
+    width: `${width.value}%` }));
 
   const prevStatusRef = useRef<Map<string, AgentTodo["status"]>>(new Map());
   const [justCompleted, setJustCompleted] = useState<ReadonlySet<string>>(
@@ -150,39 +142,39 @@ function TodoListCard({
     <Animated.View
       entering={nativeMotion ? stepEnter : undefined}
       accessibilityLabel={`To-dos, ${updating && items.length === 0 ? "Updating" : countLabel}`}
-      className={cn(
+ className={cn(
         "w-full rounded-xl border border-border/60 bg-foreground/[0.02] px-3 py-2.5",
         webMotion && "step-enter",
       )}
     >
-      <View className="flex-row items-center justify-between gap-3">
+ <View className="flex-row items-center justify-between gap-3">
         {updating ? (
           <ShimmerLabel
             active
             variant="secondary"
-            className="opacity-80"
+ className="opacity-80"
           >
             To-dos
           </ShimmerLabel>
         ) : (
-          <Text variant="secondary" weight="medium" className="opacity-80">
+ <Text variant="secondary" weight="medium" className="opacity-80">
             To-dos
           </Text>
         )}
-        <Text variant="caption" className="tabular-nums">
+ <Text variant="caption" className="tabular-nums">
           {updating && items.length === 0 ? "Updating…" : countLabel}
         </Text>
       </View>
       {tracked > 0 ? (
-        <View className="mt-2 h-0.5 overflow-hidden rounded-full bg-foreground/10">
+ <View className="mt-2 h-0.5 overflow-hidden rounded-full bg-foreground/10">
           <Animated.View
-            className="h-full rounded-full bg-foreground/55"
+ className="h-full rounded-full bg-foreground/55"
             style={barStyle}
           />
         </View>
       ) : null}
       {items.length > 0 ? (
-        <View className="mt-2 gap-1.5">
+ <View className="mt-2 gap-1.5">
           {items.map((item, index) => (
             <Animated.View
               key={item.content}
@@ -191,7 +183,7 @@ function TodoListCard({
                   ? stepEnter.delay(Math.min(index, 6) * 40)
                   : undefined
               }
-              className={webMotion ? "step-enter" : undefined}
+ className={webMotion ? "step-enter" : undefined}
               style={
                 webMotion
                   ? { animationDelay: `${Math.min(index, 6) * 40}ms` }
@@ -206,11 +198,11 @@ function TodoListCard({
           ))}
         </View>
       ) : updating ? (
-        <View className="mt-2 gap-1.5">
+ <View className="mt-2 gap-1.5">
           {[0, 1, 2].map((slot) => (
             <View
               key={`todo-skel-${slot}`}
-              className="h-3.5 max-w-full rounded-full bg-foreground/8"
+ className="h-3.5 max-w-full rounded-full bg-foreground/8"
               style={{ width: `${72 - slot * 14}%`, opacity: 0.7 - slot * 0.15 }}
             />
           ))}

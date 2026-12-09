@@ -6,21 +6,18 @@ import { Text } from "@/components/ui/text";
 import type { MonthSpendSummary } from "@/src/finances-client";
 import {
   financesCategoryHref,
-  financesGroupHref,
-} from "@/src/spend-sankey";
+  financesGroupHref } from "@/src/spend-sankey";
 
 function moneyLabel(amount: number) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(Math.abs(amount));
+    maximumFractionDigits: 0 }).format(Math.abs(amount));
 }
 
 /** Grouped category rows for Spend — taps open category/group hubs. */
 export function SpendCategoryList({
-  summary,
-}: {
+  summary }: {
   readonly summary: MonthSpendSummary;
 }) {
   const borderColor = useCSSVariable("--color-border") as string | undefined;
@@ -33,7 +30,7 @@ export function SpendCategoryList({
 
   if (groups.length === 0) {
     return (
-      <Text variant="body" tone="muted" className="py-4 text-center">
+ <Text variant="body" tone="muted" className="py-4 text-center">
         No spending this month.
       </Text>
     );
@@ -44,8 +41,7 @@ export function SpendCategoryList({
       <Text
         variant="secondary"
         weight="medium"
-        className="uppercase tracking-wide"
-      >
+>
         Categories
       </Text>
       {groups.map((group) => {
@@ -68,8 +64,7 @@ export function SpendCategoryList({
                     year: summary.year,
                     month: summary.month,
                     groupId: group.groupId,
-                    groupName: group.groupId ? undefined : group.name,
-                  }) as never,
+                    groupName: group.groupId ? undefined : group.name }) as never,
                 )
               }
               style={{
@@ -77,8 +72,7 @@ export function SpendCategoryList({
                 alignItems: "baseline",
                 justifyContent: "space-between",
                 gap: 12,
-                paddingHorizontal: 4,
-              }}
+                paddingHorizontal: 4 }}
             >
               <Text variant="label" weight="medium">
                 {group.name}
@@ -91,8 +85,7 @@ export function SpendCategoryList({
               style={{
                 overflow: "hidden",
                 borderRadius: 16,
-                backgroundColor: mutedBg,
-              }}
+                backgroundColor: mutedBg }}
             >
               {cats.map((cat, index) => (
                 <View key={cat.categoryId ?? `uncat:${cat.name}`}>
@@ -101,8 +94,7 @@ export function SpendCategoryList({
                       style={{
                         marginHorizontal: 16,
                         height: 1,
-                        backgroundColor: borderColor,
-                      }}
+                        backgroundColor: borderColor }}
                     />
                   ) : null}
                   <Pressable
@@ -113,8 +105,7 @@ export function SpendCategoryList({
                         financesCategoryHref({
                           categoryId: cat.categoryId,
                           year: summary.year,
-                          month: summary.month,
-                        }) as never,
+                          month: summary.month }) as never,
                       )
                     }
                     style={{
@@ -124,8 +115,7 @@ export function SpendCategoryList({
                       justifyContent: "space-between",
                       gap: 12,
                       paddingHorizontal: 16,
-                      paddingVertical: 12,
-                    }}
+                      paddingVertical: 12 }}
                   >
                     <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
                       {cat.name}

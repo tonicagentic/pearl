@@ -7,15 +7,13 @@ import { useAuiState } from "@assistant-ui/react";
 import {
   latestTodoSnapshot,
   todoProgress,
-  type AgentTodo,
-} from "@/lib/agent-todos";
+  type AgentTodo } from "@/lib/agent-todos";
 import { cn } from "@/lib/utils";
 import { ShimmerLabel, stepEnter } from "./surfaces";
 
 function StatusMark({
   status,
-  justCompleted,
-}: {
+  justCompleted }: {
   readonly status: AgentTodo["status"];
   readonly justCompleted: boolean;
 }) {
@@ -23,7 +21,7 @@ function StatusMark({
     return (
       <CheckIcon
         aria-hidden
-        className={cn(
+ className={cn(
           "text-foreground/55 mt-0.5 size-3.5 shrink-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
           justCompleted && "animate-in zoom-in-50 fade-in",
         )}
@@ -34,7 +32,7 @@ function StatusMark({
     return (
       <Loader2Icon
         aria-hidden
-        className="text-foreground/70 mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+ className="text-foreground/70 mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
       />
     );
   }
@@ -42,14 +40,14 @@ function StatusMark({
     return (
       <span
         aria-hidden
-        className="border-foreground/25 mt-1 size-3 shrink-0 rounded-full border border-dashed"
+ className="border-foreground/25 mt-1 size-3 shrink-0 rounded-full border border-dashed"
       />
     );
   }
   return (
     <span
       aria-hidden
-      className="border-foreground/35 mt-1 size-3 shrink-0 rounded-full border"
+ className="border-foreground/35 mt-1 size-3 shrink-0 rounded-full border"
     />
   );
 }
@@ -57,8 +55,7 @@ function StatusMark({
 function TodoRow({
   item,
   justCompleted,
-  index,
-}: {
+  index }: {
   readonly item: AgentTodo;
   readonly justCompleted: boolean;
   readonly index: number;
@@ -66,14 +63,13 @@ function TodoRow({
   const done = item.status === "completed" || item.status === "cancelled";
   return (
     <li
-      className={cn(stepEnter, "flex items-start gap-2")}
+ className={cn(stepEnter, "flex items-start gap-2")}
       style={{
-        animationDelay: `${Math.min(index, 6) * 40}ms`,
-      }}
+        animationDelay: `${Math.min(index, 6) * 40}ms` }}
     >
       <StatusMark status={item.status} justCompleted={justCompleted} />
       <span
-        className={cn(
+ className={cn(
           "min-w-0 flex-1 text-[13px] leading-5 transition-[color,opacity] duration-200 ease-out motion-reduce:transition-none",
           done
             ? "text-muted-foreground line-through decoration-muted-foreground/70"
@@ -84,9 +80,9 @@ function TodoRow({
       </span>
       {item.priority === "high" && !done ? (
         <span
-          className={cn(
+ className={cn(
             stepEnter,
-            "text-foreground/45 pt-0.5 text-[11px] tracking-wide uppercase",
+            "text-foreground/45 pt-0.5 text-[11px] tracking-wide",
           )}
           style={{ animationDelay: `${Math.min(index, 6) * 40 + 60}ms` }}
         >
@@ -99,8 +95,7 @@ function TodoRow({
 
 export function TodoListCard({
   items,
-  updating,
-}: {
+  updating }: {
   readonly items: readonly AgentTodo[];
   readonly updating: boolean;
 }) {
@@ -140,39 +135,39 @@ export function TodoListCard({
   return (
     <section
       aria-label={`To-dos, ${countLabel}`}
-      className={cn(
+ className={cn(
         stepEnter,
         "border-border/60 bg-foreground/[0.02] w-full rounded-xl border px-3 py-2.5",
       )}
       data-slot="todo-list"
     >
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-foreground/80 text-[13px] font-medium">
+ <div className="flex items-center justify-between gap-3">
+ <h3 className="text-foreground/80 text-[13px] font-medium">
           {updating ? (
-            <ShimmerLabel active className="relative inline-block">
+ <ShimmerLabel active className="relative inline-block">
               To-dos
             </ShimmerLabel>
           ) : (
             "To-dos"
           )}
         </h3>
-        <p className="text-muted-foreground text-[12px] tabular-nums">
+ <p className="text-muted-foreground text-[12px] tabular-nums">
           {updating && items.length === 0 ? "Updating…" : countLabel}
         </p>
       </div>
       {tracked > 0 ? (
         <div
           aria-hidden
-          className="bg-foreground/10 mt-2 h-0.5 overflow-hidden rounded-full"
+ className="bg-foreground/10 mt-2 h-0.5 overflow-hidden rounded-full"
         >
           <div
-            className="bg-foreground/55 h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
+ className="bg-foreground/55 h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
             style={{ width: `${Math.round(fraction * 100)}%` }}
           />
         </div>
       ) : null}
       {items.length > 0 ? (
-        <ul className="mt-2 flex flex-col gap-1.5">
+ <ul className="mt-2 flex flex-col gap-1.5">
           {items.map((item, index) => (
             <TodoRow
               item={item}
@@ -183,15 +178,14 @@ export function TodoListCard({
           ))}
         </ul>
       ) : updating ? (
-        <div className="mt-2 flex flex-col gap-1.5" aria-hidden>
+ <div className="mt-2 flex flex-col gap-1.5" aria-hidden>
           {[0, 1, 2].map((slot) => (
             <div
               key={`todo-skel-${slot}`}
-              className="bg-foreground/8 h-3.5 max-w-full animate-pulse rounded-full motion-reduce:animate-none"
+ className="bg-foreground/8 h-3.5 max-w-full animate-pulse rounded-full motion-reduce:animate-none"
               style={{
                 width: `${72 - slot * 14}%`,
-                opacity: 0.7 - slot * 0.15,
-              }}
+                opacity: 0.7 - slot * 0.15 }}
             />
           ))}
         </div>

@@ -5,8 +5,7 @@ import { FilePlusIcon, FolderOpenIcon, LoaderIcon } from "lucide-react";
 
 import {
   pathVersion,
-  useCanvas,
-} from "@/components/assistant-ui/elements/canvas-context";
+  useCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
 import { ghostButton } from "@/lib/surfaces";
 import { cn } from "@/lib/utils";
@@ -82,8 +81,7 @@ export function CanvasLibraryPanel() {
           content: `/api/artifacts/content?pathname=${encodeURIComponent(item.pathname)}`,
           running: false,
           note: null,
-          version: pathVersion(`/workspace/${item.basename}`),
-        });
+          version: pathVersion(`/workspace/${item.basename}`) });
         return;
       }
       const res = await fetch(
@@ -99,8 +97,7 @@ export function CanvasLibraryPanel() {
         content: text,
         running: false,
         note: null,
-        version: pathVersion(`/workspace/${item.basename}`),
-      });
+        version: pathVersion(`/workspace/${item.basename}`) });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to open file");
     } finally {
@@ -186,7 +183,7 @@ export function CanvasLibraryPanel() {
                       className="bg-muted size-9 shrink-0 rounded object-cover"
                     />
                   ) : (
-                    <span className="bg-muted text-foreground/50 flex size-9 shrink-0 items-center justify-center rounded text-[11px] font-medium uppercase">
+                    <span className="bg-muted text-foreground/50 flex size-9 shrink-0 items-center justify-center rounded text-[11px] font-medium">
                       {extOf(item.basename)}
                     </span>
                   )}

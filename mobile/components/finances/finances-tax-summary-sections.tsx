@@ -9,16 +9,14 @@ import type { TaxSummaryPayload } from "@/src/finances-client";
 import {
   buildTaxTimeline,
   daysUntilLabel,
-  type TaxTimelineItem,
-} from "@/src/tax-timeline";
+  type TaxTimelineItem } from "@/src/tax-timeline";
 
 function MoneyRow({
   label,
   value,
   mutedColor,
   foregroundColor,
-  emphasis,
-}: {
+  emphasis }: {
   readonly label: string;
   readonly value: string;
   readonly mutedColor?: string;
@@ -31,16 +29,14 @@ function MoneyRow({
         flexDirection: "row",
         alignItems: "baseline",
         justifyContent: "space-between",
-        gap: 12,
-      }}
+        gap: 12 }}
     >
       <Text
         variant="secondary"
         style={{
           flex: 1,
           color: emphasis ? foregroundColor : mutedColor,
-          fontWeight: emphasis ? "500" : undefined,
-        }}
+          fontWeight: emphasis ? "500" : undefined }}
       >
         {label}
       </Text>
@@ -70,8 +66,7 @@ function urgencyColors(
       return {
         border: borderColor ?? "#e5e7eb",
         bg: "transparent",
-        text: "#6b7280",
-      };
+        text: "#6b7280" };
   }
 }
 
@@ -81,8 +76,7 @@ export function FinancesTaxSummarySections({
   year,
   borderColor,
   mutedColor,
-  foregroundColor,
-}: {
+  foregroundColor }: {
   readonly tax: TaxSummaryPayload;
   readonly year: number;
   readonly borderColor?: string;
@@ -115,16 +109,14 @@ export function FinancesTaxSummarySections({
           borderColor,
           borderRadius: 12,
           padding: 14,
-          gap: 12,
-        }}
+          gap: 12 }}
       >
         <View
           style={{
             flexDirection: "row",
             alignItems: "baseline",
             justifyContent: "space-between",
-            gap: 12,
-          }}
+            gap: 12 }}
         >
           <Text variant="secondary" tone="muted">
             Expected tax owed
@@ -152,9 +144,7 @@ export function FinancesTaxSummarySections({
                 weight="medium"
                 style={{
                   color: mutedColor,
-                  textTransform: "uppercase",
-                  letterSpacing: 0.4,
-                }}
+                  letterSpacing: 0.4 }}
               >
                 By income type
               </Text>
@@ -167,8 +157,7 @@ export function FinancesTaxSummarySections({
                   label: row.label,
                   value: row.tax,
                   valueLabel: row.taxLabel,
-                  color: kindColor(row.kind),
-                }))}
+                  color: kindColor(row.kind) }))}
               />
             </View>
             <View style={{ gap: 8 }}>
@@ -177,9 +166,7 @@ export function FinancesTaxSummarySections({
                 weight="medium"
                 style={{
                   color: mutedColor,
-                  textTransform: "uppercase",
-                  letterSpacing: 0.4,
-                }}
+                  letterSpacing: 0.4 }}
               >
                 Cumulative by month
               </Text>
@@ -191,8 +178,7 @@ export function FinancesTaxSummarySections({
                   label: point.label,
                   value: point.expectedTotal,
                   valueLabel: point.expectedTotalLabel,
-                  color: "#c47a3a",
-                }))}
+                  color: "#c47a3a" }))}
               />
             </View>
           </View>
@@ -205,8 +191,7 @@ export function FinancesTaxSummarySections({
           borderColor,
           borderRadius: 12,
           padding: 14,
-          gap: 12,
-        }}
+          gap: 12 }}
       >
         <Text variant="secondary" tone="muted">
           Due date timeline
@@ -229,15 +214,13 @@ export function FinancesTaxSummarySections({
                     borderRadius: 10,
                     paddingHorizontal: 12,
                     paddingVertical: 10,
-                    gap: 4,
-                  }}
+                    gap: 4 }}
                 >
                   <View
                     style={{
                       flexDirection: "row",
                       justifyContent: "space-between",
-                      gap: 12,
-                    }}
+                      gap: 12 }}
                   >
                     <Text
                       variant="body"
@@ -271,16 +254,14 @@ export function FinancesTaxSummarySections({
           borderColor,
           borderRadius: 12,
           padding: 14,
-          gap: 12,
-        }}
+          gap: 12 }}
       >
         <View
           style={{
             flexDirection: "row",
             alignItems: "baseline",
             justifyContent: "space-between",
-            gap: 12,
-          }}
+            gap: 12 }}
         >
           <Text variant="secondary" tone="muted">
             Estimated tax
@@ -352,17 +333,14 @@ export function FinancesTaxSummarySections({
                   gap: 8,
                   borderTopWidth: 1,
                   borderTopColor: borderColor,
-                  paddingTop: 12,
-                }}
+                  paddingTop: 12 }}
               >
                 <Text
                   variant="caption"
                   weight="medium"
                   style={{
                     color: mutedColor,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.4,
-                  }}
+                    letterSpacing: 0.4 }}
                 >
                   Quarterly target
                 </Text>
@@ -394,17 +372,14 @@ export function FinancesTaxSummarySections({
                   gap: 8,
                   borderTopWidth: 1,
                   borderTopColor: borderColor,
-                  paddingTop: 12,
-                }}
+                  paddingTop: 12 }}
               >
                 <Text
                   variant="caption"
                   weight="medium"
                   style={{
                     color: mutedColor,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.4,
-                  }}
+                    letterSpacing: 0.4 }}
                 >
                   Remaining
                 </Text>

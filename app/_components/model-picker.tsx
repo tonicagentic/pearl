@@ -21,8 +21,7 @@ import {
   VECTOR_MODEL_SECTION,
   VECTOR_MODELS,
   type ComposerModel,
-  type ComposerModelSection,
-} from "@/app/_components/model-selection";
+  type ComposerModelSection } from "@/app/_components/model-selection";
 
 // Composer model picker, following assistant-ui's composer-model-picker
 // anatomy (assistant-ui.com/elements/composer-model-picker): a small pill in
@@ -139,8 +138,7 @@ function ModelSection({
   section,
   selectedKey,
   sectionIndex,
-  onSelect,
-}: {
+  onSelect }: {
   readonly section: ComposerModelSection;
   readonly selectedKey: string;
   readonly sectionIndex: number;
@@ -153,7 +151,7 @@ function ModelSection({
       aria-label={section.title}
     >
       <div className="px-2.5 pb-1 pt-1.5">
-        <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground text-[11px] font-medium tracking-wide">
           {section.title}
         </div>
         {section.description ? (

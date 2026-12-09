@@ -81,7 +81,7 @@ function PearlDrawerNavigator() {
       <Drawer.Screen
         name="notes"
         options={{
-          title: "Notes",
+          title: "Documents",
           headerShown: false,
           drawerItemStyle: { display: "none" },
         }}

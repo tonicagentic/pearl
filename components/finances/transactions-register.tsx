@@ -10,8 +10,7 @@ import {
   SheetDescription,
   SheetFooter,
   SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  SheetTitle } from "@/components/ui/sheet";
 import {
   fetchAccounts,
   fetchMerchants,
@@ -21,8 +20,7 @@ import {
   type FinanceAccount,
   type FinanceMerchant,
   type RegisterTransaction,
-  type TransactionFilters,
-} from "@/components/finances/api";
+  type TransactionFilters } from "@/components/finances/api";
 
 function statusLabel(status: RegisterTransaction["status"]) {
   switch (status) {
@@ -51,8 +49,7 @@ function dayHeaderLabel(dayKey: string) {
   if (!y || !m || !d) return dayKey;
   return new Date(y, m - 1, d).toLocaleDateString("en-US", {
     month: "short",
-    day: "numeric",
-  });
+    day: "numeric" });
 }
 
 function groupByDay(items: RegisterTransaction[]) {
@@ -70,8 +67,7 @@ function groupByDay(items: RegisterTransaction[]) {
       sections.push({
         dayKey,
         label: dayHeaderLabel(dayKey),
-        rows: [row],
-      });
+        rows: [row] });
     } else {
       sections[existing]!.rows.push(row);
     }
@@ -87,8 +83,7 @@ function amountClass(amount: number) {
 
 export function TransactionsRegister({
   filters = {},
-  onFiltersChange,
-}: {
+  onFiltersChange }: {
   readonly filters?: TransactionFilters;
   readonly onFiltersChange?: (next: TransactionFilters) => void;
 } = {}) {
@@ -150,8 +145,7 @@ export function TransactionsRegister({
     filters.inboxOnly,
     filters.from,
     filters.to,
-    filters.q,
-  ]);
+    filters.q ]);
 
   const pushFilters = useCallback(
     (next: TransactionFilters) => {
@@ -163,8 +157,7 @@ export function TransactionsRegister({
         q: next.q,
         from: next.from,
         to: next.to,
-        accountId: next.accountId,
-      });
+        accountId: next.accountId });
     },
     [onFiltersChange],
   );
@@ -186,8 +179,7 @@ export function TransactionsRegister({
         year,
         month,
         from,
-        to,
-      ].join("|"),
+        to ].join("|"),
     [
       q,
       accountId,
@@ -198,8 +190,7 @@ export function TransactionsRegister({
       year,
       month,
       from,
-      to,
-    ],
+      to ],
   );
 
   const buildParams = useCallback(
@@ -229,8 +220,7 @@ export function TransactionsRegister({
       year,
       month,
       from,
-      to,
-    ],
+      to ],
   );
 
   const setParam = (
@@ -409,8 +399,7 @@ export function TransactionsRegister({
         merchantId: detailMerchantId || null,
         billId: detailBillId || null,
         why: detailWhy.trim() || null,
-        counterpartyAccountId: detailCounterpartyId || null,
-      });
+        counterpartyAccountId: detailCounterpartyId || null });
       applyLocalPatch(detail.id, {
         type: result.item.type,
         category: result.item.category
@@ -419,8 +408,7 @@ export function TransactionsRegister({
               name: result.item.category.name,
               code: result.item.category.code ?? null,
               slug: result.item.category.slug,
-              groupName: result.item.category.groupName ?? null,
-            }
+              groupName: result.item.category.groupName ?? null }
           : null,
         merchant: result.item.merchant ?? null,
         billId: result.item.billId ?? null,
@@ -433,8 +421,7 @@ export function TransactionsRegister({
             ? "cleared"
             : result.item.category
               ? "categorized"
-              : "inbox",
-      });
+              : "inbox" });
       if (result.item.category?.id) {
         setDetailCategoryId(result.item.category.id);
       }
@@ -465,8 +452,7 @@ export function TransactionsRegister({
       await patchTransaction(row.id, { reconcile: clear });
       applyLocalPatch(row.id, {
         reconciledAt: clear ? new Date().toISOString() : null,
-        status: clear ? "cleared" : row.category ? "categorized" : "inbox",
-      });
+        status: clear ? "cleared" : row.category ? "categorized" : "inbox" });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update reconcile.",
@@ -478,53 +464,53 @@ export function TransactionsRegister({
 
   if (showAccountPicker) {
     return (
-      <div className="flex flex-col gap-6">
+ <div className="flex flex-col gap-6">
         <header>
-          <h1 className="text-lg font-semibold">Accounts</h1>
-          <p className="text-sm text-muted-foreground">
+ <h1 className="text-lg font-semibold">Accounts</h1>
+ <p className="text-sm text-muted-foreground">
             Choose an account to view its register.
           </p>
         </header>
 
         {error ? (
-          <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+ <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             {error}
           </p>
         ) : null}
 
         {accountsLoading ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+ <div className="flex items-center gap-2 text-sm text-muted-foreground">
+ <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
             Loading accounts…
           </div>
         ) : accounts.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
             No linked accounts yet. Connect a bank under Settings → Money.
           </p>
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
+ <ul className="grid gap-3 sm:grid-cols-2">
             {accounts.map((account) => (
               <li key={account.id}>
                 <button
                   type="button"
                   onClick={() => selectAccount(account.id)}
-                  className="flex w-full flex-col gap-1 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
+ className="flex w-full flex-col gap-1 rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">
+ <div className="flex items-start justify-between gap-3">
+ <div className="min-w-0">
+ <div className="truncate text-sm font-medium">
                         {account.name}
                       </div>
-                      <div className="truncate text-xs text-muted-foreground">
+ <div className="truncate text-xs text-muted-foreground">
                         {account.institutionName ?? account.sourceLabel}
                         {account.entityName ? ` · ${account.entityName}` : ""}
                       </div>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <div className="text-sm font-semibold tabular-nums">
+ <div className="shrink-0 text-right">
+ <div className="text-sm font-semibold tabular-nums">
                         {account.balanceLabel}
                       </div>
-                      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+ <div className="text-[10px] text-muted-foreground">
                         Bal
                       </div>
                     </div>
@@ -539,27 +525,27 @@ export function TransactionsRegister({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2">
+ <div className="flex flex-col gap-4">
+ <header className="flex flex-col gap-2">
+ <div className="flex items-center gap-2">
           {!isDrilldown ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="-ml-2"
+ className="-ml-2"
               onClick={clearAccount}
             >
-              <ChevronLeftIcon className="size-4" aria-hidden />
+ <ChevronLeftIcon className="size-4" aria-hidden />
               Accounts
             </Button>
           ) : null}
         </div>
         <div>
-          <h1 className="text-lg font-semibold">
+ <h1 className="text-lg font-semibold">
             {selectedAccount?.name ?? "Accounts"}
           </h1>
-          <p className="text-sm text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
             {selectedAccount
               ? `${selectedAccount.balanceLabel} · ${selectedAccount.institutionName ?? selectedAccount.sourceLabel}`
               : "Search and filter this register."}
@@ -567,10 +553,10 @@ export function TransactionsRegister({
         </div>
       </header>
 
-      <div className="sticky top-0 z-10 -mx-1 flex flex-col gap-2 bg-background px-1 py-2">
-        <div className="flex flex-wrap gap-2">
+ <div className="sticky top-0 z-10 -mx-1 flex flex-col gap-2 bg-background px-1 py-2">
+ <div className="flex flex-wrap gap-2">
           <input
-            className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm"
+ className="h-9 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm"
             placeholder="Search transactions"
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
@@ -579,7 +565,7 @@ export function TransactionsRegister({
             type="button"
             aria-pressed={inboxOnly}
             onClick={() => setParam("inboxOnly", inboxOnly ? "" : "1")}
-            className={
+ className={
               inboxOnly
                 ? "inline-flex h-9 items-center rounded-md border border-border/50 bg-muted px-3 text-sm font-medium"
                 : "inline-flex h-9 items-center rounded-md border px-3 text-sm text-muted-foreground hover:text-foreground"
@@ -587,29 +573,29 @@ export function TransactionsRegister({
           >
             Inbox
           </button>
-          <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
+ <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
             From
             <input
               type="date"
-              className="h-7 rounded border-0 bg-transparent text-sm text-foreground"
+ className="h-7 rounded border-0 bg-transparent text-sm text-foreground"
               value={from}
               onChange={(e) => setParam("from", e.target.value)}
             />
           </label>
-          <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
+ <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
             To
             <input
               type="date"
-              className="h-7 rounded border-0 bg-transparent text-sm text-foreground"
+ className="h-7 rounded border-0 bg-transparent text-sm text-foreground"
               value={to}
               onChange={(e) => setParam("to", e.target.value)}
             />
           </label>
         </div>
         {isDrilldown ? (
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <select
-              className="h-9 rounded-md border bg-background px-3 text-sm"
+ className="h-9 rounded-md border bg-background px-3 text-sm"
               value={accountId}
               onChange={(e) => setParam("accountId", e.target.value)}
             >
@@ -628,38 +614,38 @@ export function TransactionsRegister({
       </div>
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+ <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       ) : null}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+ <div className="flex items-center gap-2 text-sm text-muted-foreground">
+ <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           Loading transactions…
         </div>
       ) : items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No transactions match.</p>
+ <p className="text-sm text-muted-foreground">No transactions match.</p>
       ) : (
-        <div className="flex flex-col gap-4">
+ <div className="flex flex-col gap-4">
           {sections.map((section) => (
             <section key={section.dayKey}>
-              <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+ <h2 className="mb-1 px-1 text-xs font-semibold text-muted-foreground">
                 {section.label}
               </h2>
-              <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
                 {section.rows.map((row) => (
                   <li key={row.id}>
                     <button
                       type="button"
-                      className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-muted/30"
+ className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-muted/30"
                       onClick={() => setDetail(row)}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium">
+ <div className="min-w-0 flex-1">
+ <div className="truncate text-sm font-medium">
                           {row.memo || "Untitled"}
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
+ <div className="truncate text-xs text-muted-foreground">
                           {row.transferPairId
                             ? row.counterpartyAccount?.name
                               ? `Paired transfer → ${row.counterpartyAccount.name}`
@@ -683,20 +669,20 @@ export function TransactionsRegister({
                             : ""}
                         </div>
                       </div>
-                      <div className="shrink-0 text-right">
+ <div className="shrink-0 text-right">
                         <div
-                          className={`text-sm font-medium tabular-nums ${amountClass(row.amount)}`}
+ className={`text-sm font-medium tabular-nums ${amountClass(row.amount)}`}
                         >
                           {row.amountLabel}
                         </div>
                         {accountId && row.balanceAfterLabel ? (
-                          <div className="text-[11px] tabular-nums text-muted-foreground">
+ <div className="text-[11px] tabular-nums text-muted-foreground">
                             Bal {row.balanceAfterLabel}
                           </div>
                         ) : null}
                       </div>
                       <ChevronRightIcon
-                        className="size-4 shrink-0 text-muted-foreground"
+ className="size-4 shrink-0 text-muted-foreground"
                         aria-hidden
                       />
                     </button>
@@ -724,7 +710,7 @@ export function TransactionsRegister({
           if (!open) setDetail(null);
         }}
       >
-        <SheetContent side="right" className="sm:max-w-md">
+ <SheetContent side="right" className="sm:max-w-md">
           {detail ? (
             <>
               <SheetHeader>
@@ -734,35 +720,34 @@ export function TransactionsRegister({
                     weekday: "short",
                     month: "short",
                     day: "numeric",
-                    year: "numeric",
-                  })}
+                    year: "numeric" })}
                   {detail.account?.name ? ` · ${detail.account.name}` : ""}
                 </SheetDescription>
               </SheetHeader>
-              <div className="flex flex-1 flex-col gap-4 px-4">
+ <div className="flex flex-1 flex-col gap-4 px-4">
                 <div>
-                  <div className="text-xs text-muted-foreground">Amount</div>
+ <div className="text-xs text-muted-foreground">Amount</div>
                   <div
-                    className={`text-2xl font-semibold tabular-nums ${amountClass(detail.amount)}`}
+ className={`text-2xl font-semibold tabular-nums ${amountClass(detail.amount)}`}
                   >
                     {detail.amountLabel}
                   </div>
                   {accountId && detail.balanceAfterLabel ? (
-                    <div className="mt-1 text-sm text-muted-foreground">
+ <div className="mt-1 text-sm text-muted-foreground">
                       Bal {detail.balanceAfterLabel}
                     </div>
                   ) : null}
                 </div>
                 <div>
-                  <div className="mb-1 text-xs text-muted-foreground">
+ <div className="mb-1 text-xs text-muted-foreground">
                     Status
                   </div>
-                  <div className="text-sm">{statusLabel(detail.status)}</div>
+ <div className="text-sm">{statusLabel(detail.status)}</div>
                 </div>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">Merchant</span>
+ <label className="flex flex-col gap-1.5">
+ <span className="text-xs text-muted-foreground">Merchant</span>
                   <select
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+ className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailMerchantId}
                     disabled={busyId === detail.id}
                     onChange={(e) => setDetailMerchantId(e.target.value)}
@@ -775,10 +760,10 @@ export function TransactionsRegister({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">What</span>
+ <label className="flex flex-col gap-1.5">
+ <span className="text-xs text-muted-foreground">What</span>
                   <select
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+ className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailCategoryId}
                     disabled={busyId === detail.id}
                     onChange={(e) => setDetailCategoryId(e.target.value)}
@@ -795,10 +780,10 @@ export function TransactionsRegister({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">Bill</span>
+ <label className="flex flex-col gap-1.5">
+ <span className="text-xs text-muted-foreground">Bill</span>
                   <select
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+ className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailBillId}
                     disabled={busyId === detail.id}
                     onChange={(e) => setDetailBillId(e.target.value)}
@@ -811,12 +796,12 @@ export function TransactionsRegister({
                     ))}
                   </select>
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">
+ <label className="flex flex-col gap-1.5">
+ <span className="text-xs text-muted-foreground">
                     Transfer to…
                   </span>
                   <select
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
+ className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailCounterpartyId}
                     disabled={busyId === detail.id}
                     onChange={(e) => setDetailCounterpartyId(e.target.value)}
@@ -831,18 +816,18 @@ export function TransactionsRegister({
                       ))}
                   </select>
                   {detail.transferPairId ? (
-                    <span className="text-xs text-muted-foreground">
+ <span className="text-xs text-muted-foreground">
                       Paired transfer — clearing “Transfer to…” unlinks both
                       legs.
                     </span>
                   ) : null}
                 </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs text-muted-foreground">
+ <label className="flex flex-col gap-1.5">
+ <span className="text-xs text-muted-foreground">
                     Why (optional)
                   </span>
                   <textarea
-                    className="min-h-[4.5rem] rounded-md border bg-background px-3 py-2 text-sm"
+ className="min-h-[4.5rem] rounded-md border bg-background px-3 py-2 text-sm"
                     value={detailWhy}
                     disabled={busyId === detail.id}
                     onChange={(e) => setDetailWhy(e.target.value)}

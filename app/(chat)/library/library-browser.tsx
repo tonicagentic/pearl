@@ -246,7 +246,7 @@ export function LibraryBrowser({
           </div>
         ) : null}
         <div className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
-          Nothing in your library yet. Notes you write, files Pearl saves, and
+          Nothing in your library yet. Documents you write, files Pearl saves, and
           quotes from chat all show up here.
         </div>
       </div>
@@ -284,7 +284,7 @@ export function LibraryBrowser({
           {(
             [
               ["all", "All"],
-              ["notes", "Notes"],
+              ["notes", "Documents"],
               ["files", "Files"],
               ["images", "Images"],
               ["quotes", "Quotes"],
@@ -364,7 +364,7 @@ export function LibraryBrowser({
       {visibleNotes.length > 0 ? (
         <section className="flex flex-col gap-2">
           {filter === "all" ? (
-            <h2 className="text-sm font-medium text-muted-foreground">Notes</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">Documents</h2>
           ) : null}
           <ul className="flex flex-col gap-2">
             {visibleNotes.map((note) => (

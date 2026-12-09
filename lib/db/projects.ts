@@ -374,6 +374,7 @@ export async function listProjectChats(
         eq(chat.userId, userId),
         eq(chat.projectId, projectId),
         isNull(chat.customAgentId),
+        isNull(chat.builtinSpecialistKey),
       ),
     )
     .orderBy(desc(chat.updatedAt));
@@ -395,6 +396,7 @@ export async function listGoalChats(
         eq(chat.userId, userId),
         eq(chat.goalId, goalId),
         isNull(chat.customAgentId),
+        isNull(chat.builtinSpecialistKey),
       ),
     )
     .orderBy(desc(chat.updatedAt));

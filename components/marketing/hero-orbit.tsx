@@ -47,8 +47,7 @@ function ProjectsFace() {
         {[
           "Northline brand refresh",
           "Harbor Co. retainer",
-          "Personal taxes Q1",
-        ].map((name) => (
+          "Personal taxes Q1" ].map((name) => (
           <li
             className="truncate rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-foreground"
             key={name}
@@ -64,7 +63,7 @@ function ProjectsFace() {
 function GoalsFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
-      <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+      <p className="text-[10px] tracking-wide text-muted-foreground">
         Goal
       </p>
       <p className="mt-1 text-xs font-medium tracking-tight text-foreground">
@@ -85,8 +84,7 @@ function TasksFace() {
         {[
           "Send revised logo options",
           "Reply to Harbor invoice Q",
-          "Book dentist · Thu",
-        ].map((task) => (
+          "Book dentist · Thu" ].map((task) => (
           <li
             className="flex items-center gap-2 text-[11px] text-foreground"
             key={task}
@@ -106,7 +104,7 @@ function TasksFace() {
 function FinancesFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
-      <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+      <p className="text-[10px] tracking-wide text-muted-foreground">
         This month
       </p>
       <div className="mt-2 grid grid-cols-2 gap-2">
@@ -183,8 +181,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "14%",
     width: 188,
     rotate: -12,
-    mobile: true,
-  },
+    mobile: true },
   {
     id: "projects",
     label: "Projects",
@@ -193,8 +190,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "6%",
     width: 168,
     rotate: 14,
-    mobile: true,
-  },
+    mobile: true },
   {
     id: "goals",
     label: "Goals",
@@ -203,8 +199,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "48%",
     width: 156,
     rotate: -8,
-    mobile: false,
-  },
+    mobile: false },
   {
     id: "tasks",
     label: "Tasks",
@@ -213,8 +208,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "46%",
     width: 176,
     rotate: 10,
-    mobile: true,
-  },
+    mobile: true },
   {
     id: "finances",
     label: "Finances",
@@ -223,8 +217,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "72%",
     width: 172,
     rotate: 16,
-    mobile: true,
-  },
+    mobile: true },
   {
     id: "automations",
     label: "Automations",
@@ -233,8 +226,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "76%",
     width: 168,
     rotate: -14,
-    mobile: false,
-  },
+    mobile: false },
   {
     id: "create",
     label: "Create",
@@ -243,8 +235,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "26%",
     width: 140,
     rotate: -16,
-    mobile: false,
-  },
+    mobile: false },
   {
     id: "ship",
     label: "Ship",
@@ -253,16 +244,13 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     top: "2%",
     width: 160,
     rotate: 8,
-    mobile: false,
-  },
-];
+    mobile: false } ];
 
 function OrbitCardShell({
   card,
   animate,
   reduceMotion,
-  index,
-}: {
+  index }: {
   readonly card: OrbitCardDef;
   readonly animate: boolean;
   readonly reduceMotion: boolean;
@@ -300,8 +288,7 @@ function OrbitCardShell({
                 duration: 5.5 + (index % 3),
                 ease: "easeInOut",
                 repeat: Number.POSITIVE_INFINITY,
-                delay: 1.2 + index * 0.15,
-              }
+                delay: 1.2 + index * 0.15 }
         }
       >
         {body}
@@ -312,8 +299,7 @@ function OrbitCardShell({
 
 export function HeroOrbitCards({
   animate,
-  reduceMotion,
-}: {
+  reduceMotion }: {
   readonly animate: boolean;
   readonly reduceMotion: boolean;
 }) {
@@ -331,8 +317,7 @@ export function HeroOrbitCards({
             style={{
               left: card.left,
               top: card.top,
-              transform: `rotate(${card.rotate}deg)`,
-            }}
+              transform: `rotate(${card.rotate}deg)` }}
           >
             <OrbitCardShell
               animate={animate}
@@ -354,8 +339,7 @@ export function HeroOrbitCards({
             className="flex justify-center"
             key={card.id}
             style={{
-              transform: `rotate(${index % 2 === 0 ? -4 : 5}deg)`,
-            }}
+              transform: `rotate(${index % 2 === 0 ? -4 : 5}deg)` }}
           >
             <OrbitCardShell
               animate={animate}

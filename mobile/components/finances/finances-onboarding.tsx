@@ -13,8 +13,7 @@ type OnboardingStep = "connect" | "chart";
  * accounts, then hand off to the Spend hub.
  */
 export function FinancesOnboarding({
-  onComplete,
-}: {
+  onComplete }: {
   readonly onComplete: () => void;
 }) {
   const [step, setStep] = useState<OnboardingStep>("connect");
@@ -26,7 +25,7 @@ export function FinancesOnboarding({
           <Text
             variant="caption"
             weight="medium"
-            className="uppercase tracking-wide"
+ 
             tone="muted"
           >
             Step 2 of 2
@@ -59,7 +58,7 @@ export function FinancesOnboarding({
         <Text
           variant="caption"
           weight="medium"
-          className="uppercase tracking-wide"
+ 
           tone="muted"
         >
           Step 1 of 2

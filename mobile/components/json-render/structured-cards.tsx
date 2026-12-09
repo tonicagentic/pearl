@@ -338,7 +338,7 @@ export const structuredMobileCards = {
                   {pick ? (
                     <Text
                       variant="caption"
-                      className="font-mono uppercase tracking-wide"
+                      className="font-mono tracking-wide"
                     >
                       pick
                     </Text>
@@ -407,7 +407,7 @@ export const structuredMobileCards = {
         {label ? (
           <Text
             variant="caption"
-            className="font-mono uppercase tracking-wide"
+            className="font-mono tracking-wide"
           >
             {label}
           </Text>

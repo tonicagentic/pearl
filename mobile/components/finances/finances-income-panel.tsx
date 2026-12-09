@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
-  View,
-} from "react-native";
+  View } from "react-native";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -12,26 +11,22 @@ import { FinancesTaxSummarySections } from "@/components/finances/finances-tax-s
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import {
   VerticalBarChart,
-  type VerticalBarDueUrgency,
-} from "@/components/finances/vertical-bar-chart";
+  type VerticalBarDueUrgency } from "@/components/finances/vertical-bar-chart";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import {
   fetchIncomeStatement,
   fetchIncomeStatementMonth,
   fetchTaxSummary,
-  type TaxSummaryPayload,
-} from "@/src/finances-client";
+  type TaxSummaryPayload } from "@/src/finances-client";
 import {
   buildTaxTimeline,
-  type TaxTimelineUrgency,
-} from "@/src/tax-timeline";
+  type TaxTimelineUrgency } from "@/src/tax-timeline";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
   queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
+  showQueryErrorBanner } from "@/src/query-client";
 
 function urgencyRank(u: TaxTimelineUrgency): number {
   switch (u) {
@@ -123,8 +118,7 @@ function dueDotsByMonth(
         urgency: item.urgency,
         title: item.title,
         amount: money?.amount ?? 0,
-        amountLabel: money?.amountLabel ?? "",
-      });
+        amountLabel: money?.amountLabel ?? "" });
       continue;
     }
     const nextAmount = prev.amount + (money?.amount ?? 0);
@@ -139,8 +133,7 @@ function dueDotsByMonth(
       amountLabel:
         nextAmount > 0
           ? compactMoney(nextAmount)
-          : money?.amountLabel || prev.amountLabel,
-    });
+          : money?.amountLabel || prev.amountLabel });
   }
   return map;
 }
@@ -150,8 +143,7 @@ function MoneyRow({
   value,
   mutedColor,
   foregroundColor,
-  emphasis,
-}: {
+  emphasis }: {
   readonly label: string;
   readonly value: string;
   readonly mutedColor?: string;
@@ -164,16 +156,14 @@ function MoneyRow({
         flexDirection: "row",
         alignItems: "baseline",
         justifyContent: "space-between",
-        gap: 12,
-      }}
+        gap: 12 }}
     >
       <Text
         variant="secondary"
         style={{
           flex: 1,
           color: emphasis ? foregroundColor : mutedColor,
-          fontWeight: emphasis ? "500" : undefined,
-        }}
+          fontWeight: emphasis ? "500" : undefined }}
       >
         {label}
       </Text>
@@ -212,22 +202,19 @@ export function FinancesIncomePanel() {
     queryKey: queryKeys.financesIncome(year),
     queryFn: () => fetchIncomeStatement(year),
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  });
+    staleTime: 60_000 });
 
   const taxQuery = useQuery({
     queryKey: queryKeys.financesTaxSummary(year),
     queryFn: () => fetchTaxSummary(year),
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  });
+    staleTime: 60_000 });
 
   const monthQuery = useQuery({
     queryKey: ["finances", "income-month", year, selectedMonth],
     queryFn: () => fetchIncomeStatementMonth(year, selectedMonth!),
     enabled: selectedMonth != null,
-    staleTime: 60_000,
-  });
+    staleTime: 60_000 });
 
   const income = incomeQuery.data;
   const tax = taxQuery.data;
@@ -250,8 +237,7 @@ export function FinancesIncomePanel() {
         style={{
           flexDirection: "row",
           alignItems: "center",
-          justifyContent: "space-between",
-        }}
+          justifyContent: "space-between" }}
       >
         <Pressable
           accessibilityRole="button"
@@ -265,8 +251,7 @@ export function FinancesIncomePanel() {
             justifyContent: "center",
             borderRadius: 8,
             borderWidth: 1,
-            borderColor,
-          }}
+            borderColor }}
         >
           <Icon as={ChevronLeftIcon} className="size-4 text-foreground" />
         </Pressable>
@@ -296,8 +281,7 @@ export function FinancesIncomePanel() {
             borderRadius: 8,
             borderWidth: 1,
             borderColor,
-            opacity: nextDisabled ? 0.35 : 1,
-          }}
+            opacity: nextDisabled ? 0.35 : 1 }}
         >
           <Icon as={ChevronRightIcon} className="size-4 text-foreground" />
         </Pressable>
@@ -329,15 +313,13 @@ export function FinancesIncomePanel() {
               borderColor,
               borderRadius: 12,
               padding: 14,
-              gap: 10,
-            }}
+              gap: 10 }}
           >
             <View
               style={{
                 flexDirection: "row",
                 justifyContent: "space-between",
-                alignItems: "baseline",
-              }}
+                alignItems: "baseline" }}
             >
               <Text variant="secondary" tone="muted">
                 By month
@@ -368,14 +350,12 @@ export function FinancesIncomePanel() {
                   return {
                     urgency: marker.urgency,
                     title: marker.title,
-                    amountLabel: marker.amountLabel || undefined,
-                  };
+                    amountLabel: marker.amountLabel || undefined };
                 })(),
                 onSelect: () =>
                   setSelectedMonth((prev) =>
                     prev === row.month ? null : row.month,
-                  ),
-              }))}
+                  ) }))}
             />
 
             {selectedMonth != null && monthDetail ? (
@@ -384,17 +364,14 @@ export function FinancesIncomePanel() {
                   gap: 8,
                   borderTopWidth: 1,
                   borderTopColor: borderColor,
-                  paddingTop: 12,
-                }}
+                  paddingTop: 12 }}
               >
                 <Text
                   variant="caption"
                   weight="medium"
                   style={{
                     color: mutedColor,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.4,
-                  }}
+                    letterSpacing: 0.4 }}
                 >
                   {months.find((m) => m.month === selectedMonth)?.label ??
                     "Month"}{" "}
@@ -412,8 +389,7 @@ export function FinancesIncomePanel() {
                       : line.name,
                     value: line.amount,
                     valueLabel: line.amountLabel,
-                    color: "#2f6f7e",
-                  }))}
+                    color: "#2f6f7e" }))}
                 />
               </View>
             ) : null}
@@ -425,16 +401,14 @@ export function FinancesIncomePanel() {
               borderColor,
               borderRadius: 12,
               padding: 14,
-              gap: 12,
-            }}
+              gap: 12 }}
           >
             <View
               style={{
                 flexDirection: "row",
                 alignItems: "baseline",
                 justifyContent: "space-between",
-                gap: 12,
-              }}
+                gap: 12 }}
             >
               <Text variant="secondary" tone="muted">
                 Year income
@@ -456,8 +430,7 @@ export function FinancesIncomePanel() {
                   : line.name,
                 value: line.amount,
                 valueLabel: line.amountLabel,
-                color: "#3d6b5a",
-              }))}
+                color: "#3d6b5a" }))}
             />
 
             {income ? (
@@ -466,8 +439,7 @@ export function FinancesIncomePanel() {
                   gap: 8,
                   borderTopWidth: 1,
                   borderTopColor: borderColor,
-                  paddingTop: 12,
-                }}
+                  paddingTop: 12 }}
               >
                 <MoneyRow
                   label="Operating net"

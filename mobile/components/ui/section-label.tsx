@@ -1,11 +1,10 @@
 import { Text, type TextProps } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
 
 export type SectionLabelProps = Omit<TextProps, "variant" | "weight" | "tone">;
 
 /**
- * Uppercase eyebrow for hub sections and entity-detail source lists
- * (“Today”, “Notes · N”, “Source”).
+ * Sentence-case muted caption for hub sections and entity-detail lists
+ * (“Open”, “Documents · N”, “Today”). Never use all caps.
  */
 export function SectionLabel({ className, ...props }: SectionLabelProps) {
   return (
@@ -13,7 +12,7 @@ export function SectionLabel({ className, ...props }: SectionLabelProps) {
       variant="secondary"
       weight="medium"
       tone="muted"
-      className={cn("uppercase tracking-wide", className)}
+      className={className}
       {...props}
     />
   );

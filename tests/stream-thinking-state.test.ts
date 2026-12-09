@@ -65,25 +65,44 @@ describe("extractPartialArgString / chipForTool streaming", () => {
 });
 
 describe("deriveLiveThinkingState", () => {
-  it("shows Planning next moves before content by default", () => {
+  it("stays quiet before content by default (no Planning line)", () => {
     const state = deriveLiveThinkingState({
       statusType: "running",
       events: [{ type: "turn.started" }, { type: "model.started" }],
       parts: [],
     });
     assert.equal(state.phase, "pre-content");
-    assert.equal(state.label, "Planning next moves");
+    assert.equal(state.label, undefined);
   });
 
-  it("honors a custom waiting label before content", () => {
+  it("honors a concrete waiting label before content", () => {
     const state = deriveLiveThinkingState({
       statusType: "running",
-      waitingLabel: "Planning next steps",
+      waitingLabel: "Checking your mail",
       events: [{ type: "turn.started" }, { type: "model.started" }],
       parts: [],
     });
     assert.equal(state.phase, "pre-content");
-    assert.equal(state.label, "Planning next steps");
+    assert.equal(state.label, "Checking your mail");
+  });
+
+  it("quiets opaque Planning / Thinking waiting labels", () => {
+    assert.equal(
+      deriveLiveThinkingState({
+        statusType: "running",
+        waitingLabel: "Planning next moves",
+        parts: [],
+      }).label,
+      undefined,
+    );
+    assert.equal(
+      deriveLiveThinkingState({
+        statusType: "running",
+        waitingLabel: "Thinking",
+        parts: [],
+      }).label,
+      undefined,
+    );
   });
 
   it("surfaces reasoning headings", () => {
@@ -101,7 +120,7 @@ describe("deriveLiveThinkingState", () => {
     assert.equal(state.label, "Check inbox");
   });
 
-  it("shows Planning next moves between settled tools", () => {
+  it("stays quiet between settled tools", () => {
     const state = deriveLiveThinkingState({
       statusType: "running",
       parts: [
@@ -114,7 +133,7 @@ describe("deriveLiveThinkingState", () => {
       ],
     });
     assert.equal(state.phase, "pre-content");
-    assert.equal(state.label, "Planning next moves");
+    assert.equal(state.label, undefined);
   });
 
   it("does not keep Thinking after reasoning settles", () => {
@@ -128,7 +147,8 @@ describe("deriveLiveThinkingState", () => {
         },
       ],
     });
-    assert.equal(state.label, "Planning next moves");
+    assert.equal(state.phase, "pre-content");
+    assert.equal(state.label, undefined);
   });
 
   it("does not flash Planning next moves over trailing reply text", () => {

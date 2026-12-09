@@ -10,8 +10,7 @@ import {
   ListTreeIcon,
   ReceiptIcon,
   ShieldIcon,
-  StoreIcon,
-} from "lucide-react";
+  StoreIcon } from "lucide-react";
 
 const SECTIONS: readonly {
   readonly title: string;
@@ -29,10 +28,7 @@ const SECTIONS: readonly {
         href: "/settings/money/bank-feeds",
         label: "Bank feeds",
         detail: "Plaid and linked accounts",
-        icon: LandmarkIcon,
-      },
-    ],
-  },
+        icon: LandmarkIcon } ] },
   {
     title: "Books",
     items: [
@@ -40,22 +36,17 @@ const SECTIONS: readonly {
         href: "/settings/money/chart-of-accounts",
         label: "Chart of accounts",
         detail: "Groups and categories",
-        icon: ListTreeIcon,
-      },
+        icon: ListTreeIcon },
       {
         href: "/settings/money/merchants",
         label: "Merchants",
         detail: "Known payees and keys",
-        icon: StoreIcon,
-      },
+        icon: StoreIcon },
       {
         href: "/settings/money/bank-rules",
         label: "Bank rules",
         detail: "Auto-categorize and contacts",
-        icon: ReceiptIcon,
-      },
-    ],
-  },
+        icon: ReceiptIcon } ] },
   {
     title: "Tax",
     items: [
@@ -63,16 +54,12 @@ const SECTIONS: readonly {
         href: "/settings/money/tax",
         label: "Tax profile",
         detail: "Filing status and residency",
-        icon: Building2Icon,
-      },
+        icon: Building2Icon },
       {
         href: "/settings/money/entities",
         label: "Entities",
         detail: "Pass-through LLCs and businesses",
-        icon: BriefcaseIcon,
-      },
-    ],
-  },
+        icon: BriefcaseIcon } ] },
   {
     title: "Lifestyle",
     items: [
@@ -80,23 +67,17 @@ const SECTIONS: readonly {
         href: "/settings/money/homes",
         label: "Homes",
         detail: "Addresses and home costs",
-        icon: HomeIcon,
-      },
+        icon: HomeIcon },
       {
         href: "/settings/money/vehicles",
         label: "Vehicles",
         detail: "Cars and ownership",
-        icon: CarIcon,
-      },
+        icon: CarIcon },
       {
         href: "/settings/money/insurance",
         label: "Insurance",
         detail: "Health, auto, and home",
-        icon: ShieldIcon,
-      },
-    ],
-  },
-];
+        icon: ShieldIcon } ] } ];
 
 /** Web Settings → Money index. */
 export function MoneyIndex() {
@@ -125,7 +106,7 @@ export function MoneyIndex() {
 
           {SECTIONS.map((section) => (
             <section key={section.title} className="flex flex-col gap-2">
-              <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              <h2 className="text-xs font-semibold tracking-wide text-muted-foreground">
                 {section.title}
               </h2>
               <ul className="divide-y overflow-hidden rounded-xl border">

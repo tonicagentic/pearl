@@ -14,8 +14,7 @@ const chatSpec: Spec = {
     card: {
       type: "Card",
       props: { title: null, description: null },
-      children: ["table"],
-    },
+      children: ["table"] },
     table: {
       type: "Table",
       props: {
@@ -23,18 +22,12 @@ const chatSpec: Spec = {
         rows: [
           ["Northline Studio", "Brand refresh", "In progress"],
           ["Harbor Co.", "Q2 retainer", "Invoiced"],
-          ["Mira Design", "Website rewrite", "Discovery"],
-        ],
-      },
-      children: [],
-    },
-  },
-};
+          ["Mira Design", "Website rewrite", "Discovery"] ] },
+      children: [] } } };
 
 function BandVisual({
   children,
-  className,
-}: {
+  className }: {
   readonly children: ReactNode;
   readonly className?: string;
 }) {
@@ -83,8 +76,7 @@ function ProjectsVisual() {
     { verb: "Project", rest: "Northline brand refresh" },
     { verb: "Task", rest: "Send revised logo options" },
     { verb: "Project", rest: "Personal taxes Q1" },
-    { verb: "Task", rest: "Book dentist · Thu" },
-  ] as const;
+    { verb: "Task", rest: "Book dentist · Thu" } ] as const;
 
   return (
     <BandVisual>
@@ -112,7 +104,7 @@ function FinancesVisual() {
     <BandVisual>
       <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-          <p className="text-[11px] tracking-wide text-muted-foreground uppercase">
+          <p className="text-[11px] tracking-wide text-muted-foreground">
             This month
           </p>
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -140,8 +132,7 @@ function FinancesVisual() {
           {[
             { label: "Client deposit · Harbor Co.", amount: "+$2,400" },
             { label: "Adobe Creative Cloud", amount: "−$59.99" },
-            { label: "Mercury business checking", amount: "Synced" },
-          ].map((row) => (
+            { label: "Mercury business checking", amount: "Synced" } ].map((row) => (
             <li
               className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm shadow-sm"
               key={row.label}
@@ -164,17 +155,13 @@ function AutomationsVisual() {
   const windows = [
     {
       title: "Competitors",
-      body: "Northline peer launched a pricing page rewrite…",
-    },
+      body: "Northline peer launched a pricing page rewrite…" },
     {
       title: "Inbox",
-      body: "3 client threads need a reply this morning…",
-    },
+      body: "3 client threads need a reply this morning…" },
     {
       title: "Signals",
-      body: "Industry newsletter flagged a grant deadline…",
-    },
-  ] as const;
+      body: "Industry newsletter flagged a grant deadline…" } ] as const;
 
   return (
     <BandVisual>
@@ -250,8 +237,7 @@ function CapabilityBand({
   title,
   body,
   visual,
-  copyFirst,
-}: {
+  copyFirst }: {
   readonly title: string;
   readonly body: ReactNode;
   readonly visual: ReactNode;

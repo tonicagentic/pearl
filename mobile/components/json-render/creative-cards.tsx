@@ -1,15 +1,13 @@
 import {
   chartSeriesLayout,
-  clampVisibleCount,
-} from "../../../lib/json-render/chart";
+  clampVisibleCount } from "../../../lib/json-render/chart";
 import {
   boardCells,
   fileLabel,
   formatDurationMs,
   pieceGlyph,
   rankLabel,
-  stripAnsi,
-} from "../../../lib/json-render/chess";
+  stripAnsi } from "../../../lib/json-render/chess";
 import { regionBarWidths } from "../../../lib/json-render/diagrams";
 import { httpsImageSrc, isHttpsPdfUrl } from "../../../lib/json-render/pdf-url";
 import { Icon } from "@/components/ui/icon";
@@ -23,8 +21,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  View,
-} from "react-native";
+  View } from "react-native";
 import { Image as RNImage } from "@/components/ui/image";
 import Svg, { Circle, Path } from "react-native-svg";
 
@@ -71,31 +68,30 @@ function asBool(value: unknown): boolean | null {
 }
 
 function SettingsGroups({
-  groups,
-}: {
+  groups }: {
   readonly groups: readonly {
     readonly name: string;
     readonly rows: readonly { readonly label: string; readonly value: string }[];
   }[];
 }) {
   return (
-    <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
       {groups.map((group) => (
-        <View key={group.name} className="flex-col gap-1">
-          <Text variant="caption" className="uppercase tracking-wide">
+ <View key={group.name} className="flex-col gap-1">
+ <Text variant="caption" >
             {group.name}
           </Text>
-          <View className="flex-col">
+ <View className="flex-col">
             {group.rows.map((row, index) => (
               <View
                 key={`${group.name}-${row.label}`}
-                className={cn(
+ className={cn(
                   "flex-row items-baseline justify-between gap-3 py-1.5",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
                 <Text variant="caption">{row.label}</Text>
-                <Text variant="secondary" className="text-right">
+ <Text variant="secondary" className="text-right">
                   {row.value}
                 </Text>
               </View>
@@ -112,9 +108,7 @@ function parseGroups(value: unknown) {
     name: asString(group.name),
     rows: asObjectArray(group.rows).map((row) => ({
       label: asString(row.label),
-      value: asString(row.value),
-    })),
-  }));
+      value: asString(row.value) })) }));
 }
 
 function aspectRatio(aspect: string | null): number {
@@ -125,14 +119,13 @@ function aspectRatio(aspect: string | null): number {
 
 function OpenPdfLink({
   uri,
-  label,
-}: {
+  label }: {
   readonly uri: string;
   readonly label: string;
 }) {
   return (
-    <Pressable onPress={() => void Linking.openURL(uri)} className="py-1">
-      <Text variant="caption" className="underline">
+ <Pressable onPress={() => void Linking.openURL(uri)} className="py-1">
+ <Text variant="caption" className="underline">
         {label}
       </Text>
     </Pressable>
@@ -149,7 +142,7 @@ function PdfEmbed({ uri, title }: { readonly uri: string; readonly title: string
     return <OpenPdfLink uri={uri} label={`Open ${title}`} />;
   }
   return (
-    <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
       <WebView
         originWhitelist={["https://*"]}
         source={{ uri }}
@@ -164,8 +157,7 @@ function PdfEmbed({ uri, title }: { readonly uri: string; readonly title: string
 /** Mobile json-render components for creative / data / artifact answer cards. */
 export const creativeMobileCards = {
   PhotoEditSettings: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title =
@@ -175,7 +167,7 @@ export const creativeMobileCards = {
     );
     const groups = parseGroups(element.props.groups);
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
@@ -185,7 +177,7 @@ export const creativeMobileCards = {
           <RNImage
             source={{ uri: image }}
             accessibilityLabel={title ?? "Photo preview"}
-            className="border-border/50 h-40 w-full rounded-lg border"
+ className="border-border/50 h-40 w-full rounded-lg border"
             contentFit="cover"
           />
         ) : null}
@@ -195,8 +187,7 @@ export const creativeMobileCards = {
   },
 
   MusicProdSettings: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title =
@@ -211,8 +202,8 @@ export const creativeMobileCards = {
     const tracks = asObjectArray(element.props.tracks);
     const groups = parseGroups(element.props.groups);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           {title ? (
             <Text variant="body" weight="medium">
               {title}
@@ -221,8 +212,8 @@ export const creativeMobileCards = {
           {meta ? <Text variant="caption">{meta}</Text> : null}
         </View>
         {tracks.length > 0 ? (
-          <View className="flex-col gap-1.5">
-            <Text variant="caption" className="uppercase tracking-wide">
+ <View className="flex-col gap-1.5">
+ <Text variant="caption" >
               Tracks
             </Text>
             {tracks.map((track, index) => {
@@ -230,12 +221,12 @@ export const creativeMobileCards = {
               return (
                 <View
                   key={index}
-                  className={cn(
+ className={cn(
                     "flex-row items-baseline justify-between gap-2 rounded-lg border px-2.5 py-2",
                     muted ? "border-border/40 opacity-60" : "border-border/50",
                   )}
                 >
-                  <View className="min-w-0 flex-1 flex-col gap-0.5">
+ <View className="min-w-0 flex-1 flex-col gap-0.5">
                     <Text variant="secondary" weight="medium">
                       {asString(track.name)}
                       {muted ? " · muted" : ""}
@@ -258,8 +249,7 @@ export const creativeMobileCards = {
   },
 
   VideoStoryboard: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title =
@@ -273,28 +263,27 @@ export const creativeMobileCards = {
     const ratio = aspectRatio(aspect);
     const frames = asObjectArray(element.props.frames);
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
           </Text>
         ) : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-2 pr-1">
+ <View className="flex-row gap-2 pr-1">
             {frames.map((frame, index) => {
               const image = httpsImageSrc(
                 frame.image == null ? null : asString(frame.image),
               );
               const caption = [
                 frame.beat == null ? null : asString(frame.beat),
-                frame.duration == null ? null : asString(frame.duration),
-              ]
+                frame.duration == null ? null : asString(frame.duration) ]
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <View key={index} className="w-36 flex-col gap-1">
+ <View key={index} className="w-36 flex-col gap-1">
                   <View
-                    className="border-border/50 bg-muted/40 w-full overflow-hidden rounded-lg border"
+ className="border-border/50 bg-muted/40 w-full overflow-hidden rounded-lg border"
                     style={{ aspectRatio: ratio }}
                   >
                     {image ? (
@@ -305,11 +294,11 @@ export const creativeMobileCards = {
                             ? asString(frame.label)
                             : `Frame ${index + 1}`
                         }
-                        className="h-full w-full"
+ className="h-full w-full"
                         contentFit="cover"
                       />
                     ) : (
-                      <View className="h-full w-full items-center justify-center">
+ <View className="h-full w-full items-center justify-center">
                         <Text variant="caption">Frame {index + 1}</Text>
                       </View>
                     )}
@@ -330,8 +319,7 @@ export const creativeMobileCards = {
   },
 
   IndicatorCard: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title = asString(element.props.title);
@@ -360,17 +348,17 @@ export const creativeMobileCards = {
         : [];
     const meta = [source, asOf].filter(Boolean).join(" · ");
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {title}
           </Text>
           {meta ? <Text variant="caption">{meta}</Text> : null}
         </View>
         {value || delta ? (
-          <View className="flex-row items-baseline justify-between gap-2">
+ <View className="flex-row items-baseline justify-between gap-2">
             {value ? (
-              <Text variant="body" weight="semibold" className="text-2xl">
+ <Text variant="body" weight="semibold" className="text-2xl">
                 {value}
                 {unit ? (
                   <Text variant="caption"> {unit}</Text>
@@ -404,10 +392,10 @@ export const creativeMobileCards = {
           </Svg>
         ) : null}
         {regions.length > 0 ? (
-          <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
             {regions.map((region, index) => (
-              <View key={index} className="flex-col gap-1">
-                <View className="flex-row items-baseline justify-between gap-2">
+ <View key={index} className="flex-col gap-1">
+ <View className="flex-row items-baseline justify-between gap-2">
                   <Text variant="secondary" weight="medium">
                     {asString(region.label)}
                   </Text>
@@ -417,9 +405,9 @@ export const creativeMobileCards = {
                     {region.hint ? ` · ${asString(region.hint)}` : ""}
                   </Text>
                 </View>
-                <View className="bg-muted h-2 w-full overflow-hidden rounded-full">
+ <View className="bg-muted h-2 w-full overflow-hidden rounded-full">
                   <View
-                    className="bg-foreground/70 h-full rounded-full"
+ className="bg-foreground/70 h-full rounded-full"
                     style={{ width: `${widths[index] ?? 0}%` }}
                   />
                 </View>
@@ -428,11 +416,11 @@ export const creativeMobileCards = {
           </View>
         ) : null}
         {rows.length > 0 ? (
-          <View className="flex-col">
+ <View className="flex-col">
             {rows.map((row, index) => (
               <View
                 key={index}
-                className={cn(
+ className={cn(
                   "flex-row items-baseline justify-between gap-3 py-1.5",
                   index > 0 && "border-border/60 border-t",
                 )}
@@ -467,9 +455,9 @@ export const creativeMobileCards = {
     );
     const bullets = asStringArray(current.bullets);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-row items-baseline justify-between gap-2">
-          <View className="min-w-0 flex-1 flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-row items-baseline justify-between gap-2">
+ <View className="min-w-0 flex-1 flex-col gap-0.5">
             {title ? (
               <Text variant="body" weight="medium">
                 {title}
@@ -483,20 +471,20 @@ export const creativeMobileCards = {
             </Text>
           ) : null}
         </View>
-        <View className="border-border/50 bg-muted/20 flex-col gap-3 rounded-lg border p-3">
-          <Text variant="body" weight="medium" className="leading-snug">
+ <View className="border-border/50 bg-muted/20 flex-col gap-3 rounded-lg border p-3">
+ <Text variant="body" weight="medium" className="leading-snug">
             {asString(current.title)}
           </Text>
           {image ? (
             <RNImage
               source={{ uri: image }}
               accessibilityLabel={asString(current.title)}
-              className="border-border/40 h-32 w-full rounded-md border"
+ className="border-border/40 h-32 w-full rounded-md border"
               contentFit="cover"
             />
           ) : null}
           {bullets.length > 0 ? (
-            <View className="flex-col gap-1">
+ <View className="flex-col gap-1">
               {bullets.map((bullet, index) => (
                 <Text key={index} variant="secondary">
                   • {bullet}
@@ -509,11 +497,11 @@ export const creativeMobileCards = {
           ) : null}
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-1.5">
+ <View className="flex-row gap-1.5">
             {slides.map((slide, index) => (
               <View
                 key={index}
-                className={cn(
+ className={cn(
                   "min-w-[4.5rem] rounded-md border px-2 py-1.5",
                   index === currentIndex
                     ? "border-foreground/40 bg-muted/60"
@@ -536,8 +524,7 @@ export const creativeMobileCards = {
   },
 
   PdfArtifact: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title = asString(element.props.title);
@@ -552,8 +539,8 @@ export const creativeMobileCards = {
     const embed = isHttpsPdfUrl(src);
     const meta = [pages, size, updated].filter(Boolean).join(" · ");
     return (
-      <View className="flex-col gap-2">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-2">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {title}
           </Text>
@@ -562,7 +549,7 @@ export const creativeMobileCards = {
         {embed && src ? (
           <PdfEmbed uri={src} title={title} />
         ) : (
-          <View className="border-border/50 bg-muted/30 flex-col gap-1 rounded-lg border px-3 py-4">
+ <View className="border-border/50 bg-muted/30 flex-col gap-1 rounded-lg border px-3 py-4">
             <Text variant="secondary" weight="medium">
               PDF artifact
             </Text>
@@ -578,8 +565,7 @@ export const creativeMobileCards = {
   },
 
   ChessBoard: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const fen = asString(element.props.fen);
@@ -594,34 +580,34 @@ export const creativeMobileCards = {
     const moves = asStringArray(element.props.moves).slice(0, 20);
     const cells = boardCells({ fen, orientation, lastMove });
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
           </Text>
         ) : null}
-        <View className="border-border/50 aspect-square w-full max-w-[280px] overflow-hidden rounded-lg border">
+ <View className="border-border/50 aspect-square w-full max-w-[280px] overflow-hidden rounded-lg border">
           {Array.from({ length: 8 }, (_, row) => (
-            <View key={row} className="flex-1 flex-row">
+ <View key={row} className="flex-1 flex-row">
               {cells.slice(row * 8, row * 8 + 8).map((cell) => (
                 <View
                   key={`${cell.square.file}-${cell.square.rank}`}
-                  className={cn(
+ className={cn(
                     "relative flex-1 items-center justify-center",
                     cell.light ? "bg-[#f0d9b5]" : "bg-[#b58863]",
                     cell.highlighted && "border-2 border-amber-400",
                   )}
                 >
-                  <Text className="text-[18px] leading-none text-neutral-950">
+ <Text className="text-[18px] leading-none text-neutral-950">
                     {pieceGlyph(cell.piece)}
                   </Text>
                   {cell.square.file === 0 ? (
-                    <Text className="absolute top-0.5 left-0.5 text-[8px] text-black/45">
+ <Text className="absolute top-0.5 left-0.5 text-[8px] text-black/45">
                       {rankLabel(cell.square.rank)}
                     </Text>
                   ) : null}
                   {cell.square.rank === 0 ? (
-                    <Text className="absolute right-0.5 bottom-0.5 text-[8px] text-black/45">
+ <Text className="absolute right-0.5 bottom-0.5 text-[8px] text-black/45">
                       {fileLabel(cell.square.file)}
                     </Text>
                   ) : null}
@@ -632,7 +618,7 @@ export const creativeMobileCards = {
         </View>
         {lastMove ? <Text variant="caption">Last: {lastMove}</Text> : null}
         {moves.length > 0 ? (
-          <Text variant="caption" className="leading-relaxed">
+ <Text variant="caption" className="leading-relaxed">
             {moves
               .map((move, index) =>
                 index % 2 === 0
@@ -647,8 +633,7 @@ export const creativeMobileCards = {
   },
 
   TerminalBlock: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const command = asString(element.props.command);
@@ -667,8 +652,7 @@ export const creativeMobileCards = {
     const stderr = asStringArray(element.props.stderr).map(stripAnsi);
     const all = [
       ...stdout.map((text) => ({ kind: "out" as const, text })),
-      ...stderr.map((text) => ({ kind: "err" as const, text })),
-    ];
+      ...stderr.map((text) => ({ kind: "err" as const, text })) ];
     const visibleCap =
       element.props.visibleCount == null
         ? all.length
@@ -689,7 +673,7 @@ export const creativeMobileCards = {
     const ink = element.props.variant !== "paper";
     return (
       <View
-        className={cn(
+ className={cn(
           "flex-col overflow-hidden rounded-lg border",
           ink
             ? "border-neutral-800 bg-neutral-950"
@@ -697,14 +681,14 @@ export const creativeMobileCards = {
         )}
       >
         <View
-          className={cn(
+ className={cn(
             "flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b px-2.5 py-1.5",
             ink ? "border-neutral-800" : "border-border/60",
           )}
         >
           <Text
             variant="caption"
-            className={cn("min-w-0 flex-1", ink && "text-neutral-200")}
+ className={cn("min-w-0 flex-1", ink && "text-neutral-200")}
             numberOfLines={2}
           >
             {cwd ? `${cwd} ` : ""}$ {command}
@@ -712,7 +696,7 @@ export const creativeMobileCards = {
           {done ? (
             <Text
               variant="caption"
-              className={failed ? "text-red-400" : "text-emerald-400"}
+ className={failed ? "text-red-400" : "text-emerald-400"}
             >
               exit {exitCode}
             </Text>
@@ -721,12 +705,12 @@ export const creativeMobileCards = {
           )}
           {duration ? <Text variant="caption">{duration}</Text> : null}
         </View>
-        <View className="min-h-[4.5rem] px-2.5 py-2">
+ <View className="min-h-[4.5rem] px-2.5 py-2">
           {shown.map((line, index) => (
             <Text
               key={index}
               variant="caption"
-              className={cn(
+ className={cn(
                 "leading-relaxed",
                 line.kind === "err"
                   ? "text-red-400"
@@ -740,13 +724,13 @@ export const creativeMobileCards = {
             </Text>
           ))}
           {element.props.truncated ? (
-            <Text variant="caption" className="mt-1 opacity-50">
+ <Text variant="caption" className="mt-1 opacity-50">
               output truncated
             </Text>
           ) : null}
           {collapseAt != null && revealed.length > collapseAt ? (
             <Pressable onPress={() => setExpanded((value) => !value)}>
-              <Text variant="caption" className="mt-2 underline">
+ <Text variant="caption" className="mt-2 underline">
                 {expanded
                   ? "Show less"
                   : `Show all ${revealed.length} lines`}
@@ -759,8 +743,7 @@ export const creativeMobileCards = {
   },
 
   AudioPlayback: ({
-    element,
-  }: {
+    element }: {
     element: { props: Record<string, unknown> };
   }) => {
     const title =
@@ -789,15 +772,13 @@ export const creativeMobileCards = {
         poster={poster}
       />
     );
-  },
-};
+  } };
 
 function AudioClipPlayer({
   src,
   title,
   meta,
-  poster,
-}: {
+  poster }: {
   readonly src: string;
   readonly title: string | null;
   readonly meta: string | null;
@@ -806,17 +787,17 @@ function AudioClipPlayer({
   const player = useAudioPlayer(src);
   const [playing, setPlaying] = useState(false);
   return (
-    <View className="flex-col gap-2">
-      <View className="flex-row items-center gap-3">
+ <View className="flex-col gap-2">
+ <View className="flex-row items-center gap-3">
         {poster ? (
           <RNImage
             source={{ uri: poster }}
             accessibilityLabel={title ?? "Audio"}
-            className="border-border/50 h-14 w-14 shrink-0 rounded-md border"
+ className="border-border/50 h-14 w-14 shrink-0 rounded-md border"
             contentFit="cover"
           />
         ) : null}
-        <View className="min-w-0 flex-1 flex-col gap-0.5">
+ <View className="min-w-0 flex-1 flex-col gap-0.5">
           {title ? (
             <Text variant="body" weight="medium">
               {title}
@@ -843,11 +824,11 @@ function AudioClipPlayer({
               setPlaying(true);
             })();
           }}
-          className="border-border/60 bg-muted/40 rounded-full border p-2.5 active:opacity-80"
+ className="border-border/60 bg-muted/40 rounded-full border p-2.5 active:opacity-80"
         >
           <Icon
             as={playing ? PauseIcon : PlayIcon}
-            className="size-4 text-foreground"
+ className="size-4 text-foreground"
           />
         </Pressable>
       </View>

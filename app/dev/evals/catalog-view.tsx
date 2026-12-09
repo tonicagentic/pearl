@@ -11,8 +11,7 @@ import type {
   CatalogEval,
   CatalogFixture,
   CatalogSuite,
-  CatalogTurn,
-} from "@/lib/dev/eval-catalog-types";
+  CatalogTurn } from "@/lib/dev/eval-catalog-types";
 
 type CatalogResponse = { agents?: CatalogAgent[]; suites: CatalogSuite[] };
 
@@ -55,16 +54,14 @@ function agentsFromResponse(data: CatalogResponse): CatalogAgent[] {
     id,
     label: id === "pearl" ? "Pearl" : id[0]!.toUpperCase() + id.slice(1),
     description: "",
-    suites,
-  }));
+    suites }));
 }
 
 export function CatalogView({
   selectedId,
   onSelect,
   agentId,
-  onAgentChange,
-}: {
+  onAgentChange }: {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   agentId: string;
@@ -202,7 +199,7 @@ export function CatalogView({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-border border-b px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+          <span className="text-muted-foreground text-[11px] font-medium tracking-wide">
             Agent
           </span>
           <div className="border-border bg-muted/40 inline-flex flex-wrap rounded-lg border p-0.5">
@@ -249,7 +246,7 @@ export function CatalogView({
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[200px_280px_minmax(0,1fr)]">
       <aside className="border-border min-h-0 overflow-y-auto border-r">
-        <div className="text-muted-foreground px-3 py-2 text-[11px] font-medium tracking-wide uppercase">
+        <div className="text-muted-foreground px-3 py-2 text-[11px] font-medium tracking-wide">
           Suites ({suites.length})
         </div>
         <ul className="pb-4">
@@ -286,7 +283,7 @@ export function CatalogView({
 
       <section className="border-border flex min-h-0 flex-col border-r">
         <div className="border-border space-y-2 border-b px-3 py-2">
-          <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground text-[11px] font-medium tracking-wide">
             Specs
           </div>
           <input
@@ -364,8 +361,7 @@ export function CatalogView({
 
 function SuiteOverview({
   suite,
-  onSelect,
-}: {
+  onSelect }: {
   suite: CatalogSuite;
   onSelect: (id: string) => void;
 }) {
@@ -386,7 +382,7 @@ function SuiteOverview({
       </div>
       {(suite.fixtures ?? []).length > 0 ? (
         <section>
-          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
             Suite fixtures
           </h3>
           <p className="text-muted-foreground mt-1 mb-3 text-xs">
@@ -397,7 +393,7 @@ function SuiteOverview({
         </section>
       ) : null}
       <section className="space-y-4">
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Evals in this suite ({suite.evals.length})
         </h3>
         {suite.evals.map((item) => (
@@ -442,8 +438,7 @@ function SuiteOverview({
 
 function FixturesList({
   fixtures,
-  compact = false,
-}: {
+  compact = false }: {
   fixtures: CatalogFixture[];
   compact?: boolean;
 }) {
@@ -451,7 +446,7 @@ function FixturesList({
 
   return (
     <div>
-      <div className="text-muted-foreground mb-1.5 text-[10px] font-semibold tracking-wide uppercase">
+      <div className="text-muted-foreground mb-1.5 text-[10px] font-semibold tracking-wide">
         Fixtures ({fixtures.length})
       </div>
       <ul className="space-y-2">
@@ -525,8 +520,7 @@ function TurnCard({
   turn,
   compact = false,
   caseKey,
-  fixtures = [],
-}: {
+  fixtures = [] }: {
   turn: CatalogTurn;
   compact?: boolean;
   caseKey: string;
@@ -646,8 +640,7 @@ function TurnCard({
 function CasesList({
   cases,
   fixtures = [],
-  compact = false,
-}: {
+  compact = false }: {
   cases: CatalogCase[];
   fixtures?: CatalogFixture[];
   compact?: boolean;
@@ -662,13 +655,12 @@ function CasesList({
 
   return (
     <div className="space-y-4">
-      <div className="text-muted-foreground text-[10px] font-semibold tracking-wide uppercase">
+      <div className="text-muted-foreground text-[10px] font-semibold tracking-wide">
         Cases ({cases.length})
       </div>
       {cases.map((item) => {
         const caseFixtureNames = [
-          ...new Set(item.turns.flatMap((turn) => turn.fixtureNames ?? [])),
-        ];
+          ...new Set(item.turns.flatMap((turn) => turn.fixtureNames ?? [])) ];
         return (
           <div key={`case-${item.index}`} className="space-y-2">
             <div>
@@ -716,8 +708,7 @@ function CasesList({
 
 function CatalogEvalDoc({
   item,
-  suite,
-}: {
+  suite }: {
   item: CatalogEval;
   suite: CatalogSuite | null;
 }) {
@@ -748,7 +739,7 @@ function CatalogEvalDoc({
       </div>
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           What this eval pins
         </h3>
         <p className="mt-2 text-sm leading-6">
@@ -758,7 +749,7 @@ function CatalogEvalDoc({
 
       {(item.fixtures ?? []).length > 0 ? (
         <section>
-          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+          <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
             Fixtures used here
           </h3>
           <p className="text-muted-foreground mt-1 mb-3 text-xs">
@@ -770,7 +761,7 @@ function CatalogEvalDoc({
       ) : null}
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Cases & checks
         </h3>
         <p className="text-muted-foreground mt-1 mb-3 text-xs">

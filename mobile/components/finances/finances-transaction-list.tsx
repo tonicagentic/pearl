@@ -3,8 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
-  type ReactElement,
-} from "react";
+  type ReactElement } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -13,8 +12,7 @@ import {
   SectionList,
   View,
   type StyleProp,
-  type ViewStyle,
-} from "react-native";
+  type ViewStyle } from "react-native";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
@@ -28,22 +26,19 @@ import {
   patchFinanceTransaction,
   type FinanceAccount,
   type FinanceMerchant,
-  type FinancesTransaction,
-} from "@/src/finances-client";
+  type FinancesTransaction } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
   queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
+  showQueryErrorBanner } from "@/src/query-client";
 
 function moneyLabel(amount: number, amountLabel?: string) {
   if (amountLabel) return amountLabel;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(Math.abs(amount));
+    maximumFractionDigits: 0 }).format(Math.abs(amount));
 }
 
 function dayKeyFromIso(iso: string) {
@@ -60,8 +55,7 @@ function dayHeaderLabel(dayKey: string) {
   if (!y || !m || !d) return dayKey;
   return new Date(y, m - 1, d).toLocaleDateString("en-US", {
     month: "short",
-    day: "numeric",
-  });
+    day: "numeric" });
 }
 
 function amountColor(amount: number, muted?: string) {
@@ -103,8 +97,7 @@ export function FinancesTransactionList({
   onFiltersChange,
   ListHeaderComponent,
   contentContainerStyle,
-  style,
-}: {
+  style }: {
   readonly filters: FinancesTxnListFilters;
   readonly onFiltersChange?: (next: FinancesTxnListFilters) => void;
   readonly ListHeaderComponent?: ReactElement;
@@ -170,8 +163,7 @@ export function FinancesTransactionList({
         q: next.q,
         from: next.from,
         to: next.to,
-        accountId: next.accountId,
-      });
+        accountId: next.accountId });
     },
     [onFiltersChange],
   );
@@ -180,22 +172,19 @@ export function FinancesTransactionList({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
-    enabled: showAccountPicker || Boolean(effectiveFilters.accountId),
-  });
+    enabled: showAccountPicker || Boolean(effectiveFilters.accountId) });
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
-    enabled: !showAccountPicker || detail !== null,
-  });
+    enabled: !showAccountPicker || detail !== null });
 
   const merchantsQuery = useQuery({
     queryKey: queryKeys.financesMerchants,
     queryFn: fetchFinanceMerchants,
     staleTime: 60_000,
-    enabled: detail !== null,
-  });
+    enabled: detail !== null });
 
   useEffect(() => {
     setLocalOverridesFilters({});
@@ -207,8 +196,7 @@ export function FinancesTransactionList({
     filters.inboxOnly,
     filters.from,
     filters.to,
-    filters.q,
-  ]);
+    filters.q ]);
 
   useEffect(() => {
     setSearchDraft(effectiveFilters.q ?? "");
@@ -220,8 +208,7 @@ export function FinancesTransactionList({
     const t = setTimeout(() => {
       pushFilters({
         ...effectiveFilters,
-        ...(trimmed ? { q: trimmed } : { q: undefined }),
-      });
+        ...(trimmed ? { q: trimmed } : { q: undefined }) });
     }, 250);
     return () => clearTimeout(t);
   }, [searchDraft, effectiveFilters, pushFilters]);
@@ -273,8 +260,7 @@ export function FinancesTransactionList({
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 30_000,
-    enabled: !showAccountPicker,
-  });
+    enabled: !showAccountPicker });
 
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -301,8 +287,7 @@ export function FinancesTransactionList({
         out.push({
           dayKey,
           title: dayHeaderLabel(dayKey),
-          data: [item],
-        });
+          data: [item] });
       } else {
         out[existing]!.data.push(item);
       }
@@ -335,8 +320,7 @@ export function FinancesTransactionList({
         categories: g.categories.filter((c) => {
           const hay = `${c.code ?? ""} ${c.name} ${g.name}`.toLowerCase();
           return hay.includes(q);
-        }),
-      }))
+        }) }))
       .filter((g) => g.categories.length > 0);
   }, [categoryGroups, categorySearch]);
 
@@ -372,8 +356,7 @@ export function FinancesTransactionList({
   const setDateFilter = (key: "from" | "to", value: string) => {
     pushFilters({
       ...effectiveFilters,
-      ...(value ? { [key]: value } : { [key]: undefined }),
-    });
+      ...(value ? { [key]: value } : { [key]: undefined }) });
   };
 
   const onClear = async (row: FinancesTransaction) => {
@@ -383,8 +366,7 @@ export function FinancesTransactionList({
       await patchFinanceTransaction(row.id, { reconcile: clear });
       const patch: Partial<FinancesTransaction> = {
         status: clear ? "cleared" : row.category ? "categorized" : "inbox",
-        reconciledAt: clear ? new Date().toISOString() : null,
-      };
+        reconciledAt: clear ? new Date().toISOString() : null };
       setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
     } finally {
@@ -400,8 +382,7 @@ export function FinancesTransactionList({
         merchantId: detailMerchantId || null,
         billId: detailBillId || null,
         why: detailWhy.trim() || null,
-        counterpartyAccountId: detailCounterpartyId || null,
-      });
+        counterpartyAccountId: detailCounterpartyId || null });
       const patch: Partial<FinancesTransaction> = {
         type: result.item.type,
         category: result.item.category ?? null,
@@ -416,8 +397,7 @@ export function FinancesTransactionList({
             ? "cleared"
             : result.item.category
               ? "categorized"
-              : "inbox",
-      };
+              : "inbox" };
       setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
       setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
       setDetailCategoryId(result.item.category?.id ?? "");
@@ -467,8 +447,7 @@ export function FinancesTransactionList({
         onPress={() =>
           pushFilters({
             ...effectiveFilters,
-            inboxOnly: inboxOnly ? undefined : "1",
-          })
+            inboxOnly: inboxOnly ? undefined : "1" })
         }
         style={{
           alignSelf: "flex-start",
@@ -477,8 +456,7 @@ export function FinancesTransactionList({
           borderRadius: 999,
           paddingHorizontal: 12,
           paddingVertical: 8,
-          opacity: inboxOnly ? 1 : 0.7,
-        }}
+          opacity: inboxOnly ? 1 : 0.7 }}
       >
         <Text variant="caption" weight="medium">
           Inbox
@@ -529,8 +507,7 @@ export function FinancesTransactionList({
           backgroundColor,
           paddingHorizontal: 16,
           paddingTop: 20,
-          paddingBottom: 32,
-        }}
+          paddingBottom: 32 }}
       >
         {detail ? (
           <>
@@ -539,8 +516,7 @@ export function FinancesTransactionList({
                 flexDirection: "row",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 16,
-              }}
+                marginBottom: 16 }}
             >
               <Text variant="body" weight="semibold" style={{ flex: 1 }}>
                 Transaction
@@ -567,8 +543,7 @@ export function FinancesTransactionList({
                     weekday: "short",
                     month: "short",
                     day: "numeric",
-                    year: "numeric",
-                  })}
+                    year: "numeric" })}
                   {detail.account?.name ? ` · ${detail.account.name}` : ""}
                 </Text>
               </View>
@@ -581,8 +556,7 @@ export function FinancesTransactionList({
                   weight="semibold"
                   style={{
                     fontSize: 28,
-                    color: amountColor(detail.amount, foregroundColor),
-                  }}
+                    color: amountColor(detail.amount, foregroundColor) }}
                 >
                   {moneyLabel(detail.amount, detail.amountLabel)}
                 </Text>
@@ -722,8 +696,7 @@ export function FinancesTransactionList({
                   borderColor,
                   borderRadius: 10,
                   paddingVertical: 12,
-                  alignItems: "center",
-                }}
+                  alignItems: "center" }}
               >
                 <Text variant="body" weight="medium">
                   {detail.status === "cleared" ? "Uncleared" : "Clear"}
@@ -739,8 +712,7 @@ export function FinancesTransactionList({
                   borderRadius: 10,
                   paddingVertical: 12,
                   alignItems: "center",
-                  opacity: detailDirty ? 1 : 0.5,
-                }}
+                  opacity: detailDirty ? 1 : 0.5 }}
               >
                 <Text variant="body" weight="medium">
                   {busyId === detail.id ? "Saving…" : "Save"}
@@ -766,16 +738,14 @@ export function FinancesTransactionList({
           backgroundColor,
           paddingHorizontal: 16,
           paddingTop: 20,
-          paddingBottom: 32,
-        }}
+          paddingBottom: 32 }}
       >
         <View
           style={{
             flexDirection: "row",
             justifyContent: "space-between",
             alignItems: "center",
-            marginBottom: 12,
-          }}
+            marginBottom: 12 }}
         >
           <Text variant="body" weight="semibold" style={{ flex: 1 }}>
             Chart of accounts
@@ -810,8 +780,7 @@ export function FinancesTransactionList({
                 variant="caption"
                 weight="semibold"
                 tone="muted"
-                style={{ textTransform: "uppercase", letterSpacing: 0.6 }}
-              >
+>
                 {g.name}
               </Text>
               {g.categories.map((c) => (
@@ -847,8 +816,7 @@ export function FinancesTransactionList({
             flex: 1,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor,
-          }}
+            backgroundColor }}
         >
           <ActivityIndicator />
         </View>
@@ -873,8 +841,7 @@ export function FinancesTransactionList({
         style={[{ flex: 1, backgroundColor }, style]}
         contentContainerStyle={[
           { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
-          contentContainerStyle,
-        ]}
+          contentContainerStyle ]}
       >
         {ListHeaderComponent}
         <Text variant="body" weight="semibold" style={{ marginTop: 8 }}>
@@ -924,8 +891,7 @@ export function FinancesTransactionList({
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor,
-        }}
+          backgroundColor }}
       >
         <ActivityIndicator />
       </View>
@@ -955,8 +921,7 @@ export function FinancesTransactionList({
         keyExtractor={(item) => item.id}
         contentContainerStyle={[
           { paddingHorizontal: 16, paddingBottom: 32 },
-          contentContainerStyle,
-        ]}
+          contentContainerStyle ]}
         ListHeaderComponent={
           <>
             {ListHeaderComponent}
@@ -992,15 +957,13 @@ export function FinancesTransactionList({
             style={{
               paddingTop: 12,
               paddingBottom: 6,
-              backgroundColor,
-            }}
+              backgroundColor }}
           >
             <Text
               variant="caption"
               weight="semibold"
               tone="muted"
-              style={{ textTransform: "uppercase", letterSpacing: 0.6 }}
-            >
+>
               {section.title}
             </Text>
           </View>
@@ -1014,8 +977,7 @@ export function FinancesTransactionList({
               borderBottomColor: borderColor,
               flexDirection: "row",
               alignItems: "center",
-              gap: 12,
-            }}
+              gap: 12 }}
           >
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text variant="body" weight="medium" numberOfLines={1}>

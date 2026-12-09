@@ -4,16 +4,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
-} from "react";
+  type ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
   Text,
-  View,
-} from "react-native";
+  View } from "react-native";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -24,8 +22,7 @@ import {
   FolderOpenIcon,
   FolderTreeIcon,
   GlobeIcon,
-  XIcon,
-} from "lucide-react-native";
+  XIcon } from "lucide-react-native";
 
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ProjectMark } from "@/components/project-mark";
@@ -36,8 +33,7 @@ import { WorkspacePanel } from "@/components/workspace-screen";
 import {
   fetchComputerState,
   type AgentFileMeta,
-  type ComputerState,
-} from "@/src/chats-client";
+  type ComputerState } from "@/src/chats-client";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { useEveEvents } from "@/src/chat/eve-events";
 import { fetchChatFileContent } from "@/src/chat-files";
@@ -45,8 +41,7 @@ import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import {
   formatUsd,
   threadTraceFromEvents,
-  type ThreadTraceEvent,
-} from "@/src/thread-trace";
+  type ThreadTraceEvent } from "@/src/thread-trace";
 import { useWorkspace } from "@/src/workspace-context";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 
@@ -67,8 +62,7 @@ function readLocation(chatId: string | null | undefined): ComputerLocation {
   return (
     locationByChatId.get(chatId) ?? {
       mode: "overview",
-      expandedFolders: [],
-    }
+      expandedFolders: [] }
   );
 }
 
@@ -105,8 +99,7 @@ function buildPathTree(paths: readonly string[]): PathTreeNode[] {
           name: part,
           path: prefix,
           kind: isFile ? "file" : "folder",
-          children: isFile ? undefined : new Map(),
-        };
+          children: isFile ? undefined : new Map() };
         level.set(part, node);
       } else if (!isFile && node.kind === "file") {
         node.kind = "folder";
@@ -129,8 +122,7 @@ function buildPathTree(paths: readonly string[]): PathTreeNode[] {
         name: node.name,
         path: node.path,
         kind: node.kind,
-        children: node.children ? toList(node.children) : undefined,
-      }));
+        children: node.children ? toList(node.children) : undefined }));
 
   return toList(root);
 }
@@ -150,8 +142,7 @@ function authHeaders(): Record<string, string> {
   const credential = getAuthCookie();
   return {
     "content-type": "application/json",
-    ...(credential ? { authorization: `Bearer ${credential}` } : {}),
-  };
+    ...(credential ? { authorization: `Bearer ${credential}` } : {}) };
 }
 
 /**
@@ -167,8 +158,7 @@ export type ComputerEditableOpen = {
 export function ComputerPanel({
   topInset = 0,
   visible = true,
-  onOpenEditableFile,
-}: {
+  onOpenEditableFile }: {
   readonly topInset?: number;
   /** False while Chat is selected — pauses heartbeat. */
   readonly visible?: boolean;
@@ -182,8 +172,7 @@ export function ComputerPanel({
   const {
     activeChatId,
     activeProjectId,
-    setActiveProjectId,
-  } = useActiveChat();
+    setActiveProjectId } = useActiveChat();
   const {
     tabs,
     chatId,
@@ -194,8 +183,7 @@ export function ComputerPanel({
     selectWorkspaceTab,
     setControlMode,
     ensureViewUrl,
-    clearPreferDetail,
-  } = useWorkspace();
+    clearPreferDetail } = useWorkspace();
 
   const [mode, setMode] = useState<DetailKind>(
     () => readLocation(activeChatId).mode,
@@ -283,8 +271,7 @@ export function ComputerPanel({
     if (locationChatRef.current !== activeChatId) return;
     locationByChatId.set(activeChatId, {
       mode,
-      expandedFolders: [...expandedFolders],
-    });
+      expandedFolders: [...expandedFolders] });
   }, [activeChatId, mode, expandedFolders]);
 
   const pageTabs = useMemo(
@@ -401,8 +388,7 @@ export function ComputerPanel({
           {
             method: "POST",
             headers: authHeaders(),
-            body: JSON.stringify({ op: "heartbeat" }),
-          },
+            body: JSON.stringify({ op: "heartbeat" }) },
         );
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
@@ -441,8 +427,7 @@ export function ComputerPanel({
     ensureViewUrl,
     openBrowserPages,
     setControlMode,
-    visible,
-  ]);
+    visible ]);
 
   const openFileRow = useCallback(
     async (path: string, content?: string | null) => {
@@ -463,8 +448,7 @@ export function ComputerPanel({
           const payload: ComputerEditableOpen = {
             id: tab?.id ?? `ref:${path}`,
             path,
-            content: text,
-          };
+            content: text };
           if (onOpenEditableFile) {
             onOpenEditableFile(payload);
           } else {
@@ -493,16 +477,16 @@ export function ComputerPanel({
 
   if (mode === "workspace") {
     return (
-      <View className="bg-background flex-1" style={{ paddingTop: topInset }}>
-        <View className="border-border/60 flex-row items-center gap-1 border-b px-1 py-1">
+ <View className="bg-background flex-1" style={{ paddingTop: topInset }}>
+ <View className="border-border/60 flex-row items-center gap-1 border-b px-1 py-1">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back to Computer"
-            className="min-h-11 flex-row items-center gap-1 px-2"
+ className="min-h-11 flex-row items-center gap-1 px-2"
             onPress={() => setMode("overview")}
           >
-            <Icon as={ChevronLeftIcon} className="text-foreground size-5" />
-            <Text className="text-foreground text-sm font-medium">Computer</Text>
+ <Icon as={ChevronLeftIcon} className="text-foreground size-5" />
+ <Text className="text-foreground text-sm font-medium">Computer</Text>
           </Pressable>
         </View>
         <WorkspacePanel topInset={0} />
@@ -512,37 +496,37 @@ export function ComputerPanel({
 
   if (mode === "files-tree") {
     return (
-      <View className="flex-1" style={{ paddingTop: topInset }}>
-        <View className="border-border/60 flex-row items-center gap-1 border-b px-1 py-1">
+ <View className="flex-1" style={{ paddingTop: topInset }}>
+ <View className="border-border/60 flex-row items-center gap-1 border-b px-1 py-1">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back to Computer"
-            className="min-h-11 flex-row items-center gap-1 px-2"
+ className="min-h-11 flex-row items-center gap-1 px-2"
             onPress={() => setMode("overview")}
           >
-            <Icon as={ChevronLeftIcon} className="text-foreground size-5" />
-            <Text className="text-foreground text-sm font-medium">Computer</Text>
+ <Icon as={ChevronLeftIcon} className="text-foreground size-5" />
+ <Text className="text-foreground text-sm font-medium">Computer</Text>
           </Pressable>
           <Text
-            className="text-foreground flex-1 text-center text-sm font-medium"
+ className="text-foreground flex-1 text-center text-sm font-medium"
             numberOfLines={1}
           >
             Workspace files
           </Text>
-          <View className="w-11" />
+ <View className="w-11" />
         </View>
         <ScrollView
-          className="flex-1"
+ className="flex-1"
           contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 32 }}
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
         >
           {pathTree.length === 0 ? (
-            <Text className="text-muted-foreground mt-4 px-2 text-sm">
+ <Text className="text-muted-foreground mt-4 px-2 text-sm">
               No files yet.
             </Text>
           ) : (
-            <View className="mt-2">
+ <View className="mt-2">
               {pathTree.map((node) => (
                 <PathTreeRows
                   key={node.path}
@@ -570,28 +554,28 @@ export function ComputerPanel({
     pageTabs.length === 0;
 
   return (
-    <View className="flex-1" style={{ paddingTop: topInset }}>
+ <View className="flex-1" style={{ paddingTop: topInset }}>
       <ScrollView
-        className="flex-1"
+ className="flex-1"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
       >
         {loading ? (
-          <ActivityIndicator className="mb-4 mt-1" size="small" />
+ <ActivityIndicator className="mb-4 mt-1" size="small" />
         ) : null}
 
         {error ? (
-          <Text className="text-destructive mb-4 text-sm">{error}</Text>
+ <Text className="text-destructive mb-4 text-sm">{error}</Text>
         ) : null}
 
         {idleEmpty ? (
-          <Text className="text-muted-foreground mb-6 mt-1 text-sm leading-5">
+ <Text className="text-muted-foreground mb-6 mt-1 text-sm leading-5">
             Files and browser windows show up here as Pearl works on this chat.
           </Text>
         ) : null}
 
-        <View className="border-border/50 bg-card mb-5 overflow-hidden rounded-2xl border">
+ <View className="border-border/50 bg-card mb-5 overflow-hidden rounded-2xl border">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
@@ -599,41 +583,41 @@ export function ComputerPanel({
                 ? `Change project, currently ${projectLabel}`
                 : "Add this chat to a project"
             }
-            className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-80"
+ className="flex-row items-center gap-3 px-3.5 py-3 active:opacity-80"
             onPress={() => setProjectPickerOpen(true)}
           >
             {projectLabel ? (
               <ProjectMark name={projectLabel} size="sm" />
             ) : (
-              <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
-                <Icon as={FolderIcon} className="text-foreground size-4" />
+ <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
+ <Icon as={FolderIcon} className="text-foreground size-4" />
               </View>
             )}
-            <View className="min-w-0 flex-1">
-              <Text className="text-foreground text-sm font-medium">
+ <View className="min-w-0 flex-1">
+ <Text className="text-foreground text-sm font-medium">
                 Project
               </Text>
               <Text
                 numberOfLines={1}
-                className="text-muted-foreground mt-0.5 text-xs"
+ className="text-muted-foreground mt-0.5 text-xs"
               >
                 {projectLabel ?? "Not in a project"}
               </Text>
             </View>
             <Icon
               as={ChevronRightIcon}
-              className="text-muted-foreground size-4"
+ className="text-muted-foreground size-4"
             />
           </Pressable>
           {activeProjectId ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Remove chat from project"
-              className="border-border/50 flex-row items-center gap-2 border-t px-3.5 py-2.5 active:opacity-80"
+ className="border-border/50 flex-row items-center gap-2 border-t px-3.5 py-2.5 active:opacity-80"
               onPress={clearProject}
             >
-              <Icon as={XIcon} className="text-muted-foreground size-3.5" />
-              <Text className="text-muted-foreground text-xs font-medium">
+ <Icon as={XIcon} className="text-muted-foreground size-3.5" />
+ <Text className="text-muted-foreground text-xs font-medium">
                 Remove from project
               </Text>
             </Pressable>
@@ -643,15 +627,15 @@ export function ComputerPanel({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="View cost breakdown for this thread"
-          className="border-border/50 bg-card mb-5 flex-row items-center gap-3 rounded-2xl border px-3.5 py-3 active:opacity-80"
+ className="border-border/50 bg-card mb-5 flex-row items-center gap-3 rounded-2xl border px-3.5 py-3 active:opacity-80"
           onPress={() => setCostOpen(true)}
         >
-          <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
-            <Icon as={CoinsIcon} className="text-foreground size-4" />
+ <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
+ <Icon as={CoinsIcon} className="text-foreground size-4" />
           </View>
-          <View className="min-w-0 flex-1">
-            <Text className="text-foreground text-sm font-medium">Cost</Text>
-            <Text className="text-muted-foreground mt-0.5 text-xs">
+ <View className="min-w-0 flex-1">
+ <Text className="text-foreground text-sm font-medium">Cost</Text>
+ <Text className="text-muted-foreground mt-0.5 text-xs">
               {costTrace.totals.modelCalls === 0 &&
               costTrace.tools.count === 0
                 ? "No billed usage yet"
@@ -660,24 +644,24 @@ export function ComputerPanel({
           </View>
           <Icon
             as={ChevronRightIcon}
-            className="text-muted-foreground size-4"
+ className="text-muted-foreground size-4"
           />
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Browse workspace files"
-          className="border-border/50 bg-card mb-5 flex-row items-center gap-3 rounded-2xl border px-3.5 py-3"
+ className="border-border/50 bg-card mb-5 flex-row items-center gap-3 rounded-2xl border px-3.5 py-3"
           onPress={() => setMode("files-tree")}
         >
-          <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
-            <Icon as={FolderTreeIcon} className="text-foreground size-4" />
+ <View className="bg-foreground/5 size-9 items-center justify-center rounded-xl">
+ <Icon as={FolderTreeIcon} className="text-foreground size-4" />
           </View>
-          <View className="min-w-0 flex-1">
-            <Text className="text-foreground text-sm font-medium">
+ <View className="min-w-0 flex-1">
+ <Text className="text-foreground text-sm font-medium">
               Workspace files
             </Text>
-            <Text className="text-muted-foreground mt-0.5 text-xs">
+ <Text className="text-muted-foreground mt-0.5 text-xs">
               {fileCards.length === 0
                 ? "Browse the file tree"
                 : `${fileCards.length} file${fileCards.length === 1 ? "" : "s"}`}
@@ -685,13 +669,13 @@ export function ComputerPanel({
           </View>
           <Icon
             as={ChevronRightIcon}
-            className="text-muted-foreground size-4"
+ className="text-muted-foreground size-4"
           />
         </Pressable>
 
         <Section title="Browser windows">
           {pageTabs.length === 0 ? (
-            <Text className="text-muted-foreground text-sm">
+ <Text className="text-muted-foreground text-sm">
               No open browser windows.
             </Text>
           ) : (
@@ -699,21 +683,21 @@ export function ComputerPanel({
               <Pressable
                 key={tab.id}
                 accessibilityRole="button"
-                className="border-border/50 mb-2 rounded-xl border px-3 py-3"
+ className="border-border/50 mb-2 rounded-xl border px-3 py-3"
                 onPress={() => openPageRow(tab.id)}
               >
-                <View className="flex-row items-center gap-2">
-                  <Icon as={GlobeIcon} className="text-muted-foreground size-4" />
+ <View className="flex-row items-center gap-2">
+ <Icon as={GlobeIcon} className="text-muted-foreground size-4" />
                   <Text
                     numberOfLines={1}
-                    className="text-foreground flex-1 text-sm font-medium"
+ className="text-foreground flex-1 text-sm font-medium"
                   >
                     {tab.title || tab.url}
                   </Text>
                 </View>
                 <Text
                   numberOfLines={1}
-                  className="text-muted-foreground mt-1 text-xs"
+ className="text-muted-foreground mt-1 text-xs"
                 >
                   {tab.url}
                 </Text>
@@ -740,14 +724,13 @@ export function ComputerPanel({
 
 function Section({
   title,
-  children,
-}: {
+  children }: {
   readonly title: string;
   readonly children: ReactNode;
 }) {
   return (
-    <View className="mb-6">
-      <Text className="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wide">
+ <View className="mb-6">
+ <Text className="text-muted-foreground mb-2 text-xs font-semibold">
         {title}
       </Text>
       {children}
@@ -761,8 +744,7 @@ function PathTreeRows({
   expandedFolders,
   openingPath,
   onToggleFolder,
-  onOpenFile,
-}: {
+  onOpenFile }: {
   readonly node: PathTreeNode;
   readonly depth: number;
   readonly expandedFolders: ReadonlySet<string>;
@@ -780,21 +762,21 @@ function PathTreeRows({
           accessibilityRole="button"
           accessibilityLabel={`${expanded ? "Collapse" : "Expand"} ${node.name}`}
           accessibilityState={{ expanded }}
-          className="min-h-11 flex-row items-center gap-2 py-1.5"
+ className="min-h-11 flex-row items-center gap-2 py-1.5"
           style={{ paddingLeft: pad }}
           onPress={() => onToggleFolder(node.path)}
         >
           <Icon
             as={expanded ? ChevronDownIcon : ChevronRightIcon}
-            className="text-muted-foreground size-3.5"
+ className="text-muted-foreground size-3.5"
           />
           <Icon
             as={expanded ? FolderOpenIcon : FolderIcon}
-            className="text-muted-foreground size-4"
+ className="text-muted-foreground size-4"
           />
           <Text
             numberOfLines={1}
-            className="text-foreground min-w-0 flex-1 text-sm font-medium"
+ className="text-foreground min-w-0 flex-1 text-sm font-medium"
           >
             {node.name}
           </Text>
@@ -823,14 +805,14 @@ function PathTreeRows({
       accessibilityLabel={`Open ${node.name}`}
       accessibilityState={{ disabled: opening }}
       disabled={opening}
-      className="min-h-11 flex-row items-center gap-2 py-1.5"
+ className="min-h-11 flex-row items-center gap-2 py-1.5"
       style={{ paddingLeft: pad + 18 }}
       onPress={() => onOpenFile(node.path)}
     >
-      <Icon as={FileIcon} className="text-muted-foreground size-4" />
+ <Icon as={FileIcon} className="text-muted-foreground size-4" />
       <Text
         numberOfLines={1}
-        className="text-foreground min-w-0 flex-1 text-sm"
+ className="text-foreground min-w-0 flex-1 text-sm"
       >
         {node.name}
       </Text>

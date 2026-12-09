@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
-  useExternalStoreRuntime,
-} from "@assistant-ui/react";
+  useExternalStoreRuntime } from "@assistant-ui/react";
 import { convertEveMessages } from "@assistant-ui/eve";
 
 import { CanvasProvider } from "@/components/assistant-ui/elements/canvas-context";
@@ -12,8 +11,7 @@ import { DeployWatchCard } from "@/components/assistant-ui/elements/deploy-watch
 import { GenerateImageToolUI } from "@/components/assistant-ui/elements/generate-image-tool.aui";
 import {
   SubagentRunsProvider,
-  TaskGroup,
-} from "@/components/assistant-ui/elements/task-card.aui";
+  TaskGroup } from "@/components/assistant-ui/elements/task-card.aui";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { cn } from "@/lib/utils";
 import type { WatchSnapshot } from "@/lib/watch/deploy";
@@ -23,8 +21,7 @@ import {
   conversationAt,
   rebaseEvents,
   webReplayScenario,
-  type WebReplayScenarioId,
-} from "./fixtures";
+  type WebReplayScenarioId } from "./fixtures";
 
 const WATCH_FIXTURES: readonly WatchSnapshot[] = [
   {
@@ -36,8 +33,7 @@ const WATCH_FIXTURES: readonly WatchSnapshot[] = [
     deploymentId: "my-agent-git-main-tonicagentic.vercel.app",
     dashboardUrl: "https://vercel.com/deployments/dpl_fixture",
     error: "Build failed",
-    logs: ["Error: Command failed with exit code 1", "npm run build"],
-  },
+    logs: ["Error: Command failed with exit code 1", "npm run build"] },
   {
     provider: "eas",
     state: "building",
@@ -45,9 +41,7 @@ const WATCH_FIXTURES: readonly WatchSnapshot[] = [
     target: "ios / preview",
     buildId: "2d7f5b5f-bcb0-42e3-b5f2-d163789b89c3",
     dashboardUrl:
-      "https://expo.dev/accounts/tonic/projects/pearl/builds/2d7f5b5f-bcb0-42e3-b5f2-d163789b89c3",
-  },
-];
+      "https://expo.dev/accounts/tonic/projects/pearl/builds/2d7f5b5f-bcb0-42e3-b5f2-d163789b89c3" } ];
 
 type Mode = "gallery" | "replay";
 type WidthPreset = "mobile" | "thread" | "full";
@@ -56,8 +50,7 @@ type Speed = 0.5 | 1 | 2;
 function ControlButton({
   active,
   children,
-  onClick,
-}: {
+  onClick }: {
   active?: boolean;
   children: React.ReactNode;
   onClick: () => void;
@@ -164,8 +157,7 @@ function ThreadInspectorWorkbench() {
     const events = rebaseEvents(scenario.events.slice(0, index), replayEpochMs);
     return convertEveMessages(conversation, {
       isRunning: replayRunning,
-      events,
-    });
+      events });
   }, [conversation, index, replayEpochMs, replayRunning, scenario.events]);
 
   const galleryRuntime = useExternalStoreRuntime({
@@ -173,15 +165,13 @@ function ThreadInspectorWorkbench() {
     convertMessage: (message) => message,
     isRunning: true,
     isDisabled: false,
-    onNew: async () => {},
-  });
+    onNew: async () => {} });
 
   const replayRuntime = useExternalStoreRuntime({
     messages: replayMessages,
     isRunning: replayRunning,
     isDisabled: false,
-    onNew: async () => {},
-  });
+    onNew: async () => {} });
 
   const runtime = mode === "gallery" ? galleryRuntime : replayRuntime;
   const currentEvent =
@@ -223,8 +213,7 @@ function ThreadInspectorWorkbench() {
             [
               ["mobile", "390px"],
               ["thread", "680px"],
-              ["full", "Full"],
-            ] as const
+              ["full", "Full"] ] as const
           ).map(([preset, label]) => (
             <ControlButton
               key={preset}
@@ -323,7 +312,7 @@ function ThreadInspectorWorkbench() {
         >
           {mode === "gallery" ? (
             <div className="border-border/60 flex flex-col gap-2 border-b px-3 py-3">
-              <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+              <span className="text-muted-foreground text-[11px] font-medium tracking-wide">
                 Deploy watch fixtures
               </span>
               {WATCH_FIXTURES.map((handle) => (

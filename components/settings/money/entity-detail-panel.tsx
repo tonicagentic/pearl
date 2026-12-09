@@ -8,17 +8,14 @@ import { Button } from "@/components/ui/button";
 import {
   fetchEntities,
   patchEntity,
-  type FinanceEntity,
-} from "@/components/finances/api";
+  type FinanceEntity } from "@/components/finances/api";
 import {
   TAX_CLASS_OPTIONS,
-  taxClassLabel,
-} from "@/components/settings/money/entities-panel";
+  taxClassLabel } from "@/components/settings/money/entities-panel";
 
 /** Settings → Money → Entity detail. */
 export function EntityDetailPanel({
-  entityId,
-}: {
+  entityId }: {
   readonly entityId: string;
 }) {
   const router = useRouter();
@@ -67,8 +64,7 @@ export function EntityDetailPanel({
       await patchEntity(entity.id, {
         name: name.trim(),
         taxClass: isYou ? "individual" : taxClass,
-        notes: notes.trim() || null,
-      });
+        notes: notes.trim() || null });
       setHint("Saved.");
       await load();
     } catch (err) {
@@ -150,7 +146,7 @@ export function EntityDetailPanel({
 
       {entity.owners && entity.owners.length > 0 ? (
         <div className="rounded-lg border px-3 py-2 text-sm">
-          <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground">
             Ownership
           </p>
           <ul className="flex flex-col gap-1">

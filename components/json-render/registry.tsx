@@ -15,28 +15,24 @@ import {
   chartDeltaTone,
   chartSeriesLayout,
   clampVisibleCount,
-  inferChartTrend,
-} from "@/lib/json-render/chart";
+  inferChartTrend } from "@/lib/json-render/chart";
 import { comparisonBarShares } from "@/lib/json-render/comparison-bar";
 import {
   isCompactTableColumn,
-  isNumericTableColumn,
-} from "@/lib/json-render/table";
+  isNumericTableColumn } from "@/lib/json-render/table";
 import {
   CHORD_LIBRARY,
   findChordByName,
   initialLibraryIndex,
   mergeVoicings,
-  type ChordVoicing,
-} from "@/lib/json-render/chord-library";
+  type ChordVoicing } from "@/lib/json-render/chord-library";
 import {
   clampPin,
   circleOfFifthsPositions,
   guitarChordDots,
   GUITAR_FRET_COUNT,
   GUITAR_STRING_COUNT,
-  regionBarWidths,
-} from "@/lib/json-render/diagrams";
+  regionBarWidths } from "@/lib/json-render/diagrams";
 import {
   bookingCancelMessage,
   bookingConfirmMessage,
@@ -48,13 +44,11 @@ import {
   emailMessageDraftReplyMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
-  goalDefinitionSaveMessage,
-} from "@/lib/json-render/reply-messages";
+  goalDefinitionSaveMessage } from "@/lib/json-render/reply-messages";
 import { playSpeakable } from "@/lib/json-render/speak";
 import {
   formatSnowLevelCount,
-  snowTrailLevelMeta,
-} from "@/lib/json-render/snow";
+  snowTrailLevelMeta } from "@/lib/json-render/snow";
 import { resolveVideoEmbed } from "@/lib/json-render/video-embed";
 import { cn } from "@/lib/utils";
 import { Button as UiButton } from "@/components/ui/button";
@@ -68,21 +62,18 @@ const CHORD_BOARD = {
   fill: "#E8E4DC",
   line: "#3A3A3A",
   dot: "#1A1A1A",
-  label: "#1A1A1A",
-} as const;
+  label: "#1A1A1A" } as const;
 
 const gapClass = {
   sm: "gap-2",
   md: "gap-3",
-  lg: "gap-4",
-} as const;
+  lg: "gap-4" } as const;
 
 const badgeToneClass = {
   neutral: "bg-muted text-muted-foreground",
   positive: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   negative: "bg-red-500/15 text-red-700 dark:text-red-300",
-  warning: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
-} as const;
+  warning: "bg-amber-500/15 text-amber-800 dark:text-amber-200" } as const;
 
 function httpsSrc(src: string | null | undefined): string | null {
   if (!src || typeof src !== "string") return null;
@@ -97,8 +88,7 @@ function httpsSrc(src: string | null | undefined): string | null {
 function GuitarChordDiagram({
   name,
   frets,
-  baseFret,
-}: {
+  baseFret }: {
   name: string;
   frets: readonly number[];
   baseFret: number | null;
@@ -212,8 +202,7 @@ function GuitarChordBrowser({
   name,
   frets,
   baseFret,
-  agentVoicings,
-}: {
+  agentVoicings }: {
   name: string;
   frets: number[];
   baseFret: number | null;
@@ -235,8 +224,7 @@ function GuitarChordBrowser({
         name,
         frets,
         baseFret,
-        voicings: agentVoicings,
-      });
+        voicings: agentVoicings });
     }
     return selected.voicings;
   }, [
@@ -246,8 +234,7 @@ function GuitarChordBrowser({
     matchedLibrary,
     name,
     selected.voicings,
-    usingAgentSeed,
-  ]);
+    usingAgentSeed ]);
 
   const activeVoicing =
     voicings[Math.min(voicingIndex, voicings.length - 1)] ?? voicings[0]!;
@@ -258,11 +245,11 @@ function GuitarChordBrowser({
   };
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="text-foreground text-[15px] font-medium">
+ <div className="flex flex-col gap-2.5">
+ <div className="text-foreground text-[15px] font-medium">
         {selected.name}
       </div>
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+ <div className="flex gap-1.5 overflow-x-auto pb-0.5">
         {CHORD_LIBRARY.map((chord, index) => {
           const active = index === chordIndex;
           return (
@@ -271,7 +258,7 @@ function GuitarChordBrowser({
               type="button"
               aria-pressed={active}
               onClick={() => selectChord(index)}
-              className={cn(
+ className={cn(
                 "shrink-0 rounded-full border px-2.5 py-1 text-[12px] font-medium",
                 active
                   ? "border-foreground bg-foreground text-background"
@@ -284,7 +271,7 @@ function GuitarChordBrowser({
         })}
       </div>
       {voicings.length > 1 ? (
-        <div className="flex flex-wrap gap-1.5">
+ <div className="flex flex-wrap gap-1.5">
           {voicings.map((voicing, index) => {
             const active = index === voicingIndex;
             return (
@@ -293,7 +280,7 @@ function GuitarChordBrowser({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setVoicingIndex(index)}
-                className={cn(
+ className={cn(
                   "rounded-lg border px-2.5 py-1 text-[12px] font-medium",
                   active
                     ? "border-foreground/40 bg-muted text-foreground"
@@ -319,8 +306,7 @@ function SpeakButton({
   text,
   lang,
   audioUrl,
-  label,
-}: {
+  label }: {
   text: string;
   lang?: string | null;
   audioUrl?: string | null;
@@ -343,20 +329,18 @@ function SpeakButton({
               aiSpeech: {
                 text,
                 lang,
-                endpoint: "/api/speech",
-              },
-            });
+                endpoint: "/api/speech" } });
           } finally {
             setBusy(false);
           }
         })();
       }}
-      className="border-border/60 bg-muted/40 text-foreground hover:bg-muted inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium disabled:opacity-50"
+ className="border-border/60 bg-muted/40 text-foreground hover:bg-muted inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium disabled:opacity-50"
     >
       <svg
         aria-hidden
         viewBox="0 0 24 24"
-        className="size-3.5 fill-none stroke-current"
+ className="size-3.5 fill-none stroke-current"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -384,7 +368,7 @@ function CircleOfFifthsSvg({ highlightKey }: { highlightKey: string | null }) {
           ? `Circle of fifths highlighting ${highlightKey}`
           : "Circle of fifths"
       }
-      className="text-foreground"
+ className="text-foreground"
     >
       <circle
         cx={80}
@@ -420,7 +404,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
   components: {
     Stack: ({ props, children }) => (
       <div
-        className={cn(
+ className={cn(
           "flex",
           props.direction === "horizontal" ? "flex-row flex-wrap items-center" : "flex-col",
           gapClass[props.gap ?? "md"],
@@ -430,16 +414,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     Card: ({ props, children }) => (
-      <div className="border-border/60 bg-muted/20 flex flex-col gap-3 rounded-xl border px-3.5 py-3">
+ <div className="border-border/60 bg-muted/20 flex flex-col gap-3 rounded-xl border px-3.5 py-3">
         {(props.title || props.description) && (
-          <div className="flex flex-col gap-0.5">
+ <div className="flex flex-col gap-0.5">
             {props.title ? (
-              <div className="text-foreground text-[15px] font-medium leading-snug">
+ <div className="text-foreground text-[15px] font-medium leading-snug">
                 {props.title}
               </div>
             ) : null}
             {props.description ? (
-              <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
                 {props.description}
               </div>
             ) : null}
@@ -448,21 +432,21 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         {children}
       </div>
     ),
-    Divider: () => <hr className="border-border/60 my-1 border-t" />,
+ Divider: () => <hr className="border-border/60 my-1 border-t" />,
     Heading: ({ props }) => {
-      const className = cn(
+ const className = cn(
         "text-foreground font-medium",
         props.level === "1" && "text-lg leading-7",
         props.level === "3" && "text-sm leading-5",
         (!props.level || props.level === "2") && "text-base leading-6",
       );
-      if (props.level === "1") return <h2 className={className}>{props.text}</h2>;
-      if (props.level === "3") return <h4 className={className}>{props.text}</h4>;
-      return <h3 className={className}>{props.text}</h3>;
+ if (props.level === "1") return <h2 className={className}>{props.text}</h2>;
+ if (props.level === "3") return <h4 className={className}>{props.text}</h4>;
+ return <h3 className={className}>{props.text}</h3>;
     },
     Text: ({ props }) => (
       <p
-        className={cn(
+ className={cn(
           "text-[15px] leading-6",
           props.muted ? "text-muted-foreground" : "text-foreground",
         )}
@@ -471,19 +455,19 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </p>
     ),
     Metric: ({ props }) => (
-      <div className="flex min-w-[7rem] flex-col gap-0.5">
-        <div className="text-muted-foreground text-[12.5px] leading-4">{props.label}</div>
-        <div className="text-foreground text-xl font-semibold tracking-tight tabular-nums">
+ <div className="flex min-w-[7rem] flex-col gap-0.5">
+ <div className="text-muted-foreground text-[12.5px] leading-4">{props.label}</div>
+ <div className="text-foreground text-xl font-semibold tracking-tight tabular-nums">
           {props.value}
         </div>
         {props.hint ? (
-          <div className="text-muted-foreground text-[12px] leading-4">{props.hint}</div>
+ <div className="text-muted-foreground text-[12px] leading-4">{props.hint}</div>
         ) : null}
       </div>
     ),
     Badge: ({ props }) => (
       <span
-        className={cn(
+ className={cn(
           "inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[12px] font-medium",
           badgeToneClass[props.tone ?? "neutral"],
         )}
@@ -494,33 +478,33 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     ComparisonBar: ({ props }) => {
       const shares = comparisonBarShares(props.leftValue, props.rightValue);
       return (
-        <div className="flex w-full flex-col gap-1.5">
-          <div className="text-foreground flex items-baseline justify-between gap-3 text-[13px] font-medium">
+ <div className="flex w-full flex-col gap-1.5">
+ <div className="text-foreground flex items-baseline justify-between gap-3 text-[13px] font-medium">
             <span>
               {props.leftLabel}{" "}
-              <span className="tabular-nums">{props.leftValue}%</span>
+ <span className="tabular-nums">{props.leftValue}%</span>
             </span>
-            <span className="text-right">
+ <span className="text-right">
               {props.rightLabel}{" "}
-              <span className="tabular-nums">{props.rightValue}%</span>
+ <span className="tabular-nums">{props.rightValue}%</span>
             </span>
           </div>
           <div
-            className="bg-muted flex h-2.5 w-full overflow-hidden rounded-full"
+ className="bg-muted flex h-2.5 w-full overflow-hidden rounded-full"
             role="img"
             aria-label={`${props.leftLabel} ${props.leftValue}%, ${props.rightLabel} ${props.rightValue}%`}
           >
             <div
-              className="bg-foreground/80 h-full"
+ className="bg-foreground/80 h-full"
               style={{ width: `${shares.left}%` }}
             />
             <div
-              className="bg-foreground/25 h-full"
+ className="bg-foreground/25 h-full"
               style={{ width: `${shares.right}%` }}
             />
           </div>
           {props.caption ? (
-            <div className="text-muted-foreground text-[12px] leading-4">
+ <div className="text-muted-foreground text-[12px] leading-4">
               {props.caption}
             </div>
           ) : null}
@@ -535,14 +519,14 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         isNumericTableColumn(props.rows, columnIndex),
       );
       return (
-        <div className="overflow-x-auto">
-          <table className="w-max min-w-full border-collapse text-left text-[13.5px] leading-5">
+ <div className="overflow-x-auto">
+ <table className="w-max min-w-full border-collapse text-left text-[13.5px] leading-5">
             <thead>
-              <tr className="border-border/50 border-b">
+ <tr className="border-border/50 border-b">
                 {props.columns.map((column, columnIndex) => (
                   <th
                     key={column}
-                    className={cn(
+ className={cn(
                       "text-muted-foreground py-1.5 text-[12.5px] font-medium align-bottom",
                       columnIndex === 0 ? "pr-3 pl-0" : "px-3",
                       numericColumns[columnIndex]
@@ -561,12 +545,12 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
               {props.rows.map((row, rowIndex) => (
                 <tr
                   key={rowIndex}
-                  className="border-border/40 border-b last:border-b-0"
+ className="border-border/40 border-b last:border-b-0"
                 >
                   {row.map((cell, cellIndex) => (
                     <td
                       key={cellIndex}
-                      className={cn(
+ className={cn(
                         "text-foreground py-1.5 align-top",
                         cellIndex === 0 ? "pr-3 pl-0" : "px-3",
                         numericColumns[cellIndex]
@@ -594,7 +578,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         <img
           src={src}
           alt={props.alt ?? ""}
-          className="border-border/50 max-h-64 w-full rounded-lg border object-cover"
+ className="border-border/50 max-h-64 w-full rounded-lg border object-cover"
         />
       );
     },
@@ -609,13 +593,13 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </UiButton>
     ),
     SearchResults: ({ props }) => (
-      <div className="flex flex-col gap-2.5">
+ <div className="flex flex-col gap-2.5">
         {props.items.map((item, index) => {
           const image = httpsSrc(item.image);
           return (
             <div
               key={index}
-              className={cn(
+ className={cn(
                 "gap-2.5",
                 image ? "flex flex-row items-start" : "flex flex-col",
               )}
@@ -625,20 +609,20 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 <img
                   src={image}
                   alt={item.title}
-                  className="border-border/50 h-16 w-16 shrink-0 rounded-lg border object-cover"
+ className="border-border/50 h-16 w-16 shrink-0 rounded-lg border object-cover"
                 />
               ) : null}
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <div className="text-foreground text-[15px] font-medium leading-snug">
+ <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium leading-snug">
                   {item.title}
                 </div>
                 {item.detail ? (
-                  <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
                     {item.detail}
                   </div>
                 ) : null}
                 {item.meta ? (
-                  <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
                     {item.meta}
                   </div>
                 ) : null}
@@ -649,27 +633,27 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     PlaceMap: ({ props }) => (
-      <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
         {props.address ? (
-          <div className="text-muted-foreground text-[13.5px]">{props.address}</div>
+ <div className="text-muted-foreground text-[13.5px]">{props.address}</div>
         ) : null}
-        <div className="border-border/60 bg-muted/30 relative h-40 w-full overflow-hidden rounded-lg border">
-          <div className="bg-border/40 absolute top-1/3 right-0 left-0 h-px" />
-          <div className="bg-border/40 absolute top-0 bottom-0 left-1/2 w-px" />
+ <div className="border-border/60 bg-muted/30 relative h-40 w-full overflow-hidden rounded-lg border">
+ <div className="bg-border/40 absolute top-1/3 right-0 left-0 h-px" />
+ <div className="bg-border/40 absolute top-0 bottom-0 left-1/2 w-px" />
           {props.pins.map((pin, index) => {
             const x = clampPin(pin.x);
             const y = clampPin(pin.y);
             return (
               <div
                 key={index}
-                className="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center"
+ className="absolute flex -translate-x-1/2 -translate-y-full flex-col items-center"
                 style={{ left: `${x}%`, top: `${y}%` }}
               >
-                <span className="bg-foreground border-background h-3.5 w-3.5 rounded-full border-2" />
-                <span className="bg-background/90 text-foreground mt-0.5 max-w-[5.5rem] truncate rounded px-1 text-[11px] font-medium">
+ <span className="bg-foreground border-background h-3.5 w-3.5 rounded-full border-2" />
+ <span className="bg-background/90 text-foreground mt-0.5 max-w-[5.5rem] truncate rounded px-1 text-[11px] font-medium">
                   {pin.label}
                 </span>
               </div>
@@ -677,10 +661,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
           })}
         </div>
         {props.pins.some((pin) => pin.detail) ? (
-          <div className="flex flex-col gap-1">
+ <div className="flex flex-col gap-1">
             {props.pins.map((pin, index) =>
               pin.detail ? (
-                <div key={index} className="text-muted-foreground text-[12px]">
+ <div key={index} className="text-muted-foreground text-[12px]">
                   {pin.label} — {pin.detail}
                 </div>
               ) : null,
@@ -690,33 +674,33 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     NewsBrief: ({ props }) => (
-      <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
         {props.kicker ? (
-          <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+ <div className="text-muted-foreground text-[11px] font-medium">
             {props.kicker}
           </div>
         ) : null}
-        <div className="text-foreground text-base font-medium leading-snug">
+ <div className="text-foreground text-base font-medium leading-snug">
           {props.headline}
         </div>
         {props.dek ? (
-          <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
             {props.dek}
           </div>
         ) : null}
         {props.bullets && props.bullets.length > 0 ? (
-          <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-[13.5px]">
+ <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-[13.5px]">
             {props.bullets.map((bullet) => (
               <li key={bullet}>{bullet}</li>
             ))}
           </ul>
         ) : null}
         {props.sources && props.sources.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
+ <div className="flex flex-wrap gap-1.5">
             {props.sources.map((source) => (
               <span
                 key={source}
-                className="bg-muted text-muted-foreground inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium"
+ className="bg-muted text-muted-foreground inline-flex rounded-full px-2 py-0.5 text-[12px] font-medium"
               >
                 {source}
               </span>
@@ -728,10 +712,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     Encyclopedia: ({ props }) => {
       const image = httpsSrc(props.image);
       return (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <div className="text-foreground text-base font-medium">{props.title}</div>
-          <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-1">
+ <div className="text-foreground text-base font-medium">{props.title}</div>
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
             {props.lead}
           </div>
         </div>
@@ -740,25 +724,25 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
           <img
             src={image}
             alt={props.title}
-            className="border-border/50 h-40 w-full rounded-lg border object-cover"
+ className="border-border/50 h-40 w-full rounded-lg border object-cover"
           />
         ) : null}
         {props.infobox && props.infobox.length > 0 ? (
-          <div className="border-border/60 bg-muted/30 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
+ <div className="border-border/60 bg-muted/30 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
             {props.infobox.map((pair) => (
-              <div key={pair.label} className="flex justify-between gap-3 text-[12.5px]">
-                <span className="text-muted-foreground font-medium">{pair.label}</span>
-                <span className="text-foreground text-right">{pair.value}</span>
+ <div key={pair.label} className="flex justify-between gap-3 text-[12.5px]">
+ <span className="text-muted-foreground font-medium">{pair.label}</span>
+ <span className="text-foreground text-right">{pair.value}</span>
               </div>
             ))}
           </div>
         ) : null}
         {props.sections?.map((section) => (
-          <div key={section.heading} className="flex flex-col gap-0.5">
-            <div className="text-foreground text-[15px] font-medium">
+ <div key={section.heading} className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">
               {section.heading}
             </div>
-            <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
               {section.body}
             </div>
           </div>
@@ -769,24 +753,24 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     Pronounce: ({ props }) => {
       const spoken = props.spoken?.trim() || props.word;
       return (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="text-foreground text-base font-medium">
+ <div className="flex flex-col gap-2">
+ <div className="flex items-start justify-between gap-3">
+ <div className="flex min-w-0 flex-1 flex-col gap-1">
+ <div className="text-foreground text-base font-medium">
                 {props.word}
               </div>
               {props.ipa ? (
-                <div className="text-foreground text-[15px] tracking-wide">
+ <div className="text-foreground text-[15px]">
                   /{props.ipa}/
                 </div>
               ) : null}
               {props.syllables ? (
-                <div className="text-muted-foreground text-[13.5px] font-medium">
+ <div className="text-muted-foreground text-[13.5px] font-medium">
                   {props.syllables}
                 </div>
               ) : null}
               {props.note ? (
-                <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
                   {props.note}
                 </div>
               ) : null}
@@ -804,18 +788,18 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     Phrase: ({ props }) => {
       const spoken = props.spoken?.trim() || props.translation;
       return (
-        <div className="flex flex-col gap-2">
-          <div className="text-muted-foreground text-[12px] font-medium">
+ <div className="flex flex-col gap-2">
+ <div className="text-muted-foreground text-[12px] font-medium">
             {props.sourceLanguage} → {props.targetLanguage}
           </div>
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <div className="text-foreground text-base font-medium">
+ <div className="flex items-start justify-between gap-3">
+ <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+ <div className="text-foreground text-base font-medium">
                 {props.phrase}
               </div>
-              <div className="text-foreground text-[15px]">{props.translation}</div>
+ <div className="text-foreground text-[15px]">{props.translation}</div>
               {props.literal ? (
-                <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
                   Literal: {props.literal}
                 </div>
               ) : null}
@@ -839,16 +823,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       />
     ),
     TheoryBoard: ({ props }) => (
-      <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-3">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
         {props.progression && props.progression.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
+ <div className="flex flex-wrap gap-1.5">
             {props.progression.map((roman, index) => (
               <span
                 key={`${roman}-${index}`}
-                className="bg-muted text-foreground rounded-lg px-2.5 py-1 text-[15px] font-medium"
+ className="bg-muted text-foreground rounded-lg px-2.5 py-1 text-[15px] font-medium"
               >
                 {roman}
               </span>
@@ -864,23 +848,23 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const widths = regionBarWidths(props.regions.map((r) => r.value));
       const unit = props.unit ?? "%";
       return (
-        <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
           {props.title ? (
-            <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
           ) : null}
           {props.regions.map((region, index) => (
-            <div key={region.label} className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                <span className="text-foreground font-medium">{region.label}</span>
-                <span className="text-muted-foreground tabular-nums">
+ <div key={region.label} className="flex flex-col gap-1">
+ <div className="flex items-baseline justify-between gap-2 text-[13px]">
+ <span className="text-foreground font-medium">{region.label}</span>
+ <span className="text-muted-foreground tabular-nums">
                   {region.value}
                   {unit}
                   {region.hint ? ` · ${region.hint}` : ""}
                 </span>
               </div>
-              <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
+ <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
                 <div
-                  className="bg-foreground/70 h-full rounded-full"
+ className="bg-foreground/70 h-full rounded-full"
                   style={{ width: `${widths[index] ?? 0}%` }}
                 />
               </div>
@@ -890,18 +874,18 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     Explainer: ({ props }) => (
-      <div className="flex flex-col gap-2.5">
-        <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="flex flex-col gap-2.5">
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         {props.steps.map((step, index) => (
-          <div key={step.heading} className="flex gap-2.5">
-            <div className="bg-muted text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-medium">
+ <div key={step.heading} className="flex gap-2.5">
+ <div className="bg-muted text-foreground flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-medium">
               {index + 1}
             </div>
-            <div className="flex flex-col gap-0.5">
-              <div className="text-foreground text-[13.5px] font-medium">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[13.5px] font-medium">
                 {step.heading}
               </div>
-              <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
                 {step.body}
               </div>
             </div>
@@ -910,25 +894,25 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     Recipe: ({ props }) => (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
-          <div className="text-muted-foreground flex flex-wrap gap-2 text-[12px]">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-muted-foreground flex flex-wrap gap-2 text-[12px]">
             {props.time ? <span>{props.time}</span> : null}
             {props.yield ? <span>{props.yield}</span> : null}
           </div>
         </div>
-        <div className="flex flex-col gap-1">
-          <div className="text-foreground text-[13.5px] font-medium">Ingredients</div>
-          <ul className="text-muted-foreground list-disc space-y-0.5 pl-4 text-[13.5px]">
+ <div className="flex flex-col gap-1">
+ <div className="text-foreground text-[13.5px] font-medium">Ingredients</div>
+ <ul className="text-muted-foreground list-disc space-y-0.5 pl-4 text-[13.5px]">
             {props.ingredients.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
         </div>
-        <div className="flex flex-col gap-1.5">
-          <div className="text-foreground text-[13.5px] font-medium">Method</div>
-          <ol className="text-muted-foreground list-decimal space-y-1 pl-4 text-[13.5px] leading-relaxed">
+ <div className="flex flex-col gap-1.5">
+ <div className="text-foreground text-[13.5px] font-medium">Method</div>
+ <ol className="text-muted-foreground list-decimal space-y-1 pl-4 text-[13.5px] leading-relaxed">
             {props.method.map((step) => (
               <li key={step}>{step}</li>
             ))}
@@ -944,14 +928,14 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const tone = chartDeltaTone(trend, props.upIsGood);
       const variant = props.variant ?? "area";
       return (
-        <div className="flex flex-col gap-2" data-slot="chart">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-muted-foreground font-mono text-[11px] uppercase tracking-wide">
+ <div className="flex flex-col gap-2" data-slot="chart">
+ <div className="flex items-baseline justify-between gap-2">
+ <span className="text-muted-foreground font-mono text-[11px] tracking-wide">
               {props.label}
             </span>
             {props.delta ? (
               <span
-                className={cn(
+ className={cn(
                   "font-mono text-[11px]",
                   tone === "positive" && "text-emerald-600 dark:text-emerald-400",
                   tone === "negative" && "text-red-600 dark:text-red-400",
@@ -962,10 +946,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
               </span>
             ) : null}
           </div>
-          <div className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
+ <div className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
             {props.value}
           </div>
-          <svg viewBox="0 0 240 72" className="text-foreground h-16 w-full" aria-hidden>
+ <svg viewBox="0 0 240 72" className="text-foreground h-16 w-full" aria-hidden>
             {variant === "bars"
               ? layout.bars.map((bar, index) => (
                   <rect
@@ -975,19 +959,19 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                     width={bar.w}
                     height={bar.h}
                     rx={1}
-                    className={bar.last ? "fill-blue-500" : "fill-foreground/25"}
+ className={bar.last ? "fill-blue-500" : "fill-foreground/25"}
                   />
                 ))
               : null}
             {variant === "area" && layout.areaPath ? (
-              <path d={layout.areaPath} className="fill-blue-500/20" />
+ <path d={layout.areaPath} className="fill-blue-500/20" />
             ) : null}
             {(variant === "area" || variant === "line") && layout.linePath ? (
               <path
                 d={layout.linePath}
                 fill="none"
                 strokeWidth={2}
-                className="stroke-blue-500"
+ className="stroke-blue-500"
               />
             ) : null}
             {(variant === "area" || variant === "line") && layout.visible.length > 0 ? (
@@ -995,7 +979,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 cx={layout.visible[layout.visible.length - 1]!.x}
                 cy={layout.visible[layout.visible.length - 1]!.y}
                 r={3}
-                className="fill-blue-500"
+ className="fill-blue-500"
               />
             ) : null}
           </svg>
@@ -1009,27 +993,27 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
           : Math.max(0, Math.min(props.rows.length, Math.floor(props.visibleCount)));
       const rows = props.rows.slice(0, count);
       return (
-        <div className="flex flex-col gap-3" data-slot="spec-sheet">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-foreground text-[15px] font-medium">{props.title}</span>
+ <div className="flex flex-col gap-3" data-slot="spec-sheet">
+ <div className="flex flex-col gap-0.5">
+ <span className="text-foreground text-[15px] font-medium">{props.title}</span>
             {props.subtitle ? (
-              <span className="text-muted-foreground text-[12px]">{props.subtitle}</span>
+ <span className="text-muted-foreground text-[12px]">{props.subtitle}</span>
             ) : null}
           </div>
-          <div className="flex flex-col">
+ <div className="flex flex-col">
             {rows.map((row, index) => (
               <div
                 key={row.label}
-                className={cn(
+ className={cn(
                   "flex items-baseline justify-between gap-3 py-1.5 text-[13px]",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
-                <span className="text-muted-foreground font-mono text-[11px]">
+ <span className="text-muted-foreground font-mono text-[11px]">
                   {row.label}
                 </span>
                 <span
-                  className={cn(
+ className={cn(
                     "text-right",
                     row.emphasis
                       ? "text-foreground font-semibold"
@@ -1045,14 +1029,14 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     MermaidDiagram: ({ props }) => (
-      <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
         {props.streaming ? (
           <div
             data-slot="mermaid-skeleton"
-            className="bg-muted/40 text-muted-foreground rounded-xl border border-dashed p-4 text-[13px]"
+ className="bg-muted/40 text-muted-foreground rounded-xl border border-dashed p-4 text-[13px]"
             aria-label="Rendering diagram"
           >
             Rendering diagram…
@@ -1065,31 +1049,31 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     FlightTracker: ({ props }) => {
       const progress = Math.max(0, Math.min(100, props.progress));
       return (
-        <div className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex justify-between text-[12px]">
+ <div className="flex flex-col gap-3">
+ <div className="text-muted-foreground flex justify-between text-[12px]">
             <span>
               {props.airline} · {props.flightNumber}
             </span>
             <span>{props.status}</span>
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-foreground text-3xl font-bold tracking-tight">
+ <div className="flex items-center justify-between gap-3">
+ <span className="text-foreground text-3xl font-bold tracking-tight">
               {props.origin}
             </span>
-            <span className="text-muted-foreground text-lg" aria-hidden>
+ <span className="text-muted-foreground text-lg" aria-hidden>
               ✈
             </span>
-            <span className="text-foreground text-3xl font-bold tracking-tight">
+ <span className="text-foreground text-3xl font-bold tracking-tight">
               {props.destination}
             </span>
           </div>
-          <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
+ <div className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
             <div
-              className="h-full rounded-full bg-blue-500"
+ className="h-full rounded-full bg-blue-500"
               style={{ width: `${progress}%` }}
             />
           </div>
-          <div className="text-muted-foreground flex justify-between text-[12px]">
+ <div className="text-muted-foreground flex justify-between text-[12px]">
             <span>{props.elapsed ?? ""}</span>
             <span>{props.remaining ?? ""}</span>
           </div>
@@ -1097,10 +1081,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     CalendarEvent: ({ props }) => (
-      <div className="flex flex-col gap-1.5">
-        <div className="text-muted-foreground text-[12px]">{props.date}</div>
-        <div className="text-foreground text-[17px] font-medium">{props.title}</div>
-        <div className="text-muted-foreground text-[13px]">
+ <div className="flex flex-col gap-1.5">
+ <div className="text-muted-foreground text-[12px]">{props.date}</div>
+ <div className="text-foreground text-[17px] font-medium">{props.title}</div>
+ <div className="text-muted-foreground text-[13px]">
           {props.time}
           {props.location ? ` · ${props.location}` : ""}
         </div>
@@ -1110,32 +1094,32 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const actions = useActions();
       const events = props.events ?? [];
       return (
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-foreground text-3xl font-bold tabular-nums">
+ <div className="flex flex-col gap-3">
+ <div className="flex items-center gap-3">
+ <span className="text-foreground text-3xl font-bold tabular-nums">
               {props.day}
             </span>
-            <div className="flex flex-col">
-              <span className="text-foreground text-[14px] font-semibold">
+ <div className="flex flex-col">
+ <span className="text-foreground text-[14px] font-semibold">
                 {props.month}
               </span>
-              <span className="text-muted-foreground text-[12px]">{props.weekday}</span>
+ <span className="text-muted-foreground text-[12px]">{props.weekday}</span>
             </div>
           </div>
-          <div className="border-border/60 border-t" />
+ <div className="border-border/60 border-t" />
           {events.length > 0 ? (
-            <div className="flex flex-col gap-2.5">
+ <div className="flex flex-col gap-2.5">
               {events.map((event) => (
-                <div key={`${event.title}-${event.time}`} className="flex items-center gap-3">
-                  <div className="bg-foreground/50 h-8 w-0.5 rounded-full" />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-foreground text-[13.5px] font-medium">
+ <div key={`${event.title}-${event.time}`} className="flex items-center gap-3">
+ <div className="bg-foreground/50 h-8 w-0.5 rounded-full" />
+ <div className="flex min-w-0 flex-1 flex-col">
+ <span className="text-foreground text-[13.5px] font-medium">
                       {event.title}
                     </span>
-                    <span className="text-muted-foreground text-[12px]">{event.time}</span>
+ <span className="text-muted-foreground text-[12px]">{event.time}</span>
                   </div>
                   {event.tag ? (
-                    <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">
+ <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]">
                       {event.tag}
                     </span>
                   ) : null}
@@ -1143,16 +1127,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
               ))}
             </div>
           ) : (
-            <div className="flex flex-col gap-0.5">
-              <span className="text-foreground text-[13.5px] font-medium">{props.title}</span>
-              <span className="text-muted-foreground text-[12px]">
+ <div className="flex flex-col gap-0.5">
+ <span className="text-foreground text-[13.5px] font-medium">{props.title}</span>
+ <span className="text-muted-foreground text-[12px]">
                 {props.start}
                 {props.end ? ` – ${props.end}` : ""}
                 {props.location ? ` · ${props.location}` : ""}
               </span>
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
               size="sm"
@@ -1165,10 +1149,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                       start: props.start,
                       end: props.end,
                       location: props.location,
-                      calendarId: props.calendarId,
-                    }),
-                  },
-                })
+                      calendarId: props.calendarId }) } })
               }
             >
               Add to calendar
@@ -1180,8 +1161,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
               onClick={() =>
                 void actions.execute({
                   action: "reply",
-                  params: { message: createEventDiscardMessage(props.title) },
-                })
+                  params: { message: createEventDiscardMessage(props.title) } })
               }
             >
               Discard
@@ -1196,28 +1176,28 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         ? props.projectName.trim()
         : "Standalone";
       return (
-        <div className="flex flex-col gap-3">
-          <div className="text-muted-foreground text-[12px] font-medium uppercase tracking-wide">
+ <div className="flex flex-col gap-3">
+ <div className="text-muted-foreground text-[12px] font-medium">
             Goal
           </div>
-          <div className="text-foreground text-[16px] font-medium">{props.title}</div>
-          <div className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
+ <div className="text-foreground text-[16px] font-medium">{props.title}</div>
+ <div className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
             {props.notes ? (
               <>
                 <span>Done looks like</span>
-                <span className="text-foreground">{props.notes}</span>
+ <span className="text-foreground">{props.notes}</span>
               </>
             ) : null}
             {props.targetDate ? (
               <>
                 <span>Target</span>
-                <span className="text-foreground">{props.targetDate}</span>
+ <span className="text-foreground">{props.targetDate}</span>
               </>
             ) : null}
             <span>Filed</span>
-            <span className="text-foreground">{filing}</span>
+ <span className="text-foreground">{filing}</span>
           </div>
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
               size="sm"
@@ -1229,10 +1209,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                       title: props.title,
                       notes: props.notes,
                       targetDate: props.targetDate,
-                      projectName: props.projectName,
-                    }),
-                  },
-                })
+                      projectName: props.projectName }) } })
               }
             >
               Save goal
@@ -1245,9 +1222,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 void actions.execute({
                   action: "reply",
                   params: {
-                    message: goalDefinitionChangeMessage(props.title),
-                  },
-                })
+                    message: goalDefinitionChangeMessage(props.title) } })
               }
             >
               Change something
@@ -1260,9 +1235,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 void actions.execute({
                   action: "reply",
                   params: {
-                    message: goalDefinitionDiscardMessage(props.title),
-                  },
-                })
+                    message: goalDefinitionDiscardMessage(props.title) } })
               }
             >
               Discard
@@ -1272,31 +1245,30 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     GoalList: ({ props }) => (
-      <div className="flex flex-col gap-2">
-        <div className="text-muted-foreground text-[12px] font-medium uppercase tracking-wide">
+ <div className="flex flex-col gap-2">
+ <div className="text-muted-foreground text-[12px] font-medium">
           Working toward
         </div>
         {props.items.map((item, index) => {
           const meta = [
             item.projectName?.trim() || "Standalone",
             item.targetDate ? `Target ${item.targetDate}` : null,
-            item.status === "done" ? "Done" : null,
-          ]
+            item.status === "done" ? "Done" : null ]
             .filter(Boolean)
             .join(" · ");
           return (
             <div
               key={`${item.title}-${index}`}
-              className={
+ className={
                 index === 0 ? "flex flex-col gap-0.5" : "border-border/50 flex flex-col gap-0.5 border-t pt-2"
               }
             >
               <span
-                className={`text-[14px] font-medium ${item.status === "done" ? "text-muted-foreground line-through" : "text-foreground"}`}
+ className={`text-[14px] font-medium ${item.status === "done" ? "text-muted-foreground line-through" : "text-foreground"}`}
               >
                 {item.title}
               </span>
-              <span className="text-muted-foreground text-[12px]">{meta}</span>
+ <span className="text-muted-foreground text-[12px]">{meta}</span>
             </div>
           );
         })}
@@ -1305,25 +1277,25 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     Booking: ({ props }) => {
       const actions = useActions();
       return (
-        <div className="flex flex-col gap-3">
-          <div className="text-foreground text-[15px] font-medium">
+ <div className="flex flex-col gap-3">
+ <div className="text-foreground text-[15px] font-medium">
             {props.restaurant ? `Reserve · ${props.restaurant}` : "Reserve a table"}
           </div>
-          <div className="text-muted-foreground grid grid-cols-2 gap-2 text-[13px]">
+ <div className="text-muted-foreground grid grid-cols-2 gap-2 text-[13px]">
             {props.name ? (
               <>
                 <span>Name</span>
-                <span className="text-foreground text-right">{props.name}</span>
+ <span className="text-foreground text-right">{props.name}</span>
               </>
             ) : null}
             <span>Party</span>
-            <span className="text-foreground text-right">{props.partySize}</span>
+ <span className="text-foreground text-right">{props.partySize}</span>
             <span>Date</span>
-            <span className="text-foreground text-right">{props.date}</span>
+ <span className="text-foreground text-right">{props.date}</span>
             {props.seating ? (
               <>
                 <span>Seating</span>
-                <span className="text-foreground text-right capitalize">
+ <span className="text-foreground text-right capitalize">
                   {props.seating}
                 </span>
               </>
@@ -1331,13 +1303,13 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
             {props.reminder != null ? (
               <>
                 <span>Reminder</span>
-                <span className="text-foreground text-right">
+ <span className="text-foreground text-right">
                   {props.reminder ? "Yes" : "No"}
                 </span>
               </>
             ) : null}
           </div>
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
               size="sm"
@@ -1351,10 +1323,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                       partySize: props.partySize,
                       date: props.date,
                       seating: props.seating,
-                      reminder: props.reminder,
-                    }),
-                  },
-                })
+                      reminder: props.reminder }) } })
               }
             >
               Confirm reservation
@@ -1366,8 +1335,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
               onClick={() =>
                 void actions.execute({
                   action: "reply",
-                  params: { message: bookingCancelMessage(props.restaurant) },
-                })
+                  params: { message: bookingCancelMessage(props.restaurant) } })
               }
             >
               Cancel
@@ -1381,35 +1349,35 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const unread = props.unread === true;
       const body = props.body ?? props.snippet;
       return (
-        <div className="flex flex-col gap-3">
-          <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
-            <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+ <div className="flex flex-col gap-3">
+ <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
+ <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
               {unread ? (
                 <span
                   aria-hidden
-                  className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
+ className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
                 />
               ) : null}
-              <span className="min-w-0">
-                <span className="text-foreground font-medium">From</span>{" "}
+ <span className="min-w-0">
+ <span className="text-foreground font-medium">From</span>{""}
                 {props.from}
               </span>
               {props.date ? (
-                <span className="text-muted-foreground ml-auto shrink-0">
+ <span className="text-muted-foreground ml-auto shrink-0">
                   {props.date}
                 </span>
               ) : null}
             </div>
             {props.to ? (
-              <div className="text-muted-foreground text-[12px]">
-                <span className="font-medium">To</span> {props.to}
+ <div className="text-muted-foreground text-[12px]">
+ <span className="font-medium">To</span> {props.to}
               </div>
             ) : null}
-            <div className="text-foreground text-[14px] font-medium">
+ <div className="text-foreground text-[14px] font-medium">
               {props.subject}
             </div>
             {body ? (
-              <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
+ <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
                 {body}
               </pre>
             ) : null}
@@ -1426,10 +1394,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                     threadId: props.threadId,
                     messageId: props.messageId,
                     from: props.from,
-                    subject: props.subject,
-                  }),
-                },
-              })
+                    subject: props.subject }) } })
             }
           >
             Draft reply
@@ -1438,39 +1403,39 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     EmailList: ({ props }) => (
-      <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-3">
         {props.query || props.mailbox ? (
-          <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
             {[props.mailbox, props.query].filter(Boolean).join(" · ")}
           </div>
         ) : null}
-        <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
           {props.items.map((item) => {
             const unread = item.unread === true;
             return (
               <div
                 key={`${item.accountId}:${item.threadId}`}
-                className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+ className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
               >
-                <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+ <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
                   {unread ? (
                     <span
                       aria-hidden
-                      className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
+ className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
                     />
                   ) : null}
-                  <span className="text-foreground min-w-0 truncate font-medium">
+ <span className="text-foreground min-w-0 truncate font-medium">
                     {item.from ?? "Unknown"}
                   </span>
                   {item.date ? (
-                    <span className="ml-auto shrink-0">{item.date}</span>
+ <span className="ml-auto shrink-0">{item.date}</span>
                   ) : null}
                 </div>
-                <div className="text-foreground text-[13px] font-medium">
+ <div className="text-foreground text-[13px] font-medium">
                   {item.subject ?? item.threadId}
                 </div>
                 {item.snippet ? (
-                  <div className="text-muted-foreground line-clamp-2 text-[12px] leading-relaxed">
+ <div className="text-muted-foreground line-clamp-2 text-[12px] leading-relaxed">
                     {item.snippet}
                   </div>
                 ) : null}
@@ -1483,29 +1448,29 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     EmailDraft: ({ props }) => {
       const actions = useActions();
       return (
-        <div className="flex flex-col gap-3">
-          <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
-            <div className="text-muted-foreground text-[12px]">
-              <span className="font-medium">To</span> {props.to}
+ <div className="flex flex-col gap-3">
+ <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
+ <div className="text-muted-foreground text-[12px]">
+ <span className="font-medium">To</span> {props.to}
             </div>
             {props.cc ? (
-              <div className="text-muted-foreground text-[12px]">
-                <span className="font-medium">Cc</span> {props.cc}
+ <div className="text-muted-foreground text-[12px]">
+ <span className="font-medium">Cc</span> {props.cc}
               </div>
             ) : null}
             {props.bcc ? (
-              <div className="text-muted-foreground text-[12px]">
-                <span className="font-medium">Bcc</span> {props.bcc}
+ <div className="text-muted-foreground text-[12px]">
+ <span className="font-medium">Bcc</span> {props.bcc}
               </div>
             ) : null}
-            <div className="text-foreground text-[14px] font-medium">
+ <div className="text-foreground text-[14px] font-medium">
               {props.subject}
             </div>
-            <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
+ <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
               {props.body}
             </pre>
           </div>
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
               size="sm"
@@ -1521,10 +1486,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                       subject: props.subject,
                       body: props.body,
                       accountId: props.accountId,
-                      threadId: props.threadId,
-                    }),
-                  },
-                })
+                      threadId: props.threadId }) } })
               }
             >
               Save draft
@@ -1543,10 +1505,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                       subject: props.subject,
                       body: props.body,
                       accountId: props.accountId,
-                      threadId: props.threadId,
-                    }),
-                  },
-                })
+                      threadId: props.threadId }) } })
               }
             >
               Send
@@ -1558,25 +1517,25 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     EmailBatch: ({ props }) => {
       const actions = useActions();
       return (
-        <div className="flex flex-col gap-3">
-          <div className="text-foreground text-[14px] font-medium">
+ <div className="flex flex-col gap-3">
+ <div className="text-foreground text-[14px] font-medium">
             {props.items.length} thread{props.items.length === 1 ? "" : "s"}
           </div>
-          <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
             {props.items.map((item) => (
               <div
                 key={`${item.accountId}:${item.threadId}`}
-                className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+ className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
               >
-                <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
-                  <span className="text-foreground min-w-0 truncate font-medium">
+ <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
+ <span className="text-foreground min-w-0 truncate font-medium">
                     {item.from ?? "Unknown"}
                   </span>
-                  <span className="ml-auto shrink-0">
+ <span className="ml-auto shrink-0">
                     {item.action === "archive" ? "Archive" : "Mark read"}
                   </span>
                 </div>
-                <div className="text-foreground text-[13px] font-medium">
+ <div className="text-foreground text-[13px] font-medium">
                   {item.subject ?? item.threadId}
                 </div>
               </div>
@@ -1588,8 +1547,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
             onClick={() =>
               void actions.execute({
                 action: "reply",
-                params: { message: emailBatchConfirmMessage(props.items) },
-              })
+                params: { message: emailBatchConfirmMessage(props.items) } })
             }
           >
             Confirm batch
@@ -1598,46 +1556,46 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     SurfReport: ({ props }) => (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
-          <div className="text-foreground text-[15px] font-medium">{props.spot}</div>
-          <div className="text-muted-foreground text-[12px]">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">{props.spot}</div>
+ <div className="text-muted-foreground text-[12px]">
             {[props.region, props.updated, props.rating].filter(Boolean).join(" · ")}
           </div>
         </div>
         {props.summary ? (
-          <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
             {props.summary}
           </div>
         ) : null}
-        <div className="grid grid-cols-3 gap-2 text-[12px]">
+ <div className="grid grid-cols-3 gap-2 text-[12px]">
           {props.wave ? (
-            <div className="bg-muted/40 rounded-lg p-2">
-              <div className="text-muted-foreground">Wave</div>
-              <div className="text-foreground font-medium">{props.wave}</div>
+ <div className="bg-muted/40 rounded-lg p-2">
+ <div className="text-muted-foreground">Wave</div>
+ <div className="text-foreground font-medium">{props.wave}</div>
             </div>
           ) : null}
           {props.wind ? (
-            <div className="bg-muted/40 rounded-lg p-2">
-              <div className="text-muted-foreground">Wind</div>
-              <div className="text-foreground font-medium">{props.wind}</div>
+ <div className="bg-muted/40 rounded-lg p-2">
+ <div className="text-muted-foreground">Wind</div>
+ <div className="text-foreground font-medium">{props.wind}</div>
             </div>
           ) : null}
           {props.tide ? (
-            <div className="bg-muted/40 rounded-lg p-2">
-              <div className="text-muted-foreground">Tide</div>
-              <div className="text-foreground font-medium">{props.tide}</div>
+ <div className="bg-muted/40 rounded-lg p-2">
+ <div className="text-muted-foreground">Tide</div>
+ <div className="text-foreground font-medium">{props.tide}</div>
             </div>
           ) : null}
         </div>
         {props.periods && props.periods.length > 0 ? (
-          <div className="flex flex-col gap-1.5">
+ <div className="flex flex-col gap-1.5">
             {props.periods.map((period) => (
               <div
                 key={period.label}
-                className="text-muted-foreground flex justify-between gap-2 text-[12px]"
+ className="text-muted-foreground flex justify-between gap-2 text-[12px]"
               >
-                <span className="text-foreground font-medium">{period.label}</span>
+ <span className="text-foreground font-medium">{period.label}</span>
                 <span>
                   {period.wave} · {period.wind}
                 </span>
@@ -1648,36 +1606,36 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     SurfSpotPick: ({ props }) => (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
           {props.timeframe ? (
-            <div className="text-muted-foreground text-[12px]">{props.timeframe}</div>
+ <div className="text-muted-foreground text-[12px]">{props.timeframe}</div>
           ) : null}
-          <div className="text-foreground text-[15px] font-medium">
+ <div className="text-foreground text-[15px] font-medium">
             Go to {props.pick}
           </div>
           {props.reason ? (
-            <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
               {props.reason}
             </div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
           {props.options.map((option) => {
             const isPick = option.name === props.pick;
             return (
               <div
                 key={option.name}
-                className={cn(
+ className={cn(
                   "flex flex-col gap-0.5 rounded-lg border px-2.5 py-2",
                   isPick
                     ? "border-foreground/30 bg-muted/50"
                     : "border-border/50",
                 )}
               >
-                <div className="flex items-baseline justify-between gap-2">
+ <div className="flex items-baseline justify-between gap-2">
                   <span
-                    className={cn(
+ className={cn(
                       "text-[13.5px]",
                       isPick
                         ? "text-foreground font-semibold"
@@ -1688,16 +1646,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                     {isPick ? " · pick" : ""}
                   </span>
                   {option.rating ? (
-                    <span className="text-muted-foreground text-[12px]">
+ <span className="text-muted-foreground text-[12px]">
                       {option.rating}
                     </span>
                   ) : null}
                 </div>
-                <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
                   {[option.wave, option.wind].filter(Boolean).join(" · ")}
                 </div>
                 {option.note ? (
-                  <div className="text-muted-foreground text-[12px] leading-relaxed">
+ <div className="text-muted-foreground text-[12px] leading-relaxed">
                     {option.note}
                   </div>
                 ) : null}
@@ -1711,10 +1669,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const image = httpsSrc(props.image);
       const trailLevels = props.trailLevels ?? [];
       return (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-0.5">
-            <div className="text-foreground text-[15px] font-medium">{props.resort}</div>
-            <div className="text-muted-foreground text-[12px]">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">{props.resort}</div>
+ <div className="text-muted-foreground text-[12px]">
               {[props.region, props.updated].filter(Boolean).join(" · ")}
             </div>
           </div>
@@ -1723,64 +1681,64 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
             <img
               src={image}
               alt={props.resort}
-              className="border-border/50 max-h-40 w-full rounded-lg border object-cover"
+ className="border-border/50 max-h-40 w-full rounded-lg border object-cover"
             />
           ) : null}
           {props.summary ? (
-            <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
               {props.summary}
             </div>
           ) : null}
-          <div className="grid grid-cols-2 gap-2 text-[12px]">
+ <div className="grid grid-cols-2 gap-2 text-[12px]">
             {props.baseDepth ? (
               <div>
-                <div className="text-muted-foreground">Base</div>
-                <div className="text-foreground font-medium">{props.baseDepth}</div>
+ <div className="text-muted-foreground">Base</div>
+ <div className="text-foreground font-medium">{props.baseDepth}</div>
               </div>
             ) : null}
             {props.newSnow ? (
               <div>
-                <div className="text-muted-foreground">New snow</div>
-                <div className="text-foreground font-medium">{props.newSnow}</div>
+ <div className="text-muted-foreground">New snow</div>
+ <div className="text-foreground font-medium">{props.newSnow}</div>
               </div>
             ) : null}
             {props.conditions ? (
               <div>
-                <div className="text-muted-foreground">Conditions</div>
-                <div className="text-foreground font-medium">{props.conditions}</div>
+ <div className="text-muted-foreground">Conditions</div>
+ <div className="text-foreground font-medium">{props.conditions}</div>
               </div>
             ) : null}
             {props.liftsOpen ? (
               <div>
-                <div className="text-muted-foreground">Lifts</div>
-                <div className="text-foreground font-medium">{props.liftsOpen}</div>
+ <div className="text-muted-foreground">Lifts</div>
+ <div className="text-foreground font-medium">{props.liftsOpen}</div>
               </div>
             ) : null}
             {props.trailsOpen ? (
               <div>
-                <div className="text-muted-foreground">Trails</div>
-                <div className="text-foreground font-medium">{props.trailsOpen}</div>
+ <div className="text-muted-foreground">Trails</div>
+ <div className="text-foreground font-medium">{props.trailsOpen}</div>
               </div>
             ) : null}
           </div>
           {trailLevels.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="text-muted-foreground text-[12px]">Open by level</div>
-              <div className="flex flex-col gap-1.5">
+ <div className="flex flex-col gap-1.5">
+ <div className="text-muted-foreground text-[12px]">Open by level</div>
+ <div className="flex flex-col gap-1.5">
                 {trailLevels.map((entry) => {
                   const meta = snowTrailLevelMeta(entry.level);
                   return (
                     <div
                       key={entry.level}
-                      className="flex items-center justify-between gap-3 text-[13px]"
+ className="flex items-center justify-between gap-3 text-[13px]"
                     >
-                      <div className="flex items-center gap-2">
+ <div className="flex items-center gap-2">
                         <span
                           aria-hidden
-                          className="inline-flex w-5 items-center justify-start gap-0.5"
+ className="inline-flex w-5 items-center justify-start gap-0.5"
                         >
                           <span
-                            className={cn(
+ className={cn(
                               "inline-block shrink-0",
                               meta.symbol === "circle" &&
                                 "h-2.5 w-2.5 rounded-full",
@@ -1794,14 +1752,14 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                           />
                           {meta.symbol === "double-diamond" ? (
                             <span
-                              className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 rounded-[1px]"
+ className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 rounded-[1px]"
                               style={{ backgroundColor: meta.color }}
                             />
                           ) : null}
                         </span>
-                        <span className="text-foreground">{meta.label}</span>
+ <span className="text-foreground">{meta.label}</span>
                       </div>
-                      <span className="text-foreground font-medium tabular-nums">
+ <span className="text-foreground font-medium tabular-nums">
                         {formatSnowLevelCount(entry.open, entry.total)}
                       </span>
                     </div>
@@ -1814,36 +1772,36 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       );
     },
     MountainPick: ({ props }) => (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
           {props.timeframe ? (
-            <div className="text-muted-foreground text-[12px]">{props.timeframe}</div>
+ <div className="text-muted-foreground text-[12px]">{props.timeframe}</div>
           ) : null}
-          <div className="text-foreground text-[15px] font-medium">
+ <div className="text-foreground text-[15px] font-medium">
             Go to {props.pick}
           </div>
           {props.reason ? (
-            <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[13.5px] leading-relaxed">
               {props.reason}
             </div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
           {props.options.map((option) => {
             const isPick = option.name === props.pick;
             return (
               <div
                 key={option.name}
-                className={cn(
+ className={cn(
                   "flex flex-col gap-0.5 rounded-lg border px-2.5 py-2",
                   isPick
                     ? "border-foreground/30 bg-muted/50"
                     : "border-border/50",
                 )}
               >
-                <div className="flex items-baseline justify-between gap-2">
+ <div className="flex items-baseline justify-between gap-2">
                   <span
-                    className={cn(
+ className={cn(
                       "text-[13.5px]",
                       isPick
                         ? "text-foreground font-semibold"
@@ -1854,18 +1812,18 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                     {isPick ? " · pick" : ""}
                   </span>
                   {option.newSnow ? (
-                    <span className="text-muted-foreground text-[12px]">
+ <span className="text-muted-foreground text-[12px]">
                       {option.newSnow}
                     </span>
                   ) : null}
                 </div>
-                <div className="text-muted-foreground text-[12px]">
+ <div className="text-muted-foreground text-[12px]">
                   {[option.baseDepth, option.conditions, option.liftsOpen]
                     .filter(Boolean)
                     .join(" · ")}
                 </div>
                 {option.note ? (
-                  <div className="text-muted-foreground text-[12px] leading-relaxed">
+ <div className="text-muted-foreground text-[12px] leading-relaxed">
                     {option.note}
                   </div>
                 ) : null}
@@ -1876,22 +1834,22 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     DailyBrief: ({ props }) => (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
-          <div className="text-foreground text-[15px] font-medium">
+ <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">
             {props.title ?? "Daily brief"}
           </div>
           {props.date ? (
-            <div className="text-muted-foreground text-[12px]">{props.date}</div>
+ <div className="text-muted-foreground text-[12px]">{props.date}</div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-3">
           {props.stories.map((story, index) => {
             const image = httpsSrc(story.image);
             return (
               <div
                 key={`${story.headline}-${index}`}
-                className={cn(
+ className={cn(
                   "gap-2.5",
                   image ? "flex flex-row items-start" : "flex flex-col",
                 )}
@@ -1901,20 +1859,20 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                   <img
                     src={image}
                     alt=""
-                    className="border-border/50 h-14 w-14 shrink-0 rounded-lg border object-cover"
+ className="border-border/50 h-14 w-14 shrink-0 rounded-lg border object-cover"
                   />
                 ) : null}
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div className="text-foreground text-[13.5px] font-medium leading-snug">
+ <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+ <div className="text-foreground text-[13.5px] font-medium leading-snug">
                     {story.headline}
                   </div>
                   {story.dek ? (
-                    <div className="text-muted-foreground text-[12.5px] leading-relaxed">
+ <div className="text-muted-foreground text-[12.5px] leading-relaxed">
                       {story.dek}
                     </div>
                   ) : null}
                   {story.source ? (
-                    <div className="text-muted-foreground text-[11px]">{story.source}</div>
+ <div className="text-muted-foreground text-[11px]">{story.source}</div>
                   ) : null}
                 </div>
               </div>
@@ -1927,24 +1885,23 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const resolved = resolveVideoEmbed({
         src: props.src,
         provider: props.provider,
-        poster: props.poster,
-      });
+        poster: props.poster });
       if (!resolved) {
         return (
-          <div className="text-muted-foreground text-[13px]">
+ <div className="text-muted-foreground text-[13px]">
             Video needs an https URL.
           </div>
         );
       }
       return (
-        <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
           {props.title ? (
-            <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
           ) : null}
           {resolved.provider === "file" ? (
             // eslint-disable-next-line jsx-a11y/media-has-caption -- generative clips rarely ship captions
             <video
-              className="border-border/50 aspect-video w-full rounded-lg border bg-black"
+ className="border-border/50 aspect-video w-full rounded-lg border bg-black"
               src={resolved.src}
               poster={resolved.poster ?? undefined}
               controls
@@ -1954,7 +1911,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
             <iframe
               title={props.title ?? "Video"}
               src={resolved.embedUrl}
-              className="border-border/50 aspect-video w-full rounded-lg border"
+ className="border-border/50 aspect-video w-full rounded-lg border"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowFullScreen
             />
@@ -1964,10 +1921,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     },
     ...devopsWebCards,
     ...creativeWebCards,
-    ...structuredWebCards,
-  },
+    ...structuredWebCards },
   actions: {
     // Bound at render time via ActionProvider handlers in ChatJsonRender.
-    reply: async () => undefined,
-  },
-});
+    reply: async () => undefined } });

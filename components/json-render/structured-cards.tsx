@@ -202,7 +202,7 @@ export const structuredWebCards = {
                   {option.name}
                 </span>
                 {pick ? (
-                  <span className="text-muted-foreground font-mono text-[10px] uppercase">
+                  <span className="text-muted-foreground font-mono text-[10px]">
                     pick
                   </span>
                 ) : null}
@@ -259,7 +259,7 @@ export const structuredWebCards = {
     return (
       <div className="flex flex-col gap-3" data-slot="math-block">
         {props.label ? (
-          <div className="text-muted-foreground font-mono text-[11px] uppercase tracking-wide">
+          <div className="text-muted-foreground font-mono text-[11px] tracking-wide">
             {props.label}
           </div>
         ) : null}

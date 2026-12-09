@@ -7,10 +7,16 @@ import {
   Share,
   TextInput,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EllipsisIcon, ShareIcon } from "lucide-react-native";
+import {
+  CheckIcon,
+  EllipsisIcon,
+  FileTextIcon,
+  ShareIcon,
+} from "lucide-react-native";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -26,8 +32,12 @@ import {
   type EnrichedMarkdownTextInputInstance,
   type StyleState,
 } from "@/components/markdown-rich-editor";
-import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import {
+  ScreenChrome,
+  type ScreenChromeAction,
+} from "@/components/navigation/screen-chrome";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import {
@@ -50,7 +60,8 @@ import {
 import { queryKeys } from "@/src/query-client";
 
 const SAVE_DEBOUNCE_MS = 800;
-const ACCESSORY_BAR_HEIGHT = 48;
+/** Fallback until the sticky accessory reports its real height. */
+const ACCESSORY_BAR_FALLBACK_HEIGHT = 48;
 const ENRICHED_NATIVE = isEnrichedMarkdownNativeAvailable();
 const KEYBOARD_CONTROLLER_NATIVE = isKeyboardControllerAvailable();
 
@@ -101,6 +112,7 @@ export function NoteEditorScreen({
   const [hydratedId, setHydratedId] = useState<string | null>(null);
 
   const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
+  const plainBodyRef = useRef<TextInput | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
   const titleRef = useRef(title);
   const markdownRef = useRef(markdown);
@@ -109,6 +121,8 @@ export function NoteEditorScreen({
   const pendingSaveRef = useRef(false);
   const flushGenerationRef = useRef(0);
   const keyboardHeight = useSharedValue(0);
+  const accessoryPad = useSharedValue(0);
+  const measuredAccessoryHeightRef = useRef(ACCESSORY_BAR_FALLBACK_HEIGHT);
   const persistNowRef = useRef<() => Promise<boolean>>(async () => true);
 
   const noteQuery = useQuery({
@@ -145,7 +159,7 @@ export function NoteEditorScreen({
       setError(
         noteQuery.error instanceof Error
           ? noteQuery.error.message
-          : "Failed to load note.",
+          : "Failed to load document.",
       );
     }
   }, [noteQuery.error]);
@@ -223,7 +237,7 @@ export function NoteEditorScreen({
     } catch (cause) {
       if (flushGenerationRef.current === generation) {
         setError(
-          cause instanceof Error ? cause.message : "Could not save note.",
+          cause instanceof Error ? cause.message : "Could not save document.",
         );
       }
       return false;
@@ -383,11 +397,24 @@ export function NoteEditorScreen({
     keyboardOpen && (titleFocused || bodyFocused);
   const showFormatBar =
     showAccessory && ENRICHED_NATIVE && bodyFocused;
-  const accessoryPad = useSharedValue(0);
 
   useEffect(() => {
-    accessoryPad.value = showAccessory ? ACCESSORY_BAR_HEIGHT : 0;
-  }, [accessoryPad, showAccessory]);
+    accessoryPad.value = showAccessory
+      ? measuredAccessoryHeightRef.current
+      : 0;
+  }, [accessoryPad, showAccessory, showFormatBar]);
+
+  const onAccessoryLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const height = Math.ceil(event.nativeEvent.layout.height);
+      if (height <= 0) return;
+      measuredAccessoryHeightRef.current = height;
+      if (showAccessory) {
+        accessoryPad.value = height;
+      }
+    },
+    [accessoryPad, showAccessory],
+  );
 
   const editorPadStyle = useAnimatedStyle(() => {
     const kb = Math.max(0, keyboardHeight.value - restingPad);
@@ -404,6 +431,14 @@ export function NoteEditorScreen({
     }
     return { bottom: Math.max(0, keyboardHeight.value) };
   });
+
+  const focusBody = useCallback(() => {
+    if (ENRICHED_NATIVE) {
+      editorRef.current?.focus();
+      return;
+    }
+    plainBodyRef.current?.focus();
+  }, []);
 
   const dismissEditorKeyboard = useCallback(() => {
     dismissKeyboard();
@@ -430,74 +465,95 @@ export function NoteEditorScreen({
   );
 
   const confirmDelete = useCallback(() => {
-    Alert.alert("Delete note?", titleRef.current || note?.title || "Note", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          if (saveTimerRef.current) {
-            clearTimeout(saveTimerRef.current);
-            saveTimerRef.current = null;
-          }
-          void deleteNoteRequest(noteId)
-            .then(() => {
-              queryClient.removeQueries({ queryKey: queryKeys.note(noteId) });
-              queryClient.setQueryData<readonly NoteSummaryDto[]>(
-                queryKeys.notes,
-                (current) =>
-                  current
-                    ? current.filter((item) => item.id !== noteId)
-                    : current,
-              );
-              if (router.canGoBack()) router.back();
-              else router.replace("/library?kind=notes");
-            })
-            .catch((cause) => {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not delete note.",
-              );
-            });
+    Alert.alert(
+      "Delete document?",
+      titleRef.current || note?.title || "Document",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            if (saveTimerRef.current) {
+              clearTimeout(saveTimerRef.current);
+              saveTimerRef.current = null;
+            }
+            void deleteNoteRequest(noteId)
+              .then(() => {
+                queryClient.removeQueries({ queryKey: queryKeys.note(noteId) });
+                queryClient.setQueryData<readonly NoteSummaryDto[]>(
+                  queryKeys.notes,
+                  (current) =>
+                    current
+                      ? current.filter((item) => item.id !== noteId)
+                      : current,
+                );
+                if (router.canGoBack()) router.back();
+                else router.replace("/library?kind=notes");
+              })
+              .catch((cause) => {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : "Could not delete document.",
+                );
+              });
+          },
         },
-      },
-    ]);
+      ],
+    );
   }, [noteId, queryClient]);
 
   const shareNote = useCallback(() => {
-    const shareTitle = titleRef.current.trim() || note?.title || "Note";
+    const shareTitle =
+      titleRef.current.trim() || note?.title || "Document";
     const body = markdownRef.current.trim();
     const message = body ? `${shareTitle}\n\n${body}` : shareTitle;
     void Share.share({ message, title: shareTitle }).catch(() => {});
   }, []);
 
-  const headerActions = useMemo(
-    () => [
+  const headerActions = useMemo((): readonly ScreenChromeAction[] => {
+    const actions: ScreenChromeAction[] = [
       {
         label: "Share",
-        systemImage: "square.and.arrow.up" as const,
+        systemImage: "square.and.arrow.up",
         icon: ShareIcon,
         onPress: shareNote,
       },
       {
-        type: "menu" as const,
+        type: "menu",
         label: "More",
-        systemImage: "ellipsis" as const,
+        systemImage: "ellipsis",
         icon: EllipsisIcon,
         onPress: confirmDelete,
         items: [
           {
             label: "Delete",
-            systemImage: "trash" as const,
+            systemImage: "trash",
             destructive: true,
             onPress: confirmDelete,
           },
         ],
       },
-    ],
-    [confirmDelete, shareNote],
-  );
+    ];
+    if (keyboardOpen && (titleFocused || bodyFocused)) {
+      actions.push({
+        label: "Done",
+        systemImage: "checkmark",
+        icon: CheckIcon,
+        onPress: dismissEditorKeyboard,
+        separateBackground: true,
+      });
+    }
+    return actions;
+  }, [
+    bodyFocused,
+    confirmDelete,
+    dismissEditorKeyboard,
+    keyboardOpen,
+    shareNote,
+    titleFocused,
+  ]);
 
   const dateLabel = note ? formatNoteDate(note.updatedAt) : null;
   const statusLabel = error
@@ -518,7 +574,7 @@ export function NoteEditorScreen({
   if (!note) {
     return (
       <ScreenChrome
-        title="Note"
+        title="Document"
         leading="back"
         onBack={goBack}
         contentPaddingTop={0}
@@ -536,22 +592,26 @@ export function NoteEditorScreen({
 
   const loadedNote = note;
 
-  const accessoryBar = showFormatBar ? (
-    <MarkdownFormatToolbar
-      editorRef={editorRef}
-      onDone={dismissEditorKeyboard}
-      styleState={styleState}
-    />
-  ) : (
-    <View className="flex-row items-center justify-end border-t border-border/60 bg-card px-3 py-1.5">
-      <Pressable
-        accessibilityLabel="Done"
-        accessibilityRole="button"
-        className="min-h-9 items-center justify-center px-2"
-        onPress={dismissEditorKeyboard}
-      >
-        <Text className="text-sm font-semibold text-foreground">Done</Text>
-      </Pressable>
+  const accessoryBar = (
+    <View onLayout={onAccessoryLayout}>
+      {showFormatBar ? (
+        <MarkdownFormatToolbar
+          editorRef={editorRef}
+          onDone={dismissEditorKeyboard}
+          styleState={styleState}
+        />
+      ) : (
+        <View className="flex-row items-center justify-end border-t border-border/60 bg-card px-3 py-1.5">
+          <Pressable
+            accessibilityLabel="Done"
+            accessibilityRole="button"
+            className="min-h-9 items-center justify-center px-2"
+            onPress={dismissEditorKeyboard}
+          >
+            <Text className="text-sm font-semibold text-foreground">Done</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 
@@ -565,65 +625,86 @@ export function NoteEditorScreen({
     >
       <View className="flex-1">
         <Animated.View style={[{ flex: 1 }, editorPadStyle]}>
-          <View className="px-5 pt-2">
+          <View className="gap-3 px-5 pt-3">
             {error ? (
-              <Text className="mb-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <Text className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
                 {error}
               </Text>
             ) : null}
 
-            <TextInput
-              accessibilityLabel="Title"
-              className="text-foreground text-[28px] font-bold leading-9"
-              onBlur={() => {
-                setTitleFocused(false);
-                void flushPendingSave();
-              }}
-              onChangeText={onChangeTitle}
-              onFocus={() => setTitleFocused(true)}
-              placeholder="Title"
-              placeholderTextColor={placeholderColor}
-              returnKeyType="next"
-              value={title}
-            />
-
-            <View className="mt-1 mb-2 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
-              {dateLabel ? (
-                <Text variant="caption" tone="muted">
-                  {dateLabel}
-                </Text>
-              ) : null}
-              {loadedNote.projectName ? (
-                <Text variant="caption" tone="muted">
-                  · {loadedNote.projectName}
-                </Text>
-              ) : null}
-              {statusLabel ? (
-                <Text
-                  variant="caption"
-                  tone={error ? "destructive" : "muted"}
+            <View className="gap-1.5 border-b border-border/40 pb-3">
+              <View className="flex-row items-start gap-2.5">
+                <Icon
+                  as={FileTextIcon}
+                  className="mt-1.5 size-6 text-muted-foreground"
+                />
+                <TextInput
+                  accessibilityLabel="Document title"
+                  blurOnSubmit={false}
+                  className="min-h-10 flex-1 text-foreground text-[28px] font-bold leading-9"
+                  onBlur={() => {
+                    setTitleFocused(false);
+                    void flushPendingSave();
+                  }}
+                  onChangeText={onChangeTitle}
+                  onFocus={() => setTitleFocused(true)}
+                  onSubmitEditing={focusBody}
+                  placeholder="New document"
+                  placeholderTextColor={placeholderColor}
+                  returnKeyType="next"
+                  value={title}
+                />
+              </View>
+              {dateLabel || loadedNote.projectName || statusLabel ? (
+                <View
+                  className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5"
+                  style={{ marginLeft: 34 }}
                 >
-                  · {statusLabel}
-                </Text>
+                  {dateLabel ? (
+                    <Text variant="caption" tone="muted">
+                      {dateLabel}
+                    </Text>
+                  ) : null}
+                  {loadedNote.projectName ? (
+                    <Text variant="caption" tone="muted">
+                      · {loadedNote.projectName}
+                    </Text>
+                  ) : null}
+                  {statusLabel ? (
+                    <Text
+                      variant="caption"
+                      tone={error ? "destructive" : "muted"}
+                    >
+                      · {statusLabel}
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
             </View>
           </View>
 
-          <MarkdownRichEditor
-            key={loadedNote.id}
-            className="flex-1"
-            defaultValue={loadedNote.markdown}
-            editorRef={editorRef}
-            onBlur={() => {
-              setBodyFocused(false);
-              void flushPendingSave();
-            }}
-            onChangeMarkdown={onChangeMarkdown}
-            onChangeState={setStyleState}
-            onFocus={() => setBodyFocused(true)}
-            placeholder="Start writing…"
-            variant="document"
-          />
+          <Pressable
+            accessibilityLabel="Document body"
+            className="min-h-0 flex-1"
+            onPress={focusBody}
+          >
+            <MarkdownRichEditor
+              key={loadedNote.id}
+              className="flex-1"
+              defaultValue={loadedNote.markdown}
+              editorRef={editorRef}
+              plainInputRef={plainBodyRef}
+              onBlur={() => {
+                setBodyFocused(false);
+                void flushPendingSave();
+              }}
+              onChangeMarkdown={onChangeMarkdown}
+              onChangeState={setStyleState}
+              onFocus={() => setBodyFocused(true)}
+              placeholder="Start writing…"
+              variant="document"
+            />
+          </Pressable>
         </Animated.View>
 
         {showAccessory ? (

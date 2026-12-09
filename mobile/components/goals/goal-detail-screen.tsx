@@ -377,7 +377,7 @@ export function GoalDetailScreen({
 
   const deleteNote = useCallback(
     (note: GoalNoteSummaryDto) => {
-      Alert.alert("Delete note?", note.title || "Untitled", [
+      Alert.alert("Delete document?", note.title || "Untitled", [
         { text: "Cancel", style: "cancel" },
         {
           text: "Delete",
@@ -399,7 +399,7 @@ export function GoalDetailScreen({
                 setError(
                   cause instanceof Error
                     ? cause.message
-                    : "Could not delete the note.",
+                    : "Could not delete the document.",
                 );
               });
           },
@@ -432,6 +432,14 @@ export function GoalDetailScreen({
     ],
   );
 
+  const documentHref = useCallback(
+    (noteId: string) =>
+      entryFrom === "overview"
+        ? `/note/${encodeURIComponent(noteId)}`
+        : `/goals/note/${encodeURIComponent(noteId)}`,
+    [entryFrom],
+  );
+
   const createNote = useCallback(() => {
     void createNoteRequest({
       projectId: workspace?.goal.projectId ?? null,
@@ -439,20 +447,16 @@ export function GoalDetailScreen({
     })
       .then((note) => {
         void reload();
-        router.push({
-          pathname: "/notes/[id]",
-          params: {
-            id: note.id,
-            returnTo: goalReturnTo,
-          },
-        });
+        router.push(documentHref(note.id) as never);
       })
       .catch((cause) => {
         setError(
-          cause instanceof Error ? cause.message : "Could not create note.",
+          cause instanceof Error
+            ? cause.message
+            : "Could not create document.",
         );
       });
-  }, [goalId, goalReturnTo, reload, workspace?.goal.projectId]);
+  }, [documentHref, goalId, reload, workspace?.goal.projectId]);
 
   const linkExistingNote = useCallback(() => {
     void queryClient
@@ -465,10 +469,10 @@ export function GoalDetailScreen({
         const linked = new Set((workspace?.notes ?? []).map((n) => n.id));
         const available = all.filter((note) => !linked.has(note.id));
         if (available.length === 0) {
-          Alert.alert("No notes to attach", "Create a note first.");
+          Alert.alert("No documents to attach", "Create a document first.");
           return;
         }
-        Alert.alert("Attach note", undefined, [
+        Alert.alert("Attach document", undefined, [
           ...available.slice(0, 6).map((note) => ({
             text: note.title || "Untitled",
             onPress: () => {
@@ -490,7 +494,7 @@ export function GoalDetailScreen({
                   setError(
                     cause instanceof Error
                       ? cause.message
-                      : "Could not attach note.",
+                      : "Could not attach document.",
                   );
                 });
             },
@@ -500,14 +504,14 @@ export function GoalDetailScreen({
       })
       .catch((cause) => {
         setError(
-          cause instanceof Error ? cause.message : "Could not load notes.",
+          cause instanceof Error ? cause.message : "Could not load documents.",
         );
       });
   }, [goalId, queryClient, reload, workspace?.goal.projectId, workspace?.notes]);
 
   const openNoteMenu = useCallback(() => {
-    Alert.alert("Notes", undefined, [
-      { text: "New note", onPress: createNote },
+    Alert.alert("Documents", undefined, [
+      { text: "New document", onPress: createNote },
       { text: "Attach existing", onPress: linkExistingNote },
       { text: "Cancel", style: "cancel" },
     ]);
@@ -586,7 +590,7 @@ export function GoalDetailScreen({
         onPress: () => setCreateTaskOpen(true),
       },
       {
-        label: "Add note",
+        label: "Add document",
         systemImage: "note.text" as const,
         onPress: createNote,
       },
@@ -682,8 +686,8 @@ export function GoalDetailScreen({
             className={cn(
               "min-h-10 -mx-0.5 tracking-[-0.03em]",
               textVariants({
-                variant: "display",
-                weight: "semibold",
+                variant: "title",
+                weight: "regular",
                 includeSize: false,
               }),
             )}
@@ -693,11 +697,7 @@ export function GoalDetailScreen({
             onChangeText={setTitle}
             placeholder="What are you aiming for?"
             placeholderTextColor={placeholderColor}
-            style={{
-              ...TEXT_METRICS.display,
-              fontSize: 32,
-              lineHeight: 38,
-            }}
+            style={TEXT_METRICS.title}
             textAlignVertical="top"
             value={title}
           />
@@ -744,7 +744,9 @@ export function GoalDetailScreen({
         {tab === "overview" || tab === "updates" ? (
           <ScrollView
             className="flex-1"
+            automaticallyAdjustKeyboardInsets
             contentContainerStyle={{ paddingBottom: contentBottom }}
+            keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
           >
             {tab === "overview" ? (
@@ -763,7 +765,7 @@ export function GoalDetailScreen({
                 placeholderColor={placeholderColor}
                 saving={saving}
                 noteRows={goalNotes}
-                notesReturnTo={goalReturnTo}
+                documentHref={documentHref}
                 onAddNote={openNoteMenu}
                 onDeleteNote={deleteNote}
               />

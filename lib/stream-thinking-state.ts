@@ -388,6 +388,18 @@ function latestTaskLabel(events: readonly ThinkingStreamEvent[]): string | undef
 }
 
 /**
+ * Opaque pre-content waits stay quiet — no "Planning next moves" line.
+ * Concrete send labels (mail/calendar/weather/…) still surface.
+ */
+function resolvePreContentLabel(waitingLabel: string): string | undefined {
+  const trimmed = waitingLabel.trim();
+  if (!trimmed) return undefined;
+  if (trimmed === DEFAULT_THINKING_LABEL) return undefined;
+  if (trimmed === PLANNING_NEXT_MOVES_LABEL) return undefined;
+  return trimmed;
+}
+
+/**
  * Derive the live status phrase for the thinking indicator.
  * Returns `label: undefined` when the UI should yield to answer content.
  */
@@ -469,26 +481,21 @@ export function deriveLiveThinkingState(
     return { phase: "reasoning", label: reasoning };
   }
 
-  // Opaque Cursor-style wait: before any parts, or in the gap after settled
-  // tools/reasoning while the model decides the next move — but never over
-  // trailing answer text (that flash is what "responded then Planning"
-  // looks like on mobile when status stays running after the reply paints).
+  // Pre-content / inter-tool gap: stay quiet unless the send set a concrete
+  // waiting label (mail, calendar, …). Never show opaque Planning over an
+  // empty bubble, and never over trailing answer text.
   if (!hasVisibleWork(parts)) {
-    const trimmed = waitingLabel.trim();
-    const label =
-      trimmed && trimmed !== DEFAULT_THINKING_LABEL
-        ? trimmed
-        : PLANNING_NEXT_MOVES_LABEL;
-    return { phase: "pre-content", label };
+    return {
+      phase: "pre-content",
+      label: resolvePreContentLabel(waitingLabel),
+    };
   }
 
   if (!hasActiveLiveWork(parts) && !hasTrailingAnswerContent(parts)) {
-    const trimmed = waitingLabel.trim();
-    const label =
-      trimmed && trimmed !== DEFAULT_THINKING_LABEL
-        ? trimmed
-        : PLANNING_NEXT_MOVES_LABEL;
-    return { phase: "pre-content", label };
+    return {
+      phase: "pre-content",
+      label: resolvePreContentLabel(waitingLabel),
+    };
   }
 
   return { phase: "idle", label: undefined };

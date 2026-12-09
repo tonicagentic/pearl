@@ -2,12 +2,10 @@ import {
   Alert,
   Pressable,
   ScrollView,
-  View,
-} from "react-native";
+  View } from "react-native";
 import {
   BottomSheetModal,
-  type BottomSheetModal as BottomSheetModalRef,
-} from "@expo/ui/community/bottom-sheet";
+  type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community/bottom-sheet";
 import { BotIcon, CheckIcon } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,8 +16,7 @@ import { Text } from "@/components/ui/text";
 import { useActiveChat } from "@/src/chat-context";
 import {
   listConnectedAgents,
-  setChatRemoteAgent,
-} from "@/src/connected-agents-client";
+  setChatRemoteAgent } from "@/src/connected-agents-client";
 import {
   getConnectedAgentsCache,
   getRemoteAgentSelection,
@@ -27,15 +24,13 @@ import {
   setConnectedAgentsCache,
   setRemoteAgentSelection,
   subscribeConnectedAgentsCache,
-  subscribeRemoteAgentSelection,
-} from "@/src/remote-agent-selection";
+  subscribeRemoteAgentSelection } from "@/src/remote-agent-selection";
 
 const SHEET_SNAP_POINTS = ["50%"] as const;
 
 /** Composer agent switcher; hidden until at least one agent is connected. */
 export function ComposerRemoteAgentPicker({
-  disabled = false,
-}: {
+  disabled = false }: {
   disabled?: boolean;
 }) {
   const sheetRef = useRef<BottomSheetModalRef>(null);
@@ -127,10 +122,9 @@ export function ComposerRemoteAgentPicker({
           contentContainerStyle={{
             paddingBottom: Math.max(insets.bottom, 16) + 16,
             paddingHorizontal: 16,
-            gap: 4,
-          }}
+            gap: 4 }}
         >
-          <Text className="text-muted-foreground mb-2 text-xs font-medium uppercase">
+          <Text className="text-muted-foreground mb-2 text-xs font-medium">
             Agent
           </Text>
           <OptionRow
@@ -166,8 +160,7 @@ function OptionRow({
   label,
   detail,
   selected,
-  onPress,
-}: {
+  onPress }: {
   readonly label: string;
   readonly detail: string;
   readonly selected: boolean;

@@ -6,14 +6,12 @@ import { GlobeIcon, ImageIcon, MonitorIcon } from "lucide-react";
 import { ArtifactCard } from "@/components/assistant-ui/elements/artifact-card";
 import { TaskCard } from "@/components/assistant-ui/elements/task-card";
 import {
-  ToolTimeline,
-} from "@/components/assistant-ui/elements/tool-timeline";
+  ToolTimeline } from "@/components/assistant-ui/elements/tool-timeline";
 import {
   resolveToolUiPresentation,
   toolUiSurfaceLabel,
   type ToolUiPresentation,
-  type ToolUiSurface,
-} from "@/lib/dev/tool-ui-presentation";
+  type ToolUiSurface } from "@/lib/dev/tool-ui-presentation";
 import { cn } from "@/lib/utils";
 
 function surfaceTone(surface: ToolUiSurface): string {
@@ -39,14 +37,13 @@ function surfaceTone(surface: ToolUiSurface): string {
 
 function PreviewChrome({
   title,
-  children,
-}: {
+  children }: {
   title: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="border-border bg-background overflow-hidden rounded-lg border">
-      <div className="border-border bg-muted/30 text-muted-foreground border-b px-3 py-1.5 text-[10px] font-medium tracking-wide uppercase">
+      <div className="border-border bg-muted/30 text-muted-foreground border-b px-3 py-1.5 text-[10px] font-medium tracking-wide">
         {title}
       </div>
       <div className="bg-background px-3 py-3">{children}</div>
@@ -56,8 +53,7 @@ function PreviewChrome({
 
 function TimelinePreview({
   presentation,
-  toolName,
-}: {
+  toolName }: {
   presentation: ToolUiPresentation;
   toolName: string;
 }) {
@@ -72,9 +68,7 @@ function TimelinePreview({
           {
             verb: "Thought",
             chip: "",
-            detail: "Sample reasoning folded above the tools.",
-          },
-        ]}
+            detail: "Sample reasoning folded above the tools." } ]}
         visibleSteps={2}
         streaming={false}
         open={open}
@@ -181,8 +175,7 @@ function SvgPreview() {
 }
 
 function ChipPreview({
-  kind,
-}: {
+  kind }: {
   kind: "browser" | "desktop";
 }) {
   const Icon = kind === "browser" ? GlobeIcon : MonitorIcon;
@@ -229,8 +222,7 @@ function FallbackNote() {
 
 export function ToolUiPreview({
   toolName,
-  toolKind,
-}: {
+  toolKind }: {
   toolName: string;
   toolKind?: string;
 }) {
@@ -239,7 +231,7 @@ export function ToolUiPreview({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Chat UI
         </h3>
         <span
@@ -268,8 +260,7 @@ export function ToolUiPreview({
 
 function ToolUiPreviewBody({
   toolName,
-  presentation,
-}: {
+  presentation }: {
   toolName: string;
   presentation: ToolUiPresentation;
 }) {
@@ -301,8 +292,7 @@ function ToolUiPreviewBody({
 /** Compact chip for the tools list row. */
 export function ToolUiSurfaceChip({
   toolName,
-  toolKind,
-}: {
+  toolKind }: {
   toolName: string;
   toolKind?: string;
 }) {

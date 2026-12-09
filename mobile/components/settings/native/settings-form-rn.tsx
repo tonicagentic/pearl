@@ -16,8 +16,7 @@ import type {
   SettingsLabeledValueProps,
   SettingsPickerProps,
   SettingsSectionProps,
-  SettingsSecureFieldProps,
-} from "./types";
+  SettingsSecureFieldProps } from "./types";
 
 /**
  * Android / web Profile form host. Uses SheetScaffold + RN fields with the
@@ -30,23 +29,22 @@ export function SettingsForm({ children, footer }: SettingsFormProps) {
 export function SettingsSection({
   title,
   footer,
-  children,
-}: SettingsSectionProps) {
+  children }: SettingsSectionProps) {
   const borderColor = usePearlHairlineBorder();
   return (
-    <View className="gap-1.5">
+ <View className="gap-1.5">
       {title ? (
-        <Text variant="secondary" className="px-1 uppercase tracking-[0.04em]">
+ <Text variant="secondary" className="px-1">
           {title}
         </Text>
       ) : null}
       <View
-        className="overflow-hidden rounded-[18px] bg-card"
+ className="overflow-hidden rounded-[18px] bg-card"
         style={{ borderWidth: 1, borderColor }}
       >
         {children}
       </View>
-      {footer ? <View className="px-1 pt-1">{footer}</View> : null}
+ {footer ? <View className="px-1 pt-1">{footer}</View> : null}
     </View>
   );
 }
@@ -56,8 +54,7 @@ export function SettingsField({
   value,
   onChangeText,
   placeholder,
-  multiline,
-}: SettingsFieldProps) {
+  multiline }: SettingsFieldProps) {
   return (
     <FieldRow label={label}>
       <TextField
@@ -78,8 +75,7 @@ export function SettingsSecureField({
   value,
   onChangeText,
   placeholder,
-  testID,
-}: SettingsSecureFieldProps) {
+  testID }: SettingsSecureFieldProps) {
   return (
     <FieldRow label={label}>
       <TextField
@@ -105,11 +101,10 @@ export function SettingsSecureField({
 
 export function SettingsLabeledValue({
   label,
-  value,
-}: SettingsLabeledValueProps) {
+  value }: SettingsLabeledValueProps) {
   return (
     <FieldRow label={label}>
-      <Text variant="label" tone="muted" className="py-2">
+ <Text variant="label" tone="muted" className="py-2">
         {value}
       </Text>
     </FieldRow>
@@ -122,8 +117,7 @@ export function SettingsButton({
   disabled: isDisabled,
   destructive,
   hosted: _hosted,
-  testID,
-}: SettingsButtonProps) {
+  testID }: SettingsButtonProps) {
   const borderColor = usePearlHairlineBorder();
   return (
     <Pressable
@@ -132,7 +126,7 @@ export function SettingsButton({
       accessibilityLabel={label}
       disabled={isDisabled}
       onPress={onPress}
-      className={cn(
+ className={cn(
         "min-h-11 items-center justify-center overflow-hidden rounded-[18px] bg-card active:opacity-80",
         isDisabled && "opacity-50",
       )}
@@ -154,8 +148,7 @@ export function SettingsPicker({
   selection,
   options,
   optionItems,
-  onSelectionChange,
-}: SettingsPickerProps) {
+  onSelectionChange }: SettingsPickerProps) {
   const primaryForeground = useCSSVariable("--color-primary-foreground") as
     | string
     | undefined;
@@ -163,9 +156,9 @@ export function SettingsPicker({
     optionItems ??
     (options ?? []).map((option) => ({ value: option, label: option }));
   return (
-    <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
+ <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
       <Text variant="secondary">{label}</Text>
-      <View className="flex-row flex-wrap gap-2">
+ <View className="flex-row flex-wrap gap-2">
         {items.map((item) => {
           const active = selection === item.value;
           return (
@@ -173,7 +166,7 @@ export function SettingsPicker({
               key={item.value}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              className={cn(
+ className={cn(
                 "rounded-full border px-3 py-1.5",
                 active ? "border-foreground bg-foreground" : "border-border",
               )}
@@ -201,8 +194,7 @@ export function SettingsFormText({
   children,
   tone = "default",
   accessibilityLabel: a11yLabel,
-  testID,
-}: SettingsFormTextProps) {
+  testID }: SettingsFormTextProps) {
   return (
     <Text
       testID={testID}
@@ -216,7 +208,7 @@ export function SettingsFormText({
             ? "muted"
             : "default"
       }
-      className="px-1"
+ className="px-1"
     >
       {children}
     </Text>
@@ -225,13 +217,12 @@ export function SettingsFormText({
 
 function FieldRow({
   label,
-  children,
-}: {
+  children }: {
   readonly label: string;
   readonly children: ReactNode;
 }) {
   return (
-    <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
+ <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
       <Text variant="secondary">{label}</Text>
       {children}
     </View>

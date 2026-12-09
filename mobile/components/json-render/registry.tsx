@@ -9,28 +9,24 @@ import {
   chartDeltaTone,
   chartSeriesLayout,
   clampVisibleCount,
-  inferChartTrend,
-} from "../../../lib/json-render/chart";
+  inferChartTrend } from "../../../lib/json-render/chart";
 import { comparisonBarShares } from "../../../lib/json-render/comparison-bar";
 import {
   isCompactTableColumn,
-  isNumericTableColumn,
-} from "../../../lib/json-render/table";
+  isNumericTableColumn } from "../../../lib/json-render/table";
 import {
   CHORD_LIBRARY,
   findChordByName,
   initialLibraryIndex,
   mergeVoicings,
-  type ChordVoicing,
-} from "../../../lib/json-render/chord-library";
+  type ChordVoicing } from "../../../lib/json-render/chord-library";
 import {
   clampPin,
   circleOfFifthsPositions,
   guitarChordDots,
   GUITAR_FRET_COUNT,
   GUITAR_STRING_COUNT,
-  regionBarWidths,
-} from "../../../lib/json-render/diagrams";
+  regionBarWidths } from "../../../lib/json-render/diagrams";
 import {
   bookingCancelMessage,
   bookingConfirmMessage,
@@ -42,17 +38,14 @@ import {
   emailMessageDraftReplyMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
-  goalDefinitionSaveMessage,
-} from "../../../lib/json-render/reply-messages";
+  goalDefinitionSaveMessage } from "../../../lib/json-render/reply-messages";
 import {
   fetchAiSpeechUrl,
   playAudioUrl,
-  speakText,
-} from "../../../lib/json-render/speak";
+  speakText } from "../../../lib/json-render/speak";
 import {
   formatSnowLevelCount,
-  snowTrailLevelMeta,
-} from "../../../lib/json-render/snow";
+  snowTrailLevelMeta } from "../../../lib/json-render/snow";
 import { resolveVideoEmbed } from "../../../lib/json-render/video-embed";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
@@ -67,14 +60,12 @@ import Svg, {
   Line,
   Path,
   Rect,
-  Text as SvgText,
-} from "react-native-svg";
+  Text as SvgText } from "react-native-svg";
 import {
   useMemo,
   useState,
   type ComponentType,
-  type ReactNode,
-} from "react";
+  type ReactNode } from "react";
 
 type WebViewComponent = ComponentType<{
   source: { html?: string; uri?: string };
@@ -97,7 +88,7 @@ function EmbedWebView({ uri }: { readonly uri: string }) {
   const WebView = useMemo(() => loadWebView(), []);
   if (!WebView) {
     return (
-      <Text variant="caption" className="opacity-70">
+ <Text variant="caption" className="opacity-70">
         Open {uri}
       </Text>
     );
@@ -114,8 +105,7 @@ function EmbedWebView({ uri }: { readonly uri: string }) {
 function ReplyButtons({
   primary,
   secondary,
-  tertiary,
-}: {
+  tertiary }: {
   readonly primary: { readonly label: string; readonly message: string };
   readonly secondary?: { readonly label: string; readonly message: string };
   readonly tertiary?: { readonly label: string; readonly message: string };
@@ -130,10 +120,9 @@ function ReplyButtons({
       onPress={() =>
         void actions.execute({
           action: "reply",
-          params: { message: button.message },
-        })
+          params: { message: button.message } })
       }
-      className="border-border self-start rounded-full border bg-transparent px-3.5 py-2 active:opacity-80"
+ className="border-border self-start rounded-full border bg-transparent px-3.5 py-2 active:opacity-80"
     >
       <Text variant="secondary" weight="medium">
         {button.label}
@@ -141,18 +130,17 @@ function ReplyButtons({
     </Pressable>
   );
   return (
-    <View className="flex-row flex-wrap gap-2">
+ <View className="flex-row flex-wrap gap-2">
       <Pressable
         accessibilityRole="button"
         onPress={() =>
           void actions.execute({
             action: "reply",
-            params: { message: primary.message },
-          })
+            params: { message: primary.message } })
         }
-        className="bg-primary self-start rounded-full px-3.5 py-2 active:opacity-80"
+ className="bg-primary self-start rounded-full px-3.5 py-2 active:opacity-80"
       >
-        <Text variant="secondary" weight="medium" className="text-primary-foreground">
+ <Text variant="secondary" weight="medium" className="text-primary-foreground">
           {primary.label}
         </Text>
       </Pressable>
@@ -167,8 +155,7 @@ const CHORD_BOARD = {
   fill: "#E8E4DC",
   line: "#3A3A3A",
   dot: "#1A1A1A",
-  label: "#1A1A1A",
-} as const;
+  label: "#1A1A1A" } as const;
 
 function asNumber(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
@@ -182,22 +169,19 @@ function asNumber(value: unknown): number {
 const gapClass = {
   sm: "gap-2",
   md: "gap-3",
-  lg: "gap-4",
-} as const;
+  lg: "gap-4" } as const;
 
 const badgeToneClass = {
   neutral: "bg-muted",
   positive: "bg-emerald-500/15",
   negative: "bg-red-500/15",
-  warning: "bg-amber-500/15",
-} as const;
+  warning: "bg-amber-500/15" } as const;
 
 const badgeToneText = {
   neutral: undefined,
   positive: "text-emerald-700 dark:text-emerald-300",
   negative: "text-red-700 dark:text-red-300",
-  warning: "text-amber-800 dark:text-amber-200",
-} as const;
+  warning: "text-amber-800 dark:text-amber-200" } as const;
 
 type Gap = keyof typeof gapClass;
 type BadgeTone = keyof typeof badgeToneClass;
@@ -231,8 +215,7 @@ function asObjectArray(value: unknown): Record<string, unknown>[] {
 function GuitarChordDiagram({
   name,
   frets,
-  baseFret,
-}: {
+  baseFret }: {
   name: string;
   frets: readonly number[];
   baseFret: number | null;
@@ -345,8 +328,7 @@ function GuitarChordBrowser({
   name,
   frets,
   baseFret,
-  agentVoicings,
-}: {
+  agentVoicings }: {
   name: string;
   frets: number[];
   baseFret: number | null;
@@ -368,8 +350,7 @@ function GuitarChordBrowser({
         name,
         frets,
         baseFret,
-        voicings: agentVoicings,
-      });
+        voicings: agentVoicings });
     }
     return selected.voicings;
   }, [
@@ -379,8 +360,7 @@ function GuitarChordBrowser({
     matchedLibrary,
     name,
     selected.voicings,
-    usingAgentSeed,
-  ]);
+    usingAgentSeed ]);
 
   const activeVoicing =
     voicings[Math.min(voicingIndex, voicings.length - 1)] ?? voicings[0]!;
@@ -391,7 +371,7 @@ function GuitarChordBrowser({
   };
 
   return (
-    <View className="flex-col gap-2.5">
+ <View className="flex-col gap-2.5">
       <Text variant="body" weight="medium">
         {selected.name}
       </Text>
@@ -408,7 +388,7 @@ function GuitarChordBrowser({
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               onPress={() => selectChord(index)}
-              className={cn(
+ className={cn(
                 "rounded-full border px-2.5 py-1",
                 active
                   ? "border-foreground bg-foreground"
@@ -418,7 +398,7 @@ function GuitarChordBrowser({
               <Text
                 variant="caption"
                 weight="medium"
-                className={active ? "text-background" : undefined}
+ className={active ? "text-background" : undefined}
                 tone={active ? "default" : "muted"}
               >
                 {chord.name.replace(" major", "").replace(" minor", "m")}
@@ -428,7 +408,7 @@ function GuitarChordBrowser({
         })}
       </ScrollView>
       {voicings.length > 1 ? (
-        <View className="flex-row flex-wrap gap-1.5">
+ <View className="flex-row flex-wrap gap-1.5">
           {voicings.map((voicing, index) => {
             const active = index === voicingIndex;
             return (
@@ -437,7 +417,7 @@ function GuitarChordBrowser({
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 onPress={() => setVoicingIndex(index)}
-                className={cn(
+ className={cn(
                   "rounded-lg border px-2.5 py-1",
                   active
                     ? "border-foreground/40 bg-muted"
@@ -465,8 +445,7 @@ function SpeakButton({
   text,
   lang,
   audioUrl,
-  label,
-}: {
+  label }: {
   text: string;
   lang?: string | null;
   audioUrl?: string | null;
@@ -502,8 +481,7 @@ function SpeakButton({
               endpoint: `${AGENT_URL}/api/speech`,
               headers: cookie
                 ? { Authorization: `Bearer ${cookie}` }
-                : undefined,
-            }).catch(() => null);
+                : undefined }).catch(() => null);
 
             if (speechUrl) {
               try {
@@ -526,9 +504,9 @@ function SpeakButton({
           }
         })();
       }}
-      className="border-border/60 bg-muted/40 self-start flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 active:opacity-80"
+ className="border-border/60 bg-muted/40 self-start flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 active:opacity-80"
     >
-      <Icon as={Volume2Icon} className="size-3.5 text-foreground" />
+ <Icon as={Volume2Icon} className="size-3.5 text-foreground" />
       <Text variant="caption" weight="medium">
         {busy ? "Playing…" : "Play"}
       </Text>
@@ -598,7 +576,7 @@ export const chatRegistry: ComponentRegistry = {
     const gap = (element.props.gap as Gap | null | undefined) ?? "md";
     return (
       <View
-        className={cn(
+ className={cn(
           direction === "horizontal"
             ? "flex-row flex-wrap items-center"
             : "flex-col",
@@ -610,16 +588,16 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   Card: ({ element, children }) => (
-    <View className="border-border/60 bg-muted/20 flex-col gap-3 rounded-xl border px-3.5 py-3">
+ <View className="border-border/60 bg-muted/20 flex-col gap-3 rounded-xl border px-3.5 py-3">
       {(element.props.title || element.props.description) && (
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-0.5">
           {element.props.title ? (
-            <Text variant="body" weight="medium" className="leading-snug">
+ <Text variant="body" weight="medium" className="leading-snug">
               {asString(element.props.title)}
             </Text>
           ) : null}
           {element.props.description ? (
-            <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
               {asString(element.props.description)}
             </Text>
           ) : null}
@@ -628,7 +606,7 @@ export const chatRegistry: ComponentRegistry = {
       {children as ReactNode}
     </View>
   ),
-  Divider: () => <View className="bg-border/60 my-1 h-px w-full" />,
+ Divider: () => <View className="bg-border/60 my-1 h-px w-full" />,
   Heading: ({ element }) => (
     <Text
       variant={
@@ -653,9 +631,9 @@ export const chatRegistry: ComponentRegistry = {
     </Text>
   ),
   Metric: ({ element }) => (
-    <View className="min-w-[7rem] flex-col gap-0.5">
+ <View className="min-w-[7rem] flex-col gap-0.5">
       <Text variant="caption">{asString(element.props.label)}</Text>
-      <Text variant="title" className="tracking-tight">
+ <Text variant="title" className="tracking-tight">
         {asString(element.props.value)}
       </Text>
       {element.props.hint ? (
@@ -668,7 +646,7 @@ export const chatRegistry: ComponentRegistry = {
       (element.props.tone as BadgeTone | null | undefined) ?? "neutral";
     return (
       <View
-        className={cn(
+ className={cn(
           "self-start rounded-full px-2 py-0.5",
           badgeToneClass[tone] ?? badgeToneClass.neutral,
         )}
@@ -677,7 +655,7 @@ export const chatRegistry: ComponentRegistry = {
           variant="caption"
           weight="medium"
           tone={tone === "neutral" ? "muted" : "default"}
-          className={badgeToneText[tone] ?? badgeToneText.neutral}
+ className={badgeToneText[tone] ?? badgeToneText.neutral}
         >
           {asString(element.props.label)}
         </Text>
@@ -691,26 +669,26 @@ export const chatRegistry: ComponentRegistry = {
     const rightValue = asNumber(element.props.rightValue);
     const shares = comparisonBarShares(leftValue, rightValue);
     return (
-      <View className="w-full flex-col gap-1.5">
-        <View className="flex-row items-baseline justify-between gap-3">
+ <View className="w-full flex-col gap-1.5">
+ <View className="flex-row items-baseline justify-between gap-3">
           <Text variant="secondary" weight="medium">
             {leftLabel} {leftValue}%
           </Text>
-          <Text variant="secondary" weight="medium" className="text-right">
+ <Text variant="secondary" weight="medium" className="text-right">
             {rightLabel} {rightValue}%
           </Text>
         </View>
         <View
           accessibilityRole="image"
           accessibilityLabel={`${leftLabel} ${leftValue}%, ${rightLabel} ${rightValue}%`}
-          className="bg-muted h-2.5 w-full flex-row overflow-hidden rounded-full"
+ className="bg-muted h-2.5 w-full flex-row overflow-hidden rounded-full"
         >
           <View
-            className="bg-foreground/80 h-full"
+ className="bg-foreground/80 h-full"
             style={{ width: `${shares.left}%` }}
           />
           <View
-            className="bg-foreground/25 h-full"
+ className="bg-foreground/25 h-full"
             style={{ width: `${shares.right}%` }}
           />
         </View>
@@ -759,19 +737,18 @@ export const chatRegistry: ComponentRegistry = {
         ...(width != null ? { width, maxWidth: width } : null),
         ...(numericColumns[columnIndex]
           ? { textAlign: "right" as const, fontVariant: ["tabular-nums" as const] }
-          : null),
-      };
+          : null) };
     };
     return (
       <ScrollView horizontal contentContainerClassName="min-w-full">
-        <View className="flex-col">
-          <View className="border-border/50 flex-row border-b">
+ <View className="flex-col">
+ <View className="border-border/50 flex-row border-b">
             {columns.map((column, columnIndex) => (
               <Text
                 key={column}
                 variant="caption"
                 weight="medium"
-                className={cellClass(columnIndex)}
+ className={cellClass(columnIndex)}
                 style={cellStyle(columnIndex)}
               >
                 {column}
@@ -781,7 +758,7 @@ export const chatRegistry: ComponentRegistry = {
           {rows.map((row, rowIndex) => (
             <View
               key={rowIndex}
-              className={cn(
+ className={cn(
                 "border-border/40 flex-row",
                 rowIndex < rows.length - 1 && "border-b",
               )}
@@ -791,7 +768,7 @@ export const chatRegistry: ComponentRegistry = {
                   key={cellIndex}
                   variant="secondary"
                   tone="default"
-                  className={cellClass(cellIndex)}
+ className={cellClass(cellIndex)}
                   style={cellStyle(cellIndex)}
                 >
                   {cell}
@@ -812,7 +789,7 @@ export const chatRegistry: ComponentRegistry = {
         accessibilityLabel={
           typeof element.props.alt === "string" ? element.props.alt : undefined
         }
-        className="border-border/50 h-48 w-full rounded-lg border"
+ className="border-border/50 h-48 w-full rounded-lg border"
         contentFit="cover"
       />
     );
@@ -821,7 +798,7 @@ export const chatRegistry: ComponentRegistry = {
     <Pressable
       accessibilityRole="button"
       onPress={() => emit("press")}
-      className={cn(
+ className={cn(
         "self-start rounded-full px-3.5 py-2 active:opacity-80",
         element.props.variant === "outline" &&
           "border-border border bg-transparent",
@@ -834,7 +811,7 @@ export const chatRegistry: ComponentRegistry = {
         variant="secondary"
         weight="medium"
         tone="default"
-        className={cn(
+ className={cn(
           element.props.variant === "secondary" && "text-secondary-foreground",
           (element.props.variant == null ||
             element.props.variant === "default") &&
@@ -848,13 +825,13 @@ export const chatRegistry: ComponentRegistry = {
   SearchResults: ({ element }) => {
     const items = asObjectArray(element.props.items);
     return (
-      <View className="flex-col gap-2.5">
+ <View className="flex-col gap-2.5">
         {items.map((item, index) => {
           const image = httpsSrc(item.image);
           return (
             <View
               key={index}
-              className={cn(
+ className={cn(
                 "gap-2.5",
                 image ? "flex-row items-start" : "flex-col",
               )}
@@ -863,16 +840,16 @@ export const chatRegistry: ComponentRegistry = {
                 <RNImage
                   source={{ uri: image }}
                   accessibilityLabel={asString(item.title)}
-                  className="border-border/50 h-16 w-16 shrink-0 rounded-lg border"
+ className="border-border/50 h-16 w-16 shrink-0 rounded-lg border"
                   contentFit="cover"
                 />
               ) : null}
-              <View className="min-w-0 flex-1 flex-col gap-0.5">
-                <Text variant="body" weight="medium" className="leading-snug">
+ <View className="min-w-0 flex-1 flex-col gap-0.5">
+ <Text variant="body" weight="medium" className="leading-snug">
                   {asString(item.title)}
                 </Text>
                 {item.detail ? (
-                  <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
                     {asString(item.detail)}
                   </Text>
                 ) : null}
@@ -893,7 +870,7 @@ export const chatRegistry: ComponentRegistry = {
       ? asString(element.props.address)
       : null;
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
@@ -902,27 +879,26 @@ export const chatRegistry: ComponentRegistry = {
         {address ? (
           <Text variant="secondary">{address}</Text>
         ) : null}
-        <View className="border-border/60 bg-muted/30 relative h-40 w-full overflow-hidden rounded-lg border">
-          <View className="bg-border/40 absolute top-1/3 right-0 left-0 h-px" />
-          <View className="bg-border/40 absolute top-0 bottom-0 left-1/2 w-px" />
+ <View className="border-border/60 bg-muted/30 relative h-40 w-full overflow-hidden rounded-lg border">
+ <View className="bg-border/40 absolute top-1/3 right-0 left-0 h-px" />
+ <View className="bg-border/40 absolute top-0 bottom-0 left-1/2 w-px" />
           {pins.map((pin, index) => {
             const x = clampPin(asNumber(pin.x));
             const y = clampPin(asNumber(pin.y));
             return (
               <View
                 key={index}
-                className="absolute items-center"
+ className="absolute items-center"
                 style={{
                   left: `${x}%`,
                   top: `${y}%`,
-                  transform: [{ translateX: -8 }, { translateY: -16 }],
-                }}
+                  transform: [{ translateX: -8 }, { translateY: -16 }] }}
               >
-                <View className="bg-foreground h-3.5 w-3.5 rounded-full border-2 border-background" />
+ <View className="bg-foreground h-3.5 w-3.5 rounded-full border-2 border-background" />
                 <Text
                   variant="caption"
                   weight="medium"
-                  className="bg-background/90 mt-0.5 max-w-[5.5rem] rounded px-1"
+ className="bg-background/90 mt-0.5 max-w-[5.5rem] rounded px-1"
                   numberOfLines={1}
                 >
                   {asString(pin.label)}
@@ -932,7 +908,7 @@ export const chatRegistry: ComponentRegistry = {
           })}
         </View>
         {pins.some((pin) => pin.detail) ? (
-          <View className="flex-col gap-1">
+ <View className="flex-col gap-1">
             {pins.map((pin, index) =>
               pin.detail ? (
                 <Text key={index} variant="caption">
@@ -949,22 +925,22 @@ export const chatRegistry: ComponentRegistry = {
     const bullets = asStringArray(element.props.bullets);
     const sources = asStringArray(element.props.sources);
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         {element.props.kicker ? (
-          <Text variant="caption" weight="medium" className="uppercase tracking-wide">
+ <Text variant="caption" weight="medium" >
             {asString(element.props.kicker)}
           </Text>
         ) : null}
-        <Text variant="label" weight="medium" className="leading-snug">
+ <Text variant="label" weight="medium" className="leading-snug">
           {asString(element.props.headline)}
         </Text>
         {element.props.dek ? (
-          <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
             {asString(element.props.dek)}
           </Text>
         ) : null}
         {bullets.length > 0 ? (
-          <View className="flex-col gap-1">
+ <View className="flex-col gap-1">
             {bullets.map((bullet, index) => (
               <Text key={index} variant="secondary">
                 • {bullet}
@@ -973,11 +949,11 @@ export const chatRegistry: ComponentRegistry = {
           </View>
         ) : null}
         {sources.length > 0 ? (
-          <View className="flex-row flex-wrap gap-1.5">
+ <View className="flex-row flex-wrap gap-1.5">
             {sources.map((source) => (
               <View
                 key={source}
-                className="bg-muted self-start rounded-full px-2 py-0.5"
+ className="bg-muted self-start rounded-full px-2 py-0.5"
               >
                 <Text variant="caption" weight="medium" tone="muted">
                   {source}
@@ -994,12 +970,12 @@ export const chatRegistry: ComponentRegistry = {
     const sections = asObjectArray(element.props.sections);
     const image = httpsSrc(element.props.image);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-1">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-1">
           <Text variant="label" weight="medium">
             {asString(element.props.title)}
           </Text>
-          <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
             {asString(element.props.lead)}
           </Text>
         </View>
@@ -1007,18 +983,18 @@ export const chatRegistry: ComponentRegistry = {
           <RNImage
             source={{ uri: image }}
             accessibilityLabel={asString(element.props.title)}
-            className="border-border/50 h-40 w-full rounded-lg border"
+ className="border-border/50 h-40 w-full rounded-lg border"
             contentFit="cover"
           />
         ) : null}
         {infobox.length > 0 ? (
-          <View className="border-border/60 bg-muted/30 flex-col gap-1.5 rounded-lg border px-2.5 py-2">
+ <View className="border-border/60 bg-muted/30 flex-col gap-1.5 rounded-lg border px-2.5 py-2">
             {infobox.map((pair, index) => (
-              <View key={index} className="flex-row justify-between gap-3">
+ <View key={index} className="flex-row justify-between gap-3">
                 <Text variant="caption" weight="medium">
                   {asString(pair.label)}
                 </Text>
-                <Text variant="caption" className="flex-1 text-right">
+ <Text variant="caption" className="flex-1 text-right">
                   {asString(pair.value)}
                 </Text>
               </View>
@@ -1026,11 +1002,11 @@ export const chatRegistry: ComponentRegistry = {
           </View>
         ) : null}
         {sections.map((section, index) => (
-          <View key={index} className="flex-col gap-0.5">
+ <View key={index} className="flex-col gap-0.5">
             <Text variant="body" weight="medium">
               {asString(section.heading)}
             </Text>
-            <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
               {asString(section.body)}
             </Text>
           </View>
@@ -1049,14 +1025,14 @@ export const chatRegistry: ComponentRegistry = {
     const audio =
       typeof element.props.audio === "string" ? element.props.audio : null;
     return (
-      <View className="flex-col gap-2">
-        <View className="flex-row items-start justify-between gap-3">
-          <View className="min-w-0 flex-1 flex-col gap-1">
+ <View className="flex-col gap-2">
+ <View className="flex-row items-start justify-between gap-3">
+ <View className="min-w-0 flex-1 flex-col gap-1">
             <Text variant="label" weight="medium">
               {word}
             </Text>
             {element.props.ipa ? (
-              <Text variant="body" className="tracking-wide">
+ <Text variant="body" >
                 /{asString(element.props.ipa)}/
               </Text>
             ) : null}
@@ -1085,13 +1061,13 @@ export const chatRegistry: ComponentRegistry = {
     const audio =
       typeof element.props.audio === "string" ? element.props.audio : null;
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         <Text variant="caption" weight="medium" tone="muted">
           {asString(element.props.sourceLanguage)} →{" "}
           {asString(element.props.targetLanguage)}
         </Text>
-        <View className="flex-row items-start justify-between gap-3">
-          <View className="min-w-0 flex-1 flex-col gap-1.5">
+ <View className="flex-row items-start justify-between gap-3">
+ <View className="min-w-0 flex-1 flex-col gap-1.5">
             <Text variant="label" weight="medium">
               {asString(element.props.phrase)}
             </Text>
@@ -1132,8 +1108,7 @@ export const chatRegistry: ComponentRegistry = {
               ? item.frets.map(asNumber)
               : frets) as ChordVoicing["frets"],
             baseFret:
-              item.baseFret == null ? null : asNumber(item.baseFret),
-          }))
+              item.baseFret == null ? null : asNumber(item.baseFret) }))
       : null;
     return (
       <GuitarChordBrowser
@@ -1152,18 +1127,18 @@ export const chatRegistry: ComponentRegistry = {
         ? element.props.highlightKey
         : null;
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         {element.props.title ? (
           <Text variant="body" weight="medium">
             {asString(element.props.title)}
           </Text>
         ) : null}
         {progression.length > 0 ? (
-          <View className="flex-row flex-wrap gap-1.5">
+ <View className="flex-row flex-wrap gap-1.5">
             {progression.map((roman, index) => (
               <View
                 key={`${roman}-${index}`}
-                className="bg-muted rounded-lg px-2.5 py-1"
+ className="bg-muted rounded-lg px-2.5 py-1"
               >
                 <Text variant="body" weight="medium">
                   {roman}
@@ -1181,15 +1156,15 @@ export const chatRegistry: ComponentRegistry = {
     const widths = regionBarWidths(regions.map((r) => asNumber(r.value)));
     const unit = element.props.unit ? asString(element.props.unit) : "%";
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         {element.props.title ? (
           <Text variant="body" weight="medium">
             {asString(element.props.title)}
           </Text>
         ) : null}
         {regions.map((region, index) => (
-          <View key={index} className="flex-col gap-1">
-            <View className="flex-row items-baseline justify-between gap-2">
+ <View key={index} className="flex-col gap-1">
+ <View className="flex-row items-baseline justify-between gap-2">
               <Text variant="secondary" weight="medium">
                 {asString(region.label)}
               </Text>
@@ -1199,9 +1174,9 @@ export const chatRegistry: ComponentRegistry = {
                 {region.hint ? ` · ${asString(region.hint)}` : ""}
               </Text>
             </View>
-            <View className="bg-muted h-2 w-full overflow-hidden rounded-full">
+ <View className="bg-muted h-2 w-full overflow-hidden rounded-full">
               <View
-                className="bg-foreground/70 h-full rounded-full"
+ className="bg-foreground/70 h-full rounded-full"
                 style={{ width: `${widths[index] ?? 0}%` }}
               />
             </View>
@@ -1213,22 +1188,22 @@ export const chatRegistry: ComponentRegistry = {
   Explainer: ({ element }) => {
     const steps = asObjectArray(element.props.steps);
     return (
-      <View className="flex-col gap-2.5">
+ <View className="flex-col gap-2.5">
         <Text variant="body" weight="medium">
           {asString(element.props.title)}
         </Text>
         {steps.map((step, index) => (
-          <View key={index} className="flex-row gap-2.5">
-            <View className="bg-muted h-6 w-6 items-center justify-center rounded-full">
+ <View key={index} className="flex-row gap-2.5">
+ <View className="bg-muted h-6 w-6 items-center justify-center rounded-full">
               <Text variant="caption" weight="medium">
                 {index + 1}
               </Text>
             </View>
-            <View className="flex-1 flex-col gap-0.5">
+ <View className="flex-1 flex-col gap-0.5">
               <Text variant="secondary" weight="medium">
                 {asString(step.heading)}
               </Text>
-              <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
                 {asString(step.body)}
               </Text>
             </View>
@@ -1241,12 +1216,12 @@ export const chatRegistry: ComponentRegistry = {
     const ingredients = asStringArray(element.props.ingredients);
     const method = asStringArray(element.props.method);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {asString(element.props.title)}
           </Text>
-          <View className="flex-row flex-wrap gap-2">
+ <View className="flex-row flex-wrap gap-2">
             {element.props.time ? (
               <Text variant="caption">{asString(element.props.time)}</Text>
             ) : null}
@@ -1255,7 +1230,7 @@ export const chatRegistry: ComponentRegistry = {
             ) : null}
           </View>
         </View>
-        <View className="flex-col gap-1">
+ <View className="flex-col gap-1">
           <Text variant="secondary" weight="medium">
             Ingredients
           </Text>
@@ -1265,12 +1240,12 @@ export const chatRegistry: ComponentRegistry = {
             </Text>
           ))}
         </View>
-        <View className="flex-col gap-1.5">
+ <View className="flex-col gap-1.5">
           <Text variant="secondary" weight="medium">
             Method
           </Text>
           {method.map((step, index) => (
-            <Text key={index} variant="secondary" className="leading-relaxed">
+ <Text key={index} variant="secondary" className="leading-relaxed">
               {index + 1}. {step}
             </Text>
           ))}
@@ -1308,15 +1283,15 @@ export const chatRegistry: ComponentRegistry = {
         ? element.props.variant
         : "area";
     return (
-      <View className="flex-col gap-2">
-        <View className="flex-row items-baseline justify-between gap-2">
-          <Text variant="caption" className="uppercase tracking-wide">
+ <View className="flex-col gap-2">
+ <View className="flex-row items-baseline justify-between gap-2">
+ <Text variant="caption" >
             {asString(element.props.label)}
           </Text>
           {delta ? (
             <Text
               variant="caption"
-              className={cn(
+ className={cn(
                 tone === "positive" && "text-emerald-600",
                 tone === "negative" && "text-red-600",
               )}
@@ -1325,7 +1300,7 @@ export const chatRegistry: ComponentRegistry = {
             </Text>
           ) : null}
         </View>
-        <Text variant="body" weight="semibold" className="text-2xl">
+ <Text variant="body" weight="semibold" className="text-2xl">
           {asString(element.props.value)}
         </Text>
         <Svg width="100%" height={72} viewBox="0 0 240 72">
@@ -1377,8 +1352,8 @@ export const chatRegistry: ComponentRegistry = {
           );
     const visible = rows.slice(0, visibleCount);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {asString(element.props.title)}
           </Text>
@@ -1386,22 +1361,22 @@ export const chatRegistry: ComponentRegistry = {
             <Text variant="caption">{asString(element.props.subtitle)}</Text>
           ) : null}
         </View>
-        <View className="flex-col">
+ <View className="flex-col">
           {visible.map((row, index) => (
             <View
               key={asString(row.label)}
-              className={cn(
+ className={cn(
                 "flex-row items-baseline justify-between gap-3 py-1.5",
                 index > 0 && "border-border/60 border-t",
               )}
             >
-              <Text variant="caption" className="font-mono">
+ <Text variant="caption" className="font-mono">
                 {asString(row.label)}
               </Text>
               <Text
                 variant="secondary"
                 weight={row.emphasis ? "semibold" : "regular"}
-                className="text-right"
+ className="text-right"
               >
                 {asString(row.value)}
               </Text>
@@ -1412,7 +1387,7 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   MermaidDiagram: ({ element }) => (
-    <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
       {element.props.title ? (
         <Text variant="body" weight="medium">
           {asString(element.props.title)}
@@ -1428,30 +1403,30 @@ export const chatRegistry: ComponentRegistry = {
   FlightTracker: ({ element }) => {
     const progress = Math.max(0, Math.min(100, asNumber(element.props.progress)));
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-row justify-between">
+ <View className="flex-col gap-3">
+ <View className="flex-row justify-between">
           <Text variant="caption">
             {asString(element.props.airline)} ·{" "}
             {asString(element.props.flightNumber)}
           </Text>
           <Text variant="caption">{asString(element.props.status)}</Text>
         </View>
-        <View className="flex-row items-center justify-between gap-3">
-          <Text variant="body" weight="semibold" className="text-3xl">
+ <View className="flex-row items-center justify-between gap-3">
+ <Text variant="body" weight="semibold" className="text-3xl">
             {asString(element.props.origin)}
           </Text>
           <Text variant="caption">✈</Text>
-          <Text variant="body" weight="semibold" className="text-3xl">
+ <Text variant="body" weight="semibold" className="text-3xl">
             {asString(element.props.destination)}
           </Text>
         </View>
-        <View className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
+ <View className="bg-muted h-1.5 w-full overflow-hidden rounded-full">
           <View
-            className="h-full rounded-full bg-blue-500"
+ className="h-full rounded-full bg-blue-500"
             style={{ width: `${progress}%` }}
           />
         </View>
-        <View className="flex-row justify-between">
+ <View className="flex-row justify-between">
           <Text variant="caption">{asString(element.props.elapsed)}</Text>
           <Text variant="caption">{asString(element.props.remaining)}</Text>
         </View>
@@ -1459,9 +1434,9 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   CalendarEvent: ({ element }) => (
-    <View className="flex-col gap-1.5">
+ <View className="flex-col gap-1.5">
       <Text variant="caption">{asString(element.props.date)}</Text>
-      <Text variant="body" weight="medium" className="text-[17px]">
+ <Text variant="body" weight="medium" className="text-[17px]">
         {asString(element.props.title)}
       </Text>
       <Text variant="secondary">
@@ -1476,28 +1451,28 @@ export const chatRegistry: ComponentRegistry = {
     const events = asObjectArray(element.props.events);
     const title = asString(element.props.title);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-row items-center gap-3">
-          <Text variant="body" weight="semibold" className="text-3xl">
+ <View className="flex-col gap-3">
+ <View className="flex-row items-center gap-3">
+ <Text variant="body" weight="semibold" className="text-3xl">
             {asString(element.props.day)}
           </Text>
-          <View className="flex-col">
+ <View className="flex-col">
             <Text variant="secondary" weight="semibold">
               {asString(element.props.month)}
             </Text>
             <Text variant="caption">{asString(element.props.weekday)}</Text>
           </View>
         </View>
-        <View className="border-border/60 border-t" />
+ <View className="border-border/60 border-t" />
         {events.length > 0 ? (
-          <View className="flex-col gap-2.5">
+ <View className="flex-col gap-2.5">
             {events.map((event, index) => (
               <View
                 key={`${asString(event.title)}-${index}`}
-                className="flex-row items-center gap-3"
+ className="flex-row items-center gap-3"
               >
-                <View className="bg-foreground/50 h-8 w-0.5 rounded-full" />
-                <View className="min-w-0 flex-1 flex-col">
+ <View className="bg-foreground/50 h-8 w-0.5 rounded-full" />
+ <View className="min-w-0 flex-1 flex-col">
                   <Text variant="secondary" weight="medium">
                     {asString(event.title)}
                   </Text>
@@ -1506,7 +1481,7 @@ export const chatRegistry: ComponentRegistry = {
                 {event.tag ? (
                   <Text
                     variant="caption"
-                    className="bg-muted rounded-full px-2 py-0.5"
+ className="bg-muted rounded-full px-2 py-0.5"
                   >
                     {asString(event.tag)}
                   </Text>
@@ -1515,7 +1490,7 @@ export const chatRegistry: ComponentRegistry = {
             ))}
           </View>
         ) : (
-          <View className="flex-col gap-0.5">
+ <View className="flex-col gap-0.5">
             <Text variant="secondary" weight="medium">
               {title}
             </Text>
@@ -1545,13 +1520,10 @@ export const chatRegistry: ComponentRegistry = {
               calendarId:
                 element.props.calendarId == null
                   ? null
-                  : asString(element.props.calendarId),
-            }),
-          }}
+                  : asString(element.props.calendarId) }) }}
           secondary={{
             label: "Discard",
-            message: createEventDiscardMessage(title),
-          }}
+            message: createEventDiscardMessage(title) }}
         />
       </View>
     );
@@ -1570,26 +1542,26 @@ export const chatRegistry: ComponentRegistry = {
         : asString(element.props.projectName);
     const filing = projectName?.trim() ? projectName.trim() : "Standalone";
     return (
-      <View className="flex-col gap-3">
-        <Text variant="caption" weight="medium" className="uppercase tracking-wide">
+ <View className="flex-col gap-3">
+ <Text variant="caption" weight="medium" >
           Goal
         </Text>
         <Text variant="body" weight="semibold">
           {title}
         </Text>
         {notes ? (
-          <View className="flex-col gap-0.5">
+ <View className="flex-col gap-0.5">
             <Text variant="caption">Done looks like</Text>
             <Text variant="secondary">{notes}</Text>
           </View>
         ) : null}
         {targetDate ? (
-          <View className="flex-col gap-0.5">
+ <View className="flex-col gap-0.5">
             <Text variant="caption">Target</Text>
             <Text variant="secondary">{targetDate}</Text>
           </View>
         ) : null}
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-0.5">
           <Text variant="caption">Filed</Text>
           <Text variant="secondary">{filing}</Text>
         </View>
@@ -1600,17 +1572,13 @@ export const chatRegistry: ComponentRegistry = {
               title,
               notes,
               targetDate,
-              projectName,
-            }),
-          }}
+              projectName }) }}
           secondary={{
             label: "Change something",
-            message: goalDefinitionChangeMessage(title),
-          }}
+            message: goalDefinitionChangeMessage(title) }}
           tertiary={{
             label: "Discard",
-            message: goalDefinitionDiscardMessage(title),
-          }}
+            message: goalDefinitionDiscardMessage(title) }}
         />
       </View>
     );
@@ -1618,8 +1586,8 @@ export const chatRegistry: ComponentRegistry = {
   GoalList: ({ element }) => {
     const items = asObjectArray(element.props.items);
     return (
-      <View className="flex-col gap-2">
-        <Text variant="caption" weight="medium" className="uppercase tracking-wide">
+ <View className="flex-col gap-2">
+ <Text variant="caption" weight="medium" >
           Working toward
         </Text>
         {items.map((item, index) => {
@@ -1628,14 +1596,13 @@ export const chatRegistry: ComponentRegistry = {
           const meta = [
             asString(item.projectName).trim() || "Standalone",
             item.targetDate ? `Target ${asString(item.targetDate)}` : null,
-            done ? "Done" : null,
-          ]
+            done ? "Done" : null ]
             .filter(Boolean)
             .join(" · ");
           return (
             <View
               key={`${asString(item.title)}-${index}`}
-              className={
+ className={
                 index === 0
                   ? "flex-col gap-0.5"
                   : "border-border/50 flex-col gap-0.5 border-t pt-2"
@@ -1645,7 +1612,7 @@ export const chatRegistry: ComponentRegistry = {
                 variant="body"
                 weight="medium"
                 tone={done ? "muted" : "default"}
-                className={done ? "line-through" : undefined}
+ className={done ? "line-through" : undefined}
               >
                 {asString(item.title)}
               </Text>
@@ -1666,11 +1633,11 @@ export const chatRegistry: ComponentRegistry = {
         ? element.props.seating
         : null;
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         <Text variant="body" weight="medium">
           {restaurant ? `Reserve · ${restaurant}` : "Reserve a table"}
         </Text>
-        <View className="flex-col gap-1">
+ <View className="flex-col gap-1">
           {element.props.name ? (
             <Text variant="secondary">
               Name · {asString(element.props.name)}
@@ -1704,13 +1671,10 @@ export const chatRegistry: ComponentRegistry = {
               reminder:
                 element.props.reminder == null
                   ? null
-                  : Boolean(element.props.reminder),
-            }),
-          }}
+                  : Boolean(element.props.reminder) }) }}
           secondary={{
             label: "Cancel",
-            message: bookingCancelMessage(restaurant),
-          }}
+            message: bookingCancelMessage(restaurant) }}
         />
       </View>
     );
@@ -1738,13 +1702,13 @@ export const chatRegistry: ComponentRegistry = {
           : null;
     const unread = element.props.unread === true;
     return (
-      <View className="flex-col gap-3">
-        <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
-          <View className="flex-row items-baseline gap-1.5">
+ <View className="flex-col gap-3">
+ <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
+ <View className="flex-row items-baseline gap-1.5">
             {unread ? (
-              <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
+ <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
             ) : null}
-            <Text variant="caption" className="min-w-0 flex-1">
+ <Text variant="caption" className="min-w-0 flex-1">
               From {from}
             </Text>
             {date ? <Text variant="caption">{date}</Text> : null}
@@ -1754,7 +1718,7 @@ export const chatRegistry: ComponentRegistry = {
             {subject}
           </Text>
           {body ? (
-            <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
               {body}
             </Text>
           ) : null}
@@ -1767,9 +1731,7 @@ export const chatRegistry: ComponentRegistry = {
               threadId,
               messageId,
               from,
-              subject,
-            }),
-          }}
+              subject }) }}
         />
       </View>
     );
@@ -1787,25 +1749,24 @@ export const chatRegistry: ComponentRegistry = {
       subject: item.subject == null ? null : asString(item.subject),
       snippet: item.snippet == null ? null : asString(item.snippet),
       date: item.date == null ? null : asString(item.date),
-      unread: item.unread === true,
-    }));
+      unread: item.unread === true }));
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         {header ? <Text variant="caption">{header}</Text> : null}
-        <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
           {items.map((item) => (
             <View
               key={`${item.accountId}:${item.threadId}`}
-              className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+ className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
             >
-              <View className="flex-row items-baseline gap-1.5">
+ <View className="flex-row items-baseline gap-1.5">
                 {item.unread ? (
-                  <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
+ <View className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full" />
                 ) : null}
                 <Text
                   variant="caption"
                   weight="medium"
-                  className="min-w-0 flex-1"
+ className="min-w-0 flex-1"
                 >
                   {item.from ?? "Unknown"}
                 </Text>
@@ -1817,7 +1778,7 @@ export const chatRegistry: ComponentRegistry = {
                 {item.subject ?? item.threadId}
               </Text>
               {item.snippet ? (
-                <Text variant="caption" className="leading-relaxed" numberOfLines={2}>
+ <Text variant="caption" className="leading-relaxed" numberOfLines={2}>
                   {item.snippet}
                 </Text>
               ) : null}
@@ -1841,30 +1802,27 @@ export const chatRegistry: ComponentRegistry = {
       threadId:
         element.props.threadId == null
           ? null
-          : asString(element.props.threadId),
-    };
+          : asString(element.props.threadId) };
     return (
-      <View className="flex-col gap-3">
-        <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
+ <View className="flex-col gap-3">
+ <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
           <Text variant="caption">To {draft.to}</Text>
           {draft.cc ? <Text variant="caption">Cc {draft.cc}</Text> : null}
           {draft.bcc ? <Text variant="caption">Bcc {draft.bcc}</Text> : null}
           <Text variant="body" weight="medium">
             {draft.subject}
           </Text>
-          <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
             {draft.body}
           </Text>
         </View>
         <ReplyButtons
           primary={{
             label: "Send",
-            message: emailDraftSendMessage(draft),
-          }}
+            message: emailDraftSendMessage(draft) }}
           secondary={{
             label: "Save draft",
-            message: emailDraftSaveMessage(draft),
-          }}
+            message: emailDraftSaveMessage(draft) }}
         />
       </View>
     );
@@ -1878,24 +1836,23 @@ export const chatRegistry: ComponentRegistry = {
           ? ("mark_read" as const)
           : ("archive" as const),
       subject: item.subject == null ? null : asString(item.subject),
-      from: item.from == null ? null : asString(item.from),
-    }));
+      from: item.from == null ? null : asString(item.from) }));
     return (
-      <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
         <Text variant="body" weight="medium">
           {items.length} thread{items.length === 1 ? "" : "s"}
         </Text>
-        <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
           {items.map((item) => (
             <View
               key={`${item.accountId}:${item.threadId}`}
-              className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
+ className="border-border/50 flex-col gap-0.5 rounded-lg border px-2.5 py-2"
             >
-              <View className="flex-row items-baseline gap-1.5">
+ <View className="flex-row items-baseline gap-1.5">
                 <Text
                   variant="caption"
                   weight="medium"
-                  className="min-w-0 flex-1"
+ className="min-w-0 flex-1"
                 >
                   {item.from ?? "Unknown"}
                 </Text>
@@ -1912,8 +1869,7 @@ export const chatRegistry: ComponentRegistry = {
         <ReplyButtons
           primary={{
             label: "Confirm batch",
-            message: emailBatchConfirmMessage(items),
-          }}
+            message: emailBatchConfirmMessage(items) }}
         />
       </View>
     );
@@ -1921,8 +1877,8 @@ export const chatRegistry: ComponentRegistry = {
   SurfReport: ({ element }) => {
     const periods = asObjectArray(element.props.periods);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {asString(element.props.spot)}
           </Text>
@@ -1934,13 +1890,13 @@ export const chatRegistry: ComponentRegistry = {
           </Text>
         </View>
         {element.props.summary ? (
-          <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
             {asString(element.props.summary)}
           </Text>
         ) : null}
-        <View className="flex-row flex-wrap gap-2">
+ <View className="flex-row flex-wrap gap-2">
           {element.props.wave ? (
-            <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
+ <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
               <Text variant="caption">Wave</Text>
               <Text variant="secondary" weight="medium">
                 {asString(element.props.wave)}
@@ -1948,7 +1904,7 @@ export const chatRegistry: ComponentRegistry = {
             </View>
           ) : null}
           {element.props.wind ? (
-            <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
+ <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
               <Text variant="caption">Wind</Text>
               <Text variant="secondary" weight="medium">
                 {asString(element.props.wind)}
@@ -1956,7 +1912,7 @@ export const chatRegistry: ComponentRegistry = {
             </View>
           ) : null}
           {element.props.tide ? (
-            <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
+ <View className="bg-muted/40 min-w-[30%] flex-1 rounded-lg p-2">
               <Text variant="caption">Tide</Text>
               <Text variant="secondary" weight="medium">
                 {asString(element.props.tide)}
@@ -1965,11 +1921,11 @@ export const chatRegistry: ComponentRegistry = {
           ) : null}
         </View>
         {periods.length > 0 ? (
-          <View className="flex-col gap-1.5">
+ <View className="flex-col gap-1.5">
             {periods.map((period) => (
               <View
                 key={asString(period.label)}
-                className="flex-row justify-between gap-2"
+ className="flex-row justify-between gap-2"
               >
                 <Text variant="secondary" weight="medium">
                   {asString(period.label)}
@@ -1988,8 +1944,8 @@ export const chatRegistry: ComponentRegistry = {
     const pick = asString(element.props.pick);
     const options = asObjectArray(element.props.options);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           {element.props.timeframe ? (
             <Text variant="caption">{asString(element.props.timeframe)}</Text>
           ) : null}
@@ -1997,24 +1953,24 @@ export const chatRegistry: ComponentRegistry = {
             Go to {pick}
           </Text>
           {element.props.reason ? (
-            <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
               {asString(element.props.reason)}
             </Text>
           ) : null}
         </View>
-        <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
           {options.map((option) => {
             const name = asString(option.name);
             const isPick = name === pick;
             return (
               <View
                 key={name}
-                className={cn(
+ className={cn(
                   "flex-col gap-0.5 rounded-lg border px-2.5 py-2",
                   isPick ? "border-foreground/30 bg-muted/50" : "border-border/50",
                 )}
               >
-                <View className="flex-row items-baseline justify-between gap-2">
+ <View className="flex-row items-baseline justify-between gap-2">
                   <Text variant="secondary" weight={isPick ? "semibold" : "medium"}>
                     {name}
                     {isPick ? " · pick" : ""}
@@ -2030,7 +1986,7 @@ export const chatRegistry: ComponentRegistry = {
                     .join(" · ")}
                 </Text>
                 {option.note ? (
-                  <Text variant="caption" className="leading-relaxed">
+ <Text variant="caption" className="leading-relaxed">
                     {asString(option.note)}
                   </Text>
                 ) : null}
@@ -2045,8 +2001,8 @@ export const chatRegistry: ComponentRegistry = {
     const image = httpsSrc(element.props.image);
     const trailLevels = asObjectArray(element.props.trailLevels);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {asString(element.props.resort)}
           </Text>
@@ -2061,16 +2017,16 @@ export const chatRegistry: ComponentRegistry = {
           <RNImage
             source={{ uri: image }}
             accessibilityLabel={asString(element.props.resort)}
-            className="border-border/50 h-40 w-full rounded-lg border"
+ className="border-border/50 h-40 w-full rounded-lg border"
             contentFit="cover"
           />
         ) : null}
         {element.props.summary ? (
-          <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
             {asString(element.props.summary)}
           </Text>
         ) : null}
-        <View className="flex-row flex-wrap gap-x-4 gap-y-2">
+ <View className="flex-row flex-wrap gap-x-4 gap-y-2">
           {element.props.baseDepth ? (
             <View>
               <Text variant="caption">Base</Text>
@@ -2113,7 +2069,7 @@ export const chatRegistry: ComponentRegistry = {
           ) : null}
         </View>
         {trailLevels.length > 0 ? (
-          <View className="flex-col gap-1.5">
+ <View className="flex-col gap-1.5">
             <Text variant="caption">Open by level</Text>
             {trailLevels.map((entry) => {
               const level = asString(entry.level);
@@ -2121,10 +2077,10 @@ export const chatRegistry: ComponentRegistry = {
               return (
                 <View
                   key={level}
-                  className="flex-row items-center justify-between gap-3"
+ className="flex-row items-center justify-between gap-3"
                 >
-                  <View className="flex-row items-center gap-2">
-                    <View className="w-5 flex-row items-center gap-0.5">
+ <View className="flex-row items-center gap-2">
+ <View className="w-5 flex-row items-center gap-0.5">
                       <View
                         style={{
                           width: 10,
@@ -2140,8 +2096,7 @@ export const chatRegistry: ComponentRegistry = {
                             meta.symbol === "diamond" ||
                             meta.symbol === "double-diamond"
                               ? [{ rotate: "45deg" }]
-                              : undefined,
-                        }}
+                              : undefined }}
                       />
                       {meta.symbol === "double-diamond" ? (
                         <View
@@ -2150,8 +2105,7 @@ export const chatRegistry: ComponentRegistry = {
                             height: 10,
                             backgroundColor: meta.color,
                             borderRadius: 1,
-                            transform: [{ rotate: "45deg" }],
-                          }}
+                            transform: [{ rotate: "45deg" }] }}
                         />
                       ) : null}
                     </View>
@@ -2175,8 +2129,8 @@ export const chatRegistry: ComponentRegistry = {
     const pick = asString(element.props.pick);
     const options = asObjectArray(element.props.options);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           {element.props.timeframe ? (
             <Text variant="caption">{asString(element.props.timeframe)}</Text>
           ) : null}
@@ -2184,24 +2138,24 @@ export const chatRegistry: ComponentRegistry = {
             Go to {pick}
           </Text>
           {element.props.reason ? (
-            <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" className="leading-relaxed">
               {asString(element.props.reason)}
             </Text>
           ) : null}
         </View>
-        <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
           {options.map((option) => {
             const name = asString(option.name);
             const isPick = name === pick;
             return (
               <View
                 key={name}
-                className={cn(
+ className={cn(
                   "flex-col gap-0.5 rounded-lg border px-2.5 py-2",
                   isPick ? "border-foreground/30 bg-muted/50" : "border-border/50",
                 )}
               >
-                <View className="flex-row items-baseline justify-between gap-2">
+ <View className="flex-row items-baseline justify-between gap-2">
                   <Text variant="secondary" weight={isPick ? "semibold" : "medium"}>
                     {name}
                     {isPick ? " · pick" : ""}
@@ -2217,7 +2171,7 @@ export const chatRegistry: ComponentRegistry = {
                     .join(" · ")}
                 </Text>
                 {option.note ? (
-                  <Text variant="caption" className="leading-relaxed">
+ <Text variant="caption" className="leading-relaxed">
                     {asString(option.note)}
                   </Text>
                 ) : null}
@@ -2231,8 +2185,8 @@ export const chatRegistry: ComponentRegistry = {
   DailyBrief: ({ element }) => {
     const stories = asObjectArray(element.props.stories);
     return (
-      <View className="flex-col gap-3">
-        <View className="flex-col gap-0.5">
+ <View className="flex-col gap-3">
+ <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {element.props.title
               ? asString(element.props.title)
@@ -2242,13 +2196,13 @@ export const chatRegistry: ComponentRegistry = {
             <Text variant="caption">{asString(element.props.date)}</Text>
           ) : null}
         </View>
-        <View className="flex-col gap-3">
+ <View className="flex-col gap-3">
           {stories.map((story, index) => {
             const image = httpsSrc(story.image);
             return (
               <View
                 key={`${asString(story.headline)}-${index}`}
-                className={cn(
+ className={cn(
                   "gap-2.5",
                   image ? "flex-row items-start" : "flex-col",
                 )}
@@ -2257,16 +2211,16 @@ export const chatRegistry: ComponentRegistry = {
                   <RNImage
                     source={{ uri: image }}
                     accessibilityLabel=""
-                    className="border-border/50 h-14 w-14 shrink-0 rounded-lg border"
+ className="border-border/50 h-14 w-14 shrink-0 rounded-lg border"
                     contentFit="cover"
                   />
                 ) : null}
-                <View className="min-w-0 flex-1 flex-col gap-0.5">
+ <View className="min-w-0 flex-1 flex-col gap-0.5">
                   <Text variant="secondary" weight="medium">
                     {asString(story.headline)}
                   </Text>
                   {story.dek ? (
-                    <Text variant="caption" className="leading-relaxed">
+ <Text variant="caption" className="leading-relaxed">
                       {asString(story.dek)}
                     </Text>
                   ) : null}
@@ -2291,13 +2245,12 @@ export const chatRegistry: ComponentRegistry = {
           ? element.props.provider
           : null,
       poster:
-        element.props.poster == null ? null : asString(element.props.poster),
-    });
+        element.props.poster == null ? null : asString(element.props.poster) });
     if (!resolved) {
       return <Text variant="caption">Video needs an https URL.</Text>;
     }
     return (
-      <View className="flex-col gap-2">
+ <View className="flex-col gap-2">
         {element.props.title ? (
           <Text variant="body" weight="medium">
             {asString(element.props.title)}
@@ -2321,5 +2274,4 @@ export const chatRegistry: ComponentRegistry = {
   },
   ...devopsMobileCards,
   ...creativeMobileCards,
-  ...structuredMobileCards,
-};
+  ...structuredMobileCards };

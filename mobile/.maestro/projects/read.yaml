@@ -8,5 +8,5 @@ tags:
 - runFlow: ../subflows/create-project.yaml
 - tapOn: "${E2E_PROJECT}"
 - extendedWaitUntil:
-    visible: 'Status|Notes|Files|${E2E_PROJECT}'
+    visible: 'Status|Documents|Files|${E2E_PROJECT}'
     timeout: 20000

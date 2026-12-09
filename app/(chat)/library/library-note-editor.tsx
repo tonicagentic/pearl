@@ -25,7 +25,7 @@ export function LibraryNoteEditor({ noteId }: { readonly noteId: string }) {
           const data = (await response.json().catch(() => null)) as {
             error?: string;
           } | null;
-          throw new Error(data?.error ?? "Failed to load note.");
+          throw new Error(data?.error ?? "Failed to load document.");
         }
         const data = (await response.json()) as { note: ProjectNoteDto };
         if (!cancelled) {
@@ -37,7 +37,9 @@ export function LibraryNoteEditor({ noteId }: { readonly noteId: string }) {
       } catch (cause) {
         if (!cancelled) {
           setError(
-            cause instanceof Error ? cause.message : "Failed to load note.",
+            cause instanceof Error
+              ? cause.message
+              : "Failed to load document.",
           );
           setLoaded(true);
         }
@@ -92,13 +94,15 @@ export function LibraryNoteEditor({ noteId }: { readonly noteId: string }) {
   }, [loaded, markdown, note, persist, title]);
 
   if (!loaded) {
-    return <p className="text-sm text-muted-foreground">Loading note…</p>;
+    return <p className="text-sm text-muted-foreground">Loading document…</p>;
   }
 
   if (!note) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-sm text-destructive">{error ?? "Note not found."}</p>
+        <p className="text-sm text-destructive">
+          {error ?? "Document not found."}
+        </p>
         <Link href="/library?kind=notes" className="text-sm underline">
           Back to Library
         </Link>
@@ -120,16 +124,16 @@ export function LibraryNoteEditor({ noteId }: { readonly noteId: string }) {
         </span>
       </div>
       <input
-        className="w-full border-0 bg-transparent text-xl font-semibold outline-none"
+        className="w-full border-0 border-b border-border/60 bg-transparent pb-3 text-2xl font-semibold outline-none"
         value={title}
         onChange={(event) => setTitle(event.target.value)}
-        placeholder="Note title"
+        placeholder="New document"
       />
       <textarea
-        className="min-h-[60vh] w-full resize-y rounded-lg border bg-background px-3 py-3 font-mono text-sm leading-6 outline-none"
+        className="min-h-[60vh] w-full resize-y border-0 bg-transparent px-0 py-1 text-base leading-6 outline-none"
         value={markdown}
         onChange={(event) => setMarkdown(event.target.value)}
-        placeholder="Write…"
+        placeholder="Start writing…"
       />
     </div>
   );

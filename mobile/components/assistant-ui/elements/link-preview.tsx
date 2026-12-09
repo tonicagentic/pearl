@@ -30,8 +30,7 @@ export function LinkPreview({
   image,
   siteName,
   layout = "card",
-  className,
-}: {
+  className }: {
   readonly href: string;
   readonly title?: string;
   readonly description?: string;
@@ -78,7 +77,7 @@ export function LinkPreview({
         <View className="min-w-0 flex-1">
           <View className="mb-1 flex-row items-center gap-1.5">
             <View className="size-3.5 items-center justify-center rounded-sm bg-foreground/10">
-              <Text variant="caption" tone="default" className="text-[9px] uppercase opacity-60">
+              <Text variant="caption" tone="default" className="text-[9px] opacity-60">
                 {site.slice(0, 1)}
               </Text>
             </View>

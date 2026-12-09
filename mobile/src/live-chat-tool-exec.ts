@@ -33,6 +33,7 @@ export type AskPearlContext = {
   readonly getActiveChatId: () => string | null;
   readonly activeProjectId: string | null;
   readonly activeCustomAgentId?: string | null;
+  readonly activeBuiltinSpecialistKey?: string | null;
   readonly selectChat: (chatId: string) => Promise<boolean>;
   readonly wasSendPrepared: (source: SessionStore) => boolean;
   readonly clearPendingMessage: (source: SessionStore) => void;
@@ -126,6 +127,7 @@ export async function runAskPearl(
       ctx.activeProjectId,
       chatId,
       ctx.activeCustomAgentId,
+      ctx.activeBuiltinSpecialistKey,
     ),
   };
 

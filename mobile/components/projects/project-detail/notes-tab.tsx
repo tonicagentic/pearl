@@ -9,12 +9,11 @@ import {
 } from "@/components/projects/project-detail/shared";
 
 export function ProjectNotesTab({
-  projectId,
   notes,
   onAdd,
   contentBottom,
+  documentHref,
 }: {
-  readonly projectId: string;
   readonly notes: readonly {
     readonly id: string;
     readonly title: string;
@@ -22,13 +21,15 @@ export function ProjectNotesTab({
   }[];
   readonly onAdd: () => void;
   readonly contentBottom: number;
+  /** Same-stack document path for native push. */
+  readonly documentHref: (noteId: string) => string;
 }) {
   return (
     <View className="flex-1 px-5 pt-3">
-      <SourceHeader title="Notes" onAdd={onAdd} />
+      <SourceHeader title="Documents" onAdd={onAdd} />
       <View className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border/40">
         {notes.length === 0 ? (
-          <EmptyRow text="No notes yet." />
+          <EmptyRow text="No documents yet." />
         ) : (
           <LegendList
             className="flex-1"
@@ -40,15 +41,7 @@ export function ProjectNotesTab({
             contentInsetAdjustmentBehavior="automatic"
             renderItem={({ item: note }) => (
               <LinkRow
-                onPress={() =>
-                  router.push({
-                    pathname: "/notes/[id]",
-                    params: {
-                      id: note.id,
-                      returnTo: `/projects/${encodeURIComponent(projectId)}`,
-                    },
-                  })
-                }
+                onPress={() => router.push(documentHref(note.id) as never)}
                 subtitle={new Date(note.updatedAt).toLocaleDateString()}
                 title={note.title}
               />

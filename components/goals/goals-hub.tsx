@@ -9,8 +9,7 @@ import { Input } from "@/components/ui/input";
 
 export function GoalsHub({
   goals: initialGoals,
-  projects,
-}: {
+  projects }: {
   readonly goals: readonly GoalRowData[];
   readonly projects: readonly { readonly id: string; readonly label: string }[];
 }) {
@@ -29,16 +28,16 @@ export function GoalsHub({
   const done = goals.filter((row) => row.status === "done");
 
   return (
-    <div className="flex flex-col gap-5">
+ <div className="flex flex-col gap-5">
       <header>
-        <h1 className="text-lg font-semibold">Goals</h1>
-        <p className="text-sm text-muted-foreground">
+ <h1 className="text-lg font-semibold">Goals</h1>
+ <p className="text-sm text-muted-foreground">
           Outcomes you are steering toward — active first, done tucked away.
         </p>
       </header>
 
       <form
-        className="flex flex-col gap-2 rounded-lg border bg-card p-3"
+ className="flex flex-col gap-2 rounded-lg border bg-card p-3"
         onSubmit={(event) => {
           event.preventDefault();
           const trimmed = title.trim();
@@ -49,8 +48,7 @@ export function GoalsHub({
               const goal = await createGoalAction({
                 title: trimmed,
                 projectId: projectId || null,
-                targetDate: targetDate || null,
-              });
+                targetDate: targetDate || null });
               setGoals((current) => [
                 {
                   id: goal.id,
@@ -58,10 +56,8 @@ export function GoalsHub({
                   status: goal.status,
                   targetDate: goal.targetDate,
                   projectId: goal.projectId,
-                  projectName: goal.projectName,
-                },
-                ...current,
-              ]);
+                  projectName: goal.projectName },
+                ...current ]);
               setTitle("");
               setTargetDate("");
             } catch (cause) {
@@ -81,11 +77,11 @@ export function GoalsHub({
           maxLength={200}
           aria-label="Goal title"
         />
-        <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
           <select
             value={projectId}
             onChange={(e) => setProjectId(e.target.value)}
-            className="rounded-md border bg-background px-2 py-1.5 text-sm"
+ className="rounded-md border bg-background px-2 py-1.5 text-sm"
             aria-label="Project"
           >
             <option value="">No project</option>
@@ -99,7 +95,7 @@ export function GoalsHub({
             type="date"
             value={targetDate}
             onChange={(e) => setTargetDate(e.target.value)}
-            className="rounded-md border bg-background px-2 py-1.5 text-sm"
+ className="rounded-md border bg-background px-2 py-1.5 text-sm"
             aria-label="Target date"
           />
           <Button
@@ -110,33 +106,33 @@ export function GoalsHub({
             Add goal
           </Button>
         </div>
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+ {error ? <p className="text-xs text-destructive">{error}</p> : null}
       </form>
 
       {active.length === 0 && done.length === 0 ? (
-        <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
           No goals yet. Add one to track an outcome.
         </p>
       ) : null}
 
       {active.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+ <div className="flex flex-col gap-2">
+ <h2 className="text-xs font-medium text-muted-foreground">
             Active
           </h2>
-          <ul className="rounded-lg border bg-card">
+ <ul className="rounded-lg border bg-card">
             {active.map((goal) => (
               <GoalRow key={goal.id} goal={goal} />
             ))}
           </ul>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No active goals.</p>
+ <p className="text-sm text-muted-foreground">No active goals.</p>
       )}
 
       {done.length > 0 ? (
-        <details className="rounded-lg border bg-card">
-          <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground">
+ <details className="rounded-lg border bg-card">
+ <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground">
             Done ({done.length})
           </summary>
           <ul>

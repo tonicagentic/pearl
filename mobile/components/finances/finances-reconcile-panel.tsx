@@ -3,8 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
-  View,
-} from "react-native";
+  View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -19,14 +18,12 @@ import {
   patchFinanceTransaction,
   reconcileFinanceAccount,
   runFinanceClassify,
-  type UnclearedItem,
-} from "@/src/finances-client";
+  type UnclearedItem } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
   queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
+  showQueryErrorBanner } from "@/src/query-client";
 
 type RuleSection = {
   key: string;
@@ -63,8 +60,7 @@ function groupByRule(items: UnclearedItem[]): RuleSection[] {
 }
 
 export function FinancesReconcilePanel({
-  initialAccountId = "",
-}: {
+  initialAccountId = "" }: {
   readonly initialAccountId?: string;
 } = {}) {
   const { offline } = useNetworkStatus();
@@ -88,12 +84,10 @@ export function FinancesReconcilePanel({
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,
-    queryFn: fetchFinanceAccounts,
-  });
+    queryFn: fetchFinanceAccounts });
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
-    queryFn: fetchFinanceCategories,
-  });
+    queryFn: fetchFinanceCategories });
 
   const effectiveAccountId =
     accountId ||
@@ -104,13 +98,11 @@ export function FinancesReconcilePanel({
   const unclearedQuery = useQuery({
     queryKey: queryKeys.financesUncleared(effectiveAccountId),
     queryFn: () => fetchUncleared(effectiveAccountId),
-    enabled: Boolean(effectiveAccountId),
-  });
+    enabled: Boolean(effectiveAccountId) });
   const billsQuery = useQuery({
     queryKey: queryKeys.financesBills,
     queryFn: fetchFinanceBills,
-    staleTime: 60_000,
-  });
+    staleTime: 60_000 });
 
   useFocusEffect(
     useCallback(() => {
@@ -123,8 +115,7 @@ export function FinancesReconcilePanel({
       categoriesQuery.refetch,
       billsQuery.refetch,
       unclearedQuery.refetch,
-      effectiveAccountId,
-    ]),
+      effectiveAccountId ]),
   );
 
   const account = useMemo(
@@ -284,7 +275,7 @@ export function FinancesReconcilePanel({
               variant="caption"
               weight="semibold"
               tone="muted"
-              className="mb-2 uppercase"
+              className="mb-2"
             >
               {section.title} ({section.rows.length})
             </Text>
@@ -328,8 +319,7 @@ export function FinancesReconcilePanel({
                           onPress={() => {
                             setBusy(true);
                             void patchFinanceTransaction(row.id, {
-                              categoryId: c.id,
-                            })
+                              categoryId: c.id })
                               .then(() => unclearedQuery.refetch())
                               .catch((err) =>
                                 setError(
@@ -358,8 +348,7 @@ export function FinancesReconcilePanel({
                           onPress={() => {
                             setBusy(true);
                             void patchFinanceTransaction(row.id, {
-                              billId: null,
-                            })
+                              billId: null })
                               .then(() => unclearedQuery.refetch())
                               .finally(() => setBusy(false));
                           }}
@@ -375,13 +364,11 @@ export function FinancesReconcilePanel({
                               opacity:
                                 (row.billId ?? row.bill?.id) === b.id
                                   ? 1
-                                  : 0.7,
-                            }}
+                                  : 0.7 }}
                             onPress={() => {
                               setBusy(true);
                               void patchFinanceTransaction(row.id, {
-                                billId: b.id,
-                              })
+                                billId: b.id })
                                 .then(() => unclearedQuery.refetch())
                                 .catch((err) =>
                                   setError(

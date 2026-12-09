@@ -13,15 +13,13 @@ import {
   TargetIcon,
   Trash2Icon,
   WalletIcon,
-  ZapIcon,
-} from "lucide-react";
+  ZapIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import {
   AuthDisplayLoggedIn,
-  AuthDisplayLoggedOut,
-} from "@/components/auth/auth-display";
+  AuthDisplayLoggedOut } from "@/components/auth/auth-display";
 import { UserMenu } from "@/components/auth/user-menu";
 import { PearlIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -29,14 +27,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type {
   ChatListItem,
   SetupStatus,
   SidebarAgentItem,
-  Viewer,
-} from "@/lib/chat/types";
+  Viewer } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 
 const activeRowClass = "bg-muted/50 text-foreground hover:bg-muted/60";
@@ -45,7 +41,7 @@ const inactiveRowClass = "text-muted-foreground hover:bg-muted/50 hover:text-for
 export function ChatSidebar({
   activeChatId,
   agents = [],
-  className,
+ className,
   chats,
   hasMoreChats = false,
   isLoadingChats = false,
@@ -57,11 +53,10 @@ export function ChatSidebar({
   onSignIn,
   onToggleSidebar,
   setupStatus,
-  viewer,
-}: {
+  viewer }: {
   readonly activeChatId: string | null;
   readonly agents?: readonly SidebarAgentItem[];
-  readonly className?: string;
+ readonly className?: string;
   readonly chats: readonly ChatListItem[];
   readonly hasMoreChats?: boolean;
   readonly isLoadingChats?: boolean;
@@ -114,40 +109,40 @@ export function ChatSidebar({
 
   return (
     <aside
-      className={cn(
+ className={cn(
         "flex h-full w-64 shrink-0 flex-col border-r border-border bg-background",
-        className,
+ className,
       )}
     >
-      <div className="flex flex-col gap-1 px-2 pt-2 pb-2">
-        <div className="flex items-center justify-between">
+ <div className="flex flex-col gap-1 px-2 pt-2 pb-2">
+ <div className="flex items-center justify-between">
           <button
             aria-label="New chat"
-            className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+ className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             onClick={() => {
               onNewChat();
               onNavigate?.(null);
             }}
             type="button"
           >
-            <PearlIcon className="size-6 text-foreground" />
+ <PearlIcon className="size-6 text-foreground" />
           </button>
           {onToggleSidebar ? (
             <Button
               aria-label="Close sidebar"
-              className="text-muted-foreground/55 hover:text-muted-foreground"
+ className="text-muted-foreground/55 hover:text-muted-foreground"
               onClick={onToggleSidebar}
               size="icon-sm"
               type="button"
               variant="ghost"
             >
-              <PanelLeftIcon className="size-4" />
+ <PanelLeftIcon className="size-4" />
             </Button>
           ) : null}
         </div>
         {/* New chat: first item in the list, styled like the chat rows. */}
         <button
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             newSessionActive ? activeRowClass : inactiveRowClass,
           )}
@@ -157,87 +152,87 @@ export function ChatSidebar({
           }}
           type="button"
         >
-          <PlusIcon className="size-4" />
+ <PlusIcon className="size-4" />
           New chat
         </button>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             projectsActive ? activeRowClass : inactiveRowClass,
           )}
           href="/projects"
         >
-          <FolderKanbanIcon className="size-4" />
+ <FolderKanbanIcon className="size-4" />
           Projects
         </Link>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             financesActive ? activeRowClass : inactiveRowClass,
           )}
           href="/finances"
         >
-          <WalletIcon className="size-4" />
+ <WalletIcon className="size-4" />
           Finances
         </Link>
         {/* Tasks inbox: styled like the chat rows but anchored to its own
             route rather than the chat list. */}
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             tasksActive ? activeRowClass : inactiveRowClass,
           )}
           href="/tasks"
         >
-          <InboxIcon className="size-4" />
+ <InboxIcon className="size-4" />
           Tasks
         </Link>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             goalsActive ? activeRowClass : inactiveRowClass,
           )}
           href="/goals"
         >
-          <TargetIcon className="size-4" />
+ <TargetIcon className="size-4" />
           Goals
         </Link>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             automationsActive ? activeRowClass : inactiveRowClass,
           )}
           href="/automations"
         >
-          <ZapIcon className="size-4" />
+ <ZapIcon className="size-4" />
           Automations
         </Link>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             libraryActive ? activeRowClass : inactiveRowClass,
           )}
           href="/library"
         >
-          <LibraryIcon className="size-4" />
+ <LibraryIcon className="size-4" />
           Library
         </Link>
         <Link
-          className={cn(
+ className={cn(
             "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
             wikiActive ? activeRowClass : inactiveRowClass,
           )}
           href="/wiki"
         >
-          <BookOpenIcon className="size-4" />
+ <BookOpenIcon className="size-4" />
           Wiki
         </Link>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-2">
+ <div className="flex-1 overflow-y-auto px-2 py-2">
         {viewer ? (
-          <div className="mb-3">
-            <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+ <div className="mb-3">
+ <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
               Agents
             </div>
             {agents.length ? (
@@ -246,7 +241,7 @@ export function ChatSidebar({
                   const active = activeChatId === agent.chatId;
                   return (
                     <Link
-                      className={cn(
+ className={cn(
                         "mb-0.5 flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm transition-colors",
                         active ? activeRowClass : inactiveRowClass,
                       )}
@@ -254,10 +249,10 @@ export function ChatSidebar({
                       key={agent.id}
                       onClick={() => onNavigate?.(agent.chatId)}
                     >
-                      <BotIcon className="size-4 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+ <BotIcon className="size-4 shrink-0" />
+ <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                       {agent.projectName ? (
-                        <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
+ <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
                           {agent.projectName}
                         </span>
                       ) : null}
@@ -266,16 +261,16 @@ export function ChatSidebar({
                 })}
               </div>
             ) : (
-              <p className="px-2 py-1 text-xs text-muted-foreground">
+ <p className="px-2 py-1 text-xs text-muted-foreground">
                 No agents yet
               </p>
             )}
             <Link
-              className="mt-0.5 flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+ className="mt-0.5 flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
               href="/agents"
               onClick={() => onNavigate?.()}
             >
-              <PlusIcon className="size-4" />
+ <PlusIcon className="size-4" />
               Add agent
             </Link>
           </div>
@@ -283,7 +278,7 @@ export function ChatSidebar({
 
         {chats.length ? (
           <div>
-            <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+ <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
               Chats
             </div>
             {chats.map((chat) => {
@@ -291,37 +286,37 @@ export function ChatSidebar({
 
               return (
                 <div
-                  className={cn(
+ className={cn(
                     "group/session relative mb-0.5 rounded-md transition-colors hover:bg-muted/50 hover:text-foreground",
                     active ? activeRowClass : inactiveRowClass,
                   )}
                   key={chat.id}
                 >
                   <Link
-                    className="flex h-8 min-w-0 items-center gap-2 px-2 pr-8 text-sm"
+ className="flex h-8 min-w-0 items-center gap-2 px-2 pr-8 text-sm"
                     href={`/chat/${chat.id}`}
                     onClick={() => onNavigate?.(chat.id)}
                   >
-                    <span className="block min-w-0 flex-1 truncate">{chat.title}</span>
+ <span className="block min-w-0 flex-1 truncate">{chat.title}</span>
                     {chat.waitingForInput ? (
                       <span
                         aria-label="Waiting for your reply"
-                        className="size-1.5 shrink-0 rounded-full bg-amber-500"
+ className="size-1.5 shrink-0 rounded-full bg-amber-500"
                         title="Waiting for your reply"
                       />
                     ) : null}
-                    <span className="sr-only">Updated {formatHistoryTime(chat.updatedAt)}</span>
+ <span className="sr-only">Updated {formatHistoryTime(chat.updatedAt)}</span>
                   </Link>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
                         aria-label="Chat actions"
-                        className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity hover:bg-muted group-hover/session:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+ className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity hover:bg-muted group-hover/session:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
                         size="icon-xs"
                         type="button"
                         variant="ghost"
                       >
-                        <EllipsisIcon className="size-3.5" />
+ <EllipsisIcon className="size-3.5" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" sideOffset={6}>
@@ -332,7 +327,7 @@ export function ChatSidebar({
                         }}
                         variant="destructive"
                       >
-                        <Trash2Icon className="size-4" />
+ <Trash2Icon className="size-4" />
                         Delete
                       </DropdownMenuItem>
                     </DropdownMenuContent>
@@ -343,12 +338,12 @@ export function ChatSidebar({
           </div>
         ) : null}
         {hasMoreChats ? (
-          <div ref={sentinelRef} className="px-2 py-2">
+ <div ref={sentinelRef} className="px-2 py-2">
             {isLoadingMore ? (
-              <p className="text-xs text-muted-foreground">Loading more...</p>
+ <p className="text-xs text-muted-foreground">Loading more...</p>
             ) : (
               <button
-                className="text-xs text-muted-foreground transition-colors hover:text-foreground"
+ className="text-xs text-muted-foreground transition-colors hover:text-foreground"
                 onClick={() => void onLoadMoreChats?.()}
                 type="button"
               >
@@ -359,13 +354,13 @@ export function ChatSidebar({
         ) : null}
       </div>
 
-      <div className="border-t border-border px-2 py-3">
+ <div className="border-t border-border px-2 py-3">
         {viewer ? (
           <UserMenu authMode={setupStatus.authMode} viewer={viewer} />
         ) : isLoadingChats ? (
           <>
             <AuthDisplayLoggedIn>
-              <div className="h-8 rounded-md bg-muted/25" />
+ <div className="h-8 rounded-md bg-muted/25" />
             </AuthDisplayLoggedIn>
             <AuthDisplayLoggedOut>
               <SidebarSignInButton
@@ -390,15 +385,14 @@ export function ChatSidebar({
 function SidebarSignInButton({
   authDisabled,
   onNavigate,
-  onSignIn,
-}: {
+  onSignIn }: {
   readonly authDisabled: boolean;
   readonly onNavigate?: (chatId?: string | null) => void;
   readonly onSignIn?: () => void;
 }) {
   return (
     <button
-      className="flex h-8 w-full items-center justify-between rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+ className="flex h-8 w-full items-center justify-between rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
       disabled={authDisabled}
       onClick={() => {
         onSignIn?.();
@@ -406,8 +400,8 @@ function SidebarSignInButton({
       }}
       type="button"
     >
-      <span className="min-w-0">Sign in</span>
-      <ArrowRightIcon className="size-3.5" />
+ <span className="min-w-0">Sign in</span>
+ <ArrowRightIcon className="size-3.5" />
     </button>
   );
 }
@@ -415,6 +409,5 @@ function SidebarSignInButton({
 function formatHistoryTime(value: string) {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+    timeStyle: "short" }).format(new Date(value));
 }

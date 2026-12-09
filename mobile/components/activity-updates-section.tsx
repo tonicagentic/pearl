@@ -33,7 +33,7 @@ export function progressStatusLabel(
 
 /**
  * Shared Updates section for goal detail and project Sources: composer +
- * chronological list. Matches SourceSection chrome (uppercase label, grouped
+ * chronological list. Matches SourceSection chrome (section label, grouped
  * rows, date subtitle).
  */
 export function ActivityUpdatesSection({
@@ -88,7 +88,7 @@ export function ActivityUpdatesSection({
       <Text
         variant="secondary"
         weight="medium"
-        className="uppercase tracking-wide"
+        tone="muted"
       >
         Updates
       </Text>

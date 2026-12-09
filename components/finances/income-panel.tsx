@@ -8,18 +8,15 @@ import {
   fetchIncomeStatementMonth,
   fetchTaxSummary,
   type IncomeStatementPayload,
-  type TaxSummaryPayload,
-} from "@/components/finances/api";
+  type TaxSummaryPayload } from "@/components/finances/api";
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import { TaxSummarySections } from "@/components/finances/tax-summary-sections";
 import {
   VerticalBarChart,
-  type VerticalBarDueUrgency,
-} from "@/components/finances/vertical-bar-chart";
+  type VerticalBarDueUrgency } from "@/components/finances/vertical-bar-chart";
 import {
   buildTaxTimeline,
-  type TaxTimelineUrgency,
-} from "@/lib/finance/tax-timeline";
+  type TaxTimelineUrgency } from "@/lib/finance/tax-timeline";
 
 function urgencyRank(u: TaxTimelineUrgency): number {
   switch (u) {
@@ -113,8 +110,7 @@ function dueDotsByMonth(
         urgency: item.urgency,
         title: item.title,
         amount: money?.amount ?? 0,
-        amountLabel: money?.amountLabel ?? "",
-      });
+        amountLabel: money?.amountLabel ?? "" });
       continue;
     }
     const nextAmount = prev.amount + (money?.amount ?? 0);
@@ -129,8 +125,7 @@ function dueDotsByMonth(
       amountLabel:
         nextAmount > 0
           ? compactMoney(nextAmount)
-          : money?.amountLabel || prev.amountLabel,
-    });
+          : money?.amountLabel || prev.amountLabel });
   }
   return map;
 }
@@ -138,16 +133,15 @@ function dueDotsByMonth(
 function MoneyRow({
   label,
   value,
-  emphasis,
-}: {
+  emphasis }: {
   readonly label: string;
   readonly value: string;
   readonly emphasis?: boolean;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
+ <div className="flex items-baseline justify-between gap-3">
       <span
-        className={
+ className={
           emphasis
             ? "text-sm font-medium text-foreground"
             : "text-sm text-muted-foreground"
@@ -156,7 +150,7 @@ function MoneyRow({
         {label}
       </span>
       <span
-        className={
+ className={
           emphasis
             ? "text-sm font-semibold tabular-nums text-foreground"
             : "text-sm tabular-nums text-foreground"
@@ -197,8 +191,7 @@ export function IncomePanel() {
       try {
         const [incomeResult, taxResult] = await Promise.allSettled([
           fetchIncomeStatement(year),
-          fetchTaxSummary(year),
-        ]);
+          fetchTaxSummary(year) ]);
         if (cancelled) return;
         if (incomeResult.status === "fulfilled") {
           setIncome(incomeResult.value);
@@ -260,25 +253,25 @@ export function IncomePanel() {
   const dueDots = dueDotsByMonth(tax, year);
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+ <div className="flex flex-col gap-6">
+ <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold">Income</h1>
-          <p className="text-sm text-muted-foreground">
+ <h1 className="text-lg font-semibold">Income</h1>
+ <p className="text-sm text-muted-foreground">
             Monthly income and tax for {year}
             {income ? ` · ${income.totals.totalIncomeLabel} YTD` : null}
           </p>
         </div>
-        <nav className="flex items-center gap-1" aria-label="Year navigation">
+ <nav className="flex items-center gap-1" aria-label="Year navigation">
           <button
             type="button"
             aria-label="Previous year"
             onClick={() => setYear((y) => y - 1)}
-            className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground"
+ className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            <ChevronLeftIcon className="size-4" />
+ <ChevronLeftIcon className="size-4" />
           </button>
-          <span className="min-w-[5rem] text-center text-sm font-medium tabular-nums">
+ <span className="min-w-[5rem] text-center text-sm font-medium tabular-nums">
             {year}
           </span>
           <button
@@ -289,28 +282,28 @@ export function IncomePanel() {
               if (nextDisabled) return;
               setYear((y) => y + 1);
             }}
-            className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+ className="inline-flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
           >
-            <ChevronRightIcon className="size-4" />
+ <ChevronRightIcon className="size-4" />
           </button>
         </nav>
       </header>
 
       {loading && !income ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+ <div className="flex items-center gap-2 text-sm text-muted-foreground">
+ <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           Loading income…
         </div>
       ) : error ? (
-        <p className="text-sm text-destructive">{error}</p>
+ <p className="text-sm text-destructive">{error}</p>
       ) : (
         <>
-          <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="text-sm font-medium text-muted-foreground">
+ <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
+ <div className="mb-3 flex items-baseline justify-between gap-3">
+ <h2 className="text-sm font-medium text-muted-foreground">
                 By month
               </h2>
-              <p className="text-xs text-muted-foreground">
+ <p className="text-xs text-muted-foreground">
                 {selectedMonth != null
                   ? (months.find((m) => m.month === selectedMonth)
                       ?.totalIncomeLabel ?? "Tap a month")
@@ -334,19 +327,17 @@ export function IncomePanel() {
                   return {
                     urgency: marker.urgency,
                     title: marker.title,
-                    amountLabel: marker.amountLabel || undefined,
-                  };
+                    amountLabel: marker.amountLabel || undefined };
                 })(),
                 onSelect: () =>
                   setSelectedMonth((prev) =>
                     prev === row.month ? null : row.month,
-                  ),
-              }))}
+                  ) }))}
             />
 
             {selectedMonth != null && monthDetail ? (
-              <div className="mt-4 border-t pt-3">
-                <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+ <div className="mt-4 border-t pt-3">
+ <p className="mb-2 text-xs font-medium text-muted-foreground">
                   {months.find((m) => m.month === selectedMonth)?.label ??
                     "Month"}{" "}
                   detail
@@ -360,19 +351,18 @@ export function IncomePanel() {
                       : line.name,
                     value: line.amount,
                     valueLabel: line.amountLabel,
-                    color: "var(--chart-5, #2f6f7e)",
-                  }))}
+                    color: "var(--chart-5, #2f6f7e)" }))}
                 />
               </div>
             ) : null}
           </section>
 
-          <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
-            <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="text-sm font-medium text-muted-foreground">
+ <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
+ <div className="mb-3 flex items-baseline justify-between gap-3">
+ <h2 className="text-sm font-medium text-muted-foreground">
                 Year income
               </h2>
-              <p className="text-base font-semibold tabular-nums">
+ <p className="text-base font-semibold tabular-nums">
                 {income?.totals.totalIncomeLabel ?? "—"}
               </p>
             </div>
@@ -385,11 +375,10 @@ export function IncomePanel() {
                   : line.name,
                 value: line.amount,
                 valueLabel: line.amountLabel,
-                color: "var(--chart-1, #3d6b5a)",
-              }))}
+                color: "var(--chart-1, #3d6b5a)" }))}
             />
             {income ? (
-              <div className="mt-4 flex flex-col gap-2 border-t pt-3">
+ <div className="mt-4 flex flex-col gap-2 border-t pt-3">
                 <MoneyRow
                   label="Operating net"
                   value={income.totals.operatingNetLabel}

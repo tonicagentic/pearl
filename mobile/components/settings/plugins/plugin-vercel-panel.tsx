@@ -3,15 +3,13 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
-} from "react";
+  type ReactNode } from "react";
 import {
   AppState,
   Platform,
   Pressable,
   TextInput,
-  View,
-} from "react-native";
+  View } from "react-native";
 import * as Linking from "expo-linking";
 import { router, useFocusEffect } from "expo-router";
 
@@ -25,8 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   capabilitiesForConnection,
   capabilitiesForPlugin,
-  type PluginCapabilities,
-} from "../../../../lib/plugins/capabilities";
+  type PluginCapabilities } from "../../../../lib/plugins/capabilities";
 import {
   fetchExpoProjectsCatalog,
   fetchGithubReposCatalog,
@@ -43,8 +40,7 @@ import {
   type ExpoProjectsCatalog,
   type GithubReposCatalog,
   type VercelProjectsCatalog,
-  type VercelResourcesCatalog,
-} from "@/src/catalog-client";
+  type VercelResourcesCatalog } from "@/src/catalog-client";
 import {
   authorizeConnection,
   getConnectionGrants,
@@ -52,23 +48,19 @@ import {
   revokeConnection,
   type ConnectionGrantSummary,
   type ConnectionId,
-  type ConnectionStatus,
-} from "@/src/connections-client";
+  type ConnectionStatus } from "@/src/connections-client";
 import {
   listMailboxes,
-  type MailboxClientSummary,
-} from "@/src/mailboxes-client";
+  type MailboxClientSummary } from "@/src/mailboxes-client";
 import {
   fetchSandboxSettings,
-  type SandboxSettings,
-} from "@/src/sandbox-settings-client";
+  type SandboxSettings } from "@/src/sandbox-settings-client";
 
 import { FILTER_THRESHOLD } from "./plugin-helpers";
 import { CatalogFilter } from "./plugin-catalog-filter";
 
 export function VercelProjectsSection({
-  username,
-}: {
+  username }: {
   readonly username: string;
 }) {
   const [catalog, setCatalog] = useState<VercelProjectsCatalog | null>(null);
@@ -125,12 +117,11 @@ export function VercelProjectsSection({
       team,
       projects: projects.filter(
         (project) => project.teamId === team.id && matches(project),
-      ),
-    }))
+      ) }))
     .filter((section) => needle.length === 0 || section.projects.length > 0);
 
   return (
-    <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
       <Text variant="label">
         Projects
         {catalog?.connected === true && projects.length > 0
@@ -155,7 +146,7 @@ export function VercelProjectsSection({
       ) : null}
 
       {error ? (
-        <View className="gap-2">
+ <View className="gap-2">
           <Text variant="secondary" tone="destructive" accessibilityRole="alert">
             {error}
           </Text>
@@ -170,7 +161,7 @@ export function VercelProjectsSection({
       ) : null}
 
       {catalog?.connected === true ? (
-        <View className="gap-4">
+ <View className="gap-4">
           <VercelAccountProjects
             title={`Personal · ${displayUsername}`}
             projects={personalProjects}
@@ -209,25 +200,24 @@ export function VercelProjectsSection({
 export function VercelAccountProjects({
   title,
   projects,
-  emptyLabel,
-}: {
+  emptyLabel }: {
   readonly title: string;
   readonly projects: readonly CatalogVercelProject[];
   readonly emptyLabel: string;
 }) {
   return (
-    <View className="gap-2">
-      <Text variant="caption" weight="medium" className="uppercase tracking-[0.04em]">
+ <View className="gap-2">
+ <Text variant="caption" weight="medium">
         {title}
       </Text>
       {projects.length > 0 ? (
-        <View className="gap-3">
+ <View className="gap-3">
           {projects.map((project) => (
             <Pressable
               key={project.id}
               accessibilityRole="link"
               onPress={() => void Linking.openURL(project.dashboardUrl)}
-              className="gap-0.5"
+ className="gap-0.5"
             >
               <Text variant="body" weight="medium" numberOfLines={1}>
                 {project.name}
@@ -256,12 +246,10 @@ const STORE_KIND_LABEL: Record<CatalogVercelStore["kind"], string> = {
   postgres: "Postgres",
   "edge-config": "Edge Config",
   kv: "KV",
-  other: "Store",
-};
+  other: "Store" };
 
 export function VercelResourcesSections({
-  username,
-}: {
+  username }: {
   readonly username: string;
 }) {
   const [catalog, setCatalog] = useState<VercelResourcesCatalog | null>(null);
@@ -349,21 +337,20 @@ export function VercelResourcesSections({
     const personal = items.filter((item) => item.teamId == null);
     const teamGroups = teams.map((team) => ({
       team,
-      items: items.filter((item) => item.teamId === team.id),
-    }));
+      items: items.filter((item) => item.teamId === team.id) }));
     return { personal, teamGroups };
   };
 
   return (
-    <View className="gap-4">
+ <View className="gap-4">
       {loading && !catalog ? (
-        <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
           <LoadingCenter />
         </View>
       ) : null}
 
       {error ? (
-        <View className="gap-2 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-2 rounded-[18px] bg-card px-4 py-4">
           <Text variant="secondary" tone="destructive" accessibilityRole="alert">
             {error}
           </Text>
@@ -372,7 +359,7 @@ export function VercelResourcesSections({
       ) : null}
 
       {catalog?.connected === false ? (
-        <View className="gap-2 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-2 rounded-[18px] bg-card px-4 py-4">
           <Text variant="secondary">
             {catalog.message}
           </Text>
@@ -397,7 +384,7 @@ export function VercelResourcesSections({
               const { personal, teamGroups } = groupByAccount(visibleDomains);
               const needle = domainFilter.trim();
               return (
-                <View className="gap-4">
+ <View className="gap-4">
                   <VercelAccountResourceList
                     title={`Personal · ${displayUsername}`}
                     emptyLabel={
@@ -410,12 +397,10 @@ export function VercelResourcesSections({
                       title: domain.name,
                       subtitle: [
                         domain.verified ? "Verified" : "Unverified",
-                        domain.serviceType,
-                      ]
+                        domain.serviceType ]
                         .filter(Boolean)
                         .join(" · "),
-                      url: domain.dashboardUrl,
-                    }))}
+                      url: domain.dashboardUrl }))}
                   />
                   {teamGroups
                     .filter(
@@ -431,12 +416,10 @@ export function VercelResourcesSections({
                           title: domain.name,
                           subtitle: [
                             domain.verified ? "Verified" : "Unverified",
-                            domain.serviceType,
-                          ]
+                            domain.serviceType ]
                             .filter(Boolean)
                             .join(" · "),
-                          url: domain.dashboardUrl,
-                        }))}
+                          url: domain.dashboardUrl }))}
                       />
                     ))}
                 </View>
@@ -461,7 +444,7 @@ export function VercelResourcesSections({
                 groupByAccount(visibleIntegrations);
               const needle = integrationFilter.trim();
               return (
-                <View className="gap-4">
+ <View className="gap-4">
                   <VercelAccountResourceList
                     title={`Personal · ${displayUsername}`}
                     emptyLabel={
@@ -477,12 +460,10 @@ export function VercelResourcesSections({
                         item.status,
                         item.projectCount != null
                           ? `${item.projectCount} projects`
-                          : null,
-                      ]
+                          : null ]
                         .filter(Boolean)
                         .join(" · "),
-                      url: item.dashboardUrl,
-                    }))}
+                      url: item.dashboardUrl }))}
                   />
                   {teamGroups
                     .filter(
@@ -501,12 +482,10 @@ export function VercelResourcesSections({
                             item.status,
                             item.projectCount != null
                               ? `${item.projectCount} projects`
-                              : null,
-                          ]
+                              : null ]
                             .filter(Boolean)
                             .join(" · "),
-                          url: item.dashboardUrl,
-                        }))}
+                          url: item.dashboardUrl }))}
                       />
                     ))}
                 </View>
@@ -530,7 +509,7 @@ export function VercelResourcesSections({
               const { personal, teamGroups } = groupByAccount(visibleStores);
               const needle = storeFilter.trim();
               return (
-                <View className="gap-4">
+ <View className="gap-4">
                   <VercelAccountResourceList
                     title={`Personal · ${displayUsername}`}
                     emptyLabel={
@@ -544,12 +523,10 @@ export function VercelResourcesSections({
                       subtitle: [
                         STORE_KIND_LABEL[store.kind],
                         store.region,
-                        store.status,
-                      ]
+                        store.status ]
                         .filter(Boolean)
                         .join(" · "),
-                      url: store.dashboardUrl,
-                    }))}
+                      url: store.dashboardUrl }))}
                   />
                   {teamGroups
                     .filter(
@@ -566,12 +543,10 @@ export function VercelResourcesSections({
                           subtitle: [
                             STORE_KIND_LABEL[store.kind],
                             store.region,
-                            store.status,
-                          ]
+                            store.status ]
                             .filter(Boolean)
                             .join(" · "),
-                          url: store.dashboardUrl,
-                        }))}
+                          url: store.dashboardUrl }))}
                       />
                     ))}
                 </View>
@@ -595,8 +570,7 @@ export function VercelResourceCard({
   truncated,
   truncatedLabel,
   skippedTeams,
-  children,
-}: {
+  children }: {
   readonly title: string;
   readonly count: number;
   readonly description: string;
@@ -613,7 +587,7 @@ export function VercelResourceCard({
   readonly children: ReactNode;
 }) {
   return (
-    <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
       <Text variant="label">
         {title}
         {count > 0 ? ` · ${count}` : ""}
@@ -647,8 +621,7 @@ export function VercelResourceCard({
 export function VercelAccountResourceList({
   title,
   items,
-  emptyLabel,
-}: {
+  emptyLabel }: {
   readonly title: string;
   readonly items: readonly {
     readonly key: string;
@@ -659,18 +632,18 @@ export function VercelAccountResourceList({
   readonly emptyLabel: string;
 }) {
   return (
-    <View className="gap-2">
-      <Text variant="caption" weight="medium" className="uppercase tracking-[0.04em]">
+ <View className="gap-2">
+ <Text variant="caption" weight="medium">
         {title}
       </Text>
       {items.length > 0 ? (
-        <View className="gap-3">
+ <View className="gap-3">
           {items.map((item) => (
             <Pressable
               key={item.key}
               accessibilityRole="link"
               onPress={() => void Linking.openURL(item.url)}
-              className="gap-0.5"
+ className="gap-0.5"
             >
               <Text variant="body" weight="medium" numberOfLines={1}>
                 {item.title}

@@ -11,8 +11,7 @@ const KIND_COLORS: Record<string, string> = {
   k1: "var(--chart-3, #4a6fa5)",
   rental: "var(--chart-4, #7a5c8a)",
   investments: "var(--chart-5, #2f6f7e)",
-  other: "var(--chart-6, #6b6b6b)",
-};
+  other: "var(--chart-6, #6b6b6b)" };
 
 type CurvePoint = NonNullable<TaxSummaryPayload["owedCurve"]>[number];
 type KindRow = NonNullable<TaxSummaryPayload["byKind"]>[number];
@@ -21,15 +20,14 @@ type KindRow = NonNullable<TaxSummaryPayload["byKind"]>[number];
 export function ExpectedTaxChart({
   curve,
   byKind,
-  className,
-}: {
+ className }: {
   readonly curve: CurvePoint[];
   readonly byKind: KindRow[];
-  readonly className?: string;
+ readonly className?: string;
 }) {
   if (curve.length === 0 || byKind.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
         Add tax activities (W-2, Schedule C, investments, …) to project expected
         tax owed by income type.
       </p>
@@ -44,13 +42,12 @@ export function ExpectedTaxChart({
     value: p.expectedTotal,
     valueLabel: p.expectedTotalLabel,
     color: "var(--chart-2, #c47a3a)",
-    muted: p.month > currentMonth,
-  }));
+    muted: p.month > currentMonth }));
 
   return (
-    <div className={cn("flex flex-col gap-5", className)}>
+ <div className={cn("flex flex-col gap-5", className)}>
       <div>
-        <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+ <p className="mb-2 text-xs font-medium text-muted-foreground">
           By income type
         </p>
         <HorizontalBarList
@@ -59,13 +56,12 @@ export function ExpectedTaxChart({
             label: row.label,
             value: row.tax,
             valueLabel: row.taxLabel,
-            color: KIND_COLORS[row.kind] ?? KIND_COLORS.other,
-          }))}
+            color: KIND_COLORS[row.kind] ?? KIND_COLORS.other }))}
         />
       </div>
 
       <div>
-        <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+ <p className="mb-2 text-xs font-medium text-muted-foreground">
           Cumulative by month
         </p>
         <VerticalBarChart items={monthItems} />

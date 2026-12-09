@@ -3,15 +3,13 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
-} from "react";
+  type ReactNode } from "react";
 import {
   AppState,
   Platform,
   Pressable,
   TextInput,
-  View,
-} from "react-native";
+  View } from "react-native";
 import * as Linking from "expo-linking";
 import { router, useFocusEffect } from "expo-router";
 
@@ -25,8 +23,7 @@ import { cn } from "@/lib/utils";
 import {
   capabilitiesForConnection,
   capabilitiesForPlugin,
-  type PluginCapabilities,
-} from "../../../../lib/plugins/capabilities";
+  type PluginCapabilities } from "../../../../lib/plugins/capabilities";
 import {
   fetchExpoProjectsCatalog,
   fetchGithubReposCatalog,
@@ -43,8 +40,7 @@ import {
   type ExpoProjectsCatalog,
   type GithubReposCatalog,
   type VercelProjectsCatalog,
-  type VercelResourcesCatalog,
-} from "@/src/catalog-client";
+  type VercelResourcesCatalog } from "@/src/catalog-client";
 import {
   authorizeConnection,
   getConnectionGrants,
@@ -52,16 +48,13 @@ import {
   revokeConnection,
   type ConnectionGrantSummary,
   type ConnectionId,
-  type ConnectionStatus,
-} from "@/src/connections-client";
+  type ConnectionStatus } from "@/src/connections-client";
 import {
   listMailboxes,
-  type MailboxClientSummary,
-} from "@/src/mailboxes-client";
+  type MailboxClientSummary } from "@/src/mailboxes-client";
 import {
   fetchSandboxSettings,
-  type SandboxSettings,
-} from "@/src/sandbox-settings-client";
+  type SandboxSettings } from "@/src/sandbox-settings-client";
 
 import { FILTER_THRESHOLD } from "./plugin-helpers";
 import { CatalogFilter } from "./plugin-catalog-filter";
@@ -118,12 +111,11 @@ export function ExpoProjectsSection() {
       account,
       projects: projects.filter(
         (project) => project.accountId === account.id && matches(project),
-      ),
-    }))
+      ) }))
     .filter((section) => needle.length === 0 || section.projects.length > 0);
 
   return (
-    <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
+ <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
       <Text variant="label">
         Projects
         {catalog?.connected === true && projects.length > 0
@@ -148,7 +140,7 @@ export function ExpoProjectsSection() {
       ) : null}
 
       {error ? (
-        <View className="gap-2">
+ <View className="gap-2">
           <Text variant="secondary" tone="destructive" accessibilityRole="alert">
             {error}
           </Text>
@@ -161,7 +153,7 @@ export function ExpoProjectsSection() {
       ) : null}
 
       {catalog?.connected === true ? (
-        <View className="gap-4">
+ <View className="gap-4">
           {accountSections.map(({ account, projects: accountProjects }) => (
             <ExpoAccountProjects
               key={account.id}
@@ -193,29 +185,28 @@ export function ExpoProjectsSection() {
 export function ExpoAccountProjects({
   title,
   projects,
-  emptyLabel,
-}: {
+  emptyLabel }: {
   readonly title: string;
   readonly projects: readonly CatalogExpoProject[];
   readonly emptyLabel: string;
 }) {
   return (
-    <View className="gap-2">
+ <View className="gap-2">
       <Text
         variant="caption"
         weight="medium"
-        className="uppercase tracking-[0.04em]"
+
       >
         {title}
       </Text>
       {projects.length > 0 ? (
-        <View className="gap-3">
+ <View className="gap-3">
           {projects.map((project) => (
             <Pressable
               key={project.id}
               accessibilityRole="link"
               onPress={() => void Linking.openURL(project.dashboardUrl)}
-              className="gap-0.5"
+ className="gap-0.5"
             >
               <Text variant="body" weight="medium" numberOfLines={1}>
                 {project.name}

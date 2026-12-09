@@ -6,13 +6,11 @@ import {
   useEffect,
   useState,
   useTransition,
-  type ReactNode,
-} from "react";
+  type ReactNode } from "react";
 
 import {
   deleteGoalAction,
-  updateGoalAction,
-} from "@/app/actions/goals";
+  updateGoalAction } from "@/app/actions/goals";
 import { createNoteAction } from "@/app/actions/notes";
 import type { GoalRowData } from "@/components/goals/goal-row";
 import { WorkspaceTabs } from "@/components/projects/workspace-tabs";
@@ -29,8 +27,7 @@ const TABS = [
   { id: "updates", label: "Updates" },
   { id: "tasks", label: "Tasks" },
   { id: "notes", label: "Notes" },
-  { id: "chats", label: "Chats" },
-] as const;
+  { id: "chats", label: "Chats" } ] as const;
 
 type GoalTab = (typeof TABS)[number]["id"];
 
@@ -58,8 +55,7 @@ export function GoalWorkspace({
   updates,
   chats,
   projects,
-  statusOverview,
-}: {
+  statusOverview }: {
   readonly goal: GoalProps;
   readonly issues: readonly TaskRowIssue[];
   readonly notes: readonly ProjectNoteSummaryDto[];
@@ -120,8 +116,7 @@ export function GoalWorkspace({
           title: trimmed,
           notes: notesBody || null,
           targetDate: targetDate || null,
-          projectId: projectId || null,
-        });
+          projectId: projectId || null });
         setGoal((current) => ({
           ...current,
           title: updated.title,
@@ -129,8 +124,7 @@ export function GoalWorkspace({
           targetDate: updated.targetDate,
           projectId: updated.projectId,
           projectName: updated.projectName,
-          status: updated.status,
-        }));
+          status: updated.status }));
         router.refresh();
       } catch (cause) {
         setError(
@@ -141,39 +135,39 @@ export function GoalWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="text-sm text-muted-foreground">
-        <Link className="hover:text-foreground" href="/goals">
+ <div className="flex flex-col gap-4">
+ <div className="text-sm text-muted-foreground">
+ <Link className="hover:text-foreground" href="/goals">
           Goals
         </Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-foreground">{goal.title}</span>
+ <span className="mx-1.5">/</span>
+ <span className="text-foreground">{goal.title}</span>
       </div>
 
       {error ? (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+ <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       ) : null}
 
-      <header className="sticky top-0 z-10 -mx-1 space-y-3 border-b border-border/70 bg-background/95 px-1 pb-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
+ <header className="sticky top-0 z-10 -mx-1 space-y-3 border-b border-border/70 bg-background/95 px-1 pb-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+ <div className="flex flex-wrap items-start justify-between gap-3">
+ <div className="min-w-0 flex-1 space-y-1">
             <Input
-              className="h-9 border-transparent bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:border-border focus-visible:bg-background focus-visible:px-2"
+ className="h-9 border-transparent bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:border-border focus-visible:bg-background focus-visible:px-2"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onBlur={() => {
                 if (title.trim() && title.trim() !== goal.title) saveDetails();
               }}
             />
-            <p className="text-xs text-muted-foreground">
+ <p className="text-xs text-muted-foreground">
               {goal.projectName ? `${goal.projectName} · ` : null}
               {goal.status === "done" ? "Done" : "Active"}
               {goal.targetDate ? ` · target ${goal.targetDate}` : null}
             </p>
           </div>
-          <div className="flex gap-1.5">
+ <div className="flex gap-1.5">
             <Button
               disabled={pending}
               size="sm"
@@ -184,12 +178,10 @@ export function GoalWorkspace({
                 startTransition(async () => {
                   try {
                     const updated = await updateGoalAction(goal.id, {
-                      status: goal.status === "done" ? "active" : "done",
-                    });
+                      status: goal.status === "done" ? "active" : "done" });
                     setGoal((current) => ({
                       ...current,
-                      status: updated.status,
-                    }));
+                      status: updated.status }));
                     router.refresh();
                   } catch (cause) {
                     setError(
@@ -234,27 +226,27 @@ export function GoalWorkspace({
       </header>
 
       {tab === "details" ? (
-        <section className="flex flex-col gap-4">
-          <div className="rounded-lg border bg-muted/30 px-3.5 py-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+ <section className="flex flex-col gap-4">
+ <div className="rounded-lg border bg-muted/30 px-3.5 py-3">
+ <p className="text-xs font-medium text-muted-foreground">
               Status
             </p>
-            <p className="mt-0.5 text-sm font-semibold">
+ <p className="mt-0.5 text-sm font-semibold">
               {goal.progressStatus
                 ? goal.progressStatus.replaceAll("_", " ")
                 : "No status yet"}
             </p>
-            <p className="mt-1.5 text-sm text-muted-foreground">
+ <p className="mt-1.5 text-sm text-muted-foreground">
               {statusOverview}
             </p>
           </div>
 
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+ <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Project
             <select
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
-              className="rounded-md border bg-background px-2 py-1.5 text-sm text-foreground"
+ className="rounded-md border bg-background px-2 py-1.5 text-sm text-foreground"
             >
               <option value="">None</option>
               {projects.map((row) => (
@@ -265,22 +257,22 @@ export function GoalWorkspace({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+ <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Target date
             <input
               type="date"
               value={targetDate}
               onChange={(e) => setTargetDate(e.target.value)}
-              className="rounded-md border bg-background px-2 py-1.5 text-sm text-foreground"
+ className="rounded-md border bg-background px-2 py-1.5 text-sm text-foreground"
             />
           </label>
 
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+ <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Notes
             <Textarea
               value={notesBody}
               onChange={(e) => setNotesBody(e.target.value)}
-              className="min-h-28 text-sm text-foreground"
+ className="min-h-28 text-sm text-foreground"
               placeholder="Context for this goal…"
             />
           </label>
@@ -290,7 +282,7 @@ export function GoalWorkspace({
             onClick={saveDetails}
             size="sm"
             type="button"
-            className="self-start"
+ className="self-start"
           >
             Save
           </Button>
@@ -298,26 +290,25 @@ export function GoalWorkspace({
       ) : null}
 
       {tab === "updates" ? (
-        <section className="flex flex-col gap-3">
+ <section className="flex flex-col gap-3">
           {updates.length === 0 ? (
-            <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
               No updates yet.
             </p>
           ) : (
-            <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
               {updates.map((row) => (
-                <li key={row.id} className="px-3 py-3">
-                  <p className="whitespace-pre-wrap text-sm">{row.body}</p>
+ <li key={row.id} className="px-3 py-3">
+ <p className="whitespace-pre-wrap text-sm">{row.body}</p>
                   <p
-                    className="mt-1 text-xs text-muted-foreground"
+ className="mt-1 text-xs text-muted-foreground"
                     suppressHydrationWarning
                   >
                     {new Date(row.createdAt).toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
-                      timeZone: "UTC",
-                    })}
+                      timeZone: "UTC" })}
                   </p>
                 </li>
               ))}
@@ -327,18 +318,18 @@ export function GoalWorkspace({
       ) : null}
 
       {tab === "tasks" ? (
-        <section className="flex flex-col gap-3">
+ <section className="flex flex-col gap-3">
           <TaskQuickAdd
             goalId={goal.id}
             projectId={goal.projectId}
             placeholder="Add a goal task…"
           />
           {openIssues.length === 0 ? (
-            <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
               No open tasks on this goal.
             </p>
           ) : (
-            <ul className="rounded-lg border bg-card">
+ <ul className="rounded-lg border bg-card">
               {openIssues.map((issue) => (
                 <TaskRow
                   key={issue.id}
@@ -352,9 +343,9 @@ export function GoalWorkspace({
       ) : null}
 
       {tab === "notes" ? (
-        <section className="flex flex-col gap-3">
+ <section className="flex flex-col gap-3">
           <form
-            className="flex gap-2"
+ className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               const trimmed = noteTitle.trim();
@@ -366,8 +357,7 @@ export function GoalWorkspace({
                     title: trimmed,
                     goalId: goal.id,
                     projectId: goal.projectId,
-                    markdown: `# ${trimmed}\n\n`,
-                  });
+                    markdown: `# ${trimmed}\n\n` });
                   setNotes((current) => [
                     {
                       id: note.id,
@@ -376,10 +366,8 @@ export function GoalWorkspace({
                       goalId: note.goalId,
                       title: note.title,
                       preview: null,
-                      updatedAt: note.updatedAt,
-                    },
-                    ...current,
-                  ]);
+                      updatedAt: note.updatedAt },
+                    ...current ]);
                   setNoteTitle("");
                   router.refresh();
                 } catch (cause) {
@@ -407,16 +395,16 @@ export function GoalWorkspace({
             </Button>
           </form>
           {notes.length === 0 ? (
-            <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
               No notes yet.
             </p>
           ) : (
-            <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
               {notes.map((note) => (
-                <li key={note.id} className="px-3 py-3">
-                  <div className="truncate text-sm font-medium">{note.title}</div>
+ <li key={note.id} className="px-3 py-3">
+ <div className="truncate text-sm font-medium">{note.title}</div>
                   {note.preview ? (
-                    <p className="truncate text-xs text-muted-foreground">
+ <p className="truncate text-xs text-muted-foreground">
                       {note.preview}
                     </p>
                   ) : null}
@@ -428,23 +416,23 @@ export function GoalWorkspace({
       ) : null}
 
       {tab === "chats" ? (
-        <section className="flex flex-col gap-3">
+ <section className="flex flex-col gap-3">
           {chats.length === 0 ? (
-            <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
               No chats linked to this goal yet.
             </p>
           ) : (
-            <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
               {chats.map((row) => (
                 <li key={row.id}>
                   <Link
-                    className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-muted/40"
+ className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-muted/40"
                     href={`/chat/${row.id}`}
                   >
-                    <div className="truncate text-sm font-medium">
+ <div className="truncate text-sm font-medium">
                       {row.title}
                     </div>
-                    <span className="text-xs text-muted-foreground">Open</span>
+ <span className="text-xs text-muted-foreground">Open</span>
                   </Link>
                 </li>
               ))}

@@ -15,8 +15,7 @@ import {
   type CategoryGroup,
   type FinanceAccount,
   type FinanceBill,
-  type UnclearedItem,
-} from "@/components/finances/api";
+  type UnclearedItem } from "@/components/finances/api";
 
 type RuleSection = {
   key: string;
@@ -58,8 +57,7 @@ function groupByRule(items: UnclearedItem[]): RuleSection[] {
 export function ReconcilePanel({
   accountId = "",
   onAccountIdChange,
-  onClassified,
-}: {
+  onClassified }: {
   readonly accountId?: string;
   readonly onAccountIdChange?: (id: string) => void;
   readonly onClassified?: () => void;
@@ -95,8 +93,7 @@ export function ReconcilePanel({
       fetchAccounts(),
       fetchCategories(),
       id ? fetchUncleared(id) : Promise.resolve({ items: [] as UnclearedItem[] }),
-      fetchBills(),
-    ]);
+      fetchBills() ]);
     setAccounts(acc.accounts);
     setGroups(cats.groups);
     setItems(uncleared.items);
@@ -222,11 +219,11 @@ export function ReconcilePanel({
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+ <div className="flex flex-col gap-6">
+ <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold">Reconcile</h1>
-          <p className="text-sm text-muted-foreground">
+ <h1 className="text-lg font-semibold">Reconcile</h1>
+ <p className="text-sm text-muted-foreground">
             Clear inbox and match the books. Run classify to apply bank rules
             and merchants, then mark categorized lines cleared.
           </p>
@@ -237,7 +234,7 @@ export function ReconcilePanel({
         >
           {runningClassify ? (
             <>
-              <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+ <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
               Running…
             </>
           ) : (
@@ -247,28 +244,28 @@ export function ReconcilePanel({
       </header>
 
       {summary ? (
-        <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+ <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
           {summary}
         </p>
       ) : null}
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+ <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
         </p>
       ) : null}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
+ <div className="flex items-center gap-2 text-sm text-muted-foreground">
+ <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           Loading reconcile…
         </div>
       ) : (
         <>
-          <div className="rounded-lg border bg-card p-4">
-            <label className="text-sm font-medium">Account</label>
+ <div className="rounded-lg border bg-card p-4">
+ <label className="text-sm font-medium">Account</label>
             <select
-              className="mt-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
+ className="mt-2 h-9 w-full rounded-md border bg-background px-3 text-sm"
               value={accountId}
               onChange={(e) => setAccount(e.target.value)}
             >
@@ -280,28 +277,28 @@ export function ReconcilePanel({
               ))}
             </select>
             {account ? (
-              <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+ <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
                 <div>
-                  <div className="text-xs text-muted-foreground">Statement</div>
-                  <div className="font-medium tabular-nums">
+ <div className="text-xs text-muted-foreground">Statement</div>
+ <div className="font-medium tabular-nums">
                     {account.balanceLabel}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-muted-foreground">Books</div>
-                  <div className="font-medium tabular-nums">
+ <div className="text-xs text-muted-foreground">Books</div>
+ <div className="font-medium tabular-nums">
                     {account.booksBalanceLabel}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-muted-foreground">Uncleared</div>
-                  <div className="font-medium tabular-nums">
+ <div className="text-xs text-muted-foreground">Uncleared</div>
+ <div className="font-medium tabular-nums">
                     {account.unclearedCount}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-muted-foreground">Inbox</div>
-                  <div className="font-medium tabular-nums">
+ <div className="text-xs text-muted-foreground">Inbox</div>
+ <div className="font-medium tabular-nums">
                     {account.inboxCount}
                   </div>
                 </div>
@@ -309,7 +306,7 @@ export function ReconcilePanel({
             ) : null}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+ <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -328,43 +325,43 @@ export function ReconcilePanel({
           </div>
 
           {items.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+ <p className="text-sm text-muted-foreground">
               {accountId
                 ? "No uncleared transactions for this account."
                 : "Pick an account to reconcile."}
             </p>
           ) : (
-            <div className="flex flex-col gap-4">
+ <div className="flex flex-col gap-4">
               {sections.map((section) => (
                 <section key={section.key}>
-                  <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+ <h2 className="mb-1 px-1 text-xs font-semibold text-muted-foreground">
                     {section.title}
-                    <span className="ml-2 font-normal normal-case tracking-normal">
+ <span className="ml-2 font-normal normal-case tracking-normal">
                       ({section.rows.length})
                     </span>
                   </h2>
-                  <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
                     {section.rows.map((row) => {
                       const needsCategory =
                         !row.category || row.category.slug === "uncategorized";
                       return (
                         <li
                           key={row.id}
-                          className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+ className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
                         >
-                          <label className="flex min-w-0 flex-1 items-start gap-3">
+ <label className="flex min-w-0 flex-1 items-start gap-3">
                             <input
                               type="checkbox"
-                              className="mt-1"
+ className="mt-1"
                               checked={selected.has(row.id)}
                               disabled={needsCategory}
                               onChange={() => toggle(row.id)}
                             />
-                            <span className="min-w-0">
-                              <span className="block text-sm font-medium">
+ <span className="min-w-0">
+ <span className="block text-sm font-medium">
                                 {row.memo || "Untitled"}
                               </span>
-                              <span className="text-xs text-muted-foreground">
+ <span className="text-xs text-muted-foreground">
                                 {new Date(row.date).toLocaleDateString("en-US")}
                                 {row.contact?.name
                                   ? ` · Who ${row.contact.name}`
@@ -376,9 +373,9 @@ export function ReconcilePanel({
                               </span>
                             </span>
                           </label>
-                          <div className="flex flex-wrap items-center gap-2 pl-7 sm:pl-0">
+ <div className="flex flex-wrap items-center gap-2 pl-7 sm:pl-0">
                             <select
-                              className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-xs"
+ className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-xs"
                               value={row.category?.id ?? ""}
                               disabled={busy || runningClassify}
                               onChange={(e) =>
@@ -393,7 +390,7 @@ export function ReconcilePanel({
                               ))}
                             </select>
                             <select
-                              className="h-8 max-w-[10rem] rounded-md border bg-background px-2 text-xs"
+ className="h-8 max-w-[10rem] rounded-md border bg-background px-2 text-xs"
                               value={row.billId ?? row.bill?.id ?? ""}
                               disabled={busy || runningClassify}
                               onChange={(e) =>
@@ -407,7 +404,7 @@ export function ReconcilePanel({
                                 </option>
                               ))}
                             </select>
-                            <span className="min-w-[5.5rem] text-right text-sm font-medium tabular-nums">
+ <span className="min-w-[5.5rem] text-right text-sm font-medium tabular-nums">
                               {row.amountLabel}
                             </span>
                           </div>

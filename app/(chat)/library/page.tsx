@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * Library: notes, durable files/images, Quotes, and agent templates.
+ * Library: documents, durable files/images, Quotes, and agent templates.
  */
 export default function LibraryPage() {
   return (
@@ -83,7 +83,7 @@ async function ResolvedLibrary() {
     projectLinks = [...links];
   } catch {
     artifactsError =
-      "Files and images could not be loaded. Notes and quotes below may still be available.";
+      "Files and images could not be loaded. Documents and quotes below may still be available.";
   }
 
   let quotes: LibraryQuoteItem[] = [];
@@ -93,7 +93,7 @@ async function ResolvedLibrary() {
     quotes = [...(await listLibraryQuotes(viewer.id))];
   } catch {
     quotesError =
-      "Quotes could not be loaded. Files and notes above may still be available.";
+      "Quotes could not be loaded. Files and documents above may still be available.";
   }
 
   let notes: ProjectNoteSummaryDto[] = [];
@@ -101,7 +101,7 @@ async function ResolvedLibrary() {
   try {
     notes = [...(await listAllNotes(viewer.id))];
   } catch {
-    notesError = "Notes could not be loaded.";
+    notesError = "Documents could not be loaded.";
   }
 
   let projects: LibraryProjectOption[] = [];
@@ -128,7 +128,7 @@ async function ResolvedLibrary() {
       <header>
         <h1 className="text-lg font-semibold">Library</h1>
         <p className="text-sm text-muted-foreground">
-          Notes, files and images Pearl saved to durable storage, quotes from
+          Documents, files and images Pearl saved to durable storage, quotes from
           chat, and agent templates you can add into a project.
         </p>
       </header>

@@ -2,16 +2,14 @@
 
 import {
   chartSeriesLayout,
-  clampVisibleCount,
-} from "@/lib/json-render/chart";
+  clampVisibleCount } from "@/lib/json-render/chart";
 import {
   boardCells,
   fileLabel,
   formatDurationMs,
   pieceGlyph,
   rankLabel,
-  stripAnsi,
-} from "@/lib/json-render/chess";
+  stripAnsi } from "@/lib/json-render/chess";
 import { regionBarWidths } from "@/lib/json-render/diagrams";
 import { httpsImageSrc, isHttpsPdfUrl } from "@/lib/json-render/pdf-url";
 import { cn } from "@/lib/utils";
@@ -24,30 +22,30 @@ type SettingsGroup = {
 };
 
 function MetaLine({ children }: { readonly children: ReactNode }) {
-  return <div className="text-muted-foreground text-[12px]">{children}</div>;
+ return <div className="text-muted-foreground text-[12px]">{children}</div>;
 }
 
 function SettingsGroups({ groups }: { readonly groups: readonly SettingsGroup[] }) {
   return (
-    <div className="flex flex-col gap-3">
+ <div className="flex flex-col gap-3">
       {groups.map((group) => (
-        <div key={group.name} className="flex flex-col gap-1">
-          <div className="text-muted-foreground font-mono text-[11px] uppercase tracking-wide">
+ <div key={group.name} className="flex flex-col gap-1">
+ <div className="text-muted-foreground font-mono text-[11px] tracking-wide">
             {group.name}
           </div>
-          <div className="flex flex-col">
+ <div className="flex flex-col">
             {group.rows.map((row, index) => (
               <div
                 key={`${group.name}-${row.label}`}
-                className={cn(
+ className={cn(
                   "flex items-baseline justify-between gap-3 py-1.5 text-[13px]",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
-                <span className="text-muted-foreground font-mono text-[11px]">
+ <span className="text-muted-foreground font-mono text-[11px]">
                   {row.label}
                 </span>
-                <span className="text-foreground text-right tabular-nums">
+ <span className="text-foreground text-right tabular-nums">
                   {row.value}
                 </span>
               </div>
@@ -68,8 +66,7 @@ function aspectClass(aspect: string | null | undefined): string {
 /** Web json-render components for creative / data / artifact answer cards. */
 export const creativeWebCards = {
   PhotoEditSettings: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string | null;
       image: string | null;
@@ -78,16 +75,16 @@ export const creativeWebCards = {
   }) => {
     const image = httpsImageSrc(props.image);
     return (
-      <div className="flex flex-col gap-3" data-slot="photo-edit-settings">
+ <div className="flex flex-col gap-3" data-slot="photo-edit-settings">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element -- generative https thumbs
           <img
             src={image}
             alt={props.title ?? "Photo preview"}
-            className="border-border/50 h-40 w-full rounded-lg border object-cover"
+ className="border-border/50 h-40 w-full rounded-lg border object-cover"
           />
         ) : null}
         <SettingsGroups groups={props.groups} />
@@ -96,8 +93,7 @@ export const creativeWebCards = {
   },
 
   MusicProdSettings: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string | null;
       project: string | null;
@@ -117,35 +113,35 @@ export const creativeWebCards = {
       .join(" · ");
     const tracks = props.tracks ?? [];
     return (
-      <div className="flex flex-col gap-3" data-slot="music-prod-settings">
-        <div className="flex flex-col gap-0.5">
+ <div className="flex flex-col gap-3" data-slot="music-prod-settings">
+ <div className="flex flex-col gap-0.5">
           {props.title ? (
-            <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
           ) : null}
           {meta ? <MetaLine>{meta}</MetaLine> : null}
         </div>
         {tracks.length > 0 ? (
-          <div className="flex flex-col gap-1.5">
-            <div className="text-muted-foreground font-mono text-[11px] uppercase tracking-wide">
+ <div className="flex flex-col gap-1.5">
+ <div className="text-muted-foreground font-mono text-[11px] tracking-wide">
               Tracks
             </div>
             {tracks.map((track) => (
               <div
                 key={track.name}
-                className={cn(
+ className={cn(
                   "flex items-baseline justify-between gap-2 rounded-lg border px-2.5 py-2",
                   track.muted ? "border-border/40 opacity-60" : "border-border/50",
                 )}
               >
-                <div className="min-w-0 flex-1">
-                  <div className="text-foreground text-[13.5px] font-medium">
+ <div className="min-w-0 flex-1">
+ <div className="text-foreground text-[13.5px] font-medium">
                     {track.name}
                     {track.muted ? " · muted" : ""}
                   </div>
                   {track.role ? <MetaLine>{track.role}</MetaLine> : null}
                 </div>
                 {track.level ? (
-                  <span className="text-muted-foreground font-mono text-[11px] tabular-nums">
+ <span className="text-muted-foreground font-mono text-[11px] tabular-nums">
                     {track.level}
                   </span>
                 ) : null}
@@ -161,8 +157,7 @@ export const creativeWebCards = {
   },
 
   VideoStoryboard: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string | null;
       aspect: "16:9" | "9:16" | "1:1" | null;
@@ -176,18 +171,18 @@ export const creativeWebCards = {
   }) => {
     const frameClass = aspectClass(props.aspect);
     return (
-      <div className="flex flex-col gap-2" data-slot="video-storyboard">
+ <div className="flex flex-col gap-2" data-slot="video-storyboard">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+ <div className="flex gap-2 overflow-x-auto pb-1">
           {props.frames.map((frame, index) => {
             const image = httpsImageSrc(frame.image);
             const caption = [frame.beat, frame.duration].filter(Boolean).join(" · ");
             return (
-              <div key={index} className="flex w-36 shrink-0 flex-col gap-1">
+ <div key={index} className="flex w-36 shrink-0 flex-col gap-1">
                 <div
-                  className={cn(
+ className={cn(
                     "border-border/50 bg-muted/40 relative w-full overflow-hidden rounded-lg border",
                     frameClass,
                   )}
@@ -197,16 +192,16 @@ export const creativeWebCards = {
                     <img
                       src={image}
                       alt={frame.label ?? `Frame ${index + 1}`}
-                      className="absolute inset-0 h-full w-full object-cover"
+ className="absolute inset-0 h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="text-muted-foreground absolute inset-0 flex items-center justify-center text-[11px]">
+ <div className="text-muted-foreground absolute inset-0 flex items-center justify-center text-[11px]">
                       Frame {index + 1}
                     </div>
                   )}
                 </div>
                 {frame.label ? (
-                  <div className="text-foreground truncate text-[12px] font-medium">
+ <div className="text-foreground truncate text-[12px] font-medium">
                     {frame.label}
                   </div>
                 ) : null}
@@ -220,8 +215,7 @@ export const creativeWebCards = {
   },
 
   IndicatorCard: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string;
       source: string | null;
@@ -248,18 +242,18 @@ export const creativeWebCards = {
     const unit = props.unit ?? "";
     const meta = [props.source, props.asOf].filter(Boolean).join(" · ");
     return (
-      <div className="flex flex-col gap-3" data-slot="indicator-card">
-        <div className="flex flex-col gap-0.5">
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="flex flex-col gap-3" data-slot="indicator-card">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
           {meta ? <MetaLine>{meta}</MetaLine> : null}
         </div>
         {(props.value || props.delta) && (
-          <div className="flex items-baseline justify-between gap-2">
+ <div className="flex items-baseline justify-between gap-2">
             {props.value ? (
-              <div className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
+ <div className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
                 {props.value}
                 {unit ? (
-                  <span className="text-muted-foreground ml-1 text-[13px] font-normal">
+ <span className="text-muted-foreground ml-1 text-[13px] font-normal">
                     {unit}
                   </span>
                 ) : null}
@@ -268,48 +262,48 @@ export const creativeWebCards = {
               <span />
             )}
             {props.delta ? (
-              <span className="text-muted-foreground font-mono text-[11px]">
+ <span className="text-muted-foreground font-mono text-[11px]">
                 {props.delta}
               </span>
             ) : null}
           </div>
         )}
         {layout && layout.linePath ? (
-          <svg viewBox="0 0 240 72" className="text-foreground h-16 w-full" aria-hidden>
+ <svg viewBox="0 0 240 72" className="text-foreground h-16 w-full" aria-hidden>
             {layout.areaPath ? (
-              <path d={layout.areaPath} className="fill-blue-500/20" />
+ <path d={layout.areaPath} className="fill-blue-500/20" />
             ) : null}
             <path
               d={layout.linePath}
               fill="none"
               strokeWidth={2}
-              className="stroke-blue-500"
+ className="stroke-blue-500"
             />
             {layout.visible.length > 0 ? (
               <circle
                 cx={layout.visible[layout.visible.length - 1]!.x}
                 cy={layout.visible[layout.visible.length - 1]!.y}
                 r={3}
-                className="fill-blue-500"
+ className="fill-blue-500"
               />
             ) : null}
           </svg>
         ) : null}
         {regions.length > 0 ? (
-          <div className="flex flex-col gap-2">
+ <div className="flex flex-col gap-2">
             {regions.map((region, index) => (
-              <div key={region.label} className="flex flex-col gap-1">
-                <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                  <span className="text-foreground font-medium">{region.label}</span>
-                  <span className="text-muted-foreground tabular-nums">
+ <div key={region.label} className="flex flex-col gap-1">
+ <div className="flex items-baseline justify-between gap-2 text-[13px]">
+ <span className="text-foreground font-medium">{region.label}</span>
+ <span className="text-muted-foreground tabular-nums">
                     {region.value}
                     {unit}
                     {region.hint ? ` · ${region.hint}` : ""}
                   </span>
                 </div>
-                <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
+ <div className="bg-muted h-2 w-full overflow-hidden rounded-full">
                   <div
-                    className="bg-foreground/70 h-full rounded-full"
+ className="bg-foreground/70 h-full rounded-full"
                     style={{ width: `${widths[index] ?? 0}%` }}
                   />
                 </div>
@@ -318,17 +312,17 @@ export const creativeWebCards = {
           </div>
         ) : null}
         {rows.length > 0 ? (
-          <div className="flex flex-col">
+ <div className="flex flex-col">
             {rows.map((row, index) => (
               <div
                 key={row.label}
-                className={cn(
+ className={cn(
                   "flex items-baseline justify-between gap-3 py-1.5 text-[13px]",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
-                <span className="text-muted-foreground">{row.label}</span>
-                <span className="text-foreground tabular-nums">{row.value}</span>
+ <span className="text-muted-foreground">{row.label}</span>
+ <span className="text-foreground tabular-nums">{row.value}</span>
               </div>
             ))}
           </div>
@@ -341,8 +335,7 @@ export const creativeWebCards = {
   },
 
   Slides: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string | null;
       theme: string | null;
@@ -365,11 +358,11 @@ export const creativeWebCards = {
     const image = httpsImageSrc(current.image);
     const bullets = current.bullets ?? [];
     return (
-      <div className="flex flex-col gap-3" data-slot="slides">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="flex flex-col gap-0.5">
+ <div className="flex flex-col gap-3" data-slot="slides">
+ <div className="flex items-baseline justify-between gap-2">
+ <div className="flex flex-col gap-0.5">
             {props.title ? (
-              <div className="text-foreground text-[15px] font-medium">
+ <div className="text-foreground text-[15px] font-medium">
                 {props.title}
               </div>
             ) : null}
@@ -379,8 +372,8 @@ export const creativeWebCards = {
             {currentIndex + 1} / {count}
           </MetaLine>
         </div>
-        <div className="border-border/50 bg-muted/20 flex flex-col gap-3 rounded-lg border p-3">
-          <div className="text-foreground text-[16px] font-medium leading-snug">
+ <div className="border-border/50 bg-muted/20 flex flex-col gap-3 rounded-lg border p-3">
+ <div className="text-foreground text-[16px] font-medium leading-snug">
             {current.title}
           </div>
           {image ? (
@@ -388,11 +381,11 @@ export const creativeWebCards = {
             <img
               src={image}
               alt={current.title}
-              className="border-border/40 h-32 w-full rounded-md border object-cover"
+ className="border-border/40 h-32 w-full rounded-md border object-cover"
             />
           ) : null}
           {bullets.length > 0 ? (
-            <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-[13.5px] leading-relaxed">
+ <ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-[13.5px] leading-relaxed">
               {bullets.map((bullet) => (
                 <li key={bullet}>{bullet}</li>
               ))}
@@ -402,11 +395,11 @@ export const creativeWebCards = {
             <MetaLine>Notes: {current.notes}</MetaLine>
           ) : null}
         </div>
-        <div className="flex gap-1.5 overflow-x-auto">
+ <div className="flex gap-1.5 overflow-x-auto">
           {props.slides.map((slide, index) => (
             <div
               key={`${slide.title}-${index}`}
-              className={cn(
+ className={cn(
                 "min-w-[4.5rem] rounded-md border px-2 py-1.5 text-[11px]",
                 index === currentIndex
                   ? "border-foreground/40 bg-muted/60 text-foreground font-medium"
@@ -422,8 +415,7 @@ export const creativeWebCards = {
   },
 
   PdfArtifact: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string;
       src: string | null;
@@ -437,9 +429,9 @@ export const creativeWebCards = {
       .filter(Boolean)
       .join(" · ");
     return (
-      <div className="flex flex-col gap-2" data-slot="pdf-artifact">
-        <div className="flex flex-col gap-0.5">
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="flex flex-col gap-2" data-slot="pdf-artifact">
+ <div className="flex flex-col gap-0.5">
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
           {meta ? <MetaLine>{meta}</MetaLine> : null}
         </div>
         {embed && props.src ? (
@@ -447,20 +439,20 @@ export const creativeWebCards = {
             <iframe
               title={props.title}
               src={props.src}
-              className="border-border/50 bg-muted/20 h-64 w-full rounded-lg border"
+ className="border-border/50 bg-muted/20 h-64 w-full rounded-lg border"
             />
             <a
               href={props.src}
               target="_blank"
               rel="noreferrer"
-              className="text-muted-foreground text-[12px] underline-offset-2 hover:underline"
+ className="text-muted-foreground text-[12px] underline-offset-2 hover:underline"
             >
               Open PDF
             </a>
           </>
         ) : (
-          <div className="border-border/50 bg-muted/30 flex flex-col items-start gap-1 rounded-lg border px-3 py-4">
-            <div className="text-foreground text-[13px] font-medium">PDF artifact</div>
+ <div className="border-border/50 bg-muted/30 flex flex-col items-start gap-1 rounded-lg border px-3 py-4">
+ <div className="text-foreground text-[13px] font-medium">PDF artifact</div>
             <MetaLine>
               {props.src
                 ? "Needs an https PDF URL to embed."
@@ -473,8 +465,7 @@ export const creativeWebCards = {
   },
 
   ChessBoard: ({
-    props,
-  }: {
+    props }: {
     props: {
       fen: string;
       title: string | null;
@@ -486,26 +477,25 @@ export const creativeWebCards = {
     const cells = boardCells({
       fen: props.fen,
       orientation: props.orientation,
-      lastMove: props.lastMove,
-    });
+      lastMove: props.lastMove });
     const moves = (props.moves ?? []).slice(0, 20);
     return (
-      <div className="flex flex-col gap-3" data-slot="chess-board">
+ <div className="flex flex-col gap-3" data-slot="chess-board">
         {props.title ? (
-          <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+ <div className="text-foreground text-[15px] font-medium">{props.title}</div>
         ) : null}
-        <div className="border-border/50 grid aspect-square w-full max-w-[280px] grid-cols-8 overflow-hidden rounded-lg border">
+ <div className="border-border/50 grid aspect-square w-full max-w-[280px] grid-cols-8 overflow-hidden rounded-lg border">
           {cells.map((cell) => (
             <div
               key={`${cell.square.file}-${cell.square.rank}`}
-              className={cn(
+ className={cn(
                 "relative flex items-center justify-center text-[clamp(14px,4.5vw,22px)] leading-none",
                 cell.light ? "bg-[#f0d9b5]" : "bg-[#b58863]",
                 cell.highlighted && "ring-2 ring-inset ring-amber-400/90",
               )}
             >
               <span
-                className={
+ className={
                   cell.piece && cell.piece === cell.piece.toUpperCase()
                     ? "text-neutral-900 drop-shadow-sm"
                     : "text-neutral-950"
@@ -514,12 +504,12 @@ export const creativeWebCards = {
                 {pieceGlyph(cell.piece)}
               </span>
               {cell.square.file === 0 ? (
-                <span className="absolute top-0.5 left-0.5 text-[9px] font-medium text-black/45">
+ <span className="absolute top-0.5 left-0.5 text-[9px] font-medium text-black/45">
                   {rankLabel(cell.square.rank)}
                 </span>
               ) : null}
               {cell.square.rank === 0 ? (
-                <span className="absolute right-0.5 bottom-0.5 text-[9px] font-medium text-black/45">
+ <span className="absolute right-0.5 bottom-0.5 text-[9px] font-medium text-black/45">
                   {fileLabel(cell.square.file)}
                 </span>
               ) : null}
@@ -528,11 +518,11 @@ export const creativeWebCards = {
         </div>
         {props.lastMove ? <MetaLine>Last: {props.lastMove}</MetaLine> : null}
         {moves.length > 0 ? (
-          <div className="text-muted-foreground font-mono text-[12px] leading-relaxed">
+ <div className="text-muted-foreground font-mono text-[12px] leading-relaxed">
             {moves.map((move, index) => (
               <span key={`${move}-${index}`}>
                 {index % 2 === 0 ? (
-                  <span className="text-muted-foreground/70">
+ <span className="text-muted-foreground/70">
                     {Math.floor(index / 2) + 1}.{" "}
                   </span>
                 ) : null}
@@ -546,8 +536,7 @@ export const creativeWebCards = {
   },
 
   TerminalBlock: ({
-    props,
-  }: {
+    props }: {
     props: {
       command: string;
       lines: string[];
@@ -569,8 +558,7 @@ export const creativeWebCards = {
     const stderr = props.stderr ?? [];
     const all = [
       ...stdout.map((text) => ({ kind: "out" as const, text: stripAnsi(text) })),
-      ...stderr.map((text) => ({ kind: "err" as const, text: stripAnsi(text) })),
-    ];
+      ...stderr.map((text) => ({ kind: "err" as const, text: stripAnsi(text) })) ];
     const visibleCap =
       props.visibleCount == null || !Number.isFinite(props.visibleCount)
         ? all.length
@@ -593,7 +581,7 @@ export const creativeWebCards = {
       <div
         data-slot="terminal-block"
         data-state={!done ? "running" : failed ? "failed" : "done"}
-        className={cn(
+ className={cn(
           "flex flex-col overflow-hidden rounded-lg border font-mono text-[12px]",
           ink
             ? "border-neutral-800 bg-neutral-950 text-neutral-100"
@@ -601,33 +589,33 @@ export const creativeWebCards = {
         )}
       >
         <div
-          className={cn(
+ className={cn(
             "flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2.5 py-1.5",
             ink ? "border-neutral-800 text-neutral-400" : "border-border/60 text-muted-foreground",
           )}
         >
-          <span className="min-w-0 flex-1 truncate">
+ <span className="min-w-0 flex-1 truncate">
             {props.cwd ? (
-              <span className="opacity-60">{props.cwd} </span>
+ <span className="opacity-60">{props.cwd} </span>
             ) : null}
-            <span className={ink ? "text-neutral-200" : "text-foreground"}>
+ <span className={ink ? "text-neutral-200" : "text-foreground"}>
               $ {props.command}
             </span>
           </span>
           {done ? (
-            <span className={failed ? "text-red-400" : "text-emerald-400"}>
+ <span className={failed ? "text-red-400" : "text-emerald-400"}>
               exit {exitCode}
             </span>
           ) : (
-            <span className="opacity-70">running…</span>
+ <span className="opacity-70">running…</span>
           )}
-          {duration ? <span className="opacity-60">{duration}</span> : null}
+ {duration ? <span className="opacity-60">{duration}</span> : null}
         </div>
-        <div className="min-h-[4.5rem] px-2.5 py-2 leading-relaxed">
+ <div className="min-h-[4.5rem] px-2.5 py-2 leading-relaxed">
           {shown.map((line, index) => (
             <div
               key={index}
-              className={cn(
+ className={cn(
                 "whitespace-pre-wrap break-all",
                 line.kind === "err"
                   ? "text-red-400"
@@ -644,15 +632,15 @@ export const creativeWebCards = {
             </div>
           ))}
           {!done ? (
-            <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-current align-middle opacity-80" />
+ <span className="ml-0.5 inline-block h-3 w-1.5 animate-pulse bg-current align-middle opacity-80" />
           ) : null}
           {props.truncated ? (
-            <div className="mt-1 opacity-50">output truncated</div>
+ <div className="mt-1 opacity-50">output truncated</div>
           ) : null}
           {collapseAt != null && revealed.length > collapseAt ? (
             <button
               type="button"
-              className="mt-2 opacity-70 underline-offset-2 hover:underline"
+ className="mt-2 opacity-70 underline-offset-2 hover:underline"
               onClick={() => setExpanded((value) => !value)}
             >
               {expanded
@@ -666,8 +654,7 @@ export const creativeWebCards = {
   },
 
   AudioPlayback: ({
-    props,
-  }: {
+    props }: {
     props: {
       title: string | null;
       src: string;
@@ -681,25 +668,25 @@ export const creativeWebCards = {
     const meta = [props.artist, props.duration].filter(Boolean).join(" · ");
     if (!src) {
       return (
-        <div className="text-muted-foreground text-[13px]">
+ <div className="text-muted-foreground text-[13px]">
           Audio needs an https URL.
         </div>
       );
     }
     return (
-      <div className="flex flex-col gap-2" data-slot="audio-playback">
-        <div className="flex items-start gap-3">
+ <div className="flex flex-col gap-2" data-slot="audio-playback">
+ <div className="flex items-start gap-3">
           {poster ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={poster}
               alt={props.title ?? "Audio"}
-              className="border-border/50 h-14 w-14 shrink-0 rounded-md border object-cover"
+ className="border-border/50 h-14 w-14 shrink-0 rounded-md border object-cover"
             />
           ) : null}
-          <div className="min-w-0 flex-1 flex-col gap-0.5">
+ <div className="min-w-0 flex-1 flex-col gap-0.5">
             {props.title ? (
-              <div className="text-foreground text-[15px] font-medium">
+ <div className="text-foreground text-[15px] font-medium">
                 {props.title}
               </div>
             ) : null}
@@ -707,8 +694,7 @@ export const creativeWebCards = {
           </div>
         </div>
         {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <audio className="w-full" src={src} controls preload="metadata" />
+ <audio className="w-full" src={src} controls preload="metadata" />
       </div>
     );
-  },
-};
+  } };

@@ -9,8 +9,7 @@ import {
   type EvalAssertion,
   type EvalDetail,
   type EvalRunSummary,
-  type EvalVerdict,
-} from "@/lib/dev/eval-types";
+  type EvalVerdict } from "@/lib/dev/eval-types";
 import { suiteFromEvalRelPath } from "@/lib/dev/eval-agents";
 import { CatalogView } from "./catalog-view";
 import { ToolsView } from "./tools-view";
@@ -48,8 +47,7 @@ function formatWhen(iso?: string): string {
       day: "numeric",
       hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
-    });
+      second: "2-digit" });
   } catch {
     return iso;
   }
@@ -72,7 +70,7 @@ function VerdictPill({ verdict }: { verdict: EvalVerdict }) {
   return (
     <span
       className={cn(
-        "inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-medium tracking-wide uppercase",
+        "inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-medium tracking-wide",
         verdictTone(verdict),
       )}
     >
@@ -313,7 +311,7 @@ export function EvalsBrowser() {
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[220px_300px_minmax(0,1fr)]">
         {/* Runs */}
         <aside className="border-border min-h-0 overflow-y-auto border-r">
-          <div className="text-muted-foreground px-3 py-2 text-[11px] font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground px-3 py-2 text-[11px] font-medium tracking-wide">
             Runs {loadingRuns ? "…" : `(${runs.length})`}
           </div>
           <ul className="pb-4">
@@ -360,7 +358,7 @@ export function EvalsBrowser() {
         {/* Eval list */}
         <section className="border-border flex min-h-0 flex-col border-r">
           <div className="border-border space-y-2 border-b px-3 py-2">
-            <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+            <div className="text-muted-foreground text-[11px] font-medium tracking-wide">
               {selectedRun ? formatWhen(selectedRun.completedAt ?? selectedRun.startedAt) : "Evals"}
             </div>
             <input
@@ -477,7 +475,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
 
       {failed.length > 0 ? (
         <section className="border-border bg-red-500/5 rounded-lg border p-3">
-          <h3 className="text-xs font-semibold tracking-wide uppercase">
+          <h3 className="text-xs font-semibold tracking-wide">
             Failures ({failed.length})
           </h3>
           <ul className="mt-2 space-y-2">
@@ -489,7 +487,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
       ) : null}
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Gates ({gates.filter((a) => a.passed).length}/{gates.length})
         </h3>
         <ul className="mt-2 divide-border border-border divide-y rounded-lg border">
@@ -503,7 +501,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
       </section>
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Judges / soft ({soft.filter((a) => a.passed).length}/{soft.length})
         </h3>
         <ul className="mt-2 space-y-3">
@@ -522,7 +520,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
       {(detail.skillLoads.length > 0 || detail.toolCalls.length > 0) && (
         <section className="grid gap-3 sm:grid-cols-2">
           <div>
-            <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
               Skills
             </h3>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -541,7 +539,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
             </div>
           </div>
           <div>
-            <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+            <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
               Tools
             </h3>
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -573,7 +571,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
       )}
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Transcript ({detail.turns.length || (detail.reply ? 1 : 0)} turns)
         </h3>
         <div className="mt-2 space-y-4">
@@ -594,7 +592,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
                   </div>
                   {turn.userText ? (
                     <div className="px-3 py-3">
-                      <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide uppercase">
+                      <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide">
                         User
                       </div>
                       <pre className="whitespace-pre-wrap font-sans text-[13px] leading-5">
@@ -604,7 +602,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
                   ) : null}
                   {turn.replyText ? (
                     <div className="px-3 py-3">
-                      <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide uppercase">
+                      <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide">
                         Assistant
                       </div>
                       <div className="text-[13px] leading-5">
@@ -616,7 +614,7 @@ function EvalDetailView({ detail }: { detail: EvalDetail }) {
               ))
             : detail.reply ? (
                 <div className="border-border rounded-lg border px-3 py-3">
-                  <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide uppercase">
+                  <div className="text-muted-foreground mb-1 text-[10px] font-medium tracking-wide">
                     Final reply
                   </div>
                   <div className="text-[13px] leading-5">
@@ -690,7 +688,7 @@ function SoftAssertionCard({ assertion }: { assertion: EvalAssertion }) {
         <div className="border-border grid gap-0 border-t sm:grid-cols-2">
           {parsed.input ? (
             <div className="border-border px-3 py-2 sm:border-r">
-              <div className="text-muted-foreground mb-1 text-[10px] uppercase">
+              <div className="text-muted-foreground mb-1 text-[10px]">
                 Judge input
               </div>
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-sans text-[11px] leading-4">
@@ -700,7 +698,7 @@ function SoftAssertionCard({ assertion }: { assertion: EvalAssertion }) {
           ) : null}
           {parsed.output ? (
             <div className="px-3 py-2">
-              <div className="text-muted-foreground mb-1 text-[10px] uppercase">
+              <div className="text-muted-foreground mb-1 text-[10px]">
                 Graded output
               </div>
               <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-sans text-[11px] leading-4">

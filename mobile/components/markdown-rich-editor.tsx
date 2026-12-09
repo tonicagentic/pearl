@@ -43,6 +43,11 @@ type MarkdownRichEditorProps = {
    */
   readonly editorRef?: RefObject<EnrichedMarkdownTextInputInstance | null>;
   /**
+   * Plain-text fallback focus handle (Expo Go / missing native module).
+   * Used so title Next and tap-empty-canvas can focus the body.
+   */
+  readonly plainInputRef?: RefObject<TextInput | null>;
+  /**
    * `boxed` — rounded card with inline format bar (Writing / files).
    * `document` — full-bleed Apple Notes body; pair with `MarkdownFormatToolbar`.
    */
@@ -52,6 +57,14 @@ type MarkdownRichEditorProps = {
   /** Force plain TextInput (e.g. non-markdown files). */
   readonly plainText?: boolean;
 };
+
+/** Insert a GFM task-list line at the caret (enriched input only). */
+export function insertChecklistItem(
+  editor: EnrichedMarkdownTextInputInstance | null | undefined,
+): void {
+  if (!editor) return;
+  editor.insertText("- [ ] ");
+}
 
 type ToolbarButtonProps = {
   readonly label: string;
@@ -117,6 +130,7 @@ function PlainMarkdownEditor({
   onChangeMarkdown,
   onFocus,
   onBlur,
+  plainInputRef,
   variant = "boxed",
 }: MarkdownRichEditorProps) {
   const muted = useCSSVariable("--color-muted-foreground");
@@ -130,6 +144,7 @@ function PlainMarkdownEditor({
 
   return (
     <TextInput
+      ref={plainInputRef}
       autoFocus={autoFocus}
       className={cn(
         document
@@ -146,7 +161,7 @@ function PlainMarkdownEditor({
       placeholder={placeholder}
       placeholderTextColor={typeof muted === "string" ? muted : undefined}
       scrollEnabled
-      style={[{ textAlignVertical: "top" }, inputStyle]}
+      style={[{ textAlignVertical: "top", flex: document ? 1 : undefined }, inputStyle]}
       textAlignVertical="top"
     />
   );
@@ -229,6 +244,10 @@ export function MarkdownFormatToolbar({
           onPress={() => editorRef.current?.toggleOrderedList()}
         />
         <ToolbarButton
+          label="☐"
+          onPress={() => insertChecklistItem(editorRef.current)}
+        />
+        <ToolbarButton
           label="→"
           onPress={() => editorRef.current?.indentList()}
         />
@@ -271,6 +290,7 @@ export function MarkdownRichEditor(props: MarkdownRichEditorProps) {
     onFocus,
     onBlur,
     editorRef,
+    plainInputRef,
     variant = "boxed",
     hideToolbar = false,
     plainText = false,

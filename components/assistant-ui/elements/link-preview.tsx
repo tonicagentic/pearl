@@ -95,7 +95,7 @@ export function LinkPreview({
                 onError={() => setFaviconFailed(true)}
               />
             ) : (
-              <span className="bg-foreground/10 flex size-3.5 items-center justify-center rounded-sm text-[9px] uppercase">
+              <span className="bg-foreground/10 flex size-3.5 items-center justify-center rounded-sm text-[9px]">
                 {site.slice(0, 1)}
               </span>
             )}

@@ -133,7 +133,7 @@ const PROJECT_TABS: readonly PillSubnavTab<ProjectTab>[] = [
   { key: "updates", label: "Updates" },
   { key: "tasks", label: "Tasks" },
   { key: "goals", label: "Goals" },
-  { key: "notes", label: "Notes" },
+  { key: "notes", label: "Documents" },
   { key: "chats", label: "Chats" },
   { key: "sources", label: "Sources" },
 ];
@@ -389,7 +389,7 @@ export function ProjectDetailScreen({
   const confirmDelete = useCallback(() => {
     Alert.alert(
       "Delete project?",
-      "Files, goals, and notes on this project are removed. Chats keep their history.",
+      "Files, goals, and documents on this project are removed. Chats keep their history.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -430,24 +430,28 @@ export function ProjectDetailScreen({
     startNewChatWithMessage,
   ]);
 
+  const documentHref = useCallback(
+    (noteId: string) =>
+      entryFrom === "overview"
+        ? `/note/${encodeURIComponent(noteId)}`
+        : `/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`,
+    [entryFrom, projectId],
+  );
+
   const createNote = useCallback(() => {
     void createNoteRequest({ projectId })
       .then((note) => {
         invalidateProject();
-        router.push({
-          pathname: "/notes/[id]",
-          params: {
-            id: note.id,
-            returnTo: `/projects/${encodeURIComponent(projectId)}`,
-          },
-        });
+        router.push(documentHref(note.id) as never);
       })
       .catch((cause) => {
         setError(
-          cause instanceof Error ? cause.message : "Could not create note.",
+          cause instanceof Error
+            ? cause.message
+            : "Could not create document.",
         );
       });
-  }, [invalidateProject, projectId]);
+  }, [documentHref, invalidateProject, projectId]);
 
   const postUpdate = useCallback(
     async (body: string) => {
@@ -672,7 +676,7 @@ export function ProjectDetailScreen({
         onPress: promptNewGoal,
       },
       {
-        label: "Add note",
+        label: "Add document",
         systemImage: "note.text",
         onPress: createNote,
       },
@@ -1277,10 +1281,10 @@ export function ProjectDetailScreen({
 
         {tab === "notes" ? (
           <ProjectNotesTab
-            projectId={projectId}
             notes={notes}
             onAdd={createNote}
             contentBottom={contentBottom}
+            documentHref={documentHref}
           />
         ) : null}
 

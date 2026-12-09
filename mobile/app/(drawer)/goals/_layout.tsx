@@ -16,6 +16,7 @@ export default function GoalsStackLayout() {
         <Stack.Screen name="index" options={{ title: "Goals" }} />
         <Stack.Screen name="[id]" options={{ title: "Goal" }} />
         <Stack.Screen name="task/[id]" options={{ title: "Task" }} />
+        <Stack.Screen name="note/[id]" options={{ title: "Document" }} />
       </Stack>
     </DrawerScene>
   );

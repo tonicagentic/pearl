@@ -7,12 +7,10 @@ const STATUS_LABEL: Record<ConnectionGrantSummary["status"], string> = {
   connected: "Connected",
   "not-connected": "Not connected",
   unavailable: "Unavailable",
-  unknown: "Unable to verify",
-};
+  unknown: "Unable to verify" };
 
 export function GrantDetails({
-  grant,
-}: {
+  grant }: {
   readonly grant: ConnectionGrantSummary;
 }) {
   const connected = grant.status === "connected";
@@ -21,13 +19,13 @@ export function GrantDetails({
     <div className="flex flex-col gap-3">
       <dl className="grid gap-3 sm:grid-cols-2">
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <dt className="text-xs font-medium tracking-wide text-muted-foreground">
             Status
           </dt>
           <dd className="text-sm">{STATUS_LABEL[grant.status]}</dd>
         </div>
         <div>
-          <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <dt className="text-xs font-medium tracking-wide text-muted-foreground">
             Account
           </dt>
           <dd className="text-sm">
@@ -73,14 +71,13 @@ export function GrantDetails({
 
 function ScopeList({
   title,
-  scopes,
-}: {
+  scopes }: {
   readonly title: string;
   readonly scopes: readonly string[];
 }) {
   return (
     <div>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <p className="text-xs font-medium tracking-wide text-muted-foreground">
         {title}
       </p>
       <ul className="mt-1 max-h-28 overflow-y-auto text-xs text-muted-foreground">
@@ -95,8 +92,7 @@ function ScopeList({
 }
 
 function GithubGrantBlock({
-  github,
-}: {
+  github }: {
   readonly github: NonNullable<ConnectionGrantSummary["github"]>;
 }) {
   return (
@@ -108,7 +104,7 @@ function GithubGrantBlock({
       </p>
 
       <div className="mt-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground">
           Organizations
         </p>
         {github.orgs.length > 0 ? (
@@ -127,7 +123,7 @@ function GithubGrantBlock({
       </div>
 
       <div className="mt-3">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground">
           Repositories
         </p>
         {(github.availableRepos ?? []).length > 0 ? (
@@ -162,7 +158,7 @@ function GithubGrantBlock({
 
       {github.repos.length > 0 ? (
         <div className="mt-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground">
             Workbench pins
           </p>
           <ul className="mt-1 space-y-1">
@@ -193,8 +189,7 @@ function GithubGrantBlock({
 }
 
 function VercelGrantBlock({
-  vercel,
-}: {
+  vercel }: {
   readonly vercel: NonNullable<ConnectionGrantSummary["vercel"]>;
 }) {
   return (

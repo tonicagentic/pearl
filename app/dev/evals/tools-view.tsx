@@ -6,12 +6,10 @@ import { cn } from "@/lib/utils";
 import type {
   ToolsCatalogAgent,
   ToolsCatalogTool,
-  ToolsCatalogToolKind,
-} from "@/lib/dev/eval-tools-catalog-types";
+  ToolsCatalogToolKind } from "@/lib/dev/eval-tools-catalog-types";
 import {
   ToolUiPreview,
-  ToolUiSurfaceChip,
-} from "./tool-ui-preview";
+  ToolUiSurfaceChip } from "./tool-ui-preview";
 
 type ToolsResponse = { agents: ToolsCatalogAgent[] };
 
@@ -49,8 +47,7 @@ export function ToolsView({
   agentId,
   onAgentChange,
   selectedTool,
-  onSelectTool,
-}: {
+  onSelectTool }: {
   agentId: string;
   onAgentChange: (id: string) => void;
   selectedTool: string | null;
@@ -158,7 +155,7 @@ export function ToolsView({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-border border-b px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+          <span className="text-muted-foreground text-[11px] font-medium tracking-wide">
             Agent
           </span>
           <div className="border-border bg-muted/40 inline-flex flex-wrap rounded-lg border p-0.5">
@@ -207,7 +204,7 @@ export function ToolsView({
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)]">
         <section className="border-border flex min-h-0 flex-col border-r">
           <div className="border-border space-y-2 border-b px-3 py-2">
-            <div className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+            <div className="text-muted-foreground text-[11px] font-medium tracking-wide">
               Tools ({filteredTools.length})
             </div>
             <input
@@ -318,8 +315,7 @@ function toolKey(tool: ToolsCatalogTool): string {
 
 function ToolDetail({
   tool,
-  agentLabel,
-}: {
+  agentLabel }: {
   tool: ToolsCatalogTool;
   agentLabel: string;
 }) {
@@ -355,7 +351,7 @@ function ToolDetail({
       <ToolUiPreview toolName={tool.name} toolKind={tool.kind} />
 
       <section>
-        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
+        <h3 className="text-muted-foreground text-xs font-semibold tracking-wide">
           Eval coverage ({tool.evals.length})
         </h3>
         <p className="text-muted-foreground mt-1 mb-3 text-xs">
