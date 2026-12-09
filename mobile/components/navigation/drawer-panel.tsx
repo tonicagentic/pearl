@@ -80,7 +80,10 @@ export function DrawerPanel({
     let cancelled = false;
     void fetchCustomAgents()
       .then((rows) => {
-        if (!cancelled) setAgents(rows);
+        // Project managers are ambient — keep the drawer for added teammates.
+        if (!cancelled) {
+          setAgents(rows.filter((row) => row.role !== "manager"));
+        }
       })
       .catch(() => {
         if (!cancelled) setAgents([]);

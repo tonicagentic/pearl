@@ -1,4 +1,4 @@
-# Create a project named ${E2E_PROJECT} via home overview New → Project.
+# Create a project named ${E2E_PROJECT} via drawer Projects → New project.
 appId: com.tonicagentic.pearl
 ---
 - runFlow: open-drawer.yaml

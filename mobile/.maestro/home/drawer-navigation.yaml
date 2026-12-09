@@ -7,8 +7,9 @@ tags:
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-drawer.yaml
 - assertVisible: "Home"
-- assertVisible: "Projects"
+- assertVisible: "Agents"
 - assertVisible: "Goals"
+- assertVisible: "Projects"
 - assertVisible: "Tasks"
 - assertVisible: "Automations"
 - assertVisible: "Library"
@@ -18,6 +19,11 @@ tags:
       visible: "Finances"
     commands:
       - assertVisible: "Finances"
+- tapOn: "Agents"
+- extendedWaitUntil:
+    visible: 'Agents|Your agents|Suggested agents'
+    timeout: 15000
+- runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Projects"
 - extendedWaitUntil:
     visible: 'Projects|New project|Create'

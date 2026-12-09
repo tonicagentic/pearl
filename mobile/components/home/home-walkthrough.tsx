@@ -84,8 +84,8 @@ const STEP_COPY: Record<
     body: "Ask Pearl questions, and it can search the web, your workspace, and connected apps, and work with you to reason through things on your mind.",
   },
   carousel: {
-    title: "New chat, projects, and goals",
-    body: "Home starts a new chat. Projects and Goals are one tap away, and More has tasks, automations, and the rest.",
+    title: "New chat, agents, and goals",
+    body: "Home starts a new chat. Agents and Goals are one tap away, and More has projects, tasks, automations, and the rest.",
   },
 };
 

@@ -4,6 +4,7 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import {
   BookOpenIcon,
   ChevronRightIcon,
+  FolderKanbanIcon,
   LibraryIcon,
   ListTodoIcon,
   WalletIcon,
@@ -30,6 +31,12 @@ type MoreCard = {
 
 const MORE_CARDS: readonly MoreCard[] = [
   {
+    label: "Projects",
+    detail: "Areas Pearl is helping you run",
+    href: "/projects",
+    Icon: FolderKanbanIcon,
+  },
+  {
     label: "Tasks",
     detail: "Due today and everything waiting",
     href: "/tasks",
@@ -43,7 +50,7 @@ const MORE_CARDS: readonly MoreCard[] = [
   },
   {
     label: "Library",
-    detail: "Notes, files, and quotes",
+    detail: "Documents, files, and quotes",
     href: "/library",
     Icon: LibraryIcon,
   },

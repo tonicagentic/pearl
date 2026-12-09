@@ -1,14 +1,14 @@
-export type HomeOverviewPage = "chat" | "projects" | "goals" | "more";
+export type HomeOverviewPage = "chat" | "agents" | "goals" | "more";
 
 export type HomeOverviewPageDef = {
   readonly key: HomeOverviewPage;
   readonly label: string;
 };
 
-/** Empty-home tabs. More is a card grid for the rest of the workspace. */
+/** Ordered home overview destinations (matches bottom tab order). */
 export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "chat", label: "Home" },
-  { key: "projects", label: "Projects" },
+  { key: "agents", label: "Agents" },
   { key: "goals", label: "Goals" },
   { key: "more", label: "More" },
 ];

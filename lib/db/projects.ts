@@ -1,6 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { insertProjectManager } from "@/lib/custom-agents/store";
 import { db } from "@/lib/db/client";
 import {
   chat,
@@ -243,7 +242,6 @@ export async function createProject(
   const iconKey = normalizeIconKey(input.iconKey);
   const color = normalizeColor(input.color);
   // No transaction: neon-http (production) does not support BEGIN/COMMIT.
-  // Insert the project, then its manager agent as sequential statements.
   const [row] = await db
     .insert(project)
     .values({
@@ -259,14 +257,6 @@ export async function createProject(
     })
     .returning();
   if (!row) throw new Error("Failed to create project.");
-  try {
-    await insertProjectManager(db, userId, row.id);
-  } catch (cause) {
-    await db
-      .delete(project)
-      .where(and(eq(project.userId, userId), eq(project.id, row.id)));
-    throw cause;
-  }
   return row;
 }
 

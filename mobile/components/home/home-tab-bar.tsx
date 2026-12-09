@@ -4,7 +4,7 @@ import { router, usePathname } from "expo-router";
 import { runOnJS } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
-  FolderKanbanIcon,
+  BotIcon,
   HomeIcon,
   LayoutGridIcon,
   TargetIcon,
@@ -50,7 +50,7 @@ type TabDef = {
 
 const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
-  { key: "projects", label: "Projects", Icon: FolderKanbanIcon },
+  { key: "agents", label: "Agents", Icon: BotIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "More", Icon: LayoutGridIcon },
 ];
@@ -69,6 +69,8 @@ export function isEditorPath(pathname: string): boolean {
   const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
   if (EDITOR_EXACT.has(path)) return true;
   if (/^\/notes\/[^/]+/.test(path)) return true;
+  if (/^\/note\/[^/]+/.test(path)) return true;
+  if (/^\/goals\/note\/[^/]+/.test(path)) return true;
   if (/^\/tasks\/(?!list(?:\/|$))[^/]+/.test(path)) return true;
   if (/^\/projects\/[^/]+\/notes\/[^/]+/.test(path)) return true;
   if (/^\/projects\/[^/]+\/files\/[^/]+/.test(path)) return true;

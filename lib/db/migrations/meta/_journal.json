@@ -498,6 +498,13 @@
       "when": 1797700000000,
       "tag": "0073_finance_templates_drop_xero",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0074_drop_project_manager_agents",
+      "breakpoints": true
     }
   ]
 }

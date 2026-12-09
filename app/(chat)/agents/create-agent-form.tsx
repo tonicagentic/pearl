@@ -28,8 +28,7 @@ export function CreateAgentForm({
   if (projects.length === 0) {
     return (
       <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
-        Create a project first — it comes with a manager. Then you can add more
-        agents here.
+        Create a project first, then add agents to it.
       </p>
     );
   }

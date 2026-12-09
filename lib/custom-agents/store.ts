@@ -33,11 +33,6 @@ const MAX_NAME = 80;
 const MAX_INSTRUCTIONS = 20_000;
 const ACCENT_PATTERN = /^#[0-9A-Fa-f]{6}$/;
 
-export const DEFAULT_MANAGER_NAME = "Project Manager";
-
-export const DEFAULT_MANAGER_INSTRUCTIONS =
-  "You are the project manager for this project. Build lasting context about the work, keep skills and routines current, and run scheduled check-ins. Prefer project goals, notes, and files when deciding what matters.";
-
 export class CustomAgentError extends Error {
   constructor(message: string) {
     super(message);
@@ -191,15 +186,13 @@ async function assertOwnedProject(
 }
 
 /**
- * Insert a custom agent + durable chat. Used by createCustomAgent and
- * createProject (manager). Caller owns the transaction when needed.
+ * Insert a custom agent + durable chat. Caller owns the transaction when needed.
  */
 export async function insertCustomAgentWithChat(
   executor: DbOrTx,
   input: {
     readonly userId: string;
     readonly projectId: string;
-    readonly role: CustomAgentRole;
     readonly name: string;
     readonly instructions: string;
     readonly accent: string;
@@ -219,7 +212,7 @@ export async function insertCustomAgentWithChat(
       id: agentId,
       userId: input.userId,
       projectId: input.projectId,
-      role: input.role,
+      role: "member",
       name: input.name,
       instructions: input.instructions,
       accent: input.accent,
@@ -255,26 +248,6 @@ export async function insertCustomAgentWithChat(
     .limit(1);
 
   return toSummary(agent, chatRow.id, chatRow.title, proj?.name ?? null);
-}
-
-/** Create the one manager agent for a project (called from createProject). */
-export async function insertProjectManager(
-  executor: DbOrTx,
-  userId: string,
-  projectId: string,
-): Promise<CustomAgentSummary> {
-  return insertCustomAgentWithChat(executor, {
-    userId,
-    projectId,
-    role: "manager",
-    name: DEFAULT_MANAGER_NAME,
-    instructions: DEFAULT_MANAGER_INSTRUCTIONS,
-    accent: DEFAULT_AGENT_MARK_ACCENT,
-    markShape: DEFAULT_AGENT_MARK_SHAPE,
-    markTalk: DEFAULT_AGENT_MARK_TALK,
-    markBrows: DEFAULT_AGENT_MARK_BROWS,
-    markGaze: DEFAULT_AGENT_MARK_GAZE,
-  });
 }
 
 export async function listCustomAgents(
@@ -409,7 +382,6 @@ export async function createCustomAgent(
     readonly markBrows?: string;
     readonly markGaze?: string;
     readonly templateSlug?: string | null;
-    readonly role?: CustomAgentRole;
   },
 ): Promise<CustomAgentSummary> {
   const projectId = input.projectId.trim();
@@ -426,14 +398,12 @@ export async function createCustomAgent(
   const markBrows = normalizeMarkBrows(input.markBrows);
   const markGaze = normalizeMarkGaze(input.markGaze);
   const templateSlug = input.templateSlug?.trim() || null;
-  const role: CustomAgentRole = input.role === "manager" ? "manager" : "member";
 
   try {
     return await db.transaction(async (tx) =>
       insertCustomAgentWithChat(tx, {
         userId,
         projectId,
-        role,
         name,
         instructions,
         accent,
@@ -536,18 +506,13 @@ export async function updateCustomAgent(
   }
 }
 
-/** Deletes the agent; cascade removes its chat and events. Managers stay. */
+/** Deletes the agent; cascade removes its chat and events. */
 export async function deleteCustomAgent(
   userId: string,
   agentId: string,
 ): Promise<boolean> {
   const existing = await getCustomAgent(userId, agentId);
   if (!existing) return false;
-  if (existing.role === "manager") {
-    throw new CustomAgentError(
-      "The project manager cannot be deleted. Delete the project instead.",
-    );
-  }
   const deleted = await db
     .delete(customAgent)
     .where(and(eq(customAgent.userId, userId), eq(customAgent.id, agentId)))

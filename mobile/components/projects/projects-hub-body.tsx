@@ -38,7 +38,7 @@ type ListRow =
 
 /**
  * Shared Projects hub body (status sections + mark + progress).
- * Used by the drawer Projects screen and the home empty-chat Projects tab.
+ * Used by the drawer Projects screen (also reachable from More).
  * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
 export function ProjectsHubBody({

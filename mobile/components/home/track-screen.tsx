@@ -14,7 +14,7 @@ export function ChatEmptyOverview() {
 }
 
 /**
- * Standalone empty home (tests): New chat greeting, Projects, or Goals,
+ * Standalone empty home (tests): New chat greeting, Agents, or Goals,
  * with the bottom tab bar.
  */
 export function TrackScreen() {
@@ -34,7 +34,7 @@ export function TrackScreen() {
 
 function TrackBody() {
   const { page } = useHomeOverview();
-  if (page === "projects" || page === "goals") {
+  if (page === "agents" || page === "goals") {
     return <HomeOverviewHub page={page} />;
   }
   if (page === "more") return <HomeMoreView />;

@@ -18,7 +18,11 @@ test("createProject does not use db.transaction (neon-http)", () => {
   assert.equal(
     body.includes(".transaction("),
     false,
-    "neon-http cannot run interactive transactions; insert project then manager sequentially",
+    "neon-http cannot run interactive transactions; insert project only",
   );
-  assert.match(body, /insertProjectManager/);
+  assert.equal(
+    body.includes("insertProjectManager"),
+    false,
+    "projects no longer auto-create a manager agent",
+  );
 });

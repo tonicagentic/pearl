@@ -1565,7 +1565,7 @@ export type CustomAgentRole = "manager" | "member";
  * User-defined Pearl personas scoped to a project: name + standing
  * instructions, each with exactly one durable chat (chat.customAgentId).
  * Same Pearl eve agent and tools; project agents share one Vercel Drive.
- * Each project has exactly one manager; other agents are members.
+ * Role is always `member` for new agents (`manager` is legacy / unused).
  */
 export const customAgent = pgTable(
   "custom_agent",
@@ -1611,9 +1611,6 @@ export const customAgent = pgTable(
       table.projectId,
       table.templateSlug,
     ),
-    uniqueIndex("idx_custom_agent_project_manager")
-      .on(table.projectId)
-      .where(sql`${table.role} = 'manager'`),
   ],
 );
 

@@ -49,19 +49,17 @@ import {
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
 } from "@/components/chat/thread-identity-menu";
-import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { fetchProjects } from "@/src/projects-client";
-import { overviewProjectHref } from "@/src/overview-ui";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
 /**
- * Mail-style home: history sidebar left; empty home is New chat, Projects,
+ * Mail-style home: history sidebar left; empty home is New chat, Agents,
  * or Goals. The tab bar lives on the drawer scene, including over a thread.
  * Profile lives in the drawer dock.
  */
@@ -98,7 +96,6 @@ export function MailHomeScreen() {
     [],
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
   const homeFocusedRef = useRef(false);
   const billingReadyRef = useRef(billingReady);
@@ -113,7 +110,7 @@ export function MailHomeScreen() {
   // identity churn does not wipe mid-compose.
   const pearlComposeArmedRef = useRef(false);
 
-  // Thread chrome on the chat tab (Pearl or durable agent). Projects / Goals /
+  // Thread chrome on the chat tab (Pearl or durable agent). Agents / Goals /
   // More replace it.
   const showPearlThreadChrome =
     overviewPage === "chat" && activeChatId != null;
@@ -320,10 +317,6 @@ export function MailHomeScreen() {
     startNewChatWithMessage,
   ]);
 
-  const createProject = useCallback(() => {
-    setCreateProjectOpen(true);
-  }, []);
-
   const threadMenuItems = useMemo(
     () =>
       [
@@ -430,19 +423,12 @@ export function MailHomeScreen() {
     showAgentThreadChrome,
   ]);
 
-  const onProjectsTab = overviewPage === "projects";
+  const onAgentsTab = overviewPage === "agents";
   const onGoalsTab = overviewPage === "goals";
   const onMoreTab = overviewPage === "more";
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
-      {
-        label: "New project",
-        systemImage: "plus",
-        icon: PlusIcon,
-        onPress: createProject,
-        hidden: !onProjectsTab || isAnonymous,
-      },
       {
         label: "New goal",
         systemImage: "plus",
@@ -474,10 +460,8 @@ export function MailHomeScreen() {
     ];
   }, [
     createGoal,
-    createProject,
     isAnonymous,
     onGoalsTab,
-    onProjectsTab,
     openNewChat,
     openThreadDetails,
     projectAsTitle,
@@ -486,8 +470,8 @@ export function MailHomeScreen() {
     threadMenuItems,
   ]);
 
-  const overviewTitle = onProjectsTab
-    ? "Projects"
+  const overviewTitle = onAgentsTab
+    ? "Agents"
     : onGoalsTab
       ? "Goals"
       : onMoreTab
@@ -507,11 +491,8 @@ export function MailHomeScreen() {
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
             {!billingReady ? (
               <BillingGateScreen onReady={markBillingReady} />
-            ) : onProjectsTab || onGoalsTab ? (
-              <HomeOverviewHub
-                page={onProjectsTab ? "projects" : "goals"}
-                onCreateProject={createProject}
-              />
+            ) : onAgentsTab || onGoalsTab ? (
+              <HomeOverviewHub page={onAgentsTab ? "agents" : "goals"} />
             ) : onMoreTab ? (
               <HomeMoreView />
             ) : (
@@ -521,7 +502,7 @@ export function MailHomeScreen() {
 
           {billingReady &&
           guestHasThread &&
-          !onProjectsTab &&
+          !onAgentsTab &&
           !onGoalsTab &&
           !onMoreTab ? (
             <SignInForNewChatCard />
@@ -550,17 +531,6 @@ export function MailHomeScreen() {
                   "Check your connection and try again.",
                 );
               });
-            }}
-          />
-          <CreateProjectModal
-            open={createProjectOpen}
-            onClose={() => setCreateProjectOpen(false)}
-            onCreated={(project) => {
-              setCreateProjectOpen(false);
-              void queryClient.invalidateQueries({
-                queryKey: queryKeys.projects,
-              });
-              router.push(overviewProjectHref(project.id));
             }}
           />
         </ScreenChrome>
