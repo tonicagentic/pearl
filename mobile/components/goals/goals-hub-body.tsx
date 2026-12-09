@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   UIManager,
+  useColorScheme,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -89,10 +90,14 @@ export function GoalsHubBody({
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
+  const scheme = useColorScheme();
   const cardColor = useCSSVariable("--color-card") as string | undefined;
   const cardStyle = useMemo(
-    () => [styles.card, { backgroundColor: cardColor ?? "#212020" }],
-    [cardColor],
+    () => [
+      scheme === "dark" ? styles.cardShadow : null,
+      { backgroundColor: cardColor ?? "#212020" },
+    ],
+    [cardColor, scheme],
   );
 
   const goalsQuery = useQuery({
@@ -448,7 +453,7 @@ function GoalRow({
 }
 
 const styles = StyleSheet.create({
-  card: {
+  cardShadow: {
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.22,

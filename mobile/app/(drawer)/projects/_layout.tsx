@@ -24,6 +24,10 @@ export default function ProjectsStackLayout() {
           name="[id]/files/[artifactId]"
           options={{ title: "File" }}
         />
+        <Stack.Screen
+          name="[id]/tasks/[taskId]"
+          options={{ title: "Task" }}
+        />
       </Stack>
     </DrawerScene>
   );

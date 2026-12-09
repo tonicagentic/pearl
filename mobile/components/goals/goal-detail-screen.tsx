@@ -17,12 +17,10 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
-import { EntityChatFab } from "@/components/entity-detail/entity-chat-fab";
 import { useEntityDetailChrome } from "@/components/entity-detail/use-entity-detail-chrome";
 import { GoalChatComposeSheet } from "@/components/goals/goal-chat-compose-sheet";
 import { GoalChatsTab } from "@/components/goals/goal-detail/chats-tab";
 import { GoalDetailsTab } from "@/components/goals/goal-detail/details-tab";
-import { GoalNotesTab } from "@/components/goals/goal-detail/notes-tab";
 import { GoalTasksTab } from "@/components/goals/goal-detail/tasks-tab";
 import { GoalUpdatesTab } from "@/components/goals/goal-detail/updates-tab";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
@@ -38,11 +36,7 @@ import {
   goalReturnHref,
   type GoalEntryFrom,
 } from "@/src/overview-ui";
-import {
-  attachChatToGoal,
-  createChat,
-  type ChatListItem,
-} from "@/src/chats-client";
+import { createChat } from "@/src/chats-client";
 import {
   deleteGoalRequest,
   fetchGoalStatusSummary,
@@ -69,13 +63,12 @@ import {
   type GoalProgressStatus,
 } from "@/src/updates-client";
 
-type GoalTab = "details" | "updates" | "tasks" | "notes" | "chats";
+type GoalTab = "overview" | "updates" | "tasks" | "chats";
 
 const GOAL_TABS: readonly PillSubnavTab<GoalTab>[] = [
-  { key: "details", label: "Details" },
+  { key: "overview", label: "Overview" },
   { key: "updates", label: "Updates" },
   { key: "tasks", label: "Tasks" },
-  { key: "notes", label: "Notes" },
   { key: "chats", label: "Chats" },
 ];
 
@@ -89,7 +82,7 @@ export function GoalDetailScreen({
   readonly entryFrom?: GoalEntryFrom;
 }) {
   const queryClient = useQueryClient();
-  const { chats, selectChat, setActiveProjectId } = useChats();
+  const { selectChat, setActiveProjectId } = useChats();
   const [workspace, setWorkspace] = useState<GoalWorkspaceDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -102,7 +95,7 @@ export function GoalDetailScreen({
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
   const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
-    useEntityDetailChrome<GoalTab>("details");
+    useEntityDetailChrome<GoalTab>("overview");
   const [statusOverview, setStatusOverview] = useState("");
   const [statusLoading, setStatusLoading] = useState(false);
   const goalReturnTo = goalReturnHref(goalId, entryFrom);
@@ -439,49 +432,6 @@ export function GoalDetailScreen({
     ],
   );
 
-  const attachExistingChat = useCallback(() => {
-    const linkedIds = new Set(
-      (workspace?.chats ?? []).map((chat) => chat.id),
-    );
-    const available = chats.filter((chat) => !linkedIds.has(chat.id));
-    if (available.length === 0) {
-      Alert.alert(
-        "No chats to attach",
-        "Start a new chat, or pick one from History.",
-      );
-      return;
-    }
-    Alert.alert("Attach chat", undefined, [
-      ...available.slice(0, 6).map((chat: ChatListItem) => ({
-        text: chat.title || "Untitled",
-        onPress: () => {
-          void attachChatToGoal(
-            chat.id,
-            goalId,
-            workspace?.goal.projectId ?? null,
-          )
-            .then(() => reload())
-            .catch((cause) => {
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not attach chat.",
-              );
-            });
-        },
-      })),
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [chats, goalId, reload, workspace?.chats, workspace?.goal.projectId]);
-
-  const openChatMenu = useCallback(() => {
-    Alert.alert("Chats", undefined, [
-      { text: "New chat", onPress: openChatCompose },
-      { text: "Attach existing", onPress: attachExistingChat },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [attachExistingChat, openChatCompose]);
-
   const createNote = useCallback(() => {
     void createNoteRequest({
       projectId: workspace?.goal.projectId ?? null,
@@ -764,21 +714,15 @@ export function GoalDetailScreen({
           <GoalTasksTab
             issues={tasks}
             busyIssueId={busyTaskId}
-            onAdd={() => setCreateTaskOpen(true)}
             onResolve={resolveTask}
             onDelete={deleteTask}
             onUpdated={updateTask}
             contentBottom={contentBottom}
-          />
-        ) : null}
-
-        {tab === "notes" ? (
-          <GoalNotesTab
-            notes={goalNotes}
-            returnTo={goalReturnTo}
-            onAdd={createNote}
-            onDelete={deleteNote}
-            contentBottom={contentBottom}
+            taskHref={(taskId) =>
+              entryFrom === "overview"
+                ? `/task/${encodeURIComponent(taskId)}`
+                : `/goals/task/${encodeURIComponent(taskId)}`
+            }
           />
         ) : null}
 
@@ -797,13 +741,13 @@ export function GoalDetailScreen({
           />
         ) : null}
 
-        {tab === "details" || tab === "updates" ? (
+        {tab === "overview" || tab === "updates" ? (
           <ScrollView
             className="flex-1"
             contentContainerStyle={{ paddingBottom: contentBottom }}
             keyboardShouldPersistTaps="handled"
           >
-            {tab === "details" ? (
+            {tab === "overview" ? (
               <GoalDetailsTab
                 targetDate={targetDate}
                 onTargetChange={onTargetChange}
@@ -813,11 +757,15 @@ export function GoalDetailScreen({
                 onAddUpdate={promptNewUpdate}
                 projectName={workspace?.goal.projectName ?? null}
                 onOpenProjectPicker={openProjectPicker}
-                notes={notes}
-                onNotesChange={setNotes}
+                doneLooksLike={notes}
+                onDoneLooksLikeChange={setNotes}
                 onBlurSave={saveIfDirty}
                 placeholderColor={placeholderColor}
                 saving={saving}
+                noteRows={goalNotes}
+                notesReturnTo={goalReturnTo}
+                onAddNote={openNoteMenu}
+                onDeleteNote={deleteNote}
               />
             ) : null}
             {tab === "updates" ? (
@@ -826,7 +774,6 @@ export function GoalDetailScreen({
           </ScrollView>
         ) : null}
 
-        <EntityChatFab onPress={openChatCompose} disabled={busy} />
       </View>
 
       <CreateTaskModal

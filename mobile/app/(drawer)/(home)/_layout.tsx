@@ -28,6 +28,7 @@ export default function HomeStackLayout() {
           options={{ title: "Project" }}
         />
         <Stack.Screen name="goal/[id]" options={{ title: "Goal" }} />
+        <Stack.Screen name="task/[id]" options={{ title: "Task" }} />
       </Stack>
     </DrawerScene>
   );

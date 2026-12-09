@@ -29,11 +29,14 @@ export function TaskCompleteControl({
   busy,
   onComplete,
   onReopen,
+  compact = false,
 }: {
   readonly resolved: boolean;
   readonly busy: boolean;
   readonly onComplete: () => void;
   readonly onReopen: () => void;
+  /** Smaller control for dense Linear-style lists. */
+  readonly compact?: boolean;
 }) {
   const [animating, setAnimating] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -119,7 +122,9 @@ export function TaskCompleteControl({
     >
       <Animated.View
         style={ringStyle}
-        className={`mt-0.5 h-7 w-7 items-center justify-center rounded-full border ${
+        className={`items-center justify-center rounded-full border ${
+          compact ? "h-5 w-5" : "mt-0.5 h-7 w-7"
+        } ${
           showCheck
             ? "border-transparent"
             : "border-foreground/30 bg-transparent"
@@ -143,7 +148,14 @@ export function TaskCompleteControl({
           />
         ) : showCheck ? (
           <View className="z-10">
-            <Icon as={CheckIcon} className="size-4 text-primary-foreground" />
+            <Icon
+              as={CheckIcon}
+              className={
+                compact
+                  ? "size-3 text-primary-foreground"
+                  : "size-4 text-primary-foreground"
+              }
+            />
           </View>
         ) : null}
       </Animated.View>

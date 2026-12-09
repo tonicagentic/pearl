@@ -29,7 +29,6 @@ import { useCSSVariable } from "uniwind";
 import { ActivityUpdatesSection } from "@/components/activity-updates-section";
 import { EntityChatComposeSheet } from "@/components/chat/entity-chat-compose-sheet";
 import { revealChatThread } from "@/components/chat-history-push";
-import { EntityChatFab } from "@/components/entity-detail/entity-chat-fab";
 import { useEntityDetailChrome } from "@/components/entity-detail/use-entity-detail-chrome";
 import {
   ScreenChrome,
@@ -144,20 +143,16 @@ function formatDatePill(
   target: string | null,
   ongoing = false,
 ): string {
-  const startText = start
-    ? new Date(`${start}T12:00:00`).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-      })
-    : "No start";
-  if (ongoing) return startText;
-  const targetText = target
-    ? new Date(`${target}T12:00:00`).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-      })
-    : "No target date";
-  return `${startText} → ${targetText}`;
+  const fmt = (value: string) =>
+    new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+  if (ongoing) return start ? fmt(start) : "Start";
+  if (!start && !target) return "Dates";
+  if (start && target) return `${fmt(start)} → ${fmt(target)}`;
+  if (target) return fmt(target);
+  return fmt(start!);
 }
 
 function formatDay(date: Date): string {
@@ -1245,11 +1240,15 @@ export function ProjectDetailScreen({
           <ProjectTasksTab
             issues={issues as readonly IssueDto[]}
             busyIssueId={busyIssueId}
-            onAdd={() => setCreateTaskOpen(true)}
             onResolve={resolveIssue}
             onDelete={deleteIssue}
             onUpdated={updateIssue}
             contentBottom={contentBottom}
+            taskHref={(taskId) =>
+              entryFrom === "overview"
+                ? `/task/${encodeURIComponent(taskId)}`
+                : `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`
+            }
           />
         ) : null}
 
@@ -1314,9 +1313,8 @@ export function ProjectDetailScreen({
             keyboardShouldPersistTaps="handled"
           >
             {tab === "overview" ? (
-              <View className="gap-4">
+              <View className="gap-5">
                 <View className="gap-2">
-                  <SectionLabel>Properties</SectionLabel>
                   <View className="flex-row flex-wrap gap-1.5">
                     <PropertyPill
                       label={statusLabel(projectStatus)}
@@ -1513,7 +1511,6 @@ export function ProjectDetailScreen({
           </ScrollView>
         ) : null}
 
-        <EntityChatFab onPress={openChatCompose} />
       </View>
 
       <CreateTaskModal

@@ -5,18 +5,13 @@ import {
   HOME_TAB_BAR_FADE,
   HOME_TAB_BAR_ROW,
 } from "@/components/home/home-tab-bar";
-import { LIQUID_GLASS_ADD_FAB_CLEARANCE } from "@/components/ui/liquid-glass-add-fab";
 
-/** Shared FAB clearance + update prompt for goal/project detail hubs. */
+/** Shared bottom inset + update prompt for goal/project detail hubs. */
 export function useEntityDetailChrome<T extends string>(initialTab: T) {
   const [tab, setTab] = useState<T>(initialTab);
 
   const contentBottom = useMemo(
-    () =>
-      24 +
-      HOME_TAB_BAR_ROW +
-      HOME_TAB_BAR_FADE +
-      LIQUID_GLASS_ADD_FAB_CLEARANCE,
+    () => 24 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE,
     [],
   );
 

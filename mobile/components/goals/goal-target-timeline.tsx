@@ -2,8 +2,11 @@ import { useMemo, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { CalendarIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PropertyPill } from "@/components/projects/project-detail/shared";
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
@@ -113,13 +116,27 @@ export function GoalTargetTimelineGraphic({
   );
 }
 
+function targetPillLabel(value: string): string {
+  if (!value) return "Target";
+  const target = parseDay(value);
+  const remaining = daysBetween(startOfLocalDay(new Date()), target);
+  if (remaining === 0) return "Today";
+  if (remaining > 0 && remaining <= 14) {
+    return `${remaining}d · ${formatTargetDay(target)}`;
+  }
+  return formatTargetDay(target);
+}
+
 /** Editable days-until → target timeline with a native bottom sheet picker. */
 export function GoalTargetTimeline({
   value,
   onChange,
+  variant = "card",
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** `pill` matches Linear-style property chips on goal Overview. */
+  readonly variant?: "card" | "pill";
 }) {
   const [open, setOpen] = useState(false);
   const insets = useSafeAreaInsets();
@@ -131,23 +148,42 @@ export function GoalTargetTimeline({
       : null;
   const a11yDays = daysLabelFor(remaining);
   const a11yCaption = daysCaptionFor(remaining);
+  const overdue = remaining !== null && remaining < 0;
 
   const close = () => setOpen(false);
+  const openPicker = () => setOpen(true);
 
   return (
     <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          value
-            ? `${a11yDays} ${a11yCaption} ${formatTargetDay(selected)}. Tap to edit target.`
-            : "Set a target date"
-        }
-        className="overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-3.5 py-3"
-        onPress={() => setOpen(true)}
-      >
-        <GoalTargetTimelineGraphic value={value} />
-      </Pressable>
+      {variant === "pill" ? (
+        <PropertyPill
+          label={targetPillLabel(value)}
+          icon={
+            <Icon
+              as={CalendarIcon}
+              className={
+                overdue
+                  ? "size-3.5 text-destructive"
+                  : "size-3.5 text-muted-foreground"
+              }
+            />
+          }
+          onPress={openPicker}
+        />
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            value
+              ? `${a11yDays} ${a11yCaption} ${formatTargetDay(selected)}. Tap to edit target.`
+              : "Set a target date"
+          }
+          className="overflow-hidden rounded-2xl border border-border/40 bg-muted/30 px-3.5 py-3"
+          onPress={openPicker}
+        >
+          <GoalTargetTimelineGraphic value={value} />
+        </Pressable>
+      )}
 
       {Platform.OS === "android" && open ? (
         <DateTimePicker
