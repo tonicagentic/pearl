@@ -70,7 +70,7 @@ import {
   registerComposerInputFocus,
 } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
-import { queryKeys } from "@/src/query-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import {
   ComposerPrimitive,
@@ -273,7 +273,7 @@ const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({ autoFocus }) => {
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
     enabled: Boolean(activeProjectId),
-    staleTime: 30_000,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
   const placeholder = useMemo(() => {
     if (!activeProjectId) return "Ask Pearl";
@@ -607,7 +607,7 @@ const Composer: FC<{
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
     enabled: mentionMenu.open,
-    staleTime: 30_000,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
   const mentionApi = useMemo<ComposerMentionApi>(
     () => ({

@@ -6,7 +6,14 @@ import {
 } from "@tanstack/react-query";
 import { AppState, type AppStateStatus, Platform } from "react-native";
 
+import {
+  DOMAIN_LIST_STALE_MS,
+  readDomainSnapshot,
+  writeDomainSnapshot,
+} from "./domain-snapshot-cache";
+import type { GoalDto } from "./goals-client";
 import { isTransportFailure } from "./http";
+import type { ProjectDto } from "./projects-client";
 
 function createQueryClient() {
   return new QueryClient({
@@ -28,6 +35,54 @@ function onAppStateChange(status: AppStateStatus) {
   }
 }
 
+async function hydrateDomainQueries(
+  client: QueryClient,
+  accountKey: string,
+): Promise<void> {
+  if (!accountKey || accountKey === "signed-out") return;
+
+  const [projects, goals] = await Promise.all([
+    readDomainSnapshot<ProjectDto>(accountKey, "projects"),
+    readDomainSnapshot<GoalDto>(accountKey, "goals"),
+  ]);
+
+  if (projects?.items) {
+    client.setQueryData(queryKeys.projects, projects.items);
+  }
+  if (goals?.items) {
+    client.setQueryData(queryKeys.goals, goals.items);
+  }
+}
+
+function attachDomainSnapshotPersistence(
+  client: QueryClient,
+  accountKey: string,
+): () => void {
+  if (!accountKey || accountKey === "signed-out") return () => {};
+
+  return client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const query = event.query;
+    if (query.state.status !== "success") return;
+    const data = query.state.data;
+    if (!Array.isArray(data)) return;
+    const key = query.queryKey;
+    if (key.length === 1 && key[0] === "projects") {
+      void writeDomainSnapshot(
+        accountKey,
+        "projects",
+        data as readonly ProjectDto[],
+      );
+    } else if (key.length === 1 && key[0] === "goals") {
+      void writeDomainSnapshot(
+        accountKey,
+        "goals",
+        data as readonly GoalDto[],
+      );
+    }
+  });
+}
+
 /**
  * Per-account QueryClient. Remount via `accountKey` on sign-out / switch so
  * cached records from another user cannot leak.
@@ -47,7 +102,13 @@ export function QueryProvider({
   }, []);
 
   useEffect(() => {
+    // Drop in-memory rows from the prior account; disk is already per-accountKey.
     client.clear();
+    if (accountKey === "signed-out") {
+      return;
+    }
+    void hydrateDomainQueries(client, accountKey);
+    return attachDomainSnapshotPersistence(client, accountKey);
   }, [accountKey, client]);
 
   return (
@@ -102,3 +163,5 @@ export const queryKeys = {
     ["finances-uncleared", accountId] as const,
   financesBills: ["finances-bills"] as const,
 };
+
+export { DOMAIN_LIST_STALE_MS };

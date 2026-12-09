@@ -56,7 +56,9 @@ import {
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
 import { useNetworkStatus } from "@/src/network-status";
+import { useQueryClient } from "@tanstack/react-query";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 import { useStackSearch } from "@/src/use-stack-search";
 
@@ -404,6 +406,7 @@ export function ChatHistoryListAndroid({
   const { activeChatId, selectChat, selectionError } = useActiveChat();
   const { offline } = useNetworkStatus();
   const rows = search.active ? (search.hits ?? []) : chats;
+  const queryClient = useQueryClient();
   const [projects, setProjects] = useState<readonly ProjectDto[] | null>(null);
   const projectNames = useMemo(
     () =>
@@ -423,7 +426,12 @@ export function ChatHistoryListAndroid({
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      void fetchProjects()
+      void queryClient
+        .ensureQueryData({
+          queryKey: queryKeys.projects,
+          queryFn: fetchProjects,
+          staleTime: DOMAIN_LIST_STALE_MS,
+        })
         .then((rows) => {
           if (!cancelled) setProjects(rows);
         })
@@ -433,7 +441,7 @@ export function ChatHistoryListAndroid({
       return () => {
         cancelled = true;
       };
-    }, []),
+    }, [queryClient]),
   );
 
   const openChatActions = (chat: ChatListItem) => {

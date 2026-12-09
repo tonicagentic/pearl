@@ -58,7 +58,9 @@ import {
   chatListPresence,
 } from "@/src/chat-presence";
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
+import { useQueryClient } from "@tanstack/react-query";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 const PRESENCE_SLOT = 14;
 
@@ -126,6 +128,7 @@ export function ChatHistoryListIOS({
       : []),
   ];
 
+  const queryClient = useQueryClient();
   const [projects, setProjects] = useState<readonly ProjectDto[] | null>(null);
   const projectNames = useMemo(
     () =>
@@ -138,7 +141,12 @@ export function ChatHistoryListIOS({
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      void fetchProjects()
+      void queryClient
+        .ensureQueryData({
+          queryKey: queryKeys.projects,
+          queryFn: fetchProjects,
+          staleTime: DOMAIN_LIST_STALE_MS,
+        })
         .then((rows) => {
           if (!cancelled) setProjects(rows);
         })
@@ -148,7 +156,7 @@ export function ChatHistoryListIOS({
       return () => {
         cancelled = true;
       };
-    }, []),
+    }, [queryClient]),
   );
 
   const openChat = useCallback(

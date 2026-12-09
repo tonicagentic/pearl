@@ -39,6 +39,16 @@ import {
 } from "@/lib/agent/vercel-api";
 import { getLocalWeather } from "@/lib/agent/weather-api";
 import { getProfileForPrincipal } from "@/agent/lib/user-profile";
+import {
+  listAllGoals,
+  listProjectGoals,
+} from "@/lib/db/project-goals";
+import {
+  getProject,
+  getProjectByName,
+  listProjectIssueCounts,
+  listProjects,
+} from "@/lib/db/projects";
 import { getWikiPage, listWikiPages, searchWiki } from "@/lib/db/wiki";
 import {
   getGmailTokenForMailbox,
@@ -81,6 +91,8 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_wiki_pages: "Listing wiki pages",
   search_wiki: "Searching the wiki",
   read_wiki_page: "Reading a wiki page",
+  list_goals: "Checking your goals",
+  list_projects: "Listing your projects",
   get_profile: "Loading your profile",
   get_weather: "Checking the weather",
 };
@@ -137,10 +149,11 @@ export function createLocalChatTools(input: {
       description:
         "Open the full Pearl agent for this message. Call this instead of " +
         "answering only when the user needs send-email approval, wiki " +
-        "write/delete, browser, desktop, sandbox, workspace/project files, " +
-        "subagents, automations, Drive, Sheets, Xero, GitHub/Vercel writes, " +
-        "image generation, or other work outside the local tools. Do not " +
-        "escalate for ordinary chat or work the local tools already cover.",
+        "write/delete, create/update goals or projects, browser, desktop, " +
+        "sandbox, workspace/project files, subagents, automations, Drive, " +
+        "Sheets, Xero, GitHub/Vercel writes, image generation, or other work " +
+        "outside the local tools. Do not escalate for ordinary chat, " +
+        "list_projects/list_goals, or work the local tools already cover.",
       inputSchema: z.object({
         reason: z.string().optional(),
       }),
@@ -434,9 +447,10 @@ export function createLocalChatTools(input: {
 
     web_search: tool({
       description:
-        "Search the public web for current information. Prefer this for news, " +
-        "facts, how-tos, and anything outside mail, calendar, wiki, GitHub, " +
-        "Vercel, profile, or memories. Most general questions should use this.",
+        "Search the public web for current information. Use when the user " +
+        "needs live or external public facts and no more specific local tool " +
+        "(mail, calendar, wiki, GitHub, Vercel, profile, memories, weather) " +
+        "applies. Not for ordinary chat or stable general knowledge.",
       inputSchema: z.object({
         query: z.string().min(1),
         numResults: z.number().int().min(1).max(10).nullish(),
@@ -452,8 +466,8 @@ export function createLocalChatTools(input: {
     list_memories: tool({
       description:
         "List durable long-term memories (indexed facts and preferences) for " +
-        "this user. Call before self-reflection, or when recalling what you " +
-        "already know about them.",
+        "this user. Call when the user asks what you remember about them or " +
+        "wants you to recall a saved preference — not for ordinary chat.",
       inputSchema: z.object({}),
       execute: async () => {
         try {
@@ -524,6 +538,118 @@ export function createLocalChatTools(input: {
           return { status: "ok" as const, ...snapshot };
         } catch (error) {
           return memoryError(error);
+        }
+      },
+    }),
+
+    list_goals: tool({
+      description:
+        "List the user's Pearl goals (trackable outcomes: title, status, " +
+        "target date, optional project). Defaults to active goals. Pass " +
+        "status \"done\" or \"all\" when asked for completed ones. Optionally " +
+        "scope with projectId or projectName. Use for \"what am I working " +
+        "toward?\" — escalate to create or update goals.",
+      inputSchema: z.object({
+        status: z.enum(["active", "done", "all"]).optional(),
+        projectId: z.string().optional(),
+        projectName: z.string().max(120).optional(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          let projectId: string | undefined;
+          if (toolInput.projectId?.trim()) {
+            const owned = await getProject(userId, toolInput.projectId.trim());
+            if (!owned) {
+              return {
+                status: "error" as const,
+                error: "Unknown project id.",
+                goals: [] as const,
+              };
+            }
+            projectId = owned.id;
+          } else if (toolInput.projectName?.trim()) {
+            const owned = await getProjectByName(
+              userId,
+              toolInput.projectName.trim(),
+            );
+            if (!owned) {
+              return {
+                status: "error" as const,
+                error: "Unknown project name.",
+                goals: [] as const,
+              };
+            }
+            projectId = owned.id;
+          }
+
+          const rows = projectId
+            ? await listProjectGoals(userId, projectId)
+            : await listAllGoals(userId);
+          const statusFilter = toolInput.status ?? "active";
+          const goals = rows
+            .filter((row) =>
+              statusFilter === "all" ? true : row.status === statusFilter,
+            )
+            .map((row) => ({
+              id: row.id,
+              title: row.title,
+              status: row.status,
+              targetDate: row.targetDate,
+              notes: row.notes,
+              projectId: row.projectId,
+              projectName: row.projectName,
+            }));
+          return { status: "ok" as const, goals };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list goals.",
+            goals: [] as const,
+          };
+        }
+      },
+    }),
+
+    list_projects: tool({
+      description:
+        "List the user's Pearl workspace projects (name, status, priority, " +
+        "target date, open issue count). Not Vercel/GitHub projects — use " +
+        "list_vercel_projects for those. Use for \"what projects do I have?\" " +
+        "— escalate for project files, create/update, or sandbox work.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const rows = await listProjects(userId);
+          const counts = await listProjectIssueCounts(
+            userId,
+            rows.map((row) => row.id),
+          );
+          return {
+            status: "ok" as const,
+            projects: rows.map((row) => {
+              const issue = counts.get(row.id);
+              return {
+                id: row.id,
+                name: row.name,
+                status: row.status,
+                priority: row.priority,
+                targetDate: row.targetDate,
+                openIssueCount: issue?.openIssueCount ?? 0,
+              };
+            }),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list projects.",
+            projects: [] as const,
+          };
         }
       },
     }),
@@ -889,7 +1015,9 @@ export function createLocalChatTools(input: {
     }),
 
     get_weather: tool({
-      description: "Get the current weather for a city.",
+      description:
+        "Current weather for a city. Always use this for weather questions; " +
+        "do not use web_search for weather.",
       inputSchema: z.object({
         city: z.string().min(1),
       }),

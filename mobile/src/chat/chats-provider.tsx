@@ -7,9 +7,14 @@ import {
   type ReactNode,
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
 import { SessionStore } from "eve/client";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { getAuthCookie } from "../eve-transport";
+import { fetchAllGoals } from "../goals-client";
+import { fetchProjects } from "../projects-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "../query-client";
+import { fetchIssues } from "../issues-client";
 import {
   getRemoteAgentSelection,
   setRemoteAgentSelection,
@@ -948,6 +953,28 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     warmAgentConnection(hooks);
     return startAgentConnectionWarmOnAppState(hooks);
   }, [signedIn, offline, reportNetworkFailure, reportNetworkSuccess]);
+
+  const queryClient = useQueryClient();
+
+  // Warm projects/goals (and tasks) so hubs and quick-path-adjacent UI are ready.
+  useEffect(() => {
+    if (!signedIn || offline) return;
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.projects,
+      queryFn: fetchProjects,
+      staleTime: DOMAIN_LIST_STALE_MS,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.goals,
+      queryFn: fetchAllGoals,
+      staleTime: DOMAIN_LIST_STALE_MS,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.tasks,
+      queryFn: fetchIssues,
+      staleTime: DOMAIN_LIST_STALE_MS,
+    });
+  }, [signedIn, offline, queryClient]);
 
   // The auth provider restores the bearer asynchronously; load when signed in.
   // On sign-out (or provider remount via accountKey), stop streams so a stale

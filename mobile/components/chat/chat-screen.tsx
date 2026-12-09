@@ -3,6 +3,7 @@ import { Alert, Platform, View } from "react-native";
 import { router, useNavigation, usePathname } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
   type BottomSheetModal as BottomSheetModalRef,
@@ -410,6 +411,7 @@ export function ChatScreen({
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
 
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!activeProjectId) {
@@ -417,8 +419,17 @@ export function ChatScreen({
       return;
     }
     let cancelled = false;
-    void import("@/src/projects-client")
-      .then(({ fetchProjects }) => fetchProjects())
+    void Promise.all([
+      import("@/src/projects-client"),
+      import("@/src/query-client"),
+    ])
+      .then(([{ fetchProjects }, { DOMAIN_LIST_STALE_MS, queryKeys }]) =>
+        queryClient.ensureQueryData({
+          queryKey: queryKeys.projects,
+          queryFn: fetchProjects,
+          staleTime: DOMAIN_LIST_STALE_MS,
+        }),
+      )
       .then((projects) => {
         if (cancelled) return;
         setProjectLabel(
@@ -432,7 +443,7 @@ export function ChatScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeProjectId]);
+  }, [activeProjectId, queryClient]);
 
   const openProjectPicker = useCallback(() => {
     setProjectPickerOpen(true);

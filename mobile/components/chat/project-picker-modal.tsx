@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, XIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
@@ -15,6 +16,7 @@ import { ProjectMark } from "@/components/project-mark";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 /** Sheet to pick or create a project (Plan mode, Computer, chat actions). */
 export function ProjectPickerModal({
@@ -31,6 +33,7 @@ export function ProjectPickerModal({
   }) => void;
   readonly description?: string;
 }) {
+  const queryClient = useQueryClient();
   const [projects, setProjects] = useState<readonly ProjectDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -45,7 +48,12 @@ export function ProjectPickerModal({
     setError(null);
     setShowCreate(false);
     setLoading(true);
-    void fetchProjects()
+    void queryClient
+      .ensureQueryData({
+        queryKey: queryKeys.projects,
+        queryFn: fetchProjects,
+        staleTime: DOMAIN_LIST_STALE_MS,
+      })
       .then((rows) => setProjects(rows))
       .catch((cause) => {
         setError(
@@ -53,7 +61,7 @@ export function ProjectPickerModal({
         );
       })
       .finally(() => setLoading(false));
-  }, [open]);
+  }, [open, queryClient]);
 
   return (
     <>

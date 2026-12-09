@@ -20,6 +20,7 @@ import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -63,6 +64,7 @@ export function ProjectsHubBody({
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
 
   useFocusEffect(

@@ -69,6 +69,17 @@ describe("classifyPearlHeuristic", () => {
     );
   });
 
+  it("routes project inventory cues to tools", () => {
+    assert.equal(
+      classifyPearlHeuristic("What projects do I have?"),
+      "tools",
+    );
+    assert.equal(
+      classifyPearlHeuristic("What am I working on?"),
+      "tools",
+    );
+  });
+
   it("routes document and analysis cues to analysis", () => {
     assert.equal(
       classifyPearlHeuristic("Summarize this contract for diligence"),
@@ -234,6 +245,17 @@ describe("waitingLabelForText", () => {
     assert.equal(
       waitingLabelForText("Check my email"),
       "Checking your mail",
+    );
+  });
+
+  it("names goals and projects waits specifically", () => {
+    assert.equal(
+      waitingLabelForText("What am I working toward?"),
+      "Checking your goals",
+    );
+    assert.equal(
+      waitingLabelForText("What projects do I have?"),
+      "Listing your projects",
     );
   });
 

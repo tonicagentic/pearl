@@ -56,7 +56,7 @@ import { getChat } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { fetchProjects } from "@/src/projects-client";
 import { overviewProjectHref } from "@/src/overview-ui";
-import { queryKeys } from "@/src/query-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
@@ -237,7 +237,12 @@ export function MailHomeScreen() {
       return;
     }
     let cancelled = false;
-    void fetchProjects()
+    void queryClient
+      .ensureQueryData({
+        queryKey: queryKeys.projects,
+        queryFn: fetchProjects,
+        staleTime: DOMAIN_LIST_STALE_MS,
+      })
       .then((projects) => {
         if (cancelled) return;
         setProjectLabel(
@@ -251,7 +256,7 @@ export function MailHomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activeProjectId, showPearlThreadChrome]);
+  }, [activeProjectId, showPearlThreadChrome, queryClient]);
 
   const openCost = useCallback(() => {
     if (!activeChatId) return;

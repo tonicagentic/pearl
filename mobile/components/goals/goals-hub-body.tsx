@@ -32,6 +32,7 @@ import {
 } from "@/src/goals-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -97,6 +98,7 @@ export function GoalsHubBody({
   const goalsQuery = useQuery({
     queryKey: queryKeys.goals,
     queryFn: fetchAllGoals,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
 
   useFocusEffect(
