@@ -7,13 +7,20 @@ export type PillChipProps = {
   readonly label: string;
   readonly selected: boolean;
   readonly onPress: () => void;
+  readonly accessibilityLabel?: string;
 };
 
 /** Single selectable pill (shared by HorizontalPillSubnav and scope chips). */
-export function PillChip({ label, selected, onPress }: PillChipProps) {
+export function PillChip({
+  label,
+  selected,
+  onPress,
+  accessibilityLabel,
+}: PillChipProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       onPress={onPress}
       className={cn(

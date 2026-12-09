@@ -1,9 +1,11 @@
 import {
+  formatLibraryListDate,
   formatNoteUpdatedAt,
   formatSize,
   formatSynced,
   libraryEmptyCopy,
   parseKindParam,
+  scopeFilterLabel,
 } from "../components/library/library-format";
 
 describe("library-format pure helpers", () => {
@@ -56,7 +58,7 @@ describe("library-format pure helpers", () => {
         scopeFilter: "all",
       }),
     ).toBe(
-      "Nothing in your library yet. Notes you write, files Pearl saves, and quotes from chat all show up here.",
+      "Nothing in your library yet. Documents you write, files Pearl saves, and quotes from chat all show up here.",
     );
     expect(
       libraryEmptyCopy({
@@ -84,7 +86,7 @@ describe("library-format pure helpers", () => {
         filter: "all",
         scopeFilter: { projectId: "p1" },
       }),
-    ).toBe("No matches in this scope.");
+    ).toBe("No matches in this filter.");
     expect(
       libraryEmptyCopy({
         hasItems: false,
@@ -94,7 +96,32 @@ describe("library-format pure helpers", () => {
         scopeFilter: { projectId: "p1" },
       }),
     ).toBe(
-      "No matches in this scope. Quotes aren’t filtered by project — choose All to see them.",
+      "No matches in this filter. Quotes aren’t scoped by project — choose All to see them.",
     );
+  });
+
+  test("formatLibraryListDate prefers relative short labels", () => {
+    const now = new Date("2026-03-15T15:00:00");
+    expect(
+      formatLibraryListDate(new Date("2026-03-15T10:30:00").toISOString(), now),
+    ).toMatch(/10:30/);
+    expect(
+      formatLibraryListDate(new Date("2026-03-14T10:00:00").toISOString(), now),
+    ).toBe("Yesterday");
+    expect(
+      formatLibraryListDate(new Date("2026-01-02T10:00:00").toISOString(), now),
+    ).toBe("Jan 2");
+  });
+
+  test("scopeFilterLabel resolves all / unlinked / named scopes", () => {
+    expect(scopeFilterLabel("all", [], [])).toBe("All");
+    expect(scopeFilterLabel("unlinked", [], [])).toBe("Unlinked");
+    expect(
+      scopeFilterLabel(
+        { projectId: "p1" },
+        [{ projectId: "p1", projectName: "Alpha" }],
+        [],
+      ),
+    ).toBe("Alpha");
   });
 });

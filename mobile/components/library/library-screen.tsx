@@ -9,7 +9,7 @@ import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { useStackSearch } from "@/src/use-stack-search";
 
-/** Principal Library: notes, durable files/images, quotes, and templates. */
+/** Principal Library: documents, durable files/images, quotes, and templates. */
 export function LibraryScreen() {
   const params = useLocalSearchParams<{ kind?: string | string[] }>();
   const search = useStackSearch();
@@ -28,7 +28,7 @@ export function LibraryScreen() {
       leading="drawer"
       actions={[
         {
-          label: "New note",
+          label: "New document",
           systemImage: "plus",
           icon: PlusIcon,
           onPress: () => createBind?.createNote(),

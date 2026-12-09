@@ -1,4 +1,4 @@
-# Create a library note titled ${E2E_NOTE} via /library → New note.
+# Create a library document titled ${E2E_NOTE} via /library → New document.
 appId: com.tonicagentic.pearl
 ---
 - runFlow: open-drawer.yaml
@@ -6,13 +6,13 @@ appId: com.tonicagentic.pearl
 - waitForAnimationToEnd:
     timeout: 3000
 - extendedWaitUntil:
-    visible: "New note"
+    visible: "New document"
     timeout: 15000
-- tapOn: "New note"
+- tapOn: "New document"
 - extendedWaitUntil:
-    visible: "Title"
+    visible: "Document title|New document"
     timeout: 20000
-- tapOn: "Title"
+- tapOn: "Document title"
 - inputText: "${E2E_NOTE}"
 - tapOn:
     text: "Back"
