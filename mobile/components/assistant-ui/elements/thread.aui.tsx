@@ -46,7 +46,6 @@ import {
   actionBarEnter,
   inkButton,
   messageEnter,
-  monoStyle,
   useAnnounce,
   useMotion,
   webLiveRegion,
@@ -941,17 +940,11 @@ const MessageDayRule: FC = () => {
   return (
     <View
       accessibilityRole="header"
-      className="aui-message-day-rule my-1 flex-row items-center gap-2.5 py-1"
+      className="aui-message-day-rule my-1 items-center py-1"
     >
-      <View className="bg-foreground/10 h-px flex-1" />
-      <Text
-        variant="caption"
-        className="text-muted-foreground"
-        style={monoStyle}
-      >
+      <Text variant="caption" tone="muted">
         {label}
       </Text>
-      <View className="bg-foreground/10 h-px flex-1" />
     </View>
   );
 };
@@ -968,7 +961,6 @@ const MessageTime: FC<{ className?: string }> = ({ className }) => {
     <Text
       variant="caption"
       className={cn("text-muted-foreground/50 shrink-0 tabular-nums", className)}
-      style={monoStyle}
     >
       {time}
     </Text>
