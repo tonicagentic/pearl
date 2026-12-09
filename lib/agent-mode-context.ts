@@ -17,5 +17,10 @@ export const REMOTE_AGENT_ID_MARKER = "eveRemoteAgentId";
  * Absent means a normal Pearl chat. Server still verifies ownership + chat link.
  */
 export const CUSTOM_AGENT_ID_MARKER = "eveCustomAgentId";
+/**
+ * Built-in Pearl specialist for this turn (coder, researcher, …).
+ * Absent means a normal Pearl chat. Server verifies against chat.builtinSpecialistKey.
+ */
+export const BUILTIN_SPECIALIST_MARKER = "eveBuiltinSpecialist";
 
 export type AgentMode = "agent" | "plan";

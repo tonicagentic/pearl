@@ -50,6 +50,7 @@ export function buildStore(input: {
       projectId: chat?.projectId ?? null,
       remoteAgentId: chat?.remoteAgentId ?? null,
       customAgent: chat?.customAgent ?? null,
+      builtinSpecialistKey: chat?.builtinSpecialistKey ?? null,
       pendingMessage: chat?.pendingUserMessage ?? null,
       nextEventIndex,
       hydratedFromIndex,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertChatMessageLength } from "@/lib/chat/limits";
+import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { createChat, listChatsPageByUser } from "@/lib/db/queries";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
@@ -22,7 +23,18 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const page = await listChatsPageByUser(viewer.id, searchParams.get("cursor"));
+  const specialistRaw = searchParams.get("builtinSpecialistKey");
+  if (specialistRaw && !isBuiltinSpecialistSlug(specialistRaw)) {
+    return NextResponse.json(
+      { error: "Unknown builtin specialist." },
+      { status: 400 },
+    );
+  }
+  const page = await listChatsPageByUser(
+    viewer.id,
+    searchParams.get("cursor"),
+    specialistRaw ? { builtinSpecialistKey: specialistRaw } : undefined,
+  );
 
   return NextResponse.json({
     chats: page.items,
@@ -38,6 +50,7 @@ export async function POST(request: Request) {
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
     readonly goalId?: string | null;
+    readonly builtinSpecialistKey?: string | null;
   };
 
   const setupStatus = await getSetupStatus();
@@ -56,6 +69,13 @@ export async function POST(request: Request) {
     if (body.pendingUserMessage) {
       assertChatMessageLength(body.pendingUserMessage);
     }
+    const specialistKey = body.builtinSpecialistKey?.trim() || null;
+    if (specialistKey && !isBuiltinSpecialistSlug(specialistKey)) {
+      return NextResponse.json(
+        { error: "Unknown builtin specialist." },
+        { status: 400 },
+      );
+    }
     await enforceRateLimit({
       key: viewer.id,
       limit: SEND_LIMIT,
@@ -66,6 +86,7 @@ export async function POST(request: Request) {
       pendingUserMessage: body.pendingUserMessage,
       projectId: body.projectId,
       goalId: body.goalId,
+      builtinSpecialistKey: specialistKey,
     });
     return NextResponse.json({ chat: created });
   } catch (error) {

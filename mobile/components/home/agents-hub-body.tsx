@@ -3,17 +3,19 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
-  TextInput,
   View,
 } from "react-native";
 import { router } from "expo-router";
-import { BotIcon, PlusIcon } from "lucide-react-native";
-import { useCSSVariable } from "uniwind";
+import { BotIcon, SettingsIcon, SparklesIcon } from "lucide-react-native";
 
+import { AgentsAddSheet } from "@/components/home/agents-add-sheet";
+import { AgentSettingsModal } from "@/components/custom-agents/agent-settings-modal";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
 import { Text } from "@/components/ui/text";
 import { useActiveChat } from "@/src/chat-context";
+import type { CustomAgentRef } from "@/src/chats-client";
 import {
   createCustomAgentRequest,
   fetchCustomAgents,
@@ -24,18 +26,43 @@ import {
   fetchAgentTemplates,
 } from "@/src/agent-templates-client";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import {
+  openAgentsAddSheet,
+  registerAgentsAddSheetOpener,
+} from "@/src/agents-add-sheet";
+import { BUILTIN_SPECIALISTS } from "../../../lib/builtin-specialists/catalog";
 import type { AgentTemplateSummary } from "../../../lib/custom-agents/template-types";
+import { drawerSpecialistHref } from "@/src/overview-ui";
+
+function toCustomAgentRef(row: CustomAgentDto): CustomAgentRef {
+  return {
+    id: row.id,
+    name: row.name,
+    accent: row.accent,
+    markShape: row.markShape,
+    markTalk: row.markTalk,
+    markBrows: row.markBrows,
+    markGaze: row.markGaze,
+    instructions: row.instructions,
+  };
+}
 
 /**
- * Durable agents list + suggested catalog + simple create.
+ * Pearl specialists + your agents. Suggested / create live in the Add sheet.
  * Used by the home Agents tab and the drawer Agents screen.
  */
 export function AgentsHubBody({
   scrollable = true,
   contentBottom,
+  specialistHref = drawerSpecialistHref,
+  showAddFab = true,
 }: {
   readonly scrollable?: boolean;
   readonly contentBottom?: number;
+  /** Override for home-stack push (`overviewSpecialistHref`) vs drawer. */
+  readonly specialistHref?: (slug: string) => string;
+  /** Hide when the host chrome already exposes Add. */
+  readonly showAddFab?: boolean;
 } = {}) {
   const { selectChat } = useActiveChat();
   const [agents, setAgents] = useState<readonly CustomAgentDto[] | null>(null);
@@ -47,10 +74,13 @@ export function AgentsHubBody({
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
+  const [addOpen, setAddOpen] = useState(false);
+  const [settingsAgent, setSettingsAgent] = useState<CustomAgentRef | null>(
+    null,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setError(null);
@@ -77,6 +107,21 @@ export function AgentsHubBody({
     void reload();
   }, [reload]);
 
+  const openAdd = useCallback(() => {
+    setSheetError(null);
+    setAddOpen(true);
+  }, []);
+
+  const closeAdd = useCallback(() => {
+    setAddOpen(false);
+    setSheetError(null);
+  }, []);
+
+  useEffect(() => {
+    registerAgentsAddSheetOpener(openAdd);
+    return () => registerAgentsAddSheetOpener(null);
+  }, [openAdd]);
+
   const memberAgents = useMemo(
     () => (agents ?? []).filter((row) => row.role !== "manager"),
     [agents],
@@ -94,7 +139,8 @@ export function AgentsHubBody({
     async (chatId: string) => {
       const ok = await selectChat(chatId);
       if (ok) {
-        router.navigate("/");
+        // Dedicated chat route so the session shows as this agent, not Pearl home.
+        router.push("/chat", { withAnchor: true });
       }
     },
     [selectChat],
@@ -103,34 +149,36 @@ export function AgentsHubBody({
   const addTemplate = useCallback(
     async (row: AgentTemplateSummary) => {
       if (row.addedChatId) {
+        closeAdd();
         await openAgent(row.addedChatId);
         return;
       }
       if (!projectId) {
-        setError("Create a project first, then add an agent.");
+        setSheetError("Create a project first, then add an agent.");
         return;
       }
       setBusy(true);
-      setError(null);
+      setSheetError(null);
       try {
         const created = await addAgentFromTemplateRequest(row.slug, projectId);
         await reload();
+        closeAdd();
         await openAgent(created.chatId);
       } catch (cause) {
-        setError(
+        setSheetError(
           cause instanceof Error ? cause.message : "Could not add agent.",
         );
       } finally {
         setBusy(false);
       }
     },
-    [openAgent, projectId, reload],
+    [closeAdd, openAgent, projectId, reload],
   );
 
   const createAgent = useCallback(async () => {
     if (!projectId || !name.trim()) return;
     setBusy(true);
-    setError(null);
+    setSheetError(null);
     try {
       const row = await createCustomAgentRequest({
         projectId,
@@ -140,23 +188,32 @@ export function AgentsHubBody({
       setName("");
       setInstructions("");
       await reload();
+      closeAdd();
       await openAgent(row.chatId);
     } catch (cause) {
-      setError(
+      setSheetError(
         cause instanceof Error ? cause.message : "Could not create agent.",
       );
     } finally {
       setBusy(false);
     }
-  }, [instructions, name, openAgent, projectId, reload]);
+  }, [closeAdd, instructions, name, openAgent, projectId, reload]);
 
   const bottom =
-    contentBottom ?? (scrollable ? hubListContentBottom({ withFab: false }) : 8);
+    contentBottom ??
+    (scrollable ? hubListContentBottom({ withFab: showAddFab }) : 8);
+
+  const openSpecialist = useCallback(
+    (slug: string) => {
+      router.push(specialistHref(slug));
+    },
+    [specialistHref],
+  );
 
   const body = (
     <>
       <Text variant="body" tone="muted">
-        Durable teammates scoped to a project. Open one to resume its thread.
+        Pearl specialists for focused work, plus your project agents.
       </Text>
 
       {error ? (
@@ -167,163 +224,177 @@ export function AgentsHubBody({
 
       <View className="gap-2">
         <Text variant="label" weight="semibold">
+          Pearl specialists
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {BUILTIN_SPECIALISTS.map((row) => (
+            <Pressable
+              key={row.slug}
+              accessibilityRole="button"
+              accessibilityLabel={`${row.label}. ${row.description}`}
+              className="min-w-[47%] flex-1 basis-[47%] flex-row items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-3 active:opacity-80"
+              onPress={() => openSpecialist(row.slug)}
+            >
+              <Icon
+                as={SparklesIcon}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <Text
+                variant="label"
+                weight="semibold"
+                numberOfLines={1}
+                className="min-w-0 flex-1"
+              >
+                {row.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <View className="gap-2">
+        <Text variant="label" weight="semibold">
           Your agents
         </Text>
         {agents === null ? (
           <ActivityIndicator className="mt-2" />
         ) : memberAgents.length === 0 ? (
           <Text variant="body" tone="muted">
-            No agents yet. Add a suggested role or create your own.
+            No agents yet. Tap Add to pick a suggested role or create your own.
           </Text>
         ) : (
           memberAgents.map((row) => (
-            <Pressable
-              key={row.id}
-              accessibilityRole="button"
-              className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-3 active:opacity-80"
-              onPress={() => void openAgent(row.chatId)}
-            >
-              <Icon as={BotIcon} className="size-4 text-muted-foreground" />
-              <View className="min-w-0 flex-1">
-                <Text variant="label" weight="semibold" numberOfLines={1}>
-                  {row.name}
-                </Text>
-                <Text variant="secondary" tone="muted" numberOfLines={1}>
-                  {row.projectName ?? "Project"}
-                </Text>
-              </View>
-            </Pressable>
-          ))
-        )}
-      </View>
-
-      <View className="gap-2">
-        <Text variant="label" weight="semibold">
-          Suggested agents
-        </Text>
-        {templates === null ? (
-          <ActivityIndicator className="mt-2" />
-        ) : featured.length === 0 ? (
-          <Text variant="body" tone="muted">
-            No suggested agents yet.
-          </Text>
-        ) : (
-          featured.map((row) => (
             <View
-              key={row.slug}
-              className="flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-3"
+              key={row.id}
+              className="flex-row items-center gap-1 rounded-xl border border-border bg-card pr-1"
             >
-              <Icon as={BotIcon} className="size-4 text-muted-foreground" />
-              <View className="min-w-0 flex-1">
-                <Text variant="label" weight="semibold" numberOfLines={1}>
-                  {row.name}
-                </Text>
-                <Text variant="secondary" tone="muted" numberOfLines={2}>
-                  {row.description}
-                </Text>
-              </View>
               <Pressable
                 accessibilityRole="button"
-                disabled={busy}
-                className="rounded-lg border border-border px-3 py-1.5 active:opacity-80"
-                onPress={() => void addTemplate(row)}
+                className="min-w-0 flex-1 flex-row items-center gap-3 px-3 py-3 active:opacity-80"
+                onPress={() => void openAgent(row.chatId)}
               >
-                <Text variant="secondary">
-                  {row.addedChatId ? "Open" : busy ? "…" : "Add"}
-                </Text>
+                <Icon as={BotIcon} className="size-4 text-muted-foreground" />
+                <View className="min-w-0 flex-1">
+                  <Text variant="label" weight="semibold" numberOfLines={1}>
+                    {row.name}
+                  </Text>
+                  <Text variant="secondary" tone="muted" numberOfLines={1}>
+                    {row.projectName ?? "Project"}
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Settings for ${row.name}`}
+                hitSlop={8}
+                className="size-10 items-center justify-center rounded-full active:opacity-80"
+                onPress={() => {
+                  setSettingsAgent(toCustomAgentRef(row));
+                  setSettingsOpen(true);
+                }}
+              >
+                <Icon
+                  as={SettingsIcon}
+                  className="size-4 text-muted-foreground"
+                />
               </Pressable>
             </View>
           ))
         )}
       </View>
+    </>
+  );
 
-      <View className="gap-2">
-        <Text variant="label" weight="semibold">
-          Add your own
-        </Text>
-        {projects.length === 0 ? (
-          <Text variant="body" tone="muted">
-            Create a project first, then add an agent to it.
-          </Text>
-        ) : (
-          <View className="gap-3 rounded-xl border border-border bg-card p-3">
-            <View className="gap-1.5">
-              <Text variant="secondary" tone="muted">
-                Project
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {projects.map((row) => (
-                  <Pressable
-                    key={row.id}
-                    onPress={() => setProjectId(row.id)}
-                    className={`rounded-full border px-3 py-1.5 ${
-                      projectId === row.id
-                        ? "border-foreground bg-foreground"
-                        : "border-border bg-background"
-                    }`}
-                  >
-                    <Text
-                      variant="secondary"
-                      className={
-                        projectId === row.id
-                          ? "text-background"
-                          : "text-muted-foreground"
-                      }
-                    >
-                      {row.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <TextInput
-              className="min-h-11 rounded-lg border border-border bg-background px-3 text-foreground"
-              maxLength={80}
-              onChangeText={setName}
-              placeholder="Name"
-              placeholderTextColor={placeholderColor}
-              value={name}
-            />
-            <TextInput
-              className="min-h-20 rounded-lg border border-border bg-background px-3 py-2 text-foreground"
-              maxLength={20_000}
-              multiline
-              onChangeText={setInstructions}
-              placeholder="Standing instructions for this agent"
-              placeholderTextColor={placeholderColor}
-              textAlignVertical="top"
-              value={instructions}
-            />
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy || !name.trim() || !projectId}
-              className="flex-row items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 active:opacity-80"
-              onPress={() => void createAgent()}
-            >
-              <Icon as={PlusIcon} className="size-4 text-foreground" />
-              <Text variant="label" weight="semibold">
-                {busy ? "Creating…" : "Create agent"}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
+  const sheet = (
+    <>
+      <AgentsAddSheet
+        open={addOpen}
+        onClose={closeAdd}
+        featured={featured}
+        templatesLoading={templates === null}
+        projects={projects}
+        projectId={projectId}
+        onProjectIdChange={setProjectId}
+        name={name}
+        onNameChange={setName}
+        instructions={instructions}
+        onInstructionsChange={setInstructions}
+        busy={busy}
+        error={sheetError}
+        onAddTemplate={(row) => void addTemplate(row)}
+        onCreate={() => void createAgent()}
+      />
+      <AgentSettingsModal
+        open={settingsOpen}
+        agent={settingsAgent}
+        onClose={() => {
+          setSettingsOpen(false);
+          setSettingsAgent(null);
+        }}
+        onSaved={(agent) => {
+          setSettingsAgent(agent);
+          setAgents((current) =>
+            (current ?? []).map((row) =>
+              row.id === agent.id
+                ? {
+                    ...row,
+                    name: agent.name,
+                    instructions: agent.instructions,
+                    accent: agent.accent,
+                    markShape: agent.markShape,
+                    markTalk: agent.markTalk,
+                    markBrows: agent.markBrows,
+                    markGaze: agent.markGaze,
+                  }
+                : row,
+            ),
+          );
+        }}
+        onDeleted={(agentId) => {
+          setAgents((current) =>
+            (current ?? []).filter((row) => row.id !== agentId),
+          );
+          setSettingsAgent(null);
+        }}
+      />
     </>
   );
 
   if (!scrollable) {
-    return <View className="gap-6">{body}</View>;
+    return (
+      <View className="flex-1">
+        <View className="gap-6">{body}</View>
+        {showAddFab ? (
+          <TaskMagicPlusFab
+            accessibilityLabel="Add agent"
+            hidden={addOpen}
+            onPress={openAgentsAddSheet}
+          />
+        ) : null}
+        {sheet}
+      </View>
+    );
   }
 
   return (
-    <ScrollView
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-6 px-4 pt-2"
-      contentContainerStyle={{ paddingBottom: bottom }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-    >
-      {body}
-    </ScrollView>
+    <View className="flex-1 bg-background">
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gap-6 px-4 pt-2"
+        contentContainerStyle={{ paddingBottom: bottom }}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+      >
+        {body}
+      </ScrollView>
+      {showAddFab ? (
+        <TaskMagicPlusFab
+          accessibilityLabel="Add agent"
+          hidden={addOpen}
+          onPress={openAgentsAddSheet}
+        />
+      ) : null}
+      {sheet}
+    </View>
   );
 }

@@ -8,6 +8,7 @@ export type ChatBinding = {
   projectId: string | null;
   remoteAgentId: string | null;
   customAgent: CustomAgentRef | null;
+  builtinSpecialistKey: string | null;
   pendingMessage: string | null;
   sendPrepared: boolean;
   sendStartedAt: number | null;
@@ -58,6 +59,7 @@ export function createChatBinding(input: {
   readonly projectId: string | null;
   readonly remoteAgentId: string | null;
   readonly customAgent: CustomAgentRef | null;
+  readonly builtinSpecialistKey: string | null;
   readonly pendingMessage: string | null;
   readonly nextEventIndex: number;
   readonly hydratedFromIndex: number;
@@ -70,6 +72,7 @@ export function createChatBinding(input: {
     projectId: input.projectId,
     remoteAgentId: input.remoteAgentId,
     customAgent: input.customAgent,
+    builtinSpecialistKey: input.builtinSpecialistKey,
     pendingMessage: input.pendingMessage,
     sendPrepared: false,
     sendStartedAt: null,

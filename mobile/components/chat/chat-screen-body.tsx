@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, type RefObject } from "react";
 import { View } from "react-native";
+import { router } from "expo-router";
 import {
   BottomSheetModal,
   BottomSheetView,
@@ -12,6 +13,7 @@ import { SubagentRunsProvider } from "@/components/assistant-ui/elements/task-ca
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { SubagentTranscriptSheet } from "@/components/assistant-ui/elements/subagent-transcript-sheet";
 import { AgentSettingsModal } from "@/components/custom-agents/agent-settings-modal";
+import { SpecialistSettingsSheet } from "@/components/home/specialist-settings-sheet";
 import { ChatEmptyOverview } from "@/components/home/track-screen";
 import {
   ComputerPanel,
@@ -65,6 +67,7 @@ export type ChatScreenBodyProps = {
   readonly setAgentSettingsOpen: (open: boolean) => void;
   readonly activeCustomAgent: CustomAgentRef | null;
   readonly setActiveCustomAgent: (agent: CustomAgentRef | null) => void;
+  readonly activeBuiltinSpecialistKey: string | null;
   readonly answerInteraction: (response: {
     readonly interactionId: string;
     readonly optionId?: string;
@@ -114,6 +117,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     setAgentSettingsOpen,
     activeCustomAgent,
     setActiveCustomAgent,
+    activeBuiltinSpecialistKey,
     answerInteraction,
     costOpen,
     setCostOpen,
@@ -176,10 +180,25 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                   <FileCanvas />
                 </AssistantRuntimeProvider>
                 <AgentSettingsModal
-                  open={agentSettingsOpen}
+                  open={agentSettingsOpen && Boolean(activeCustomAgent)}
                   agent={activeCustomAgent}
                   onClose={() => setAgentSettingsOpen(false)}
                   onSaved={setActiveCustomAgent}
+                  onDeleted={() => {
+                    setActiveCustomAgent(null);
+                    setAgentSettingsOpen(false);
+                    if (router.canGoBack()) router.back();
+                    else router.navigate("/");
+                  }}
+                />
+                <SpecialistSettingsSheet
+                  open={
+                    agentSettingsOpen &&
+                    !activeCustomAgent &&
+                    Boolean(activeBuiltinSpecialistKey)
+                  }
+                  slug={activeBuiltinSpecialistKey ?? ""}
+                  onClose={() => setAgentSettingsOpen(false)}
                 />
                 <SubagentInspectHost onAnswer={answerInteraction} />
                 <ThreadCostDrawer open={costOpen} onClose={() => setCostOpen(false)} />

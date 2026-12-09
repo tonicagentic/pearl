@@ -16,7 +16,8 @@ type DynamicCtx = {
 
 /**
  * Shared gate for MCP connections and first-party tools. When a custom agent
- * is active, only its allowlisted integrations pass.
+ * is active, only its allowlisted integrations pass. Built-in specialists use
+ * the same path once the user has saved a connection allowlist.
  */
 export async function integrationAllowed(
   ctx: DynamicCtx,

@@ -72,6 +72,7 @@ import {
 import { KeyboardController } from "@/src/keyboard-controller";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { builtinSpecialistBySlug } from "../../../../lib/builtin-specialists/catalog";
 import {
   ComposerPrimitive,
   useAui,
@@ -268,7 +269,11 @@ const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({ autoFocus }) => {
   const hydrated = useHydrated();
   const aui = useAui();
   const storeText = useAuiState((s) => s.composer.text);
-  const { activeProjectId } = useActiveChat();
+  const {
+    activeProjectId,
+    activeCustomAgent,
+    activeBuiltinSpecialistKey,
+  } = useActiveChat();
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
@@ -276,13 +281,27 @@ const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({ autoFocus }) => {
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const placeholder = useMemo(() => {
+    if (activeCustomAgent?.name) {
+      return composerPlaceholderForProject(activeCustomAgent.name);
+    }
+    if (activeBuiltinSpecialistKey) {
+      const label =
+        builtinSpecialistBySlug(activeBuiltinSpecialistKey)?.label ??
+        activeBuiltinSpecialistKey;
+      return composerPlaceholderForProject(label);
+    }
     if (!activeProjectId) return "Ask Pearl";
     const name = projectsQuery.data?.find(
       (project) => project.id === activeProjectId,
     )?.name;
     // Keep “Message …” once a project is attached, even before the name loads.
     return composerPlaceholderForProject(name ?? "project");
-  }, [activeProjectId, projectsQuery.data]);
+  }, [
+    activeBuiltinSpecialistKey,
+    activeCustomAgent?.name,
+    activeProjectId,
+    projectsQuery.data,
+  ]);
   const expandedHeight = useContext(ComposerInputHeightContext);
   const keyboardHeight = useContext(KeyboardHeightContext);
   const keyboardSpan = useContext(KeyboardSpanContext);
@@ -1054,12 +1073,16 @@ const ComposerTrailingControls: FC<{
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const hasVoice = useAuiState((s) => s.thread.voice !== undefined);
   const hasSubmission = useAuiState((s) => s.composer.submission !== undefined);
+  const { activeCustomAgent, activeBuiltinSpecialistKey } = useActiveChat();
+  // Live voice is Pearl-home only — hide in specialist / custom-agent sessions.
+  const hideLiveVoice =
+    Boolean(activeCustomAgent) || Boolean(activeBuiltinSpecialistKey);
   const { showSendOrLive, showCancel } = resolveComposerTrailingMode({
     textReplyPending,
     composerEmpty: isEmpty,
     canSend,
     isRunning,
-    hasVoice,
+    hasVoice: hideLiveVoice ? false : hasVoice,
     hasSubmission,
   });
   const isIos = Platform.OS === "ios";
@@ -1081,6 +1104,7 @@ const ComposerTrailingControls: FC<{
     <View className="flex-row items-center">
       {showSendOrLive ? (
         isEmpty ? (
+          hideLiveVoice ? null : (
           <Control
             accessibilityRole="button"
             accessibilityLabel="Start live conversation"
@@ -1113,6 +1137,7 @@ const ComposerTrailingControls: FC<{
               />
             )}
           </Control>
+          )
         ) : (
           <Control
             accessibilityRole="button"

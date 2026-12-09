@@ -13,8 +13,7 @@ export function AgentDirectory({
   templates,
   projectId = null,
   heading = "Templates",
-  description = "Ready-made roles you can add into a project.",
-}: {
+  description = "Ready-made roles you can add into a project." }: {
   readonly templates: readonly AgentTemplateSummary[];
   readonly projectId?: string | null;
   readonly heading?: string;
@@ -54,17 +53,17 @@ export function AgentDirectory({
   }, [filtered]);
 
   return (
-    <section className="flex flex-col gap-4">
+ <section className="flex flex-col gap-4">
       <header>
-        <h2 className="text-sm font-semibold">{heading}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
+ <h2 className="text-sm font-semibold">{heading}</h2>
+ <p className="text-sm text-muted-foreground">{description}</p>
       </header>
 
-      <div className="flex flex-wrap gap-1.5">
+ <div className="flex flex-wrap gap-1.5">
         {categories.map((name) => (
           <button
             key={name}
-            className={cn(
+ className={cn(
               "rounded-full border px-2.5 py-1 text-xs transition-colors",
               category === name
                 ? "border-foreground bg-foreground text-background"
@@ -85,22 +84,22 @@ export function AgentDirectory({
       />
 
       {featured.length > 0 && category === "All" && !query.trim() ? (
-        <div className="flex flex-col gap-2">
-          <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+ <div className="flex flex-col gap-2">
+ <h3 className="text-xs font-medium text-muted-foreground">
             Featured
           </h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+ <div className="grid gap-2 sm:grid-cols-2">
             {featured.map((row) => (
               <Link
                 key={row.slug}
-                className="flex items-start gap-3 rounded-lg border bg-card p-3 hover:bg-muted/40"
+ className="flex items-start gap-3 rounded-lg border bg-card p-3 hover:bg-muted/40"
                 href={`/agents/directory/${row.slug}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`}
               >
-                <BotIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{row.name}</div>
-                  <div className="text-xs text-muted-foreground">by Pearl</div>
-                  <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+ <BotIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+ <div className="min-w-0 flex-1">
+ <div className="truncate text-sm font-medium">{row.name}</div>
+ <div className="text-xs text-muted-foreground">by Pearl</div>
+ <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                     {row.description}
                   </p>
                 </div>
@@ -111,36 +110,36 @@ export function AgentDirectory({
       ) : null}
 
       {byCategory.length === 0 ? (
-        <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
           No templates match.
         </p>
       ) : (
         byCategory.map(([name, rows]) => (
-          <div key={name} className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+ <div key={name} className="flex flex-col gap-2">
+ <div className="flex items-center justify-between">
+ <h3 className="text-xs font-medium text-muted-foreground">
                 {name}
               </h3>
             </div>
-            <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
               {rows.map((row) => (
                 <li
                   key={row.slug}
-                  className="flex items-center gap-3 px-3 py-3"
+ className="flex items-center gap-3 px-3 py-3"
                 >
                   <Link
-                    className="flex min-w-0 flex-1 items-center gap-2.5 hover:opacity-90"
+ className="flex min-w-0 flex-1 items-center gap-2.5 hover:opacity-90"
                     href={`/agents/directory/${row.slug}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`}
                   >
-                    <BotIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">
+ <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+ <div className="min-w-0">
+ <div className="truncate text-sm font-medium">
                         {row.name}{" "}
-                        <span className="font-normal text-muted-foreground">
+ <span className="font-normal text-muted-foreground">
                           by Pearl
                         </span>
                       </div>
-                      <div className="line-clamp-1 text-xs text-muted-foreground">
+ <div className="line-clamp-1 text-xs text-muted-foreground">
                         {row.description}
                       </div>
                     </div>

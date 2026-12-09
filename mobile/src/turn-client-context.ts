@@ -1,6 +1,7 @@
 // Build ephemeral clientContext for mobile sends (mode, project, models, agent).
 
 import {
+  BUILTIN_SPECIALIST_MARKER,
   CHAT_ID_MARKER,
   CUSTOM_AGENT_ID_MARKER,
   MODE_MARKER,
@@ -15,6 +16,7 @@ export function buildTurnClientContext(
   projectId?: string | null,
   chatId?: string | null,
   customAgentId?: string | null,
+  builtinSpecialistKey?: string | null,
 ): Record<string, string> {
   const clientContext: Record<string, string> = {
     [MODE_MARKER]: getAgentMode(),
@@ -28,6 +30,9 @@ export function buildTurnClientContext(
   }
   if (customAgentId) {
     clientContext[CUSTOM_AGENT_ID_MARKER] = customAgentId;
+  }
+  if (builtinSpecialistKey) {
+    clientContext[BUILTIN_SPECIALIST_MARKER] = builtinSpecialistKey;
   }
   const remoteAgentId = getRemoteAgentSelection();
   if (remoteAgentId) {

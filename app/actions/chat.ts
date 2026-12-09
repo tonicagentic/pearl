@@ -1,6 +1,7 @@
 "use server";
 
 import type { ClientSessionState, SessionStreamEvent } from "eve/client";
+import { redirect } from "next/navigation";
 import {
   appendChatEvent,
   appendChatEvents,
@@ -19,6 +20,7 @@ import {
   maybeUpgradeChatTitle,
 } from "@/lib/chat/generate-title";
 import { assertChatMessageLength } from "@/lib/chat/limits";
+import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -29,11 +31,17 @@ const SEND_WINDOW_SECONDS = 60 * 60;
 export async function createChatAction(input?: {
   readonly pendingUserMessage?: string;
   readonly projectId?: string | null;
+  readonly builtinSpecialistKey?: string | null;
 }) {
   const viewer = await requireViewer();
 
   if (input?.pendingUserMessage) {
     assertChatMessageLength(input.pendingUserMessage);
+  }
+
+  const specialistKey = input?.builtinSpecialistKey?.trim() || null;
+  if (specialistKey && !isBuiltinSpecialistSlug(specialistKey)) {
+    throw new Error("Unknown builtin specialist.");
   }
 
   await enforceRateLimit({
@@ -46,7 +54,14 @@ export async function createChatAction(input?: {
   return createChat(viewer.id, {
     pendingUserMessage: input?.pendingUserMessage,
     projectId: input?.projectId,
+    builtinSpecialistKey: specialistKey,
   });
+}
+
+/** Start a built-in specialist session and open it. */
+export async function startBuiltinSpecialistChatAction(slug: string) {
+  const created = await createChatAction({ builtinSpecialistKey: slug });
+  redirect(`/chat/${created.id}`);
 }
 
 export async function checkSendLimitAction(input?: { readonly message?: string }) {

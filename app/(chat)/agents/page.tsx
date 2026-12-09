@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BotIcon } from "lucide-react";
+import { BotIcon, SparklesIcon } from "lucide-react";
 import { Suspense } from "react";
 
 import { AddTemplateButton } from "@/components/custom-agents/add-template-button";
+import { HubAgentSettingsButton } from "@/components/custom-agents/hub-agent-settings-button";
+import { BUILTIN_SPECIALISTS } from "@/lib/builtin-specialists/catalog";
 import { listAgentTemplates } from "@/lib/custom-agents/templates";
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { listCustomAgents } from "@/lib/custom-agents/store";
@@ -14,24 +16,24 @@ import { getSetupStatus } from "@/lib/setup";
 import { CreateAgentForm } from "./create-agent-form";
 
 export const metadata: Metadata = {
-  title: "Agents",
-};
+  title: "Agents" };
 
 export default function AgentsPage() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="h-full overflow-y-auto px-4 pt-14 pb-8">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+ <div className="flex min-h-0 flex-1 flex-col">
+ <div className="h-full overflow-y-auto px-4 pt-14 pb-8">
+ <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
           <header>
-            <h1 className="text-lg font-semibold">Agents</h1>
-            <p className="text-sm text-muted-foreground">
-              Durable teammates scoped to a project. Open one to resume its
-              thread. Connected agents under Settings are separate.
+ <h1 className="text-lg font-semibold">Agents</h1>
+ <p className="text-sm text-muted-foreground">
+              Pearl specialists for focused work, plus durable teammates
+              scoped to a project. Connected agents under Settings are
+              separate.
             </p>
           </header>
           <Suspense
             fallback={
-              <p className="text-sm text-muted-foreground">Loading agents…</p>
+ <p className="text-sm text-muted-foreground">Loading agents…</p>
             }
           >
             <ResolvedAgents />
@@ -48,7 +50,7 @@ async function ResolvedAgents() {
 
   if (!viewer || setup.storageMode !== "database") {
     return (
-      <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
         Sign in with durable storage configured to manage agents.
       </p>
     );
@@ -56,14 +58,12 @@ async function ResolvedAgents() {
 
   await ensureUserForPrincipal({
     principalId: viewer.id,
-    attributes: { name: viewer.name, email: viewer.email },
-  });
+    attributes: { name: viewer.name, email: viewer.email } });
 
   const [agents, projects, templates] = await Promise.all([
     listCustomAgents(viewer.id),
     listProjects(viewer.id),
-    listAgentTemplates(viewer.id),
-  ]);
+    listAgentTemplates(viewer.id) ]);
 
   const featured = templates
     .filter((row) => row.featured)
@@ -84,8 +84,7 @@ async function ResolvedAgents() {
     } else {
       byProject.set(agent.projectId, {
         name: agent.projectName ?? "Project",
-        agents: [agent],
-      });
+        agents: [agent] });
     }
   }
 
@@ -94,38 +93,71 @@ async function ResolvedAgents() {
   );
   const projectOptions = projects.map((row) => ({
     id: row.id,
-    name: row.name,
-  }));
+    name: row.name }));
 
   return (
     <>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold">Your agents</h2>
+ <section className="flex flex-col gap-3">
+ <h2 className="text-sm font-semibold">Pearl specialists</h2>
+ <p className="text-sm text-muted-foreground">
+          Built-in roles with many chats each — open a specialist to see its
+          sessions or start a new one.
+        </p>
+ <ul className="divide-y rounded-lg border bg-card">
+          {BUILTIN_SPECIALISTS.map((row) => (
+            <li key={row.slug}>
+              <Link
+                className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-muted/40"
+                href={`/agents/specialists/${row.slug}`}
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <SparklesIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">
+                      {row.label}
+                    </div>
+                    <div className="line-clamp-2 text-xs text-muted-foreground">
+                      {row.description}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs text-muted-foreground">Open</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+ <section className="flex flex-col gap-3">
+ <h2 className="text-sm font-semibold">Your agents</h2>
         {agents.length === 0 ? (
-          <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
             No agents yet. Add a suggested role below, or create your own.
           </p>
         ) : (
-          <div className="flex flex-col gap-5">
+ <div className="flex flex-col gap-5">
             {groups.map(([projectId, group]) =>
               group.agents.length === 0 ? null : (
-                <div key={projectId} className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+ <div key={projectId} className="flex flex-col gap-2">
+ <div className="flex items-center justify-between gap-2">
+ <h3 className="text-xs font-medium text-muted-foreground">
                       {group.name}
                     </h3>
                     <Link
-                      className="text-xs text-muted-foreground hover:text-foreground"
+ className="text-xs text-muted-foreground hover:text-foreground"
                       href={`/projects/${projectId}`}
                     >
                       Open project
                     </Link>
                   </div>
-                  <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
                     {group.agents.map((row) => (
-                      <li key={row.id}>
+                      <li
+                        key={row.id}
+                        className="flex items-center gap-1 px-1 py-1"
+                      >
                         <Link
-                          className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-muted/40"
+                          className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted/40"
                           href={`/chat/${row.chatId}`}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -150,6 +182,13 @@ async function ResolvedAgents() {
                             Open
                           </span>
                         </Link>
+                        <HubAgentSettingsButton
+                          agent={{
+                            id: row.id,
+                            name: row.name,
+                            instructions: row.instructions,
+                          }}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -160,32 +199,32 @@ async function ResolvedAgents() {
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold">Suggested agents</h2>
-        <p className="text-sm text-muted-foreground">
+ <section className="flex flex-col gap-3">
+ <h2 className="text-sm font-semibold">Suggested agents</h2>
+ <p className="text-sm text-muted-foreground">
           Ready-made durable roles. Add one into a project to open its thread.
         </p>
         {featured.length === 0 ? (
-          <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
+ <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
             No suggested agents yet.
           </p>
         ) : (
-          <ul className="divide-y rounded-lg border bg-card">
+ <ul className="divide-y rounded-lg border bg-card">
             {featured.map((row) => (
               <li
                 key={row.slug}
-                className="flex items-center gap-3 px-3 py-3"
+ className="flex items-center gap-3 px-3 py-3"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <BotIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
+ <div className="flex min-w-0 flex-1 items-center gap-2.5">
+ <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+ <div className="min-w-0">
+ <div className="truncate text-sm font-medium">
                       {row.name}
-                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+ <span className="ml-1.5 text-xs font-normal text-muted-foreground">
                         {row.category}
                       </span>
                     </div>
-                    <div className="line-clamp-2 text-xs text-muted-foreground">
+ <div className="line-clamp-2 text-xs text-muted-foreground">
                       {row.description}
                     </div>
                   </div>
@@ -200,8 +239,8 @@ async function ResolvedAgents() {
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold">Add your own</h2>
+ <section className="flex flex-col gap-3">
+ <h2 className="text-sm font-semibold">Add your own</h2>
         <CreateAgentForm projects={projectOptions} />
       </section>
     </>

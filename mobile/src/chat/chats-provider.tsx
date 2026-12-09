@@ -110,6 +110,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const [activeCustomAgent, setActiveCustomAgentState] =
     useState<CustomAgentRef | null>(null);
   const activeCustomAgentRef = useRef<CustomAgentRef | null>(null);
+  const [activeBuiltinSpecialistKey, setActiveBuiltinSpecialistKeyState] =
+    useState<string | null>(null);
+  const activeBuiltinSpecialistKeyRef = useRef<string | null>(null);
   const [newChatEntry, setNewChatEntry] = useState(0);
   const [activeTitle, setActiveTitle] = useState("New chat");
   const [chats, setChats] = useState<readonly ChatListItem[]>([]);
@@ -414,11 +417,17 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const selectChat = useCallback(
     async (chatId: string): Promise<boolean> => {
-      // A thread belongs on the chat tab. Hub pages stay put until this.
-      setHomeOverviewPage("chat", "tap");
       const generation = ++selectionGeneration.current;
       if (chatId === activeChatIdRef.current) {
         const active = activeStoreRef.current;
+        const binding = active ? bindings.get(active) : undefined;
+        // Specialist / custom-agent threads stay under Agents; Pearl under New chat.
+        setHomeOverviewPage(
+          binding?.builtinSpecialistKey || binding?.customAgent
+            ? "agents"
+            : "chat",
+          "tap",
+        );
         if (active?.snapshot.session) {
           // Reconnect flushes catch-up; mark read after the gap has painted.
           void reconnect(active).then((ok) => {
@@ -444,6 +453,14 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveProjectIdState(binding.projectId);
         activeCustomAgentRef.current = binding.customAgent;
         setActiveCustomAgentState(binding.customAgent);
+        activeBuiltinSpecialistKeyRef.current = binding.builtinSpecialistKey;
+        setActiveBuiltinSpecialistKeyState(binding.builtinSpecialistKey);
+        setHomeOverviewPage(
+          binding.builtinSpecialistKey || binding.customAgent
+            ? "agents"
+            : "chat",
+          "tap",
+        );
         setRemoteAgentSelection(binding.remoteAgentId);
         // Empty carry-out auto-sends. Pending with history is an unconfirmed
         // send — keep it for the retry ladder; do not auto-send into history.
@@ -477,6 +494,12 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
             binding.customAgent = fresh.customAgent ?? null;
             activeCustomAgentRef.current = fresh.customAgent ?? null;
             setActiveCustomAgentState(fresh.customAgent ?? null);
+            binding.builtinSpecialistKey = fresh.builtinSpecialistKey ?? null;
+            activeBuiltinSpecialistKeyRef.current =
+              fresh.builtinSpecialistKey ?? null;
+            setActiveBuiltinSpecialistKeyState(
+              fresh.builtinSpecialistKey ?? null,
+            );
           }
         });
         return true;
@@ -512,6 +535,15 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveProjectIdState(chat.projectId ?? null);
         activeCustomAgentRef.current = chat.customAgent ?? null;
         setActiveCustomAgentState(chat.customAgent ?? null);
+        activeBuiltinSpecialistKeyRef.current =
+          chat.builtinSpecialistKey ?? null;
+        setActiveBuiltinSpecialistKeyState(chat.builtinSpecialistKey ?? null);
+        setHomeOverviewPage(
+          chat.builtinSpecialistKey || chat.customAgent
+            ? "agents"
+            : "chat",
+          "tap",
+        );
         setRemoteAgentSelection(chat.remoteAgentId ?? null);
         setPendingMessage(stillPending);
         setSpokenTurns(chat.spokenTurns ?? []);
@@ -551,6 +583,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setActiveProjectIdState(null);
     activeCustomAgentRef.current = null;
     setActiveCustomAgentState(null);
+    activeBuiltinSpecialistKeyRef.current = null;
+    setActiveBuiltinSpecialistKeyState(null);
     setRemoteAgentSelection(null);
     setNewChatEntry((current) => current + 1);
     setActiveTitle("New chat");
@@ -597,24 +631,33 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       let chatId = binding.id;
       const projectId = binding.projectId ?? activeProjectIdRef.current ?? null;
       if (!chatId) {
-        const created = await createChat(undefined, projectId);
+        const created = await createChat(undefined, projectId, undefined, {
+          builtinSpecialistKey:
+            binding.builtinSpecialistKey ??
+            activeBuiltinSpecialistKeyRef.current,
+        });
         chatId = created.id;
         binding.id = created.id;
         binding.projectId = created.projectId ?? projectId;
         binding.title = created.title;
+        if (created.builtinSpecialistKey) {
+          binding.builtinSpecialistKey = created.builtinSpecialistKey;
+        }
         activeChatIdRef.current = created.id;
         setActiveChatId(created.id);
         setActiveTitle(created.title);
         activeProjectIdRef.current = binding.projectId;
         setActiveProjectIdState(binding.projectId);
-        setChats((current) => [
-          {
-            ...created,
-            waitingForInput: false,
-            presence: "idle" as const,
-          },
-          ...current.filter((chat) => chat.id !== created.id),
-        ]);
+        if (!binding.builtinSpecialistKey) {
+          setChats((current) => [
+            {
+              ...created,
+              waitingForInput: false,
+              presence: "idle" as const,
+            },
+            ...current.filter((chat) => chat.id !== created.id),
+          ]);
+        }
         touchRetained(created.id, store);
       }
 
@@ -1088,6 +1131,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       setActiveProjectId,
       activeCustomAgent,
       setActiveCustomAgent,
+      activeBuiltinSpecialistKey,
       newChatEntry,
       activeTitle,
       resumeChatFromPush,
@@ -1120,6 +1164,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       setActiveProjectId,
       activeCustomAgent,
       setActiveCustomAgent,
+      activeBuiltinSpecialistKey,
       newChatEntry,
       activeTitle,
       resumeChatFromPush,

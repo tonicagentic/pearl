@@ -19,6 +19,7 @@ export type PrepareSendDeps = {
   readonly projectId: string | null;
   readonly chatId: string | null;
   readonly customAgentId: string | null;
+  readonly builtinSpecialistKey?: string | null;
   /** When set, attach turnPolicy for send-while-busy. */
   readonly turnPolicy?: "steer" | "queue";
 };
@@ -62,6 +63,7 @@ export async function enrichPrepareSendPayload(
       deps.projectId,
       deps.chatId,
       deps.customAgentId,
+      deps.builtinSpecialistKey ?? null,
     ),
   };
 

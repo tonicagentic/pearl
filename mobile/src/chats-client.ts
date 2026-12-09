@@ -59,8 +59,14 @@ function authHeaders(): Record<string, string> {
 
 export async function listChats(
   cursor?: string | null,
+  options?: { readonly builtinSpecialistKey?: string },
 ): Promise<{ chats: ChatListItem[]; nextCursor: string | null }> {
-  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  const params = new URLSearchParams();
+  if (cursor) params.set("cursor", cursor);
+  if (options?.builtinSpecialistKey) {
+    params.set("builtinSpecialistKey", options.builtinSpecialistKey);
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
   const response = await fetch(`${AGENT_URL}/api/chats${query}`, {
     headers: authHeaders(),
     // Don't follow HTML login redirects from a misconfigured agent host.
@@ -142,6 +148,7 @@ export async function getChat(id: string): Promise<ActiveChat | null> {
   return {
     ...data.chat,
     customAgent: data.chat.customAgent ?? null,
+    builtinSpecialistKey: data.chat.builtinSpecialistKey ?? null,
     spokenTurns: data.chat.spokenTurns ?? [],
     quickTurns: data.chat.quickTurns ?? [],
     nextEventIndex: data.chat.nextEventIndex ?? events.length,
@@ -206,17 +213,24 @@ export async function createChat(
   pendingUserMessage?: string,
   projectId?: string | null,
   goalId?: string | null,
+  options?: { readonly builtinSpecialistKey?: string | null },
 ): Promise<{
   id: string;
   title: string;
   updatedAt: string;
   projectId?: string | null;
   goalId?: string | null;
+  builtinSpecialistKey?: string | null;
 }> {
   const response = await fetch(`${AGENT_URL}/api/chats`, {
     method: 'POST',
     headers: authHeaders(),
-    body: JSON.stringify({ pendingUserMessage, projectId, goalId }),
+    body: JSON.stringify({
+      pendingUserMessage,
+      projectId,
+      goalId,
+      builtinSpecialistKey: options?.builtinSpecialistKey ?? null,
+    }),
   });
 
   if (!response.ok) {

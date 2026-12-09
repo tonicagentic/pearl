@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   TextInput,
@@ -11,23 +12,14 @@ import { CheckIcon, XIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { AgentConfigSections } from "@/components/custom-agents/agent-config-sections";
-import { AgentMarkPicker } from "@/components/custom-agents/agent-mark-picker";
 import { Icon } from "@/components/ui/icon";
 import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import {
-  DEFAULT_AGENT_MARK_ACCENT,
-  DEFAULT_AGENT_MARK_BROWS,
-  DEFAULT_AGENT_MARK_GAZE,
-  DEFAULT_AGENT_MARK_SHAPE,
-  DEFAULT_AGENT_MARK_TALK,
-  type AgentMarkBrows,
-  type AgentMarkGaze,
-  type AgentMarkShape,
-  type AgentMarkTalk,
-} from "../../../lib/custom-agents/mark";
 import type { CustomAgentRef } from "@/src/chats-client";
-import { updateCustomAgentRequest } from "@/src/custom-agents-client";
+import {
+  deleteCustomAgentRequest,
+  updateCustomAgentRequest,
+} from "@/src/custom-agents-client";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 export function AgentSettingsModal({
@@ -35,29 +27,16 @@ export function AgentSettingsModal({
   agent,
   onClose,
   onSaved,
+  onDeleted,
 }: {
   readonly open: boolean;
   readonly agent: CustomAgentRef | null;
   readonly onClose: () => void;
   readonly onSaved: (agent: CustomAgentRef) => void;
+  readonly onDeleted?: (agentId: string) => void;
 }) {
   const [name, setName] = useState(agent?.name ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
-  const [accent, setAccent] = useState(
-    agent?.accent ?? DEFAULT_AGENT_MARK_ACCENT,
-  );
-  const [markShape, setMarkShape] = useState<AgentMarkShape>(
-    agent?.markShape ?? DEFAULT_AGENT_MARK_SHAPE,
-  );
-  const [markTalk, setMarkTalk] = useState<AgentMarkTalk>(
-    agent?.markTalk ?? DEFAULT_AGENT_MARK_TALK,
-  );
-  const [markBrows, setMarkBrows] = useState<AgentMarkBrows>(
-    agent?.markBrows ?? DEFAULT_AGENT_MARK_BROWS,
-  );
-  const [markGaze, setMarkGaze] = useState<AgentMarkGaze>(
-    agent?.markGaze ?? DEFAULT_AGENT_MARK_GAZE,
-  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const backgroundColor = usePearlScreenBackground();
@@ -70,11 +49,6 @@ export function AgentSettingsModal({
     if (!open || !agent) return;
     setName(agent.name);
     setInstructions(agent.instructions);
-    setAccent(agent.accent || DEFAULT_AGENT_MARK_ACCENT);
-    setMarkShape(agent.markShape ?? DEFAULT_AGENT_MARK_SHAPE);
-    setMarkTalk(agent.markTalk ?? DEFAULT_AGENT_MARK_TALK);
-    setMarkBrows(agent.markBrows ?? DEFAULT_AGENT_MARK_BROWS);
-    setMarkGaze(agent.markGaze ?? DEFAULT_AGENT_MARK_GAZE);
     setError(null);
     setBusy(false);
   }, [open, agent]);
@@ -86,11 +60,6 @@ export function AgentSettingsModal({
     void updateCustomAgentRequest(agent.id, {
       name: name.trim(),
       instructions,
-      accent,
-      markShape,
-      markTalk,
-      markBrows,
-      markGaze,
     })
       .then((row) => {
         onSaved({
@@ -115,6 +84,38 @@ export function AgentSettingsModal({
       });
   };
 
+  const confirmDelete = () => {
+    if (!agent || busy) return;
+    Alert.alert(
+      `Delete ${agent.name}?`,
+      "This agent and its chat will be removed. This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            setBusy(true);
+            setError(null);
+            void deleteCustomAgentRequest(agent.id)
+              .then(() => {
+                onDeleted?.(agent.id);
+                onClose();
+              })
+              .catch((cause) => {
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : "Could not delete agent.",
+                );
+                setBusy(false);
+              });
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <BottomSheet
       isPresented={open}
@@ -123,10 +124,6 @@ export function AgentSettingsModal({
       containerColor={backgroundColor}
       contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
     >
-      {/*
-        Fill the sheet (no matchContents) so the mark picker + config sections
-        can scroll inside a bounded height — same pattern as AddComposer scrollable.
-      */}
       <RNHostView>
         <View className="flex-1 px-5 pt-1">
           <View className="mb-3 flex-row items-center justify-between">
@@ -139,6 +136,9 @@ export function AgentSettingsModal({
             >
               <Icon as={XIcon} className="size-5 text-foreground" />
             </Pressable>
+            <Text variant="label" weight="semibold">
+              Agent settings
+            </Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Save agent"
@@ -164,18 +164,6 @@ export function AgentSettingsModal({
             contentContainerClassName="pb-8"
             style={{ flex: 1 }}
           >
-            <AgentMarkPicker
-              accent={accent}
-              markShape={markShape}
-              markTalk={markTalk}
-              markBrows={markBrows}
-              markGaze={markGaze}
-              onAccentChange={setAccent}
-              onMarkShapeChange={setMarkShape}
-              onMarkTalkChange={setMarkTalk}
-              onMarkBrowsChange={setMarkBrows}
-              onMarkGazeChange={setMarkGaze}
-            />
             {error ? (
               <Text variant="secondary" tone="destructive" className="mb-3">
                 {error}
@@ -204,6 +192,18 @@ export function AgentSettingsModal({
               value={instructions}
             />
             {agent ? <AgentConfigSections agentId={agent.id} /> : null}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete agent"
+              disabled={busy || !agent}
+              className="mt-8 items-center rounded-xl border border-destructive/30 px-3 py-3 active:opacity-80"
+              onPress={confirmDelete}
+            >
+              <Text variant="label" weight="semibold" tone="destructive">
+                Delete agent
+              </Text>
+            </Pressable>
           </ScrollView>
         </View>
       </RNHostView>

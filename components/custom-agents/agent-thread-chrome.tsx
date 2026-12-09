@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { useActiveCustomAgent } from "@/components/custom-agents/active-custom-agent-context";
 import { AgentIdentityPill } from "@/components/custom-agents/agent-identity-pill";
@@ -8,7 +9,8 @@ import { AgentSettingsDialog } from "@/components/custom-agents/agent-settings-d
 
 /** Web thread attachment: identity pill that opens agent settings. */
 export function AgentThreadChrome() {
-  const { agent } = useActiveCustomAgent();
+  const router = useRouter();
+  const { agent, setAgent } = useActiveCustomAgent();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (!agent) return null;
@@ -30,6 +32,10 @@ export function AgentThreadChrome() {
       <AgentSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
+        onDeleted={() => {
+          setAgent(null);
+          router.push("/agents");
+        }}
       />
     </>
   );

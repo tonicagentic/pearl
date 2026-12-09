@@ -53,6 +53,7 @@ import {
   subscribeLiveReplyText,
 } from "@/src/live-reply-text";
 import { buildTurnClientContext } from "@/src/turn-client-context";
+import { builtinSpecialistBySlug } from "../../../lib/builtin-specialists/catalog";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import { useWorkspace } from "@/src/workspace-context";
 import {
@@ -166,7 +167,7 @@ export function ChatScreen({
     activeChatId,
     activeProjectId,
     setActiveProjectId,
-    activeCustomAgent,
+    activeCustomAgent, activeBuiltinSpecialistKey,
     setActiveCustomAgent,
     newChatEntry,
     newChat,
@@ -583,7 +584,7 @@ export function ChatScreen({
             ...(response.text !== undefined ? { text: response.text } : {}),
           },
         ],
-        clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id),
+        clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id, activeBuiltinSpecialistKey),
       });
     },
     [store, activeProjectId],
@@ -615,7 +616,7 @@ export function ChatScreen({
               ...(response.text !== undefined ? { text: response.text } : {}),
             },
           ],
-          clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id),
+          clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id, activeBuiltinSpecialistKey),
         });
       };
       return {
@@ -671,7 +672,7 @@ export function ChatScreen({
                 ...(response.text !== undefined ? { text: response.text } : {}),
               },
             ],
-            clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id),
+            clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id, activeBuiltinSpecialistKey),
           });
         },
       };
@@ -855,6 +856,7 @@ export function ChatScreen({
     activeChatId,
     activeProjectId,
     activeCustomAgentId: activeCustomAgent?.id ?? null,
+    activeBuiltinSpecialistKey,
     wasSendPrepared,
     clearPendingMessage,
     clearSessionRecovery,
@@ -888,6 +890,7 @@ export function ChatScreen({
       activeChatId,
       activeProjectId,
       activeCustomAgentId: activeCustomAgent?.id ?? null,
+      activeBuiltinSpecialistKey,
       wasSendPrepared,
       clearPendingMessage,
       clearSessionRecovery,
@@ -995,6 +998,7 @@ export function ChatScreen({
                 projectIdForTurn,
                 ctx.activeChatId,
                 ctx.activeCustomAgentId,
+                ctx.activeBuiltinSpecialistKey,
               ),
             };
             const result = await sendWithRetry(
@@ -1169,6 +1173,7 @@ export function ChatScreen({
             projectIdForTurn,
             ctx.activeChatId,
             ctx.activeCustomAgentId,
+            ctx.activeBuiltinSpecialistKey,
           ),
           ...(turnPolicy ? { turnPolicy } : {}),
         };
@@ -1255,7 +1260,7 @@ export function ChatScreen({
               ...(response.text !== undefined ? { text: response.text } : {}),
             },
           ],
-          clientContext: buildTurnClientContext(ctx.activeProjectId, ctx.activeChatId, ctx.activeCustomAgentId),
+          clientContext: buildTurnClientContext(ctx.activeProjectId, ctx.activeChatId, ctx.activeCustomAgentId, ctx.activeBuiltinSpecialistKey),
         };
         await sendWithRetry(
           {
@@ -1322,6 +1327,7 @@ export function ChatScreen({
           activeProjectId,
           activeChatId,
           activeCustomAgent?.id,
+          activeBuiltinSpecialistKey,
         ),
       },
       { eventBaseline: store.snapshot.events.length },
@@ -1333,6 +1339,7 @@ export function ChatScreen({
     store,
     activeProjectId,
     activeCustomAgent?.id,
+    activeBuiltinSpecialistKey,
     quickTurns,
     wasSendPrepared,
     recoverDeadSession,
@@ -1368,6 +1375,7 @@ export function ChatScreen({
           activeProjectId,
           activeChatId,
           activeCustomAgent?.id,
+          activeBuiltinSpecialistKey,
         ),
       },
       { eventBaseline: 0 },
@@ -1385,6 +1393,7 @@ export function ChatScreen({
     offline,
     activeProjectId,
     activeCustomAgent?.id,
+    activeBuiltinSpecialistKey,
     wasSendPrepared,
     recoverDeadSession,
     clearSessionRecovery,
@@ -1430,6 +1439,7 @@ export function ChatScreen({
           activeProjectId,
           activeChatId,
           activeCustomAgent?.id,
+          activeBuiltinSpecialistKey,
         ),
       },
       {
@@ -1461,6 +1471,7 @@ export function ChatScreen({
     activeProjectId,
     activeChatId,
     activeCustomAgent?.id,
+    activeBuiltinSpecialistKey,
     wasSendPrepared,
     recoverDeadSession,
     clearSessionRecovery,
@@ -1564,10 +1575,16 @@ export function ChatScreen({
     setAgentSettingsOpen(true);
   }, []);
   const selectPearlAgent = useCallback(() => {
-    if (activeCustomAgent == null && activeChatId === null) return;
+    if (
+      activeCustomAgent == null &&
+      activeBuiltinSpecialistKey == null &&
+      activeChatId === null
+    ) {
+      return;
+    }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     newChat();
-  }, [activeChatId, activeCustomAgent, newChat]);
+  }, [activeBuiltinSpecialistKey, activeChatId, activeCustomAgent, newChat]);
   const selectCustomAgent = useCallback(
     (agent: ThreadIdentityAgentOption) => {
       if (activeCustomAgent?.id === agent.id) return;
@@ -1578,8 +1595,13 @@ export function ChatScreen({
     },
     [activeCustomAgent?.id, selectChat],
   );
+  const specialistLabel =
+    builtinSpecialistBySlug(activeBuiltinSpecialistKey)?.label ?? null;
   const projectAsTitle =
-    Boolean(activeProjectId) && !activeCustomAgent && Boolean(projectLabel);
+    Boolean(activeProjectId) &&
+    !activeCustomAgent &&
+    !specialistLabel &&
+    Boolean(projectLabel);
 
   const titleSlot = useMemo(
     () => (
@@ -1587,7 +1609,7 @@ export function ChatScreen({
         name={
           projectAsTitle
             ? projectLabel!
-            : (activeCustomAgent?.name ?? "Pearl")
+            : (activeCustomAgent?.name ?? specialistLabel ?? "Pearl")
         }
         accent={activeCustomAgent?.accent ?? PEARL_IDENTITY_ACCENT}
         markShape={activeCustomAgent?.markShape}
@@ -1601,15 +1623,21 @@ export function ChatScreen({
         projectLabel={projectLabel}
         hasProject={Boolean(activeProjectId)}
         canManageThread={Boolean(activeChatId)}
-        showAgentSettings={Boolean(activeCustomAgent)}
+        showAgentSettings={
+          Boolean(activeCustomAgent) || Boolean(activeBuiltinSpecialistKey)
+        }
         onAgentSettings={
-          activeCustomAgent ? openAgentSettings : undefined
+          activeCustomAgent || activeBuiltinSpecialistKey
+            ? openAgentSettings
+            : undefined
         }
         onAddOrChangeProject={openProjectPicker}
         onRemoveProject={clearProject}
         onViewCost={openCost}
         onDelete={confirmDelete}
-        allowAgentSwitch={allowAgentSwitch && !projectAsTitle}
+        allowAgentSwitch={
+          allowAgentSwitch && !projectAsTitle && !specialistLabel
+        }
         agents={switchableAgents}
         currentAgentId={activeCustomAgent?.id ?? null}
         onSelectPearl={selectPearlAgent}
@@ -1630,18 +1658,23 @@ export function ChatScreen({
       projectLabel,
       selectCustomAgent,
       selectPearlAgent,
+      specialistLabel,
       switchableAgents,
     ],
   );
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     // Custom agents hide thread chrome; project-linked Pearl hides Computer only
     // (sandbox lives on the project Sources tab). Came-from-project hides history.
-    const hideThreadActions = !activeChatId || Boolean(activeCustomAgent);
+    const hideThreadActions =
+      !activeChatId ||
+      Boolean(activeCustomAgent) ||
+      Boolean(activeBuiltinSpecialistKey);
     const hideComputer =
       hideThreadActions || Boolean(activeProjectId);
     const hideHistory =
       historyOpen ||
       Boolean(activeCustomAgent) ||
+      Boolean(activeBuiltinSpecialistKey) ||
       Boolean(returnProjectId);
     return [
       {
@@ -1674,6 +1707,7 @@ export function ChatScreen({
       },
     ];
   }, [
+    activeBuiltinSpecialistKey,
     activeChatId,
     activeCustomAgent,
     activeProjectId,
@@ -1713,6 +1747,7 @@ export function ChatScreen({
       setAgentSettingsOpen={setAgentSettingsOpen}
       activeCustomAgent={activeCustomAgent}
       setActiveCustomAgent={setActiveCustomAgent}
+      activeBuiltinSpecialistKey={activeBuiltinSpecialistKey}
       answerInteraction={answerInteraction}
       costOpen={costOpen}
       setCostOpen={setCostOpen}

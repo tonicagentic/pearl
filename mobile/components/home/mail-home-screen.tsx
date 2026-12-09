@@ -39,6 +39,7 @@ import {
   usePrefetchHomeWalkthroughCompleted,
 } from "@/components/home/home-walkthrough";
 import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
+import { openAgentsAddSheet } from "@/src/agents-add-sheet";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
@@ -430,6 +431,13 @@ export function MailHomeScreen() {
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
       {
+        label: "Add agent",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: openAgentsAddSheet,
+        hidden: !onAgentsTab || isAnonymous,
+      },
+      {
         label: "New goal",
         systemImage: "plus",
         icon: PlusIcon,
@@ -461,6 +469,7 @@ export function MailHomeScreen() {
   }, [
     createGoal,
     isAnonymous,
+    onAgentsTab,
     onGoalsTab,
     openNewChat,
     openThreadDetails,

@@ -107,9 +107,11 @@ export async function listChatsByUser(userId: string): Promise<ChatListItem[]> {
 export async function listChatsPageByUser(
   userId: string,
   cursor?: string | null,
+  options?: { readonly builtinSpecialistKey?: string },
 ): Promise<ChatListPage> {
   const cursorValue = cursor?.trim();
   const parsedCursor = cursorValue ? decodeChatCursor(cursorValue) : null;
+  const specialistKey = options?.builtinSpecialistKey?.trim() || null;
   const rows = await db
     .select({
       id: chat.id,
@@ -118,13 +120,17 @@ export async function listChatsPageByUser(
       projectId: chat.projectId,
       remoteAgentId: chat.remoteAgentId,
       lastReadAt: chat.lastReadAt,
+      builtinSpecialistKey: chat.builtinSpecialistKey,
     })
     .from(chat)
     .where(
       and(
         eq(chat.userId, userId),
-        // Custom-agent threads live under Agents, not the chat history list.
+        // Custom-agent + specialist threads live under Agents, not home history.
         isNull(chat.customAgentId),
+        specialistKey
+          ? eq(chat.builtinSpecialistKey, specialistKey)
+          : isNull(chat.builtinSpecialistKey),
         parsedCursor
           ? or(
               lt(chat.updatedAt, parsedCursor.updatedAt),
@@ -155,6 +161,7 @@ export async function listChatsPageByUser(
         updatedAt: row.updatedAt.toISOString(),
         projectId: row.projectId ?? null,
         remoteAgentId: row.remoteAgentId ?? null,
+        builtinSpecialistKey: row.builtinSpecialistKey ?? null,
         waitingForInput: presence === "waiting",
         presence,
       };
@@ -281,24 +288,36 @@ export async function createChat(
     pendingUserMessage,
     projectId,
     goalId,
+    builtinSpecialistKey,
   }: {
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
     readonly goalId?: string | null;
+    readonly builtinSpecialistKey?: string | null;
   } = {},
 ) {
   const pendingMessage = pendingUserMessage?.trim();
   const pendingMessageCreatedAt = pendingMessage ? new Date() : null;
+  const specialistKey = builtinSpecialistKey?.trim() || null;
+  const specialistTitle =
+    !pendingMessage && specialistKey
+      ? (await import("@/lib/builtin-specialists/catalog")).builtinSpecialistBySlug(
+          specialistKey,
+        )?.label
+      : null;
   const [row] = await db
     .insert(chat)
     .values({
       id: randomUUID(),
       pendingUserMessage: pendingMessage || null,
       pendingUserMessageCreatedAt: pendingMessageCreatedAt,
-      title: pendingMessage ? createFallbackTitle(pendingMessage) : DEFAULT_CHAT_TITLE,
+      title: pendingMessage
+        ? createFallbackTitle(pendingMessage)
+        : (specialistTitle ?? DEFAULT_CHAT_TITLE),
       userId,
-      projectId: projectId ?? null,
-      goalId: goalId ?? null,
+      projectId: specialistKey ? null : (projectId ?? null),
+      goalId: specialistKey ? null : (goalId ?? null),
+      builtinSpecialistKey: specialistKey,
     })
     .returning({
       id: chat.id,
@@ -307,6 +326,7 @@ export async function createChat(
       projectId: chat.projectId,
       goalId: chat.goalId,
       remoteAgentId: chat.remoteAgentId,
+      builtinSpecialistKey: chat.builtinSpecialistKey,
     });
 
   if (!row) {
@@ -320,6 +340,7 @@ export async function createChat(
     projectId: row.projectId ?? null,
     goalId: row.goalId ?? null,
     remoteAgentId: row.remoteAgentId ?? null,
+    builtinSpecialistKey: row.builtinSpecialistKey ?? null,
     waitingForInput: false,
     presence: "idle" as const,
   };
@@ -355,6 +376,7 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
       pendingUserMessageCreatedAt: chat.pendingUserMessageCreatedAt,
       projectId: chat.projectId,
       remoteAgentId: chat.remoteAgentId,
+      builtinSpecialistKey: chat.builtinSpecialistKey,
       spokenTurns: chat.spokenTurns,
       quickTurns: chat.quickTurns,
       customAgentId: customAgent.id,
@@ -454,6 +476,7 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
     projectId: row.projectId ?? null,
     remoteAgentId: row.remoteAgentId ?? null,
     customAgent: customAgentRef,
+    builtinSpecialistKey: row.builtinSpecialistKey ?? null,
     session: row.eveSession
       ? {
           ...row.eveSession,
@@ -1109,6 +1132,7 @@ export async function searchChatsForUser(
       and(
         eq(chat.userId, userId),
         isNull(chat.customAgentId),
+        isNull(chat.builtinSpecialistKey),
         or(
           sql`${chat.title} ilike ${pattern} escape '\\'`,
           sql`${chatEvent.event}::text ilike ${pattern} escape '\\'`,

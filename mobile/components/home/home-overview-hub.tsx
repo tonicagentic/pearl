@@ -9,7 +9,7 @@ import {
   homeTabBarHeight,
 } from "@/components/home/home-tab-bar";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
-import { overviewGoalHref } from "@/src/overview-ui";
+import { overviewGoalHref, overviewSpecialistHref } from "@/src/overview-ui";
 
 /**
  * Agents or Goals on the empty home, under the nav and above the tab bar.
@@ -27,7 +27,12 @@ export function HomeOverviewHub({
   return (
     <View style={{ flex: 1, paddingTop: top }}>
       {page === "agents" ? (
-        <AgentsHubBody scrollable contentBottom={bottom} />
+        <AgentsHubBody
+          scrollable
+          contentBottom={bottom}
+          specialistHref={overviewSpecialistHref}
+          showAddFab={false}
+        />
       ) : (
         <GoalsHubBody
           scrollable

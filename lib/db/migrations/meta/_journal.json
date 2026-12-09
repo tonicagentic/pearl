@@ -505,6 +505,20 @@
       "when": 1797800000000,
       "tag": "0074_drop_project_manager_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0075_chat_builtin_specialist",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0076_builtin_specialist_prefs",
+      "breakpoints": true
     }
   ]
 }

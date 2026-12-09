@@ -111,3 +111,15 @@ export function goalReturnHref(
     ? overviewGoalHref(goalId)
     : drawerGoalHref(goalId);
 }
+
+export type SpecialistEntryFrom = "overview" | "drawer" | undefined;
+
+/** Home-stack push from the Agents tab — native slide + system back. */
+export function overviewSpecialistHref(slug: string): string {
+  return `/specialist/${encodeURIComponent(slug)}`;
+}
+
+/** Agents-stack push from the drawer list — system back pops to that list. */
+export function drawerSpecialistHref(slug: string): string {
+  return `/agents/${encodeURIComponent(slug)}`;
+}

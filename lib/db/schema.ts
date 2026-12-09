@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -177,6 +178,9 @@ export const chat = pgTable(
       (): AnyPgColumn => customAgent.id,
       { onDelete: "cascade" },
     ),
+    // Built-in Pearl specialist (coder, researcher, …). Many chats per user
+    // per key. Mutually exclusive with customAgentId (app-enforced).
+    builtinSpecialistKey: text("builtin_specialist_key"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -187,6 +191,9 @@ export const chat = pgTable(
     index("idx_chat_goal").on(table.goalId),
     index("idx_chat_remote_agent").on(table.remoteAgentId),
     uniqueIndex("idx_chat_custom_agent").on(table.customAgentId),
+    index("idx_chat_user_builtin_specialist_updated")
+      .on(table.userId, table.builtinSpecialistKey, table.updatedAt)
+      .where(sql`${table.builtinSpecialistKey} is not null`),
     // Lookup chats from eve hooks by durable session id (jsonb path).
     index("idx_chat_eve_session_id").using(
       "btree",
@@ -1991,3 +1998,60 @@ export const wikiPageRevision = pgTable(
 );
 
 export type WikiPageRevision = typeof wikiPageRevision.$inferSelect;
+
+/**
+ * Per-user prefs for a Pearl built-in specialist (instructions overlay).
+ * Integrations live in builtin_specialist_integration; integrationsConfigured
+ * flips true the first time the user saves an allowlist.
+ */
+export const builtinSpecialistPref = pgTable(
+  "builtin_specialist_pref",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    instructions: text("instructions").notNull().default(""),
+    integrationsConfigured: boolean("integrations_configured")
+      .notNull()
+      .default(false),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.slug] }),
+    index("idx_builtin_specialist_pref_user").on(table.userId),
+  ],
+);
+
+export type BuiltinSpecialistPref = typeof builtinSpecialistPref.$inferSelect;
+
+/** Connection allowlist for a built-in specialist (only when configured). */
+export const builtinSpecialistIntegration = pgTable(
+  "builtin_specialist_integration",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    connectionId: text("connection_id").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_builtin_specialist_integration_user_slug").on(
+      table.userId,
+      table.slug,
+    ),
+    uniqueIndex("idx_builtin_specialist_integration_user_slug_conn").on(
+      table.userId,
+      table.slug,
+      table.connectionId,
+    ),
+  ],
+);
+
+export type BuiltinSpecialistIntegration =
+  typeof builtinSpecialistIntegration.$inferSelect;

@@ -55,6 +55,7 @@ import { ProjectPickerDialog } from "@/app/_components/project-picker-dialog";
 import { attachChatToProjectAction } from "@/app/actions/projects";
 import {
   CHAT_ID_MARKER,
+  BUILTIN_SPECIALIST_MARKER,
   CUSTOM_AGENT_ID_MARKER,
   MODE_MARKER,
   PROJECT_ID_MARKER,
@@ -459,6 +460,9 @@ function AssistantChatSurfaceInner({
   const customAgentIdRef = useRef<string | null>(
     activeChat?.customAgent?.id ?? null,
   );
+  const builtinSpecialistKeyRef = useRef<string | null>(
+    activeChat?.builtinSpecialistKey ?? null,
+  );
   const nextEventIndex =
     activeChat?.nextEventIndex ??
     Math.max(seedEvents.length, activeChat?.events.length ?? 0);
@@ -495,6 +499,10 @@ function AssistantChatSurfaceInner({
   useEffect(() => {
     customAgentIdRef.current = activeChat?.customAgent?.id ?? null;
   }, [activeChat?.customAgent?.id]);
+
+  useEffect(() => {
+    builtinSpecialistKeyRef.current = activeChat?.builtinSpecialistKey ?? null;
+  }, [activeChat?.builtinSpecialistKey]);
 
   useEffect(() => {
     setRemoteAgentSelection(activeChat?.remoteAgentId ?? null);
@@ -900,6 +908,10 @@ function AssistantChatSurfaceInner({
         }
         if (customAgentIdRef.current) {
           clientContext[CUSTOM_AGENT_ID_MARKER] = customAgentIdRef.current;
+        }
+        if (builtinSpecialistKeyRef.current) {
+          clientContext[BUILTIN_SPECIALIST_MARKER] =
+            builtinSpecialistKeyRef.current;
         }
         const remoteAgentId = getRemoteAgentSelection();
         if (remoteAgentId) {

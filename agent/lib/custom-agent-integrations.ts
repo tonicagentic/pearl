@@ -1,3 +1,5 @@
+import { listBuiltinSpecialistIntegrationAllowlist } from "@/lib/builtin-specialists/prefs";
+import { resolveActiveBuiltinSpecialist } from "@/lib/builtin-specialists/resolve-active";
 import {
   listCustomAgentIntegrationIds,
 } from "@/lib/custom-agents/config";
@@ -19,7 +21,8 @@ type MessageLike = {
 
 /**
  * When a custom agent is active, only listed integrations are allowed.
- * When no custom agent is active, returns null (no gate — Pearl as usual).
+ * Else when a built-in specialist has a saved allowlist, use that.
+ * Otherwise null (no gate — Pearl as usual).
  */
 export async function customAgentIntegrationAllowlist(input: {
   readonly auth: AuthPrincipal;
@@ -34,10 +37,18 @@ export async function customAgentIntegrationAllowlist(input: {
     messages: input.messages,
     sessionId: input.sessionId,
   });
-  if (!agent) return null;
+  if (agent) {
+    const ids = await listCustomAgentIntegrationIds(agent.id);
+    return new Set(ids);
+  }
 
-  const ids = await listCustomAgentIntegrationIds(agent.id);
-  return new Set(ids);
+  const specialist = await resolveActiveBuiltinSpecialist({
+    userId,
+    messages: input.messages,
+  });
+  if (!specialist) return null;
+
+  return listBuiltinSpecialistIntegrationAllowlist(userId, specialist.slug);
 }
 
 export async function customAgentAllowsIntegration(input: {

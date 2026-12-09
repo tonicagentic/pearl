@@ -2,9 +2,11 @@
 
 import { useEffect, useState, useTransition } from "react";
 
-import { updateCustomAgentAction } from "@/app/actions/custom-agents";
+import {
+  deleteCustomAgentAction,
+  updateCustomAgentAction,
+} from "@/app/actions/custom-agents";
 import { AgentConfigPanel } from "@/components/custom-agents/agent-config-panel";
-import { AgentMarkPicker } from "@/components/custom-agents/agent-mark-picker";
 import { useActiveCustomAgent } from "@/components/custom-agents/active-custom-agent-context";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,43 +17,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  DEFAULT_AGENT_MARK_ACCENT,
-  DEFAULT_AGENT_MARK_BROWS,
-  DEFAULT_AGENT_MARK_GAZE,
-  DEFAULT_AGENT_MARK_SHAPE,
-  DEFAULT_AGENT_MARK_TALK,
-  type AgentMarkBrows,
-  type AgentMarkGaze,
-  type AgentMarkShape,
-  type AgentMarkTalk,
-} from "@/lib/custom-agents/mark";
 
 export function AgentSettingsDialog({
   open,
   onOpenChange,
+  onDeleted,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onDeleted?: () => void;
 }) {
   const { agent, updateAgent } = useActiveCustomAgent();
   const [name, setName] = useState(agent?.name ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
-  const [accent, setAccent] = useState(
-    agent?.accent ?? DEFAULT_AGENT_MARK_ACCENT,
-  );
-  const [markShape, setMarkShape] = useState<AgentMarkShape>(
-    agent?.markShape ?? DEFAULT_AGENT_MARK_SHAPE,
-  );
-  const [markTalk, setMarkTalk] = useState<AgentMarkTalk>(
-    agent?.markTalk ?? DEFAULT_AGENT_MARK_TALK,
-  );
-  const [markBrows, setMarkBrows] = useState<AgentMarkBrows>(
-    agent?.markBrows ?? DEFAULT_AGENT_MARK_BROWS,
-  );
-  const [markGaze, setMarkGaze] = useState<AgentMarkGaze>(
-    agent?.markGaze ?? DEFAULT_AGENT_MARK_GAZE,
-  );
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -59,11 +37,6 @@ export function AgentSettingsDialog({
     if (!open || !agent) return;
     setName(agent.name);
     setInstructions(agent.instructions);
-    setAccent(agent.accent || DEFAULT_AGENT_MARK_ACCENT);
-    setMarkShape(agent.markShape ?? DEFAULT_AGENT_MARK_SHAPE);
-    setMarkTalk(agent.markTalk ?? DEFAULT_AGENT_MARK_TALK);
-    setMarkBrows(agent.markBrows ?? DEFAULT_AGENT_MARK_BROWS);
-    setMarkGaze(agent.markGaze ?? DEFAULT_AGENT_MARK_GAZE);
     setError(null);
   }, [open, agent]);
 
@@ -86,11 +59,6 @@ export function AgentSettingsDialog({
                   agentId: agent.id,
                   name,
                   instructions,
-                  accent,
-                  markShape,
-                  markTalk,
-                  markBrows,
-                  markGaze,
                 });
                 updateAgent({
                   name: row.name,
@@ -112,18 +80,6 @@ export function AgentSettingsDialog({
             });
           }}
         >
-          <AgentMarkPicker
-            accent={accent}
-            markShape={markShape}
-            markTalk={markTalk}
-            markBrows={markBrows}
-            markGaze={markGaze}
-            onAccentChange={setAccent}
-            onMarkShapeChange={setMarkShape}
-            onMarkTalkChange={setMarkTalk}
-            onMarkBrowsChange={setMarkBrows}
-            onMarkGazeChange={setMarkGaze}
-          />
           <Input
             maxLength={80}
             onChange={(event) => setName(event.target.value)}
@@ -142,18 +98,50 @@ export function AgentSettingsDialog({
             <p className="text-sm text-destructive">{error}</p>
           ) : null}
           <AgentConfigPanel agentId={agent.id} />
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center justify-between gap-2">
             <Button
               disabled={pending}
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    `Delete ${agent.name}? This agent and its chat will be removed.`,
+                  )
+                ) {
+                  return;
+                }
+                setError(null);
+                startTransition(async () => {
+                  try {
+                    await deleteCustomAgentAction({ agentId: agent.id });
+                    onOpenChange(false);
+                    onDeleted?.();
+                  } catch (cause) {
+                    setError(
+                      cause instanceof Error
+                        ? cause.message
+                        : "Could not delete agent.",
+                    );
+                  }
+                });
+              }}
               type="button"
-              variant="ghost"
+              variant="destructive"
             >
-              Cancel
+              Delete
             </Button>
-            <Button disabled={pending || !name.trim()} type="submit">
-              {pending ? "Saving…" : "Save"}
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                disabled={pending}
+                onClick={() => onOpenChange(false)}
+                type="button"
+                variant="ghost"
+              >
+                Cancel
+              </Button>
+              <Button disabled={pending || !name.trim()} type="submit">
+                {pending ? "Saving…" : "Save"}
+              </Button>
+            </div>
           </div>
         </form>
       </DialogContent>

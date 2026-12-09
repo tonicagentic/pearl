@@ -21,6 +21,7 @@ export type ChatListItem = {
   readonly updatedAt: string;
   readonly projectId?: string | null;
   readonly remoteAgentId?: string | null;
+  readonly builtinSpecialistKey?: string | null;
   readonly waitingForInput: boolean;
   readonly presence: ChatPresence;
 };
@@ -53,6 +54,7 @@ export type ActiveChat = {
   readonly projectId: string | null;
   readonly remoteAgentId: string | null;
   readonly customAgent: CustomAgentRef | null;
+  readonly builtinSpecialistKey: string | null;
   readonly session: ClientSessionState | undefined;
   readonly spokenTurns: readonly SpokenTurn[];
   readonly quickTurns: readonly QuickTurn[];

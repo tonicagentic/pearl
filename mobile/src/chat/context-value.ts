@@ -62,6 +62,8 @@ export type ActiveChatContextValue = {
   /** User-defined agent for the active durable thread, if any. */
   readonly activeCustomAgent: CustomAgentRef | null;
   readonly setActiveCustomAgent: (agent: CustomAgentRef | null) => void;
+  /** Built-in specialist slug for the active session, if any. */
+  readonly activeBuiltinSpecialistKey: string | null;
   /** Advances only when the user enters a fresh chat, never during a send. */
   readonly newChatEntry: number;
   readonly activeTitle: string;

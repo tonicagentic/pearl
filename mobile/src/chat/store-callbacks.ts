@@ -393,7 +393,9 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
 
       if (!binding.id) {
         const [created, limit] = await Promise.all([
-          createChat(message || undefined, projectId),
+          createChat(message || undefined, projectId, undefined, {
+            builtinSpecialistKey: binding.builtinSpecialistKey ?? null,
+          }),
           limitPromise,
         ]);
         if (!limit.allowed) {
@@ -413,6 +415,9 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             void bindRemote().catch(() => {});
           });
         }
+        if (created.builtinSpecialistKey) {
+          binding.builtinSpecialistKey = created.builtinSpecialistKey;
+        }
         if (activeStoreRef.current === store) {
           activeChatIdRef.current = created.id;
           setActiveChatId(created.id);
@@ -420,15 +425,18 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           activeProjectIdRef.current = binding.projectId;
           setActiveProjectIdState(binding.projectId);
         }
-        setChats((current) => [
-          {
-            ...created,
-            remoteAgentId,
-            waitingForInput: false,
-            presence: "idle" as const,
-          },
-          ...current.filter((chat) => chat.id !== created.id),
-        ]);
+        // Specialist sessions stay under Agents, not home Recents.
+        if (!binding.builtinSpecialistKey) {
+          setChats((current) => [
+            {
+              ...created,
+              remoteAgentId,
+              waitingForInput: false,
+              presence: "idle" as const,
+            },
+            ...current.filter((chat) => chat.id !== created.id),
+          ]);
+        }
       } else {
         const limit = await limitPromise;
         if (!limit.allowed) {
@@ -473,6 +481,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             binding.customAgent?.id ??
             activeCustomAgentRef.current?.id ??
             null,
+          builtinSpecialistKey: binding.builtinSpecialistKey ?? null,
         });
         binding.sendPrepared = true;
         return payload;
