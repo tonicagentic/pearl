@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { toolSurfaceEnabled } from "../../../lib/lane-state.js";
 import { isPlanMode, planModeBlocked } from "../../../lib/turn-context.js";
-import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
+import { canAccessGmail } from "../../../lib/user-connection.js";
 import {
   executeMailBatch,
   summarizeBatchForApproval,
@@ -63,7 +63,7 @@ const tool = defineTool({
       return planModeBlocked("apply_mail_batch");
     }
     const principal = ctx.session.auth.current;
-    if (!isBetterAuthUserPrincipal(principal) || !principal?.principalId) {
+    if (!canAccessGmail(principal)) {
       return {
         status: "error",
         error: "Sign in with a personal account and connect Gmail in Settings.",

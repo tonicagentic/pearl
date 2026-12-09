@@ -47,7 +47,8 @@
     "../lib/automations/types.ts",
     "../lib/automations/schedule.ts",
     "../lib/finance/category-icon.ts",
-    "../lib/finance/merchant-domain.ts"
+    "../lib/finance/merchant-domain.ts",
+    "../lib/finance/plaid-freshness.ts"
   ],
 
   "exclude": [

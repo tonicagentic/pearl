@@ -190,11 +190,11 @@ export function createLocalChatTools(input: {
         "answering only when the user needs send-email approval, wiki " +
         "write/delete, create/update goals, projects, or tasks/issues, " +
         "create/update/delete automations, write project files, browser, " +
-        "desktop, sandbox, subagents, Drive, Sheets, Xero, GitHub/Vercel " +
-        "writes, image generation, billing/OAuth settings actions, or other " +
-        "work outside the local tools. Do not escalate for ordinary chat or " +
-        "local list/read tools (projects, goals, issues, files, " +
-        "automations, capabilities, profile, wiki).",
+        "desktop, sandbox, subagents, Drive, Sheets, Finances ledger, " +
+        "GitHub/Vercel writes, image generation, billing/OAuth settings " +
+        "actions, or other work outside the local tools. Do not escalate " +
+        "for ordinary chat or local list/read tools (projects, goals, " +
+        "issues, files, automations, capabilities, profile, wiki).",
       inputSchema: z.object({
         reason: z.string().optional(),
       }),

@@ -154,7 +154,18 @@ export type BankFeed = {
   institutionName: string;
   status: string;
   accountCount: number;
+  updatedAt: string;
   lastSyncedAt: string | null;
+  lastRefreshedAt: string | null;
+  lastSuccessfulUpdate: string | null;
+};
+
+export type PlaidFeedsFreshness = {
+  asOf: string | null;
+  lastRefreshedAt: string | null;
+  staleItemCount: number;
+  needsReconnectCount: number;
+  itemCount: number;
 };
 
 export type FinanceEntity = {
@@ -919,6 +930,28 @@ export async function syncFinancePlaidItem(id: string) {
     body: JSON.stringify({}),
   });
   return readJson<{ ok?: boolean }>(response);
+}
+
+/** Sync every linked bank. Pass allowRefresh:false for open-Finances catch-up. */
+export async function syncAllPlaidFeeds(opts?: {
+  allowRefresh?: boolean;
+  forceRefresh?: boolean;
+}) {
+  const response = await fetch(`${AGENT_URL}/api/v1/plaid/sync-all`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      allowRefresh: opts?.allowRefresh ?? true,
+      forceRefresh: opts?.forceRefresh ?? false,
+    }),
+  });
+  return readJson<{
+    itemCount: number;
+    okCount: number;
+    failCount: number;
+    feeds: BankFeed[];
+    freshness: PlaidFeedsFreshness;
+  }>(response);
 }
 
 export async function removeFinancePlaidItem(id: string) {

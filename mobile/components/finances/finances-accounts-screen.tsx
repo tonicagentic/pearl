@@ -25,7 +25,15 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 
-export function FinancesAccountsPanel() {
+export function FinancesAccountsPanel({
+  hideHeader = false,
+  compact: _compact = false,
+}: {
+  readonly hideHeader?: boolean;
+  /** Reserved for onboarding embed density; layout is already compact. */
+  readonly compact?: boolean;
+} = {}) {
+  void _compact;
   const { offline } = useNetworkStatus();
   const [newGroupName, setNewGroupName] = useState("");
   const [newCategoryByGroup, setNewCategoryByGroup] = useState<
@@ -53,9 +61,11 @@ export function FinancesAccountsPanel() {
 
   return (
     <View className="gap-0 pb-2">
-        <Text variant="body" tone="muted" className="mb-4">
-          Groups and categories for spend.
-        </Text>
+        {hideHeader ? null : (
+          <Text variant="body" tone="muted" className="mb-4">
+            Groups and categories for spend.
+          </Text>
+        )}
 
         {(showQueryErrorBanner(offline, categoriesQuery.error) || error) && (
           <Text variant="body" className="mb-3 text-rose-600">

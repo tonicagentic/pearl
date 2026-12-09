@@ -47,7 +47,6 @@ const NAME_HINTS: readonly {
   { id: "neon", test: /\bneon\b/i },
   { id: "betterstack", test: /better.?stack/i },
   { id: "tempo", test: /\btempo\b/i },
-  { id: "xero", test: /\bxero\b/i },
   { id: "sheets", test: /sheets|google.?sheets/i },
 ];
 

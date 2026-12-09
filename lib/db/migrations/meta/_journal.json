@@ -491,6 +491,13 @@
       "when": 1797600000000,
       "tag": "0072_intentional_agent_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0073_finance_templates_drop_xero",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,13 @@
 /**
  * Thin Gmail REST helpers. Tokens come from Vercel Connect via
- * getGmailTokenForMailbox — never stored here.
+ * getGmailTokenForMailbox — never stored here. When GMAIL_MOCK=1, requests
+ * go through the in-memory fixture store instead of gmail.googleapis.com.
  */
+
+import {
+  isGmailMockEnabled,
+  mockGmailRequest,
+} from "./gmail-mock.ts";
 
 export type GmailHeader = { readonly name: string; readonly value: string };
 
@@ -58,6 +64,9 @@ async function gmailFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  if (isGmailMockEnabled()) {
+    return mockGmailRequest(path, init) as T;
+  }
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/${path}`, {
     ...init,
     headers: {

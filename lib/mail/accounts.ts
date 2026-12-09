@@ -17,6 +17,11 @@ import { missingFromGranted } from "@/lib/connections/grant-scopes";
 import { db } from "@/lib/db/client";
 import { mailAccount, type MailAccountRow } from "@/lib/db/schema";
 import {
+  GMAIL_MOCK_EMAIL,
+  GMAIL_MOCK_TOKEN,
+  isGmailMockEnabled,
+} from "@/lib/agent/gmail-mock";
+import {
   connectionSubjectForMailbox,
   isLegacyMailboxSubject,
   mailboxSubjectId,
@@ -227,6 +232,19 @@ async function probeMailbox(
   userId: string,
   row: MailAccountRow,
 ): Promise<MailboxSummary> {
+  if (isGmailMockEnabled()) {
+    const label = row.emailLabel ?? GMAIL_MOCK_EMAIL;
+    return {
+      id: row.id,
+      emailLabel: label,
+      nickname: row.nickname,
+      isLegacy: isLegacyMailboxSubject(userId, row.subjectId),
+      status: "connected",
+      detail: `Connected as ${label} (mock).`,
+      canModify: true,
+    };
+  }
+
   const connector = connectionConfiguration("gmail").connector;
   if (!connector) {
     return {
@@ -315,7 +333,9 @@ async function probeMailbox(
 export async function listMailboxSummaries(
   userId: string,
 ): Promise<readonly MailboxSummary[]> {
-  await ensureLegacyMailAccount(userId);
+  if (!isGmailMockEnabled()) {
+    await ensureLegacyMailAccount(userId);
+  }
   const rows = await listMailAccounts(userId);
   return Promise.all(rows.map((row) => probeMailbox(userId, row)));
 }
@@ -325,7 +345,9 @@ export async function getGmailTokenForMailbox(
   userId: string,
   mailboxId?: string | null,
 ): Promise<{ readonly token: string; readonly mailbox: MailAccountRow }> {
-  await ensureLegacyMailAccount(userId);
+  if (!isGmailMockEnabled()) {
+    await ensureLegacyMailAccount(userId);
+  }
   const rows = await listMailAccounts(userId);
   if (rows.length === 0) {
     throw new Error(
@@ -348,6 +370,10 @@ export async function getGmailTokenForMailbox(
   }
   if (!mailbox) {
     throw new Error("Gmail account unavailable.");
+  }
+
+  if (isGmailMockEnabled()) {
+    return { token: GMAIL_MOCK_TOKEN, mailbox };
   }
 
   const connector = connectionConfiguration("gmail").connector;

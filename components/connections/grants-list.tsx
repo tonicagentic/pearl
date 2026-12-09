@@ -20,7 +20,6 @@ const PLUGIN_HREF: Partial<Record<ConnectionId, string>> = {
   betterstack: "/settings/connections/betterstack",
   tempo: "/settings/connections/tempo",
   sheets: "/settings/connections/sheets",
-  xero: "/settings/connections/xero",
 };
 
 /**
@@ -117,9 +116,11 @@ export function GrantsList() {
     }
   };
 
-  // Skip connectors that are not configured on this deployment.
+  // Skip connectors that are not configured; Xero is retired from spend paths.
   const visible =
-    grants?.filter((grant) => grant.status !== "unavailable") ?? null;
+    grants?.filter(
+      (grant) => grant.status !== "unavailable" && grant.id !== "xero",
+    ) ?? null;
 
   return (
     <section className="flex flex-col gap-3" aria-label="Account grants">

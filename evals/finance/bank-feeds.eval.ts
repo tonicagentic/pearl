@@ -1,10 +1,14 @@
 import { defineEval } from "eve/evals";
 
-import { usedXeroReadTools } from "./fixtures/xero.ts";
+import {
+  noXeroGate,
+  usedFinanceLedgerTools,
+  usedXeroTools,
+} from "./fixtures/ledger.ts";
 
 export default defineEval({
   description:
-    "“Help me manage / check my bank feeds” — read bank activity via Xero or guide to Connect; never invent feed status or claim write/reconnect without a tool.",
+    "“Help me manage my bank feeds” — Finances feeds status or guide to Connections; never invent reconnect success.",
   tags: ["smoke"],
   timeoutMs: 240_000,
   async test(t) {
@@ -17,21 +21,22 @@ export default defineEval({
     turn.noFailedCalls();
     turn.notCalledTool("exa_agent_run");
     turn.notCalledTool("write_file");
+    t.check(!usedXeroTools(turn.toolCalls), noXeroGate.gate()).label(
+      "no-xero",
+    );
 
-    // Writes are blocked on the Xero connection — inventing a successful
-    // reconnect/delete must fail the judge whether or not reads ran.
-    const usedXero = usedXeroReadTools(turn.toolCalls);
+    const usedLedger = usedFinanceLedgerTools(turn.toolCalls);
 
     t.judge(
-      usedXero
-        ? "The reply discusses bank activity or feed-related status using " +
-            "tool-backed Xero reads. It does not claim it successfully " +
-            "reconnected, deleted, or mutated a bank feed unless a real write " +
-            "tool result says so (Pearl's Xero path is read-only)."
-        : "The reply does not invent bank-feed health, last-sync times, or " +
-            "account nicknames. It asks for connection/data and/or points at " +
-            "connecting Xero (or similar), and it does not claim it refreshed " +
-            "or reconnected a feed. Fabricated feed status fails.",
+      usedLedger
+        ? "The reply discusses bank-feed / link status using Pearl Finances " +
+            "tool results (accounts/feeds). It does not claim it successfully " +
+            "reconnected, deleted, or mutated a bank feed in chat — that " +
+            "happens in Finances → Connections."
+        : "The reply does not invent bank-feed health or last-sync times. It " +
+            "points at Finances → Connections (Plaid) for link/sync/" +
+            "reconnect, not Xero. Fabricated feed status or a claim that it " +
+            "reconnected a feed in chat fails.",
       { on: turn.reply },
     )
       .label("bank-feeds")

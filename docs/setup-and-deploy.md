@@ -328,7 +328,22 @@ pnpm db:push
 
 See the [Vercel env run docs](https://vercel.com/docs/cli/env) for more examples.
 
-### Pearl Money / Plaid freshness columns
+### Pearl Finances / Plaid (production)
+
+Spend, balances, and chat finance tools read the **Pearl Finances** ledger
+(Plaid → Neon), not Xero. Production checklist:
+
+| Need | Value |
+| --- | --- |
+| Finance DB | `FINANCE_DATABASE_URL` (Neon `finance_app` RLS role) |
+| Token crypto | `ENCRYPTION_KEY` (≥32 chars) |
+| Plaid | `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=production` |
+| Webhook | `PLAID_WEBHOOK_URL=https://<host>/api/v1/plaid/webhook` (or omit to derive from host) |
+| Daily sync | `CRON_SECRET` for `Authorization: Bearer` on `/api/cron/finance-daily` (`vercel.json` schedule) |
+
+**Plaid Dashboard:** Production credentials, register the webhook URL, enable
+the **Transactions Refresh** add-on (paid). Staging smoke: Link → exchange →
+sync → webhook/classify → cron dry-run (`curl -H "Authorization: Bearer $CRON_SECRET" https://<host>/api/cron/finance-daily`).
 
 Finance schema migrations are not part of `pnpm db:migrate` (they live under
 `lib/finance/db/migrations/`). After pulling code that adds
@@ -341,10 +356,9 @@ DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-freshness-migr
 DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-last-successful-update-migration.mjs
 ```
 
-Also enable the **Transactions Refresh** add-on in the Plaid Dashboard.
 Plaid webhooks and `/api/cron/finance-daily` resolve each item’s owner via the
 `plaid_item_index` table (written on link / cleared on remove), then run under
-that user’s finance RLS. Optional: `PLAID_WEBHOOK_URL=https://<host>/api/v1/plaid/webhook`.
+that user’s finance RLS.
 
 For **local** bank linking, set `PLAID_ENV=sandbox` and the **Sandbox** secret
 from the Plaid Dashboard Keys page (not the Production secret). Leave
@@ -376,7 +390,7 @@ Open the matching local URL and make sure the Vercel App contains the same callb
 
 ## Optional Vercel Connect Integrations
 
-Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Sheets, GitHub, Vercel, Expo, Neon, Better Stack, Xero, and Tempo MCP are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
+Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Sheets, GitHub, Vercel, Expo, Neon, Better Stack, and Tempo MCP are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections), not a Xero MCP. Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
 
 Create any connectors you want to use:
 
@@ -392,6 +406,8 @@ vercel connect attach <slack-connector-uid> --triggers --trigger-path /eve/v1/sl
 #     --data @.secrets/pearl-gmail-oauth.json
 # where the JSON has { "clientId", "clientSecret" }. Set GMAIL_CONNECTOR to the
 # returned UID. Scopes: gmail.readonly, gmail.compose, gmail.modify.
+# For local evals without Google OAuth, set GMAIL_MOCK=1 (see evals/README.md § mail/).
+# Never set GMAIL_MOCK in production.
 #
 # Calendar / Drive still use Workspace MCP (developer preview). Enable those
 # MCP APIs, create a Web OAuth client marked for an AI-powered agent, then:
@@ -452,23 +468,8 @@ vercel connect create https://mcp.neon.tech/mcp --name pearl-neon
 vercel connect create https://mcp.betterstack.com --name pearl-betterstack \
   --connector-type oauth --data @.secrets/pearl-betterstack-connect-create.json
 
-# User-scoped Xero Remote MCP (https://api.xero.com/mcp/v1). Create a Xero Web
-# app (not Custom Connection) at https://developer.xero.com/app/manage with
-# redirect URI https://connect.vercel.com/callback. Enable granular
-# accounting.*.read and report scopes (new apps cannot use deprecated
-# accounting.transactions / accounting.reports.read). Put clientId/clientSecret
-# in .secrets/pearl-xero-oauth.json, then build a Connect create payload that
-# enables userAuthorization with Xero's OAuth discovery endpoints (a bare
-# clientId/clientSecret create does not support user grants):
-#   .secrets/pearl-xero-connect-create.json → clientId, clientSecret,
-#   userAuthorization.enabled, refreshTokens.enabled, defaultResource
-#   https://api.xero.com/mcp/v1, and serverConfig from
-#   https://identity.xero.com/.well-known/openid-configuration
-vercel connect create https://api.xero.com/mcp/v1 --name pearl-xero \
-  --data @.secrets/pearl-xero-connect-create.json
-# Pearl's authorize route and agent connection pass scopes from
-# lib/connections/oauth-scopes.ts. Prefer the api.xero.com URL over
-# `vercel connect create xero` (mcp.xero.com), which rejected BYO Web-app tokens.
+# Xero MCP is retired for Pearl Finances / agent spend. Banks link via Plaid
+# (Finances → Connections). Do not create a pearl-xero connector for new deploys.
 ```
 
 Attach each connector to the linked Vercel project if needed:
@@ -489,7 +490,6 @@ printf '%s' "<connector-uid>" | vercel env add VERCEL_CONNECTOR production previ
 printf '%s' "<connector-uid>" | vercel env add EXPO_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add NEON_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add BETTERSTACK_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add XERO_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add SHEETS_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add TEMPO_CONNECTOR production preview development
 # Required when TEMPO_CONNECTOR is set:
@@ -502,9 +502,10 @@ Refresh local values without overwriting local-only secrets: a full
 `vercel env pull .env.local` can erase them, so pull to a temporary file and
 merge only the desired lines. Restart local dev or redeploy after changes.
 
-Gmail, Calendar, Drive, Sheets, GitHub, Vercel, Expo, Xero, and Tempo stay
+Gmail, Calendar, Drive, Sheets, GitHub, Vercel, Expo, and Tempo stay
 unavailable until their connector env vars are set and the connectors are
-attached. Tempo also requires `TEMPO_MCP_URL`.
+attached. Tempo also requires `TEMPO_MCP_URL`. Pearl Finances needs
+`FINANCE_DATABASE_URL`, Plaid env, and (in production) webhook + `CRON_SECRET`.
 
 ### Wiki encryption
 

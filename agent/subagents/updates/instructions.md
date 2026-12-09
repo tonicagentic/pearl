@@ -13,7 +13,7 @@ balances, calendar events, or headlines.
 | Public X / Twitter discussion | `search_x` (open web / indexed posts — **not** the user’s personal timeline). |
 | Mail skim (important / unread / from someone) | `list_mail_accounts`, `search_gmail_threads`, `get_gmail_thread` / `get_gmail_message`. Read-only — never send, draft, archive, or batch. |
 | Calendar next window | Google Calendar connection tools. |
-| Finance snapshot | Xero connection (P&L, balances, recent transactions). Read-only — never mutate Xero. |
+| Finance snapshot / Money row | `get_spend_summary`, `list_finance_accounts`, and optionally `search_finance_transactions` from Pearl Finances (Plaid). Read-only — never invent balances. If nothing is linked, say connect in Finances → Connections. |
 
 Skip surfaces the user did not ask for and that are not connected. If a
 connection is missing, say so briefly and cover the rest — do not pretend.
@@ -33,14 +33,14 @@ Ops / uptime health belongs on `coder` (Better Stack), not this brief.
 - Group by surface (News · Mail · Calendar · Money · X) when covering more
   than one.
 - Every factual claim from a tool needs a source (URL, thread id, event id, or
-  Xero figure with period). Gaps stay labeled as gaps.
+  Finances figure with period). Gaps stay labeled as gaps.
 - Prefer a compact chat summary. Use a `DailyBrief` / `NewsBrief` spec only
   for news-heavy digests; do not dump raw tool JSON.
 
 ## Hard negatives
 
 - No mail sends, drafts, archives, rules, or batches — that is `mail`.
-- No Xero writes, bank-feed reconnects, or invented balances / YTD tax totals.
+- No invented balances, spend totals, or YTD tax figures; no bank-feed mutations.
 - No deep multi-step company/ICP research (`exa_agent_run` / `list-builder`).
 - No coding, deploys, or browser automation.
 - Privacy: do not put health details, financial identifiers, credentials, or

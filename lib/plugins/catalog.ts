@@ -108,7 +108,7 @@ export type PluginSection = {
   readonly pluginIds: readonly MarketplacePluginId[];
 };
 
-/** Accounts shown in Plugins + Settings (Sheets/Xero stay wired, hidden here). */
+/** Accounts shown in Plugins + Settings (Sheets stays wired, hidden here). */
 export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
   {
     id: "gmail",
@@ -251,7 +251,7 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
     label: "Updates",
     detail: "News, mail, calendar, finance, and X briefs",
     description:
-      "A briefing specialist that summarizes news, important mail, calendar, Xero finance snapshots, and public X discussion. Pearl delegates catch-me-up and daily-brief asks here. Personal X timeline Connect is listed separately as coming soon. Ops health stays with Coder / Better Stack.",
+      "A briefing specialist that summarizes news, important mail, calendar, Pearl Finances snapshots when banks are linked, and public X discussion. Pearl delegates catch-me-up and daily-brief asks here. Personal X timeline Connect is listed separately as coming soon. Ops health stays with Coder / Better Stack.",
   },
   {
     id: "analyst",

@@ -2,7 +2,7 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { toolSurfaceEnabled } from "../../../lib/lane-state.js";
-import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
+import { canAccessGmail } from "../../../lib/user-connection.js";
 import { listMailboxSummaries } from "@/lib/mail/accounts";
 import { listMailRules } from "@/lib/mail/rules";
 
@@ -14,7 +14,7 @@ const tool = defineTool({
   inputSchema: z.object({}),
   async execute(_input, ctx) {
     const principal = ctx.session.auth.current;
-    if (!isBetterAuthUserPrincipal(principal) || !principal?.principalId) {
+    if (!canAccessGmail(principal)) {
       return {
         status: "error",
         error: "Sign in with a personal account and connect Gmail in Settings.",

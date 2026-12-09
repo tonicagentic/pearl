@@ -32,8 +32,13 @@ import { useNetworkStatus } from "@/src/network-status";
 
 export function FinancesConnectionsPanel({
   onReconcileAccount,
+  onLinked,
+  hideHeader = false,
 }: {
   readonly onReconcileAccount?: (accountId: string) => void;
+  /** Fired after a successful new bank link (not reconnect/remove). */
+  readonly onLinked?: () => void;
+  readonly hideHeader?: boolean;
 } = {}) {
   const { offline } = useNetworkStatus();
   const [entityId, setEntityId] = useState("");
@@ -109,6 +114,7 @@ export function FinancesConnectionsPanel({
     try {
       await sandboxLinkFinanceBank(selectedEntity);
       await reload();
+      onLinked?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sandbox link failed.");
     } finally {
@@ -136,14 +142,16 @@ export function FinancesConnectionsPanel({
             try {
               if (plaidItemId) {
                 await exchangePlaidToken({ plaidItemId });
+                await reload();
               } else {
                 await exchangePlaidToken({
                   publicToken,
                   entityId: selectedEntity,
                   institutionName,
                 });
+                await reload();
+                onLinked?.();
               }
-              await reload();
             } catch (err) {
               setError(
                 err instanceof Error ? err.message : "Could not link bank.",
@@ -167,9 +175,11 @@ export function FinancesConnectionsPanel({
 
   return (
     <View className="gap-0 pb-2">
-        <Text variant="body" tone="muted" className="mb-4">
-          Link banks with Plaid. Sandbox can add a test bank without Link.
-        </Text>
+        {hideHeader ? null : (
+          <Text variant="body" tone="muted" className="mb-4">
+            Link banks with Plaid. Sandbox can add a test bank without Link.
+          </Text>
+        )}
 
         {showError ? (
           <Text variant="body" className="mb-3 text-rose-600">

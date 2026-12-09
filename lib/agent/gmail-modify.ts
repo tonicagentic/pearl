@@ -1,5 +1,6 @@
 import { getGmailTokenForMailbox } from "@/lib/mail/accounts";
 
+import { isGmailMockEnabled, mockGmailRequest } from "./gmail-mock.ts";
 import { summarizeBatchForApproval } from "./gmail-modify-summary.ts";
 import type {
   MailBatchAction,
@@ -31,6 +32,14 @@ async function modifyThread(
   threadId: string,
   action: MailBatchAction,
 ): Promise<void> {
+  const body = JSON.stringify(modifyBody(action));
+  if (isGmailMockEnabled()) {
+    mockGmailRequest(
+      `users/me/threads/${encodeURIComponent(threadId)}/modify`,
+      { method: "POST", body },
+    );
+    return;
+  }
   const url = `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}/modify`;
   const res = await fetch(url, {
     method: "POST",
@@ -38,7 +47,7 @@ async function modifyThread(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(modifyBody(action)),
+    body,
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {

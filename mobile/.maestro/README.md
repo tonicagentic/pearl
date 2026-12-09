@@ -76,7 +76,7 @@ captures a password-reset token when helpers are enabled.
 
 CRUD under `home/`, `chat/`, `projects/`, `tasks/`, `goals/`, `automations/`,
 `library/` — create, read, update, delete where the screen has that action.
-`finances/` is gated off in the app (`FINANCES_ENABLED`) until the hub ships.
+`finances/` is enabled (`FINANCES_ENABLED`); Banking / Plaid lives under Settings → Money.
 
 ### Settings & connections
 

@@ -24,7 +24,7 @@ import { formatFeedCheckedLabel } from "@/lib/finance/plaid-freshness";
 export function ConnectionsPanel({
   onReconcileAccount,
   onLinked,
-  hideXero = false,
+  hideXero: _hideXero = true,
   hideHeader = false,
   heading,
   description,
@@ -32,11 +32,13 @@ export function ConnectionsPanel({
   readonly onReconcileAccount?: (accountId: string) => void;
   /** Fired after a successful new bank link (not reconnect/remove). */
   readonly onLinked?: () => void;
+  /** @deprecated Xero removed from Finances connections; ignored. */
   readonly hideXero?: boolean;
   readonly hideHeader?: boolean;
   readonly heading?: string;
   readonly description?: string;
 } = {}) {
+  void _hideXero;
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
   const [feeds, setFeeds] = useState<BankFeed[]>([]);
   const [entities, setEntities] = useState<FinanceEntity[]>([]);
@@ -244,34 +246,6 @@ export function ConnectionsPanel({
     }
   };
 
-  const onXero = async (action: "authorize" | "revoke") => {
-    setBusy("xero");
-    setError(null);
-    try {
-      if (action === "authorize") {
-        const response = await fetch("/api/connections/authorize", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id: "xero" }),
-        });
-        if (!response.ok) throw new Error(`Could not start Xero (${response.status}).`);
-        const data = (await response.json()) as { url: string };
-        window.location.assign(data.url);
-        return;
-      }
-      const response = await fetch("/api/connections/revoke", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: "xero" }),
-      });
-      if (!response.ok) throw new Error(`Could not disconnect Xero (${response.status}).`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Xero action failed.");
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const entityLabel = useMemo(() => {
     const e = entities.find((row) => row.id === entityId);
     return e?.name ?? (youId ? "You" : "Entity");
@@ -295,7 +269,7 @@ export function ConnectionsPanel({
           </h1>
           <p className="text-sm text-muted-foreground">
             {description ??
-              "Link banks with Plaid for your ledger. Xero stays read-only for chat."}
+              "Link banks with Plaid for your Pearl Finances ledger."}
           </p>
         </header>
       )}
@@ -472,36 +446,6 @@ export function ConnectionsPanel({
         )}
       </section>
 
-      {hideXero ? null : (
-        <section className="rounded-lg border bg-card p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-medium">Xero</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Read-only organisation access for chat. Does not edit Xero.
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => void onXero("authorize")}
-              >
-                Connect / Update
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null}
-                onClick={() => void onXero("revoke")}
-              >
-                Disconnect
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

@@ -12,7 +12,7 @@ tags:
 - assertVisible: "Tasks"
 - assertVisible: "Automations"
 - assertVisible: "Library"
-# Finances is gated off until the hub is App Store–ready (FINANCES_ENABLED).
+# Finances is enabled (FINANCES_ENABLED) — drawer may include Money/Finances.
 - runFlow:
     when:
       visible: "Finances"

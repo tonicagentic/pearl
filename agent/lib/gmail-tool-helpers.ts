@@ -1,5 +1,5 @@
 import { getGmailTokenForMailbox } from "@/lib/mail/accounts";
-import { isBetterAuthUserPrincipal } from "./user-connection.js";
+import { canAccessGmail } from "./user-connection.js";
 
 export async function resolveGmailToken(
   auth: { readonly principalType?: string; readonly issuer?: string; readonly principalId?: string } | null | undefined,
@@ -8,7 +8,7 @@ export async function resolveGmailToken(
   | { readonly ok: true; readonly userId: string; readonly token: string; readonly emailLabel: string | null }
   | { readonly ok: false; readonly error: string }
 > {
-  if (!isBetterAuthUserPrincipal(auth) || !auth?.principalId) {
+  if (!canAccessGmail(auth)) {
     return {
       ok: false,
       error:

@@ -27,7 +27,7 @@ Important files:
 | `agent/channels/eve.ts` | Configures the eve web channel and auth adapters. |
 | `agent/channels/slack.ts` | Configures the Slack channel route and Vercel Connect credentials. |
 | `lib/agent/gmail-api.ts` | First-party Gmail REST helpers (search, get, draft, labels) via Connect tokens. |
-| `agent/connections/xero.ts` | User-scoped Xero Remote MCP (read-only spend/reporting). |
+| `agent/tools/get_spend_summary.ts` (and siblings) | Read-only Pearl Finances ledger tools (Plaid). |
 | `agent/instructions.md` | Defines the agent's behavior and long-term-memory rules. |
 | `agent/memory/profile.ts` | Defines the per-principal long-term-memory slot. |
 | `next.config.ts` | Wraps the app with `withEve(nextConfig)`, which mounts the `/eve/v1/*` routes. |

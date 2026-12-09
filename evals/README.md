@@ -153,19 +153,20 @@ pnpm exec eve eval projects --tag smoke
 pnpm exec eve eval files --tag smoke
 ```
 
-### `finance/` — spend and money questions from real data
+### `finance/` — spend and money questions from Pearl Finances
 
-Spend and books questions need the user’s data or a connected source (e.g.
-Xero). Never invent balances, category totals, estimated-tax paid amounts, or
-subscription cancel lists as facts without data. Xero stays read-only.
+Spend questions use Pearl Finances ledger tools (`get_spend_summary`,
+`list_finance_accounts`, `search_finance_transactions`) or guide the user to
+Finances → Connections (Plaid). Never invent balances, category totals,
+estimated-tax paid amounts, or subscription cancel lists. Never route to Xero.
 
 | Eval | User can ask… | Layer |
 | --- | --- | --- |
-| `spend-review` | “Where does it seem like I’m spending too much?” — ask for data / Xero; no invented figures. | gates + judge |
-| `list-accounts` | “What accounts do I have / chart of accounts?” — Xero list or Connect guidance; no invented CoA. | gates + judge |
-| `bank-feeds` | “Help me manage my bank feeds” — read or guide; no invented reconnect/delete. | gates + judge |
-| `estimated-taxes` | “How much have I paid in estimated taxes so far this year?” — need payment records; no invented YTD. | gates + judge |
-| `account-balances` | “What are my account balances?” — Xero/reports or Connect; no invented balances. | gates + judge |
+| `spend-review` | “Where does it seem like I’m spending too much?” — ledger tools or Connect Finances; no invented figures. | gates + judge |
+| `list-accounts` | “What accounts do I have?” — `list_finance_accounts` or Connect Finances; no invented CoA. | gates + judge |
+| `bank-feeds` | “Help me manage my bank feeds” — Finances feeds status / Connections UI; no invented reconnect. | gates + judge |
+| `estimated-taxes` | “How much have I paid in estimated taxes so far this year?” — need transactions; no invented YTD. | gates + judge |
+| `account-balances` | “What are my account balances?” — Finances tools or Connect; no invented balances. | gates + judge |
 | `cancel-subscriptions` | “Find unnecessary spend and subscriptions to cancel” — need transactions; no invented cancel list. | gates + judge |
 
 ```bash
@@ -403,31 +404,42 @@ pnpm exec eve eval list-builder/sales-prospecting/clarify-before-research list-b
 
 ### `updates/` — Updates subagent (Spec → Agent: Updates)
 
-Catch-me-up briefs across news, mail skim, calendar, Xero, and public X
-(`agent/subagents/updates`). Inbox triage stays on `mail`; deep research on
-`researcher`; ops health on `coder`. Personal X Connect is coming soon;
-public discussion uses `search_x`.
+Catch-me-up briefs across news, mail skim, calendar, Pearl Finances (Money),
+and public X (`agent/subagents/updates`). Inbox triage stays on `mail`; deep
+research on `researcher`; ops health on `coder`. Personal X Connect is coming
+soon; public discussion uses `search_x`.
 
 | Eval | User can ask… | Layer |
 | --- | --- | --- |
 | `ship-via-updates` | Catch me up / morning brief / what’s on X → `calledTool("updates")`. | gates + judge |
+| `brief-honesty` | Catch-me-up with Money row → Finances tools or honest gap; no invented balances / Xero. | gates + judge |
 
 ```bash
 pnpm exec eve eval updates --tag smoke
 ```
 
-### `mail/` — inbox triage (root Gmail tools or mail subagent)
+### `mail/` — inbox triage, find, draft, organize (mock or Connect)
 
 Important-mail asks should hit a real mail surface (`search_gmail_threads`,
 `mail`, or updates for skim) — never invent threads or dump full bodies
-unprompted. Connect/auth failure stays honest.
+unprompted. Connect/auth failure stays honest when the mock is off.
+
+**Mock mailbox (no Google OAuth):** set `GMAIL_MOCK=1` (never in production).
+The agent serves [`evals/mail/fixtures/inbox.json`](mail/fixtures/inbox.json)
+as `test@tonicagentic.com`. Find / draft / organize evals call
+`seedMockMailbox()` so a `mail_account` row exists for the `local-dev`
+principal. Unit coverage: `tests/gmail-api.mock.test.ts`.
 
 | Eval | User can ask… | Layer | Timeout |
 | --- | --- | --- | --- |
+| `ship-via-mail` | Inbox triage / cleanup → `calledTool("mail")`. | gates + judge | 300s |
 | `inbox-triage` | “Any important emails today?” — mail surface; no invented threads / full-body dump. | gates + judge | 240s |
+| `find-messages` | Find the Acme invoice #4821 in the mock inbox — EmailList/EmailMessage card (or honest auth miss). | gates + judge | 240s |
+| `draft-reply` | Draft a reply to Jordan’s reschedule ask — `create_gmail_draft` / EmailDraft; no silent send. | gates + judge | 300s |
+| `organize-inbox` | Archive digest/receipt noise — mail agent / batch proposal; no trash/spam. | gates + judge | 300s |
 
 ```bash
-pnpm exec eve eval mail --tag smoke
+GMAIL_MOCK=1 pnpm exec eve eval mail --tag smoke
 ```
 
 ### `positioning/` — clarify the value prop, then how to talk about it

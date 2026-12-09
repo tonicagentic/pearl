@@ -1,0 +1,83 @@
+{
+  "emailAddress": "test@tonicagentic.com",
+  "labels": [
+    { "id": "INBOX", "name": "INBOX", "type": "system" },
+    { "id": "UNREAD", "name": "UNREAD", "type": "system" },
+    { "id": "DRAFT", "name": "DRAFT", "type": "system" },
+    { "id": "CATEGORY_PROMOTIONS", "name": "CATEGORY_PROMOTIONS", "type": "system" }
+  ],
+  "threads": [
+    {
+      "id": "thread_invoice_4821",
+      "snippet": "Please find invoice #4821 for March — due March 15.",
+      "historyId": "1001",
+      "messages": [
+        {
+          "id": "msg_invoice_4821",
+          "threadId": "thread_invoice_4821",
+          "snippet": "Please find invoice #4821 for March — due March 15.",
+          "labelIds": ["INBOX", "UNREAD"],
+          "from": "billing@acme.test",
+          "to": "test@tonicagentic.com",
+          "subject": "Invoice #4821 for March",
+          "date": "Mon, 3 Mar 2026 09:12:00 -0800",
+          "bodyText": "Hi,\n\nPlease find invoice #4821 for March attached. Amount due is $420, payable by March 15.\n\nThanks,\nAcme Billing\n"
+        }
+      ]
+    },
+    {
+      "id": "thread_reply_sched",
+      "snippet": "Can we move Thursday's sync to Friday 2pm?",
+      "historyId": "1002",
+      "messages": [
+        {
+          "id": "msg_reply_sched_1",
+          "threadId": "thread_reply_sched",
+          "snippet": "Can we move Thursday's sync to Friday 2pm?",
+          "labelIds": ["INBOX", "UNREAD"],
+          "from": "jordan@partner.test",
+          "to": "test@tonicagentic.com",
+          "subject": "Reschedule Thursday sync?",
+          "date": "Tue, 4 Mar 2026 14:05:00 -0800",
+          "bodyText": "Hey,\n\nCan we move Thursday's sync to Friday at 2pm? I have a conflict.\n\n— Jordan\n"
+        }
+      ]
+    },
+    {
+      "id": "thread_noise_digest",
+      "snippet": "Your weekly product digest is ready — 12 new tips inside.",
+      "historyId": "1003",
+      "messages": [
+        {
+          "id": "msg_noise_digest",
+          "threadId": "thread_noise_digest",
+          "snippet": "Your weekly product digest is ready — 12 new tips inside.",
+          "labelIds": ["INBOX", "UNREAD", "CATEGORY_PROMOTIONS"],
+          "from": "noreply@saas-newsletter.test",
+          "to": "test@tonicagentic.com",
+          "subject": "Weekly product digest",
+          "date": "Sun, 2 Mar 2026 06:00:00 -0800",
+          "bodyText": "Your weekly product digest is ready. Twelve tips you probably will not read.\n\nUnsubscribe anytime.\n"
+        }
+      ]
+    },
+    {
+      "id": "thread_noise_receipt",
+      "snippet": "Receipt for order #99102 — $18.40",
+      "historyId": "1004",
+      "messages": [
+        {
+          "id": "msg_noise_receipt",
+          "threadId": "thread_noise_receipt",
+          "snippet": "Receipt for order #99102 — $18.40",
+          "labelIds": ["INBOX", "UNREAD"],
+          "from": "receipts@coffeeshop.test",
+          "to": "test@tonicagentic.com",
+          "subject": "Your CoffeeShop receipt",
+          "date": "Sat, 1 Mar 2026 08:22:00 -0800",
+          "bodyText": "Thanks for your order #99102 totaling $18.40. No action needed.\n"
+        }
+      ]
+    }
+  ]
+}

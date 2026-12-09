@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -11,6 +11,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
+import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import { FinancesPlanPanel } from "@/components/finances/finances-plan-panel";
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
 import {
@@ -33,6 +34,10 @@ import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
   fetchMonthSpendSummary,
+  runFinanceClassify,
+  syncAllPlaidFeeds,
+  type BankFeed,
+  type PlaidFeedsFreshness,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
@@ -41,6 +46,11 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 import { buildSpendSankeyGraph } from "@/src/spend-sankey";
+import {
+  PLAID_OPEN_SYNC_DEBOUNCE_MS,
+  buildPlaidFeedsFreshness,
+  formatPlaidFreshnessLabel,
+} from "../../../lib/finance/plaid-freshness";
 
 const FINANCES_TAB_KEYS = new Set<FinancesTab>([
   "spend",
@@ -80,6 +90,21 @@ function monthLabel(year: number, month: number) {
   }).format(new Date(year, month - 1, 1));
 }
 
+function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
+  return buildPlaidFeedsFreshness(feeds);
+}
+
+function formatDistanceSimple(date: Date): string {
+  const ms = Date.now() - date.getTime();
+  const mins = Math.round(ms / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
 /**
  * Finances tabs and panels (drawer screen + home overview carousel).
  * Pass `scrollable` when this body owns vertical scroll on the screen.
@@ -106,7 +131,12 @@ export function FinancesHubBody({
   const [month, setMonth] = useState(now.month);
   const [txnFilters, setTxnFilters] = useState<FinancesTxnListFilters>({});
   const [spendAccountId, setSpendAccountId] = useState("");
+  const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
+  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
+  const [updatingFeeds, setUpdatingFeeds] = useState(false);
+  const [classifyingInbox, setClassifyingInbox] = useState(false);
   const appliedDeepLink = useRef(false);
+  const openSyncAtRef = useRef(0);
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -117,6 +147,7 @@ export function FinancesHubBody({
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
+  const mutedBg = useCSSVariable("--color-muted") as string | undefined;
 
   useEffect(() => {
     if (appliedDeepLink.current) return;
@@ -156,9 +187,44 @@ export function FinancesHubBody({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
-    enabled: tab === "spend",
   });
   const spendAccounts = accountsQuery.data?.accounts ?? [];
+  const feeds = accountsQuery.data?.feeds ?? [];
+
+  useEffect(() => {
+    if (!accountsQuery.isSuccess) return;
+    const linked = feeds.length > 0;
+    setHasFeeds(linked);
+    if (linked) {
+      setFreshness(freshnessFromFeeds(feeds));
+    }
+  }, [accountsQuery.isSuccess, feeds]);
+
+  const scheduleOpenSync = useCallback((currentFeeds: BankFeed[]) => {
+    if (currentFeeds.length === 0) return;
+    const nowMs = Date.now();
+    if (nowMs - openSyncAtRef.current < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
+    openSyncAtRef.current = nowMs;
+    setUpdatingFeeds(true);
+    void syncAllPlaidFeeds({ allowRefresh: false })
+      .then((result) => {
+        setFreshness(result.freshness);
+        void accountsQuery.refetch();
+      })
+      .catch(() => {
+        // Soft catch-up — keep existing freshness.
+      })
+      .finally(() => setUpdatingFeeds(false));
+  }, [accountsQuery]);
+
+  useEffect(() => {
+    if (hasFeeds !== true) return;
+    if (feeds.length === 0) return;
+    const timeoutId = setTimeout(() => scheduleOpenSync(feeds), 400);
+    return () => clearTimeout(timeoutId);
+    // Mount / first linked: deferred soft sync-all.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasFeeds]);
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financesMonth(year, month, spendAccountId || undefined),
@@ -170,7 +236,7 @@ export function FinancesHubBody({
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-    enabled: tab === "spend",
+    enabled: tab === "spend" && hasFeeds === true,
   });
 
   const summary = summaryQuery.data;
@@ -186,6 +252,24 @@ export function FinancesHubBody({
           })
         : null,
     [summary, spendAccountId],
+  );
+
+  const freshnessLabel = useMemo(
+    () =>
+      formatPlaidFreshnessLabel(
+        freshness ?? {
+          itemCount: 0,
+          asOf: null,
+          lastRefreshedAt: null,
+          staleItemCount: 0,
+          needsReconnectCount: 0,
+        },
+        {
+          updating: updatingFeeds,
+          formatDistance: formatDistanceSimple,
+        },
+      ),
+    [freshness, updatingFeeds],
   );
 
   const prev = shiftMonth(year, month, -1);
@@ -215,8 +299,16 @@ export function FinancesHubBody({
     openTransactions({ inboxOnly: "1" });
   };
 
-  const onTabChange = (next: FinancesTab) => {
-    if (next === "accounts") {
+  const runClassify = () => {
+    setClassifyingInbox(true);
+    void runFinanceClassify()
+      .then(() => summaryQuery.refetch())
+      .catch(() => undefined)
+      .finally(() => setClassifyingInbox(false));
+  };
+
+  const onTabChange = (nextTab: FinancesTab) => {
+    if (nextTab === "accounts") {
       const hasScope = Boolean(
         txnFilters.from ||
           txnFilters.to ||
@@ -230,11 +322,72 @@ export function FinancesHubBody({
         return;
       }
     }
-    setTab(next);
+    setTab(nextTab);
   };
 
   const subnav = <FinancesSubnav tab={tab} onTabChange={onTabChange} />;
   const horizontalPad = scrollable ? 20 : 0;
+  const bottomPad = 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
+
+  if (accountsQuery.isPending && hasFeeds === null) {
+    const loadingBody = (
+      <View style={{ paddingVertical: 40, alignItems: "center" }}>
+        <ActivityIndicator />
+        <Text variant="secondary" tone="muted" style={{ marginTop: 12 }}>
+          Loading finances…
+        </Text>
+      </View>
+    );
+    if (scrollable) {
+      return (
+        <ScrollView
+          style={{ flex: 1, backgroundColor }}
+          contentContainerStyle={{
+            paddingHorizontal: horizontalPad,
+            paddingBottom: bottomPad,
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+        >
+          {loadingBody}
+        </ScrollView>
+      );
+    }
+    return loadingBody;
+  }
+
+  if (hasFeeds === false) {
+    const onboard = (
+      <FinancesOnboarding
+        onComplete={() => {
+          setHasFeeds(true);
+          void accountsQuery.refetch().then((result) => {
+            const nextFeeds = result.data?.feeds ?? [];
+            if (nextFeeds.length > 0) {
+              setFreshness(freshnessFromFeeds(nextFeeds));
+              scheduleOpenSync(nextFeeds);
+            }
+            void summaryQuery.refetch();
+          });
+        }}
+      />
+    );
+    if (scrollable) {
+      return (
+        <ScrollView
+          style={{ flex: 1, backgroundColor }}
+          contentContainerStyle={{
+            paddingHorizontal: horizontalPad,
+            paddingBottom: bottomPad,
+            paddingTop: 8,
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+        >
+          {onboard}
+        </ScrollView>
+      );
+    }
+    return onboard;
+  }
 
   if (tab === "accounts") {
     return (
@@ -260,70 +413,101 @@ export function FinancesHubBody({
       {subnav}
 
       {tab === "spend" ? (
-        <>
+        <View style={{ gap: 20 }}>
           <View
             style={{
               flexDirection: "row",
-              alignItems: "center",
+              alignItems: "flex-end",
               justifyContent: "space-between",
-              marginBottom: 16,
+              gap: 12,
+              flexWrap: "wrap",
             }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous month"
-              onPress={() => {
-                setYear(prev.year);
-                setMonth(prev.month);
-              }}
-              hitSlop={8}
+            <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
+              <Text variant="title" weight="semibold">
+                Spend
+              </Text>
+              <Text variant="secondary" tone="muted">
+                {monthLabel(year, month)}
+                {summary ? ` · spent ${summary.totalSpentLabel}` : null}
+              </Text>
+              {freshnessLabel ? (
+                <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>
+                  {freshnessLabel}
+                  {classifyingInbox ? " · categorizing inbox…" : null}
+                </Text>
+              ) : classifyingInbox ? (
+                <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>
+                  Categorizing inbox…
+                </Text>
+              ) : null}
+            </View>
+            <View
               style={{
-                width: 36,
-                height: 36,
+                flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor,
+                gap: 4,
               }}
             >
-              <Icon as={ChevronLeftIcon} className="size-4 text-foreground" />
-            </Pressable>
-            <Text variant="body" weight="semibold">
-              {monthLabel(year, month)}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              disabled={nextDisabled}
-              onPress={() => {
-                if (nextDisabled) return;
-                setYear(next.year);
-                setMonth(next.month);
-              }}
-              hitSlop={8}
-              style={{
-                width: 36,
-                height: 36,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor,
-                opacity: nextDisabled ? 0.35 : 1,
-              }}
-            >
-              <Icon
-                as={ChevronRightIcon}
-                className="size-4 text-foreground"
-              />
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+                onPress={() => {
+                  setYear(prev.year);
+                  setMonth(prev.month);
+                }}
+                hitSlop={8}
+                style={{
+                  width: 36,
+                  height: 36,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor,
+                }}
+              >
+                <Icon as={ChevronLeftIcon} className="size-4 text-foreground" />
+              </Pressable>
+              <Text
+                variant="caption"
+                weight="medium"
+                style={{ minWidth: 110, textAlign: "center" }}
+              >
+                {monthLabel(year, month)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+                disabled={nextDisabled}
+                onPress={() => {
+                  if (nextDisabled) return;
+                  setYear(next.year);
+                  setMonth(next.month);
+                }}
+                hitSlop={8}
+                style={{
+                  width: 36,
+                  height: 36,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor,
+                  opacity: nextDisabled ? 0.35 : 1,
+                }}
+              >
+                <Icon
+                  as={ChevronRightIcon}
+                  className="size-4 text-foreground"
+                />
+              </Pressable>
+            </View>
           </View>
 
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ marginBottom: 16 }}
             contentContainerStyle={{ gap: 8, paddingRight: 8 }}
           >
             <Pressable
@@ -335,6 +519,7 @@ export function FinancesHubBody({
                 paddingHorizontal: 12,
                 paddingVertical: 8,
                 opacity: spendAccountId ? 0.7 : 1,
+                backgroundColor: spendAccountId ? undefined : mutedBg,
               }}
             >
               <Text
@@ -356,6 +541,8 @@ export function FinancesHubBody({
                   paddingHorizontal: 12,
                   paddingVertical: 8,
                   opacity: spendAccountId === a.id ? 1 : 0.7,
+                  backgroundColor:
+                    spendAccountId === a.id ? mutedBg : undefined,
                 }}
               >
                 <Text
@@ -392,19 +579,58 @@ export function FinancesHubBody({
                     borderRadius: 12,
                     padding: 14,
                     gap: 10,
+                    backgroundColor: mutedBg,
+                    opacity: 1,
                   }}
                 >
                   <Text variant="secondary" tone="muted">
                     <Text weight="medium" style={{ color: foregroundColor }}>
                       {summary.inboxSpentLabel ?? "Inbox"}
                     </Text>{" "}
-                    still needs a category and is not in the spend total.
+                    still needs a category and is not in the spend total above.
                   </Text>
-                  <Pressable onPress={openInboxReview}>
-                    <Text variant="caption" weight="medium">
-                      Review inbox
-                    </Text>
-                  </Pressable>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      gap: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Pressable
+                      onPress={openInboxReview}
+                      accessibilityRole="button"
+                      style={{
+                        borderWidth: 1,
+                        borderColor,
+                        borderRadius: 8,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        backgroundColor,
+                      }}
+                    >
+                      <Text variant="caption" weight="medium">
+                        Review inbox
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={runClassify}
+                      disabled={classifyingInbox}
+                      accessibilityRole="button"
+                      hitSlop={4}
+                    >
+                      <Text
+                        variant="caption"
+                        weight="medium"
+                        style={{
+                          color: mutedColor,
+                          opacity: classifyingInbox ? 0.5 : 1,
+                        }}
+                      >
+                        {classifyingInbox ? "Classifying…" : "Run classify"}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : null}
               {graph && graph.nodes.length > 0 ? (
@@ -435,7 +661,9 @@ export function FinancesHubBody({
                     </View>
                     <SpendSankey
                       graph={graph}
-                      onOpenTransactions={(filters) => openTransactions(filters)}
+                      onOpenTransactions={(filters) =>
+                        openTransactions(filters)
+                      }
                     />
                   </View>
                   <SpendCategoryList summary={summary} />
@@ -457,13 +685,11 @@ export function FinancesHubBody({
               <ActivityIndicator />
             </View>
           ) : null}
-        </>
+        </View>
       ) : null}
 
       {tab === "income" ? <FinancesIncomePanel /> : null}
       {tab === "plan" ? <FinancesPlanPanel /> : null}
-
-
       {tab === "reconcile" ? <FinancesReconcilePanel /> : null}
     </>
   );
@@ -474,7 +700,9 @@ export function FinancesHubBody({
         style={{ flex: 1, backgroundColor }}
         contentContainerStyle={{
           paddingHorizontal: horizontalPad,
-          paddingBottom: 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE,
+          paddingBottom: bottomPad,
+          gap: 16,
+          paddingTop: 8,
         }}
         contentInsetAdjustmentBehavior="automatic"
       >
@@ -484,7 +712,12 @@ export function FinancesHubBody({
   }
 
   return (
-    <View style={{ paddingBottom: 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE }}>
+    <View
+      style={{
+        paddingBottom: bottomPad,
+        gap: 16,
+      }}
+    >
       {panels}
     </View>
   );

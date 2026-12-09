@@ -91,12 +91,6 @@ const SOURCES: readonly AnswerSource[] = [
     detail: "People, companies, and deals",
     logo: "tempo",
   },
-  {
-    id: "xero",
-    label: "Xero",
-    detail: "Organisations and spend",
-    logo: "xero",
-  },
 ];
 
 /**
@@ -186,7 +180,7 @@ function showSource(
 ): boolean {
   if (source.id === "web") return true;
   if (source.id === "gmail" && !GMAIL_ENABLED) return false;
-  if (source.id === "sheets" || source.id === "xero") {
+  if (source.id === "sheets") {
     return (
       connections?.find((item) => item.id === source.id)?.status === "connected"
     );
@@ -217,7 +211,7 @@ function trailingForSource(
 }
 
 function pluginHref(id: SourceId): `/settings/plugins/${string}` | null {
-  if (id === "web" || id === "sheets" || id === "xero") return null;
+  if (id === "web" || id === "sheets") return null;
   return `/settings/plugins/${id}`;
 }
 
