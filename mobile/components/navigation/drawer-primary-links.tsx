@@ -1,4 +1,5 @@
 import {
+  BookOpenIcon,
   FolderKanbanIcon,
   HomeIcon,
   LibraryIcon,
@@ -43,6 +44,7 @@ const ROWS: readonly DrawerRow[] = [
   { kind: "route", label: "Tasks", href: "/tasks", Icon: ListTodoIcon },
   { kind: "route", label: "Automations", href: "/automations", Icon: ZapIcon },
   { kind: "route", label: "Library", href: "/library", Icon: LibraryIcon },
+  { kind: "route", label: "Wiki", href: "/wiki", Icon: BookOpenIcon },
   ...(FINANCES_ENABLED
     ? ([
         {

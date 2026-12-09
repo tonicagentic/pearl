@@ -1,0 +1,7 @@
+# Open the Coder settings hub (GitHub, Vercel, Neon, Better Stack, Expo).
+appId: com.tonicagentic.pearl
+---
+- openLink: pearl:///settings/plugins/coder
+- extendedWaitUntil:
+    visible: 'Coder|GitHub|Vercel|Accounts and tools|Sandboxes'
+    timeout: 20000

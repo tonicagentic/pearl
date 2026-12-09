@@ -2,6 +2,7 @@ import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import {
+  BookOpenIcon,
   ChevronRightIcon,
   LibraryIcon,
   ListTodoIcon,
@@ -45,6 +46,12 @@ const MORE_CARDS: readonly MoreCard[] = [
     detail: "Notes, files, and quotes",
     href: "/library",
     Icon: LibraryIcon,
+  },
+  {
+    label: "Wiki",
+    detail: "Personal docs Pearl can use",
+    href: "/wiki",
+    Icon: BookOpenIcon,
   },
   ...(FINANCES_ENABLED
     ? ([

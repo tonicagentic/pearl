@@ -4,7 +4,7 @@ tags:
   - sandbox
 ---
 - runFlow: ../subflows/signed-in-ready.yaml
-- runFlow: ../subflows/open-plugins.yaml
+- runFlow: ../subflows/open-coder.yaml
 - scrollUntilVisible:
     element: "GitHub"
 - tapOn:

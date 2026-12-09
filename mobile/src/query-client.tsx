@@ -162,6 +162,10 @@ export const queryKeys = {
   financesUncleared: (accountId: string) =>
     ["finances-uncleared", accountId] as const,
   financesBills: ["finances-bills"] as const,
+  wiki: ["wiki"] as const,
+  wikiTrash: ["wiki", "trash"] as const,
+  wikiPage: (id: string) => ["wiki", "page", id] as const,
+  wikiRevisions: (id: string) => ["wiki", "revisions", id] as const,
 };
 
 export { DOMAIN_LIST_STALE_MS };
