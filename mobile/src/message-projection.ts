@@ -902,8 +902,18 @@ export function appendQuickTurnMessages(
   quick: readonly { readonly id: string; readonly role: "user" | "assistant"; readonly text: string }[],
   streamingText = "",
   statusLabel = "",
+  /**
+   * When streaming with no text/tool status yet, show this waiting row
+   * (Thinking… / Still connecting…). Omit to hide the pre-byte row.
+   */
+  waitingLabel = "",
 ): ThreadMessageLike[] {
-  if (quick.length === 0 && !streamingText && !statusLabel) {
+  if (
+    quick.length === 0 &&
+    !streamingText &&
+    !statusLabel &&
+    !waitingLabel
+  ) {
     return projected as ThreadMessageLike[];
   }
   const overlay: ThreadMessageLike[] = quick.map((turn) => ({
@@ -929,6 +939,15 @@ export function appendQuickTurnMessages(
       status: { type: "running" },
       metadata: {
         custom: { quickPath: true, streaming: true, toolStatus: true },
+      },
+    });
+  } else if (waitingLabel) {
+    overlay.push({
+      role: "assistant",
+      content: [{ type: "text" as const, text: waitingLabel }],
+      status: { type: "running" },
+      metadata: {
+        custom: { quickPath: true, streaming: true, waiting: true },
       },
     });
   }

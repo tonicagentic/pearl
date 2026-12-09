@@ -1,6 +1,7 @@
 // Opt-in Metro stream diagnostics. Set EXPO_PUBLIC_STREAM_TRACE=1 in
 // mobile/.env.local (dev only) to log timing and lengths — never message text,
 // attachment names, credentials, or event payloads.
+// Covers eve prepareSend turns and quick-path sends (beginStreamTrace("quick")).
 
 import {
   createStreamTurnTrace,

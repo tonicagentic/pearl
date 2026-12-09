@@ -54,6 +54,10 @@ import {
   isCurrentGeneration,
 } from "./list-reducer";
 import { useNetworkStatus } from "../network-status";
+import {
+  startAgentConnectionWarmOnAppState,
+  warmAgentConnection,
+} from "../agent-connection-warm";
 import { reconnectSession } from "./session-reconnect";
 import {
   applyCatchUpFlush,
@@ -79,7 +83,8 @@ import { runActiveStoreEffect } from "./store-callbacks";
 /** A store keeps its own chat identity even while another chat is selected. */
 export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const { signedIn } = useAuth();
-  const { offline } = useNetworkStatus();
+  const { offline, reportNetworkFailure, reportNetworkSuccess } =
+    useNetworkStatus();
   const wasOfflineRef = useRef(offline);
   const activeChatIdRef = useRef<string | null>(null);
   const selectionGeneration = useRef(0);
@@ -932,6 +937,17 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     if (active.snapshot.status === "resuming") return;
     void active.prewarm().catch(() => {});
   }, [signedIn, offline, store]);
+
+  // Keep TLS/HTTP warm for quick path + REST after auth and on foreground.
+  useEffect(() => {
+    if (!signedIn || offline) return;
+    const hooks = {
+      onSuccess: reportNetworkSuccess,
+      onFailure: reportNetworkFailure,
+    };
+    warmAgentConnection(hooks);
+    return startAgentConnectionWarmOnAppState(hooks);
+  }, [signedIn, offline, reportNetworkFailure, reportNetworkSuccess]);
 
   // The auth provider restores the bearer asynchronously; load when signed in.
   // On sign-out (or provider remount via accountKey), stop streams so a stale

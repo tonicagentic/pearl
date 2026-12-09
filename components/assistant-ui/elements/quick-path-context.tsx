@@ -17,6 +17,11 @@ import {
 } from "@/app/_components/model-selection";
 import { getRemoteAgentSelection } from "@/app/_components/remote-agent-selection";
 import { readQuickPathStream } from "@/lib/chat/quick-path-stream";
+import {
+  QUICK_CONNECTING_LABEL,
+  QUICK_STILL_CONNECTING_LABEL,
+  scheduleConnectingLateLabel,
+} from "@/lib/chat/quick-path-ui";
 import type { QuickTurn } from "@/lib/chat/quick-turns";
 import { canUseQuickPath } from "@/lib/pearl-lane";
 import { TextDeltaCoalescer } from "@/lib/stream-coalescer";
@@ -37,6 +42,8 @@ type QuickPathContextValue = {
   readonly streamingText: string;
   /** One-line local tool wait label while a tool runs (before text arrives). */
   readonly toolStatus: string | null;
+  /** Thinking… until late; then Still connecting… */
+  readonly connectingLabel: string;
   readonly isStreaming: boolean;
   readonly setTurns: (turns: readonly QuickTurn[]) => void;
   readonly clearTurns: () => void;
@@ -66,9 +73,19 @@ export function QuickPathProvider({
   const [streamingText, setStreamingText] = useState("");
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [connectingLate, setConnectingLate] = useState(false);
+  const cancelConnectingLateRef = useRef<(() => void) | null>(null);
+  const clearConnectingLate = useCallback(() => {
+    cancelConnectingLateRef.current?.();
+    cancelConnectingLateRef.current = null;
+    setConnectingLate(false);
+  }, []);
   const textCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
   if (!textCoalescerRef.current) {
     textCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      cancelConnectingLateRef.current?.();
+      cancelConnectingLateRef.current = null;
+      setConnectingLate(false);
       setToolStatus(null);
       setStreamingText((current) => current + delta);
     });
@@ -84,10 +101,11 @@ export function QuickPathProvider({
 
   const clearTurns = useCallback(() => {
     textCoalescerRef.current?.flushNow();
+    clearConnectingLate();
     setTurnsState([]);
     setStreamingText("");
     setToolStatus(null);
-  }, []);
+  }, [clearConnectingLate]);
 
   const tryQuickSend = useCallback(
     async (input: {
@@ -115,6 +133,10 @@ export function QuickPathProvider({
       setIsStreaming(true);
       setStreamingText("");
       setToolStatus(null);
+      clearConnectingLate();
+      cancelConnectingLateRef.current = scheduleConnectingLateLabel(() => {
+        setConnectingLate(true);
+      });
       const optimisticUser: QuickTurn = {
         id: `quick:pending:${Date.now()}`,
         role: "user",
@@ -134,6 +156,7 @@ export function QuickPathProvider({
 
         if (response.status === 409) {
           textCoalescerRef.current?.flushNow();
+          clearConnectingLate();
           setTurnsState((current) =>
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
@@ -147,12 +170,14 @@ export function QuickPathProvider({
             textCoalescerRef.current?.enqueue(delta);
           },
           onToolStatus: (label) => {
+            clearConnectingLate();
             setToolStatus(label);
           },
         });
         textCoalescerRef.current?.flushNow();
 
         if (result.outcome === "escalate") {
+          clearConnectingLate();
           setTurnsState((current) =>
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
@@ -161,6 +186,7 @@ export function QuickPathProvider({
           return "escalate";
         }
         if (result.outcome === "error") {
+          clearConnectingLate();
           setTurnsState((current) =>
             current.filter((turn) => turn.id !== optimisticUser.id),
           );
@@ -174,11 +200,13 @@ export function QuickPathProvider({
         }
         setTurnsState(result.turns);
         send.onTurns(result.turns, result.title);
+        clearConnectingLate();
         setStreamingText("");
         setToolStatus(null);
         return "answered";
       } catch {
         textCoalescerRef.current?.flushNow();
+        clearConnectingLate();
         setTurnsState((current) =>
           current.filter((turn) => turn.id !== optimisticUser.id),
         );
@@ -186,17 +214,23 @@ export function QuickPathProvider({
         setToolStatus(null);
         return "error";
       } finally {
+        clearConnectingLate();
         setIsStreaming(false);
       }
     },
-    [getSendContext, turns.length],
+    [clearConnectingLate, getSendContext, turns.length],
   );
+
+  const connectingLabel = connectingLate
+    ? QUICK_STILL_CONNECTING_LABEL
+    : QUICK_CONNECTING_LABEL;
 
   const value = useMemo(
     () => ({
       turns,
       streamingText,
       toolStatus,
+      connectingLabel,
       isStreaming,
       setTurns,
       clearTurns,
@@ -206,6 +240,7 @@ export function QuickPathProvider({
       turns,
       streamingText,
       toolStatus,
+      connectingLabel,
       isStreaming,
       setTurns,
       clearTurns,

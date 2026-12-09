@@ -3,8 +3,13 @@ import { SessionStore } from "eve/client";
 import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
 import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import { persistWithRetry } from "../../../lib/chat/persistence-retry";
+import {
+  beginConnectingLateWatch,
+  cancelConnectingLateWatch,
+  noteConnectingFirstSignal,
+} from "../../../lib/chat/connecting-late";
 import { waitingLabelForText } from "../../../lib/pearl-lane";
-import { setWaitingLabel } from "../../../lib/waiting-label";
+import { resetWaitingLabel, setWaitingLabel } from "../../../lib/waiting-label";
 import { projectIdFromSendMessage } from "../../../lib/chat/project-mentions";
 import {
   appendChatEvents,
@@ -167,6 +172,12 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         const delta = data.delta;
         if (typeof delta === "string") {
           traceStream("delta", delta.length);
+          if (
+            (typeof data.kind !== "string" || data.kind === "text") &&
+            delta.length > 0
+          ) {
+            noteConnectingFirstSignal();
+          }
           if (typeof data.partId === "string") {
             const kind =
               typeof data.kind === "string" ? data.kind : undefined;
@@ -201,6 +212,9 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         event.type === "turn.started"
       ) {
         // Structural — flush coalesced text so tools / new parts paint now.
+        if (event.type.startsWith("call.")) {
+          noteConnectingFirstSignal();
+        }
         flushLiveReplyPublish(store);
       } else if (event.type === "turn.settled") {
         const outcome =
@@ -208,6 +222,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             ? (event.data as { outcome: string }).outcome
             : undefined;
         flushLiveReplyPublish(store);
+        cancelConnectingLateWatch();
+        resetWaitingLabel();
         if (shouldClearCatchUpOnEvent({ type: event.type, outcome })) {
           binding.catchUpHold = [];
           clearLiveReplyText(store);
@@ -216,6 +232,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         traceStream("settled");
       } else if (event.type === "session.ended") {
         flushLiveReplyPublish(store);
+        cancelConnectingLateWatch();
+        resetWaitingLabel();
         binding.catchUpHold = [];
         clearLiveReplyText(store);
         syncObs();
@@ -349,6 +367,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       binding.sendPrepared = false;
       binding.sendStartedAt = performance.now();
       beginStreamTrace("send");
+      beginConnectingLateWatch();
       ensureObservation(binding, () => store.observe());
       const message = pendingMessageLabel(input.message);
       if (message && activeStoreRef.current === store) {
@@ -367,8 +386,22 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         activeProjectIdRef.current = projectId;
         setActiveProjectIdState(projectId);
       }
+
+      const limitPromise = checkSendLimit(
+        message ? { message } : undefined,
+      );
+
       if (!binding.id) {
-        const created = await createChat(message || undefined, projectId);
+        const [created, limit] = await Promise.all([
+          createChat(message || undefined, projectId),
+          limitPromise,
+        ]);
+        if (!limit.allowed) {
+          cancelConnectingLateWatch();
+          throw new Error(
+            `${limit.message} Retry in ${limit.retryAfter}s.`,
+          );
+        }
         binding.id = created.id;
         binding.projectId = created.projectId ?? projectId;
         const remoteAgentId = getRemoteAgentSelection();
@@ -397,6 +430,13 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           ...current.filter((chat) => chat.id !== created.id),
         ]);
       } else {
+        const limit = await limitPromise;
+        if (!limit.allowed) {
+          cancelConnectingLateWatch();
+          throw new Error(
+            `${limit.message} Retry in ${limit.retryAfter}s.`,
+          );
+        }
         if (projectId && !binding.projectId) {
           const chatId = binding.id;
           void attachChatToProject(chatId, projectId).then(() => {
@@ -417,22 +457,29 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         }
       }
       binding.pendingMessage = message || null;
-      binding.sendPrepared = true;
       if (message && activeStoreRef.current === store) {
         setSpokenTurns([]);
         setQuickTurns([]);
       }
       traceSend(binding, "pending marker saved");
       if (binding.id) touchRetained(binding.id, store);
-      return enrichPrepareSendPayload(input, {
-        checkSendLimit,
-        projectId: binding.projectId ?? projectId,
-        chatId: binding.id,
-        customAgentId:
-          binding.customAgent?.id ??
-          activeCustomAgentRef.current?.id ??
-          null,
-      });
+      try {
+        const payload = await enrichPrepareSendPayload(input, {
+          checkSendLimit,
+          sendLimitAlreadyChecked: true,
+          projectId: binding.projectId ?? projectId,
+          chatId: binding.id,
+          customAgentId:
+            binding.customAgent?.id ??
+            activeCustomAgentRef.current?.id ??
+            null,
+        });
+        binding.sendPrepared = true;
+        return payload;
+      } catch (cause) {
+        cancelConnectingLateWatch();
+        throw cause;
+      }
     },
   });
 

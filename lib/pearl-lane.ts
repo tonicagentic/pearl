@@ -125,6 +125,9 @@ export const QUICK_PATH_MAX_TURNS = 40;
 /** Trailing quick-turn window passed to the mini model (see quick route). */
 export const QUICK_PATH_MODEL_HISTORY_TURNS = QUICK_PATH_MAX_TURNS;
 
+/** Shorter window on cellular / slow links (client may request via historyTurns). */
+export const QUICK_PATH_MODEL_HISTORY_TURNS_SLOW = 12;
+
 /**
  * Asks that need the durable eve runtime (sandbox, browser, desktop, files,
  * parked approvals, subagents, automations, image gen). Everything else can

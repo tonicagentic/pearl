@@ -9,8 +9,16 @@ import { cn } from "@/lib/utils";
 export function QuickTurnsOverlay() {
   const quick = useOptionalQuickPath();
   if (!quick) return null;
-  const { turns, streamingText, toolStatus, isStreaming } = quick;
-  if (turns.length === 0 && !streamingText && !toolStatus) return null;
+  const {
+    turns,
+    streamingText,
+    toolStatus,
+    connectingLabel,
+    isStreaming,
+  } = quick;
+  if (turns.length === 0 && !streamingText && !toolStatus && !isStreaming) {
+    return null;
+  }
 
   return (
     <div
@@ -51,7 +59,7 @@ export function QuickTurnsOverlay() {
       ) : null}
       {isStreaming && !streamingText ? (
         <div className="text-muted-foreground px-2 text-sm">
-          {toolStatus ?? "Thinking…"}
+          {toolStatus ?? connectingLabel}
         </div>
       ) : null}
     </div>

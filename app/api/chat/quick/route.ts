@@ -31,6 +31,7 @@ import {
 } from "@/lib/db/queries";
 import {
   canUseQuickPath,
+  classifyPearlHeuristic,
   QUICK_PATH_MODEL_HISTORY_TURNS,
 } from "@/lib/pearl-lane";
 import { getServerViewer } from "@/lib/session";
@@ -65,12 +66,22 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     readonly chatId?: string | null;
     readonly message?: string;
+    readonly historyTurns?: number;
   } | null;
 
   const message = typeof body?.message === "string" ? body.message.trim() : "";
   if (!message) {
     return NextResponse.json({ error: "Provide a message." }, { status: 400 });
   }
+
+  const requestedHistory =
+    typeof body?.historyTurns === "number" && Number.isFinite(body.historyTurns)
+      ? Math.floor(body.historyTurns)
+      : QUICK_PATH_MODEL_HISTORY_TURNS;
+  const historyWindow = Math.min(
+    QUICK_PATH_MODEL_HISTORY_TURNS,
+    Math.max(4, requestedHistory),
+  );
 
   let chatId = typeof body?.chatId === "string" ? body.chatId.trim() : "";
   let existingTurns: QuickTurn[] = [];
@@ -135,7 +146,7 @@ export async function POST(request: Request) {
   }
 
   // Full quickTurns stay stored; only a trailing window goes to the mini model.
-  const modelHistory = existingTurns.slice(-QUICK_PATH_MODEL_HISTORY_TURNS);
+  const modelHistory = existingTurns.slice(-historyWindow);
   const historyMessages: HistoryMessage[] = modelHistory.map((turn) => ({
     role: turn.role,
     content: turn.text,
@@ -149,6 +160,7 @@ export async function POST(request: Request) {
       const runId = randomUUID();
 
       try {
+        const lane = classifyPearlHeuristic(message);
         const result = streamText({
           model: gateway(PEARL_QUICK_MODEL),
           system: QUICK_PATH_SYSTEM_PROMPT,
@@ -157,7 +169,25 @@ export async function POST(request: Request) {
             userId: viewer.id,
             authMode: setupStatus.authMode,
           }),
-          stopWhen: [hasToolCall("escalate"), stepCountIs(6)],
+          // Tool → answer is enough; avoid long tool chains.
+          stopWhen: [hasToolCall("escalate"), stepCountIs(3)],
+          prepareStep: ({ stepNumber, steps }) => {
+            // Chitchat / drafting: no mail/web/weather — escalate only.
+            if (stepNumber === 0 && (lane === "voice" || lane === "think")) {
+              return {
+                activeTools: ["escalate"] as const,
+                toolChoice: "auto" as const,
+              };
+            }
+            // After any tool results: answer instead of chaining more tools.
+            if (
+              stepNumber > 0 &&
+              steps.some((step) => (step.toolCalls?.length ?? 0) > 0)
+            ) {
+              return { toolChoice: "none" as const };
+            }
+            return {};
+          },
           providerOptions: {
             gateway: {
               // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if

@@ -11,6 +11,11 @@ import * as Network from "expo-network";
 
 type NetworkStatusValue = {
   readonly offline: boolean;
+  /**
+   * Prefer a shorter quick-path history window (cellular or offline).
+   * Wi‑Fi / ethernet leave this false.
+   */
+  readonly slowLink: boolean;
   /** Mark offline after a transport failure (no HTTP response). */
   readonly reportNetworkFailure: () => void;
   /** Clear offline after a successful response. */
@@ -29,24 +34,29 @@ export function NetworkStatusProvider({
   readonly children: ReactNode;
 }) {
   const [offline, setOffline] = useState(false);
+  const [slowLink, setSlowLink] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    const apply = (state: Network.NetworkState) => {
+      const connected =
+        state.isConnected !== false && state.isInternetReachable !== false;
+      setOffline(!connected);
+      const cellular =
+        state.type === Network.NetworkStateType.CELLULAR;
+      setSlowLink(!connected || cellular);
+    };
     void Network.getNetworkStateAsync()
       .then((state) => {
         if (cancelled) return;
-        const connected =
-          state.isConnected !== false && state.isInternetReachable !== false;
-        setOffline(!connected);
+        apply(state);
       })
       .catch(() => {
         // Keep the last known value when the probe fails.
       });
 
     const subscription = Network.addNetworkStateListener((state) => {
-      const connected =
-        state.isConnected !== false && state.isInternetReachable !== false;
-      setOffline(!connected);
+      apply(state);
     });
     return () => {
       cancelled = true;
@@ -56,6 +66,7 @@ export function NetworkStatusProvider({
 
   const reportNetworkFailure = useCallback(() => {
     setOffline(true);
+    setSlowLink(true);
   }, []);
 
   const reportNetworkSuccess = useCallback(() => {
@@ -63,8 +74,13 @@ export function NetworkStatusProvider({
   }, []);
 
   const value = useMemo(
-    () => ({ offline, reportNetworkFailure, reportNetworkSuccess }),
-    [offline, reportNetworkFailure, reportNetworkSuccess],
+    () => ({
+      offline,
+      slowLink,
+      reportNetworkFailure,
+      reportNetworkSuccess,
+    }),
+    [offline, slowLink, reportNetworkFailure, reportNetworkSuccess],
   );
 
   return (
@@ -79,6 +95,7 @@ export function useNetworkStatus(): NetworkStatusValue {
   if (!context) {
     return {
       offline: false,
+      slowLink: false,
       reportNetworkFailure: () => {},
       reportNetworkSuccess: () => {},
     };

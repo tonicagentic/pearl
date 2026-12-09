@@ -14,6 +14,8 @@ export type PrepareSendDeps = {
   readonly checkSendLimit: (input?: {
     readonly message?: string;
   }) => Promise<SendLimitResult>;
+  /** When true, skip the rate-limit round-trip (caller already checked). */
+  readonly sendLimitAlreadyChecked?: boolean;
   readonly projectId: string | null;
   readonly chatId: string | null;
   readonly customAgentId: string | null;
@@ -45,11 +47,13 @@ export async function enrichPrepareSendPayload(
             .join("\n")
         : "";
 
-  const limit = await deps.checkSendLimit(
-    messageText ? { message: messageText } : undefined,
-  );
-  if (!limit.allowed) {
-    throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
+  if (!deps.sendLimitAlreadyChecked) {
+    const limit = await deps.checkSendLimit(
+      messageText ? { message: messageText } : undefined,
+    );
+    if (!limit.allowed) {
+      throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
+    }
   }
 
   const clientContext = {
