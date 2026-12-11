@@ -147,7 +147,8 @@ export type UseChatSendPipelineInput = {
 
   // HITL / composer state
   readonly pendingMessage: ActiveChatContextValue["pendingMessage"];
-  readonly composerBlocked: boolean;
+  /** True while eve is paused on an approval / question / auth wait. */
+  readonly waitingForAction: boolean;
   readonly unresolvedSend: boolean;
   readonly onlyTextQuestionsPending: boolean;
   readonly pendingApprovals: ReturnType<typeof getPendingApprovals>;
@@ -218,7 +219,7 @@ export function useChatSendPipeline({
   refreshGuestGate,
   setSignupOpen,
   pendingMessage,
-  composerBlocked,
+  waitingForAction,
   unresolvedSend,
   onlyTextQuestionsPending,
   pendingApprovals,
@@ -280,7 +281,7 @@ export function useChatSendPipeline({
     store,
     localSend,
     pendingMessage,
-    composerBlocked,
+    waitingForAction,
     unresolvedSend,
     onlyTextQuestionsPending,
     pendingApprovals,
@@ -319,8 +320,8 @@ export function useChatSendPipeline({
       convertMessage: (message: ThreadMessageLike) => message,
       isRunning: isRunning || quickStreamActive,
       isDisabled: status === "resuming",
-      // HITL, in-flight prepare, or unconfirmed prior turn — don't invite a throw.
-      isSendDisabled: composerBlocked || unresolvedSend || quickStreamActive,
+      // In-flight prepare or unconfirmed prior turn — HITL no longer blocks send.
+      isSendDisabled: unresolvedSend || quickStreamActive,
       // Allow send-while-busy via turnPolicy queue (composer checks capabilities.queue).
       capabilities: { cancel: true, queue: true },
       onNew: async (message: AppendMessage) => {
@@ -331,11 +332,6 @@ export function useChatSendPipeline({
           setSignupOpen(true);
           throw new MessageNotSentError(
             "Sign up to continue chatting.",
-          );
-        }
-        if (ctx.composerBlocked) {
-          throw new MessageNotSentError(
-            "This chat is waiting for authorization or approval.",
           );
         }
         if (ctx.unresolvedSend) {
@@ -419,15 +415,18 @@ export function useChatSendPipeline({
           }
         }
 
-        // Quick path (session-free fast lane). `answered` settles the turn;
-        // anything else falls through to eve below.
-        const quickOutcome = await ctx.runQuickPathIfEligible({
-          ctx,
-          turn,
-          hasAttachments,
-          projectIdForTurn,
-        });
-        if (quickOutcome === "answered") return;
+        // Quick path (session-free fast lane). Skip while HITL is open so eve
+        // receives the message alongside its approvals context.
+        // `answered` settles the turn; anything else falls through to eve below.
+        if (!ctx.waitingForAction) {
+          const quickOutcome = await ctx.runQuickPathIfEligible({
+            ctx,
+            turn,
+            hasAttachments,
+            projectIdForTurn,
+          });
+          if (quickOutcome === "answered") return;
+        }
 
         // Match an attachment-only pending row to this exact eve receive event
         // after a force-quit. The token is just a correlation label, not auth.
@@ -574,7 +573,6 @@ export function useChatSendPipeline({
       isRunning,
       quickStreamActive,
       status,
-      composerBlocked,
       unresolvedSend,
       needsSignup,
       isAnonymous,

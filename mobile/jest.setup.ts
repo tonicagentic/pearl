@@ -85,7 +85,13 @@ jest.mock("react-native-reanimated", () => {
   const easingFn = (t: number) => t;
   return {
     __esModule: true,
-    default: { View: Passthrough, createAnimatedComponent: (c: unknown) => c },
+    default: {
+      View: Passthrough,
+      ScrollView: Passthrough,
+      Text: Passthrough,
+      createAnimatedComponent: (c: unknown) => c,
+    },
+    FadeIn: chain(),
     FadeInDown: chain(),
     Easing: {
       linear: easingFn,
@@ -93,6 +99,14 @@ jest.mock("react-native-reanimated", () => {
       out: () => easingFn,
     },
     Extrapolation: { CLAMP: "clamp", IDENTITY: "identity", EXTEND: "extend" },
+    ReduceMotion: { Never: "never", System: "system", Always: "always" },
     interpolate,
+    runOnJS: (fn: unknown) => fn,
+    useAnimatedReaction: () => {},
+    useAnimatedScrollHandler: () => ({}),
+    useAnimatedStyle: () => ({}),
+    useSharedValue: (value: unknown) => ({ value }),
+    withSpring: (value: unknown) => value,
+    withTiming: (value: unknown) => value,
   };
 });

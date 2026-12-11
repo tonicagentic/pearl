@@ -3,9 +3,12 @@ import {
   COMPOSER_EDGE,
   COMPOSER_EXPANDED_INPUT_MAX,
   COMPOSER_EXPANDED_INPUT_MIN,
+  COMPOSER_INPUT_SHIFT_END,
+  COMPOSER_INPUT_SHIFT_START,
   COMPOSER_MINIMIZED_EDGE,
   COMPOSER_MORPH_RANGE,
   COMPOSER_ROW_GAP,
+  COMPOSER_SHELL_PAD_X,
   composerChromeProgress,
   composerHoldScale,
   composerInputWidth,
@@ -70,8 +73,8 @@ describe("composerPressBump / composerHoldScale", () => {
 describe("composerInputWidth", () => {
   const windowWidth = 390;
 
-  it("matches collapsed and expanded rest poses", () => {
-    const shellPad = 16;
+  it("matches collapsed and expanded rest poses and delays the horizontal shift", () => {
+    const shellPad = COMPOSER_SHELL_PAD_X * 2;
     const collapsed = windowWidth - COMPOSER_MINIMIZED_EDGE * 2 - shellPad;
     const mini = collapsed - COMPOSER_CHIP * 2 - COMPOSER_ROW_GAP * 2;
     const expanded = windowWidth - COMPOSER_EDGE * 2 - shellPad;
@@ -80,6 +83,24 @@ describe("composerInputWidth", () => {
     expect(atRest.left).toBe(COMPOSER_CHIP + COMPOSER_ROW_GAP);
     expect(atRest.width).toBe(mini);
 
+    // Delayed: stays parked beside + until COMPOSER_INPUT_SHIFT_START.
+    const duringDelay = composerInputWidth(
+      windowWidth,
+      COMPOSER_INPUT_SHIFT_START,
+    );
+    expect(duringDelay.left).toBe(COMPOSER_CHIP + COMPOSER_ROW_GAP);
+
+    // Mid-shift glides smoothly between rest and expanded.
+    const mid = composerInputWidth(
+      windowWidth,
+      (COMPOSER_INPUT_SHIFT_START + COMPOSER_INPUT_SHIFT_END) / 2,
+    );
+    expect(mid.left).toBeCloseTo((COMPOSER_CHIP + COMPOSER_ROW_GAP) / 2);
+
+    // Settles at left = 0 once COMPOSER_INPUT_SHIFT_END is reached.
+    const settled = composerInputWidth(windowWidth, COMPOSER_INPUT_SHIFT_END);
+    expect(settled.left).toBe(0);
+
     const open = composerInputWidth(windowWidth, 1);
     expect(open.left).toBe(0);
     expect(open.width).toBe(expanded);
@@ -87,11 +108,12 @@ describe("composerInputWidth", () => {
 });
 
 describe("composerPlaceholderOpacity", () => {
-  it("is fully gone once the field crosses the model button", () => {
+  it("stays steady without flickering across the delayed glide", () => {
+    const mid = (COMPOSER_INPUT_SHIFT_START + COMPOSER_INPUT_SHIFT_END) / 2;
     expect(composerPlaceholderOpacity(0)).toBe(1);
-    expect(composerPlaceholderOpacity(0.1)).toBe(0);
-    expect(composerPlaceholderOpacity(0.5)).toBe(0);
-    expect(composerPlaceholderOpacity(0.92)).toBe(0);
+    expect(composerPlaceholderOpacity(COMPOSER_INPUT_SHIFT_START)).toBe(1);
+    expect(composerPlaceholderOpacity(mid)).toBe(1);
+    expect(composerPlaceholderOpacity(COMPOSER_INPUT_SHIFT_END)).toBe(1);
     expect(composerPlaceholderOpacity(1)).toBe(1);
   });
 });

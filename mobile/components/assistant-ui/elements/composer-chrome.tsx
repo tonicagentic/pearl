@@ -6,8 +6,6 @@ export type ComposerChromeApi = {
   /** 1 while the draft needs more than one line, so the shell can open with the keyboard down. */
   readonly textExpanded: SharedValue<number>;
   readonly stickyExpanded: SharedValue<number>;
-  /** 1 while a live call fills the composer — keeps dock inset expanded with no keyboard. */
-  readonly liveActive: SharedValue<number>;
   /** 1 while a finger is dragging the keyboard. The composer hides its caret. */
   readonly keyboardDragging: SharedValue<number>;
   /** Horizontal morph. Eased on show/hide; follows the finger during a drag. */
@@ -16,9 +14,8 @@ export type ComposerChromeApi = {
   readonly pinExpanded: () => void;
   /** Collapse shortly after blur once the keyboard is gone (menus get a beat to open). */
   readonly scheduleCollapse: () => void;
-  /** Collapse immediately (interactive dismiss, Live, etc.). */
+  /** Collapse immediately (interactive dismiss, etc.). */
   readonly collapseNow: () => void;
-  readonly setLiveActive: (active: boolean) => void;
 };
 
 /**

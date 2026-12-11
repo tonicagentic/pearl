@@ -1,7 +1,13 @@
-import { useCallback, useId, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
 import { router, usePathname } from "expo-router";
-import { runOnJS } from "react-native-reanimated";
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   HomeIcon,
@@ -10,11 +16,15 @@ import {
   TargetIcon,
   type LucideIcon,
 } from "lucide-react-native";
+import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
-import { useActiveChatActions } from "@/src/chat-context";
+import { useActiveChat, useActiveChatActions } from "@/src/chat-context";
+import { focusComposerInput } from "@/src/composer-input-focus";
+import { DRAWER_SPRING_FAST } from "@/src/drawer-spring";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -23,7 +33,12 @@ import {
   setHomeOverviewPage,
   useHomeOverview,
 } from "@/components/home/home-overview-context";
-import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
+import {
+  HOME_OVERVIEW_PAGE_COUNT,
+  homeOverviewIndexForKey,
+  tabPillOffset,
+  type HomeOverviewPage,
+} from "@/components/home/home-overview-pages";
 import { Icon } from "@/components/ui/icon";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
@@ -85,29 +100,38 @@ export function tabBarInsetForPath(pathname: string): number {
   return HOME_TAB_BAR_ROW;
 }
 
-function useKeyboardOpen(): boolean {
-  const [keyboardOpen, setKeyboardOpen] = useState(() =>
-    KeyboardController.isVisible(),
+/** UI-thread keyboard progress: 0 closed → 1 fully open. */
+function useKeyboardProgress() {
+  const progress = useSharedValue(
+    KeyboardController.isVisible() ? 1 : 0,
   );
-  const syncKeyboard = useCallback((open: boolean) => {
-    setKeyboardOpen(open);
-  }, []);
 
   useKeyboardHandler(
     {
       onStart: (event) => {
         "worklet";
-        runOnJS(syncKeyboard)(event.height > 0);
+        progress.value = event.height > 0 ? 1 : progress.value;
+      },
+      onMove: (event) => {
+        "worklet";
+        const h = Math.max(0, event.height);
+        // Approximate travel against a typical phone keyboard (~280–340).
+        progress.value = interpolate(h, [0, 280], [0, 1], Extrapolation.CLAMP);
+      },
+      onInteractive: (event) => {
+        "worklet";
+        const h = Math.max(0, event.height);
+        progress.value = interpolate(h, [0, 280], [0, 1], Extrapolation.CLAMP);
       },
       onEnd: (event) => {
         "worklet";
-        runOnJS(syncKeyboard)(event.height > 0);
+        progress.value = event.height > 0 ? 1 : 0;
       },
     },
-    [syncKeyboard],
+    [progress],
   );
 
-  return keyboardOpen;
+  return progress;
 }
 
 function composerCoversTabBar(
@@ -133,20 +157,44 @@ export function HomeTabBarScrim({
   const { page } = useHomeOverview();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
-  const keyboardOpen = useKeyboardOpen();
+  const keyboardProgress = useKeyboardProgress();
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
-  const hidden = suppressed || keyboardOpen || isEditorPath(pathname);
+  const editorHidden = isEditorPath(pathname);
 
   const paddingBottom = Math.max(insets.bottom, 8);
   const lead = composerCoversTabBar(pathname, page) ? 0 : HOME_TAB_BAR_FADE;
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
   const height = lead + solidHeight;
 
+  const style = useAnimatedStyle(() => {
+    if (suppressed || editorHidden) {
+      return { opacity: 0, transform: [{ translateY: 10 }] };
+    }
+    return {
+      opacity: interpolate(
+        keyboardProgress.value,
+        [0, 1],
+        [1, 0],
+        Extrapolation.CLAMP,
+      ),
+      transform: [
+        {
+          translateY: interpolate(
+            keyboardProgress.value,
+            [0, 1],
+            [0, 10],
+            Extrapolation.CLAMP,
+          ),
+        },
+      ],
+    };
+  });
+
   return (
-    <View
+    <Animated.View
       pointerEvents="none"
       className="absolute inset-x-0 bottom-0 z-[15]"
-      style={{ height, opacity: hidden ? 0 : 1 }}
+      style={[{ height }, style]}
     >
       {lead > 0 ? (
         <Svg
@@ -169,7 +217,78 @@ export function HomeTabBarScrim({
         className="absolute inset-x-0 bottom-0"
         style={{ height: solidHeight, backgroundColor: background }}
       />
-    </View>
+    </Animated.View>
+  );
+}
+
+function TabItem({
+  tab,
+  selected,
+  motion,
+  onPress,
+}: {
+  readonly tab: TabDef;
+  readonly selected: boolean;
+  readonly motion: boolean;
+  readonly onPress: () => void;
+}) {
+  const pressed = useSharedValue(0);
+  const iconOpacity = useSharedValue(selected ? 1 : 0.5);
+
+  useEffect(() => {
+    iconOpacity.value = withSpring(selected ? 1 : 0.5, DRAWER_SPRING_FAST);
+  }, [iconOpacity, selected]);
+
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: interpolate(
+          pressed.value,
+          [0, 1],
+          [1, motion ? 0.94 : 1],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }));
+
+  const iconStyle = useAnimatedStyle(() => ({
+    opacity: iconOpacity.value,
+  }));
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={tab.label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      onPressIn={() => {
+        pressed.value = withSpring(1, DRAWER_SPRING_FAST);
+      }}
+      onPressOut={() => {
+        pressed.value = withSpring(0, DRAWER_SPRING_FAST);
+      }}
+      className="min-h-11 min-w-16 items-center justify-center"
+      style={{ flex: 1 }}
+    >
+      <Animated.View
+        style={[
+          {
+            height: 36,
+            minWidth: 48,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 18,
+            paddingHorizontal: 14,
+          },
+          pressStyle,
+        ]}
+      >
+        <Animated.View style={iconStyle}>
+          <Icon as={tab.Icon} size={22} className="text-foreground" />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -179,20 +298,50 @@ export function HomeTabBarScrim({
 export function HomeTabBar({
   suppressed = false,
   onSelectTab,
+  keyboardDriven = false,
 }: {
   /** Hide while the keyboard is up so the composer can sit on the home indicator. */
   readonly suppressed?: boolean;
   /** When set, replaces the default page switch (app shell navigates home). */
   readonly onSelectTab?: (key: HomeOverviewPage) => void;
+  /** Drive hide/show from UI-thread keyboard progress instead of a boolean. */
+  readonly keyboardDriven?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
-  const { page } = useHomeOverview();
+  const { page, index } = useHomeOverview();
+  const motion = useMotion();
+  const pathname = usePathname();
   const paddingBottom = Math.max(insets.bottom, 8);
+  const keyboardProgress = useKeyboardProgress();
+  const [rowWidth, setRowWidth] = useState(0);
+  const pillX = useSharedValue(0);
+  const pillReady = useRef(false);
+
+  const slotWidth =
+    rowWidth > 0 ? rowWidth / HOME_OVERVIEW_PAGE_COUNT : 0;
+  // Pill visual width matches the selected well (~48 + padding).
+  const pillWidth = 48;
+
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = tabPillOffset({
+      rowWidth,
+      index,
+      pillWidth,
+    });
+    if (!pillReady.current || !motion) {
+      pillX.value = target;
+      pillReady.current = true;
+      return;
+    }
+    pillX.value = withSpring(target, DRAWER_SPRING_FAST);
+  }, [index, motion, pillWidth, pillX, rowWidth, slotWidth]);
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {
       dismissKeyboard();
+      void Haptics.selectionAsync().catch(() => {});
       if (onSelectTab) {
         onSelectTab(key);
         return;
@@ -202,19 +351,72 @@ export function HomeTabBar({
     [onSelectTab],
   );
 
+  const showHairline = !composerCoversTabBar(pathname, page);
+
+  const barStyle = useAnimatedStyle(() => {
+    if (!keyboardDriven) {
+      return {
+        opacity: suppressed ? 0 : 1,
+        transform: [{ translateY: suppressed ? 10 : 0 }],
+      };
+    }
+    if (suppressed) {
+      return { opacity: 0, transform: [{ translateY: 10 }] };
+    }
+    return {
+      opacity: interpolate(
+        keyboardProgress.value,
+        [0, 1],
+        [1, 0],
+        Extrapolation.CLAMP,
+      ),
+      transform: [
+        {
+          translateY: interpolate(
+            keyboardProgress.value,
+            [0, 1],
+            [0, 10],
+            Extrapolation.CLAMP,
+          ),
+        },
+      ],
+    };
+  });
+
+  const pillStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.value }],
+    opacity: slotWidth > 0 ? 1 : 0,
+  }));
+
+  const pointerEvents =
+    suppressed || (keyboardDriven && KeyboardController.isVisible())
+      ? "none"
+      : "box-none";
+
   return (
-    <>
-      <View
-        pointerEvents={suppressed ? "none" : "box-none"}
-        className="absolute inset-x-0 bottom-0 z-20"
-        style={{
+    <Animated.View
+      pointerEvents={pointerEvents}
+      className="absolute inset-x-0 bottom-0 z-20"
+      style={[
+        {
           paddingBottom,
-          opacity: suppressed ? 0 : 1,
           backgroundColor: background,
+          borderTopWidth: showHairline ? StyleSheet.hairlineWidth : 0,
+          borderTopColor: "rgba(127,127,127,0.25)",
+        },
+        barStyle,
+      ]}
+      accessibilityElementsHidden={suppressed}
+      importantForAccessibility={suppressed ? "no-hide-descendants" : "auto"}
+      testID="home-tab-bar"
+    >
+      <View
+        onLayout={(event) => {
+          const next = event.nativeEvent.layout.width;
+          if (next > 0 && Math.abs(next - rowWidth) > 0.5) {
+            setRowWidth(next);
+          }
         }}
-        accessibilityElementsHidden={suppressed}
-        importantForAccessibility={suppressed ? "no-hide-descendants" : "auto"}
-        testID="home-tab-bar"
       >
         <WalkthroughHost
           id="carousel"
@@ -225,59 +427,82 @@ export function HomeTabBar({
             height: HOME_TAB_BAR_ROW,
           }}
         >
-          {TABS.map((tab) => {
-            const selected = page === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="button"
-                accessibilityLabel={tab.label}
-                accessibilityState={{ selected }}
-                onPress={() => selectTab(tab.key)}
-                className="min-h-11 min-w-16 items-center justify-center"
-              >
-                <View
-                  className={
-                    selected
-                      ? "h-9 min-w-12 items-center justify-center rounded-[18px] bg-foreground/10 px-3.5"
-                      : "h-9 min-w-12 items-center justify-center rounded-[18px] px-3.5 opacity-50"
-                  }
-                >
-                  <Icon as={tab.Icon} size={22} className="text-foreground" />
-                </View>
-              </Pressable>
-            );
-          })}
+          {slotWidth > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                {
+                  position: "absolute",
+                  left: 0,
+                  top: (HOME_TAB_BAR_ROW - 36) / 2,
+                  width: pillWidth,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: "rgba(127,127,127,0.18)",
+                },
+                pillStyle,
+              ]}
+            />
+          ) : null}
+          {TABS.map((tab) => (
+            <TabItem
+              key={tab.key}
+              tab={tab}
+              selected={page === tab.key}
+              motion={motion}
+              onPress={() => selectTab(tab.key)}
+            />
+          ))}
         </WalkthroughHost>
       </View>
-    </>
+    </Animated.View>
   );
 }
 
 /**
  * Tab bar for every drawer scene. Hidden on editors and while the keyboard
- * is up. Choosing a tab clears the open thread and returns home.
+ * is up. Choosing a tab clears the open thread and returns home — except
+ * re-tapping the already-active non-chat tab (no-op) or empty chat (focus).
  */
 export function PersistentTabBar() {
   const pathname = usePathname();
   const hidden = isEditorPath(pathname);
+  const { page } = useHomeOverview();
   const { newChat } = useActiveChatActions();
+  const { activeChatId } = useActiveChat();
   const drawer = usePearlDrawerOptional();
-  const keyboardOpen = useKeyboardOpen();
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {
+      const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
+      const onHome = path === "/";
+
+      if (onHome && key === page) {
+        if (key === "chat" && activeChatId == null) {
+          focusComposerInput();
+          return;
+        }
+        if (key !== "chat") {
+          // Already on this hub — no reset.
+          return;
+        }
+        // Active chat tab while a thread is open → fresh chat below.
+      }
+
       drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
       newChat();
       setHomeOverviewPage(key, "tap");
       router.navigate("/");
     },
-    [drawer, newChat],
+    [activeChatId, drawer, newChat, page, pathname],
   );
 
   if (hidden) return null;
 
   return (
-    <HomeTabBar suppressed={keyboardOpen} onSelectTab={selectTab} />
+    <HomeTabBar keyboardDriven onSelectTab={selectTab} />
   );
 }
+
+/** Re-export pure geometry helpers for callers / tests. */
+export { homeOverviewIndexForKey, tabPillOffset };

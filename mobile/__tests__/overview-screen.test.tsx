@@ -91,6 +91,10 @@ jest.mock("@/components/feed/feed-hub-body", () => {
 });
 
 import { resetHomeOverviewIndex } from "@/components/home/home-overview-context";
+import {
+  homeOverviewIndexForKey,
+  tabPillOffset,
+} from "@/components/home/home-overview-pages";
 import { TrackScreen } from "@/components/home/track-screen";
 
 function createClient() {
@@ -163,5 +167,16 @@ describe("Overview screen UI", () => {
     fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
     expect(mockNavigate).toHaveBeenCalledWith("/tasks");
   });
+});
 
+describe("home tab pill geometry", () => {
+  it("computes sliding pill offsets for evenly spaced tabs", () => {
+    expect(homeOverviewIndexForKey("chat")).toBe(0);
+    expect(homeOverviewIndexForKey("feed")).toBe(1);
+    expect(homeOverviewIndexForKey("goals")).toBe(2);
+    expect(homeOverviewIndexForKey("more")).toBe(3);
+    expect(tabPillOffset({ rowWidth: 400, index: 0, pillWidth: 48 })).toBe(26);
+    expect(tabPillOffset({ rowWidth: 400, index: 1, pillWidth: 48 })).toBe(126);
+    expect(tabPillOffset({ rowWidth: 0, index: 2 })).toBe(0);
+  });
 });

@@ -1,23 +1,29 @@
 import { Easing, Extrapolation, interpolate } from "react-native-reanimated";
 
 export const COMPOSER_SHELL_RADIUS = 26;
-/** Side/bottom float for the iOS composer dock (Mail-style inset from the screen edge). */
-export const COMPOSER_EDGE = 16;
-/** Extra side inset while collapsed so the mini-player bar doesn’t span edge-to-edge. */
-export const COMPOSER_MINIMIZED_EDGE = 28;
+/** Side/bottom float for the iOS composer dock (expanded width). */
+export const COMPOSER_EDGE = 12;
+/** Collapsed side inset — wide ChatGPT-style capsule aligned with screen margins. */
+export const COMPOSER_MINIMIZED_EDGE = 16;
+/** Horizontal inner padding inside the composer shell. */
+export const COMPOSER_SHELL_PAD_X = 10;
 /** Idle (keyboard closed) tuck: sit nearer the home indicator than the expanded float. */
 export const COMPOSER_MINIMIZED_BOTTOM_GAP = 4;
 /** Keyboard height range that morphs minimized ↔ expanded chrome (follows interactive drag). */
 export const COMPOSER_MORPH_RANGE = 120;
-export const COMPOSER_CHIP = 32;
+/** Control chip diameter (+, remote agent, Send/Stop) — with 8px top/bottom pad gives a 52px stadium pill. */
+export const COMPOSER_CHIP = 36;
 export const COMPOSER_ROW_GAP = 6;
-/** Collapsed field/row height — match the + / Live chips for vertical centering. */
+/** Collapsed field/row height — match the + / Send chips for vertical centering. */
 export const COMPOSER_MIN_INPUT = COMPOSER_CHIP;
 /** 17px / 22 leading centered in COMPOSER_MIN_INPUT. */
 export const COMPOSER_COLLAPSED_INPUT_PAD_Y = (COMPOSER_MIN_INPUT - 22) / 2;
 /** One line + compact pad — keep tight to the action row when empty. */
 export const COMPOSER_EXPANDED_INPUT_MIN = 34;
 export const COMPOSER_EXPANDED_INPUT_MAX = 192;
+/** Delay horizontal placeholder/input shift until vertical expansion clears the + button. */
+export const COMPOSER_INPUT_SHIFT_START = 0.35;
+export const COMPOSER_INPUT_SHIFT_END = 0.92;
 /** Approx width of one label character at the composer type size. */
 const COMPOSER_CHAR_WIDTH = 8.4;
 /** Line height for `leading-[22px]` plus compact vertical pad. */
@@ -33,7 +39,10 @@ export function estimateComposerInputHeight(options: {
   readonly windowWidth: number;
   readonly hasChips?: boolean;
 }): { readonly height: number; readonly lines: number } {
-  const inputWidth = Math.max(160, options.windowWidth - COMPOSER_EDGE * 2 - 32);
+  const inputWidth = Math.max(
+    160,
+    options.windowWidth - COMPOSER_EDGE * 2 - COMPOSER_SHELL_PAD_X * 2 - 16,
+  );
   const charsPerLine = Math.max(12, Math.floor(inputWidth / COMPOSER_CHAR_WIDTH));
   let lines = options.hasChips ? 1 : 0;
   for (const line of options.text.split("\n")) {
@@ -62,14 +71,26 @@ export const COMPOSER_SHELL_STYLE = {
   overflow: "hidden",
 } as const;
 /**
- * Same lift as the system liquid-glass controls (nav back button).
- * Drawn on the shell so the corner clip does not cut it off.
+ * Same lift as the system liquid-glass controls (nav back button, scroll-to-bottom).
+ * Drawn on the outer wrapper so the corner clip does not cut it off.
  */
 export const LIQUID_GLASS_SHADOW_LIGHT = {
   boxShadow: "0px 2px 8px rgba(0, 0, 0, 0.08)",
 } as const;
 export const LIQUID_GLASS_SHADOW_DARK = {
   boxShadow: "0px 2px 10px rgba(0, 0, 0, 0.22)",
+} as const;
+/**
+ * Soft diffuse ambient shadow for the floating ChatGPT-style composer pill,
+ * HITL tray, and @mention menu.
+ */
+export const COMPOSER_SHADOW_LIGHT = {
+  boxShadow:
+    "0px 6px 24px rgba(0, 0, 0, 0.09), 0px 2px 6px rgba(0, 0, 0, 0.04)",
+} as const;
+export const COMPOSER_SHADOW_DARK = {
+  boxShadow:
+    "0px 8px 26px rgba(0, 0, 0, 0.38), 0px 2px 6px rgba(0, 0, 0, 0.20)",
 } as const;
 export const GLASS_SURFACE_STYLE = {
   position: "absolute",
@@ -156,8 +177,9 @@ export function composerChromeProgress(
 }
 
 /**
- * Input width at the two rest poses. Measured shell width lags the padding
- * animation and makes the shrink step; height never reads that measurement.
+ * Input width & horizontal offset across the morph.
+ * Delays the horizontal shift until `COMPOSER_INPUT_SHIFT_START` so the pill
+ * opens vertically before "Ask Pearl" glides smoothly left with an S-curve.
  */
 export function composerInputWidth(
   windowWidth: number,
@@ -167,27 +189,42 @@ export function composerInputWidth(
   width: number;
 } {
   "worklet";
-  const shellPad = 16;
+  const shellPad = COMPOSER_SHELL_PAD_X * 2;
   const expanded = Math.max(0, windowWidth - COMPOSER_EDGE * 2 - shellPad);
   const collapsed = Math.max(
     0,
     windowWidth - COMPOSER_MINIMIZED_EDGE * 2 - shellPad,
   );
-  const mini = Math.max(
-    0,
-    collapsed - COMPOSER_CHIP * 2 - COMPOSER_ROW_GAP * 2,
+  const shellWidth = interpolate(
+    progress,
+    [0, 1],
+    [collapsed, expanded],
+    Extrapolation.CLAMP,
   );
+  const rawShift = interpolate(
+    progress,
+    [COMPOSER_INPUT_SHIFT_START, COMPOSER_INPUT_SHIFT_END],
+    [0, 1],
+    Extrapolation.CLAMP,
+  );
+  const shift = rawShift * rawShift * (3 - 2 * rawShift);
+  const chipAllowance = (COMPOSER_CHIP * 2 + COMPOSER_ROW_GAP * 2) * (1 - shift);
   return {
-    left: interpolate(progress, [0, 1], [COMPOSER_CHIP + COMPOSER_ROW_GAP, 0]),
-    width: interpolate(progress, [0, 1], [mini, expanded]),
+    left: interpolate(
+      shift,
+      [0, 1],
+      [COMPOSER_CHIP + COMPOSER_ROW_GAP, 0],
+      Extrapolation.CLAMP,
+    ),
+    width: Math.max(0, shellWidth - chipAllowance),
   };
 }
 
-/** Placeholder is fully gone while the field crosses the model button. */
-export function composerPlaceholderOpacity(progress: number): number {
+/**
+ * The delayed horizontal glide clears the + button vertically before moving,
+ * so the placeholder can stay at steady full opacity with zero blink/flicker.
+ */
+export function composerPlaceholderOpacity(_progress: number): number {
   "worklet";
-  if (progress < 0.5) {
-    return interpolate(progress, [0, 0.1], [1, 0], Extrapolation.CLAMP);
-  }
-  return interpolate(progress, [0.92, 1], [0, 1], Extrapolation.CLAMP);
+  return 1;
 }

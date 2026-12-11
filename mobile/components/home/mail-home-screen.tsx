@@ -7,13 +7,19 @@ import {
 } from "react";
 import { Alert, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import Animated, { FadeIn } from "react-native-reanimated";
 import {
+  AudioLinesIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
+import * as Haptics from "expo-haptics";
+
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import { LiveSession } from "@/components/live/live-session";
 
 import { ChatScreen } from "@/components/chat/chat-screen";
 import {
@@ -84,6 +90,7 @@ export function MailHomeScreen() {
   const drawer = usePearlDrawerOptional();
   const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
   const {
+    activeBuiltinSpecialistKey,
     activeChatId,
     activeCustomAgent,
     activeProjectId,
@@ -99,6 +106,7 @@ export function MailHomeScreen() {
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
+  const [liveOpen, setLiveOpen] = useState(false);
   const homeFocusedRef = useRef(false);
   const billingReadyRef = useRef(billingReady);
   billingReadyRef.current = billingReady;
@@ -435,9 +443,31 @@ export function MailHomeScreen() {
   const onFeedTab = overviewPage === "feed";
   const onGoalsTab = overviewPage === "goals";
   const onMoreTab = overviewPage === "more";
+  const onChatTab = overviewPage === "chat";
+  const motion = useMotion();
+  const hubEntering = motion ? FadeIn.duration(140) : undefined;
+  const showVoiceAction =
+    onChatTab &&
+    activeChatId == null &&
+    billingReady &&
+    !activeCustomAgent &&
+    !activeBuiltinSpecialistKey;
+
+  const openLiveVoice = useCallback(() => {
+    dismissKeyboard();
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setLiveOpen(true);
+  }, []);
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
+      {
+        label: "Voice mode",
+        systemImage: "waveform",
+        icon: AudioLinesIcon,
+        onPress: openLiveVoice,
+        hidden: !showVoiceAction,
+      },
       {
         label: "New goal",
         systemImage: "plus",
@@ -471,11 +501,13 @@ export function MailHomeScreen() {
     createGoal,
     isAnonymous,
     onGoalsTab,
+    openLiveVoice,
     openNewChat,
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,
     showPlainPearlThreadChrome,
+    showVoiceAction,
     threadMenuItems,
   ]);
 
@@ -515,9 +547,21 @@ export function MailHomeScreen() {
                   <ChatScreen embedded />
                 </View>
                 {onFeedTab || onGoalsTab ? (
-                  <HomeOverviewHub page={onFeedTab ? "feed" : "goals"} />
+                  <Animated.View
+                    key={onFeedTab ? "feed" : "goals"}
+                    entering={hubEntering}
+                    style={{ flex: 1 }}
+                  >
+                    <HomeOverviewHub page={onFeedTab ? "feed" : "goals"} />
+                  </Animated.View>
                 ) : onMoreTab ? (
-                  <HomeMoreView />
+                  <Animated.View
+                    key="more"
+                    entering={hubEntering}
+                    style={{ flex: 1 }}
+                  >
+                    <HomeMoreView />
+                  </Animated.View>
                 ) : null}
               </>
             )}
@@ -557,6 +601,9 @@ export function MailHomeScreen() {
             }}
           />
         </ScreenChrome>
+        {liveOpen ? (
+          <LiveSession onClose={() => setLiveOpen(false)} />
+        ) : null}
         {walkthrough.overlayVisible ? <HomeWalkthroughOverlay /> : null}
       </View>
     </HomeOverviewProvider>

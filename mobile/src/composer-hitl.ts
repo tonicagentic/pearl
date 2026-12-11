@@ -19,6 +19,18 @@ export function preferSendOnTextReplyPark(input: {
 }
 
 /**
+ * Any HITL wait (approval / choice / auth / text park) should prefer Send as
+ * soon as the draft has content so the user can revise or bypass the pause.
+ */
+export function preferSendOnHitlPending(input: {
+  readonly hitlPending: boolean;
+  readonly composerEmpty: boolean;
+  readonly canSend: boolean;
+}): boolean {
+  return input.hitlPending && !input.composerEmpty && input.canSend;
+}
+
+/**
  * Oldest open text-only question. `getPendingApprovals` is newest-first, so
  * the last text-only entry is the first the person should answer.
  */
@@ -63,11 +75,12 @@ export function buildTextReplyAnswerPayload(
 }
 
 /**
- * Composer trailing control: Send/Live vs Cancel while a turn may still be
- * marked running (paused HITL).
+ * Composer trailing control: Send vs Cancel while a turn may still be
+ * marked running (paused HITL). Typing during any HITL wait prefers Send.
  */
 export function resolveComposerTrailingMode(input: {
   readonly textReplyPending: boolean;
+  readonly hitlPending?: boolean;
   readonly composerEmpty: boolean;
   readonly canSend: boolean;
   readonly isRunning: boolean;
@@ -77,11 +90,17 @@ export function resolveComposerTrailingMode(input: {
   readonly showSendOrLive: boolean;
   readonly showCancel: boolean;
 } {
-  const preferSendWhileRunning = preferSendOnTextReplyPark({
-    textReplyPending: input.textReplyPending,
-    composerEmpty: input.composerEmpty,
-    canSend: input.canSend,
-  });
+  const preferSendWhileRunning =
+    preferSendOnTextReplyPark({
+      textReplyPending: input.textReplyPending,
+      composerEmpty: input.composerEmpty,
+      canSend: input.canSend,
+    }) ||
+    preferSendOnHitlPending({
+      hitlPending: input.hitlPending ?? false,
+      composerEmpty: input.composerEmpty,
+      canSend: input.canSend,
+    });
   const showSendOrLive =
     !input.hasSubmission &&
     (!input.isRunning || input.hasVoice || preferSendWhileRunning);

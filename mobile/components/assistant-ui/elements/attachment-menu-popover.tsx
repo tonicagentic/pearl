@@ -42,6 +42,10 @@ import { composerControlHitSlop } from "@/components/assistant-ui/elements/icon-
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { focusComposerInput } from "@/src/composer-input-focus";
+import {
+  COMPOSER_CHIP,
+  COMPOSER_SHELL_RADIUS,
+} from "@/components/assistant-ui/elements/composer-morph";
 import { DRAWER_SPRING_FAST } from "@/src/drawer-spring";
 
 const CAN_USE_LIQUID_GLASS =
@@ -49,11 +53,11 @@ const CAN_USE_LIQUID_GLASS =
   isGlassEffectAPIAvailable() &&
   isLiquidGlassAvailable();
 
-const POPOVER_RADIUS = 32;
+const POPOVER_RADIUS = COMPOSER_SHELL_RADIUS;
 const POPOVER_GAP = 10;
 const POPOVER_WIDTH = 200;
 const ROW_ICON_SIZE = 44;
-const TRIGGER_VISUAL = Platform.OS === "ios" ? 32 : 44;
+const TRIGGER_VISUAL = Platform.OS === "ios" ? COMPOSER_CHIP : 44;
 const ATTACHMENT_TOUCH = TRIGGER_VISUAL + composerControlHitSlop * 2;
 
 export type AttachmentMenuProps = {
@@ -230,7 +234,7 @@ function AttachmentPopoverBody({
                 StyleSheet.absoluteFill,
                 {
                   borderRadius: POPOVER_RADIUS,
-                  backgroundColor: card ?? "rgba(242,242,247,0.94)",
+                  backgroundColor: card,
                 },
               ]}
             />
@@ -407,9 +411,9 @@ export function AttachmentMenu({
         >
           <Icon
             as={PlusIcon}
-            size={Platform.OS === "ios" ? 22 : 24}
+            size={Platform.OS === "ios" ? 26 : 28}
             className="text-foreground"
-            strokeWidth={1.75}
+            strokeWidth={1.85}
           />
         </GHPressable>
       </View>

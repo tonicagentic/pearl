@@ -1,22 +1,39 @@
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
-  View } from "react-native";
+  View,
+} from "react-native";
 import {
   BottomSheetModal,
-  type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community/bottom-sheet";
+  type BottomSheetModal as BottomSheetModalRef,
+} from "@expo/ui/community/bottom-sheet";
 import { BotIcon, CheckIcon } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Haptics from "expo-haptics";
 
+import {
+  pinComposerIfKeyboardVisible,
+  useComposerChrome,
+} from "@/components/assistant-ui/elements/composer-chrome";
+import { COMPOSER_CHIP } from "@/components/assistant-ui/elements/composer-morph";
 import { composerControlHitSlop } from "@/components/assistant-ui/elements/icon-button";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { useActiveChat } from "@/src/chat-context";
 import {
   listConnectedAgents,
-  setChatRemoteAgent } from "@/src/connected-agents-client";
+  setChatRemoteAgent,
+} from "@/src/connected-agents-client";
 import {
   getConnectedAgentsCache,
   getRemoteAgentSelection,
@@ -24,18 +41,21 @@ import {
   setConnectedAgentsCache,
   setRemoteAgentSelection,
   subscribeConnectedAgentsCache,
-  subscribeRemoteAgentSelection } from "@/src/remote-agent-selection";
+  subscribeRemoteAgentSelection,
+} from "@/src/remote-agent-selection";
 
 const SHEET_SNAP_POINTS = ["50%"] as const;
 
 /** Composer agent switcher; hidden until at least one agent is connected. */
 export function ComposerRemoteAgentPicker({
-  disabled = false }: {
+  disabled = false,
+}: {
   disabled?: boolean;
 }) {
   const sheetRef = useRef<BottomSheetModalRef>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const insets = useSafeAreaInsets();
+  const chrome = useComposerChrome();
   const { activeChatId, activeCustomAgent } = useActiveChat();
   const selectedId = useSyncExternalStore(
     subscribeRemoteAgentSelection,
@@ -64,9 +84,11 @@ export function ComposerRemoteAgentPicker({
 
   const openMenu = useCallback(() => {
     if (disabled) return;
+    pinComposerIfKeyboardVisible(chrome);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setMenuOpen(true);
     sheetRef.current?.present();
-  }, [disabled]);
+  }, [chrome, disabled]);
 
   const finishClose = useCallback(() => {
     setMenuOpen(false);
@@ -96,21 +118,39 @@ export function ComposerRemoteAgentPicker({
   if (activeCustomAgent || agents.length === 0) return null;
 
   const label = remoteAgentLabel(selectedId, agents);
+  const isIos = Platform.OS === "ios";
+  const Trigger = isIos ? GesturePressable : Pressable;
 
   return (
     <View>
-      <Pressable
+      <Trigger
         accessibilityLabel={`Agent: ${label}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: menuOpen, disabled }}
-        className="bg-muted active:bg-muted/80 size-11 items-center justify-center rounded-full"
+        className={
+          isIos
+            ? "bg-muted active:bg-muted/80 size-9 items-center justify-center rounded-full"
+            : "bg-muted active:bg-muted/80 size-11 items-center justify-center rounded-full"
+        }
         disabled={disabled}
         hitSlop={composerControlHitSlop}
         onPress={openMenu}
-        style={disabled ? { opacity: 0.5 } : undefined}
+        style={
+          isIos
+            ? {
+                width: COMPOSER_CHIP,
+                height: COMPOSER_CHIP,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: disabled ? 0.5 : 1,
+              }
+            : disabled
+              ? { opacity: 0.5 }
+              : undefined
+        }
       >
         <Icon as={BotIcon} className="text-muted-foreground size-5" />
-      </Pressable>
+      </Trigger>
 
       <BottomSheetModal
         ref={sheetRef}
@@ -122,7 +162,8 @@ export function ComposerRemoteAgentPicker({
           contentContainerStyle={{
             paddingBottom: Math.max(insets.bottom, 16) + 16,
             paddingHorizontal: 16,
-            gap: 4 }}
+            gap: 4,
+          }}
         >
           <Text className="text-muted-foreground mb-2 text-xs font-medium">
             Agent
@@ -160,7 +201,8 @@ function OptionRow({
   label,
   detail,
   selected,
-  onPress }: {
+  onPress,
+}: {
   readonly label: string;
   readonly detail: string;
   readonly selected: boolean;

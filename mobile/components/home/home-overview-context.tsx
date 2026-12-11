@@ -12,19 +12,15 @@ import {
   type HomeOverviewPage,
 } from "@/components/home/home-overview-pages";
 
-type ScrollToIndex = (index: number, animated: boolean) => void;
-
 type HomeOverviewContextValue = {
   readonly pages: typeof HOME_OVERVIEW_PAGES;
   readonly index: number;
   readonly page: HomeOverviewPage;
-  /** Update logical page; optionally drive the other carousel. */
+  /** Update logical page. */
   readonly setIndex: (
     next: number,
     source?: "title" | "body" | "tap",
   ) => void;
-  readonly registerBodyScroller: (scrollTo: ScrollToIndex | null) => void;
-  readonly registerTitleScroller: (scrollTo: ScrollToIndex | null) => void;
 };
 
 type Listener = () => void;
@@ -35,8 +31,6 @@ type Listener = () => void;
  */
 let overviewIndex = 0;
 const listeners = new Set<Listener>();
-let bodyScroller: ScrollToIndex | null = null;
-let titleScroller: ScrollToIndex | null = null;
 
 function clampIndex(value: number): number {
   if (HOME_OVERVIEW_PAGE_COUNT <= 0) return 0;
@@ -61,29 +55,11 @@ function getOverviewIndex(): number {
   return overviewIndex;
 }
 
-function setOverviewIndex(
-  next: number,
-  source: "title" | "body" | "tap" = "tap",
-): void {
+function setOverviewIndex(next: number): void {
   const clamped = clampIndex(next);
-  if (clamped !== overviewIndex) {
-    overviewIndex = clamped;
-    emit();
-  }
-  if (source !== "body") {
-    bodyScroller?.(clamped, true);
-  }
-  if (source !== "title") {
-    titleScroller?.(clamped, true);
-  }
-}
-
-function registerBodyScroller(scrollTo: ScrollToIndex | null): void {
-  bodyScroller = scrollTo;
-}
-
-function registerTitleScroller(scrollTo: ScrollToIndex | null): void {
-  titleScroller = scrollTo;
+  if (clamped === overviewIndex) return;
+  overviewIndex = clamped;
+  emit();
 }
 
 /** Reset to New chat (tests). Do not call on every home mount — drawer jumps set index first. */
@@ -93,12 +69,12 @@ export function resetHomeOverviewIndex(): void {
   emit();
 }
 
-/** Drawer / deep-link: jump to a page key (drives title + body scrollers). */
+/** Drawer / deep-link: jump to a page key. */
 export function setHomeOverviewPage(
   key: HomeOverviewPage,
-  source: "title" | "body" | "tap" = "tap",
+  _source: "title" | "body" | "tap" = "tap",
 ): void {
-  setOverviewIndex(homeOverviewIndexForKey(key), source);
+  setOverviewIndex(homeOverviewIndexForKey(key));
 }
 
 /**
@@ -121,19 +97,11 @@ export function useHomeOverview(): HomeOverviewContextValue {
   );
 
   const setIndex = useCallback(
-    (next: number, source: "title" | "body" | "tap" = "tap") => {
-      setOverviewIndex(next, source);
+    (next: number, _source: "title" | "body" | "tap" = "tap") => {
+      setOverviewIndex(next);
     },
     [],
   );
-
-  const registerBody = useCallback((scrollTo: ScrollToIndex | null) => {
-    registerBodyScroller(scrollTo);
-  }, []);
-
-  const registerTitle = useCallback((scrollTo: ScrollToIndex | null) => {
-    registerTitleScroller(scrollTo);
-  }, []);
 
   return useMemo(
     (): HomeOverviewContextValue => ({
@@ -141,10 +109,8 @@ export function useHomeOverview(): HomeOverviewContextValue {
       index,
       page: HOME_OVERVIEW_PAGES[index]!.key,
       setIndex,
-      registerBodyScroller: registerBody,
-      registerTitleScroller: registerTitle,
     }),
-    [index, registerBody, registerTitle, setIndex],
+    [index, setIndex],
   );
 }
 

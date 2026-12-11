@@ -212,7 +212,8 @@ export default function ThreadInspectorScreen() {
     [conversation, playedEvents, replayRunning],
   );
 
-  const hitlBlocksSend = sample.waitingAction != null;
+  // HITL docks above the composer; send stays available to revise/bypass.
+  const hitlBlocksSend = false;
 
   const sampleAdapter = useMemo(
     () => ({

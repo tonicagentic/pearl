@@ -4,15 +4,11 @@
  */
 
 function isSendDisabled(input: {
-  readonly composerBlocked: boolean;
   readonly unresolvedSend: boolean;
   readonly quickStreamActive: boolean;
 }): boolean {
-  return (
-    input.composerBlocked ||
-    input.unresolvedSend ||
-    input.quickStreamActive
-  );
+  // HITL no longer blocks send — only in-flight prepare / quick stream.
+  return input.unresolvedSend || input.quickStreamActive;
 }
 
 function shouldFallThroughToEve(outcome: "answered" | "escalate" | "error" | "ineligible" | "http-409"): boolean {
@@ -32,7 +28,6 @@ describe("quick-path adapter guards", () => {
   test("disables send while a quick stream owns the composer", () => {
     expect(
       isSendDisabled({
-        composerBlocked: false,
         unresolvedSend: false,
         quickStreamActive: true,
       }),
@@ -42,7 +37,15 @@ describe("quick-path adapter guards", () => {
   test("allows send when quick stream is idle and composer is open", () => {
     expect(
       isSendDisabled({
-        composerBlocked: false,
+        unresolvedSend: false,
+        quickStreamActive: false,
+      }),
+    ).toBe(false);
+  });
+
+  test("allows send while HITL is open (no composerBlocked gate)", () => {
+    expect(
+      isSendDisabled({
         unresolvedSend: false,
         quickStreamActive: false,
       }),

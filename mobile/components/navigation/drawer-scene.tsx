@@ -71,8 +71,9 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
         ]}
       >
         <View className="flex-1">{children}</View>
-        {/* Under the dim wash so an open drawer fades the scrim with the scene. */}
+        {/* Under the dim wash so an open drawer fades scrim + tab bar together. */}
         <HomeTabBarScrim />
+        <PersistentTabBar />
         <Animated.View
           pointerEvents="none"
           style={[
@@ -81,7 +82,6 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
             { backgroundColor: mutedFill },
           ]}
         />
-        <PersistentTabBar />
       </Animated.View>
     </View>
   );

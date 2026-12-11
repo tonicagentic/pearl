@@ -19,3 +19,17 @@ export function homeOverviewIndexForKey(key: HomeOverviewPage): number {
   const index = HOME_OVERVIEW_PAGES.findIndex((page) => page.key === key);
   return index >= 0 ? index : 0;
 }
+
+/** Horizontal offset for the docked tab bar’s sliding active pill. */
+export function tabPillOffset(input: {
+  readonly rowWidth: number;
+  readonly index: number;
+  readonly pillWidth?: number;
+}): number {
+  const count = HOME_OVERVIEW_PAGE_COUNT;
+  if (input.rowWidth <= 0 || count <= 0) return 0;
+  const slot = input.rowWidth / count;
+  const pill = input.pillWidth ?? 48;
+  const clamped = Math.max(0, Math.min(input.index, count - 1));
+  return clamped * slot + (slot - pill) / 2;
+}

@@ -1,6 +1,7 @@
 import {
   buildTextReplyAnswerPayload,
   oldestTextOnlyQuestion,
+  preferSendOnHitlPending,
   preferSendOnTextReplyPark,
   resolveComposerTrailingMode,
   shouldSendTextReplyAnswer,
@@ -120,6 +121,28 @@ describe("buildTextReplyAnswerPayload", () => {
   });
 });
 
+describe("preferSendOnHitlPending", () => {
+  it("prefers send when any HITL wait has a sendable draft", () => {
+    expect(
+      preferSendOnHitlPending({
+        hitlPending: true,
+        composerEmpty: false,
+        canSend: true,
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps stop when the draft is empty during HITL", () => {
+    expect(
+      preferSendOnHitlPending({
+        hitlPending: true,
+        composerEmpty: true,
+        canSend: false,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("resolveComposerTrailingMode", () => {
   it("shows cancel when running with an empty draft on a text park", () => {
     expect(
@@ -147,10 +170,25 @@ describe("resolveComposerTrailingMode", () => {
     ).toEqual({ showSendOrLive: true, showCancel: false });
   });
 
-  it("keeps cancel while running outside a text-reply park", () => {
+  it("shows send when typing during any HITL wait", () => {
     expect(
       resolveComposerTrailingMode({
         textReplyPending: false,
+        hitlPending: true,
+        composerEmpty: false,
+        canSend: true,
+        isRunning: true,
+        hasVoice: false,
+        hasSubmission: false,
+      }),
+    ).toEqual({ showSendOrLive: true, showCancel: false });
+  });
+
+  it("keeps cancel while running outside a HITL wait", () => {
+    expect(
+      resolveComposerTrailingMode({
+        textReplyPending: false,
+        hitlPending: false,
         composerEmpty: false,
         canSend: true,
         isRunning: true,

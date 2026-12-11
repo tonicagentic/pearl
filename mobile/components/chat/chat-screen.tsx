@@ -179,13 +179,11 @@ export function ChatScreen({
     [conversation],
   );
 
-  // Text-only asks answer through the normal composer; only choice (and mixed
-  // multi-ask) stacks morph the shell into the Questions card.
+  // Text-only asks answer through the normal composer; choice / approval /
+  // auth cards dock above the composer while Send stays available.
   const onlyTextQuestionsPending =
     pendingApprovals.length > 0 &&
     pendingApprovals.every(isTextOnlyPendingQuestion);
-  const composerBlocked =
-    waitingForAction && !onlyTextQuestionsPending;
   const unresolvedSend = hasUnresolvedSend(events, localSend, pendingMessage);
   const sendPreparing =
     unresolvedSend && localSend?.phase !== "uncertain";
@@ -267,7 +265,7 @@ export function ChatScreen({
       };
     }
 
-    if (composerBlocked) {
+    if (waitKind === "authorization") {
       return {
         kind: "authorization",
         title:
@@ -278,9 +276,12 @@ export function ChatScreen({
     return null;
   }, [
     pendingApprovals,
-    composerBlocked,
+    waitKind,
     store,
     activeProjectId,
+    activeChatId,
+    activeCustomAgent?.id,
+    activeBuiltinSpecialistKey,
   ]);
 
   usePendingMessageAutoSend({
@@ -315,7 +316,7 @@ export function ChatScreen({
       refreshGuestGate,
       setSignupOpen: chrome.setSignupOpen,
       pendingMessage,
-      composerBlocked,
+      waitingForAction,
       unresolvedSend,
       onlyTextQuestionsPending,
       pendingApprovals,

@@ -66,21 +66,16 @@ export const IosKeyboardLayout: FC<{
   // drives the morph while the field is selected.
   const stickyExpanded = useSharedValue(0);
   const textExpanded = useSharedValue(0);
-  const liveActive = useSharedValue(0);
   const keyboardDragging = useSharedValue(0);
   const widthProgress = useSharedValue(
     seedAtZero || !KeyboardController.isVisible() ? 0 : 1,
   );
   const widthAnimating = useSharedValue(0);
+  const widthTarget = useSharedValue(
+    seedAtZero || !KeyboardController.isVisible() ? 0 : 1,
+  );
   const stickyClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuHoldUntil = useRef(0);
-
-  const setLiveActive = useCallback(
-    (active: boolean) => {
-      liveActive.value = active ? 1 : 0;
-    },
-    [liveActive],
-  );
 
   const collapseNow = useCallback(() => {
     if (stickyClearTimer.current) {
@@ -133,24 +128,20 @@ export const IosKeyboardLayout: FC<{
     () => ({
       textExpanded,
       stickyExpanded,
-      liveActive,
       keyboardDragging,
       widthProgress,
       pinExpanded,
       scheduleCollapse,
       collapseNow,
-      setLiveActive,
     }),
     [
       textExpanded,
       stickyExpanded,
-      liveActive,
       keyboardDragging,
       widthProgress,
       pinExpanded,
       scheduleCollapse,
       collapseNow,
-      setLiveActive,
     ],
   );
 
@@ -164,13 +155,18 @@ export const IosKeyboardLayout: FC<{
         if (destination > COMPOSER_MORPH_RANGE) {
           keyboardSpan.value = destination;
         }
-        // Keyboard move events arrive in large steps. Play the width across
-        // the whole transition instead of copying those steps.
+        // Keyboard move events arrive in large steps. Play the width &
+        // placeholder glide on a matching fast-out keyboard curve instead.
         if (event.duration > 0) {
+          const target = destination > 0 ? 1 : 0;
+          widthTarget.value = target;
           widthAnimating.value = 1;
           widthProgress.value = withTiming(
-            destination > 0 ? 1 : 0,
-            { duration: event.duration, easing: Easing.linear },
+            target,
+            {
+              duration: Math.min(event.duration, 320),
+              easing: Easing.bezier(0.22, 1, 0.36, 1),
+            },
             (finished) => {
               "worklet";
               if (finished) widthAnimating.value = 0;
@@ -210,10 +206,12 @@ export const IosKeyboardLayout: FC<{
         const next = Math.max(0, event.height);
         keyboardHeight.value = next;
         keyboardDragging.value = 0;
-        widthProgress.value = composerKeyboardProgress(
-          next,
-          keyboardSpan.value,
-        );
+        const settled = composerKeyboardProgress(next, keyboardSpan.value);
+        // Let a matching timing curve finish gliding instead of snapping mid-flight.
+        if (widthAnimating.value === 0 || widthTarget.value !== settled) {
+          widthAnimating.value = 0;
+          widthProgress.value = settled;
+        }
         // Do not latch sticky from keyboard motion — that left chrome stuck
         // expanded after dismiss. Menus pin explicitly via pinExpanded.
       },
@@ -224,6 +222,7 @@ export const IosKeyboardLayout: FC<{
       keyboardSpan,
       widthAnimating,
       widthProgress,
+      widthTarget,
     ],
   );
   const spacerStyle = useAnimatedStyle(() => ({
