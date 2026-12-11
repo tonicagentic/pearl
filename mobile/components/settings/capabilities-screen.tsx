@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -22,6 +22,11 @@ import {
   type CapabilityKind,
   type CapabilityStatus,
 } from "@/src/capabilities-client";
+import {
+  DOMAIN_LIST_STALE_MS,
+  queryErrorMessage,
+  queryKeys,
+} from "@/src/query-client";
 
 const KIND_OPTIONS = ["skill", "product", "service"] as const;
 const STATUS_OPTIONS = ["active", "exploring"] as const;
@@ -85,51 +90,58 @@ function confirm(
  * Mirrors Settings → Capabilities on the web over `/api/capabilities`.
  */
 export function CapabilitiesScreen() {
-  const [rows, setRows] = useState<readonly CapabilityDto[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [retrying, setRetrying] = useState(false);
+  const queryClient = useQueryClient();
   const [showArchived, setShowArchived] = useState(false);
+  const queryKey = showArchived
+    ? ([...queryKeys.capabilities, "archived"] as const)
+    : queryKeys.capabilities;
+  const capabilitiesQuery = useQuery({
+    queryKey,
+    queryFn: () => fetchCapabilities(showArchived),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const rows = capabilitiesQuery.data ?? null;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ??
+    (capabilitiesQuery.error
+      ? queryErrorMessage(
+          capabilitiesQuery.error,
+          "Could not load capabilities.",
+        )
+      : null);
+  const setError = setMutationError;
+  const [busy, setBusy] = useState(false);
+  const retrying = capabilitiesQuery.isRefetching;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
-  const loadSeqRef = useRef(0);
 
-  const reload = useCallback(async (includeArchived = showArchived) => {
-    const next = await fetchCapabilities(includeArchived);
-    setRows(next);
-    setError(null);
-    return next;
-  }, [showArchived]);
+  const reload = useCallback(
+    async (includeArchived = showArchived) => {
+      const next = await fetchCapabilities(includeArchived);
+      queryClient.setQueryData(
+        includeArchived
+          ? ([...queryKeys.capabilities, "archived"] as const)
+          : queryKeys.capabilities,
+        next,
+      );
+      if (includeArchived) {
+        queryClient.setQueryData(
+          queryKeys.capabilities,
+          next.filter((row) => row.status !== "archived"),
+        );
+      }
+      setMutationError(null);
+      return next;
+    },
+    [queryClient, showArchived],
+  );
 
   const loadCapabilities = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setRetrying(true);
-    try {
-      const next = await fetchCapabilities(showArchived);
-      if (loadSeqRef.current !== seq) return;
-      setRows(next);
-      setError(null);
-    } catch (cause) {
-      if (loadSeqRef.current !== seq) return;
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Could not load capabilities.",
-      );
-    } finally {
-      if (loadSeqRef.current === seq) setRetrying(false);
-    }
-  }, [showArchived]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadCapabilities();
-      return () => {
-        loadSeqRef.current += 1;
-      };
-    }, [loadCapabilities]),
-  );
+    setMutationError(null);
+    await capabilitiesQuery.refetch();
+  }, [capabilitiesQuery]);
 
   const run = async (action: () => Promise<CapabilityDto>) => {
     setBusy(true);

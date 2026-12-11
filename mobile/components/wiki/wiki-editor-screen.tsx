@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   TextInput,
   View,
 } from "react-native";
@@ -551,6 +552,13 @@ export function WikiEditorScreen({
     })();
   }, [applyPage, pageId, queryClient]);
 
+  const sharePage = useCallback(() => {
+    const shareTitle = titleRef.current.trim() || "Wiki page";
+    const body = markdownRef.current.trim();
+    const message = body ? `# ${shareTitle}\n\n${body}` : shareTitle;
+    void Share.share({ message, title: shareTitle }).catch(() => {});
+  }, []);
+
   const headerActions = useMemo(
     () => [
       {
@@ -564,8 +572,13 @@ export function WikiEditorScreen({
         label: "More",
         systemImage: "ellipsis" as const,
         icon: EllipsisIcon,
-        onPress: confirmDelete,
+        onPress: sharePage,
         items: [
+          {
+            label: "Share",
+            systemImage: "square.and.arrow.up" as const,
+            onPress: sharePage,
+          },
           {
             label: "Move to trash",
             systemImage: "trash" as const,
@@ -575,7 +588,7 @@ export function WikiEditorScreen({
         ],
       },
     ],
-    [confirmDelete],
+    [confirmDelete, sharePage],
   );
 
   const statusLabel = error

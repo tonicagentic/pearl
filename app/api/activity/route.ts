@@ -5,6 +5,7 @@ import {
   listUserActivity,
   type ActivityCategory,
 } from "@/lib/activity/log";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -25,6 +26,26 @@ export async function GET(request: Request) {
       { error: "Sign in to view activity." },
       { status: 401, headers: PRIVATE },
     );
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "activity",
+      key: viewer.id,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: { ...PRIVATE, "Retry-After": String(error.retryAfter) },
+        },
+      );
+    }
+    throw error;
   }
 
   const { searchParams } = new URL(request.url);

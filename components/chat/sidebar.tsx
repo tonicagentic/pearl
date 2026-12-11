@@ -10,6 +10,7 @@ import {
   LibraryIcon,
   PanelLeftIcon,
   PlusIcon,
+  SearchIcon,
   TargetIcon,
   Trash2Icon,
   WalletIcon,
@@ -22,6 +23,7 @@ import {
   AuthDisplayLoggedOut } from "@/components/auth/auth-display";
 import { UserMenu } from "@/components/auth/user-menu";
 import { PearlIcon } from "@/components/icons";
+import { openGlobalSearch } from "@/components/search/global-search-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -154,6 +156,22 @@ export function ChatSidebar({
         >
  <PlusIcon className="size-4" />
           New chat
+        </button>
+        <button
+          className={cn(
+            "flex h-8 items-center justify-between gap-2 rounded-md px-2 text-left text-sm transition-colors",
+            inactiveRowClass,
+          )}
+          onClick={openGlobalSearch}
+          type="button"
+        >
+          <span className="flex items-center gap-2">
+            <SearchIcon className="size-4" />
+            Search
+          </span>
+          <kbd className="rounded border border-border px-1 py-0.5 font-mono text-[10px] text-muted-foreground/75">
+            ⌘K
+          </kbd>
         </button>
         <Link
  className={cn(

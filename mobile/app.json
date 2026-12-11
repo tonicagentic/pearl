@@ -13,6 +13,8 @@
       "appleTeamId": "5829T4LMH6",
       "usesAppleSignIn": true,
       "associatedDomains": [
+        "applinks:pearl.diy",
+        "applinks:pearl.tonicagentic.com",
         "webcredentials:pearl.diy",
         "webcredentials:pearl.tonicagentic.com"
       ],
@@ -21,6 +23,8 @@
           "Default"
         ],
         "com.apple.developer.associated-domains": [
+          "applinks:pearl.diy",
+          "applinks:pearl.tonicagentic.com",
           "webcredentials:pearl.diy",
           "webcredentials:pearl.tonicagentic.com"
         ],

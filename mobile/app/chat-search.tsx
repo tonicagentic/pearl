@@ -1,32 +1,57 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
-import { SearchIcon } from "lucide-react-native";
+import {
+  BookOpenIcon,
+  FileTextIcon,
+  FolderKanbanIcon,
+  ListTodoIcon,
+  MessageSquareIcon,
+  QuoteIcon,
+  SearchIcon,
+  TargetIcon,
+  type LucideIcon,
+} from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { SearchDock } from "@/components/search/search-dock";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
-import {
-  searchChats,
-  type ChatSearchHit,
-} from "@/src/chats-client";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import {
+  searchWorkspace,
+  type GlobalSearchHit,
+  type GlobalSearchKind,
+} from "@/src/search-client";
 
-const SEARCH_DEBOUNCE_MS = 250;
+const SEARCH_DEBOUNCE_MS = 220;
 const DOCK_CLEARANCE = 72;
 
+const KIND_META: Record<
+  GlobalSearchKind,
+  { readonly label: string; readonly icon: LucideIcon }
+> = {
+  chat: { label: "Chat", icon: MessageSquareIcon },
+  project: { label: "Project", icon: FolderKanbanIcon },
+  goal: { label: "Goal", icon: TargetIcon },
+  task: { label: "Task", icon: ListTodoIcon },
+  note: { label: "Document", icon: FileTextIcon },
+  wiki: { label: "Wiki", icon: BookOpenIcon },
+  quote: { label: "Quote", icon: QuoteIcon },
+};
+
 /**
- * Full-screen chat search as a root fullScreenModal. Prefer a stack route over
- * an RN Modal so Liquid Glass toolbar buttons cannot bleed through.
+ * Full-screen universal workspace search as a root fullScreenModal.
+ * Searches Chats, Projects, Goals, Tasks, Documents, Encrypted Wiki, and Quotes.
  */
 export default function ChatSearchScreen() {
   const insets = useSafeAreaInsets();
   const backgroundColor = usePearlScreenBackground();
-  const { onSelectChatFromDrawer } = usePearlDrawer();
+  const { closeDrawer, onSelectChatFromDrawer } = usePearlDrawer();
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<readonly ChatSearchHit[] | null>(null);
+  const [hits, setHits] = useState<readonly GlobalSearchHit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const searchGen = useRef(0);
@@ -42,6 +67,21 @@ export default function ChatSearchScreen() {
     router.back();
   }, []);
 
+  const openHit = useCallback(
+    (hit: GlobalSearchHit) => {
+      dismiss();
+      requestAnimationFrame(() => {
+        if (hit.kind === "chat") {
+          void onSelectChatFromDrawer(hit.id);
+          return;
+        }
+        closeDrawer();
+        router.navigate(hit.mobileHref as never);
+      });
+    },
+    [closeDrawer, dismiss, onSelectChatFromDrawer],
+  );
+
   useEffect(() => {
     if (!active) {
       searchGen.current += 1;
@@ -54,7 +94,7 @@ export default function ChatSearchScreen() {
     const gen = ++searchGen.current;
     setLoading(true);
     const timer = setTimeout(() => {
-      void searchChats(trimmed)
+      void searchWorkspace(trimmed)
         .then((next) => {
           if (gen !== searchGen.current) return;
           setHits(next);
@@ -85,7 +125,8 @@ export default function ChatSearchScreen() {
         {!active ? (
           <EmptyState
             icon={SearchIcon}
-            title="Search chats"
+            title="Search Pearl"
+            description="Chats, projects, goals, tasks, documents, wiki, and quotes."
             variant="fullscreen"
             className="pb-32"
           />
@@ -109,35 +150,54 @@ export default function ChatSearchScreen() {
               </Text>
             ) : null}
             {!loading && !error && hits && hits.length === 0 ? (
-              <EmptyState text="No chats match" className="px-0 py-8" />
+              <EmptyState text="No matches found" className="px-0 py-8" />
             ) : null}
-            {(hits ?? []).map((hit) => (
-              <Pressable
-                key={hit.id}
-                accessibilityRole="button"
-                accessibilityLabel={hit.title}
-                className="border-b border-border/60 py-3.5 active:opacity-70"
-                onPress={() => {
-                  dismiss();
-                  requestAnimationFrame(() => {
-                    void onSelectChatFromDrawer(hit.id);
-                  });
-                }}
-              >
-                <Text variant="label" numberOfLines={1}>
-                  {hit.title}
-                </Text>
-                {hit.snippet ? (
-                  <Text
-                    variant="secondary"
-                    numberOfLines={2}
-                    className="mt-1 opacity-80"
-                  >
-                    {hit.snippet}
-                  </Text>
-                ) : null}
-              </Pressable>
-            ))}
+            {(hits ?? []).map((hit) => {
+              const meta = KIND_META[hit.kind];
+              return (
+                <Pressable
+                  key={`${hit.kind}-${hit.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${meta.label}: ${hit.title}`}
+                  className="flex-row items-start gap-3 border-b border-border/60 py-3.5 active:opacity-70"
+                  onPress={() => openHit(hit)}
+                >
+                  <View className="mt-0.5 size-8 items-center justify-center rounded-lg bg-muted">
+                    <Icon
+                      as={meta.icon}
+                      className="size-4 text-muted-foreground"
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1">
+                    <View className="flex-row items-center gap-2">
+                      <Text
+                        variant="label"
+                        numberOfLines={1}
+                        className="min-w-0 flex-1"
+                      >
+                        {hit.title}
+                      </Text>
+                      <Text
+                        variant="caption"
+                        tone="muted"
+                        className="shrink-0"
+                      >
+                        {meta.label}
+                      </Text>
+                    </View>
+                    {hit.snippet ? (
+                      <Text
+                        variant="secondary"
+                        numberOfLines={2}
+                        className="mt-1 opacity-80"
+                      >
+                        {hit.snippet}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         )}
       </View>
@@ -146,8 +206,8 @@ export default function ChatSearchScreen() {
         value={query}
         onChangeText={setQuery}
         onDismiss={dismiss}
-        placeholder="Search"
-        accessibilityLabel="Search chats"
+        placeholder="Search Pearl…"
+        accessibilityLabel="Search workspace"
         autoFocus
       />
     </View>

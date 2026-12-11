@@ -34,6 +34,7 @@ import {
   classifyPearlHeuristic,
   QUICK_PATH_MODEL_HISTORY_TURNS,
 } from "@/lib/pearl-lane";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -61,6 +62,23 @@ export async function POST(request: Request) {
   const viewer = await getServerViewer(setupStatus, request.headers);
   if (!viewer) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "chat-quick",
+      key: viewer.id,
+      limit: 40,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+      );
+    }
+    throw error;
   }
 
   const body = (await request.json().catch(() => null)) as {

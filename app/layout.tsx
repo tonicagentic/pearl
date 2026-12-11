@@ -3,18 +3,15 @@ import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AuthDisplayPreHydrationHead } from "@/components/auth/auth-display";
+import { GlobalSearchDialog } from "@/components/search/global-search-dialog";
+import { WebOfflineBanner } from "@/components/shell/web-offline-banner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
-const title = "Personal Agent";
-const description = "Build your own chat agent with eve.";
-const ogImage = {
-  alt: title,
-  height: 630,
-  url: "/eve-chat-template-og.png",
-  width: 1200,
-};
+const title = "Pearl";
+const description =
+  "Your personal workspace for thinking, research, writing, projects, and life admin.";
 
 function resolveMetadataBase() {
   const configuredUrl =
@@ -31,7 +28,10 @@ function resolveMetadataBase() {
 
 export const metadata: Metadata = {
   metadataBase: resolveMetadataBase(),
-  title,
+  title: {
+    default: title,
+    template: "%s · Pearl",
+  },
   description,
   applicationName: title,
   icons: {
@@ -56,7 +56,6 @@ export const metadata: Metadata = {
   openGraph: {
     title,
     description,
-    images: [ogImage],
     siteName: title,
     type: "website",
   },
@@ -64,7 +63,6 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title,
     description,
-    images: [ogImage],
   },
 };
 
@@ -95,7 +93,11 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
       </head>
       <body className="antialiased">
         <ThemeProvider>
-          <TooltipProvider>{children}</TooltipProvider>
+          <TooltipProvider>
+            {children}
+            <WebOfflineBanner />
+            <GlobalSearchDialog />
+          </TooltipProvider>
         </ThemeProvider>
         <Analytics />
         <SpeedInsights />

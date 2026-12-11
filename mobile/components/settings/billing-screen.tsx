@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 // RN form so Maestro can hit Upgrade / packs by testID (SwiftUI Form Host
 // often omits accessibilityIdentifier from the XCTest tree).
@@ -21,6 +21,11 @@ import {
   updateUsageCap,
   type MobileBillingStatus,
 } from "@/src/billing-client";
+import {
+  DOMAIN_LIST_STALE_MS,
+  queryErrorMessage,
+  queryKeys,
+} from "@/src/query-client";
 import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
 import {
   manageAppleSubscription,
@@ -87,47 +92,52 @@ function planSummary(status: MobileBillingStatus): string {
  * payment method. iOS uses StoreKit; Stripe checkout stays on Android/web.
  */
 export function BillingScreen() {
-  const [status, setStatus] = useState<MobileBillingStatus | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [retrying, setRetrying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const status = billingQuery.data ?? null;
+  const loading = billingQuery.isPending;
+  const retrying = billingQuery.isRefetching;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (billingQuery.error
+      ? queryErrorMessage(billingQuery.error, "Could not load billing.")
+      : !billingQuery.isPending && !status
+        ? "Could not load billing."
+        : null);
+  const setError = setActionError;
   const [hint, setHint] = useState<string | null>(null);
   const [pending, setPending] = useState<
     "cap" | "checkout" | "portal" | "restore" | "pack" | null
   >(null);
-  const [capDollars, setCapDollars] = useState("");
+  const [capDollars, setCapDollars] = useState(() =>
+    status?.usageCapCents != null
+      ? (status.usageCapCents / 100).toFixed(2)
+      : "",
+  );
+
+  useEffect(() => {
+    if (status?.usageCapCents != null) {
+      setCapDollars((status.usageCapCents / 100).toFixed(2));
+    }
+  }, [status?.usageCapCents]);
 
   const refresh = useCallback(async () => {
     const next = await fetchBillingStatus();
-    setStatus(next);
+    queryClient.setQueryData(queryKeys.billingStatus, next);
     if (!next) {
-      setError("Could not load billing.");
+      setActionError("Could not load billing.");
       return;
     }
-    setError(null);
+    setActionError(null);
     if (next.usageCapCents != null) {
       setCapDollars((next.usageCapCents / 100).toFixed(2));
     }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      setLoading(true);
-      void refresh()
-        .catch((cause) => {
-          if (cancelled) return;
-          setStatus(null);
-          setError(cause instanceof Error ? cause.message : "Could not load billing.");
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [refresh]),
-  );
+  }, [queryClient]);
 
   const subscribe = useCallback(async () => {
     if (pending) return;
@@ -236,16 +246,9 @@ export function BillingScreen() {
   }, [capDollars, pending, refresh]);
 
   const retry = useCallback(async () => {
-    setRetrying(true);
-    try {
-      await refresh();
-    } catch (cause) {
-      setStatus(null);
-      setError(cause instanceof Error ? cause.message : "Could not load billing.");
-    } finally {
-      setRetrying(false);
-    }
-  }, [refresh]);
+    setActionError(null);
+    await billingQuery.refetch();
+  }, [billingQuery]);
 
   if (loading && !status) {
     return <LoadingCenter />;

@@ -4,6 +4,7 @@ import {
   generatePronunciationSpeech,
   SPEECH_MAX_CHARS,
 } from "@/lib/speech/generate";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -28,6 +29,29 @@ export async function POST(request: Request) {
       { error: "Sign in required." },
       { status: 401, ...NO_STORE },
     );
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "speech",
+      key: viewer.id,
+      limit: 30,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(error.retryAfter),
+          },
+        },
+      );
+    }
+    throw error;
   }
 
   let body: unknown;

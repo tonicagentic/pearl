@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownToLineIcon,
   ArrowUpFromLineIcon,
@@ -14,17 +14,18 @@ import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { fetchBillingStatus } from "@/src/billing-client";
 import {
-  fetchBillingStatus,
-  type MobileBillingStatus,
-} from "@/src/billing-client";
+  DOMAIN_LIST_STALE_MS,
+  queryErrorMessage,
+  queryKeys,
+} from "@/src/query-client";
 import {
   fetchUsageSummary,
   formatSpendCents,
   formatSpendUsd,
   formatTokens,
   formatUsd,
-  type MobileUsageSummary,
   type UsageSourceRow,
   type UsageSummaryQuery,
 } from "@/src/usage-client";
@@ -49,38 +50,29 @@ type FilterChip = {
  * billing cycle or recent date range.
  */
 export function UsageScreen() {
-  const [summary, setSummary] = useState<MobileUsageSummary | null>(null);
-  const [billing, setBilling] = useState<MobileBillingStatus | null>(null);
   const [query, setQuery] = useState<UsageSummaryQuery>({ preset: "cycle" });
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const isDefaultCycle = !query.periodStart && query.preset === "cycle";
+  const usageQuery = useQuery({
+    queryKey: isDefaultCycle
+      ? queryKeys.usageSummary
+      : [...queryKeys.usageSummary, query.preset ?? "", query.periodStart ?? ""],
+    queryFn: () => fetchUsageSummary(query),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      setLoading(true);
-      void Promise.all([fetchUsageSummary(query), fetchBillingStatus()])
-        .then(([next, nextBilling]) => {
-          if (cancelled) return;
-          setSummary(next);
-          setBilling(nextBilling);
-          setError(next ? null : "Could not load usage.");
-        })
-        .catch((cause) => {
-          if (cancelled) return;
-          setSummary(null);
-          setError(
-            cause instanceof Error ? cause.message : "Could not load usage.",
-          );
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [query]),
-  );
+  const summary = usageQuery.data ?? null;
+  const billing = billingQuery.data ?? null;
+  const loading = usageQuery.isPending || usageQuery.isFetching;
+  const error = usageQuery.error
+    ? queryErrorMessage(usageQuery.error, "Could not load usage.")
+    : !usageQuery.isPending && !summary
+      ? "Could not load usage."
+      : null;
 
   const chips = useMemo((): readonly FilterChip[] => {
     const base: FilterChip[] = [

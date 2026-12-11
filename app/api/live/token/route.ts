@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { describeLiveTokenError, mintLiveToken } from "@/lib/live-token";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -17,6 +18,29 @@ export async function POST() {
   const viewer = await getServerViewer(setupStatus);
   if (!viewer) {
     return NextResponse.json({ error: "Sign in required." }, { status: 401, ...NO_STORE });
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "live-token",
+      key: viewer.id,
+      limit: 12,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: {
+            "Cache-Control": "no-store",
+            "Retry-After": String(error.retryAfter),
+          },
+        },
+      );
+    }
+    throw error;
   }
 
   try {

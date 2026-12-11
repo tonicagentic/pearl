@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { Alert, Platform } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -21,6 +21,11 @@ import {
   type MemoryEntry,
   type MemorySnapshot,
 } from "@/src/memory-client";
+import {
+  DOMAIN_LIST_STALE_MS,
+  queryErrorMessage,
+  queryKeys,
+} from "@/src/query-client";
 
 function confirm(title: string, body: string, confirmLabel: string): Promise<boolean> {
   if (Platform.OS === "web") {
@@ -45,51 +50,42 @@ function confirm(title: string, body: string, confirmLabel: string): Promise<boo
  * Mirrors the agent's file memory over `/api/memory`.
  */
 export function MemoryScreen() {
-  const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const memoriesQuery = useQuery({
+    queryKey: queryKeys.memories,
+    queryFn: fetchMemories,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const snapshot = memoriesQuery.data ?? null;
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const error =
+    mutationError ??
+    (memoriesQuery.error
+      ? queryErrorMessage(memoriesQuery.error, "Could not load memory.")
+      : null);
+  const setError = setMutationError;
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [retrying, setRetrying] = useState(false);
+  const retrying = memoriesQuery.isRefetching;
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
-  const loadSeqRef = useRef(0);
 
   const loadMemories = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setRetrying(true);
-    try {
-      const next = await fetchMemories();
-      if (loadSeqRef.current !== seq) return;
-      setSnapshot(next);
-      setError(null);
-    } catch (cause) {
-      if (loadSeqRef.current !== seq) return;
-      setError(
-        cause instanceof Error ? cause.message : "Could not load memory.",
-      );
-    } finally {
-      if (loadSeqRef.current === seq) setRetrying(false);
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      void loadMemories();
-      return () => {
-        loadSeqRef.current += 1;
-      };
-    }, [loadMemories]),
-  );
+    setMutationError(null);
+    await memoriesQuery.refetch();
+  }, [memoriesQuery]);
 
   const run = async (action: () => Promise<MemorySnapshot>) => {
     setBusy(true);
-    setError(null);
+    setMutationError(null);
     try {
       const next = await action();
-      setSnapshot(next);
+      queryClient.setQueryData(queryKeys.memories, next);
       return next;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update memory.");
+      setMutationError(
+        cause instanceof Error ? cause.message : "Could not update memory.",
+      );
       return null;
     } finally {
       setBusy(false);

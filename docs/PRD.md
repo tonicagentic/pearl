@@ -162,12 +162,12 @@
 - [x] **Ephemeral Chat Mode:** Toggleable temporary/off-the-record chat (`eveEphemeral`) that skips chat persistence and disables long-term memory writes on Web, Mobile, and the `eve` agent runtime.
 
 ### Milestone 2 — Cohesion, Global Retrieval & Proactive Follow-Through
-- [ ] **Unified Global Search:** Single Cmd+K (web) and Search (mobile) across Chats, Projects, Goals, Tasks, Notes, Wiki, Files, and Finance transactions.
-- [ ] **Settings IA Consolidation:** Reduce ~45 mobile settings routes into 5–6 clear groups and sharpen the boundary between Specialists, Custom Agents, and Automations.
-- [ ] **Proactive Reminders:** Schedule Expo Push / digest reminders for Task `reviewDate`/`dueDate`, Goal target dates, and recurring bills/obligations; surface reusable `taskList` checklists ("Finish mode").
-- [ ] **Memory Timestamps & Provenance:** Attach timestamps and source chat links to long-term memory entries so stale facts can be surfaced for confirmation.
+- [x] **Unified Global Search:** Single `Cmd+K` (web) and Universal Search modal (mobile) backed by `GET /api/search` across Chats, Projects, Goals, Tasks, Documents, Encrypted Wiki, and Quotes.
+- [x] **Production Hardening:** Pearl web metadata & dynamic OpenGraph card (`app/opengraph-image.tsx`), graceful `error.tsx` / `global-error.tsx` / `not-found.tsx` boundaries with structured error reporting (`lib/observability/report-error.ts`), rate limiting across expensive AI/write endpoints, CI mobile TypeScript gating, Universal Links (`applinks:pearl.diy`), and production ATS stripping (`mobile/app.config.js`).
+- [x] **Proactive Due Reminders API:** `GET /api/reminders/due` surfacing overdue/today/upcoming Tasks (`dueDate`/`reviewDate`) and active Goals approaching `targetDate`.
+- [ ] **Settings IA Consolidation & Push Digest Wiring:** Reduce legacy unlinked mobile settings stub routes and connect `GET /api/reminders/due` to scheduled Expo Push morning digests.
 
 ### Milestone 3 — Last-Mile Polish & Beta Readiness
-- [ ] **Artifact Export & Share:** One-tap PDF export and clean share flow for Documents, Research Briefs, and Project Files.
-- [ ] **First-Run Onboarding:** Calm 3-step post-sign-in setup (voice/tone preferences, optional connections, first capture).
-- [ ] **Web/Mobile Parity & Evals:** Close web offline-resilience and mobile tax/reconcile parity gaps; expand behavioral evals to Wiki, Automations, and Custom Agents plus Maestro E2E flows.
+- [x] **Artifact Export & Share:** One-tap Copy Markdown, `.md` download, and Print/PDF on Web Documents plus native Share on Mobile Notes & Encrypted Wiki pages.
+- [x] **Web Offline Resilience & Mobile Settings Caching:** Calm web offline/reconnect connectivity banner (`WebOfflineBanner`), and shared TanStack Query caching across Mobile Settings (`SettingsScreen`, `Usage`, `Memory`, `Capabilities`, `Billing`, `Agents`, and `DrawerPanel`).
+- [ ] **First-Run Onboarding & Expanded Evals:** Calm 3-step post-sign-in setup and expanded Maestro / behavioral eval coverage across Wiki, Automations, and Custom Agents.
