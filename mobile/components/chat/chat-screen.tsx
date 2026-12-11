@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { usePathname } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
 import { tabBarInsetForPath } from "@/components/home/home-tab-bar";
@@ -19,8 +17,8 @@ import {
   type PendingApproval,
 } from "@/src/message-projection";
 import { buildTurnClientContext } from "@/src/turn-client-context";
-import { warmAgentConnection } from "@/src/agent-connection-warm";
 import { formatEveClientError } from "@/src/chat/eve-error";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 import { classifyThreadNotice } from "@/src/chat/thread-notice";
 import { deriveTurnRunning } from "@/src/chat/turn-running";
 import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
@@ -58,17 +56,11 @@ export function ChatScreen({
   returnProjectId?: string | null;
   returnEntryFrom?: ProjectEntryFrom;
 } = {}) {
-  const headerHeight = useHeaderHeight();
-  const insets = useSafeAreaInsets();
-  // Home is full-bleed under Liquid Glass — pass the measured nav height so
-  // the list rests below the compose / … buttons. Fall back to the Thread
-  // guess while the header has not laid out. Pushed /chat keeps Thread's
-  // default because ScreenChrome already pads the body.
-  const embeddedContentPaddingTop = embedded
-    ? headerHeight > 0
-      ? headerHeight + 16
-      : insets.top + 44 + 16
-    : undefined;
+  const headerHeight = useStableHeaderHeight();
+  // Home is full-bleed under Liquid Glass — pass the stable nav height so
+  // the list rests below the compose / … buttons from frame 1. Pushed /chat
+  // keeps Thread's default because ScreenChrome already pads the body.
+  const embeddedContentPaddingTop = embedded ? headerHeight + 16 : undefined;
   const {
     billingReady,
     markBillingReady,
@@ -109,13 +101,6 @@ export function ChatScreen({
     activeChatId,
     reportNetworkFailure,
   });
-
-  useEffect(() => {
-    warmAgentConnection({
-      onSuccess: reportNetworkSuccess,
-      onFailure: reportNetworkFailure,
-    });
-  }, [reportNetworkFailure, reportNetworkSuccess]);
 
   const chrome = useChatScreenChrome({
     embedded,

@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
-import { useActiveChat } from "@/src/chat-context";
+import { useActiveChatActions } from "@/src/chat-context";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -137,8 +137,6 @@ export function HomeTabBarScrim({
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
   const hidden = suppressed || keyboardOpen || isEditorPath(pathname);
 
-  if (hidden) return null;
-
   const paddingBottom = Math.max(insets.bottom, 8);
   const lead = composerCoversTabBar(pathname, page) ? 0 : HOME_TAB_BAR_FADE;
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
@@ -148,7 +146,7 @@ export function HomeTabBarScrim({
     <View
       pointerEvents="none"
       className="absolute inset-x-0 bottom-0 z-[15]"
-      style={{ height }}
+      style={{ height, opacity: hidden ? 0 : 1 }}
     >
       {lead > 0 ? (
         <Svg
@@ -263,7 +261,7 @@ export function HomeTabBar({
 export function PersistentTabBar() {
   const pathname = usePathname();
   const hidden = isEditorPath(pathname);
-  const { newChat } = useActiveChat();
+  const { newChat } = useActiveChatActions();
   const drawer = usePearlDrawerOptional();
   const keyboardOpen = useKeyboardOpen();
 

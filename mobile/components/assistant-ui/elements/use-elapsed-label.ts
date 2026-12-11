@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+
+import { useSecondTick } from "@/src/use-second-tick";
 
 export type ElapsedOptions = {
   /** Freeze the displayed seconds without clearing (HITL / requires-action). */
@@ -26,49 +28,40 @@ export function useElapsedLabel(
   options: ElapsedOptions = {},
 ): string | undefined {
   const { paused = false, sinceMs = null } = options;
-  const [label, setLabel] = useState<string | undefined>(undefined);
   const fallbackStartRef = useRef<number | null>(null);
   const frozenMsRef = useRef<number | null>(null);
 
+  const ticking = active && !paused;
+  const tickNow = useSecondTick(ticking);
+
   useEffect(() => {
     if (!active) {
-      setLabel(undefined);
       fallbackStartRef.current = null;
       frozenMsRef.current = null;
       return;
     }
-
-    const elapsedMs = (): number => {
-      if (frozenMsRef.current !== null && paused) return frozenMsRef.current;
-      if (sinceMs != null && Number.isFinite(sinceMs)) {
-        return Math.max(0, Date.now() - sinceMs);
-      }
-      if (fallbackStartRef.current === null) {
-        fallbackStartRef.current = Date.now();
-      }
-      return Math.max(0, Date.now() - fallbackStartRef.current);
-    };
-
-    if (paused) {
-      frozenMsRef.current = elapsedMs();
-      setLabel(formatSeconds(frozenMsRef.current));
-      return;
-    }
-
+    if (paused) return;
     frozenMsRef.current = null;
-    // Prefer event anchor when it arrives mid-turn (drops preparing-only time).
     if (sinceMs != null && Number.isFinite(sinceMs)) {
       fallbackStartRef.current = null;
     } else if (fallbackStartRef.current === null) {
       fallbackStartRef.current = Date.now();
     }
-
-    setLabel(formatSeconds(elapsedMs()));
-    const id = setInterval(() => {
-      setLabel(formatSeconds(elapsedMs()));
-    }, 1000);
-    return () => clearInterval(id);
   }, [active, paused, sinceMs]);
 
-  return active ? label ?? "0s" : undefined;
+  if (!active) return undefined;
+
+  const anchor =
+    sinceMs != null && Number.isFinite(sinceMs)
+      ? sinceMs
+      : (fallbackStartRef.current ?? tickNow);
+
+  if (paused) {
+    if (frozenMsRef.current === null) {
+      frozenMsRef.current = Math.max(0, Date.now() - anchor);
+    }
+    return formatSeconds(frozenMsRef.current);
+  }
+
+  return formatSeconds(Math.max(0, Math.max(tickNow, Date.now()) - anchor));
 }

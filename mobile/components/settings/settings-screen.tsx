@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Platform, Pressable, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   BellIcon,
+  BotIcon,
   Building2Icon,
   Code2Icon,
   CoinsIcon,
   HomeIcon,
   IdCardIcon,
   LandmarkIcon,
+  Link2Icon,
   ListTreeIcon,
   LogOutIcon,
   MailIcon,
@@ -17,6 +20,7 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   WalletIcon,
+  WrenchIcon,
 } from "lucide-react-native";
 
 import { SearchDock } from "@/components/search/search-dock";
@@ -30,10 +34,7 @@ import { Text } from "@/components/ui/text";
 import { getAppVersionDetail } from "@/src/app-version";
 import { useAuth } from "@/src/auth";
 import { initials } from "@/src/initials";
-import {
-  fetchBillingStatus,
-  type MobileBillingStatus,
-} from "@/src/billing-client";
+import { fetchBillingStatus } from "@/src/billing-client";
 import {
   CAPABILITIES_ENABLED,
   CODER_SETTINGS_ENABLED,
@@ -46,6 +47,7 @@ import {
   getPushPermissionStatus,
   requestPushNotificationPermission,
 } from "@/src/push-notifications";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
@@ -89,16 +91,33 @@ export function SettingsScreen() {
   const selectedLabel =
     COMPOSER_MODELS.find((model) => model.key === selectedKey)?.label ??
     selectedKey;
-  const [mailboxCount, setMailboxCount] = useState<number | null>(null);
-  const [memoryDetail, setMemoryDetail] = useState("Facts Pearl keeps");
-  const [capabilitiesDetail, setCapabilitiesDetail] = useState(
-    "What you can sell",
-  );
-  const [usageDetail, setUsageDetail] = useState("Spend by period");
   const [pushStatus, setPushStatus] = useState<
     "granted" | "denied" | "undetermined" | "loading"
   >("loading");
   const [pushPending, setPushPending] = useState(false);
+
+  const memoriesQuery = useQuery({
+    queryKey: queryKeys.memories,
+    queryFn: fetchMemories,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const capabilitiesQuery = useQuery({
+    queryKey: queryKeys.capabilities,
+    queryFn: () => fetchCapabilities(false),
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: CAPABILITIES_ENABLED,
+  });
+  const mailboxesQuery = useQuery({
+    queryKey: queryKeys.mailboxes,
+    queryFn: listMailboxes,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: GMAIL_ENABLED,
+  });
+  const usageQuery = useQuery({
+    queryKey: queryKeys.usageSummary,
+    queryFn: () => fetchUsageSummary(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -106,55 +125,33 @@ export function SettingsScreen() {
       void getPushPermissionStatus().then((status) => {
         if (!cancelled) setPushStatus(status);
       });
-      void fetchMemories()
-        .then((snapshot) => {
-          if (!cancelled) setMemoryDetail(memoryCountLabel(snapshot.entries.length));
-        })
-        .catch(() => {});
-      if (CAPABILITIES_ENABLED) {
-        void fetchCapabilities(false)
-          .then((rows) => {
-            if (!cancelled) {
-              setCapabilitiesDetail(
-                rows.length === 0
-                  ? "What you can sell"
-                  : rows.length === 1
-                    ? "1 capability"
-                    : `${String(rows.length)} capabilities`,
-              );
-            }
-          })
-          .catch(() => {});
-      }
-      if (GMAIL_ENABLED) {
-        void listMailboxes()
-          .then((next) => {
-            if (!cancelled) {
-              setMailboxCount(
-                next.filter((item) => item.status === "connected").length,
-              );
-            }
-          })
-          .catch(() => {
-            if (!cancelled) setMailboxCount(null);
-          });
-      }
-      void fetchUsageSummary()
-        .then((summary) => {
-          if (cancelled || !summary) return;
-          const latest = summary.periods[0];
-          setUsageDetail(
-            latest
-              ? `${formatSpendCents(latest.totalCents)} this period`
-              : "No usage yet",
-          );
-        })
-        .catch(() => {});
       return () => {
         cancelled = true;
       };
     }, []),
   );
+
+  const memoryDetail = memoriesQuery.data
+    ? memoryCountLabel(memoriesQuery.data.entries.length)
+    : "Facts Pearl keeps";
+  const capabilitiesDetail = capabilitiesQuery.data
+    ? capabilitiesQuery.data.length === 0
+      ? "What you can sell"
+      : capabilitiesQuery.data.length === 1
+        ? "1 capability"
+        : `${String(capabilitiesQuery.data.length)} capabilities`
+    : "What you can sell";
+  const mailboxCount = mailboxesQuery.data
+    ? mailboxesQuery.data.filter((item) => item.status === "connected").length
+    : null;
+  const usageDetail = (() => {
+    const summary = usageQuery.data;
+    if (!summary) return "Spend by period";
+    const latest = summary.periods[0];
+    return latest
+      ? `${formatSpendCents(latest.totalCents)} this period`
+      : "No usage yet";
+  })();
 
   const emailDetail =
     mailboxCount == null
@@ -194,6 +191,12 @@ export function SettingsScreen() {
     viewerName,
     viewerEmail,
   );
+  const showIdentity = search.matches(
+    "Identity",
+    "Profile",
+    "Bio",
+    "Preferences",
+  );
   const showAppearance = search.matches(
     "Appearance",
     "Theme",
@@ -204,6 +207,14 @@ export function SettingsScreen() {
   );
   const showEmail =
     GMAIL_ENABLED && search.matches("Email", emailDetail);
+  const showConnections = search.matches(
+    "Connections",
+    "Plugins",
+    "Integrations",
+    "OAuth",
+    "GitHub",
+    "Google",
+  );
   const showBanking = search.matches(
     "Banking",
     "Bank feeds",
@@ -249,6 +260,13 @@ export function SettingsScreen() {
       "product",
       "service",
     );
+  const showSkills = search.matches("Skills", "Instructions", "Workflows");
+  const showConnectedAgents = search.matches(
+    "Connected agents",
+    "Remote",
+    "CLI",
+    "MCP",
+  );
   const showUsage = search.matches("Usage", usageDetail);
   const showActivity = search.matches(
     "Activity",
@@ -266,12 +284,22 @@ export function SettingsScreen() {
   );
 
   const showAccountSection =
-    showAccount || showAppearance || showEmail || showNotifications;
+    showAccount ||
+    showIdentity ||
+    showAppearance ||
+    showEmail ||
+    showConnections ||
+    showNotifications;
   const showMoneySection =
     FINANCES_ENABLED &&
     (showBanking || showBooks || showMoneyTax || showLifestyle);
   const showMake = showCoder;
-  const showAgent = showModels || showMemory || showCapabilities;
+  const showAgent =
+    showModels ||
+    showMemory ||
+    showSkills ||
+    showConnectedAgents ||
+    showCapabilities;
   const showUsageSection =
     showUsage || showActivity || search.matches("Billing");
 
@@ -286,7 +314,25 @@ export function SettingsScreen() {
                 email={viewerEmail}
                 onPress={() => router.push("/settings/account")}
                 showSeparator={
-                  showAppearance || showEmail || showNotifications
+                  showIdentity ||
+                  showAppearance ||
+                  showEmail ||
+                  showConnections ||
+                  showNotifications
+                }
+              />
+            ) : null}
+            {showIdentity ? (
+              <SettingsRow
+                icon={<Icon as={IdCardIcon} className="size-5 text-foreground" />}
+                label="Identity"
+                detail="Profile and preferences"
+                onPress={() => router.push("/settings/identity")}
+                showSeparator={
+                  showAppearance ||
+                  showEmail ||
+                  showConnections ||
+                  showNotifications
                 }
               />
             ) : null}
@@ -296,7 +342,9 @@ export function SettingsScreen() {
                 label="Appearance"
                 detail={themeDetail}
                 onPress={() => router.push("/settings/appearance")}
-                showSeparator={showEmail || showNotifications}
+                showSeparator={
+                  showEmail || showConnections || showNotifications
+                }
               />
             ) : null}
             {showEmail ? (
@@ -305,6 +353,15 @@ export function SettingsScreen() {
                 label="Email"
                 detail={emailDetail}
                 onPress={() => router.push("/settings/email")}
+                showSeparator={showConnections || showNotifications}
+              />
+            ) : null}
+            {showConnections ? (
+              <SettingsRow
+                icon={<Icon as={Link2Icon} className="size-5 text-foreground" />}
+                label="Connections"
+                detail="Plugins and linked accounts"
+                onPress={() => router.push("/settings/plugins")}
                 showSeparator={showNotifications}
               />
             ) : null}
@@ -413,7 +470,12 @@ export function SettingsScreen() {
                 label="Models"
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
-                showSeparator={showMemory || showCapabilities}
+                showSeparator={
+                  showMemory ||
+                  showSkills ||
+                  showConnectedAgents ||
+                  showCapabilities
+                }
               />
             ) : null}
             {showMemory ? (
@@ -424,6 +486,26 @@ export function SettingsScreen() {
                 label="Memory"
                 detail={memoryDetail}
                 onPress={() => router.push("/settings/memory")}
+                showSeparator={
+                  showSkills || showConnectedAgents || showCapabilities
+                }
+              />
+            ) : null}
+            {showSkills ? (
+              <SettingsRow
+                icon={<Icon as={WrenchIcon} className="size-5 text-foreground" />}
+                label="Skills"
+                detail="Reusable instructions"
+                onPress={() => router.push("/settings/skills")}
+                showSeparator={showConnectedAgents || showCapabilities}
+              />
+            ) : null}
+            {showConnectedAgents ? (
+              <SettingsRow
+                icon={<Icon as={BotIcon} className="size-5 text-foreground" />}
+                label="Connected agents"
+                detail="Remote machines and CLI"
+                onPress={() => router.push("/settings/connected-agents")}
                 showSeparator={showCapabilities}
               />
             ) : null}
@@ -589,19 +671,12 @@ function BillingRow({
     ...parts: readonly (string | null | undefined)[]
   ) => boolean;
 }) {
-  const [status, setStatus] = useState<MobileBillingStatus | null>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      void fetchBillingStatus().then((next) => {
-        if (!cancelled) setStatus(next);
-      });
-      return () => {
-        cancelled = true;
-      };
-    }, []),
-  );
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const status = billingQuery.data ?? null;
 
   const detail = (() => {
     if (!status || !status.enabled) return "Off";

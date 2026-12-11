@@ -79,8 +79,10 @@ import {
   touchRetainedMap,
 } from "./retained-stores";
 import {
+  ActiveChatActionsContext,
   ActiveChatContext,
   ChatListContext,
+  type ActiveChatActionsValue,
   type ActiveChatContextValue,
   type ChatListContextValue,
 } from "./context-value";
@@ -1001,24 +1003,28 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const queryClient = useQueryClient();
 
-  // Warm projects/goals (and tasks) so hubs and quick-path-adjacent UI are ready.
+  // Warm projects/goals/tasks shortly after boot so cold-launch chat loading
+  // and TLS prewarm get uncontested bandwidth.
   useEffect(() => {
     if (!signedIn || offline) return;
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.projects,
-      queryFn: fetchProjects,
-      staleTime: DOMAIN_LIST_STALE_MS,
-    });
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.goals,
-      queryFn: fetchAllGoals,
-      staleTime: DOMAIN_LIST_STALE_MS,
-    });
-    void queryClient.prefetchQuery({
-      queryKey: queryKeys.tasks,
-      queryFn: fetchIssues,
-      staleTime: DOMAIN_LIST_STALE_MS,
-    });
+    const timer = setTimeout(() => {
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.projects,
+        queryFn: fetchProjects,
+        staleTime: DOMAIN_LIST_STALE_MS,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.goals,
+        queryFn: fetchAllGoals,
+        staleTime: DOMAIN_LIST_STALE_MS,
+      });
+      void queryClient.prefetchQuery({
+        queryKey: queryKeys.tasks,
+        queryFn: fetchIssues,
+        staleTime: DOMAIN_LIST_STALE_MS,
+      });
+    }, 1200);
+    return () => clearTimeout(timer);
   }, [signedIn, offline, queryClient]);
 
   // The auth provider restores the bearer asynchronously; load when signed in.
@@ -1052,10 +1058,14 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, [signedIn, reloadChats, offline, needsFastPresencePoll]);
 
   // Foreground refresh so idle backoff does not miss updates while backgrounded.
+  const lastForegroundReloadRef = useRef(0);
   useEffect(() => {
     if (!signedIn || offline) return;
     const onChange = (state: AppStateStatus) => {
       if (state !== "active") return;
+      const now = Date.now();
+      if (now - lastForegroundReloadRef.current < 5_000) return;
+      lastForegroundReloadRef.current = now;
       void reloadChats({ silent: true });
     };
     const sub = AppState.addEventListener("change", onChange);
@@ -1191,11 +1201,56 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     ],
   );
 
+  const activeActionsValue = useMemo(
+    (): ActiveChatActionsValue => ({
+      getActiveStore,
+      getActiveChatId,
+      getActiveCustomAgent,
+      setActiveProjectId,
+      setActiveCustomAgent,
+      resumeChatFromPush,
+      reconnect,
+      selectChat,
+      clearConnectionError,
+      clearSessionRecovery,
+      retrySync,
+      wasSendPrepared,
+      clearPendingMessage,
+      recoverDeadSession,
+      newChat,
+      startNewChatWithMessage,
+      saveSpokenTurns,
+      setQuickTurns,
+    }),
+    [
+      getActiveStore,
+      getActiveChatId,
+      getActiveCustomAgent,
+      setActiveProjectId,
+      setActiveCustomAgent,
+      resumeChatFromPush,
+      reconnect,
+      selectChat,
+      clearConnectionError,
+      clearSessionRecovery,
+      retrySync,
+      wasSendPrepared,
+      clearPendingMessage,
+      recoverDeadSession,
+      newChat,
+      startNewChatWithMessage,
+      saveSpokenTurns,
+      setQuickTurns,
+    ],
+  );
+
   return (
     <ChatListContext.Provider value={listValue}>
-      <ActiveChatContext.Provider value={activeValue}>
-        {children}
-      </ActiveChatContext.Provider>
+      <ActiveChatActionsContext.Provider value={activeActionsValue}>
+        <ActiveChatContext.Provider value={activeValue}>
+          {children}
+        </ActiveChatContext.Provider>
+      </ActiveChatActionsContext.Provider>
     </ChatListContext.Provider>
   );
 }

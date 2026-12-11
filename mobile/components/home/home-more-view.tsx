@@ -1,6 +1,5 @@
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import {
   BookOpenIcon,
   ChevronRightIcon,
@@ -20,6 +19,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 type MoreCard = {
   readonly label: string;
@@ -73,17 +73,20 @@ const MORE_CARDS: readonly MoreCard[] = [
 
 /** More tab: one card for each workspace that is not a home tab. */
 export function HomeMoreView() {
-  const headerHeight = useHeaderHeight();
+  const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
-  const top = headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
+  const top = headerHeight + 8;
   const bottom = homeTabBarHeight(insets.bottom) + HOME_TAB_BAR_FADE + 16;
 
   return (
-    <View
-      className="flex-1 gap-3 px-5"
-      style={{
+    <ScrollView
+      className="flex-1"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{
         paddingTop: top,
         paddingBottom: bottom,
+        paddingHorizontal: 20,
+        gap: 12,
       }}
     >
       {MORE_CARDS.map((item) => (
@@ -108,6 +111,6 @@ export function HomeMoreView() {
           />
         </Pressable>
       ))}
-    </View>
+    </ScrollView>
   );
 }

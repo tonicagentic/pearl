@@ -117,9 +117,33 @@ export type ActiveChatContextValue = {
   readonly setQuickTurns: (turns: readonly SpokenTurn[]) => void;
 };
 
+export type ActiveChatActionsValue = Pick<
+  ActiveChatContextValue,
+  | "getActiveStore"
+  | "getActiveChatId"
+  | "getActiveCustomAgent"
+  | "setActiveProjectId"
+  | "setActiveCustomAgent"
+  | "resumeChatFromPush"
+  | "reconnect"
+  | "selectChat"
+  | "clearConnectionError"
+  | "clearSessionRecovery"
+  | "retrySync"
+  | "wasSendPrepared"
+  | "clearPendingMessage"
+  | "recoverDeadSession"
+  | "newChat"
+  | "startNewChatWithMessage"
+  | "saveSpokenTurns"
+  | "setQuickTurns"
+>;
+
 export type ChatsContextValue = ChatListContextValue & ActiveChatContextValue;
 
 export const ChatListContext = createContext<ChatListContextValue | null>(null);
 export const ActiveChatContext = createContext<ActiveChatContextValue | null>(
   null,
 );
+export const ActiveChatActionsContext =
+  createContext<ActiveChatActionsValue | null>(null);

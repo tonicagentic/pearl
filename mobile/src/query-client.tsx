@@ -282,6 +282,13 @@ export const queryKeys = {
   wiki: ["wiki"] as const,
   wikiTrash: ["wiki", "trash"] as const,
   wikiPage: (id: string) => ["wiki", "page", id] as const,
+  customAgents: ["custom-agents"] as const,
+  agentTemplates: ["agent-templates"] as const,
+  memories: ["memories"] as const,
+  capabilities: ["capabilities"] as const,
+  mailboxes: ["mailboxes"] as const,
+  usageSummary: ["usage-summary"] as const,
+  billingStatus: ["billing-status"] as const,
   wikiRevisions: (id: string) => ["wiki", "revisions", id] as const,
   activity: (category: string) => ["activity", category] as const,
 };

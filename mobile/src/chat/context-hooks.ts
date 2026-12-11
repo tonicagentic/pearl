@@ -1,7 +1,9 @@
 import { useContext } from "react";
 import {
+  ActiveChatActionsContext,
   ActiveChatContext,
   ChatListContext,
+  type ActiveChatActionsValue,
   type ActiveChatContextValue,
   type ChatListContextValue,
   type ChatsContextValue,
@@ -21,6 +23,15 @@ export function useActiveChat(): ActiveChatContextValue {
   const context = useContext(ActiveChatContext);
   if (!context) {
     throw new Error("useActiveChat must be used within ChatsProvider.");
+  }
+  return context;
+}
+
+/** Stable active-chat callbacks — does not re-render on streaming/title churn. */
+export function useActiveChatActions(): ActiveChatActionsValue {
+  const context = useContext(ActiveChatActionsContext);
+  if (!context) {
+    throw new Error("useActiveChatActions must be used within ChatsProvider.");
   }
   return context;
 }

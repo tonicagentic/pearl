@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Ban,
   CheckIcon,
@@ -16,6 +16,7 @@ import {
   formatElapsed,
 } from "../../../../lib/chat/task-elapsed";
 import { cn } from "@/lib/utils";
+import { useSecondTick } from "@/src/use-second-tick";
 import {
   mono,
   paper,
@@ -80,23 +81,19 @@ function useCardElapsed(
   startedAt: number | undefined,
   live: boolean,
 ): string | undefined {
-  const [now, setNow] = useState(() => Date.now());
+  const tickNow = useSecondTick(live);
+  const frozenNowRef = useRef<number>(Date.now());
   const [hasRun, setHasRun] = useState(false);
-  if (live && startedAt !== undefined) {
+  if (live && startedAt !== undefined && !hasRun) {
     setHasRun(true);
   }
-
-  // Tick the elapsed clock only while the run is live; once live goes
-  // false the last tick freezes the elapsed display.
-  useEffect(() => {
-    if (!live) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [live]);
+  if (live) {
+    frozenNowRef.current = Math.max(tickNow, Date.now());
+  }
 
   const ms = elapsedMsForRun({
     startedAt,
-    now,
+    now: frozenNowRef.current,
     live: hasRun,
   });
   return ms === undefined ? undefined : formatElapsed(ms);

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { Image } from "@/components/ui/image";
 import Animated, {
@@ -6,8 +6,14 @@ import Animated, {
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withTiming,
 } from "react-native-reanimated";
+
+import {
+  getThemePreference,
+  subscribeThemePreference,
+} from "@/src/theme-preference";
 
 const LIGHT_ICON = require("../../assets/splash-icon.png");
 const DARK_ICON = require("../../assets/splash-icon-dark.png");
@@ -20,8 +26,9 @@ const SPLASH_BG = {
   dark: "#000000",
 } as const;
 
-const LOGO_OUT_MS = 550;
-const APP_IN_MS = 520;
+const LOGO_OUT_MS = 200;
+const VEIL_DELAY_MS = 100;
+const APP_IN_MS = 260;
 const EASE = Easing.out(Easing.cubic);
 
 /**
@@ -43,7 +50,13 @@ export function BootReveal({
   readonly appearance?: "light" | "dark";
 }) {
   const system = useColorScheme() === "dark" ? "dark" : "light";
-  const scheme = appearance ?? system;
+  const pref = useSyncExternalStore(
+    subscribeThemePreference,
+    getThemePreference,
+    getThemePreference,
+  );
+  const resolvedPref = pref === "system" ? system : pref;
+  const scheme = appearance ?? resolvedPref;
   // Signed-out gate is pure black; match it so the splash clears into the same field.
   const splashBg = appearance === "dark" ? "#000000" : SPLASH_BG[scheme];
   const logoOpacity = useSharedValue(1);
@@ -54,21 +67,14 @@ export function BootReveal({
   const splashStyle = useAnimatedStyle(() => ({ opacity: splashOpacity.value }));
 
   useEffect(() => {
-    // 1) Pearl fades out on the splash field.
-    logoOpacity.value = withTiming(
-      0,
-      { duration: LOGO_OUT_MS, easing: EASE },
-      (logoDone) => {
-        if (!logoDone) return;
-        // 2) Splash clears — app underneath was always opaque.
-        splashOpacity.value = withTiming(
-          0,
-          { duration: APP_IN_MS, easing: EASE },
-          (done) => {
-            if (done) runOnJS(setSplashGone)(true);
-          },
-        );
-      },
+    // Overlap mark fade-out and veil clear (~360ms total) so warm/fast starts
+    // feel crisp while keeping the app underneath opaque the entire time.
+    logoOpacity.value = withTiming(0, { duration: LOGO_OUT_MS, easing: EASE });
+    splashOpacity.value = withDelay(
+      VEIL_DELAY_MS,
+      withTiming(0, { duration: APP_IN_MS, easing: EASE }, (done) => {
+        if (done) runOnJS(setSplashGone)(true);
+      }),
     );
   }, [logoOpacity, splashOpacity]);
 

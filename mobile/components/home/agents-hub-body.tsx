@@ -6,6 +6,7 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BotIcon, SettingsIcon, SparklesIcon } from "lucide-react-native";
 
 import { AgentsAddSheet } from "@/components/home/agents-add-sheet";
@@ -18,7 +19,7 @@ import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
 import { Text } from "@/components/ui/text";
-import { useActiveChat } from "@/src/chat-context";
+import { useActiveChatActions } from "@/src/chat-context";
 import type { CustomAgentRef } from "@/src/chats-client";
 import {
   createCustomAgentRequest,
@@ -30,7 +31,12 @@ import {
   fetchAgentTemplates,
 } from "@/src/agent-templates-client";
 import { useNetworkStatus } from "@/src/network-status";
-import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { fetchProjects } from "@/src/projects-client";
+import {
+  DOMAIN_LIST_STALE_MS,
+  queryErrorMessage,
+  queryKeys,
+} from "@/src/query-client";
 import {
   openAgentsAddSheet,
   registerAgentsAddSheetOpener,
@@ -69,18 +75,12 @@ export function AgentsHubBody({
   /** Hide when the host chrome already exposes Add. */
   readonly showAddFab?: boolean;
 } = {}) {
-  const { selectChat } = useActiveChat();
+  const { selectChat } = useActiveChatActions();
   const { offline } = useNetworkStatus();
-  const [agents, setAgents] = useState<readonly CustomAgentDto[] | null>(null);
-  const [templates, setTemplates] = useState<
-    readonly AgentTemplateSummary[] | null
-  >(null);
-  const [projects, setProjects] = useState<readonly ProjectDto[]>([]);
+  const queryClient = useQueryClient();
   const [projectId, setProjectId] = useState("");
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -89,31 +89,44 @@ export function AgentsHubBody({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [agentRows, templateRows, projectRows] = await Promise.all([
-        fetchCustomAgents(),
-        fetchAgentTemplates(),
-        fetchProjects(),
-      ]);
-      setAgents(agentRows);
-      setTemplates(templateRows);
-      setProjects(projectRows);
-      setProjectId((current) => current || projectRows[0]?.id || "");
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not load agents.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const agentsQuery = useQuery({
+    queryKey: queryKeys.customAgents,
+    queryFn: () => fetchCustomAgents(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const templatesQuery = useQuery({
+    queryKey: queryKeys.agentTemplates,
+    queryFn: () => fetchAgentTemplates(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: addOpen,
+  });
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: fetchProjects,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+
+  const agents = agentsQuery.data ?? null;
+  const templates = templatesQuery.data ?? null;
+  const projects = projectsQuery.data ?? [];
+  const loading = agentsQuery.isPending || agentsQuery.isFetching;
+  const error = agentsQuery.error
+    ? queryErrorMessage(agentsQuery.error, "Could not load agents.")
+    : null;
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    const firstId = projects[0]?.id;
+    if (firstId) {
+      setProjectId((current) => current || firstId);
+    }
+  }, [projects]);
+
+  const reload = useCallback(async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.customAgents }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentTemplates }),
+    ]);
+  }, [queryClient]);
 
   const openAdd = useCallback(() => {
     setSheetError(null);
@@ -338,7 +351,7 @@ export function AgentsHubBody({
         open={addOpen}
         onClose={closeAdd}
         featured={featured}
-        templatesLoading={templates === null && loading}
+        templatesLoading={templates === null && templatesQuery.isPending}
         projects={projects}
         projectId={projectId}
         onProjectIdChange={setProjectId}
@@ -360,26 +373,29 @@ export function AgentsHubBody({
         }}
         onSaved={(agent) => {
           setSettingsAgent(agent);
-          setAgents((current) =>
-            (current ?? []).map((row) =>
-              row.id === agent.id
-                ? {
-                    ...row,
-                    name: agent.name,
-                    instructions: agent.instructions,
-                    accent: agent.accent,
-                    markShape: agent.markShape,
-                    markTalk: agent.markTalk,
-                    markBrows: agent.markBrows,
-                    markGaze: agent.markGaze,
-                  }
-                : row,
-            ),
+          queryClient.setQueryData<readonly CustomAgentDto[]>(
+            queryKeys.customAgents,
+            (current) =>
+              (current ?? []).map((row) =>
+                row.id === agent.id
+                  ? {
+                      ...row,
+                      name: agent.name,
+                      instructions: agent.instructions,
+                      accent: agent.accent,
+                      markShape: agent.markShape,
+                      markTalk: agent.markTalk,
+                      markBrows: agent.markBrows,
+                      markGaze: agent.markGaze,
+                    }
+                  : row,
+              ),
           );
         }}
         onDeleted={(agentId) => {
-          setAgents((current) =>
-            (current ?? []).filter((row) => row.id !== agentId),
+          queryClient.setQueryData<readonly CustomAgentDto[]>(
+            queryKeys.customAgents,
+            (current) => (current ?? []).filter((row) => row.id !== agentId),
           );
           setSettingsAgent(null);
         }}

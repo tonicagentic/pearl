@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import { BotIcon, PlusIcon } from "lucide-react-native";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
@@ -28,11 +29,9 @@ import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
-import {
-  fetchCustomAgents,
-  type CustomAgentDto,
-} from "@/src/custom-agents-client";
+import { fetchCustomAgents } from "@/src/custom-agents-client";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 type DrawerPanelNav = {
   closeDrawer?: () => void;
@@ -74,25 +73,16 @@ export function DrawerPanel({
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
   const footerInset = useDrawerNavFooterInset();
-  const [agents, setAgents] = useState<readonly CustomAgentDto[]>([]);
-
-  useEffect(() => {
-    if (isAnonymous || !drawerOpen) return;
-    let cancelled = false;
-    void fetchCustomAgents()
-      .then((rows) => {
-        // Project managers are ambient — keep the drawer for added teammates.
-        if (!cancelled) {
-          setAgents(rows.filter((row) => row.role !== "manager"));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setAgents([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [drawerOpen, isAnonymous]);
+  const agentsQuery = useQuery({
+    queryKey: queryKeys.customAgents,
+    queryFn: () => fetchCustomAgents(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: !isAnonymous && drawerOpen,
+  });
+  const agents = useMemo(
+    () => (agentsQuery.data ?? []).filter((row) => row.role !== "manager"),
+    [agentsQuery.data],
+  );
 
   const go = useCallback(
     (href: string, options?: { readonly withAnchor?: boolean }) => {
@@ -124,8 +114,7 @@ export function DrawerPanel({
     closeDrawer();
     requestAnimationFrame(() => {
       router.navigate("/");
-      setTimeout(() => focusComposerInput(), 60);
-      setTimeout(() => focusComposerInput(), 160);
+      requestAnimationFrame(() => focusComposerInput());
     });
   }, [closeDrawer, isAnonymous, newChat, notifyChatSelectedFromDrawer]);
 

@@ -6,7 +6,6 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { Stack } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import type { LucideIcon } from "lucide-react-native";
 import { ChevronLeftIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
@@ -19,6 +18,7 @@ import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { useLockDrawerSwipeOnStackBack } from "@/components/navigation/drawer-swipe-sync";
 import { Icon } from "@/components/ui/icon";
 import { StackScreen } from "@/components/ui/stack-screen";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /** Shared header control hit target (drawer, Android actions, custom back). */
 export const HEADER_CONTROL_SIZE = DRAWER_BUTTON_SIZE;
@@ -251,10 +251,11 @@ export function ScreenChrome({
   // Prefer stack back gesture over full-width drawer swipe when pushed.
   useLockDrawerSwipeOnStackBack(leading === "back");
   // Liquid Glass forces a transparent header for layout; body starts at y=0
-  // unless we pad by the measured nav+status height.
-  const headerHeight = useHeaderHeight();
-  const bodyPadTop =
-    (IS_IOS ? headerHeight : 0) + contentPaddingTop;
+  // unless we pad by the measured nav+status height. useStableHeaderHeight
+  // caches the last iOS height and falls back to safe-area + 44 so frame 1
+  // never starts behind the status bar and jumps down on frame 2.
+  const headerHeight = useStableHeaderHeight();
+  const bodyPadTop = headerHeight + contentPaddingTop;
 
   const androidLeading = showDrawerLeading ? (
     <HistoryLeadingButton variant="disc" />

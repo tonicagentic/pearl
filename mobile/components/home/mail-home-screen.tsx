@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, View } from "react-native";
+import { Alert, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import {
   MoreHorizontalIcon,
@@ -87,6 +87,7 @@ export function MailHomeScreen() {
     activeChatId,
     activeCustomAgent,
     activeProjectId,
+    getActiveStore,
     setActiveProjectId,
     newChat,
     startNewChatWithMessage,
@@ -192,16 +193,6 @@ export function MailHomeScreen() {
   );
 
   useEffect(() => {
-    const onChange = (next: string) => {
-      if (next === "active" && homeFocusedRef.current) {
-        void reloadChatsRef.current({ silent: true });
-      }
-    };
-    const subscription = AppState.addEventListener("change", onChange);
-    return () => subscription.remove();
-  }, []);
-
-  useEffect(() => {
     if (!billingReady) {
       pearlComposeArmedRef.current = false;
       return;
@@ -223,9 +214,7 @@ export function MailHomeScreen() {
     newChat();
     requestAnimationFrame(() => {
       router.navigate("/");
-      // Remount/settle Welcome before focusing Ask Pearl.
-      setTimeout(() => focusComposerInput(), 60);
-      setTimeout(() => focusComposerInput(), 160);
+      requestAnimationFrame(() => focusComposerInput());
     });
   }, [drawer, isAnonymous, newChat]);
 
@@ -258,18 +247,33 @@ export function MailHomeScreen() {
 
   const openCost = useCallback(() => {
     if (!activeChatId) return;
+    // Prefer the already-hydrated active store so the drawer opens instantly
+    // (0ms) and works offline without re-downloading the entire transcript.
+    try {
+      const liveEvents = getActiveStore().snapshot
+        .events as readonly ThreadTraceEvent[];
+      if (liveEvents.length > 0) {
+        setCostEvents(liveEvents);
+        setCostOpen(true);
+        return;
+      }
+    } catch {
+      // Fall through to network fetch if no active store is mounted yet.
+    }
+    setCostEvents([]);
+    setCostOpen(true);
     void getChat(activeChatId)
       .then((full) => {
         setCostEvents((full?.events ?? []) as readonly ThreadTraceEvent[]);
-        setCostOpen(true);
       })
       .catch(() => {
+        setCostOpen(false);
         Alert.alert(
           "Could not open cost",
           "Check your connection and try again.",
         );
       });
-  }, [activeChatId]);
+  }, [activeChatId, getActiveStore]);
 
   const openProjectPicker = useCallback(() => {
     setProjectPickerOpen(true);
@@ -504,12 +508,23 @@ export function MailHomeScreen() {
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
             {!billingReady ? (
               <BillingGateScreen onReady={markBillingReady} />
-            ) : onAgentsTab || onGoalsTab ? (
-              <HomeOverviewHub page={onAgentsTab ? "agents" : "goals"} />
-            ) : onMoreTab ? (
-              <HomeMoreView />
             ) : (
-              <ChatScreen embedded />
+              <>
+                <View
+                  style={{
+                    flex: 1,
+                    display:
+                      onAgentsTab || onGoalsTab || onMoreTab ? "none" : "flex",
+                  }}
+                >
+                  <ChatScreen embedded />
+                </View>
+                {onAgentsTab || onGoalsTab ? (
+                  <HomeOverviewHub page={onAgentsTab ? "agents" : "goals"} />
+                ) : onMoreTab ? (
+                  <HomeMoreView />
+                ) : null}
+              </>
             )}
           </View>
 

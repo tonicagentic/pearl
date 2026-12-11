@@ -2,7 +2,8 @@ import type {
   ToolCallMessagePart,
   ToolCallMessagePartStatus,
 } from "@assistant-ui/react-native";
-import { useEffect, useState } from "react";
+
+import { useSecondTick } from "@/src/use-second-tick";
 
 export type TaskViewState =
   | "working"
@@ -83,20 +84,12 @@ export function useTaskElapsed(
 ) {
   const ticking =
     timing !== undefined && timing.completedAt === undefined && running;
-  // Baseline "now" at mount, then tick every second while running. The label
-  // self-corrects on the first tick after each ticking transition.
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!ticking) return undefined;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [ticking]);
+  const tickNow = useSecondTick(ticking);
 
   if (timing === undefined) return undefined;
   if (timing.completedAt !== undefined) {
     return Math.max(0, timing.completedAt - timing.startedAt);
   }
   if (!ticking) return undefined;
-  return Math.max(0, now - timing.startedAt);
+  return Math.max(0, Math.max(tickNow, Date.now()) - timing.startedAt);
 }
