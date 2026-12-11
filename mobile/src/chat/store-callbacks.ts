@@ -27,6 +27,7 @@ import {
   getRemoteAgentSelection,
   setRemoteAgentSelection,
 } from "../remote-agent-selection";
+import { getEphemeralMode } from "../ephemeral-mode";
 import { setChatRemoteAgent } from "../connected-agents-client";
 import { beginStreamTrace, traceStream } from "../stream-trace";
 import {
@@ -391,7 +392,18 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         message ? { message } : undefined,
       );
 
-      if (!binding.id) {
+      if (!binding.id && getEphemeralMode()) {
+        const limit = await limitPromise;
+        if (!limit.allowed) {
+          cancelConnectingLateWatch();
+          throw new Error(
+            `${limit.message} Retry in ${limit.retryAfter}s.`,
+          );
+        }
+        if (activeStoreRef.current === store) {
+          setActiveTitle("Temporary chat");
+        }
+      } else if (!binding.id) {
         const [created, limit] = await Promise.all([
           createChat(message || undefined, projectId, undefined, {
             builtinSpecialistKey: binding.builtinSpecialistKey ?? null,

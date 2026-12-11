@@ -20,6 +20,7 @@ import { Text, type TextProps } from "@/components/ui/text";
 // React 19 typings for this package are incomplete; cast for JSX.
 import MaskedViewOrigin from "@react-native-masked-view/masked-view";
 const MaskedView = MaskedViewOrigin as unknown as FC<{
+  readonly pointerEvents?: "box-none" | "none" | "box-only" | "auto";
   readonly style?: object;
   readonly maskElement: ReactNode;
   readonly children?: ReactNode;

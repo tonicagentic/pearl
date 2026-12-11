@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Platform, View } from "react-native";
+import { Alert, Platform, Share, View } from "react-native";
+import { File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
 import { router } from "expo-router";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press
@@ -43,6 +45,8 @@ export function AccountScreen() {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     if (viewerName != null) {
@@ -59,6 +63,54 @@ export function AccountScreen() {
     setNameDraft((current) => current || fallback);
     setNameReady(true);
   }, [nameReady, viewerEmail]);
+
+  const onExportData = useCallback(() => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    setExportError(null);
+    void (async () => {
+      try {
+        const credential = getAuthCookie();
+        const response = await fetch(`${AGENT_URL}/api/account/export`, {
+          headers: credential
+            ? { authorization: `Bearer ${credential}` }
+            : undefined,
+        });
+        if (response.status === 401) {
+          sessionInvalid();
+          throw new Error("Signed out. Sign in again.");
+        }
+        if (!response.ok) {
+          throw new Error(
+            await authErrorMessage(response, "Could not export data."),
+          );
+        }
+        const stamp = new Date().toISOString().slice(0, 10);
+        const name = `pearl-export-${stamp}.zip`;
+        const buffer = await response.arrayBuffer();
+        const file = new File(Paths.cache, name);
+        file.create({ overwrite: true });
+        file.write(new Uint8Array(buffer));
+        if (Platform.OS === "ios") {
+          await Share.share({ url: file.uri, title: name });
+        } else if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(file.uri, {
+            dialogTitle: name,
+            mimeType: "application/zip",
+            UTI: "public.zip-archive",
+          });
+        } else {
+          await Share.share({ url: file.uri, title: name });
+        }
+      } catch (cause) {
+        setExportError(
+          cause instanceof Error ? cause.message : "Could not export data.",
+        );
+      } finally {
+        setExportBusy(false);
+      }
+    })();
+  }, [exportBusy]);
 
   const openNameSheet = useCallback(() => {
     setNameDraft(name);
@@ -257,6 +309,22 @@ export function AccountScreen() {
             accessibilityLabel="Change password"
           />
         </SettingsSection>
+
+        <SettingsSection
+          title="Data & privacy"
+          footer="Downloads a ZIP archive containing your profile, memory, projects, goals, tasks, documents, decrypted wiki, automations, and activity log."
+        >
+          <SettingsRow
+            label={exportBusy ? "Exporting data…" : "Export all data"}
+            detail="ZIP archive"
+            onPress={onExportData}
+            accessibilityLabel="Export all data"
+          />
+        </SettingsSection>
+
+        {exportError ? (
+          <SettingsFormText tone="destructive">{exportError}</SettingsFormText>
+        ) : null}
 
         {passwordHint ? (
           <SettingsFormText

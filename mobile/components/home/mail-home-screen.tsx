@@ -387,8 +387,12 @@ export function MailHomeScreen() {
           markTalk={activeCustomAgent.markTalk}
           markBrows={activeCustomAgent.markBrows}
           markGaze={activeCustomAgent.markGaze}
+          projectLabel={null}
+          hasProject={false}
           canManageThread
           showAgentSettings
+          onAddOrChangeProject={openProjectPicker}
+          onRemoveProject={clearProject}
           onViewCost={openCost}
           onDelete={confirmDelete}
           allowAgentSwitch={false}

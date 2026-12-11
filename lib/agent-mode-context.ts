@@ -22,5 +22,10 @@ export const CUSTOM_AGENT_ID_MARKER = "eveCustomAgentId";
  * Absent means a normal Pearl chat. Server verifies against chat.builtinSpecialistKey.
  */
 export const BUILTIN_SPECIALIST_MARKER = "eveBuiltinSpecialist";
+/**
+ * Ephemeral / temporary chat flag ("true"). When active, clients skip chat
+ * persistence and the agent avoids saving durable memories.
+ */
+export const EPHEMERAL_MARKER = "eveEphemeral";
 
 export type AgentMode = "agent" | "plan";

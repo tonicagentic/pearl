@@ -1,6 +1,7 @@
 import { defineState } from "eve/context";
 
 import {
+  EPHEMERAL_MARKER,
   MODE_MARKER,
   PROJECT_ID_MARKER,
   type AgentMode,
@@ -12,7 +13,7 @@ import {
   resolveVectorModelForTurn,
 } from "../model-selection.ts";
 
-export { MODE_MARKER, PROJECT_ID_MARKER, type AgentMode };
+export { EPHEMERAL_MARKER, MODE_MARKER, PROJECT_ID_MARKER, type AgentMode };
 
 // Per-turn client intent: Agent vs Plan mode, and the project workspace the
 // chat is attached to. The composer sends these as untrusted clientContext;
@@ -23,6 +24,7 @@ export { MODE_MARKER, PROJECT_ID_MARKER, type AgentMode };
 export type TurnClientIntent = {
   readonly mode: AgentMode;
   readonly projectId: string | null;
+  readonly ephemeral: boolean;
   readonly imageModelId: string;
   readonly vectorModelId: string;
 };
@@ -32,6 +34,7 @@ export const turnClientIntent = defineState(
   (): TurnClientIntent => ({
     mode: "agent",
     projectId: null,
+    ephemeral: false,
     imageModelId: DEFAULT_IMAGE_MODEL,
     vectorModelId: DEFAULT_VECTOR_MODEL,
   }),
@@ -100,13 +103,19 @@ export function readTurnClientIntent(
   const modeRaw = readMarker(messages, MODE_MARKER);
   const mode: AgentMode = modeRaw === "plan" ? "plan" : "agent";
   const projectId = readMarker(messages, PROJECT_ID_MARKER)?.trim() || null;
+  const ephemeral = readMarker(messages, EPHEMERAL_MARKER) === "true";
   const imageModelId = resolveImageModelForTurn(
     messages as Parameters<typeof resolveImageModelForTurn>[0],
   );
   const vectorModelId = resolveVectorModelForTurn(
     messages as Parameters<typeof resolveVectorModelForTurn>[0],
   );
-  return { mode, projectId, imageModelId, vectorModelId };
+  return { mode, projectId, ephemeral, imageModelId, vectorModelId };
+}
+
+/** True when the current turn is running in off-the-record ephemeral mode. */
+export function isEphemeralTurn(): boolean {
+  return turnClientIntent.get().ephemeral;
 }
 
 /** Allowlisted gateway image-model id for the current turn. */

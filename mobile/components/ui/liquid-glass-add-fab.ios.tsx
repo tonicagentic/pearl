@@ -81,7 +81,7 @@ export function LiquidGlassAddFab({
               <Button
                 key={item.label}
                 label={item.label}
-                systemImage={item.systemImage}
+                systemImage={item.systemImage as never}
                 onPress={item.onPress}
               />
             ))}
@@ -94,7 +94,7 @@ export function LiquidGlassAddFab({
 
 const styles = StyleSheet.create({
   host: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 20,
   },
   fab: {

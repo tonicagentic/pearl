@@ -1,6 +1,12 @@
-import type { NavigationState, PartialState } from "@react-navigation/native";
+type NavRoute = {
+  readonly state?: NavState;
+};
 
-type NavState = NavigationState | PartialState<NavigationState>;
+type NavState = {
+  readonly index?: number;
+  readonly type?: string;
+  readonly routes: readonly NavRoute[];
+};
 
 const SIBLING_NAVIGATOR_TYPES = new Set([
   "drawer",

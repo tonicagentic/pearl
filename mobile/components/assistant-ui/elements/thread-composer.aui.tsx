@@ -959,7 +959,7 @@ const Composer: FC<{
           // A bouncing scroll view otherwise waits, then cancels the + / send
           // press. Buttons must win a stationary tap; drag-to-dismiss still
           // starts on the shell around them.
-          delaysContentTouches={false}
+          {...({ delaysContentTouches: false } as object)}
           canCancelContentTouches={false}
           alwaysBounceVertical
           bounces

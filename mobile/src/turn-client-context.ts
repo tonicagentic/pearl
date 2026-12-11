@@ -4,11 +4,13 @@ import {
   BUILTIN_SPECIALIST_MARKER,
   CHAT_ID_MARKER,
   CUSTOM_AGENT_ID_MARKER,
+  EPHEMERAL_MARKER,
   MODE_MARKER,
   PROJECT_ID_MARKER,
   REMOTE_AGENT_ID_MARKER,
 } from "../../lib/agent-mode-context";
 import { getAgentMode } from "./agent-mode";
+import { getEphemeralMode } from "./ephemeral-mode";
 import { modelClientContext } from "./model-selection";
 import { getRemoteAgentSelection } from "./remote-agent-selection";
 
@@ -22,6 +24,9 @@ export function buildTurnClientContext(
     [MODE_MARKER]: getAgentMode(),
     ...modelClientContext(),
   };
+  if (getEphemeralMode()) {
+    clientContext[EPHEMERAL_MARKER] = "true";
+  }
   if (projectId) {
     clientContext[PROJECT_ID_MARKER] = projectId;
   }

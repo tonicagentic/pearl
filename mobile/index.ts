@@ -11,7 +11,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 try {
   const ExpoCrypto = require('expo-crypto') as {
     getRandomValues: <T extends ArrayBufferView>(typedArray: T) => T;
-    randomUUID: () => string;
+    randomUUID: () => `${string}-${string}-${string}-${string}-${string}`;
   };
   const crypto =
     (globalThis as { crypto?: Crypto }).crypto ??

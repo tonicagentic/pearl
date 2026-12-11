@@ -19,6 +19,7 @@ import {
   getRemoteAgentSelection,
   setRemoteAgentSelection,
 } from "../remote-agent-selection";
+import { setEphemeralMode } from "../ephemeral-mode";
 import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
 import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
@@ -417,6 +418,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const selectChat = useCallback(
     async (chatId: string): Promise<boolean> => {
+      setEphemeralMode(false);
       const generation = ++selectionGeneration.current;
       if (chatId === activeChatIdRef.current) {
         const active = activeStoreRef.current;

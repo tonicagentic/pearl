@@ -117,6 +117,14 @@ export function UserMenu({
         <DropdownMenuItem
           onSelect={(event) => {
             event.preventDefault();
+            router.push("/settings/activity");
+          }}
+        >
+          Activity & data
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
             router.push("/settings/money");
           }}
         >

@@ -259,7 +259,6 @@ export async function addAgentFromTemplate(
       const summary = await insertCustomAgentWithChat(tx, {
         userId,
         projectId,
-        role: "member",
         name: raw.name,
         instructions: raw.instructions,
         accent: mark.accent,

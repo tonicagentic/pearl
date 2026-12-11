@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
-import { Loader2Icon } from "lucide-react";
+import { DownloadIcon, Loader2Icon } from "lucide-react";
 
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
 import { readProfileMemory } from "@/lib/memory/profile-document";
@@ -56,17 +56,27 @@ async function ResolvedProfile() {
 
   return (
     <>
-      <header>
-        <h1 className="text-lg font-semibold">Profile</h1>
-        <p className="text-sm text-muted-foreground">
-          What your agent remembers about you. It reads this before every
-          conversation; ask it to remember or forget something to change this
-          page. Stored files live in the{" "}
-          <a className="underline" href="/library">
-            Library
-          </a>
-          .
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-lg font-semibold">Profile</h1>
+          <p className="text-sm text-muted-foreground">
+            What your agent remembers about you. It reads this before every
+            conversation; ask it to remember or forget something to change this
+            page. Stored files live in the{" "}
+            <a className="underline" href="/library">
+              Library
+            </a>
+            .
+          </p>
+        </div>
+        <a
+          href="/api/account/export"
+          download
+          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          <DownloadIcon className="size-3.5" />
+          Export all data (.zip)
+        </a>
       </header>
 
       {result.state === "ok" ? (

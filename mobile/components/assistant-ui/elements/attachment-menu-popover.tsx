@@ -13,7 +13,7 @@ import {
   PlusIcon,
   type LucideIcon,
 } from "lucide-react-native";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,
   Modal,
@@ -257,9 +257,9 @@ function AttachmentPopoverBody({
                 >
                   <SymbolView
                     name={{
-                      ios: row.iosSymbol,
-                      android: row.androidSymbol,
-                      web: row.androidSymbol,
+                      ios: row.iosSymbol as never,
+                      android: row.androidSymbol as never,
+                      web: row.androidSymbol as never,
                     }}
                     size={20}
                     weight="regular"
@@ -298,7 +298,7 @@ export function AttachmentMenu({
   onChooseFile,
 }: AttachmentMenuProps) {
   const chrome = useComposerChrome();
-  const triggerRef = useRef<View>(null);
+  const triggerRef = useRef<ComponentRef<typeof View>>(null);
   const actionsRef = useRef({ onTakePhoto, onChoosePhoto, onChooseFile });
   actionsRef.current = { onTakePhoto, onChoosePhoto, onChooseFile };
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();

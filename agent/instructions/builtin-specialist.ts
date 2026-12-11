@@ -87,5 +87,8 @@ export default defineDynamic(async (ctx) => {
     );
   }
 
-  return defineInstructions(parts.join("\n"));
+  return defineInstructions({
+    role: "system",
+    content: parts.join("\n"),
+  });
 });

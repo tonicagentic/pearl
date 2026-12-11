@@ -76,7 +76,7 @@ export function LiquidGlassSurface({
         pointerEvents="none"
         glassEffectStyle="regular"
         isInteractive={interactive}
-        borderRadius={radius}
+        {...({ borderRadius: radius } as object)}
         style={[StyleSheet.absoluteFill, style]}
       />
     );

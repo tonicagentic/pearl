@@ -272,7 +272,7 @@ function CitationPeek({
 }
 
 const webPeekOverlayStyle = {
-  position: "fixed" as const,
+  position: "fixed" as unknown as "absolute",
   top: 0,
   right: 0,
   bottom: 0,

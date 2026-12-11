@@ -15,6 +15,7 @@ import {
 import { SessionTodoList } from "@/components/assistant-ui/elements/todo-list";
 import { useLargePasteComposer, useHeldLargePastes } from "@/app/_components/large-paste";
 import { ComposerModePicker } from "@/app/_components/mode-picker";
+import { ComposerEphemeralToggle } from "@/app/_components/ephemeral-toggle";
 import { ComposerModelPicker } from "@/app/_components/model-picker";
 import { ComposerRemoteAgentPicker } from "@/app/_components/remote-agent-picker";
 import { buildApprovalBrief } from "@/lib/chat/approval-brief";
@@ -735,6 +736,7 @@ const ComposerAction: FC<{
       <div className="flex items-center gap-1">
         <ComposerAddAttachment />
         <ComposerModePicker />
+        <ComposerEphemeralToggle />
         <ComposerModelPicker />
         <ComposerRemoteAgentPicker />
       </div>

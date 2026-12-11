@@ -5,6 +5,7 @@ import { addCustomAgentMemory } from "@/lib/custom-agents/config";
 import { resolveActiveCustomAgent } from "@/lib/custom-agents/resolve-active";
 
 import { requirePrincipalUser } from "../lib/principal.ts";
+import { isEphemeralTurn } from "../lib/turn-context.ts";
 
 const tool = defineTool({
   description:
@@ -14,6 +15,12 @@ const tool = defineTool({
     text: z.string().min(1).max(2000),
   }),
   async execute(input, ctx) {
+    if (isEphemeralTurn()) {
+      return {
+        status: "error",
+        error: "Ephemeral chat mode is active — saving memories is disabled.",
+      };
+    }
     const auth = await requirePrincipalUser(ctx.session.auth.current);
     if ("error" in auth) {
       return { status: "error", error: auth.error };

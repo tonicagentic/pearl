@@ -41,6 +41,10 @@ import { SubagentRunsProvider, TaskGroup } from "@/components/assistant-ui/eleme
 import { expandHeldPastes, setLargePasteErrorHandler } from "@/lib/chat/large-paste";
 import { getAgentMode } from "@/app/_components/agent-mode";
 import {
+  getEphemeralMode,
+  setEphemeralMode,
+} from "@/app/_components/ephemeral-mode";
+import {
   COMPOSER_MODELS,
   DEFAULT_IMAGE_MODEL_KEY,
   DEFAULT_MODEL_KEY,
@@ -57,6 +61,7 @@ import {
   CHAT_ID_MARKER,
   BUILTIN_SPECIALIST_MARKER,
   CUSTOM_AGENT_ID_MARKER,
+  EPHEMERAL_MARKER,
   MODE_MARKER,
   PROJECT_ID_MARKER,
   REMOTE_AGENT_ID_MARKER,
@@ -506,6 +511,9 @@ function AssistantChatSurfaceInner({
 
   useEffect(() => {
     setRemoteAgentSelection(activeChat?.remoteAgentId ?? null);
+    if (activeChat?.id) {
+      setEphemeralMode(false);
+    }
   }, [activeChat?.id, activeChat?.remoteAgentId]);
 
   const persistSessionChange = useCallback(
@@ -769,6 +777,7 @@ function AssistantChatSurfaceInner({
             projectId: projectIdRef.current,
             remoteAgentId: getRemoteAgentSelection(),
             customAgent: activeChat?.customAgent ?? null,
+            builtinSpecialistKey: activeChat?.builtinSpecialistKey ?? null,
             session: plan.session,
             nextEventIndex: confirmedNextIndexRef.current,
             hydratedFromIndex: hydratedFromIndexRef.current,
@@ -819,10 +828,14 @@ function AssistantChatSurfaceInner({
       }
 
       const mode = getAgentMode();
+      const ephemeral = !activeChatIdRef.current && getEphemeralMode();
 
       // Plan mode needs a project before the turn starts. Open the picker and
       // wait; attaching the chat happens after the row exists.
       if (mode === "plan" && !projectIdRef.current) {
+        if (ephemeral) {
+          throw new Error("Switch off Temporary chat to save a project plan.");
+        }
         if (storageMode !== "database") {
           throw new Error("Plan mode needs durable storage and a project.");
         }
@@ -833,7 +846,7 @@ function AssistantChatSurfaceInner({
         projectIdRef.current = projectId;
       }
 
-      if (!activeChatIdRef.current) {
+      if (!activeChatIdRef.current && !ephemeral) {
         // New chat needs an id before eve can start; keep this await.
         const created = await createClientChat(storageMode, {
           pendingUserMessage: messageText,
@@ -853,7 +866,7 @@ function AssistantChatSurfaceInner({
             // Selection still rides clientContext for this turn.
           });
         }
-      } else {
+      } else if (activeChatIdRef.current) {
         // Existing chat: durable pending mark so a reload can restore the
         // in-flight turn (parity with mobile).
         if (messageText) {
@@ -900,6 +913,9 @@ function AssistantChatSurfaceInner({
         const clientContext: Record<string, string> = {
           [MODE_MARKER]: mode,
         };
+        if (ephemeral || getEphemeralMode()) {
+          clientContext[EPHEMERAL_MARKER] = "true";
+        }
         if (projectIdRef.current) {
           clientContext[PROJECT_ID_MARKER] = projectIdRef.current;
         }
@@ -1085,6 +1101,7 @@ function AssistantChatSurfaceInner({
           projectId: projectIdRef.current,
           remoteAgentId: getRemoteAgentSelection(),
           customAgent: activeChat?.customAgent ?? null,
+          builtinSpecialistKey: activeChat?.builtinSpecialistKey ?? null,
           session: activeChat?.session,
           spokenTurns: activeChat?.spokenTurns ?? [],
           quickTurns: turns,

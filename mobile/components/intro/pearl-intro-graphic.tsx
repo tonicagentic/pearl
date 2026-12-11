@@ -203,9 +203,7 @@ function IntroTaskList({ tasks }: { readonly tasks: readonly PearlIntroTask[] })
             <Icon
               as={CheckIcon}
               className="size-3.5"
-              style={
-                primaryForeground ? { color: primaryForeground } : undefined
-              }
+              color={primaryForeground}
             />
           </View>
           <View

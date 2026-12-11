@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Alert,
   Keyboard,
@@ -132,7 +132,7 @@ export function NoteEditorScreen({
   const [hydratedId, setHydratedId] = useState<string | null>(null);
 
   const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
-  const plainBodyRef = useRef<TextInput | null>(null);
+  const plainBodyRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
   const titleRef = useRef(title);
   const markdownRef = useRef(markdown);

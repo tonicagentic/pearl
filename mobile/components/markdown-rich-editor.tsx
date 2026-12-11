@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useRef, useState, type ComponentRef, type RefObject } from "react";
 import {
   Platform,
   Pressable,
@@ -46,7 +46,7 @@ type MarkdownRichEditorProps = {
    * Plain-text fallback focus handle (Expo Go / missing native module).
    * Used so title Next and tap-empty-canvas can focus the body.
    */
-  readonly plainInputRef?: RefObject<TextInput | null>;
+  readonly plainInputRef?: RefObject<ComponentRef<typeof TextInput> | null>;
   /**
    * `boxed` — rounded card with inline format bar (Writing / files).
    * `document` — full-bleed Apple Notes body; pair with `MarkdownFormatToolbar`.

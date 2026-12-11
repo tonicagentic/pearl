@@ -14,6 +14,7 @@ import {
   MailIcon,
   MoonIcon,
   NotebookPenIcon,
+  ShieldCheckIcon,
   SparklesIcon,
   WalletIcon,
 } from "lucide-react-native";
@@ -249,6 +250,13 @@ export function SettingsScreen() {
       "service",
     );
   const showUsage = search.matches("Usage", usageDetail);
+  const showActivity = search.matches(
+    "Activity",
+    "Audit",
+    "Actions",
+    "Approvals",
+    "Log",
+  );
   const showSignOut = search.matches("Sign out");
   const showNotifications = search.matches(
     "Notifications",
@@ -264,7 +272,8 @@ export function SettingsScreen() {
     (showBanking || showBooks || showMoneyTax || showLifestyle);
   const showMake = showCoder;
   const showAgent = showModels || showMemory || showCapabilities;
-  const showUsageSection = showUsage || search.matches("Billing");
+  const showUsageSection =
+    showUsage || showActivity || search.matches("Billing");
 
   return (
     <View style={{ flex: 1 }}>
@@ -439,6 +448,17 @@ export function SettingsScreen() {
                 label="Usage"
                 detail={usageDetail}
                 onPress={() => router.push("/settings/usage")}
+                showSeparator={showActivity || search.matches("Billing")}
+              />
+            ) : null}
+            {showActivity ? (
+              <SettingsRow
+                icon={
+                  <Icon as={ShieldCheckIcon} className="size-5 text-foreground" />
+                }
+                label="Activity"
+                detail="Approvals, actions & edits"
+                onPress={() => router.push("/settings/activity")}
                 showSeparator={search.matches("Billing")}
               />
             ) : null}

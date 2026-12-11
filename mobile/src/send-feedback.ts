@@ -190,7 +190,7 @@ export function applyAttachmentHolds(
       (message, index) => index >= hold.baseline && message.role === "user",
     );
     if (userIndex < 0) {
-      const working = next ?? [...messages];
+      const working: ThreadMessageLike[] = next ?? [...messages];
       working.push(hold.preview);
       next = working;
       continue;
@@ -200,7 +200,7 @@ export function applyAttachmentHolds(
     if (imageParts(row).length > 0) continue;
     const merged = withPreviewImages(row, hold.preview);
     if (merged === row) continue;
-    const working = next ?? [...messages];
+    const working: ThreadMessageLike[] = next ?? [...messages];
     working[userIndex] = merged;
     next = working;
   }

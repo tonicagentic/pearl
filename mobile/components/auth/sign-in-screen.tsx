@@ -193,28 +193,31 @@ export function SignInScreen({
       gestureEnabled: !busy && !handOffActive,
     });
 
-    const unsub = navigation.addListener("beforeRemove", (event) => {
-      if (busy || handOffActive) {
-        event.preventDefault();
-        return;
-      }
-      if (flow === "forgot") {
-        event.preventDefault();
-        setLocalError(null);
-        setInfo(null);
-        setFlow("sign-in");
-        setStep("password");
-        return;
-      }
-      if (step === "password") {
-        event.preventDefault();
-        setLocalError(null);
-        setInfo(null);
-        setStep("email");
-        setPassword("");
-        setConfirmPassword("");
-      }
-    });
+    const unsub = navigation.addListener(
+      "beforeRemove" as never,
+      ((event: { preventDefault: () => void }) => {
+        if (busy || handOffActive) {
+          event.preventDefault();
+          return;
+        }
+        if (flow === "forgot") {
+          event.preventDefault();
+          setLocalError(null);
+          setInfo(null);
+          setFlow("sign-in");
+          setStep("password");
+          return;
+        }
+        if (step === "password") {
+          event.preventDefault();
+          setLocalError(null);
+          setInfo(null);
+          setStep("email");
+          setPassword("");
+          setConfirmPassword("");
+        }
+      }) as never,
+    );
 
     return unsub;
   }, [busy, flow, handOffActive, isStackEmail, navigation, step]);

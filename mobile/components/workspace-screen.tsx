@@ -265,7 +265,7 @@ export function WorkspacePanel({
       }).finally(done);
       return;
     }
-    if (active.kind === "desktop") {
+    if (active.kind === "desktop" || active.kind === "library") {
       done();
       return;
     }
@@ -298,7 +298,9 @@ export function WorkspacePanel({
                 ? basename(tab.path)
                 : tab.kind === "desktop"
                   ? tab.title || "Desktop"
-                  : tab.title || tab.url || "Page";
+                  : tab.kind === "library"
+                    ? tab.title || "Library"
+                    : tab.title || tab.url || "Page";
             return (
               <View
                 key={tab.id}

@@ -33,6 +33,7 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="models" options={{ title: "Models" }} />
         <Stack.Screen name="computer-use" options={{ title: "Computer Use" }} />
         <Stack.Screen name="usage" options={{ title: "Usage" }} />
+        <Stack.Screen name="activity" options={{ title: "Activity" }} />
         <Stack.Screen name="billing" options={{ title: "Billing" }} />
         <Stack.Screen name="about" options={{ title: "About" }} />
         <Stack.Screen
