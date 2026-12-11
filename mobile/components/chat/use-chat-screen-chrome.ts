@@ -37,12 +37,17 @@ import {
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
+import {
+  chatChromeActionVisibility,
+  type ChatLane,
+} from "@/src/chat/chat-lane";
 import { useWorkspace } from "@/src/workspace-context";
 import { useChatList } from "@/src/chat-context";
 import type { ActiveChatContextValue } from "@/src/chat-context";
 
 export type UseChatScreenChromeInput = {
   readonly embedded: boolean;
+  readonly lane: ChatLane;
   readonly chromeRevealed: boolean;
   readonly returnProjectId: string | null;
   readonly returnEntryFrom: ProjectEntryFrom | undefined;
@@ -87,6 +92,7 @@ export type UseChatScreenChromeResult = {
 
 export function useChatScreenChrome({
   embedded,
+  lane,
   chromeRevealed,
   returnProjectId,
   returnEntryFrom,
@@ -414,9 +420,14 @@ export function useChatScreenChrome({
     ],
   );
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
-    const hideThreadActions = !activeChatId;
-    const hideComputer = hideThreadActions || Boolean(activeProjectId);
-    const hideHistory = historyOpen || Boolean(returnProjectId);
+    const { hideHistory, hideNewChat, hideComputer, hideComputerSpacer } =
+      chatChromeActionVisibility({
+        lane,
+        activeChatId,
+        activeProjectId,
+        historyOpen,
+        returnProjectId,
+      });
     return [
       {
         label: "Open history",
@@ -431,12 +442,12 @@ export function useChatScreenChrome({
         icon: SquarePenIcon,
         onPress: openCompose,
         separateBackground: true,
-        hidden: hideThreadActions,
+        hidden: hideNewChat,
       },
       {
         type: "spacer",
         width: 8,
-        hidden: hideComputer,
+        hidden: hideComputerSpacer,
       },
       {
         label: "Computer",
@@ -452,6 +463,7 @@ export function useChatScreenChrome({
     activeProjectId,
     computerOpen,
     historyOpen,
+    lane,
     openCompose,
     openHistory,
     returnProjectId,

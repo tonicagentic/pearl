@@ -1300,6 +1300,8 @@ export async function searchChatsForUser(
 
   const pattern = `%${escapeIlikePattern(trimmed)}%`;
 
+  const isDurableExpr = sql<boolean>`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`;
+
   const rows = await db
     .select({
       id: chat.id,
@@ -1307,6 +1309,7 @@ export async function searchChatsForUser(
       updatedAt: chat.updatedAt,
       projectId: chat.projectId,
       lastReadAt: chat.lastReadAt,
+      isDurable: isDurableExpr,
       eventText: sql<string | null>`${chatEvent.event}::text`,
       titleMatched: sql<boolean>`${chat.title} ilike ${pattern} escape '\\'`,
     })
@@ -1340,6 +1343,7 @@ export async function searchChatsForUser(
       updatedAt: Date;
       projectId: string | null;
       lastReadAt: Date | null;
+      isDurable: boolean;
       titleMatched: boolean;
       eventText: string | null;
     }
@@ -1359,6 +1363,7 @@ export async function searchChatsForUser(
       updatedAt: row.updatedAt,
       projectId: row.projectId ?? null,
       lastReadAt: row.lastReadAt,
+      isDurable: Boolean(row.isDurable),
       titleMatched: Boolean(row.titleMatched),
       eventText: row.eventText,
     });
@@ -1383,6 +1388,7 @@ export async function searchChatsForUser(
       projectId: row.projectId,
       waitingForInput: presence === "waiting",
       presence,
+      mode: row.isDurable ? "durable" : "quick",
       snippet,
     };
   });

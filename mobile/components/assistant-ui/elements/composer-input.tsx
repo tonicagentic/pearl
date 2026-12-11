@@ -96,9 +96,10 @@ export const COMPOSER_PLACEHOLDER_NAME_MAX = 28;
 
 export function composerPlaceholderForProject(
   name: string | null | undefined,
+  defaultPlaceholder = "Ask Pearl",
 ): string {
   const trimmed = name?.trim();
-  if (!trimmed) return "Ask Pearl";
+  if (!trimmed) return defaultPlaceholder;
   const label =
     trimmed.length > COMPOSER_PLACEHOLDER_NAME_MAX
       ? `${trimmed.slice(0, COMPOSER_PLACEHOLDER_NAME_MAX - 1)}…`
@@ -107,9 +108,10 @@ export function composerPlaceholderForProject(
 }
 
 // The placeholder color is a class to prop mapping that reads the CSSOM, so it applies from the first render after hydration.
-export const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({
-  autoFocus,
-}) => {
+export const DefaultComposerInput: FC<{
+  autoFocus?: boolean;
+  defaultPlaceholder?: string;
+}> = ({ autoFocus, defaultPlaceholder = "Ask Pearl" }) => {
   const hydrated = useHydrated();
   const aui = useAui();
   const storeText = useAuiState((s) => s.composer.text);
@@ -121,13 +123,13 @@ export const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const placeholder = useMemo(() => {
-    if (!activeProjectId) return "Ask Pearl";
+    if (!activeProjectId) return defaultPlaceholder;
     const name = projectsQuery.data?.find(
       (project) => project.id === activeProjectId,
     )?.name;
     // Keep “Message …” once a project is attached, even before the name loads.
-    return composerPlaceholderForProject(name ?? "project");
-  }, [activeProjectId, projectsQuery.data]);
+    return composerPlaceholderForProject(name ?? "project", defaultPlaceholder);
+  }, [activeProjectId, defaultPlaceholder, projectsQuery.data]);
   const expandedHeight = useContext(ComposerInputHeightContext);
   const keyboardHeight = useContext(KeyboardHeightContext);
   const keyboardSpan = useContext(KeyboardSpanContext);

@@ -7,6 +7,7 @@ import {
   HOME_TAB_BAR_ROW,
 } from "@/components/home/home-tab-bar";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import { useStackSearch } from "@/src/use-stack-search";
 
 /** Full chat history list (former home Recents). */
@@ -26,8 +27,13 @@ export function ChatHistoryScreen() {
       }}
     >
       <ChatHistoryContent
-        onOpenChat={() => {
-          router.push("/chat", { withAnchor: true });
+        onOpenChat={(_chatId, chat) => {
+          const mode =
+            chat && isDurableChatListItem(chat) ? "job" : "quick";
+          router.push(
+            { pathname: "/chat", params: { mode } },
+            { withAnchor: true },
+          );
         }}
         search={search}
         showInlineSearch={Platform.OS !== "ios"}

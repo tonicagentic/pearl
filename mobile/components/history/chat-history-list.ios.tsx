@@ -42,6 +42,7 @@ import type { ChatHistorySearchFeed } from "@/components/history/chat-history-ty
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
+import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import {
@@ -78,7 +79,7 @@ export function ChatHistoryListIOS({
   chrome = "page",
   onSeeAll,
 }: {
-  readonly onOpenChat: (chatId: string) => void;
+  readonly onOpenChat: (chatId: string, chat?: ChatListItem) => void;
   readonly actions: HistoryChatActionHandlers;
   readonly search: ChatHistorySearchFeed;
   /** `drawer` = flat plain list; `page` = inset grouped (History route). */
@@ -160,10 +161,13 @@ export function ChatHistoryListIOS({
   );
 
   const openChat = useCallback(
-    (chatId: string) => {
-      void selectChat(chatId).then((selected) => {
-        if (selected) onOpenChat(chatId);
-      });
+    (chat: ChatListItem) => {
+      const durable = isDurableChatListItem(chat);
+      void selectChat(chat.id, { switchToChatTab: !durable }).then(
+        (selected) => {
+          if (selected) onOpenChat(chat.id, chat);
+        },
+      );
     },
     [onOpenChat, selectChat],
   );
@@ -251,7 +255,7 @@ export function ChatHistoryListIOS({
                         ? (projectNames.get(chat.projectId) ?? "Project")
                         : null
                     }
-                    onOpen={() => openChat(chat.id)}
+                    onOpen={() => openChat(chat)}
                     actions={actions}
                     chrome={chrome}
                   />
@@ -311,6 +315,7 @@ function RecentChatRow({
   readonly chrome?: "page" | "drawer";
 }) {
   const presence = chatListPresence(chat);
+  const durable = isDurableChatListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const projectId = chat.projectId ?? null;
   const isDrawer = chrome === "drawer";
@@ -321,7 +326,6 @@ function RecentChatRow({
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
         : null;
-  // Page: idle dots stay invisible (slot reserved). Drawer: no leading dots.
   const statusMark =
     presence === "working" ? (
       <ProgressView
@@ -331,14 +335,23 @@ function RecentChatRow({
           tint(mutedColor),
         ]}
       />
-    ) : (
+    ) : markTint ? (
       <Image
         systemName="circle.fill"
         size={8}
         modifiers={[
           frame({ width: PRESENCE_SLOT, height: PRESENCE_SLOT }),
-          tint(markTint ?? mutedColor),
-          opacity(markTint ? 1 : 0),
+          tint(markTint),
+        ]}
+      />
+    ) : (
+      <Image
+        systemName={durable ? "cpu" : "bubble.left"}
+        size={13}
+        modifiers={[
+          frame({ width: PRESENCE_SLOT, height: PRESENCE_SLOT }),
+          tint(mutedColor),
+          opacity(durable ? 0.95 : 0.65),
         ]}
       />
     );
@@ -363,25 +376,43 @@ function RecentChatRow({
           >
             {chat.title}
           </SwiftText>
-          {!isDrawer && projectName ? (
-            <HStack spacing={4} alignment="center">
-              <Image
-                systemName="folder.fill"
-                size={11}
-                modifiers={[tint(mutedColor)]}
-              />
-              <SwiftText
-                modifiers={[
-                  lineLimit(1),
-                  font({ size: 12 }),
-                  foregroundStyle({
-                    type: "hierarchical",
-                    style: "secondary",
-                  }),
-                ]}
-              >
-                {projectName}
-              </SwiftText>
+          {!isDrawer && (durable || projectName) ? (
+            <HStack spacing={6} alignment="center">
+              {durable ? (
+                <SwiftText
+                  modifiers={[
+                    lineLimit(1),
+                    font({ size: 12 }),
+                    foregroundStyle({
+                      type: "hierarchical",
+                      style: "secondary",
+                    }),
+                  ]}
+                >
+                  Agent
+                </SwiftText>
+              ) : null}
+              {projectName ? (
+                <HStack spacing={4} alignment="center">
+                  <Image
+                    systemName="folder.fill"
+                    size={11}
+                    modifiers={[tint(mutedColor)]}
+                  />
+                  <SwiftText
+                    modifiers={[
+                      lineLimit(1),
+                      font({ size: 12 }),
+                      foregroundStyle({
+                        type: "hierarchical",
+                        style: "secondary",
+                      }),
+                    ]}
+                  >
+                    {projectName}
+                  </SwiftText>
+                </HStack>
+              ) : null}
             </HStack>
           ) : null}
         </VStack>

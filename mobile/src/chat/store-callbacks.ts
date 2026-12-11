@@ -437,9 +437,19 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           activeProjectIdRef.current = binding.projectId;
           setActiveProjectIdState(binding.projectId);
         }
-        // Durable eve threads belong in the Jobs inbox, never in quick-chat
-        // Drawer History — strip if an id somehow existed there.
-        setChats((current) => current.filter((chat) => chat.id !== created.id));
+        if (!binding.builtinSpecialistKey) {
+          setChats((current) => [
+            {
+              ...created,
+              projectId: binding.projectId,
+              remoteAgentId,
+              waitingForInput: false,
+              presence: "working" as const,
+              mode: "durable" as const,
+            },
+            ...current.filter((chat) => chat.id !== created.id),
+          ]);
+        }
       } else {
         const limit = await limitPromise;
         if (!limit.allowed) {

@@ -4,12 +4,12 @@ import {
   HomeIcon,
   LibraryIcon,
   ListTodoIcon,
-  MessageSquareIcon,
   TargetIcon,
   WalletIcon,
   ZapIcon,
   type LucideIcon,
 } from "lucide-react-native";
+import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import { usePathname } from "expo-router";
 
 import {
@@ -40,7 +40,7 @@ type DrawerRow = TabRow | RouteRow;
 /** Home tabs, then the destinations that live under More. */
 const ROWS: readonly DrawerRow[] = [
   { kind: "tab", label: "Home", page: "chat", Icon: HomeIcon },
-  { kind: "tab", label: "Jobs", page: "jobs", Icon: MessageSquareIcon },
+  { kind: "tab", label: "Jobs", page: "jobs", Icon: JobsLoopIcon },
   { kind: "tab", label: "Goals", page: "goals", Icon: TargetIcon },
   { kind: "route", label: "Projects", href: "/projects", Icon: FolderKanbanIcon },
   { kind: "route", label: "Tasks", href: "/tasks", Icon: ListTodoIcon },

@@ -25,6 +25,7 @@ import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
+import type { ChatListItem } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
 
@@ -55,11 +56,14 @@ export function DrawerPanel({
     closePearlDrawer();
   }, [navigation, closePearlDrawer]);
   const openChatFromDrawer = useCallback(
-    async (chatId: string) => {
+    async (chatId: string, chat?: ChatListItem) => {
       // Close immediately via drawerContent navigation (hook close can miss
       // here), then select + route.
       closeDrawer();
-      await onSelectChatFromDrawer(chatId);
+      await onSelectChatFromDrawer(
+        chatId,
+        chat?.mode ? { mode: chat.mode } : undefined,
+      );
     },
     [closeDrawer, onSelectChatFromDrawer],
   );

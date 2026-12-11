@@ -13,7 +13,9 @@ import { router, useNavigation } from "expo-router";
 import { useDrawerStatus } from "expo-router/drawer";
 import * as Haptics from "expo-haptics";
 
+import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import { useActiveChat, useChatList } from "@/src/chat-context";
+import type { ChatListMode } from "@/src/chats-client";
 
 type DrawerNav = {
   openDrawer?: () => void;
@@ -144,7 +146,7 @@ export function usePearlDrawer() {
     throw new Error("usePearlDrawer must be used within PearlDrawerProvider");
   }
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { reloadChats } = useChatList();
+  const { chats, reloadChats } = useChatList();
   const { selectChat } = useActiveChat();
 
   const openDrawer = useCallback(() => {
@@ -166,16 +168,29 @@ export function usePearlDrawer() {
   }, [navigation]);
 
   const onSelectChatFromDrawer = useCallback(
-    async (chatId: string) => {
-      const ok = await selectChat(chatId);
+    async (chatId: string, options?: { readonly mode?: ChatListMode }) => {
+      const matched = chats.find((row) => row.id === chatId);
+      const durable =
+        options?.mode === "durable" ||
+        (options?.mode !== "quick" &&
+          matched != null &&
+          isDurableChatListItem(matched));
+      const ok = await selectChat(chatId, { switchToChatTab: !durable });
       if (!ok) return;
       closeDrawer();
+      if (durable) {
+        router.push({
+          pathname: "/chat",
+          params: { mode: "job" },
+        });
+        return;
+      }
       ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.
       router.navigate("/");
     },
-    [closeDrawer, ctx, selectChat],
+    [chats, closeDrawer, ctx, selectChat],
   );
 
   return {
@@ -216,7 +231,7 @@ export function navigateAfterDrawerClose(
 export function usePearlDrawerOptional() {
   const ctx = useContext(PearlDrawerContext);
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { reloadChats } = useChatList();
+  const { chats, reloadChats } = useChatList();
   const { selectChat } = useActiveChat();
 
   const openDrawer = useCallback(() => {
@@ -236,10 +251,26 @@ export function usePearlDrawerOptional() {
     toggleDrawer: openDrawer,
     setHomeChatHandler: ctx.setHomeChatHandler,
     notifyChatSelectedFromDrawer: ctx.notifyChatSelectedFromDrawer,
-    onSelectChatFromDrawer: async (chatId: string) => {
-      const ok = await selectChat(chatId);
+    onSelectChatFromDrawer: async (
+      chatId: string,
+      options?: { readonly mode?: ChatListMode },
+    ) => {
+      const matched = chats.find((row) => row.id === chatId);
+      const durable =
+        options?.mode === "durable" ||
+        (options?.mode !== "quick" &&
+          matched != null &&
+          isDurableChatListItem(matched));
+      const ok = await selectChat(chatId, { switchToChatTab: !durable });
       if (!ok) return;
       closeDrawer();
+      if (durable) {
+        router.push({
+          pathname: "/chat",
+          params: { mode: "job" },
+        });
+        return;
+      }
       ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.

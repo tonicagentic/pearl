@@ -4,7 +4,10 @@
  */
 
 import {
+  chatChromeActionVisibility,
+  composerPlaceholderForLane,
   isAssistantFooterVisible,
+  isDurableChatListItem,
   quickStatusLabelFromMetadata,
   shouldRouteDirectlyToEve,
   shouldTriggerJobHandoff,
@@ -115,5 +118,48 @@ describe("quick-path adapter guards", () => {
     expect(second[0]?.createdAt).toBe(first[0]?.createdAt);
     expect((first[1]?.metadata?.custom as Record<string, unknown>)?.waiting).toBe(true);
     expect((second[1]?.metadata?.custom as Record<string, unknown>)?.streaming).toBe(true);
+  });
+
+  test("durable sessions use 'Message agent' placeholder and hide drawer + new chat chrome actions", () => {
+    expect(composerPlaceholderForLane("durable")).toBe("Message agent");
+    expect(composerPlaceholderForLane("quick")).toBe("Ask Pearl");
+
+    expect(
+      chatChromeActionVisibility({
+        lane: "durable",
+        activeChatId: "chat-1",
+        activeProjectId: null,
+        historyOpen: false,
+        returnProjectId: null,
+      }),
+    ).toEqual({
+      hideHistory: true,
+      hideNewChat: true,
+      hideComputer: false,
+      hideComputerSpacer: true,
+    });
+
+    expect(
+      chatChromeActionVisibility({
+        lane: "quick",
+        activeChatId: "chat-1",
+        activeProjectId: null,
+        historyOpen: false,
+        returnProjectId: null,
+      }),
+    ).toEqual({
+      hideHistory: false,
+      hideNewChat: false,
+      hideComputer: false,
+      hideComputerSpacer: false,
+    });
+  });
+
+  test("isDurableChatListItem distinguishes durable sessions from quick chats", () => {
+    expect(isDurableChatListItem({ mode: "durable" })).toBe(true);
+    expect(isDurableChatListItem({ mode: "quick" })).toBe(false);
+    expect(isDurableChatListItem({ isAutomation: true })).toBe(true);
+    expect(isDurableChatListItem({ remoteAgentId: "agent-1" })).toBe(true);
+    expect(isDurableChatListItem({})).toBe(false);
   });
 });

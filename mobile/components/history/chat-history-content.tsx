@@ -17,7 +17,12 @@ import {
 } from "react-native";
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
-import { EllipsisIcon, FolderIcon, ListIcon } from "lucide-react-native";
+import {
+  EllipsisIcon,
+  FolderIcon,
+  ListIcon,
+  MessageCircleIcon,
+} from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { ChatHistoryListIOS } from "@/components/history/chat-history-list";
@@ -31,6 +36,7 @@ import {
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { Icon } from "@/components/ui/icon";
+import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
@@ -38,6 +44,7 @@ import {
 import { SearchField } from "@/components/ui/text-field";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
+import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   getChat,
@@ -83,7 +90,7 @@ export function ChatHistoryContent({
   contentBottomInset = 0,
   onScroll,
 }: {
-  readonly onOpenChat: (chatId: string) => void;
+  readonly onOpenChat: (chatId: string, chat?: ChatListItem) => void;
   readonly search?: ReturnType<typeof useStackSearch>;
   readonly showInlineSearch?: boolean;
   readonly chrome?: "page" | "drawer";
@@ -162,6 +169,7 @@ export function ChatHistoryContent({
               projectId: hit.projectId,
               waitingForInput: hit.waitingForInput,
               presence: hit.presence,
+              ...(hit.mode ? { mode: hit.mode } : {}),
             })),
           );
           setSearchError(null);
@@ -388,7 +396,7 @@ export function ChatHistoryListAndroid({
   contentBottomInset = 0,
   onScroll,
 }: {
-  readonly onOpenChat: (chatId: string) => void;
+  readonly onOpenChat: (chatId: string, chat?: ChatListItem) => void;
   readonly actions: HistoryChatActionHandlers;
   readonly search: ChatHistorySearchFeed;
   readonly chrome?: "page" | "drawer";
@@ -484,9 +492,12 @@ export function ChatHistoryListAndroid({
   const renderChatItem = useCallback(
     ({ item: chat }: { item: ChatListItem }) => {
       const open = () => {
-        void selectChat(chat.id).then((selected) => {
-          if (selected) onOpenChat(chat.id);
-        });
+        const durable = isDurableChatListItem(chat);
+        void selectChat(chat.id, { switchToChatTab: !durable }).then(
+          (selected) => {
+            if (selected) onOpenChat(chat.id, chat);
+          },
+        );
       };
       if (isDrawer) {
         return (
@@ -657,6 +668,7 @@ function HistoryChatRowAndroid({
   readonly onLongPress?: () => void;
 }) {
   const presence = chatListPresence(chat);
+  const durable = isDurableChatListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const markColor =
     presence === "waiting"
@@ -664,48 +676,47 @@ function HistoryChatRowAndroid({
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
         : null;
+  const baseA11y = chatPresenceAccessibilityLabel(chat.title, presence);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={chatPresenceAccessibilityLabel(chat.title, presence)}
+      accessibilityLabel={`${baseA11y}, ${durable ? "durable session" : "quick chat"}`}
       className={`min-h-12 flex-row items-center gap-2.5 rounded-lg px-3 ${selected ? "bg-muted/50" : ""}`}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
     >
-      {presence === "working" ? (
-        <View
-          style={{
-            width: MATRIX_DOT_LOADER_SIZE,
-            height: MATRIX_DOT_LOADER_SIZE,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <MatrixDotLoader baseColor={mutedDot} />
-        </View>
-      ) : (
-        <View
-          style={{
-            width: MATRIX_DOT_LOADER_SIZE,
-            height: MATRIX_DOT_LOADER_SIZE,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {markColor ? (
-            <View
-              className="rounded-full"
-              style={{
-                width: 8,
-                height: 8,
-                backgroundColor: markColor,
-              }}
-            />
-          ) : null}
-        </View>
-      )}
+      <View className="relative size-6 items-center justify-center">
+        {presence === "working" ? (
+          <View
+            style={{
+              width: MATRIX_DOT_LOADER_SIZE,
+              height: MATRIX_DOT_LOADER_SIZE,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <MatrixDotLoader baseColor={mutedDot} />
+          </View>
+        ) : durable ? (
+          <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
+            <Icon as={JobsLoopIcon} size={13} className="text-foreground" />
+          </View>
+        ) : (
+          <Icon
+            as={MessageCircleIcon}
+            size={15}
+            className="text-muted-foreground/75"
+          />
+        )}
+        {presence !== "working" && markColor ? (
+          <View
+            className="border-background absolute -right-0.5 -top-0.5 size-2.5 rounded-full border"
+            style={{ backgroundColor: markColor }}
+          />
+        ) : null}
+      </View>
       <View className="min-w-0 flex-1">
         <Text className="text-base text-foreground" numberOfLines={1}>
           {chat.title}
@@ -723,6 +734,13 @@ function HistoryChatRowAndroid({
           </View>
         ) : null}
       </View>
+      {durable ? (
+        <View className="bg-foreground/[0.07] shrink-0 rounded-md px-1.5 py-0.5">
+          <Text className="text-[11px] font-medium text-muted-foreground">
+            Agent
+          </Text>
+        </View>
+      ) : null}
       {when ? (
         <Text className="shrink-0 text-xs text-muted-foreground">{when}</Text>
       ) : null}

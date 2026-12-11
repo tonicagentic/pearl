@@ -4,14 +4,19 @@ import {
   View,
   type GestureResponderEvent,
 } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import {
+  MessageCircleIcon,
+  type LucideIcon,
+} from "lucide-react-native";
 
 import { Icon } from "@/components/ui/icon";
+import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
 } from "@/components/ui/matrix-dot-loader";
 import { Text } from "@/components/ui/text";
+import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
@@ -109,6 +114,7 @@ export function DrawerChatRow({
   readonly onLongPress?: () => void;
 }) {
   const presence = chatListPresence(chat);
+  const durable = isDurableChatListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const selectedBg = usePearlDrawerSelectedBackground();
   const pressWash = usePearlPressWash();
@@ -118,12 +124,14 @@ export function DrawerChatRow({
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
         : null;
+  const baseA11y = chatPresenceAccessibilityLabel(chat.title, presence);
+  const accessibilityLabel = `${baseA11y}, ${durable ? "durable session" : "quick chat"}`;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={chatPresenceAccessibilityLabel(chat.title, presence)}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
@@ -136,7 +144,7 @@ export function DrawerChatRow({
             : "transparent",
       })}
     >
-      <View className="size-6 items-center justify-center">
+      <View className="relative size-6 items-center justify-center">
         {presence === "working" ? (
           <View
             className="items-center justify-center"
@@ -147,9 +155,20 @@ export function DrawerChatRow({
           >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
-        ) : markColor ? (
+        ) : durable ? (
+          <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
+            <Icon as={JobsLoopIcon} size={13} className="text-foreground" />
+          </View>
+        ) : (
+          <Icon
+            as={MessageCircleIcon}
+            size={15}
+            className="text-muted-foreground/75"
+          />
+        )}
+        {presence !== "working" && markColor ? (
           <View
-            className="size-2 rounded-full"
+            className="border-background absolute -right-0.5 -top-0.5 size-2.5 rounded-full border"
             style={{ backgroundColor: markColor }}
           />
         ) : null}
@@ -161,6 +180,19 @@ export function DrawerChatRow({
       >
         {chat.title}
       </Text>
+      {durable ? (
+        <View className="bg-foreground/[0.07] shrink-0 rounded-md px-1.5 py-0.5">
+          <Text
+            variant="caption"
+            tone="muted"
+            weight="medium"
+            className="text-[11px] leading-[13px]"
+            numberOfLines={1}
+          >
+            Agent
+          </Text>
+        </View>
+      ) : null}
       {when ? (
         <Text
           variant="secondary"

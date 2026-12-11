@@ -13,12 +13,11 @@ import * as Haptics from "expo-haptics";
 import {
   ChevronRightIcon,
   ClockIcon,
-  MessageSquarePlusIcon,
-  SparklesIcon,
   ZapIcon,
 } from "lucide-react-native";
 
 import { Icon } from "@/components/ui/icon";
+import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
@@ -206,7 +205,7 @@ export function JobsHubBody({
         <View className="flex-1 items-center justify-center px-8 pb-16">
           <View className="bg-muted mb-4 size-14 items-center justify-center rounded-full">
             <Icon
-              as={MessageSquarePlusIcon}
+              as={JobsLoopIcon}
               size={26}
               className="text-foreground"
             />
@@ -283,7 +282,7 @@ export function JobsHubBody({
               }
             >
               <Icon
-                as={isAutomation ? ZapIcon : SparklesIcon}
+                as={isAutomation ? ZapIcon : JobsLoopIcon}
                 size={20}
                 className={
                   isAutomation ? "text-amber-600 dark:text-amber-400" : "text-foreground"

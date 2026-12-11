@@ -109,6 +109,8 @@ export type ComposerDockProps = {
   conversationId?: string | null;
   /** Added to the closed dock so it clears the empty-home tab bar. */
   bottomExtra?: number;
+  /** Default composer placeholder when no project is attached. */
+  composerPlaceholder?: string;
 };
 
 /** Floating composer inset; lives under `IosKeyboardLayout` so it can track the keyboard. */
@@ -120,6 +122,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   focusNewChatKey,
   conversationId,
   bottomExtra = 0,
+  composerPlaceholder,
 }) => {
   const insets = useSafeAreaInsets();
   const keyboardHeight = useContext(KeyboardHeightContext);
@@ -255,6 +258,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
         conversationId={conversationId}
         textReplyPending={textReplyPending}
         hitlPending={hitlActive}
+        composerPlaceholder={composerPlaceholder}
       />
     </Animated.View>
   );
@@ -266,12 +270,14 @@ const Composer: FC<{
   conversationId?: string | null;
   textReplyPending?: boolean;
   hitlPending?: boolean;
+  composerPlaceholder?: string;
 }> = ({
   autoFocus,
   focusNewChatKey,
   conversationId = null,
   textReplyPending = false,
   hitlPending = false,
+  composerPlaceholder,
 }) => {
   const { ComposerInput = DefaultComposerInput } = useContext(
     ThreadComponentsContext,
@@ -568,7 +574,11 @@ const Composer: FC<{
                 }}
               />
               <ComposerAttachments conversationId={conversationId} />
-              <ComposerInput key={focusNewChatKey} autoFocus={autoFocus} />
+              <ComposerInput
+                key={focusNewChatKey}
+                autoFocus={autoFocus}
+                defaultPlaceholder={composerPlaceholder}
+              />
               <View className="aui-composer-action-wrapper flex-row items-center justify-between">
                 <View className="flex-row items-center gap-1">
                   <ComposerAddAttachment
@@ -682,6 +692,7 @@ const Composer: FC<{
                       <ComposerInput
                         key={focusNewChatKey}
                         autoFocus={autoFocus}
+                        defaultPlaceholder={composerPlaceholder}
                       />
                     </Animated.View>
                   </View>

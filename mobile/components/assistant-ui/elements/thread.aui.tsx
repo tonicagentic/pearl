@@ -218,6 +218,8 @@ export type ThreadProps = {
    * bar. Zero on threads and every screen that is not that home tab.
    */
   composerBottomExtra?: number | undefined;
+  /** Default placeholder when no project is attached (e.g. "Message agent"). */
+  composerPlaceholder?: string | undefined;
 };
 
 /** Distance from the end that counts as “pinned” for follow + the FAB. */
@@ -480,6 +482,7 @@ export const Thread: FC<ThreadProps> = ({
   textReplyPending = false,
   signupBlocked = false,
   composerBottomExtra = 0,
+  composerPlaceholder,
 }) => {
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -820,6 +823,7 @@ export const Thread: FC<ThreadProps> = ({
                 focusNewChatKey={focusNewChatKey}
                 conversationId={conversationId}
                 bottomExtra={composerBottomExtra}
+                composerPlaceholder={composerPlaceholder}
               />
             </WalkthroughHost>
           </View>

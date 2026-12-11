@@ -191,13 +191,12 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     if (!silent) setChatsLoading(true);
 
     try {
-      const page = await listChats(null, { mode: "quick" });
+      const page = await listChats(null);
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
-      const quickOnly = page.chats.filter((row) => row.mode !== "durable");
       setChats((current) =>
         applyChatListPage({
           current,
-          page: quickOnly,
+          page: page.chats,
           silent,
         }),
       );
@@ -231,9 +230,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setChatsLoading(true);
 
     try {
-      const page = await listChats(cursor, { mode: "quick" });
-      const quickOnly = page.chats.filter((row) => row.mode !== "durable");
-      setChats((current) => appendChatListPage(current, quickOnly));
+      const page = await listChats(cursor);
+      setChats((current) => appendChatListPage(current, page.chats));
       setCursor(page.nextCursor);
       setChatsError(null);
     } catch {
@@ -319,6 +317,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
             builtinSpecialistKey: null,
             waitingForInput: false,
             presence: "idle" as const,
+            mode: "quick" as const,
           },
           ...current,
         ];

@@ -12,10 +12,10 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   HomeIcon,
   LayoutGridIcon,
-  MessageSquareIcon,
   TargetIcon,
   type LucideIcon,
 } from "lucide-react-native";
+import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -65,7 +65,7 @@ type TabDef = {
 
 const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
-  { key: "jobs", label: "Jobs", Icon: MessageSquareIcon },
+  { key: "jobs", label: "Jobs", Icon: JobsLoopIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "More", Icon: LayoutGridIcon },
 ];

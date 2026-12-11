@@ -38,6 +38,7 @@ import {
   type JobHandoffRequest,
 } from "@/components/chat/use-chat-send-pipeline";
 import { useChatScreenChrome } from "@/components/chat/use-chat-screen-chrome";
+import { composerPlaceholderForLane } from "@/src/chat/chat-lane";
 
 /**
  * Nested chat thread (route `/chat`): assistant-ui Thread over the eve session.
@@ -145,6 +146,7 @@ export function ChatScreen({
 
   const chrome = useChatScreenChrome({
     embedded,
+    lane,
     chromeRevealed,
     returnProjectId,
     returnEntryFrom,
@@ -478,6 +480,7 @@ export function ChatScreen({
       signupOpen={chrome.signupOpen}
       setSignupOpen={chrome.setSignupOpen}
       composerBottomExtra={composerBottomExtra}
+      composerPlaceholder={composerPlaceholderForLane(lane)}
     />
   );
 

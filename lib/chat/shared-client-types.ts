@@ -38,6 +38,7 @@ export type ChatSearchHit = {
   readonly projectId: string | null;
   readonly waitingForInput: boolean;
   readonly presence: ChatPresence;
+  readonly mode?: ChatListMode;
   readonly snippet: string | null;
 };
 
