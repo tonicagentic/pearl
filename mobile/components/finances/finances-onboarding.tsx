@@ -1,22 +1,59 @@
 import { useState } from "react";
 import { View } from "react-native";
+import {
+  BarChart3Icon,
+  LandmarkIcon,
+  TagsIcon,
+} from "lucide-react-native";
 
 import { FinancesAccountsPanel } from "@/components/finances/finances-accounts-screen";
 import { FinancesConnectionsPanel } from "@/components/finances/finances-connections-screen";
 import { Button } from "@/components/ui/button";
+import { FinancesIllustration } from "@/components/ui/hub-empty-illustrations";
+import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Text } from "@/components/ui/text";
 
-type OnboardingStep = "connect" | "chart";
+type OnboardingStep = "intro" | "connect" | "chart";
 
 /**
- * First-run Finances flow: connect a bank via Plaid, review the chart of
- * accounts, then hand off to the Spend hub.
+ * First-run Finances flow: explain how Finances works, connect a bank via Plaid,
+ * review the chart of accounts, then hand off to the Spend hub.
  */
 export function FinancesOnboarding({
-  onComplete }: {
+  onComplete,
+}: {
   readonly onComplete: () => void;
 }) {
-  const [step, setStep] = useState<OnboardingStep>("connect");
+  const [step, setStep] = useState<OnboardingStep>("intro");
+
+  if (step === "intro") {
+    return (
+      <HubEmptyState
+        graphic={<FinancesIllustration />}
+        title="Understand your money"
+        description="Connect your accounts to track spending, bills, and cash flow automatically."
+        points={[
+          {
+            icon: LandmarkIcon,
+            text: "Link checking, savings, and credit cards securely through Plaid.",
+          },
+          {
+            icon: TagsIcon,
+            text: "Transactions are auto-categorized against your personal chart of accounts.",
+          },
+          {
+            icon: BarChart3Icon,
+            text: "See monthly spend breakdowns, recurring bills, and trends at a glance.",
+          },
+        ]}
+        action={{
+          label: "Connect accounts",
+          onPress: () => setStep("connect"),
+        }}
+        className="px-2 py-4"
+      />
+    );
+  }
 
   if (step === "chart") {
     return (
@@ -25,7 +62,6 @@ export function FinancesOnboarding({
           <Text
             variant="caption"
             weight="medium"
- 
             tone="muted"
           >
             Step 2 of 2
@@ -58,7 +94,6 @@ export function FinancesOnboarding({
         <Text
           variant="caption"
           weight="medium"
- 
           tone="muted"
         >
           Step 1 of 2
@@ -74,6 +109,12 @@ export function FinancesOnboarding({
       <FinancesConnectionsPanel
         hideHeader
         onLinked={() => setStep("chart")}
+      />
+      <Button
+        label="Back"
+        variant="secondary"
+        size="inline"
+        onPress={() => setStep("intro")}
       />
     </View>
   );

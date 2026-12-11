@@ -46,6 +46,7 @@ import {
   statusMeta,
 } from "@/components/projects/project-property-meta";
 import { PropertyOptionSheet } from "@/components/projects/property-option-sheet";
+import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { CreateTaskModal } from "@/components/tasks/create-task-modal";
 import {
   HorizontalPillSubnav,
@@ -248,6 +249,7 @@ function ProjectDetailScreenInner({
   const [saving, setSaving] = useState(false);
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [createGoalOpen, setCreateGoalOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
   const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
     useEntityDetailChrome<ProjectTab>("overview");
@@ -536,7 +538,15 @@ function ProjectDetailScreenInner({
     );
   }, [leaveProject, projectId]);
 
-  const promptNewGoal = useCallback(() => {
+  const openCreateGoal = useCallback(() => {
+    if (isAnonymous) {
+      router.push("/sign-in");
+      return;
+    }
+    setCreateGoalOpen(true);
+  }, [isAnonymous]);
+
+  const planGoalWithPearl = useCallback(() => {
     startGoalChat({
       isAnonymous,
       startNewChatWithMessage,
@@ -796,7 +806,7 @@ function ProjectDetailScreenInner({
       {
         label: "Add goal",
         systemImage: "target",
-        onPress: promptNewGoal,
+        onPress: openCreateGoal,
       },
       {
         label: "Add document",
@@ -804,7 +814,7 @@ function ProjectDetailScreenInner({
         onPress: createNote,
       },
     ],
-    [createNote, promptNewGoal, promptNewUpdate],
+    [createNote, openCreateGoal, promptNewUpdate],
   );
 
   const toggleGoal = useCallback(
@@ -1443,7 +1453,7 @@ function ProjectDetailScreenInner({
             goalHref={
               entryFrom === "overview" ? overviewGoalHref : drawerGoalHref
             }
-            onAdd={promptNewGoal}
+            onAdd={openCreateGoal}
             onToggle={toggleGoal}
             onDelete={(goal) => {
               void deleteProjectGoalRequest(projectId, goal.id)
@@ -1706,6 +1716,40 @@ function ProjectDetailScreenInner({
         }}
         open={createTaskOpen}
         projectId={projectId}
+      />
+
+      <CreateGoalModal
+        open={createGoalOpen}
+        onClose={() => setCreateGoalOpen(false)}
+        projectId={projectId}
+        projectName={workspace?.project.name ?? (name || null)}
+        onPlanWithPearl={planGoalWithPearl}
+        onCreated={(created) => {
+          setWorkspace((current) =>
+            current
+              ? {
+                  ...current,
+                  goals: [
+                    {
+                      id: created.id,
+                      projectId: created.projectId ?? projectId,
+                      title: created.title,
+                      status: created.status,
+                      progressStatus: created.progressStatus,
+                      targetDate: created.targetDate,
+                      notes: created.notes,
+                      createdAt: created.createdAt,
+                      updatedAt: created.updatedAt,
+                    },
+                    ...current.goals.filter((row) => row.id !== created.id),
+                  ],
+                }
+              : current,
+          );
+          if (!isTempId(created.id)) {
+            void reload();
+          }
+        }}
       />
 
       <EntityChatComposeSheet

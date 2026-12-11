@@ -86,7 +86,6 @@ export function isEditorPath(pathname: string): boolean {
   if (/^\/notes\/[^/]+/.test(path)) return true;
   if (/^\/note\/[^/]+/.test(path)) return true;
   if (/^\/goals\/note\/[^/]+/.test(path)) return true;
-  if (/^\/tasks\/(?!list(?:\/|$))[^/]+/.test(path)) return true;
   if (/^\/projects\/[^/]+\/notes\/[^/]+/.test(path)) return true;
   if (/^\/projects\/[^/]+\/files\/[^/]+/.test(path)) return true;
   return false;

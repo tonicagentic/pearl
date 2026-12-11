@@ -1,8 +1,12 @@
 import { useCallback, useDeferredValue, useMemo } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useFocusEffect } from "expo-router";
-import { FolderIcon } from "lucide-react-native";
+import {
+  FileTextIcon,
+  FolderKanbanIcon,
+  SparklesIcon,
+} from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
@@ -10,6 +14,8 @@ import { ProjectListRow } from "@/components/projects/project-list-row";
 import { groupProjectsByStatus } from "@/components/projects/project-list-sections";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
+import { ProjectsIllustration } from "@/components/ui/hub-empty-illustrations";
+import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -185,23 +191,55 @@ export function ProjectsHubBody({
   }
 
   if (isEmpty && !searchActive) {
-    return (
-      <View className={scrollable ? "flex-1" : undefined}>
+    const emptyContent = (
+      <>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         {banner}
-        <EmptyState
-          icon={FolderIcon}
+        <HubEmptyState
+          graphic={<ProjectsIllustration />}
           title="No projects yet"
-          description="Organize your work, goals, and chats into projects."
+          description="Dedicated workspaces for ongoing areas of your life or work, with shared context."
+          points={[
+            {
+              icon: FolderKanbanIcon,
+              text: "Keep goals, tasks, documents, and chats organized in one place.",
+            },
+            {
+              icon: FileTextIcon,
+              text: "Add shared instructions, Library files, links, and code repos.",
+            },
+            {
+              icon: SparklesIcon,
+              text: "Pearl automatically brings project context into every chat inside it.",
+            },
+          ]}
           action={
             onCreatePress
-              ? { label: "New Project", onPress: onCreatePress }
+              ? { label: "New project", onPress: onCreatePress }
               : undefined
           }
-          variant="hub"
         />
-      </View>
+      </>
     );
+
+    if (scrollable) {
+      return (
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingBottom:
+              contentBottom ?? hubListContentBottom({ withFab: false }),
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          {emptyContent}
+        </ScrollView>
+      );
+    }
+
+    return <View>{emptyContent}</View>;
   }
 
   if (scrollable) {

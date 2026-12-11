@@ -17,9 +17,13 @@ import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 export function HomeOverviewHub({
   page,
   onStartNewJob,
+  onCreateGoal,
+  onPlanGoalWithPearl,
 }: {
   readonly page: Extract<HomeOverviewPage, "jobs" | "goals">;
   readonly onStartNewJob?: () => void;
+  readonly onCreateGoal?: () => void;
+  readonly onPlanGoalWithPearl?: () => void;
 }) {
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -35,6 +39,8 @@ export function HomeOverviewHub({
           scrollable
           contentBottom={bottom}
           goalHref={overviewGoalHref}
+          onCreateGoal={onCreateGoal}
+          onPlanWithPearl={onPlanGoalWithPearl}
         />
       )}
     </View>

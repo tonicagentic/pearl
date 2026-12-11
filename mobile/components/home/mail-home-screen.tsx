@@ -48,6 +48,7 @@ import {
 import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
 import { FirstRunCard } from "@/components/home/first-run-card";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
+import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
@@ -107,6 +108,7 @@ export function MailHomeScreen() {
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
+  const [createGoalOpen, setCreateGoalOpen] = useState(false);
   const homeFocusedRef = useRef(false);
   const billingReadyRef = useRef(billingReady);
   billingReadyRef.current = billingReady;
@@ -318,7 +320,15 @@ export function MailHomeScreen() {
     ]);
   }, [activeChatId, deleteChat]);
 
-  const createGoal = useCallback(() => {
+  const openCreateGoal = useCallback(() => {
+    if (isAnonymous) {
+      router.push("/sign-in");
+      return;
+    }
+    setCreateGoalOpen(true);
+  }, [isAnonymous]);
+
+  const planGoalWithPearl = useCallback(() => {
     startGoalChat({
       isAnonymous,
       startNewChatWithMessage,
@@ -484,7 +494,7 @@ export function MailHomeScreen() {
         label: "New goal",
         systemImage: "plus",
         icon: PlusIcon,
-        onPress: createGoal,
+        onPress: openCreateGoal,
         hidden: !onGoalsTab || isAnonymous,
       },
       {
@@ -510,10 +520,10 @@ export function MailHomeScreen() {
       },
     ];
   }, [
-    createGoal,
     isAnonymous,
     onGoalsTab,
     onJobsTab,
+    openCreateGoal,
     openLiveVoice,
     openNewChat,
     openNewJob,
@@ -570,6 +580,8 @@ export function MailHomeScreen() {
                     <HomeOverviewHub
                       page={onJobsTab ? "jobs" : "goals"}
                       onStartNewJob={openNewJob}
+                      onCreateGoal={openCreateGoal}
+                      onPlanGoalWithPearl={planGoalWithPearl}
                     />
                   </Animated.View>
                 ) : onMoreTab ? (
@@ -617,6 +629,11 @@ export function MailHomeScreen() {
                 );
               });
             }}
+          />
+          <CreateGoalModal
+            open={createGoalOpen}
+            onClose={() => setCreateGoalOpen(false)}
+            onPlanWithPearl={planGoalWithPearl}
           />
         </ScreenChrome>
         {liveOpen ? (

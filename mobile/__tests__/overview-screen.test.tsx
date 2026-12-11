@@ -134,7 +134,7 @@ describe("Overview screen UI", () => {
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
     expect(screen.queryByText("Jobs body")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
-    // Tasks lives in More, not on the home surface.
+    // Unified Tasks view was removed from mobile.
     expect(screen.queryByText("Tasks")).toBeNull();
   });
 
@@ -158,16 +158,17 @@ describe("Overview screen UI", () => {
 
     fireEvent.press(screen.getByRole("button", { name: "More" }));
     await waitFor(() => {
-      expect(screen.getByText("Tasks")).toBeTruthy();
+      expect(screen.getByText("Projects")).toBeTruthy();
     });
     expect(screen.getByText("Automations")).toBeTruthy();
     expect(screen.getByText("Library")).toBeTruthy();
-    // Custom agents and specialists were removed from mobile More.
+    // Unified Tasks and custom agents were removed from mobile More.
+    expect(screen.queryByText("Tasks")).toBeNull();
     expect(screen.queryByText("Agents")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
 
-    fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
-    expect(mockNavigate).toHaveBeenCalledWith("/tasks");
+    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/projects");
   });
 });
 

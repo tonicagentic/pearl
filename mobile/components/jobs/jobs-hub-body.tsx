@@ -13,9 +13,13 @@ import * as Haptics from "expo-haptics";
 import {
   ChevronRightIcon,
   ClockIcon,
+  FileSearchIcon,
+  RepeatIcon,
   ZapIcon,
 } from "lucide-react-native";
 
+import { JobsIllustration } from "@/components/ui/hub-empty-illustrations";
+import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Icon } from "@/components/ui/icon";
 import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import { Text } from "@/components/ui/text";
@@ -202,47 +206,31 @@ export function JobsHubBody({
         />
       )}
       ListEmptyComponent={
-        <View className="flex-1 items-center justify-center px-8 pb-16">
-          <View className="bg-muted mb-4 size-14 items-center justify-center rounded-full">
-            <Icon
-              as={JobsLoopIcon}
-              size={26}
-              className="text-foreground"
-            />
-          </View>
-          <Text variant="title" className="text-center text-lg font-semibold">
-            No jobs yet
-          </Text>
-          <Text
-            variant="secondary"
-            tone="muted"
-            className="mt-1.5 text-center leading-5"
-          >
-            Start a durable thread with Pearl for longer tasks, files,
-            approvals, and scheduled runs.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="New job"
-            onPress={handleNewJob}
-            className="bg-primary mt-5 rounded-full px-5 py-2.5 active:opacity-85"
-          >
-            <Text className="text-primary-foreground text-[15px] font-medium">
-              New job
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Manage schedules"
-            onPress={handleSchedules}
-            className="mt-3 flex-row items-center gap-1.5 px-3 py-1.5 active:opacity-70"
-          >
-            <Icon as={ClockIcon} size={15} className="text-muted-foreground" />
-            <Text variant="secondary" tone="muted">
-              Manage schedules
-            </Text>
-          </Pressable>
-        </View>
+        <HubEmptyState
+          graphic={<JobsIllustration />}
+          title="No jobs yet"
+          description="Durable threads where Pearl works in the background on longer multi-step requests."
+          points={[
+            {
+              icon: FileSearchIcon,
+              text: "Tackle deep research, files, and multi-step work without waiting on screen.",
+            },
+            {
+              icon: ZapIcon,
+              text: "Pearl pauses for your approval when an action needs a quick confirmation.",
+            },
+            {
+              icon: RepeatIcon,
+              text: "Run recurring tasks automatically on a schedule with Automations.",
+            },
+          ]}
+          action={{ label: "New job", onPress: handleNewJob }}
+          secondaryAction={{
+            label: "Manage schedules",
+            icon: ClockIcon,
+            onPress: handleSchedules,
+          }}
+        />
       }
       ListFooterComponent={
         jobsQuery.isFetchingNextPage ? (

@@ -25,7 +25,7 @@ export const TaskRow = memo(function TaskRow({
   readonly onUpdated?: (issue: IssueDto) => void;
   readonly index?: number;
   /**
-   * Native stack path for this row. Defaults to `/tasks/[id]`.
+   * Native stack path for this row. Defaults to `/task/[id]`.
    * Goal/project tabs pass a sibling-stack href so back stays local.
    */
   readonly detailHref?: string;
@@ -43,7 +43,7 @@ export const TaskRow = memo(function TaskRow({
 
   const openDetail = () => {
     const href =
-      detailHref ?? `/tasks/${encodeURIComponent(issue.id)}`;
+      detailHref ?? `/task/${encodeURIComponent(issue.id)}`;
     router.push(href as never);
   };
 

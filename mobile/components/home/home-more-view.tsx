@@ -5,7 +5,6 @@ import {
   ChevronRightIcon,
   FolderKanbanIcon,
   LibraryIcon,
-  ListTodoIcon,
   WalletIcon,
   ZapIcon,
   type LucideIcon,
@@ -34,12 +33,6 @@ const MORE_CARDS: readonly MoreCard[] = [
     detail: "Areas Pearl is helping you run",
     href: "/projects",
     Icon: FolderKanbanIcon,
-  },
-  {
-    label: "Tasks",
-    detail: "Due today and everything waiting",
-    href: "/tasks",
-    Icon: ListTodoIcon,
   },
   {
     label: "Automations",

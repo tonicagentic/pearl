@@ -18,7 +18,7 @@ describe("focusedNestedStackCanGoBack", () => {
         index: 1,
         routes: [
           { key: "index", name: "index" },
-          { key: "list", name: "list/[bucket]" },
+          { key: "detail", name: "[id]" },
         ],
       }),
     ).toBe(true);
@@ -30,7 +30,7 @@ describe("focusedNestedStackCanGoBack", () => {
         index: 1,
         routes: [
           { key: "index", name: "index" },
-          { key: "list", name: "list/[bucket]" },
+          { key: "detail", name: "[id]" },
         ],
       }),
     ).toBe(true);
@@ -43,8 +43,8 @@ describe("focusedNestedStackCanGoBack", () => {
         index: 0,
         routes: [
           {
-            key: "tasks",
-            name: "tasks",
+            key: "projects",
+            name: "projects",
             state: {
               type: "stack",
               index: 1,
@@ -66,8 +66,8 @@ describe("focusedNestedStackCanGoBack", () => {
         index: 0,
         routes: [
           {
-            key: "tasks",
-            name: "tasks",
+            key: "projects",
+            name: "projects",
             state: {
               type: "stack",
               index: 0,
@@ -87,8 +87,8 @@ describe("focusedNestedStackCanGoBack", () => {
         routes: [
           { key: "home", name: "(home)" },
           {
-            key: "tasks",
-            name: "tasks",
+            key: "projects",
+            name: "projects",
             state: {
               type: "stack",
               index: 0,

@@ -124,11 +124,6 @@ export function drawerSpecialistHref(slug: string): string {
   return `/agents/${encodeURIComponent(slug)}`;
 }
 
-/** Tasks hub detail — system back pops to the tasks list. */
-export function drawerTaskHref(taskId: string): string {
-  return `/tasks/${encodeURIComponent(taskId)}`;
-}
-
 /** Home-stack task push from overview — native slide + system back. */
 export function overviewTaskHref(taskId: string): string {
   return `/task/${encodeURIComponent(taskId)}`;

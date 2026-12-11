@@ -11,14 +11,19 @@ import {
 import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpenIcon,
   DownloadIcon,
+  GitBranchIcon,
   PlusIcon,
+  SparklesIcon,
   Trash2Icon,
 } from "lucide-react-native";
 import * as Sharing from "expo-sharing";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
+import { WikiIllustration } from "@/components/ui/hub-empty-illustrations";
+import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Icon } from "@/components/ui/icon";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -188,6 +193,13 @@ export function WikiScreen() {
     }
   }, [busy]);
 
+  const showEmptyWikiIntro =
+    !trashMode &&
+    !showOfflineEmpty &&
+    !listQuery.isLoading &&
+    hasCachedPages &&
+    pages.length === 0;
+
   return (
     <ScreenChrome
       title={trashMode ? "Wiki trash" : "Wiki"}
@@ -221,6 +233,7 @@ export function WikiScreen() {
       <View style={{ flex: 1, backgroundColor }}>
         <ScrollView
           contentContainerStyle={{
+            flexGrow: showEmptyWikiIntro ? 1 : undefined,
             paddingHorizontal: 16,
             paddingTop: 8,
             paddingBottom: hubListContentBottom({ withFab: false }),
@@ -229,11 +242,13 @@ export function WikiScreen() {
         >
           <OfflineBanner compact className="px-1" />
 
-          <Text variant="secondary" className="px-1">
-            {trashMode
-              ? "Restore pages you moved to trash."
-              : "Personal documentation Pearl can read and propose updates for."}
-          </Text>
+          {!showEmptyWikiIntro ? (
+            <Text variant="secondary" className="px-1">
+              {trashMode
+                ? "Restore pages you moved to trash."
+                : "Personal documentation Pearl can read and propose updates for."}
+            </Text>
+          ) : null}
 
           {!showOfflineEmpty && listQuery.isLoading && pages.length === 0 ? (
             <ActivityIndicator />
@@ -249,7 +264,7 @@ export function WikiScreen() {
             />
           ) : null}
 
-          {!trashMode ? (
+          {!trashMode && !showEmptyWikiIntro ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="New page"
@@ -264,7 +279,31 @@ export function WikiScreen() {
 
           {showOfflineEmpty ? (
             <ErrorState variant="offline" compact />
-          ) : listQuery.isLoading && !hasCachedPages ? null : (
+          ) : listQuery.isLoading && !hasCachedPages ? null : showEmptyWikiIntro ? (
+            <HubEmptyState
+              graphic={<WikiIllustration />}
+              title="Your personal wiki"
+              description="Structured markdown docs for notes, guides, and decisions you want to keep."
+              points={[
+                {
+                  icon: GitBranchIcon,
+                  text: "Organize pages into a clean nested tree with subpages.",
+                },
+                {
+                  icon: BookOpenIcon,
+                  text: "Write in markdown and export your full wiki as a zip anytime.",
+                },
+                {
+                  icon: SparklesIcon,
+                  text: "Pearl can read your pages for context and propose edits for review.",
+                },
+              ]}
+              action={{
+                label: "New page",
+                onPress: () => void createPage(null),
+              }}
+            />
+          ) : (
             <WikiTree
               pages={pages}
               trashMode={trashMode}

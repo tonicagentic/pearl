@@ -5,12 +5,18 @@ import {
   LayoutAnimation,
   Platform,
   Pressable,
+  ScrollView,
   UIManager,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
-import { MoreVerticalIcon } from "lucide-react-native";
+import {
+  CalendarCheck2Icon,
+  LayersIcon,
+  MoreVerticalIcon,
+  SparklesIcon,
+} from "lucide-react-native";
 import {
   useMutation,
   useQuery,
@@ -20,6 +26,8 @@ import { useCSSVariable } from "uniwind";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
+import { GoalsIllustration } from "@/components/ui/hub-empty-illustrations";
+import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { OfflineBanner } from "@/components/ui/offline-banner";
@@ -82,11 +90,15 @@ export function GoalsHubBody({
   scrollable = false,
   contentBottom,
   goalHref = drawerGoalHref,
+  onCreateGoal,
+  onPlanWithPearl,
 }: {
   readonly scrollable?: boolean;
   readonly contentBottom?: number;
   /** Stack path for a goal. Home tab pushes `/goal/:id`; the drawer list pushes `/goals/:id`. */
   readonly goalHref?: (goalId: string) => string;
+  readonly onCreateGoal?: () => void;
+  readonly onPlanWithPearl?: () => void;
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
@@ -410,6 +422,85 @@ export function GoalsHubBody({
         <ActivityIndicator color={placeholderColor ?? undefined} />
       </View>
     );
+  }
+
+  const isCompletelyEmpty =
+    goals !== null && active.length === 0 && done.length === 0;
+
+  if (isCompletelyEmpty) {
+    const emptyContent = (
+      <>
+        <OfflineBanner compact className="px-0 pb-2" />
+        {bannerError ? (
+          <RetryBanner
+            className="mb-3"
+            message={
+              typeof bannerError === "string"
+                ? bannerError
+                : queryErrorMessage(bannerError, "Failed to load goals.")
+            }
+            onPress={() => {
+              setActionError(null);
+              void goalsQuery.refetch();
+            }}
+          />
+        ) : null}
+        <HubEmptyState
+          graphic={<GoalsIllustration />}
+          title="No goals yet"
+          description="Set clear outcomes with target dates so you and Pearl stay aligned on what matters."
+          points={[
+            {
+              icon: CalendarCheck2Icon,
+              text: "Track long-horizon outcomes with optional target dates and status updates.",
+            },
+            {
+              icon: LayersIcon,
+              text: "Group related tasks, notes, and chats together under one goal.",
+            },
+            {
+              icon: SparklesIcon,
+              text: "Add goals directly anytime, or plan milestones with Pearl in chat.",
+            },
+          ]}
+          action={
+            onCreateGoal
+              ? { label: "New goal", onPress: onCreateGoal }
+              : undefined
+          }
+          secondaryAction={
+            onPlanWithPearl
+              ? {
+                  label: "Plan with Pearl",
+                  icon: SparklesIcon,
+                  onPress: onPlanWithPearl,
+                }
+              : undefined
+          }
+        />
+      </>
+    );
+
+    if (scrollable) {
+      return (
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: 20,
+            paddingBottom:
+              contentBottom ??
+              hubListContentBottom({ withFab: false, extra: 32 }),
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+        >
+          {emptyContent}
+        </ScrollView>
+      );
+    }
+
+    return <View>{emptyContent}</View>;
   }
 
   if (scrollable) {
