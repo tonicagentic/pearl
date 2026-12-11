@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 
 import { FirstRunFlow } from "@/components/onboarding/first-run-flow";
 
-/**
- * Shows first-run onboarding on the home chat route for signed-in users who
- * have not dismissed it. Presence of chats still allows dismiss forever.
- */
-export function FirstRunGate() {
+function FirstRunGateInner() {
   const pathname = usePathname();
   const [enabled, setEnabled] = useState(false);
 
@@ -41,4 +37,16 @@ export function FirstRunGate() {
   }, [pathname]);
 
   return <FirstRunFlow enabled={enabled} />;
+}
+
+/**
+ * Shows first-run onboarding on the home chat route for signed-in users who
+ * have not dismissed it. Presence of chats still allows dismiss forever.
+ */
+export function FirstRunGate() {
+  return (
+    <Suspense fallback={null}>
+      <FirstRunGateInner />
+    </Suspense>
+  );
 }
