@@ -1,26 +1,81 @@
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { useCSSVariable } from "uniwind";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { PillChip } from "@/components/ui/pill-chip";
+import { Section } from "@/components/ui/section";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import { usePearlHairlineBorder } from "@/src/navigation-theme";
 
-import type {
-  SettingsButtonProps,
-  SettingsFieldProps,
-  SettingsFormProps,
-  SettingsFormTextProps,
-  SettingsLabeledValueProps,
-  SettingsPickerProps,
-  SettingsSectionProps,
-  SettingsSecureFieldProps } from "./types";
+export type SettingsFormProps = {
+  readonly children: ReactNode;
+  readonly footer?: ReactNode;
+};
+
+export type SettingsSectionProps = {
+  readonly title?: string;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+};
+
+export type SettingsFieldProps = {
+  readonly label: string;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly placeholder?: string;
+  readonly multiline?: boolean;
+};
+
+export type SettingsSecureFieldProps = {
+  readonly label: string;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly placeholder?: string;
+  /** XCTest / Maestro id. */
+  readonly testID?: string;
+};
+
+export type SettingsButtonProps = {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly disabled?: boolean;
+  readonly destructive?: boolean;
+  /** XCTest / Maestro id. */
+  readonly testID?: string;
+};
+
+export type SettingsPickerOptionItem = {
+  readonly value: string;
+  readonly label: string;
+};
+
+export type SettingsPickerProps = {
+  readonly label: string;
+  readonly selection: string;
+  /** Display === value (Identity-style). Ignored when `optionItems` is set. */
+  readonly options?: readonly string[];
+  /** Value/label pairs (e.g. filing status codes). */
+  readonly optionItems?: readonly SettingsPickerOptionItem[];
+  readonly onSelectionChange: (value: string) => void;
+};
+
+export type SettingsLabeledValueProps = {
+  readonly label: string;
+  readonly value: string;
+};
+
+export type SettingsFormTextProps = {
+  readonly children: string;
+  readonly tone?: "default" | "secondary" | "destructive";
+  readonly accessibilityLabel?: string;
+  readonly testID?: string;
+};
 
 /**
- * Android / web Profile form host. Uses SheetScaffold + RN fields with the
- * same component API as the iOS SwiftUI Form implementation.
+ * Profile / Settings form host. Scroll chrome via SheetScaffold; fields live
+ * in SettingsSection cards composed from the shared UI kit.
  */
 export function SettingsForm({ children, footer }: SettingsFormProps) {
   return <SheetScaffold footer={footer}>{children}</SheetScaffold>;
@@ -29,23 +84,12 @@ export function SettingsForm({ children, footer }: SettingsFormProps) {
 export function SettingsSection({
   title,
   footer,
-  children }: SettingsSectionProps) {
-  const borderColor = usePearlHairlineBorder();
+  children,
+}: SettingsSectionProps) {
   return (
- <View className="gap-1.5">
-      {title ? (
- <Text variant="secondary" className="px-1">
-          {title}
-        </Text>
-      ) : null}
-      <View
- className="overflow-hidden rounded-[18px] bg-card"
-        style={{ borderWidth: 1, borderColor }}
-      >
-        {children}
-      </View>
- {footer ? <View className="px-1 pt-1">{footer}</View> : null}
-    </View>
+    <Section title={title} footer={footer}>
+      {children}
+    </Section>
   );
 }
 
@@ -54,7 +98,8 @@ export function SettingsField({
   value,
   onChangeText,
   placeholder,
-  multiline }: SettingsFieldProps) {
+  multiline,
+}: SettingsFieldProps) {
   return (
     <FieldRow label={label}>
       <TextField
@@ -75,7 +120,8 @@ export function SettingsSecureField({
   value,
   onChangeText,
   placeholder,
-  testID }: SettingsSecureFieldProps) {
+  testID,
+}: SettingsSecureFieldProps) {
   return (
     <FieldRow label={label}>
       <TextField
@@ -101,10 +147,11 @@ export function SettingsSecureField({
 
 export function SettingsLabeledValue({
   label,
-  value }: SettingsLabeledValueProps) {
+  value,
+}: SettingsLabeledValueProps) {
   return (
     <FieldRow label={label}>
- <Text variant="label" tone="muted" className="py-2">
+      <Text variant="label" tone="muted" className="py-2">
         {value}
       </Text>
     </FieldRow>
@@ -116,8 +163,8 @@ export function SettingsButton({
   onPress,
   disabled: isDisabled,
   destructive,
-  hosted: _hosted,
-  testID }: SettingsButtonProps) {
+  testID,
+}: SettingsButtonProps) {
   const borderColor = usePearlHairlineBorder();
   return (
     <Pressable
@@ -126,7 +173,7 @@ export function SettingsButton({
       accessibilityLabel={label}
       disabled={isDisabled}
       onPress={onPress}
- className={cn(
+      className={cn(
         "min-h-11 items-center justify-center overflow-hidden rounded-[18px] bg-card active:opacity-80",
         isDisabled && "opacity-50",
       )}
@@ -148,43 +195,24 @@ export function SettingsPicker({
   selection,
   options,
   optionItems,
-  onSelectionChange }: SettingsPickerProps) {
-  const primaryForeground = useCSSVariable("--color-primary-foreground") as
-    | string
-    | undefined;
+  onSelectionChange,
+}: SettingsPickerProps) {
   const items =
     optionItems ??
     (options ?? []).map((option) => ({ value: option, label: option }));
   return (
- <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
+    <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
       <Text variant="secondary">{label}</Text>
- <View className="flex-row flex-wrap gap-2">
-        {items.map((item) => {
-          const active = selection === item.value;
-          return (
-            <Pressable
-              key={item.value}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
- className={cn(
-                "rounded-full border px-3 py-1.5",
-                active ? "border-foreground bg-foreground" : "border-border",
-              )}
-              onPress={() => onSelectionChange(item.value)}
-            >
-              <Text
-                variant="secondary"
-                style={
-                  active && primaryForeground
-                    ? { color: primaryForeground }
-                    : undefined
-                }
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+      <View className="flex-row flex-wrap gap-2">
+        {items.map((item) => (
+          <PillChip
+            key={item.value}
+            label={item.label}
+            selected={selection === item.value}
+            variant="settings"
+            onPress={() => onSelectionChange(item.value)}
+          />
+        ))}
       </View>
     </View>
   );
@@ -194,7 +222,8 @@ export function SettingsFormText({
   children,
   tone = "default",
   accessibilityLabel: a11yLabel,
-  testID }: SettingsFormTextProps) {
+  testID,
+}: SettingsFormTextProps) {
   return (
     <Text
       testID={testID}
@@ -208,7 +237,7 @@ export function SettingsFormText({
             ? "muted"
             : "default"
       }
- className="px-1"
+      className="px-1"
     >
       {children}
     </Text>
@@ -217,12 +246,13 @@ export function SettingsFormText({
 
 function FieldRow({
   label,
-  children }: {
+  children,
+}: {
   readonly label: string;
   readonly children: ReactNode;
 }) {
   return (
- <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
+    <View className="gap-2 border-b border-border px-4 pt-2.5 pb-3">
       <Text variant="secondary">{label}</Text>
       {children}
     </View>

@@ -2,6 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 
 import { TaskListScreen } from "@/components/tasks/task-list-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 export default function TaskSmartListRoute() {
   const params = useLocalSearchParams<{
@@ -9,11 +10,9 @@ export default function TaskSmartListRoute() {
     readonly areaRoot?: string;
     readonly areaName?: string;
   }>();
-  const bucket = typeof params.bucket === "string" ? params.bucket : "inbox";
-  const areaRootName =
-    typeof params.areaRoot === "string" ? params.areaRoot : undefined;
-  const defaultAreaName =
-    typeof params.areaName === "string" ? params.areaName : undefined;
+  const bucket = parseSingleParam(params.bucket) ?? "inbox";
+  const areaRootName = parseSingleParam(params.areaRoot);
+  const defaultAreaName = parseSingleParam(params.areaName);
 
   return (
     <RequireSignedIn>

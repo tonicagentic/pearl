@@ -5,6 +5,7 @@ import { ProjectMark } from "@/components/project-mark";
 import { ProjectProgressIcon } from "@/components/projects/project-progress-icon";
 import { Text } from "@/components/ui/text";
 import type { ProjectDto } from "@/src/projects-client";
+import { drawerProjectHref } from "@/src/overview-ui";
 
 /** Compact projects-hub row: mark | name | task progress. */
 export function ProjectListRow({
@@ -20,10 +21,7 @@ export function ProjectListRow({
       accessibilityLabel={project.name}
       className="min-h-12 flex-row items-center gap-3 py-2.5 active:opacity-80"
       onPress={() =>
-        router.push(
-          (href ??
-            `/projects/${encodeURIComponent(project.id)}`) as never,
-        )
+        router.push((href ?? drawerProjectHref(project.id)) as never)
       }
     >
       <ProjectMark

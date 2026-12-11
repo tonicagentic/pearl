@@ -1,105 +1,43 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode } from "react";
-import {
-  AppState,
-  Platform,
-  Pressable,
-  TextInput,
-  View } from "react-native";
+import { useState, type ReactNode } from "react";
 import * as Linking from "expo-linking";
-import { router, useFocusEffect } from "expo-router";
+import { Pressable, View } from "react-native";
 
-import { CoderToolsList } from "@/components/settings/code-section";
-import { SettingsButton } from "@/components/settings/native";
-import { PluginLogo } from "@/components/settings/plugin-logo";
-import { SettingsCard } from "@/components/ui/settings-card";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import { SettingsButton } from "@/components/ui/settings-form";
+import { Text } from "@/components/ui/text";
 import {
-  capabilitiesForConnection,
-  capabilitiesForPlugin,
-  type PluginCapabilities } from "../../../../lib/plugins/capabilities";
-import {
-  fetchExpoProjectsCatalog,
-  fetchGithubReposCatalog,
   fetchVercelProjectsCatalog,
   fetchVercelResourcesCatalog,
-  type CatalogExpoAccount,
-  type CatalogExpoProject,
-  type CatalogRepo,
   type CatalogVercelDomain,
   type CatalogVercelIntegration,
   type CatalogVercelProject,
   type CatalogVercelStore,
   type CatalogVercelTeam,
-  type ExpoProjectsCatalog,
-  type GithubReposCatalog,
-  type VercelProjectsCatalog,
-  type VercelResourcesCatalog } from "@/src/catalog-client";
-import {
-  authorizeConnection,
-  getConnectionGrants,
-  getConnections,
-  revokeConnection,
-  type ConnectionGrantSummary,
-  type ConnectionId,
-  type ConnectionStatus } from "@/src/connections-client";
-import {
-  listMailboxes,
-  type MailboxClientSummary } from "@/src/mailboxes-client";
-import {
-  fetchSandboxSettings,
-  type SandboxSettings } from "@/src/sandbox-settings-client";
+} from "@/src/catalog-client";
 
-import { FILTER_THRESHOLD } from "./plugin-helpers";
 import { CatalogFilter } from "./plugin-catalog-filter";
+import {
+  PluginCatalogSection,
+  useCatalogLoad,
+} from "./plugin-catalog-section";
+import { FILTER_THRESHOLD } from "./plugin-helpers";
 
 export function VercelProjectsSection({
-  username }: {
+  username,
+}: {
   readonly username: string;
 }) {
-  const [catalog, setCatalog] = useState<VercelProjectsCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { catalog, loading, error, reload } = useCatalogLoad(
+    "vercel-projects",
+    fetchVercelProjectsCatalog,
+    "Could not load projects.",
+  );
   const [filter, setFilter] = useState("");
-  const mounted = useRef(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchVercelProjectsCatalog();
-      if (mounted.current) setCatalog(next);
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load projects.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {
-      mounted.current = false;
-    };
-  }, [load]);
-
-  const projects: readonly CatalogVercelProject[] =
-    catalog?.connected === true ? catalog.projects : [];
-  const teams: readonly CatalogVercelTeam[] =
-    catalog?.connected === true ? catalog.teams : [];
-  const displayUsername =
-    catalog?.connected === true ? catalog.username : username;
+  const connected = catalog?.connected === true ? catalog : null;
+  const projects = connected?.projects ?? [];
+  const teams = connected?.teams ?? [];
+  const displayUsername = connected?.username ?? username;
   const needle = filter.trim().toLowerCase();
   const matches = (project: CatalogVercelProject) =>
     needle.length === 0 ||
@@ -107,7 +45,6 @@ export function VercelProjectsSection({
     (project.framework?.toLowerCase().includes(needle) ?? false) ||
     (project.teamName?.toLowerCase().includes(needle) ?? false) ||
     (project.teamSlug?.toLowerCase().includes(needle) ?? false);
-  const showFilter = projects.length >= FILTER_THRESHOLD;
 
   const personalProjects = projects.filter(
     (project) => project.teamId == null && matches(project),
@@ -117,51 +54,30 @@ export function VercelProjectsSection({
       team,
       projects: projects.filter(
         (project) => project.teamId === team.id && matches(project),
-      ) }))
+      ),
+    }))
     .filter((section) => needle.length === 0 || section.projects.length > 0);
 
   return (
- <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-      <Text variant="label">
-        Projects
-        {catalog?.connected === true && projects.length > 0
-          ? ` · ${projects.length}`
-          : ""}
-      </Text>
-      <Text variant="secondary">
-        Every project on your personal account and each team, newest updates
-        first.
-      </Text>
-
-      {showFilter ? (
-        <CatalogFilter
-          value={filter}
-          onChange={setFilter}
-          placeholder="Filter projects"
-        />
-      ) : null}
-
-      {loading && !catalog ? (
-        <LoadingCenter />
-      ) : null}
-
-      {error ? (
- <View className="gap-2">
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
-            {error}
-          </Text>
-          <SettingsButton hosted label="Retry" onPress={() => void load()} />
-        </View>
-      ) : null}
-
-      {catalog?.connected === false ? (
-        <Text variant="secondary">
-          {catalog.message}
-        </Text>
-      ) : null}
-
-      {catalog?.connected === true ? (
- <View className="gap-4">
+    <PluginCatalogSection
+      title="Projects"
+      count={projects.length}
+      description="Every project on your personal account and each team, newest updates first."
+      filter={{
+        value: filter,
+        onChange: setFilter,
+        placeholder: "Filter projects",
+        show: projects.length >= FILTER_THRESHOLD,
+      }}
+      loading={loading && !catalog}
+      error={error}
+      onRetry={() => void reload()}
+      disconnectedMessage={
+        catalog?.connected === false ? catalog.message : undefined
+      }
+    >
+      {connected ? (
+        <View className="gap-4">
           <VercelAccountProjects
             title={`Personal · ${displayUsername}`}
             projects={personalProjects}
@@ -179,13 +95,13 @@ export function VercelProjectsSection({
               emptyLabel="No projects on this team."
             />
           ))}
-          {catalog.skippedTeams.length > 0 ? (
+          {connected.skippedTeams.length > 0 ? (
             <Text variant="caption">
-              Skipped {catalog.skippedTeams.map((team) => team.slug).join(", ")}{" "}
+              Skipped {connected.skippedTeams.map((team) => team.slug).join(", ")}{" "}
               (no access).
             </Text>
           ) : null}
-          {catalog.truncated ? (
+          {connected.truncated ? (
             <Text variant="caption">
               Showing the first {projects.length} projects. Open the Vercel
               dashboard if you expected more.
@@ -193,7 +109,7 @@ export function VercelProjectsSection({
           ) : null}
         </View>
       ) : null}
-    </View>
+    </PluginCatalogSection>
   );
 }
 
@@ -252,38 +168,14 @@ export function VercelResourcesSections({
   username }: {
   readonly username: string;
 }) {
-  const [catalog, setCatalog] = useState<VercelResourcesCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { catalog, loading, error, reload } = useCatalogLoad(
+    "vercel-resources",
+    fetchVercelResourcesCatalog,
+    "Could not load resources.",
+  );
   const [domainFilter, setDomainFilter] = useState("");
   const [integrationFilter, setIntegrationFilter] = useState("");
   const [storeFilter, setStoreFilter] = useState("");
-  const mounted = useRef(true);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchVercelResourcesCatalog();
-      if (mounted.current) setCatalog(next);
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load resources.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {
-      mounted.current = false;
-    };
-  }, [load]);
 
   const domains: readonly CatalogVercelDomain[] =
     catalog?.connected === true ? catalog.domains : [];
@@ -354,7 +246,7 @@ export function VercelResourcesSections({
           <Text variant="secondary" tone="destructive" accessibilityRole="alert">
             {error}
           </Text>
-          <SettingsButton hosted label="Retry" onPress={() => void load()} />
+          <SettingsButton label="Retry" onPress={() => void reload()} />
         </View>
       ) : null}
 

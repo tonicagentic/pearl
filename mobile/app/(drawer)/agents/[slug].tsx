@@ -1,15 +1,17 @@
-import { useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { SpecialistSessionsScreen } from "@/components/home/specialist-sessions-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 /** Specialist sessions on the drawer Agents stack — back pops to that list. */
 export default function SpecialistSessionsRoute() {
   const { slug } = useLocalSearchParams<{ readonly slug: string }>();
-  const key =
-    typeof slug === "string" ? slug : Array.isArray(slug) ? slug[0] : "";
+  const key = parseSingleParam(slug);
 
-  if (!key) return null;
+  if (!key) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <RequireSignedIn>

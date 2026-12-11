@@ -1,71 +1,16 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  AppState,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
 import * as Linking from "expo-linking";
-import { router, useFocusEffect } from "expo-router";
+import { Pressable, View } from "react-native";
 
-import { CoderToolsList } from "@/components/settings/code-section";
-import { SettingsButton } from "@/components/settings/native";
-import { PluginLogo } from "@/components/settings/plugin-logo";
-import { SettingsCard } from "@/components/ui/settings-card";
-import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
-import {
-  capabilitiesForConnection,
-  capabilitiesForPlugin,
-  type PluginCapabilities,
-} from "../../../../lib/plugins/capabilities";
-import {
-  fetchExpoProjectsCatalog,
-  fetchGithubReposCatalog,
-  fetchVercelProjectsCatalog,
-  fetchVercelResourcesCatalog,
-  type CatalogExpoAccount,
-  type CatalogExpoProject,
-  type CatalogRepo,
-  type CatalogVercelDomain,
-  type CatalogVercelIntegration,
-  type CatalogVercelProject,
-  type CatalogVercelStore,
-  type CatalogVercelTeam,
-  type ExpoProjectsCatalog,
-  type GithubReposCatalog,
-  type VercelProjectsCatalog,
-  type VercelResourcesCatalog,
-} from "@/src/catalog-client";
-import {
-  authorizeConnection,
-  getConnectionGrants,
-  getConnections,
-  revokeConnection,
-  type ConnectionGrantSummary,
-  type ConnectionId,
-  type ConnectionStatus,
-} from "@/src/connections-client";
-import {
-  listMailboxes,
-  type MailboxClientSummary,
-} from "@/src/mailboxes-client";
-import {
-  fetchSandboxSettings,
-  type SandboxSettings,
-} from "@/src/sandbox-settings-client";
+import { Text } from "@/components/ui/text";
+import { fetchGithubReposCatalog } from "@/src/catalog-client";
+import type { ConnectionGrantSummary } from "@/src/connections-client";
 
-import { DetailRow } from "./plugin-status";
-import { CatalogFilter } from "./plugin-catalog-filter";
-import { FILTER_THRESHOLD, validatedHttpsUrl } from "./plugin-helpers";
+import {
+  PluginCatalogSection,
+  useCatalogLoad,
+} from "./plugin-catalog-section";
+import { FILTER_THRESHOLD } from "./plugin-helpers";
 
 export function GithubAccessSections({
   github,
@@ -120,41 +65,15 @@ export function GithubAccessSections({
 }
 
 export function GithubReposCatalogSection() {
-  const [catalog, setCatalog] = useState<GithubReposCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { catalog, loading, error, reload } = useCatalogLoad(
+    "github-repos",
+    fetchGithubReposCatalog,
+    "Could not load repositories.",
+  );
   const [filter, setFilter] = useState("");
-  const mounted = useRef(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchGithubReposCatalog();
-      if (mounted.current) setCatalog(next);
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not load repositories.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {
-      mounted.current = false;
-    };
-  }, [load]);
-
-  const repos: readonly CatalogRepo[] =
-    catalog?.connected === true ? catalog.repos : [];
+  const connected = catalog?.connected === true ? catalog : null;
+  const repos = connected?.repos ?? [];
   const needle = filter.trim().toLowerCase();
   const visible =
     needle.length === 0
@@ -164,48 +83,26 @@ export function GithubReposCatalogSection() {
             repo.fullName.toLowerCase().includes(needle) ||
             (repo.description?.toLowerCase().includes(needle) ?? false),
         );
-  const showFilter = repos.length >= FILTER_THRESHOLD;
 
   return (
-    <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-      <Text variant="label">
-        Repositories
-        {catalog?.connected === true && repos.length > 0
-          ? ` · ${repos.length}`
-          : ""}
-      </Text>
-      <Text variant="secondary">
-        Every repo this connection can see, most recently pushed first.
-      </Text>
-
-      {showFilter ? (
-        <CatalogFilter
-          value={filter}
-          onChange={setFilter}
-          placeholder="Filter repositories"
-        />
-      ) : null}
-
-      {loading && !catalog ? (
-        <LoadingCenter />
-      ) : null}
-
-      {error ? (
-        <View className="gap-2">
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
-            {error}
-          </Text>
-          <SettingsButton hosted label="Retry" onPress={() => void load()} />
-        </View>
-      ) : null}
-
-      {catalog?.connected === false ? (
-        <Text variant="secondary">
-          {catalog.message}
-        </Text>
-      ) : null}
-
-      {catalog?.connected === true ? (
+    <PluginCatalogSection
+      title="Repositories"
+      count={repos.length}
+      description="Every repo this connection can see, most recently pushed first."
+      filter={{
+        value: filter,
+        onChange: setFilter,
+        placeholder: "Filter repositories",
+        show: repos.length >= FILTER_THRESHOLD,
+      }}
+      loading={loading && !catalog}
+      error={error}
+      onRetry={() => void reload()}
+      disconnectedMessage={
+        catalog?.connected === false ? catalog.message : undefined
+      }
+    >
+      {connected ? (
         visible.length > 0 ? (
           <View className="gap-3">
             {visible.map((repo) => (
@@ -216,7 +113,12 @@ export function GithubReposCatalogSection() {
                 className="gap-1"
               >
                 <View className="flex-row flex-wrap items-center gap-2">
-                  <Text variant="body" weight="medium" className="min-w-0 flex-1" numberOfLines={1}>
+                  <Text
+                    variant="body"
+                    weight="medium"
+                    className="min-w-0 flex-1"
+                    numberOfLines={1}
+                  >
                     {repo.fullName}
                   </Text>
                   <Text variant="caption">
@@ -230,7 +132,7 @@ export function GithubReposCatalogSection() {
                 ) : null}
               </Pressable>
             ))}
-            {catalog.truncated ? (
+            {connected.truncated ? (
               <Text variant="caption">
                 Showing the first {repos.length} repositories. Refine access on
                 GitHub if you expected more.
@@ -245,7 +147,6 @@ export function GithubReposCatalogSection() {
           </Text>
         )
       ) : null}
-    </View>
+    </PluginCatalogSection>
   );
 }
-

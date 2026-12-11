@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,7 +8,7 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceHome,
@@ -15,6 +16,7 @@ import {
   patchFinanceHomeLine,
   type FinanceHomeDetail,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const OCCUPANCY = [
   { value: "rent", label: "Rent" },
@@ -23,35 +25,39 @@ const OCCUPANCY = [
 ] as const;
 
 export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
-  const [home, setHome] = useState<FinanceHomeDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesHome(homeId),
+    queryFn: () => fetchFinanceHome(homeId),
+  });
+  // Local edits; `null` means "use the loaded home".
+  const [draft, setDraft] = useState<FinanceHomeDetail | null>(null);
+  const home: FinanceHomeDetail | null = draft ?? query.data ?? null;
+  const setHome = setDraft;
+  const loading = query.isLoading;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load home.") : null);
   const [hint, setHint] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setHome(await fetchFinanceHome(homeId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load home.");
-    } finally {
-      setLoading(false);
-    }
-  }, [homeId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const applySaved = (saved: FinanceHomeDetail) => {
+    queryClient.setQueryData(queryKeys.financesHome(homeId), saved);
+    setDraft(null);
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.financesHomes,
+      exact: true,
+    });
+  };
 
   const onSave = async () => {
     if (!home) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setHint(null);
     try {
-      setHome(
+      applySaved(
         await patchFinanceHome(home.id, {
           name: home.name,
           occupancy: home.occupancy,
@@ -67,7 +73,7 @@ export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
       );
       setHint("Saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
+      setActionError(err instanceof Error ? err.message : "Could not save.");
     } finally {
       setSaving(false);
     }
@@ -78,10 +84,10 @@ export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
     const line = home.lines.find((l) => l.id === lineId);
     if (!line) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setHint(null);
     try {
-      setHome(
+      applySaved(
         await patchFinanceHomeLine(home.id, lineId, {
           name: line.name,
           provider: line.provider,
@@ -92,7 +98,7 @@ export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
       );
       setHint("Line saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save line.");
+      setActionError(err instanceof Error ? err.message : "Could not save line.");
     } finally {
       setSaving(false);
     }

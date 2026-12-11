@@ -1,13 +1,16 @@
-import { useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { GoalDetailScreen } from "@/components/goals/goal-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 export default function GoalDetailRoute() {
   const { id } = useLocalSearchParams<{ readonly id: string }>();
-  const goalId = typeof id === "string" ? id : Array.isArray(id) ? id[0] : "";
+  const goalId = parseSingleParam(id);
 
-  if (!goalId) return null;
+  if (!goalId) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <RequireSignedIn>

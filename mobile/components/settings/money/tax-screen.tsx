@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -8,13 +9,14 @@ import {
   SettingsPicker,
   SettingsSection,
   SettingsSecureField,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchTaxProfile,
   putTaxProfile,
   type TaxProfile,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const FILING_OPTIONS = [
   { value: "single", label: "Single" },
@@ -24,35 +26,29 @@ const FILING_OPTIONS = [
 ] as const;
 
 export function MoneyTaxScreen() {
-  const [profile, setProfile] = useState<TaxProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesTaxProfile,
+    queryFn: async () => (await fetchTaxProfile()).profile,
+  });
+  // Local edits; `null` means "use the loaded profile".
+  const [draft, setDraft] = useState<TaxProfile | null>(null);
+  const profile: TaxProfile | null = draft ?? query.data ?? null;
+  const setProfile = setDraft;
+  const loading = query.isLoading;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load profile.") : null);
   const [hint, setHint] = useState<string | null>(null);
   const [ssn, setSsn] = useState("");
   const [spouseSsn, setSpouseSsn] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchTaxProfile();
-      setProfile(res.profile);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load profile.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const onSave = async () => {
     if (!profile) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setHint(null);
     try {
       await putTaxProfile({
@@ -76,9 +72,12 @@ export function MoneyTaxScreen() {
       setSsn("");
       setSpouseSsn("");
       setHint("Saved.");
-      await load();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.financesTaxProfile,
+      });
+      setDraft(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
+      setActionError(err instanceof Error ? err.message : "Could not save.");
     } finally {
       setSaving(false);
     }

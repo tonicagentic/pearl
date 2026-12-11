@@ -11,7 +11,7 @@ import {
   SettingsFormText,
   SettingsLabeledValue,
   SettingsSection,
-} from "@/components/settings/native/settings-form-rn";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchBillingStatus,

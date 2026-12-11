@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { ProjectDetailScreen } from "@/components/projects/project-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 /**
  * Project pushed on the home stack from Overview — native slide + system back
@@ -9,14 +10,15 @@ import { RequireSignedIn } from "@/src/require-signed-in";
  */
 export default function HomeProjectDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const projectId = parseSingleParam(id);
 
-  if (!id || typeof id !== "string") {
+  if (!projectId) {
     return <Redirect href="/" />;
   }
 
   return (
     <RequireSignedIn>
-      <ProjectDetailScreen projectId={id} entryFrom="overview" />
+      <ProjectDetailScreen projectId={projectId} entryFrom="overview" />
     </RequireSignedIn>
   );
 }

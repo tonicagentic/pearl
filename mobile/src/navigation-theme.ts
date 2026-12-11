@@ -14,6 +14,8 @@ const FALLBACKS = {
     muted: "#EFEFF0",
     secondary: "#EFEFF0",
     primary: "#2A9D8F",
+    primaryForeground: "#FFFFFF",
+    mutedForeground: "#8E8E93",
   },
   dark: {
     background: "#000000",
@@ -23,6 +25,8 @@ const FALLBACKS = {
     muted: "#212020",
     secondary: "#212020",
     primary: "#2A9D8F",
+    primaryForeground: "#FFFFFF",
+    mutedForeground: "#8E8E93",
   },
 } as const;
 
@@ -82,6 +86,28 @@ export function usePearlForeground(): string {
   const scheme = usePearlColorScheme();
   const token = useCSSVariable("--color-foreground") as string | undefined;
   return token ?? FALLBACKS[scheme].foreground;
+}
+
+export function usePearlMutedForeground(): string {
+  const scheme = usePearlColorScheme();
+  const token = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  return token ?? FALLBACKS[scheme].mutedForeground;
+}
+
+export function usePearlPrimary(): string {
+  const scheme = usePearlColorScheme();
+  const token = useCSSVariable("--color-primary") as string | undefined;
+  return token ?? FALLBACKS[scheme].primary;
+}
+
+export function usePearlPrimaryForeground(): string {
+  const scheme = usePearlColorScheme();
+  const token = useCSSVariable("--color-primary-foreground") as
+    | string
+    | undefined;
+  return token ?? FALLBACKS[scheme].primaryForeground;
 }
 
 /** Header back chevron / tint — stops light-system chrome flashing in dark. */

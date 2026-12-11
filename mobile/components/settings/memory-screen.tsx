@@ -9,7 +9,7 @@ import {
   SettingsFormText,
   SettingsLabeledValue,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   addMemory,
@@ -208,7 +208,6 @@ export function MemoryScreen() {
                       setEditingIndex(null);
                       setEditingText("");
                     }}
-                    variant="plain"
                   />
                 </>
               ) : (
@@ -242,7 +241,6 @@ export function MemoryScreen() {
             disabled={busy}
             label="Forget all"
             onPress={() => void forgetAll()}
-            variant="plain"
           />
         </SettingsSection>
       ) : null}

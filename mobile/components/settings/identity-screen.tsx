@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,7 +8,7 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   BUILD_OPTIONS,
@@ -31,6 +32,7 @@ import {
   saveProfile,
   type ProfileDto,
 } from "@/src/profile-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 type FormState = {
   displayName: string;
@@ -132,37 +134,39 @@ function fromDto(dto: ProfileDto | null): FormState {
  * Mirrors web Settings → Identity over `/api/profile`.
  */
 export function IdentityScreen() {
-  const [form, setForm] = useState<FormState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.profile,
+    queryFn: fetchProfile,
+  });
+  const [draft, setDraft] = useState<FormState | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedHint, setSavedHint] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const profile = await fetchProfile();
-      setForm(fromDto(profile));
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Failed to load profile.",
-      );
-      setForm(emptyForm());
-    }
-  }, []);
+  const loadError =
+    query.isError && query.data === undefined
+      ? queryErrorMessage(query.error, "Failed to load profile.")
+      : null;
+  const error = actionError ?? loadError;
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const baseForm = useMemo<FormState | null>(() => {
+    if (query.data !== undefined) return fromDto(query.data);
+    if (query.isError) return emptyForm();
+    return null;
+  }, [query.data, query.isError]);
+  const form = draft ?? baseForm;
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((current) => (current ? { ...current, [key]: value } : current));
+    const current = draft ?? baseForm;
+    if (current) setDraft({ ...current, [key]: value });
     setSavedHint(null);
   };
 
   const onSave = () => {
     if (!form || saving) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setSavedHint(null);
     void saveProfile({
       displayName: form.displayName,
@@ -196,11 +200,12 @@ export function IdentityScreen() {
       additionalHomes: form.additionalHomes,
     })
       .then((dto) => {
-        setForm(fromDto(dto));
+        queryClient.setQueryData(queryKeys.profile, dto);
+        setDraft(null);
         setSavedHint("Saved.");
       })
       .catch((cause: unknown) => {
-        setError(
+        setActionError(
           cause instanceof Error ? cause.message : "Could not save profile.",
         );
       })

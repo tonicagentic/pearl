@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { router } from "expo-router";
 
-import { SettingsButton } from "@/components/settings/native";
+import { SettingsButton } from "@/components/ui/settings-form";
 import { Text } from "@/components/ui/text";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import { CapabilitiesCard } from "./plugin-status";
@@ -16,9 +16,7 @@ export function CalendarManagePanel() {
         <Text variant="secondary">
           Manage Google Calendar from Plugins or Settings.
         </Text>
-        <SettingsButton
-          hosted
-          label="Manage Calendar"
+        <SettingsButton label="Manage Calendar"
           onPress={() => router.push("/settings/calendar")}
         />
       </View>

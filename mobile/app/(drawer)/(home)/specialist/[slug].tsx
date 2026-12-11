@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { SpecialistSessionsScreen } from "@/components/home/specialist-sessions-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 /**
  * Specialist sessions pushed on the home stack from the Agents tab — native
@@ -9,8 +10,7 @@ import { RequireSignedIn } from "@/src/require-signed-in";
  */
 export default function HomeSpecialistSessions() {
   const { slug } = useLocalSearchParams<{ readonly slug: string }>();
-  const key =
-    typeof slug === "string" ? slug : Array.isArray(slug) ? slug[0] : "";
+  const key = parseSingleParam(slug);
 
   if (!key) {
     return <Redirect href="/" />;

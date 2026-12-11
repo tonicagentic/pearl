@@ -1,24 +1,15 @@
-import { Redirect, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { AuthToChatMorph } from "@/components/auth/auth-to-chat-morph";
 import { ChatScreen } from "@/components/chat/chat-screen";
 import { useAuth } from "@/src/auth";
-import type { ProjectEntryFrom } from "@/src/overview-ui";
-
-function parseEntryFrom(raw: string | undefined): ProjectEntryFrom {
-  if (raw === "overview" || raw === "drawer") return raw;
-  return undefined;
-}
+import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseEntryFrom, parseSingleParam } from "@/src/route-params";
 
 /** Nested chat thread — pushed on the home stack (agents / History / projects). */
 export default function ChatRoute() {
-  const {
-    restoring,
-    signedIn,
-    authHandOff,
-    completeAuthHandOff,
-  } = useAuth();
+  const { authHandOff, completeAuthHandOff } = useAuth();
   const params = useLocalSearchParams<{
     settle?: string;
     guestEntry?: string;
@@ -26,36 +17,34 @@ export default function ChatRoute() {
     from?: string;
   }>();
   const settleFromHome = params.settle === "1" || params.guestEntry === "1";
+  const returnProjectRaw = parseSingleParam(params.returnProject);
   const returnProjectId =
-    typeof params.returnProject === "string" && params.returnProject.trim()
-      ? params.returnProject.trim()
+    returnProjectRaw && returnProjectRaw.trim()
+      ? returnProjectRaw.trim()
       : null;
-  const returnEntryFrom = parseEntryFrom(
-    typeof params.from === "string" ? params.from : undefined,
-  );
-
-  if (restoring) return null;
-  if (!signedIn) return <Redirect href="/" />;
+  const returnEntryFrom = parseEntryFrom(params.from);
 
   return (
-    <View style={styles.fill}>
-      <Stack.Screen
-        options={{
-          animation: settleFromHome || authHandOff ? "none" : undefined,
-        }}
-      />
-      <ChatScreen
-        chromeRevealed={!authHandOff}
-        returnProjectId={returnProjectId}
-        returnEntryFrom={returnEntryFrom}
-      />
-      {authHandOff ? (
-        <AuthToChatMorph
-          from={authHandOff.from}
-          onComplete={completeAuthHandOff}
+    <RequireSignedIn>
+      <View style={styles.fill}>
+        <Stack.Screen
+          options={{
+            animation: settleFromHome || authHandOff ? "none" : undefined,
+          }}
         />
-      ) : null}
-    </View>
+        <ChatScreen
+          chromeRevealed={!authHandOff}
+          returnProjectId={returnProjectId}
+          returnEntryFrom={returnEntryFrom}
+        />
+        {authHandOff ? (
+          <AuthToChatMorph
+            from={authHandOff.from}
+            onComplete={completeAuthHandOff}
+          />
+        ) : null}
+      </View>
+    </RequireSignedIn>
   );
 }
 

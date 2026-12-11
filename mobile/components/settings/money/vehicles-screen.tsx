@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,49 +8,44 @@ import {
   SettingsForm,
   SettingsFormText,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceVehicle,
   fetchFinanceVehicles,
   type FinanceVehicleListItem,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 export function MoneyVehiclesScreen() {
   const router = useRouter();
-  const [vehicles, setVehicles] = useState<FinanceVehicleListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesVehicles,
+    queryFn: fetchFinanceVehicles,
+  });
+  const vehicles: FinanceVehicleListItem[] = query.data?.vehicles ?? [];
+  const loading = query.isLoading;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load vehicles.") : null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchFinanceVehicles();
-      setVehicles(res.vehicles);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load vehicles.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const onCreate = async () => {
     if (!name.trim()) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const vehicle = await createFinanceVehicle({ name: name.trim() });
       setName("");
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.financesVehicles,
+      });
       router.push(`/settings/money/vehicles/${vehicle.id}`);
     } catch (err) {
-      setError(
+      setActionError(
         err instanceof Error ? err.message : "Could not create vehicle.",
       );
     } finally {
@@ -90,7 +86,6 @@ export function MoneyVehiclesScreen() {
           vehicles.map((v) => (
             <SettingsButton
               key={v.id}
-              variant="plain"
               label={`${v.title} · ${v.ownershipLabel}`}
               onPress={() => router.push(`/settings/money/vehicles/${v.id}`)}
             />

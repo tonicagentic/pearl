@@ -1,5 +1,10 @@
 import { AgentsScreen } from "@/components/home/agents-screen";
+import { RequireSignedIn } from "@/src/require-signed-in";
 
 export default function Agents() {
-  return <AgentsScreen />;
+  return (
+    <RequireSignedIn>
+      <AgentsScreen />
+    </RequireSignedIn>
+  );
 }

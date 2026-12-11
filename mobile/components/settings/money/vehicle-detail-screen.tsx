@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,13 +8,14 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceVehicle,
   patchFinanceVehicle,
   type FinanceVehicleDetail,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const OWNERSHIP = [
   { value: "own", label: "Own" },
@@ -32,36 +34,30 @@ export function MoneyVehicleDetailScreen({
 }: {
   readonly vehicleId: string;
 }) {
-  const [vehicle, setVehicle] = useState<FinanceVehicleDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesVehicle(vehicleId),
+    queryFn: () => fetchFinanceVehicle(vehicleId),
+  });
+  // Local edits; `null` means "use the loaded vehicle".
+  const [draft, setDraft] = useState<FinanceVehicleDetail | null>(null);
+  const vehicle: FinanceVehicleDetail | null = draft ?? query.data ?? null;
+  const setVehicle = setDraft;
+  const loading = query.isLoading;
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load vehicle.") : null);
   const [hint, setHint] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setVehicle(await fetchFinanceVehicle(vehicleId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load vehicle.");
-    } finally {
-      setLoading(false);
-    }
-  }, [vehicleId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const onSave = async () => {
     if (!vehicle) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setHint(null);
     try {
-      setVehicle(
-        await patchFinanceVehicle(vehicle.id, {
+      const saved = await patchFinanceVehicle(vehicle.id, {
           name: vehicle.name,
           ownership: vehicle.ownership,
           make: vehicle.make,
@@ -74,11 +70,16 @@ export function MoneyVehicleDetailScreen({
           insuranceCadence: vehicle.insuranceCadence,
           insuranceRenewsOn: vehicle.insuranceRenewsOn,
           notes: vehicle.notes,
-        }),
-      );
+        });
+      queryClient.setQueryData(queryKeys.financesVehicle(vehicleId), saved);
+      setDraft(null);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.financesVehicles,
+        exact: true,
+      });
       setHint("Saved.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
+      setActionError(err instanceof Error ? err.message : "Could not save.");
     } finally {
       setSaving(false);
     }

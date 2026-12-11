@@ -15,6 +15,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { TASK_ROW_ESTIMATED_HEIGHT } from "@/components/tasks/task-list-metrics";
 import { TaskRow } from "@/components/tasks/task-row";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
 import { Icon } from "@/components/ui/icon";
@@ -459,7 +460,7 @@ export function TasksHubBody({
               return `${row.type}:${index}`;
           }
         }}
-        estimatedItemSize={56}
+        estimatedItemSize={TASK_ROW_ESTIMATED_HEIGHT}
         recycleItems
         contentContainerStyle={{
           paddingHorizontal: 20,

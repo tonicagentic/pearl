@@ -128,7 +128,6 @@ export function TaskCard({
   result,
   className,
   onPress,
-  expandable = false,
   animateEnter = false,
 }: {
   readonly label: string;
@@ -139,9 +138,8 @@ export function TaskCard({
   readonly elapsed?: string | undefined;
   readonly result?: ReactNode | undefined;
   readonly className?: string;
+  /** Pressable header (opens the subagent); shows a chevron. */
   readonly onPress?: () => void;
-  /** Shows a chevron when the header is pressable (opens the subagent). */
-  readonly expandable?: boolean;
   /** Entering motion only on first mount of a new call id. */
   readonly animateEnter?: boolean;
 }) {
@@ -184,7 +182,7 @@ export function TaskCard({
             {elapsed}
           </Text>
         )}
-        {(expandable || pressable) && (
+        {pressable && (
           <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
         )}
       </View>

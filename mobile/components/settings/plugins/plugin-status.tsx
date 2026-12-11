@@ -1,7 +1,5 @@
-import type { ReactNode } from "react";
 import { View } from "react-native";
 
-import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import type { PluginCapabilities } from "../../../../lib/plugins/capabilities";
 

@@ -1,77 +1,30 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  AppState,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { useEffect, useRef, useState } from "react";
 import * as Linking from "expo-linking";
-import { router, useFocusEffect } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import { Pressable, View } from "react-native";
 
-import { CoderToolsList } from "@/components/settings/code-section";
-import { SettingsButton } from "@/components/settings/native";
-import { PluginLogo } from "@/components/settings/plugin-logo";
-import { SettingsCard } from "@/components/ui/settings-card";
+import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
-import {
-  capabilitiesForConnection,
-  capabilitiesForPlugin,
-  type PluginCapabilities,
-} from "../../../../lib/plugins/capabilities";
-import {
-  fetchExpoProjectsCatalog,
-  fetchGithubReposCatalog,
-  fetchVercelProjectsCatalog,
-  fetchVercelResourcesCatalog,
-  type CatalogExpoAccount,
-  type CatalogExpoProject,
-  type CatalogRepo,
-  type CatalogVercelDomain,
-  type CatalogVercelIntegration,
-  type CatalogVercelProject,
-  type CatalogVercelStore,
-  type CatalogVercelTeam,
-  type ExpoProjectsCatalog,
-  type GithubReposCatalog,
-  type VercelProjectsCatalog,
-  type VercelResourcesCatalog,
-} from "@/src/catalog-client";
+import { SettingsButton } from "@/components/ui/settings-form";
+import { Text } from "@/components/ui/text";
+import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import {
   authorizeConnection,
   getConnectionGrants,
-  getConnections,
   revokeConnection,
   type ConnectionGrantSummary,
   type ConnectionId,
-  type ConnectionStatus,
 } from "@/src/connections-client";
-import {
-  listMailboxes,
-  type MailboxClientSummary,
-} from "@/src/mailboxes-client";
-import {
-  fetchSandboxSettings,
-  type SandboxSettings,
-} from "@/src/sandbox-settings-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
-import { CapabilitiesCard, DetailRow, StatusCard } from "./plugin-status";
-import {
-  FILTER_THRESHOLD,
-  STATUS_LABEL,
-  validatedHttpsUrl,
-} from "./plugin-helpers";
+import { CapabilitiesCard, DetailRow } from "./plugin-status";
+import { STATUS_LABEL, validatedHttpsUrl } from "./plugin-helpers";
 import { GithubAccessSections } from "./plugin-github-panel";
 import { ExpoProjectsSection } from "./plugin-expo-panel";
-import { VercelProjectsSection, VercelResourcesSections } from "./plugin-vercel-panel";
+import {
+  VercelProjectsSection,
+  VercelResourcesSections,
+} from "./plugin-vercel-panel";
 
 export function ConnectionPanel({
   connectionId,
@@ -80,63 +33,44 @@ export function ConnectionPanel({
   readonly connectionId: ConnectionId;
   readonly pluginLabel: string;
 }) {
-  const [grant, setGrant] = useState<ConnectionGrantSummary | null>(null);
-  const [loading, setLoading] = useState(true);
+  const query = useQuery({
+    queryKey: queryKeys.connectionGrants,
+    queryFn: getConnectionGrants,
+    select: (items): ConnectionGrantSummary | null =>
+      items.find((entry) => entry.id === connectionId) ?? null,
+  });
+  const grant = query.data ?? null;
+  const loading = query.isFetching;
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [userCode, setUserCode] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [rawUserCode, setUserCode] = useState<string | null>(null);
+  const [actionError, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const waitingForReturn = useRef(false);
   const busy = loading || connecting || disconnecting;
   const capabilities = capabilitiesForConnection(connectionId);
   const connected = grant?.status === "connected";
   const state = grant?.status;
+  // Once the grant is connected, the device code is no longer relevant.
+  const userCode = connected ? null : rawUserCode;
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load grant.") : null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const refetch = query.refetch;
+  const load = async () => {
     setError(null);
-    try {
-      const items = await getConnectionGrants();
-      const item = items.find((entry) => entry.id === connectionId) ?? null;
-      if (mounted.current) {
-        setGrant(item);
-        if (item?.status === "connected") setUserCode(null);
-      }
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load grant.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, [connectionId]);
+    await refetch();
+  };
 
   useEffect(() => {
     mounted.current = true;
-    void load();
-    let previous = AppState.currentState;
-    const subscription =
-      Platform.OS === "web"
-        ? null
-        : AppState.addEventListener("change", (state) => {
-            if (
-              state === "active" &&
-              previous !== "active" &&
-              waitingForReturn.current
-            ) {
-              waitingForReturn.current = false;
-              void load();
-            }
-            previous = state;
-          });
     return () => {
       mounted.current = false;
-      subscription?.remove();
     };
-  }, [load]);
+  }, []);
+
+  useOAuthReturnRefresh(waitingForReturn, load);
 
   const authorize = async () => {
     if (busy) return;
@@ -177,6 +111,7 @@ export function ConnectionPanel({
     if (busy) return;
     setDisconnecting(true);
     setError(null);
+    setUserCode(null);
     try {
       await revokeConnection(connectionId);
       await load();
@@ -279,36 +214,27 @@ export function ConnectionPanel({
 
         <View className="gap-2 pt-1">
           {connected ? (
-            <SettingsButton
-              hosted
-              disabled={busy}
+            <SettingsButton disabled={busy}
               label={connecting ? "Opening…" : "Update"}
               onPress={() => void authorize()}
             />
           ) : null}
           {state !== "connected" && state !== "unavailable" ? (
-            <SettingsButton
-              hosted
-              disabled={busy}
+            <SettingsButton disabled={busy}
               label={connecting ? "Opening…" : "Connect"}
               onPress={() => void authorize()}
             />
           ) : null}
           {state === "connected" || state === "unknown" ? (
-            <SettingsButton
-              hosted
-              destructive
+            <SettingsButton destructive
               disabled={busy}
               label={disconnecting ? "Disconnecting…" : "Disconnect"}
               onPress={() => void disconnect()}
             />
           ) : null}
-          <SettingsButton
-            hosted
-            disabled={busy || state === "unavailable"}
+          <SettingsButton disabled={busy || state === "unavailable"}
             label={loading ? "Checking…" : "Refresh"}
             onPress={() => void load()}
-            variant="plain"
           />
         </View>
 

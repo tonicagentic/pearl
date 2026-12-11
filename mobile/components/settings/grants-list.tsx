@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  AppState,
-  Linking,
-  Platform,
-  Pressable,
-  View,
-} from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import { Linking, Pressable, View } from "react-native";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
+import {
+  STATUS_LABEL,
+  validatedHttpsUrl,
+} from "@/components/settings/plugins/plugin-helpers";
+import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
 import { Button } from "@/components/ui/button";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
@@ -18,88 +18,46 @@ import {
   type ConnectionGrantSummary,
   type ConnectionId,
 } from "@/src/connections-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import type { PluginMarkId } from "../../../lib/plugins/catalog";
-
-function validatedHttpsUrl(value: unknown): string | null {
-  if (typeof value !== "string" || value.trim() !== value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" &&
-      !!url.hostname &&
-      !url.username &&
-      !url.password
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-const STATUS_LABEL: Record<ConnectionGrantSummary["status"], string> = {
-  available: "Available",
-  connected: "Connected",
-  "not-connected": "Not connected",
-  unavailable: "Unavailable",
-  unknown: "Unable to verify",
-};
 
 /** Per-user grant cards with Connect / Update / Disconnect. */
 export function GrantsList() {
-  const [grants, setGrants] = useState<ConnectionGrantSummary[] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const query = useQuery({
+    queryKey: queryKeys.connectionGrants,
+    queryFn: getConnectionGrants,
+    select: (items) => items.filter((item) => item.status !== "unavailable"),
+  });
+  const grants = query.data ?? null;
+  const loading = query.isFetching;
   const [busyId, setBusyId] = useState<ConnectionId | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [userCode, setUserCode] = useState<string | null>(null);
   const mounted = useRef(true);
   const waitingForReturn = useRef(false);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load grants.") : null);
 
+  const refetch = query.refetch;
   const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const items = await getConnectionGrants();
-      if (mounted.current) {
-        setGrants(items.filter((item) => item.status !== "unavailable"));
-      }
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load grants.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
+    setActionError(null);
+    await refetch();
+  }, [refetch]);
 
   useEffect(() => {
     mounted.current = true;
-    void load();
-    let previous = AppState.currentState;
-    const subscription =
-      Platform.OS === "web"
-        ? null
-        : AppState.addEventListener("change", (state) => {
-            if (
-              state === "active" &&
-              previous !== "active" &&
-              waitingForReturn.current
-            ) {
-              waitingForReturn.current = false;
-              void load();
-            }
-            previous = state;
-          });
     return () => {
       mounted.current = false;
-      subscription?.remove();
     };
-  }, [load]);
+  }, []);
+
+  useOAuthReturnRefresh(waitingForReturn, load);
 
   const authorize = async (id: ConnectionId) => {
     if (busyId) return;
     setBusyId(id);
-    setError(null);
+    setActionError(null);
     setUserCode(null);
     try {
       const result = await authorizeConnection(id);
@@ -119,7 +77,7 @@ export function GrantsList() {
     } catch (cause) {
       waitingForReturn.current = false;
       if (mounted.current) {
-        setError(
+        setActionError(
           cause instanceof Error ? cause.message : "Could not open authorization.",
         );
       }
@@ -131,13 +89,13 @@ export function GrantsList() {
   const disconnect = async (id: ConnectionId) => {
     if (busyId) return;
     setBusyId(id);
-    setError(null);
+    setActionError(null);
     try {
       await revokeConnection(id);
       await load();
     } catch (cause) {
       if (mounted.current) {
-        setError(
+        setActionError(
           cause instanceof Error ? cause.message : "Could not disconnect.",
         );
       }

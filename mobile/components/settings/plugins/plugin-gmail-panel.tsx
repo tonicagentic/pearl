@@ -1,16 +1,15 @@
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 
-import { SettingsButton } from "@/components/settings/native";
-import { Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import { SettingsButton } from "@/components/ui/settings-form";
+import { Text } from "@/components/ui/text";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import {
   listMailboxes,
   type MailboxClientSummary,
 } from "@/src/mailboxes-client";
-import { CapabilitiesCard, StatusCard } from "./plugin-status";
+import { CapabilitiesCard } from "./plugin-status";
 
 export function GmailMailboxSummaryPanel() {
   const [mailboxes, setMailboxes] = useState<
@@ -79,9 +78,7 @@ export function GmailMailboxSummaryPanel() {
             {error}
           </Text>
         ) : null}
-        <SettingsButton
-          hosted
-          label="Manage Email"
+        <SettingsButton label="Manage Email"
           onPress={() => router.push("/settings/email")}
         />
       </View>

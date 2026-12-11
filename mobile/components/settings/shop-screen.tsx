@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -6,7 +7,7 @@ import {
   SettingsForm,
   SettingsFormText,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   formatMeasurements,
@@ -14,57 +15,59 @@ import {
   type MeasurementParts,
 } from "@/src/profile-physical";
 import { fetchProfile, saveProfile } from "@/src/profile-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 /**
  * Profile → Shop. Clothing sizes are stored on the same profile
  * measurements Pearl already uses for fit.
  */
 export function ShopScreen() {
-  const [form, setForm] = useState<MeasurementParts | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.profile,
+    queryFn: fetchProfile,
+  });
+  const [draft, setDraft] = useState<MeasurementParts | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedHint, setSavedHint] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void fetchProfile()
-      .then((profile) => {
-        if (cancelled) return;
-        setForm(parseMeasurements(profile?.measurements));
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Failed to load clothing sizes.",
-        );
-        setForm(parseMeasurements(null));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const loadError =
+    query.isError && query.data === undefined
+      ? queryErrorMessage(query.error, "Failed to load clothing sizes.")
+      : null;
+  const error = actionError ?? loadError;
+
+  const baseForm = useMemo<MeasurementParts | null>(() => {
+    if (query.data !== undefined) {
+      return parseMeasurements(query.data?.measurements);
+    }
+    if (query.isError) return parseMeasurements(null);
+    return null;
+  }, [query.data, query.isError]);
+  const form = draft ?? baseForm;
 
   const setSize = (key: keyof MeasurementParts, value: string) => {
-    setForm((current) => (current ? { ...current, [key]: value } : current));
+    const current = draft ?? baseForm;
+    if (current) setDraft({ ...current, [key]: value });
     setSavedHint(null);
   };
 
   const onSave = () => {
     if (!form || saving) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setSavedHint(null);
     void saveProfile({
       measurements: formatMeasurements(form) || null,
     })
       .then((dto) => {
-        setForm(parseMeasurements(dto.measurements));
+        queryClient.setQueryData(queryKeys.profile, dto);
+        setDraft(null);
         setSavedHint("Saved.");
       })
       .catch((cause: unknown) => {
-        setError(
+        setActionError(
           cause instanceof Error ? cause.message : "Could not save clothing sizes.",
         );
       })

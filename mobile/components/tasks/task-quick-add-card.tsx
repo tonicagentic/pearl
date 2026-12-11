@@ -11,128 +11,91 @@ import {
 import * as Haptics from "expo-haptics";
 import { CheckIcon, XIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import { TaskDateField } from "@/components/tasks/task-date-field";
+import { useCreateTaskForm } from "@/components/tasks/use-create-task-form";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { type IssueDto } from "@/src/issues-client";
 import {
-  createIssueRequest,
-  type IssueDto,
-} from "@/src/issues-client";
+  usePearlCardBackground,
+  usePearlForeground,
+  usePearlMutedForeground,
+  usePearlPrimary,
+  usePearlPrimaryForeground,
+} from "@/src/navigation-theme";
 import {
   createDefaultsForBucket,
   type TaskSmartBucket,
 } from "@/src/task-smart-lists";
 
-/**
- * Inline quick-add (same window as the list). Modal / SwiftUI BottomSheet
- * both failed to focus TextInput on device — stay in the RN tree instead.
- */
-export function TaskQuickAddCard({
-  open,
-  bucket,
-  onClose,
-  onCreated,
-  areaName,
-}: {
+type TaskQuickAddCardProps = {
   readonly open: boolean;
   readonly bucket: TaskSmartBucket;
   readonly onClose: () => void;
   readonly onCreated: (issue: IssueDto) => void;
   /** When set, overrides the bucket default area (e.g. Finances). */
   readonly areaName?: string;
-}) {
+};
+
+/**
+ * Inline quick-add (same window as the list). Modal / SwiftUI BottomSheet
+ * both failed to focus TextInput on device — stay in the RN tree instead.
+ * The form mounts only while open (and per bucket), so state resets by
+ * remount rather than by an effect.
+ */
+export function TaskQuickAddCard(props: TaskQuickAddCardProps) {
+  if (!props.open) return null;
+  return <TaskQuickAddForm key={props.bucket} {...props} />;
+}
+
+function TaskQuickAddForm({
+  bucket,
+  onClose,
+  onCreated,
+  areaName,
+}: TaskQuickAddCardProps) {
   const insets = useSafeAreaInsets();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [reviewDate, setReviewDate] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const defaults = createDefaultsForBucket(bucket);
   const [mounted, setMounted] = useState(false);
 
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const cardBg = useCSSVariable("--color-card") as string | undefined;
-  const primaryColor = useCSSVariable("--color-primary") as string | undefined;
-  const primaryFg = useCSSVariable("--color-primary-foreground") as
-    | string
-    | undefined;
+  const mutedColor = usePearlMutedForeground();
+  const foregroundColor = usePearlForeground();
+  const cardBg = usePearlCardBackground();
+  const primaryColor = usePearlPrimary();
+  const primaryFg = usePearlPrimaryForeground();
 
+  const handleCreated = useCallback(
+    (created: IssueDto) => {
+      void Haptics.notificationAsync(
+        Haptics.NotificationFeedbackType.Success,
+      ).catch(() => {});
+      Keyboard.dismiss();
+      onCreated(created);
+      onClose();
+    },
+    [onClose, onCreated],
+  );
+
+  const form = useCreateTaskForm({
+    initialDueDate: defaults.dueDate,
+    initialReviewDate: defaults.reviewDate,
+    extra: { areaName: areaName?.trim() || defaults.areaName },
+    onCreated: handleCreated,
+  });
+
+  // Mount TextInput on the next frame so autofocus runs after layout.
   useEffect(() => {
-    if (!open) {
-      setMounted(false);
-      return;
-    }
-    const defaults = createDefaultsForBucket(bucket);
-    setTitle("");
-    setDescription("");
-    setDueDate(defaults.dueDate ?? "");
-    setReviewDate(defaults.reviewDate ?? "");
-    setError(null);
-    setBusy(false);
-    // Mount TextInput on the next frame so autofocus runs after layout.
     const id = requestAnimationFrame(() => setMounted(true));
     return () => cancelAnimationFrame(id);
-  }, [open, bucket]);
+  }, []);
 
   const dismiss = useCallback(() => {
     Keyboard.dismiss();
     onClose();
   }, [onClose]);
 
-  const submit = useCallback(() => {
-    const trimmed = title.trim();
-    if (busy || trimmed.length === 0) return;
-    setBusy(true);
-    setError(null);
-    const defaults = createDefaultsForBucket(bucket);
-    void createIssueRequest({
-      title: trimmed,
-      description: description.trim() || undefined,
-      areaName: areaName?.trim() || defaults.areaName,
-      dueDate: dueDate.trim() || null,
-      reviewDate: reviewDate.trim() || null,
-    })
-      .then((created) => {
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success,
-        ).catch(() => {});
-        Keyboard.dismiss();
-        onCreated(created);
-        onClose();
-      })
-      .catch((cause) => {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not create the task.",
-        );
-        setBusy(false);
-      });
-  }, [
-    areaName,
-    busy,
-    bucket,
-    description,
-    dueDate,
-    onClose,
-    onCreated,
-    reviewDate,
-    title,
-  ]);
-
-  if (!open) return null;
-
-  const canSave = !busy && title.trim().length > 0;
+  const canSave = form.canSubmit;
   const bottomInset = Math.max(insets.bottom, 8);
 
   return (
@@ -153,7 +116,7 @@ export function TaskQuickAddCard({
           style={[
             styles.card,
             {
-              backgroundColor: cardBg ?? "#FFFFFF",
+              backgroundColor: cardBg,
               marginBottom: bottomInset,
             },
           ]}
@@ -175,18 +138,18 @@ export function TaskQuickAddCard({
 
           {mounted ? (
             <TextInput
-              value={title}
-              onChangeText={setTitle}
+              value={form.title}
+              onChangeText={form.setTitle}
               placeholder="What needs doing?"
-              placeholderTextColor={placeholderColor ?? "#8E8E93"}
+              placeholderTextColor={mutedColor}
               returnKeyType="next"
               blurOnSubmit={false}
-              editable={!busy}
+              editable={!form.busy}
               autoFocus
               showSoftInputOnFocus
               style={[
                 styles.titleInput,
-                { color: foregroundColor ?? "#111111" },
+                { color: foregroundColor },
               ]}
             />
           ) : (
@@ -194,27 +157,27 @@ export function TaskQuickAddCard({
           )}
 
           <TextInput
-            value={description}
-            onChangeText={setDescription}
+            value={form.description}
+            onChangeText={form.setDescription}
             placeholder="Notes"
-            placeholderTextColor={placeholderColor ?? "#8E8E93"}
+            placeholderTextColor={mutedColor}
             multiline
-            editable={!busy}
-            style={[styles.notesInput, { color: mutedColor ?? "#8E8E93" }]}
+            editable={!form.busy}
+            style={[styles.notesInput, { color: mutedColor }]}
           />
 
           <View style={styles.dates}>
-            <TaskDateField label="Due" value={dueDate} onChange={setDueDate} />
+            <TaskDateField label="Due" value={form.dueDate} onChange={form.setDueDate} />
             <TaskDateField
               label="Review"
-              value={reviewDate}
-              onChange={setReviewDate}
+              value={form.reviewDate}
+              onChange={form.setReviewDate}
             />
           </View>
 
-          {error ? (
+          {form.error ? (
             <Text variant="caption" tone="destructive" className="mt-2">
-              {error}
+              {form.error}
             </Text>
           ) : null}
 
@@ -225,17 +188,17 @@ export function TaskQuickAddCard({
             style={[
               styles.saveBtn,
               {
-                backgroundColor: primaryColor ?? "#111111",
+                backgroundColor: primaryColor,
                 opacity: canSave ? 1 : 0.4,
               },
             ]}
-            onPress={submit}
+            onPress={form.submit}
           >
-            <Icon as={CheckIcon} size={18} color={primaryFg ?? "#FFFFFF"} />
+            <Icon as={CheckIcon} size={18} color={primaryFg} />
             <Text
               variant="label"
               weight="semibold"
-              style={{ color: primaryFg ?? "#FFFFFF" }}
+              style={{ color: primaryFg }}
             >
               Add task
             </Text>

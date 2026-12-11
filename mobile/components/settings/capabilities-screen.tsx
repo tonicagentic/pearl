@@ -10,7 +10,7 @@ import {
   SettingsLabeledValue,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   archiveCapability,
@@ -179,13 +179,11 @@ export function CapabilitiesScreen() {
             setForm(emptyForm());
             setCreating((value) => !value);
           }}
-          variant="plain"
         />
         <SettingsButton
           disabled={busy}
           label={showArchived ? "Hide archived" : "Show archived"}
           onPress={() => setShowArchived((value) => !value)}
-          variant="plain"
         />
       </SettingsSection>
 
@@ -250,7 +248,6 @@ export function CapabilitiesScreen() {
                       setEditingId(null);
                       setForm(emptyForm());
                     }}
-                    variant="plain"
                   />
                 </>
               ) : (

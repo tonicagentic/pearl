@@ -6,19 +6,23 @@ import {
 } from "react";
 import {
   Alert,
-  AppState,
   Platform,
 } from "react-native";
 import * as Linking from "expo-linking";
 import { Stack, useFocusEffect } from "expo-router";
 
 import {
+  STATUS_LABEL,
+  validatedHttpsUrl,
+} from "@/components/settings/plugins/plugin-helpers";
+import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
+import {
   SettingsButton,
   SettingsForm,
   SettingsFormText,
   SettingsLabeledValue,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   capabilitiesForConnection,
@@ -30,29 +34,6 @@ import {
   revokeConnection,
   type ConnectionGrantSummary,
 } from "@/src/connections-client";
-
-function validatedHttpsUrl(value: unknown): string | null {
-  if (typeof value !== "string" || value.trim() !== value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" &&
-      !!url.hostname &&
-      !url.username &&
-      !url.password
-      ? url.href
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-const GOOGLE_STATUS: Record<ConnectionGrantSummary["status"], string> = {
-  available: "Available",
-  connected: "Connected",
-  "not-connected": "Not connected",
-  unavailable: "Unavailable",
-  unknown: "Unable to verify",
-};
 
 /** Mobile Settings → Calendar: Google OAuth. */
 export function CalendarScreen() {
@@ -101,26 +82,12 @@ export function CalendarScreen() {
 
   useEffect(() => {
     mounted.current = true;
-    let previous = AppState.currentState;
-    const subscription =
-      Platform.OS === "web"
-        ? null
-        : AppState.addEventListener("change", (state) => {
-            if (
-              state === "active" &&
-              previous !== "active" &&
-              waitingForReturn.current
-            ) {
-              waitingForReturn.current = false;
-              void load();
-            }
-            previous = state;
-          });
     return () => {
       mounted.current = false;
-      subscription?.remove();
     };
-  }, [load]);
+  }, []);
+
+  useOAuthReturnRefresh(waitingForReturn, load);
 
   const authorizeGoogle = async () => {
     if (busy) return;
@@ -229,7 +196,7 @@ export function CalendarScreen() {
             label="Status"
             value={
               (googleGrant
-                ? GOOGLE_STATUS[googleGrant.status]
+                ? STATUS_LABEL[googleGrant.status]
                 : loading
                   ? "Loading…"
                   : "Not connected") +

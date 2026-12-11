@@ -4,6 +4,12 @@ import React from "react";
 
 jest.mock("uniwind", () => ({
   useCSSVariable: () => "#111111",
+  withUniwind: (Component: unknown) => Component,
+}));
+
+jest.mock("@/src/navigation-theme", () => ({
+  usePearlHairlineBorder: () => "#E5E5EA",
+  usePearlScreenBackground: () => "#F7F7F8",
 }));
 
 jest.mock("lucide-react-native", () => {
@@ -30,10 +36,25 @@ jest.mock("@/components/assistant-ui/elements/surfaces", () => ({
   useMotion: () => false,
 }));
 
+jest.mock("@/components/settings/sheet-scaffold", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    SheetScaffold: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) =>
+      React.createElement(View, null, children, footer ?? null),
+  };
+});
+
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Section } from "@/components/ui/section";
 import { PillChip } from "@/components/ui/pill-chip";
+import {
+  SettingsButton,
+  SettingsFormText,
+  SettingsPicker,
+  SettingsSecureField,
+} from "@/components/ui/settings-form";
 import { TaskCard } from "@/components/assistant-ui/elements/task-card";
 import { Text } from "@/components/ui/text";
 
@@ -82,6 +103,54 @@ describe("shared UI primitives", () => {
     fireEvent.press(getByText("All"));
     expect(onPress).toHaveBeenCalled();
   });
+
+  test("SettingsButton presses and forwards testID", async () => {
+    const onPress = jest.fn();
+    const { getByTestId } = await render(
+      <SettingsButton
+        label="Save"
+        testID="e2e-save"
+        onPress={onPress}
+      />,
+    );
+    fireEvent.press(getByTestId("e2e-save"));
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  test("SettingsFormText marks destructive tone as an alert", async () => {
+    const { getByRole } = await render(
+      <SettingsFormText tone="destructive" testID="e2e-error">
+        Bad password
+      </SettingsFormText>,
+    );
+    expect(getByRole("alert")).toBeTruthy();
+  });
+
+  test("SettingsPicker selects an option by label", async () => {
+    const onSelectionChange = jest.fn();
+    const { getByText } = await render(
+      <SettingsPicker
+        label="Theme"
+        selection="System"
+        options={["System", "Light", "Dark"]}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+    fireEvent.press(getByText("Dark"));
+    expect(onSelectionChange).toHaveBeenCalledWith("Dark");
+  });
+
+  test("SettingsSecureField exposes its Maestro testID", async () => {
+    const { getByTestId } = await render(
+      <SettingsSecureField
+        label="Password"
+        value=""
+        onChangeText={() => {}}
+        testID="e2e-current-password"
+      />,
+    );
+    expect(getByTestId("e2e-current-password")).toBeTruthy();
+  });
 });
 
 describe("TaskCard", () => {
@@ -113,7 +182,7 @@ describe("TaskCard", () => {
     expect(onPress).toHaveBeenCalled();
   });
 
-  test("shows no chevron when not pressable or expandable", async () => {
+  test("shows no chevron when not pressable", async () => {
     const { queryByText } = await render(
       <TaskCard label="Standalone" state="done" />,
     );

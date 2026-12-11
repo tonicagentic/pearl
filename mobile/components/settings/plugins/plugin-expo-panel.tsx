@@ -1,102 +1,32 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode } from "react";
-import {
-  AppState,
-  Platform,
-  Pressable,
-  TextInput,
-  View } from "react-native";
+import { useState } from "react";
 import * as Linking from "expo-linking";
-import { router, useFocusEffect } from "expo-router";
+import { Pressable, View } from "react-native";
 
-import { CoderToolsList } from "@/components/settings/code-section";
-import { SettingsButton } from "@/components/settings/native";
-import { PluginLogo } from "@/components/settings/plugin-logo";
-import { SettingsCard } from "@/components/ui/settings-card";
-import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
-import {
-  capabilitiesForConnection,
-  capabilitiesForPlugin,
-  type PluginCapabilities } from "../../../../lib/plugins/capabilities";
+import { Text } from "@/components/ui/text";
 import {
   fetchExpoProjectsCatalog,
-  fetchGithubReposCatalog,
-  fetchVercelProjectsCatalog,
-  fetchVercelResourcesCatalog,
-  type CatalogExpoAccount,
   type CatalogExpoProject,
-  type CatalogRepo,
-  type CatalogVercelDomain,
-  type CatalogVercelIntegration,
-  type CatalogVercelProject,
-  type CatalogVercelStore,
-  type CatalogVercelTeam,
-  type ExpoProjectsCatalog,
-  type GithubReposCatalog,
-  type VercelProjectsCatalog,
-  type VercelResourcesCatalog } from "@/src/catalog-client";
-import {
-  authorizeConnection,
-  getConnectionGrants,
-  getConnections,
-  revokeConnection,
-  type ConnectionGrantSummary,
-  type ConnectionId,
-  type ConnectionStatus } from "@/src/connections-client";
-import {
-  listMailboxes,
-  type MailboxClientSummary } from "@/src/mailboxes-client";
-import {
-  fetchSandboxSettings,
-  type SandboxSettings } from "@/src/sandbox-settings-client";
+} from "@/src/catalog-client";
 
+import {
+  PluginCatalogSection,
+  useCatalogLoad,
+} from "./plugin-catalog-section";
 import { FILTER_THRESHOLD } from "./plugin-helpers";
-import { CatalogFilter } from "./plugin-catalog-filter";
 
 export function ExpoProjectsSection() {
-  const [catalog, setCatalog] = useState<ExpoProjectsCatalog | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { catalog, loading, error, reload } = useCatalogLoad(
+    "expo-projects",
+    fetchExpoProjectsCatalog,
+    "Could not load projects.",
+  );
   const [filter, setFilter] = useState("");
-  const mounted = useRef(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchExpoProjectsCatalog();
-      if (mounted.current) setCatalog(next);
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load projects.",
-        );
-      }
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, []);
+  const connected = catalog?.connected === true ? catalog : null;
+  const projects = connected?.projects ?? [];
+  const accounts = connected?.accounts ?? [];
+  const username = connected?.username ?? "Expo";
 
-  useEffect(() => {
-    mounted.current = true;
-    void load();
-    return () => {
-      mounted.current = false;
-    };
-  }, [load]);
-
-  const projects: readonly CatalogExpoProject[] =
-    catalog?.connected === true ? catalog.projects : [];
-  const accounts: readonly CatalogExpoAccount[] =
-    catalog?.connected === true ? catalog.accounts : [];
-  const username =
-    catalog?.connected === true ? catalog.username : "Expo";
   const needle = filter.trim().toLowerCase();
   const matches = (project: CatalogExpoProject) =>
     needle.length === 0 ||
@@ -104,56 +34,36 @@ export function ExpoProjectsSection() {
     project.slug.toLowerCase().includes(needle) ||
     project.fullName.toLowerCase().includes(needle) ||
     project.accountName.toLowerCase().includes(needle);
-  const showFilter = projects.length >= FILTER_THRESHOLD;
 
   const accountSections = accounts
     .map((account) => ({
       account,
       projects: projects.filter(
         (project) => project.accountId === account.id && matches(project),
-      ) }))
+      ),
+    }))
     .filter((section) => needle.length === 0 || section.projects.length > 0);
 
   return (
- <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-      <Text variant="label">
-        Projects
-        {catalog?.connected === true && projects.length > 0
-          ? ` · ${projects.length}`
-          : ""}
-      </Text>
-      <Text variant="secondary">
-        Personal account and each organization, with every project Pearl can
-        see.
-      </Text>
-
-      {showFilter ? (
-        <CatalogFilter
-          value={filter}
-          onChange={setFilter}
-          placeholder="Filter projects"
-        />
-      ) : null}
-
-      {loading && !catalog ? (
-        <LoadingCenter />
-      ) : null}
-
-      {error ? (
- <View className="gap-2">
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
-            {error}
-          </Text>
-          <SettingsButton hosted label="Retry" onPress={() => void load()} />
-        </View>
-      ) : null}
-
-      {catalog?.connected === false ? (
-        <Text variant="secondary">{catalog.message}</Text>
-      ) : null}
-
-      {catalog?.connected === true ? (
- <View className="gap-4">
+    <PluginCatalogSection
+      title="Projects"
+      count={projects.length}
+      description="Personal account and each organization, with every project Pearl can see."
+      filter={{
+        value: filter,
+        onChange: setFilter,
+        placeholder: "Filter projects",
+        show: projects.length >= FILTER_THRESHOLD,
+      }}
+      loading={loading && !catalog}
+      error={error}
+      onRetry={() => void reload()}
+      disconnectedMessage={
+        catalog?.connected === false ? catalog.message : undefined
+      }
+    >
+      {connected ? (
+        <View className="gap-4">
           {accountSections.map(({ account, projects: accountProjects }) => (
             <ExpoAccountProjects
               key={account.id}
@@ -170,7 +80,7 @@ export function ExpoProjectsSection() {
               }
             />
           ))}
-          {catalog.truncated ? (
+          {connected.truncated ? (
             <Text variant="caption">
               Showing the first {projects.length} projects. Open the Expo
               dashboard if you expected more.
@@ -178,7 +88,7 @@ export function ExpoProjectsSection() {
           ) : null}
         </View>
       ) : null}
-    </View>
+    </PluginCatalogSection>
   );
 }
 

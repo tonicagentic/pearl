@@ -5,7 +5,7 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import {
   getThemePreference,
   setThemePreference,

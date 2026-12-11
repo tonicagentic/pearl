@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
 import { router } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 
 import { GrantsList } from "@/components/settings/grants-list";
 import { PluginLogo } from "@/components/settings/plugin-logo";
@@ -22,39 +22,28 @@ import {
   type ConnectionStatus,
 } from "@/src/connections-client";
 import { GMAIL_ENABLED } from "@/src/feature-flags";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 /**
  * Plugins list: sectioned catalog rows that open detail screens.
  * Coding plugins live under Profile → Code → Coder instead of here.
  */
 export function PluginsScreen() {
-  const [connections, setConnections] = useState<ConnectionStatus[] | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const query = useQuery({
+    queryKey: queryKeys.connections,
+    queryFn: getConnections,
+  });
+  const connections = query.data ?? null;
+  const loading = query.isFetching;
+  const error = query.error
+    ? queryErrorMessage(query.error, "Could not load plugins.")
+    : null;
 
   const statusById = new Map(
     (connections ?? []).map((item) => [item.id, item] as const),
   );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setConnections(await getConnections());
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not load plugins.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const load = () => query.refetch();
 
   return (
     <SheetScaffold>

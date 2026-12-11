@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -8,13 +9,14 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchFinanceEntities,
   patchFinanceEntity,
   type FinanceEntity,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const TAX_CLASS_OPTIONS = [
   { value: "disregarded", label: "Disregarded LLC (pass-through)" },
@@ -29,46 +31,43 @@ export function MoneyEntityDetailScreen({
   readonly entityId: string;
 }) {
   const router = useRouter();
-  const [entity, setEntity] = useState<FinanceEntity | null>(null);
-  const [youId, setYouId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [taxClass, setTaxClass] = useState("disregarded");
-  const [notes, setNotes] = useState("");
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesEntity(entityId),
+    queryFn: async () => {
       const res = await fetchFinanceEntities();
-      setYouId(res.youId);
-      const found = res.entities.find((e) => e.id === entityId) ?? null;
-      setEntity(found);
-      if (found) {
-        setName(found.name);
-        setTaxClass(found.taxClass);
-        setNotes(found.notes ?? "");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load entity.");
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+      return {
+        youId: res.youId,
+        entity: res.entities.find((e) => e.id === entityId) ?? null,
+      };
+    },
+  });
+  const entity: FinanceEntity | null = query.data?.entity ?? null;
+  const youId = query.data?.youId ?? null;
+  const loading = query.isLoading;
+  const [saving, setSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load entity.") : null);
+  const [hint, setHint] = useState<string | null>(null);
+  // Local edits; `null` means "use the loaded entity value".
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [taxClassDraft, setTaxClassDraft] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const name = nameDraft ?? entity?.name ?? "";
+  const taxClass = taxClassDraft ?? entity?.taxClass ?? "disregarded";
+  const notes = notesDraft ?? entity?.notes ?? "";
+  const setName = setNameDraft;
+  const setTaxClass = setTaxClassDraft;
+  const setNotes = setNotesDraft;
 
   const isYou = entity?.id === youId;
 
   const onSave = async () => {
     if (!entity) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setHint(null);
     try {
       await patchFinanceEntity(entity.id, {
@@ -77,9 +76,14 @@ export function MoneyEntityDetailScreen({
         notes: notes.trim() || null,
       });
       setHint("Saved.");
-      await load();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.financesEntities,
+      });
+      setNameDraft(null);
+      setTaxClassDraft(null);
+      setNotesDraft(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
+      setActionError(err instanceof Error ? err.message : "Could not save.");
     } finally {
       setSaving(false);
     }

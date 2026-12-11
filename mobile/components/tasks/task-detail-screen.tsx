@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2Icon,
   CircleDashedIcon,
@@ -31,6 +32,7 @@ import {
   updateIssueRequest,
   type IssueDto,
 } from "@/src/issues-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 function shortIssueKey(id: string): string {
   return id.replace(/-/g, "").slice(0, 6).toUpperCase();
@@ -65,63 +67,55 @@ export function TaskDetailScreen({
     if (router.canGoBack()) router.back();
     else router.replace("/");
   }, [returnTo]);
-  const [issue, setIssue] = useState<IssueDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [reviewDate, setReviewDate] = useState("");
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.task(issueId),
+    queryFn: async () => {
+      try {
+        return await fetchIssueRequest(issueId);
+      } catch (cause) {
+        if (isNotFound(cause)) goBack();
+        throw cause;
+      }
+    },
+    retry: (failureCount, cause) => !isNotFound(cause) && failureCount < 1,
+  });
+  const issue: IssueDto | null = query.data ?? null;
+  const [actionError, setError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Failed to load task.") : null);
+  // Local edits; `null` means "use the loaded issue value".
+  const [titleDraft, setTitle] = useState<string | null>(null);
+  const [descriptionDraft, setDescription] = useState<string | null>(null);
+  const [dueDateDraft, setDueDate] = useState<string | null>(null);
+  const [reviewDateDraft, setReviewDate] = useState<string | null>(null);
+  const title = titleDraft ?? issue?.title ?? "";
+  const description = descriptionDraft ?? issue?.description ?? "";
+  const dueDate = dueDateDraft ?? issue?.dueDate ?? "";
+  const reviewDate = reviewDateDraft ?? issue?.reviewDate ?? "";
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
-  const applyIssue = useCallback((row: IssueDto) => {
-    setIssue(row);
-    setTitle(row.title);
-    setDescription(row.description ?? "");
-    setDueDate(row.dueDate ?? "");
-    setReviewDate(row.reviewDate ?? "");
-  }, []);
+  const applyIssue = useCallback(
+    (row: IssueDto) => {
+      queryClient.setQueryData(queryKeys.task(issueId), row);
+      setTitle(null);
+      setDescription(null);
+      setDueDate(null);
+      setReviewDate(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+    [issueId, queryClient],
+  );
 
   const reload = useCallback(async () => {
-    try {
-      setError(null);
-      applyIssue(await fetchIssueRequest(issueId));
-    } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "Failed to load task.";
-      setError(message);
-      if (message.toLowerCase().includes("not found")) {
-        goBack();
-      }
-    }
-  }, [applyIssue, goBack, issueId]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const row = await fetchIssueRequest(issueId);
-        if (!cancelled) {
-          applyIssue(row);
-          setError(null);
-        }
-      } catch (cause) {
-        if (cancelled) return;
-        const message =
-          cause instanceof Error ? cause.message : "Failed to load task.";
-        setError(message);
-        if (message.toLowerCase().includes("not found")) {
-          goBack();
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [applyIssue, goBack, issueId]);
+    setError(null);
+    await query.refetch();
+  }, [query]);
 
   const persist = useCallback(
     (patch: {
@@ -415,6 +409,12 @@ export function TaskDetailScreen({
         </ScrollView>
       )}
     </ScreenChrome>
+  );
+}
+
+function isNotFound(cause: unknown): boolean {
+  return (
+    cause instanceof Error && cause.message.toLowerCase().includes("not found")
   );
 }
 

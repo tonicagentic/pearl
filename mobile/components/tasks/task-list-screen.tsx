@@ -8,6 +8,7 @@ import { useCSSVariable } from "uniwind";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
 import { TaskQuickAddCard } from "@/components/tasks/task-quick-add-card";
+import { TASK_ROW_ESTIMATED_HEIGHT } from "@/components/tasks/task-list-metrics";
 import { TaskRow } from "@/components/tasks/task-row";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
 import { taskHubContentBottom } from "@/components/ui/hub-list-padding";
@@ -149,7 +150,7 @@ export function TaskListScreen({
           className="flex-1"
           data={issues}
           keyExtractor={(issue) => issue.id}
-          estimatedItemSize={64}
+          estimatedItemSize={TASK_ROW_ESTIMATED_HEIGHT}
           recycleItems
           ListHeaderComponent={listHeader}
           contentContainerStyle={{

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -9,7 +10,7 @@ import {
   SettingsLabeledValue,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceHealthPlan,
@@ -20,6 +21,7 @@ import {
   type FinanceVehicleListItem,
   type HealthPlan,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const COVERAGE = [
   { value: "medical", label: "Medical" },
@@ -30,46 +32,41 @@ const COVERAGE = [
 export function MoneyInsuranceScreen() {
   const router = useRouter();
   const year = new Date().getFullYear();
-  const [plans, setPlans] = useState<HealthPlan[]>([]);
-  const [vehicles, setVehicles] = useState<FinanceVehicleListItem[]>([]);
-  const [homes, setHomes] = useState<FinanceHomeListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const healthQuery = useQuery({
+    queryKey: queryKeys.financesHealth,
+    queryFn: () => fetchFinanceHealth(year),
+  });
+  const vehiclesQuery = useQuery({
+    queryKey: queryKeys.financesVehicles,
+    queryFn: fetchFinanceVehicles,
+  });
+  const homesQuery = useQuery({
+    queryKey: queryKeys.financesHomes,
+    queryFn: fetchFinanceHomes,
+  });
+  const plans: HealthPlan[] = healthQuery.data?.plans ?? [];
+  const vehicles: FinanceVehicleListItem[] =
+    vehiclesQuery.data?.vehicles ?? [];
+  const homes: FinanceHomeListItem[] = homesQuery.data?.homes ?? [];
+  const loading =
+    healthQuery.isLoading || vehiclesQuery.isLoading || homesQuery.isLoading;
+  const loadError =
+    healthQuery.error ?? vehiclesQuery.error ?? homesQuery.error;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (loadError ? queryErrorMessage(loadError, "Could not load insurance.") : null);
   const [busy, setBusy] = useState(false);
   const [carrier, setCarrier] = useState("");
   const [planName, setPlanName] = useState("");
   const [coverageType, setCoverageType] = useState("medical");
   const [premiumMonthly, setPremiumMonthly] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [health, v, h] = await Promise.all([
-        fetchFinanceHealth(year),
-        fetchFinanceVehicles(),
-        fetchFinanceHomes(),
-      ]);
-      setPlans(health.plans);
-      setVehicles(v.vehicles);
-      setHomes(h.homes);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not load insurance.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [year]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const onCreate = async () => {
     if (!carrier.trim() || !planName.trim()) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       await createFinanceHealthPlan({
         year,
@@ -81,9 +78,11 @@ export function MoneyInsuranceScreen() {
       setCarrier("");
       setPlanName("");
       setPremiumMonthly("");
-      await load();
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.financesHealth,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create plan.");
+      setActionError(err instanceof Error ? err.message : "Could not create plan.");
     } finally {
       setBusy(false);
     }
@@ -155,7 +154,6 @@ export function MoneyInsuranceScreen() {
           vehicles.map((v) => (
             <SettingsButton
               key={v.id}
-              variant="plain"
               label={v.title}
               onPress={() => router.push(`/settings/money/vehicles/${v.id}`)}
             />
@@ -170,7 +168,6 @@ export function MoneyInsuranceScreen() {
           homes.map((h) => (
             <SettingsButton
               key={h.id}
-              variant="plain"
               label={h.name}
               onPress={() => router.push(`/settings/money/homes/${h.id}`)}
             />

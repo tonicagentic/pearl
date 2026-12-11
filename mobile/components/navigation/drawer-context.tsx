@@ -194,6 +194,25 @@ export function usePearlDrawer() {
   };
 }
 
+/**
+ * Close the drawer, then navigate on the next frame so the drawer animation
+ * is not interrupted by the route change.
+ */
+export function navigateAfterDrawerClose(
+  closeDrawer: () => void,
+  href: string,
+  options?: { readonly withAnchor?: boolean; readonly push?: boolean },
+): void {
+  closeDrawer();
+  requestAnimationFrame(() => {
+    if (options?.withAnchor || options?.push) {
+      router.push(href as never, options?.withAnchor ? { withAnchor: true } : undefined);
+      return;
+    }
+    router.navigate(href as never);
+  });
+}
+
 export function usePearlDrawerOptional() {
   const ctx = useContext(PearlDrawerContext);
   const navigation = useNavigation() as unknown as DrawerNav;

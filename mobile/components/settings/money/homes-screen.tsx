@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,49 +8,44 @@ import {
   SettingsForm,
   SettingsFormText,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceHome,
   fetchFinanceHomes,
   type FinanceHomeListItem,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 export function MoneyHomesScreen() {
   const router = useRouter();
-  const [homes, setHomes] = useState<FinanceHomeListItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesHomes,
+    queryFn: fetchFinanceHomes,
+  });
+  const homes: FinanceHomeListItem[] = query.data?.homes ?? [];
+  const loading = query.isLoading;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load homes.") : null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchFinanceHomes();
-      setHomes(res.homes);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load homes.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const onCreate = async () => {
     if (!name.trim()) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const home = await createFinanceHome({ name: name.trim() });
       setName("");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.financesHomes });
       router.push(`/settings/money/homes/${home.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create home.");
+      setActionError(
+        err instanceof Error ? err.message : "Could not create home.",
+      );
     } finally {
       setBusy(false);
     }
@@ -88,7 +84,6 @@ export function MoneyHomesScreen() {
           homes.map((h) => (
             <SettingsButton
               key={h.id}
-              variant="plain"
               label={
                 h.isPrimary
                   ? `${h.name} · Primary`

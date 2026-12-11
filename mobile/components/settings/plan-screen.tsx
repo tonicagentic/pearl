@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -7,7 +8,7 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   CABIN_OPTIONS,
@@ -20,60 +21,62 @@ import {
   type PlanPreferenceParts,
 } from "@/src/plan-preferences";
 import { fetchProfile, saveProfile } from "@/src/profile-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 /**
  * Profile → Plan. Travel preferences live here with the other planning
  * settings Pearl reads when it writes a plan.
  */
 export function PlanScreen() {
-  const [form, setForm] = useState<PlanPreferenceParts | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.profile,
+    queryFn: fetchProfile,
+  });
+  const [draft, setDraft] = useState<PlanPreferenceParts | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedHint, setSavedHint] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void fetchProfile()
-      .then((profile) => {
-        if (cancelled) return;
-        setForm(parsePlanPreferences(profile?.planPreferences));
-      })
-      .catch((cause: unknown) => {
-        if (cancelled) return;
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Failed to load plan settings.",
-        );
-        setForm(parsePlanPreferences(null));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const loadError =
+    query.isError && query.data === undefined
+      ? queryErrorMessage(query.error, "Failed to load plan settings.")
+      : null;
+  const error = actionError ?? loadError;
+
+  const baseForm = useMemo<PlanPreferenceParts | null>(() => {
+    if (query.data !== undefined) {
+      return parsePlanPreferences(query.data?.planPreferences);
+    }
+    if (query.isError) return parsePlanPreferences(null);
+    return null;
+  }, [query.data, query.isError]);
+  const form = draft ?? baseForm;
 
   const setField = <K extends keyof PlanPreferenceParts>(
     key: K,
     value: PlanPreferenceParts[K],
   ) => {
-    setForm((current) => (current ? { ...current, [key]: value } : current));
+    const current = draft ?? baseForm;
+    if (current) setDraft({ ...current, [key]: value });
     setSavedHint(null);
   };
 
   const onSave = () => {
     if (!form || saving) return;
     setSaving(true);
-    setError(null);
+    setActionError(null);
     setSavedHint(null);
     void saveProfile({
       planPreferences: formatPlanPreferences(form) || null,
     })
       .then((dto) => {
-        setForm(parsePlanPreferences(dto.planPreferences));
+        queryClient.setQueryData(queryKeys.profile, dto);
+        setDraft(null);
         setSavedHint("Saved.");
       })
       .catch((cause: unknown) => {
-        setError(
+        setActionError(
           cause instanceof Error ? cause.message : "Could not save plan settings.",
         );
       })

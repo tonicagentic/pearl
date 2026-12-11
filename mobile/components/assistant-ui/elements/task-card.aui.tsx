@@ -327,7 +327,6 @@ function DelegationLane({
         state={state}
         startedAt={run?.at}
         animateEnter={animateEnter}
-        expandable
         onPress={() => {
           open({
             sessionId: agent?.sessionId ?? part.toolCallId ?? part.toolName,

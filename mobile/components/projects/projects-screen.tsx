@@ -69,7 +69,7 @@ export function ProjectsScreen() {
                 : [project],
           );
           void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-          router.push(`/projects/${encodeURIComponent(project.id)}`);
+          router.push(drawerProjectHref(project.id) as never);
         }}
       />
     </ScreenChrome>

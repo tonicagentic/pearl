@@ -5,6 +5,7 @@ import { BotIcon, PlusIcon } from "lucide-react-native";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import {
+  navigateAfterDrawerClose,
   useDrawerSettleHaptic,
   usePearlDrawer,
 } from "@/components/navigation/drawer-context";
@@ -94,46 +95,33 @@ export function DrawerPanel({
   }, [drawerOpen, isAnonymous]);
 
   const go = useCallback(
-
     (href: string, options?: { readonly withAnchor?: boolean }) => {
-      closeDrawer();
-      requestAnimationFrame(() => {
-        if (options?.withAnchor) {
-          router.push(href as never, { withAnchor: true });
-          return;
-        }
-        router.navigate(href as never);
-      });
+      navigateAfterDrawerClose(closeDrawer, href, options);
     },
     [closeDrawer],
   );
 
   const openOverviewPage = useCallback(
     (page: HomeOverviewPage) => {
-      closeDrawer();
       notifyChatSelectedFromDrawer({ tab: "pearl" });
       // Clear any open thread so the tab (New chat / Projects / Goals) shows.
       newChat();
       setHomeOverviewPage(page, "tap");
-      requestAnimationFrame(() => {
-        router.navigate("/");
-      });
+      navigateAfterDrawerClose(closeDrawer, "/");
     },
     [closeDrawer, newChat, notifyChatSelectedFromDrawer],
   );
 
   // Footer Chat pill: empty-home compose (New Chat title + keyboard).
   const openNewChat = useCallback(() => {
-    closeDrawer();
     if (isAnonymous) {
-      requestAnimationFrame(() => {
-        router.push("/sign-in");
-      });
+      navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
       return;
     }
     notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
     setHomeOverviewPage("chat", "tap");
+    closeDrawer();
     requestAnimationFrame(() => {
       router.navigate("/");
       setTimeout(() => focusComposerInput(), 60);
@@ -143,10 +131,7 @@ export function DrawerPanel({
 
   const openProfile = useCallback(() => {
     if (isAnonymous) {
-      closeDrawer();
-      requestAnimationFrame(() => {
-        router.push("/sign-in");
-      });
+      navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
       return;
     }
     // Keep the drawer open under the Settings full-screen modal.

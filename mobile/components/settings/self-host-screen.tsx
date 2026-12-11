@@ -6,7 +6,7 @@ import {
   SettingsForm,
   SettingsFormText,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { agentHostname, normalizeAgentUrlInput } from "@/src/agent-url";
 import {
   AGENT_URL,
@@ -84,7 +84,6 @@ export function SelfHostScreen({
             disabled={busy !== null}
             label="Back"
             onPress={onBack}
-            variant="plain"
           />
         </SettingsSection>
       ) : null}
@@ -102,12 +101,10 @@ export function SelfHostScreen({
         <SettingsButton
           label="Open GitHub repo"
           onPress={() => openWebUrlExternally(REPO_URL)}
-          variant="plain"
         />
         <SettingsButton
           label="Setup and deploy docs"
           onPress={() => openWebUrlExternally(SETUP_DOCS_URL)}
-          variant="plain"
         />
       </SettingsSection>
 

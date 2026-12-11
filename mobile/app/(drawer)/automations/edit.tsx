@@ -1,5 +1,10 @@
 import { AutomationEditorScreen } from "@/components/automations/automation-editor-screen";
+import { RequireSignedIn } from "@/src/require-signed-in";
 
 export default function EditAutomationRoute() {
-  return <AutomationEditorScreen />;
+  return (
+    <RequireSignedIn>
+      <AutomationEditorScreen />
+    </RequireSignedIn>
+  );
 }

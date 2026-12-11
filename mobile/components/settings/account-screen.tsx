@@ -11,7 +11,7 @@ import {
   SettingsFormText,
   SettingsSection,
   SettingsSecureField,
-} from "@/components/settings/native/settings-form-rn";
+} from "@/components/ui/settings-form";
 import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { SettingsRow } from "@/components/ui/settings-row";

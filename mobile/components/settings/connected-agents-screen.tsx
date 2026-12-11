@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -8,50 +9,54 @@ import {
   SettingsLabeledValue,
   SettingsSection,
   SettingsSecureField,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import {
   createConnectedAgent,
   deleteConnectedAgent,
   listConnectedAgents,
   type ConnectedAgentSummary,
 } from "@/src/connected-agents-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import { setConnectedAgentsCache } from "@/src/remote-agent-selection";
 
 /** Settings → Connected agents: link private eve deployments. */
 export function ConnectedAgentsScreen() {
-  const [agents, setAgents] = useState<ConnectedAgentSummary[]>([]);
-  const [available, setAvailable] = useState(true);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.connectedAgents,
+    queryFn: async () => {
+      const data = await listConnectedAgents();
+      setConnectedAgentsCache(data.agents);
+      return data;
+    },
+  });
+  const agents: ConnectedAgentSummary[] = query.data?.agents ?? [];
+  const available = query.data?.available ?? true;
+  const loading = query.isFetching;
   const [label, setLabel] = useState("");
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load agents.") : null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await listConnectedAgents();
-      setAgents(data.agents);
-      setAvailable(data.available);
-      setConnectedAgentsCache(data.agents);
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Could not load agents.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const setAgents = (next: ConnectedAgentSummary[]) => {
+    queryClient.setQueryData(queryKeys.connectedAgents, {
+      agents: next,
+      available,
+    });
+  };
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const load = () => {
+    setActionError(null);
+    return query.refetch();
+  };
 
   const connect = async () => {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const data = await createConnectedAgent({ label, url, token });
       setAgents(data.agents);
@@ -60,7 +65,7 @@ export function ConnectedAgentsScreen() {
       setUrl("");
       setToken("");
     } catch (cause) {
-      setError(
+      setActionError(
         cause instanceof Error ? cause.message : "Could not connect agent.",
       );
     } finally {
@@ -70,13 +75,13 @@ export function ConnectedAgentsScreen() {
 
   const remove = async (agentId: string) => {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const next = await deleteConnectedAgent(agentId);
       setAgents(next);
       setConnectedAgentsCache(next);
     } catch (cause) {
-      setError(
+      setActionError(
         cause instanceof Error ? cause.message : "Could not remove agent.",
       );
     } finally {
@@ -161,14 +166,12 @@ export function ConnectedAgentsScreen() {
             destructive
             label={`Remove ${agent.label}`}
             onPress={() => void remove(agent.id)}
-            variant="plain"
           />
         ))}
         <SettingsButton
           disabled={loading || busy}
           label={loading ? "Loading…" : "Refresh"}
           onPress={() => void load()}
-          variant="plain"
         />
       </SettingsSection>
     </SettingsForm>

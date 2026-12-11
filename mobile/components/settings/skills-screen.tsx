@@ -1,9 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Modal,
@@ -20,7 +16,7 @@ import {
   SettingsLabeledValue,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createSkillRequest,
@@ -35,7 +31,9 @@ import {
   type RegistrySkillPackage,
   type SkillDto,
   type SkillFormInput,
+  type SkillsPayload,
 } from "@/src/skills-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const MAX_DESCRIPTION = 300;
 
@@ -56,8 +54,16 @@ function slugFromTitle(title: string): string {
  * over `/api/skills`.
  */
 export function SkillsScreen() {
-  const [skills, setSkills] = useState<readonly SkillDto[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.skills,
+    queryFn: fetchSkills,
+  });
+  const skills: readonly SkillDto[] | null = query.data?.skills ?? null;
+  const [actionError, setError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Failed to load skills.") : null);
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<
     | { kind: "closed" }
@@ -65,48 +71,26 @@ export function SkillsScreen() {
     | { kind: "edit"; skill: SkillDto }
   >({ kind: "closed" });
 
-  const reload = useCallback(async () => {
-    try {
-      setError(null);
-      const payload = await fetchSkills();
-      setSkills(payload.skills);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to load skills.");
-    }
-  }, []);
+  const reload = async () => {
+    setError(null);
+    await query.refetch();
+  };
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const payload = await fetchSkills();
-        if (!cancelled) {
-          setSkills(payload.skills);
-          setError(null);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error ? cause.message : "Failed to load skills.",
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const updateLocal = (
+    update: (list: readonly SkillDto[]) => readonly SkillDto[],
+  ) => {
+    queryClient.setQueryData<SkillsPayload>(queryKeys.skills, (current) => ({
+      ...current,
+      skills: [...update(current?.skills ?? [])],
+    }));
+  };
 
   const upsertLocal = (row: SkillDto) => {
-    setSkills((current) => {
-      const list = current ?? [];
-      const without = list.filter((skill) => skill.id !== row.id);
-      return [...without, row];
-    });
+    updateLocal((list) => [...list.filter((skill) => skill.id !== row.id), row]);
   };
 
   const removeLocal = (id: string) => {
-    setSkills((current) => (current ?? []).filter((skill) => skill.id !== id));
+    updateLocal((list) => list.filter((skill) => skill.id !== id));
   };
 
   const sorted = useMemo(
@@ -213,7 +197,6 @@ export function SkillsScreen() {
             disabled={busy}
             label="Refresh"
             onPress={() => void reload()}
-            variant="plain"
           />
         </SettingsSection>
 
@@ -307,24 +290,6 @@ function SkillEditorModal({
     | string
     | undefined;
 
-  const [title, setTitle] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [description, setDescription] = useState("");
-  const [markdown, setMarkdown] = useState("");
-  const [enabled, setEnabled] = useState(true);
-
-  useEffect(() => {
-    if (editor.kind === "closed") return;
-    const next = editor.kind === "edit" ? editor.skill : null;
-    setTitle(next?.title ?? "");
-    setSlug(next?.slug ?? "");
-    setSlugTouched(Boolean(next));
-    setDescription(next?.description ?? "");
-    setMarkdown(next?.markdown ?? "");
-    setEnabled(next?.enabled ?? true);
-  }, [editor]);
-
   return (
     <Modal
       animationType="slide"
@@ -333,70 +298,100 @@ function SkillEditorModal({
       onRequestClose={onCancel}
     >
       <View style={{ flex: 1, backgroundColor }}>
-        <SettingsForm>
-          <SettingsSection title={skill ? "Edit skill" : "New skill"}>
-            <SettingsField
-              label="Title"
-              onChangeText={(next) => {
-                setTitle(next);
-                if (!slugTouched) setSlug(slugFromTitle(next));
-              }}
-              value={title}
-            />
-            <SettingsField
-              label="Slug"
-              onChangeText={(next) => {
-                setSlugTouched(true);
-                setSlug(next);
-              }}
-              value={slug}
-            />
-            <SettingsField
-              label="Description"
-              multiline
-              onChangeText={setDescription}
-              placeholder={`Routing hint (max ${String(MAX_DESCRIPTION)})`}
-              value={description}
-            />
-            <SettingsField
-              label="Body"
-              multiline
-              onChangeText={setMarkdown}
-              placeholder="Loaded only when Pearl activates the skill."
-              value={markdown}
-            />
-            <SettingsPicker
-              label="Enabled"
-              onSelectionChange={(value) => setEnabled(value === "Yes")}
-              options={["Yes", "No"]}
-              selection={enabled ? "Yes" : "No"}
-            />
-            {skill?.source === "registry" &&
-            Object.keys(skill.files ?? {}).length > 0 ? (
-              <SettingsFormText tone="secondary">
-                {`Package files (${Object.keys(skill.files).length}): ${Object.keys(skill.files).sort().join(", ")}`}
-              </SettingsFormText>
-            ) : null}
-          </SettingsSection>
-
-          <SettingsSection>
-            <SettingsButton
-              disabled={busy}
-              label={busy ? "Saving…" : "Save"}
-              onPress={() =>
-                onSave({ title, slug, description, markdown, enabled })
-              }
-            />
-            <SettingsButton
-              disabled={busy}
-              label="Cancel"
-              onPress={onCancel}
-              variant="plain"
-            />
-          </SettingsSection>
-        </SettingsForm>
+        {open ? (
+          <SkillEditorForm
+            key={skill?.id ?? "new"}
+            busy={busy}
+            onCancel={onCancel}
+            onSave={onSave}
+            skill={skill}
+          />
+        ) : null}
       </View>
     </Modal>
+  );
+}
+
+function SkillEditorForm({
+  skill,
+  busy,
+  onCancel,
+  onSave,
+}: {
+  readonly skill: SkillDto | null;
+  readonly busy: boolean;
+  readonly onCancel: () => void;
+  readonly onSave: (input: SkillFormInput) => void;
+}) {
+  const [title, setTitle] = useState(skill?.title ?? "");
+  const [slug, setSlug] = useState(skill?.slug ?? "");
+  const [slugTouched, setSlugTouched] = useState(Boolean(skill));
+  const [description, setDescription] = useState(skill?.description ?? "");
+  const [markdown, setMarkdown] = useState(skill?.markdown ?? "");
+  const [enabled, setEnabled] = useState(skill?.enabled ?? true);
+
+  return (
+    <SettingsForm>
+      <SettingsSection title={skill ? "Edit skill" : "New skill"}>
+        <SettingsField
+          label="Title"
+          onChangeText={(next) => {
+            setTitle(next);
+            if (!slugTouched) setSlug(slugFromTitle(next));
+          }}
+          value={title}
+        />
+        <SettingsField
+          label="Slug"
+          onChangeText={(next) => {
+            setSlugTouched(true);
+            setSlug(next);
+          }}
+          value={slug}
+        />
+        <SettingsField
+          label="Description"
+          multiline
+          onChangeText={setDescription}
+          placeholder={`Routing hint (max ${String(MAX_DESCRIPTION)})`}
+          value={description}
+        />
+        <SettingsField
+          label="Body"
+          multiline
+          onChangeText={setMarkdown}
+          placeholder="Loaded only when Pearl activates the skill."
+          value={markdown}
+        />
+        <SettingsPicker
+          label="Enabled"
+          onSelectionChange={(value) => setEnabled(value === "Yes")}
+          options={["Yes", "No"]}
+          selection={enabled ? "Yes" : "No"}
+        />
+        {skill?.source === "registry" &&
+        Object.keys(skill.files ?? {}).length > 0 ? (
+          <SettingsFormText tone="secondary">
+            {`Package files (${Object.keys(skill.files).length}): ${Object.keys(skill.files).sort().join(", ")}`}
+          </SettingsFormText>
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection>
+        <SettingsButton
+          disabled={busy}
+          label={busy ? "Saving…" : "Save"}
+          onPress={() =>
+            onSave({ title, slug, description, markdown, enabled })
+          }
+        />
+        <SettingsButton
+          disabled={busy}
+          label="Cancel"
+          onPress={onCancel}
+        />
+      </SettingsSection>
+    </SettingsForm>
   );
 }
 
@@ -551,7 +546,6 @@ function PublishedSkillsSection({
             disabled={busy}
             label="Close preview"
             onPress={() => setPreview(null)}
-            variant="plain"
           />
         </SettingsSection>
       ) : null}

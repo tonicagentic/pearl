@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 
 import { TaskDetailScreen } from "@/components/tasks/task-detail-screen";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 /** Native stack push from a project detail Tasks tab. */
 export default function ProjectStackTaskDetail() {
@@ -9,13 +10,19 @@ export default function ProjectStackTaskDetail() {
     id: string;
     taskId: string;
   }>();
-  if (!taskId || typeof taskId !== "string") {
-    return <Redirect href={id ? `/projects/${id}` : "/projects"} />;
+  const projectId = parseSingleParam(id);
+  const issueId = parseSingleParam(taskId);
+  if (!issueId) {
+    return (
+      <Redirect
+        href={projectId ? `/projects/${projectId}` : "/projects"}
+      />
+    );
   }
 
   return (
     <RequireSignedIn>
-      <TaskDetailScreen issueId={taskId} />
+      <TaskDetailScreen issueId={issueId} />
     </RequireSignedIn>
   );
 }

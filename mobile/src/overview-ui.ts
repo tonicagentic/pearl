@@ -123,3 +123,48 @@ export function overviewSpecialistHref(slug: string): string {
 export function drawerSpecialistHref(slug: string): string {
   return `/agents/${encodeURIComponent(slug)}`;
 }
+
+/** Tasks hub detail — system back pops to the tasks list. */
+export function drawerTaskHref(taskId: string): string {
+  return `/tasks/${encodeURIComponent(taskId)}`;
+}
+
+/** Home-stack task push from overview — native slide + system back. */
+export function overviewTaskHref(taskId: string): string {
+  return `/task/${encodeURIComponent(taskId)}`;
+}
+
+/** Goals-stack task nested under a goal. */
+export function goalTaskHref(taskId: string): string {
+  return `/goals/task/${encodeURIComponent(taskId)}`;
+}
+
+/** Project-stack task nested under a project. */
+export function projectTaskHref(projectId: string, taskId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`;
+}
+
+/** Notes hub detail. */
+export function drawerNoteHref(noteId: string): string {
+  return `/notes/${encodeURIComponent(noteId)}`;
+}
+
+/** Home-stack note push from overview. */
+export function overviewNoteHref(noteId: string): string {
+  return `/note/${encodeURIComponent(noteId)}`;
+}
+
+/** Goals-stack note nested under a goal. */
+export function goalNoteHref(noteId: string): string {
+  return `/goals/note/${encodeURIComponent(noteId)}`;
+}
+
+/** Project-stack note nested under a project. */
+export function projectNoteHref(projectId: string, noteId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`;
+}
+
+/** Project-stack file editor. */
+export function projectFileHref(projectId: string, artifactId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(artifactId)}`;
+}

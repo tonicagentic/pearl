@@ -142,13 +142,6 @@ function PearlDrawerNavigator() {
           drawerItemStyle: { display: "none" },
         }}
       />
-      <Drawer.Screen
-        name="issues/[id]"
-        options={{
-          drawerItemStyle: { display: "none" },
-          headerShown: false,
-        }}
-      />
     </Drawer>
   );
 }

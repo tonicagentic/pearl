@@ -15,7 +15,6 @@ export default function AgentsStackLayout() {
       <Stack screenOptions={screenOptions}>
         <Stack.Screen name="index" options={{ title: "Agents" }} />
         <Stack.Screen name="[slug]" options={{ title: "Specialist" }} />
-        <Stack.Screen name="chat" options={{ title: "Chat" }} />
       </Stack>
     </DrawerScene>
   );

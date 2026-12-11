@@ -10,13 +10,13 @@ import {
   isMarketplacePluginId,
 } from "@/src/plugins-catalog";
 import { RequireSignedIn } from "@/src/require-signed-in";
+import { parseSingleParam } from "@/src/route-params";
 
 /** Plugin detail route; requires auth and a known marketplace plugin id. */
 export default function PluginDetailRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const pluginId = parseSingleParam(id);
 
-  const pluginId =
-    typeof id === "string" ? id : Array.isArray(id) ? id[0] : null;
   if (!pluginId || !isMarketplacePluginId(pluginId)) {
     return <Redirect href="/settings/plugins" />;
   }

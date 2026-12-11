@@ -1,0 +1,273 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
+
+import type { ActiveChatContextValue } from "@/src/chat-context";
+import { useNetworkStatus } from "@/src/network-status";
+import { beginStreamTrace, traceStream } from "@/src/stream-trace";
+import { DEFAULT_MODEL_KEY, getModelSelection } from "@/src/model-selection";
+import { getRemoteAgentSelection } from "@/src/remote-agent-selection";
+import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
+import type { toEveTurn } from "@/src/attachment-content";
+import { readQuickPathStream } from "../../../lib/chat/quick-path-stream";
+import { TextDeltaCoalescer } from "../../../lib/stream-coalescer";
+import {
+  canUseQuickPath,
+  QUICK_PATH_MODEL_HISTORY_TURNS_SLOW,
+} from "../../../lib/pearl-lane";
+import { scheduleConnectingLateLabel } from "../../../lib/chat/quick-path-ui";
+
+type NetworkStatus = ReturnType<typeof useNetworkStatus>;
+
+/**
+ * Snapshot of send-time context handed to {@link UseQuickPathStreamResult.runQuickPathIfEligible}.
+ * Captured by `onNew` before any awaits, exactly like the original inline block.
+ */
+export type QuickPathSendContext = {
+  readonly store: ActiveChatContextValue["store"];
+  readonly activeChatId: ActiveChatContextValue["activeChatId"];
+  readonly activeCustomAgentId: string | null;
+  readonly quickTurns: ActiveChatContextValue["quickTurns"];
+  readonly setQuickTurns: ActiveChatContextValue["setQuickTurns"];
+  readonly slowLink: NetworkStatus["slowLink"];
+  readonly reportNetworkSuccess: NetworkStatus["reportNetworkSuccess"];
+  readonly reportNetworkFailure: NetworkStatus["reportNetworkFailure"];
+  readonly patchChatMeta: (
+    chatId: string,
+    meta: { readonly title?: string; readonly updatedAt?: string },
+  ) => void;
+  readonly selectChat: ActiveChatContextValue["selectChat"];
+};
+
+export type UseQuickPathStreamInput = {
+  readonly store: ActiveChatContextValue["store"];
+  readonly activeChatId: ActiveChatContextValue["activeChatId"];
+  readonly reportNetworkFailure: NetworkStatus["reportNetworkFailure"];
+};
+
+export type RunQuickPathInput = {
+  readonly ctx: QuickPathSendContext;
+  readonly turn: ReturnType<typeof toEveTurn>;
+  readonly hasAttachments: boolean;
+  readonly projectIdForTurn: string | null | undefined;
+};
+
+/**
+ * `answered` — the quick path settled the turn; `onNew` must return.
+ * `fallthrough` — not eligible, escalated, or errored; continue with eve.
+ */
+export type RunQuickPathOutcome = "answered" | "fallthrough";
+
+export type UseQuickPathStreamResult = {
+  readonly quickStreamingText: string;
+  readonly quickToolStatus: string | null;
+  readonly quickStreaming: boolean;
+  readonly quickConnectingLate: boolean;
+  /** Store that started the in-flight quick path — paint only while it is active. */
+  readonly quickStreamOwner: object | null;
+  /** `quickStreaming && quickStreamOwner === store`. */
+  readonly quickStreamActive: boolean;
+  readonly startQuickConnectingLate: () => void;
+  readonly clearQuickConnectingLate: () => void;
+  readonly runQuickPathIfEligible: (
+    input: RunQuickPathInput,
+  ) => Promise<RunQuickPathOutcome>;
+};
+
+export function useQuickPathStream({
+  store,
+  activeChatId,
+  reportNetworkFailure,
+}: UseQuickPathStreamInput): UseQuickPathStreamResult {
+  const [quickStreamingText, setQuickStreamingText] = useState("");
+  const [quickToolStatus, setQuickToolStatus] = useState<string | null>(null);
+  const [quickStreaming, setQuickStreaming] = useState(false);
+  const [quickConnectingLate, setQuickConnectingLate] = useState(false);
+  /** Store that started the in-flight quick path — paint only while it is active. */
+  const [quickStreamOwner, setQuickStreamOwner] = useState<object | null>(null);
+  const quickStreamOwnerRef = useRef<object | null>(null);
+  quickStreamOwnerRef.current = quickStreamOwner;
+  const cancelQuickConnectingLateRef = useRef<(() => void) | null>(null);
+  const clearQuickConnectingLate = useCallback(() => {
+    cancelQuickConnectingLateRef.current?.();
+    cancelQuickConnectingLateRef.current = null;
+    setQuickConnectingLate(false);
+  }, []);
+  const startQuickConnectingLate = useCallback(() => {
+    clearQuickConnectingLate();
+    cancelQuickConnectingLateRef.current = scheduleConnectingLateLabel(() => {
+      setQuickConnectingLate(true);
+    });
+  }, [clearQuickConnectingLate]);
+
+  // One React update per frame for quick-path text deltas.
+  const quickTextCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
+  if (!quickTextCoalescerRef.current) {
+    quickTextCoalescerRef.current = new TextDeltaCoalescer((delta) => {
+      cancelQuickConnectingLateRef.current?.();
+      cancelQuickConnectingLateRef.current = null;
+      setQuickConnectingLate(false);
+      setQuickToolStatus(null);
+      setQuickStreamingText((current) => current + delta);
+    });
+  }
+
+  // Drop in-flight quick paint when switching away from the owning store.
+  // The network request may still finish; completion only writes if still active.
+  useEffect(() => {
+    if (!quickStreaming) return;
+    if (quickStreamOwner === store) return;
+    clearQuickConnectingLate();
+    setQuickStreaming(false);
+    setQuickStreamingText("");
+    setQuickToolStatus(null);
+  }, [store, quickStreaming, quickStreamOwner, clearQuickConnectingLate]);
+
+  const quickStreamActive =
+    quickStreaming && quickStreamOwner === store;
+
+  // Live reads for the async stream callbacks (updated each commit, like the
+  // send pipeline's ctx ref) — `stillOrigin` must see the store on screen now.
+  const latestRef = useRef({ store, activeChatId, reportNetworkFailure });
+  useEffect(() => {
+    latestRef.current = { store, activeChatId, reportNetworkFailure };
+  });
+
+  const runQuickPathIfEligible = useCallback(
+    async ({
+      ctx,
+      turn,
+      hasAttachments,
+      projectIdForTurn,
+    }: RunQuickPathInput): Promise<RunQuickPathOutcome> => {
+      const activeStore = ctx.store;
+      const hasEveSession = Boolean(activeStore.snapshot.session);
+      const pinned = getModelSelection() !== DEFAULT_MODEL_KEY;
+      if (
+        !canUseQuickPath({
+          text: turn.text,
+          hasEveSession,
+          hasAttachments,
+          hasCustomAgent: Boolean(ctx.activeCustomAgentId),
+          hasRemoteAgent: Boolean(getRemoteAgentSelection()),
+          hasProject: Boolean(projectIdForTurn),
+          hasPinnedModel: pinned,
+          quickTurnCount: ctx.quickTurns.length,
+        })
+      ) {
+        return "fallthrough";
+      }
+      const originStore = activeStore;
+      const originChatId = ctx.activeChatId;
+      const priorQuick = ctx.quickTurns;
+      const optimistic = {
+        id: `quick:pending:${Date.now()}`,
+        role: "user" as const,
+        text: turn.text.trim(),
+      };
+      const stillOrigin = () =>
+        latestRef.current.store === originStore &&
+        quickStreamOwnerRef.current === originStore;
+      ctx.setQuickTurns([...priorQuick, optimistic]);
+      setQuickStreamOwner(originStore);
+      setQuickStreaming(true);
+      setQuickStreamingText("");
+      setQuickToolStatus(null);
+      startQuickConnectingLate();
+      beginStreamTrace("quick");
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      try {
+        const credential = getAuthCookie();
+        const response = await fetch(`${AGENT_URL}/api/chat/quick`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+          },
+          body: JSON.stringify({
+            chatId: originChatId,
+            message: turn.text.trim(),
+            ...(ctx.slowLink
+              ? { historyTurns: QUICK_PATH_MODEL_HISTORY_TURNS_SLOW }
+              : {}),
+          }),
+        });
+        if (response.ok) {
+          ctx.reportNetworkSuccess();
+        } else if (response.status >= 500) {
+          ctx.reportNetworkFailure();
+        }
+        if (response.status !== 409) {
+          const result = await readQuickPathStream(response, {
+            onTextDelta: (delta) => {
+              traceStream("delta", delta.length);
+              // Only grow the overlay while this store is still on screen.
+              if (!stillOrigin()) return;
+              quickTextCoalescerRef.current?.enqueue(delta);
+            },
+            onToolStatus: (label) => {
+              if (!stillOrigin()) return;
+              clearQuickConnectingLate();
+              setQuickToolStatus(label);
+            },
+          });
+          quickTextCoalescerRef.current?.flushNow();
+          if (result.outcome === "answered") {
+            traceStream("settled");
+            if (stillOrigin()) {
+              clearQuickConnectingLate();
+              ctx.setQuickTurns([...result.turns]);
+              setQuickStreaming(false);
+              setQuickStreamingText("");
+              setQuickToolStatus(null);
+              setQuickStreamOwner(null);
+            }
+            if (result.chatId) {
+              ctx.patchChatMeta(result.chatId, {
+                updatedAt: new Date().toISOString(),
+                ...(result.title ? { title: result.title } : {}),
+              });
+              if (
+                stillOrigin() &&
+                result.chatId !== latestRef.current.activeChatId
+              ) {
+                await ctx.selectChat(result.chatId);
+              }
+            }
+            return "answered";
+          }
+          // escalate / error — fall through to eve; close this quick trace.
+          traceStream("settled");
+        } else {
+          traceStream("settled");
+        }
+      } catch {
+        latestRef.current.reportNetworkFailure();
+        traceStream("settled");
+        // Fall through to eve.
+      }
+      quickTextCoalescerRef.current?.flushNow();
+      if (stillOrigin()) {
+        clearQuickConnectingLate();
+        ctx.setQuickTurns(priorQuick);
+        setQuickStreaming(false);
+        setQuickStreamingText("");
+        setQuickToolStatus(null);
+        setQuickStreamOwner(null);
+      }
+      return "fallthrough";
+    },
+    [clearQuickConnectingLate, startQuickConnectingLate],
+  );
+
+  return {
+    quickStreamingText,
+    quickToolStatus,
+    quickStreaming,
+    quickConnectingLate,
+    quickStreamOwner,
+    quickStreamActive,
+    startQuickConnectingLate,
+    clearQuickConnectingLate,
+    runQuickPathIfEligible,
+  };
+}

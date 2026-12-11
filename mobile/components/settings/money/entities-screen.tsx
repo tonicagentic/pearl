@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   SettingsButton,
@@ -8,13 +9,14 @@ import {
   SettingsFormText,
   SettingsPicker,
   SettingsSection,
-} from "@/components/settings/native";
+} from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   createFinanceEntity,
   fetchFinanceEntities,
   type FinanceEntity,
 } from "@/src/finances-client";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const TAX_CLASS_OPTIONS = [
   { value: "disregarded", label: "Disregarded LLC (pass-through)" },
@@ -32,36 +34,26 @@ function taxClassLabel(taxClass: string) {
 
 export function MoneyEntitiesScreen() {
   const router = useRouter();
-  const [entities, setEntities] = useState<FinanceEntity[]>([]);
-  const [youId, setYouId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.financesEntities,
+    queryFn: fetchFinanceEntities,
+  });
+  const entities: FinanceEntity[] = query.data?.entities ?? [];
+  const youId = query.data?.youId ?? null;
+  const loading = query.isLoading;
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error =
+    actionError ??
+    (query.error ? queryErrorMessage(query.error, "Could not load entities.") : null);
   const [name, setName] = useState("");
   const [taxClass, setTaxClass] = useState("disregarded");
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchFinanceEntities();
-      setEntities(res.entities);
-      setYouId(res.youId);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load entities.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const onCreate = async () => {
     if (!name.trim()) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const res = await createFinanceEntity({
         name: name.trim(),
@@ -71,9 +63,12 @@ export function MoneyEntitiesScreen() {
       });
       setName("");
       setTaxClass("disregarded");
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.financesEntities,
+      });
       router.push(`/settings/money/entities/${res.createdId}`);
     } catch (err) {
-      setError(
+      setActionError(
         err instanceof Error ? err.message : "Could not create entity.",
       );
     } finally {
@@ -122,7 +117,6 @@ export function MoneyEntitiesScreen() {
             return (
               <SettingsButton
                 key={e.id}
-                variant="plain"
                 label={
                   isYou
                     ? `${e.name} · You`
