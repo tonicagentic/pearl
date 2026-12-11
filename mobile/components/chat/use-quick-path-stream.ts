@@ -49,6 +49,8 @@ export type RunQuickPathInput = {
   readonly turn: ReturnType<typeof toEveTurn>;
   readonly hasAttachments: boolean;
   readonly projectIdForTurn: string | null | undefined;
+  /** Keep the optimistic user message visible when quick-only lane hands off to Jobs. */
+  readonly preserveOptimisticOnFallthrough?: boolean;
 };
 
 /**
@@ -138,6 +140,7 @@ export function useQuickPathStream({
       turn,
       hasAttachments,
       projectIdForTurn,
+      preserveOptimisticOnFallthrough = false,
     }: RunQuickPathInput): Promise<RunQuickPathOutcome> => {
       const activeStore = ctx.store;
       const hasEveSession = Boolean(activeStore.snapshot.session);
@@ -248,7 +251,9 @@ export function useQuickPathStream({
       quickTextCoalescerRef.current?.flushNow();
       if (stillOrigin()) {
         clearQuickConnectingLate();
-        ctx.setQuickTurns(priorQuick);
+        if (!preserveOptimisticOnFallthrough) {
+          ctx.setQuickTurns(priorQuick);
+        }
         setQuickStreaming(false);
         setQuickStreamingText("");
         setQuickToolStatus(null);

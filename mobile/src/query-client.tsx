@@ -293,6 +293,7 @@ export const queryKeys = {
   wikiRevisions: (id: string) => ["wiki", "revisions", id] as const,
   activity: (category: string) => ["activity", category] as const,
   feed: ["feed"] as const,
+  jobs: ["jobs"] as const,
 };
 
 export { DOMAIN_LIST_STALE_MS };

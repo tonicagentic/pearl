@@ -8,6 +8,7 @@ import type { LiveSpokenDraft, SpokenTurn } from '../../lib/chat/spoken-turns';
 import type {
   ActiveChat,
   ChatListItem,
+  ChatListMode,
   ChatPresence,
   ChatSearchHit,
   CustomAgentRef,
@@ -18,6 +19,7 @@ import { sessionInvalid } from './session-store';
 export type {
   ActiveChat,
   ChatListItem,
+  ChatListMode,
   ChatPresence,
   ChatSearchHit,
   CustomAgentRef,
@@ -59,12 +61,18 @@ function authHeaders(): Record<string, string> {
 
 export async function listChats(
   cursor?: string | null,
-  options?: { readonly builtinSpecialistKey?: string },
+  options?: {
+    readonly builtinSpecialistKey?: string;
+    readonly mode?: ChatListMode;
+  },
 ): Promise<{ chats: ChatListItem[]; nextCursor: string | null }> {
   const params = new URLSearchParams();
   if (cursor) params.set("cursor", cursor);
   if (options?.builtinSpecialistKey) {
     params.set("builtinSpecialistKey", options.builtinSpecialistKey);
+  }
+  if (options?.mode) {
+    params.set("mode", options.mode);
   }
   const query = params.toString() ? `?${params.toString()}` : "";
   const response = await fetch(`${AGENT_URL}/api/chats${query}`, {

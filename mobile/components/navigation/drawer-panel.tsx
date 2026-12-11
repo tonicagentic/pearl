@@ -1,8 +1,6 @@
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
-import { BotIcon, PlusIcon } from "lucide-react-native";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import {
@@ -21,7 +19,6 @@ import {
 import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links";
 import {
   DRAWER_EDGE,
-  DrawerLinkRow,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
@@ -29,16 +26,14 @@ import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
-import { fetchCustomAgents } from "@/src/custom-agents-client";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
-import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 type DrawerPanelNav = {
   closeDrawer?: () => void;
 };
 
 /**
- * ChatGPT-style drawer: frosted header over scrolling nav + recent chats.
+ * ChatGPT-style drawer: frosted header over scrolling nav + recent quick chats.
  */
 export function DrawerPanel({
   navigation,
@@ -69,20 +64,10 @@ export function DrawerPanel({
     [closeDrawer, onSelectChatFromDrawer],
   );
   const { isAnonymous } = useAuth();
-  const { activeChatId, newChat } = useActiveChat();
+  const { newChat } = useActiveChat();
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
   const footerInset = useDrawerNavFooterInset();
-  const agentsQuery = useQuery({
-    queryKey: queryKeys.customAgents,
-    queryFn: () => fetchCustomAgents(),
-    staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: !isAnonymous && drawerOpen,
-  });
-  const agents = useMemo(
-    () => (agentsQuery.data ?? []).filter((row) => row.role !== "manager"),
-    [agentsQuery.data],
-  );
 
   const go = useCallback(
     (href: string, options?: { readonly withAnchor?: boolean }) => {
@@ -94,7 +79,7 @@ export function DrawerPanel({
   const openOverviewPage = useCallback(
     (page: HomeOverviewPage) => {
       notifyChatSelectedFromDrawer({ tab: "pearl" });
-      // Clear any open thread so the tab (New chat / Projects / Goals) shows.
+      // Clear any open thread so the tab (New chat / Jobs / Goals) shows.
       newChat();
       setHomeOverviewPage(page, "tap");
       navigateAfterDrawerClose(closeDrawer, "/");
@@ -137,27 +122,6 @@ export function DrawerPanel({
         onOpenOverviewPage={openOverviewPage}
         onOpenRoute={go}
       />
-      {!isAnonymous ? (
-        <>
-          <DrawerSectionLabel>Agents</DrawerSectionLabel>
-          {agents.map((agent) => (
-            <DrawerLinkRow
-              key={agent.id}
-              label={agent.name}
-              icon={BotIcon}
-              selected={activeChatId === agent.chatId}
-              onPress={() => {
-                void openChatFromDrawer(agent.chatId);
-              }}
-            />
-          ))}
-          <DrawerLinkRow
-            label="Add agent"
-            icon={PlusIcon}
-            onPress={() => go("/agents")}
-          />
-        </>
-      ) : null}
       <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
     </View>
   );

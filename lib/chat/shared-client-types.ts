@@ -15,6 +15,8 @@ import type {
 
 export type ChatPresence = "working" | "waiting" | "unread" | "idle";
 
+export type ChatListMode = "quick" | "durable";
+
 export type ChatListItem = {
   readonly id: string;
   readonly title: string;
@@ -24,6 +26,8 @@ export type ChatListItem = {
   readonly builtinSpecialistKey?: string | null;
   readonly waitingForInput: boolean;
   readonly presence: ChatPresence;
+  readonly lastMessagePreview?: string | null;
+  readonly isAutomation?: boolean;
 };
 
 export type ChatSearchHit = {

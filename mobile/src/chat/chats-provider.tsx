@@ -191,7 +191,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     if (!silent) setChatsLoading(true);
 
     try {
-      const page = await listChats(null);
+      const page = await listChats(null, { mode: "quick" });
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
       setChats((current) =>
         applyChatListPage({
@@ -230,7 +230,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setChatsLoading(true);
 
     try {
-      const page = await listChats(cursor);
+      const page = await listChats(cursor, { mode: "quick" });
       setChats((current) => appendChatListPage(current, page.chats));
       setCursor(page.nextCursor);
       setChatsError(null);
@@ -419,14 +419,18 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const selectChat = useCallback(
-    async (chatId: string): Promise<boolean> => {
+    async (
+      chatId: string,
+      options?: { readonly switchToChatTab?: boolean },
+    ): Promise<boolean> => {
+      const switchToChatTab = options?.switchToChatTab ?? true;
       setEphemeralMode(false);
       const generation = ++selectionGeneration.current;
       if (chatId === activeChatIdRef.current) {
         const active = activeStoreRef.current;
         const binding = active ? bindings.get(active) : undefined;
         // Specialist threads open on Home with the thread visible.
-        setHomeOverviewPage("chat", "tap");
+        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         if (active?.snapshot.session) {
           // Reconnect flushes catch-up; mark read after the gap has painted.
           void reconnect(active).then((ok) => {
@@ -454,7 +458,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveCustomAgentState(binding.customAgent);
         activeBuiltinSpecialistKeyRef.current = binding.builtinSpecialistKey;
         setActiveBuiltinSpecialistKeyState(binding.builtinSpecialistKey);
-        setHomeOverviewPage("chat", "tap");
+        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(binding.remoteAgentId);
         // Empty carry-out auto-sends. Pending with history is an unconfirmed
         // send — keep it for the retry ladder; do not auto-send into history.
@@ -532,7 +536,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeBuiltinSpecialistKeyRef.current =
           chat.builtinSpecialistKey ?? null;
         setActiveBuiltinSpecialistKeyState(chat.builtinSpecialistKey ?? null);
-        setHomeOverviewPage("chat", "tap");
+        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(chat.remoteAgentId ?? null);
         setPendingMessage(stillPending);
         setSpokenTurns(chat.spokenTurns ?? []);

@@ -34,7 +34,7 @@ export function TrackScreen() {
 
 function TrackBody() {
   const { page } = useHomeOverview();
-  if (page === "feed" || page === "goals") {
+  if (page === "jobs" || page === "goals") {
     return <HomeOverviewHub page={page} />;
   }
   if (page === "more") return <HomeMoreView />;

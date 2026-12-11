@@ -30,10 +30,24 @@ export async function GET(request: Request) {
       { status: 400 },
     );
   }
+  const modeRaw = searchParams.get("mode")?.trim();
+  if (modeRaw && modeRaw !== "quick" && modeRaw !== "durable") {
+    return NextResponse.json(
+      { error: "Invalid chat list mode." },
+      { status: 400 },
+    );
+  }
+  const mode =
+    modeRaw === "quick" || modeRaw === "durable" ? modeRaw : undefined;
   const page = await listChatsPageByUser(
     viewer.id,
     searchParams.get("cursor"),
-    specialistRaw ? { builtinSpecialistKey: specialistRaw } : undefined,
+    specialistRaw || mode
+      ? {
+          ...(specialistRaw ? { builtinSpecialistKey: specialistRaw } : {}),
+          ...(mode ? { mode } : {}),
+        }
+      : undefined,
   );
 
   return NextResponse.json({

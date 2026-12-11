@@ -6,7 +6,6 @@ import { XIcon } from "lucide-react-native";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
-import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { useActiveChat } from "@/src/chat-context";
 import { saveProfile } from "@/src/profile-client";
 
@@ -14,7 +13,7 @@ const STORAGE_KEY = "pearl.firstRunOnboarding.dismissed";
 
 const FIRST_REQUESTS = [
   "Triage my inbox",
-  "Build a daily habit panel on my Feed",
+  "Start a daily check-in job",
   "Plan a goal",
 ] as const;
 
@@ -62,9 +61,12 @@ export function FirstRunCard({
     (prompt: string) => {
       dismiss();
       startNewChatWithMessage(prompt);
-      setHomeOverviewPage("chat", "tap");
+      router.push({
+        pathname: "/chat",
+        params: { mode: "job" },
+      });
     },
-    [dismiss, startNewChatWithMessage],
+    [dismiss, router, startNewChatWithMessage],
   );
 
   const continueFromProfile = useCallback(async () => {

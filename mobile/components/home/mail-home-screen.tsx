@@ -10,6 +10,7 @@ import { router, useFocusEffect } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
 import {
   AudioLinesIcon,
+  ClockIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SquarePenIcon,
@@ -90,9 +91,7 @@ export function MailHomeScreen() {
   const drawer = usePearlDrawerOptional();
   const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
   const {
-    activeBuiltinSpecialistKey,
     activeChatId,
-    activeCustomAgent,
     activeProjectId,
     getActiveStore,
     setActiveProjectId,
@@ -120,13 +119,9 @@ export function MailHomeScreen() {
   // identity churn does not wipe mid-compose.
   const pearlComposeArmedRef = useRef(false);
 
-  // Thread chrome on the chat tab (Pearl or durable agent). Agents / Goals /
-  // More replace it.
+  // Thread chrome on the chat tab. Jobs / Goals / More replace it.
   const showPearlThreadChrome =
     overviewPage === "chat" && activeChatId != null;
-  const showAgentThreadChrome = showPearlThreadChrome && activeCustomAgent != null;
-  const showPlainPearlThreadChrome =
-    showPearlThreadChrome && activeCustomAgent == null;
 
   const armPearlCompose = useCallback(() => {
     if (pearlComposeArmedRef.current) return;
@@ -382,35 +377,13 @@ export function MailHomeScreen() {
   }, [threadMenuItems]);
 
   // Project-linked Pearl thread: title is the project (identity menu owns
-  // change/remove/cost/delete). Durable agents use the agent name. Unlinked
-  // Pearl keeps the ellipsis menu.
+  // change/remove/cost/delete). Unlinked Pearl keeps the ellipsis menu.
   const projectAsTitle =
-    showPlainPearlThreadChrome &&
+    showPearlThreadChrome &&
     Boolean(activeProjectId) &&
     Boolean(projectLabel);
 
   const projectTitleSlot = useMemo(() => {
-    if (showAgentThreadChrome && activeCustomAgent) {
-      return (
-        <ThreadIdentityMenu
-          name={activeCustomAgent.name}
-          accent={activeCustomAgent.accent}
-          markShape={activeCustomAgent.markShape}
-          markTalk={activeCustomAgent.markTalk}
-          markBrows={activeCustomAgent.markBrows}
-          markGaze={activeCustomAgent.markGaze}
-          projectLabel={null}
-          hasProject={false}
-          canManageThread
-          showAgentSettings
-          onAddOrChangeProject={openProjectPicker}
-          onRemoveProject={clearProject}
-          onViewCost={openCost}
-          onDelete={confirmDelete}
-          allowAgentSwitch={false}
-        />
-      );
-    }
     if (!projectAsTitle || !projectLabel) return null;
     return (
       <ThreadIdentityMenu
@@ -430,17 +403,15 @@ export function MailHomeScreen() {
     );
   }, [
     activeChatId,
-    activeCustomAgent,
     clearProject,
     confirmDelete,
     openCost,
     openProjectPicker,
     projectAsTitle,
     projectLabel,
-    showAgentThreadChrome,
   ]);
 
-  const onFeedTab = overviewPage === "feed";
+  const onJobsTab = overviewPage === "jobs";
   const onGoalsTab = overviewPage === "goals";
   const onMoreTab = overviewPage === "more";
   const onChatTab = overviewPage === "chat";
@@ -449,15 +420,31 @@ export function MailHomeScreen() {
   const showVoiceAction =
     onChatTab &&
     activeChatId == null &&
-    billingReady &&
-    !activeCustomAgent &&
-    !activeBuiltinSpecialistKey;
+    billingReady;
 
   const openLiveVoice = useCallback(() => {
     dismissKeyboard();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setLiveOpen(true);
   }, []);
+
+  const openSchedules = useCallback(() => {
+    void Haptics.selectionAsync().catch(() => {});
+    router.push("/automations");
+  }, []);
+
+  const openNewJob = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (isAnonymous) {
+      router.push("/sign-in");
+      return;
+    }
+    newChat();
+    router.push({
+      pathname: "/chat",
+      params: { mode: "job" },
+    });
+  }, [isAnonymous, newChat]);
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
@@ -467,6 +454,25 @@ export function MailHomeScreen() {
         icon: AudioLinesIcon,
         onPress: openLiveVoice,
         hidden: !showVoiceAction,
+      },
+      {
+        label: "Schedules",
+        systemImage: "clock",
+        icon: ClockIcon,
+        onPress: openSchedules,
+        hidden: !onJobsTab || isAnonymous,
+      },
+      {
+        type: "spacer",
+        width: 8,
+        hidden: !onJobsTab || isAnonymous,
+      },
+      {
+        label: "New job",
+        systemImage: "square.and.pencil",
+        icon: SquarePenIcon,
+        onPress: openNewJob,
+        hidden: !onJobsTab || isAnonymous,
       },
       {
         label: "New goal",
@@ -485,14 +491,14 @@ export function MailHomeScreen() {
       {
         type: "spacer",
         width: 8,
-        hidden: !showPlainPearlThreadChrome || projectAsTitle,
+        hidden: !showPearlThreadChrome || projectAsTitle,
       },
       {
         type: "menu",
         label: "Thread details",
         systemImage: "ellipsis",
         icon: MoreHorizontalIcon,
-        hidden: !showPlainPearlThreadChrome || projectAsTitle,
+        hidden: !showPearlThreadChrome || projectAsTitle,
         onPress: openThreadDetails,
         items: [...threadMenuItems],
       },
@@ -501,18 +507,20 @@ export function MailHomeScreen() {
     createGoal,
     isAnonymous,
     onGoalsTab,
+    onJobsTab,
     openLiveVoice,
     openNewChat,
+    openNewJob,
+    openSchedules,
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,
-    showPlainPearlThreadChrome,
     showVoiceAction,
     threadMenuItems,
   ]);
 
-  const overviewTitle = onFeedTab
-    ? "Feed"
+  const overviewTitle = onJobsTab
+    ? "Jobs"
     : onGoalsTab
       ? "Goals"
       : onMoreTab
@@ -538,21 +546,24 @@ export function MailHomeScreen() {
                   style={{
                     flex: 1,
                     display:
-                      onFeedTab || onGoalsTab || onMoreTab ? "none" : "flex",
+                      onJobsTab || onGoalsTab || onMoreTab ? "none" : "flex",
                   }}
                 >
                   {signedIn && !isAnonymous && chats.length === 0 ? (
                     <FirstRunCard enabled />
                   ) : null}
-                  <ChatScreen embedded />
+                  <ChatScreen embedded lane="quick" />
                 </View>
-                {onFeedTab || onGoalsTab ? (
+                {onJobsTab || onGoalsTab ? (
                   <Animated.View
-                    key={onFeedTab ? "feed" : "goals"}
+                    key={onJobsTab ? "jobs" : "goals"}
                     entering={hubEntering}
                     style={{ flex: 1 }}
                   >
-                    <HomeOverviewHub page={onFeedTab ? "feed" : "goals"} />
+                    <HomeOverviewHub
+                      page={onJobsTab ? "jobs" : "goals"}
+                      onStartNewJob={openNewJob}
+                    />
                   </Animated.View>
                 ) : onMoreTab ? (
                   <Animated.View
@@ -569,7 +580,7 @@ export function MailHomeScreen() {
 
           {billingReady &&
           guestHasThread &&
-          !onFeedTab &&
+          !onJobsTab &&
           !onGoalsTab &&
           !onMoreTab ? (
             <SignInForNewChatCard />

@@ -130,7 +130,27 @@ export function useChatSendState({
 /* Send pipeline (phase 2): adapter + resend + answer                         */
 /* -------------------------------------------------------------------------- */
 
+import {
+  shouldRouteDirectlyToEve,
+  shouldTriggerJobHandoff,
+  type ChatLane,
+  type JobHandoffReason,
+  type JobHandoffRequest,
+} from "@/src/chat/chat-lane";
+
+export {
+  shouldRouteDirectlyToEve,
+  shouldTriggerJobHandoff,
+  type ChatLane,
+  type JobHandoffReason,
+  type JobHandoffRequest,
+};
+
 export type UseChatSendPipelineInput = {
+  readonly lane: ChatLane;
+  readonly onQuickPathNeedsJob?: (request: JobHandoffRequest) => void;
+  readonly onQuickPathAnswered?: () => void;
+  readonly onDurableTurnAccepted?: () => void;
   readonly sendState: UseChatSendStateResult;
   readonly store: ActiveChatContextValue["store"];
   readonly status: SessionStoreSnapshot["status"];
@@ -207,6 +227,10 @@ export type UseChatSendPipelineResult = {
 };
 
 export function useChatSendPipeline({
+  lane,
+  onQuickPathNeedsJob,
+  onQuickPathAnswered,
+  onDurableTurnAccepted,
   sendState,
   store,
   status,
@@ -278,6 +302,10 @@ export function useChatSendPipeline({
   // assistant-ui compares `adapter.messages` by reference inside setAdapter,
   // so projectedMessages must still be a direct property (not a shared getter).
   const sendCtx = {
+    lane,
+    onQuickPathNeedsJob,
+    onQuickPathAnswered,
+    onDurableTurnAccepted,
     store,
     localSend,
     pendingMessage,
@@ -415,17 +443,67 @@ export function useChatSendPipeline({
           }
         }
 
-        // Quick path (session-free fast lane). Skip while HITL is open so eve
-        // receives the message alongside its approvals context.
-        // `answered` settles the turn; anything else falls through to eve below.
-        if (!ctx.waitingForAction) {
+        // Explicit lane split:
+        // - `lane === "durable"` (Jobs / `/chat?mode=job`) skips the quick path
+        //   completely and sends every turn straight to the eve SessionStore.
+        // - `lane === "quick"` (Chat tab) stays on `/api/chat/quick` always and
+        //   never silently spawns an eve session; when attachments or durable
+        //   work are requested it preserves the user turn and surfaces a one-tap
+        //   "Open as Job" handoff card.
+        if (!shouldRouteDirectlyToEve(ctx.lane) && !ctx.waitingForAction) {
+          if (hasAttachments) {
+            const trimmed = turn.text.trim();
+            ctx.setQuickTurns([
+              ...ctx.quickTurns,
+              {
+                id: `quick:handoff:${Date.now()}`,
+                role: "user" as const,
+                text: trimmed || "Shared attachment",
+              },
+            ]);
+            ctx.onQuickPathNeedsJob?.({
+              text: trimmed,
+              hasAttachments: true,
+              reason: "attachments",
+            });
+            return;
+          }
           const quickOutcome = await ctx.runQuickPathIfEligible({
             ctx,
             turn,
             hasAttachments,
             projectIdForTurn,
+            preserveOptimisticOnFallthrough: true,
           });
-          if (quickOutcome === "answered") return;
+          if (quickOutcome === "answered") {
+            ctx.onQuickPathAnswered?.();
+            return;
+          }
+          if (shouldTriggerJobHandoff(ctx.lane, quickOutcome)) {
+            const trimmed = turn.text.trim();
+            // If quick path returned fallthrough before appending an optimistic
+            // turn (e.g. canUseQuickPath ineligible), still show the user turn
+            // right above the handoff card.
+            const alreadyShown =
+              ctx.quickTurns[ctx.quickTurns.length - 1]?.role === "user" &&
+              ctx.quickTurns[ctx.quickTurns.length - 1]?.text === trimmed;
+            if (trimmed && !alreadyShown) {
+              ctx.setQuickTurns([
+                ...ctx.quickTurns,
+                {
+                  id: `quick:handoff:${Date.now()}`,
+                  role: "user" as const,
+                  text: trimmed,
+                },
+              ]);
+            }
+            ctx.onQuickPathNeedsJob?.({
+              text: trimmed,
+              hasAttachments: false,
+              reason: "escalate",
+            });
+            return;
+          }
         }
 
         // Match an attachment-only pending row to this exact eve receive event
@@ -492,6 +570,7 @@ export function useChatSendPipeline({
             return next;
           });
           setSendError(null);
+          ctx.onDurableTurnAccepted?.();
           if (isAnonymous) void refreshGuestGate();
           void import("@/src/pending-attachments").then(
             ({ clearPendingAttachments, chatAttachmentKey }) => {

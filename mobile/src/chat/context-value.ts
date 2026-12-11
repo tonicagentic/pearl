@@ -75,7 +75,10 @@ export type ActiveChatContextValue = {
   /** Reconnect the given (or active) store to its eve session. */
   readonly reconnect: (source?: SessionStore) => Promise<boolean>;
   /** Open a stored chat (replays its events, attaches its session). */
-  readonly selectChat: (chatId: string) => Promise<boolean>;
+  readonly selectChat: (
+    chatId: string,
+    options?: { readonly switchToChatTab?: boolean },
+  ) => Promise<boolean>;
   readonly selectionError: string | null;
   readonly persistenceError: string | null;
   /** Connection failure after reconnect backoff is exhausted. */

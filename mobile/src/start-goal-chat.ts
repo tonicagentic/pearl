@@ -42,6 +42,9 @@ export function startGoalChat(deps: StartGoalChatDeps): void {
   }
   deps.notifyChatSelectedFromDrawer({ tab: "pearl" });
   requestAnimationFrame(() => {
-    router.navigate("/");
+    router.push({
+      pathname: "/chat",
+      params: { mode: "job" },
+    });
   });
 }

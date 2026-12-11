@@ -12,7 +12,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   HomeIcon,
   LayoutGridIcon,
-  NewspaperIcon,
+  MessageSquareIcon,
   TargetIcon,
   type LucideIcon,
 } from "lucide-react-native";
@@ -65,7 +65,7 @@ type TabDef = {
 
 const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
-  { key: "feed", label: "Feed", Icon: NewspaperIcon },
+  { key: "jobs", label: "Jobs", Icon: MessageSquareIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "More", Icon: LayoutGridIcon },
 ];

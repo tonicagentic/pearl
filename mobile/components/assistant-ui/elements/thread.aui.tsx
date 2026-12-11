@@ -1541,6 +1541,42 @@ const ThreadNotice: FC<NonNullable<ThreadProps["notice"]>> = (notice) => {
       />
     );
   }
+  if (notice.kind === "job-handoff") {
+    return (
+      <View className="border-border/70 bg-card mx-4 my-3 rounded-2xl border p-4">
+        <Text variant="label" className="text-foreground text-[15px] font-semibold">
+          {notice.title}
+        </Text>
+        <Text variant="secondary" tone="muted" className="mt-1 leading-5">
+          {notice.detail}
+        </Text>
+        <View className="mt-3 flex-row items-center gap-2.5">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open as Job"
+            onPress={notice.onOpenAsJob}
+            className="bg-primary rounded-full px-4 py-2 active:opacity-85"
+          >
+            <Text className="text-primary-foreground text-sm font-medium">
+              Open as Job
+            </Text>
+          </Pressable>
+          {notice.onDismiss ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+              onPress={notice.onDismiss}
+              className="px-3 py-2 active:opacity-70"
+            >
+              <Text variant="secondary" tone="muted">
+                Dismiss
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
   return (
     <View className="border-border/60 bg-muted/40 mx-4 my-3 rounded-xl border p-3">
       <Text variant="secondary" accessibilityRole="alert">

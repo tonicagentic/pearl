@@ -29,16 +29,13 @@ import {
   PEARL_IDENTITY_ACCENT,
   PEARL_MARK_HEIGHT_RATIO,
   ThreadIdentityMenu,
-  type ThreadIdentityAgentOption,
 } from "@/components/chat/thread-identity-menu";
 import { getAgentMode } from "@/src/agent-mode";
-import { fetchCustomAgents } from "@/src/custom-agents-client";
 import {
   drawerProjectHref,
   overviewProjectHref,
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
-import { builtinSpecialistBySlug } from "../../../lib/builtin-specialists/catalog";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import { useWorkspace } from "@/src/workspace-context";
 import { useChatList } from "@/src/chat-context";
@@ -50,15 +47,12 @@ export type UseChatScreenChromeInput = {
   readonly returnProjectId: string | null;
   readonly returnEntryFrom: ProjectEntryFrom | undefined;
   readonly isAnonymous: boolean;
-  readonly billingReady: boolean;
   readonly activeChatId: ActiveChatContextValue["activeChatId"];
+  readonly activeTitle?: string;
   readonly activeProjectId: ActiveChatContextValue["activeProjectId"];
   readonly setActiveProjectId: ActiveChatContextValue["setActiveProjectId"];
-  readonly activeCustomAgent: ActiveChatContextValue["activeCustomAgent"];
-  readonly activeBuiltinSpecialistKey: ActiveChatContextValue["activeBuiltinSpecialistKey"];
   readonly newChatEntry: ActiveChatContextValue["newChatEntry"];
   readonly newChat: ActiveChatContextValue["newChat"];
-  readonly selectChat: ActiveChatContextValue["selectChat"];
 };
 
 export type UseChatScreenChromeResult = {
@@ -72,9 +66,7 @@ export type UseChatScreenChromeResult = {
     readonly path: string;
     readonly content: string;
   }) => void;
-  // Agent settings / cost / signup / project picker sheets
-  readonly agentSettingsOpen: boolean;
-  readonly setAgentSettingsOpen: Dispatch<SetStateAction<boolean>>;
+  // Cost / signup / project picker sheets
   readonly costOpen: boolean;
   readonly setCostOpen: Dispatch<SetStateAction<boolean>>;
   readonly signupOpen: boolean;
@@ -99,24 +91,17 @@ export function useChatScreenChrome({
   returnProjectId,
   returnEntryFrom,
   isAnonymous,
-  billingReady,
   activeChatId,
+  activeTitle,
   activeProjectId,
   setActiveProjectId,
-  activeCustomAgent,
-  activeBuiltinSpecialistKey,
   newChatEntry,
   newChat,
-  selectChat,
 }: UseChatScreenChromeInput): UseChatScreenChromeResult {
   const { deleteChat, setChatProject } = useChatList();
   const { setChatId, tabs, preferDetail, canvasOpen, openFile } =
     useWorkspace();
   const [computerOpen, setComputerOpen] = useState(false);
-  const [agentSettingsOpen, setAgentSettingsOpen] = useState(false);
-  const [switchableAgents, setSwitchableAgents] = useState<
-    readonly ThreadIdentityAgentOption[]
-  >([]);
   const computerSheetRef = useRef<BottomSheetModalRef>(null);
   const [signupOpen, setSignupOpen] = useState(false);
   const tabCountRef = useRef(tabs.length);
@@ -173,39 +158,6 @@ export function useChatScreenChrome({
   useEffect(() => {
     setChatId(activeChatId);
   }, [activeChatId, setChatId]);
-
-  // New chat + custom-agent threads: load agents so the identity pill can switch.
-  const allowAgentSwitch =
-    !isAnonymous && (activeChatId === null || Boolean(activeCustomAgent));
-  useEffect(() => {
-    if (!allowAgentSwitch || !billingReady) {
-      setSwitchableAgents([]);
-      return;
-    }
-    let cancelled = false;
-    void fetchCustomAgents()
-      .then((rows) => {
-        if (cancelled) return;
-        setSwitchableAgents(
-          rows.map((agent) => ({
-            id: agent.id,
-            name: agent.name,
-            accent: agent.accent,
-            markShape: agent.markShape,
-            markTalk: agent.markTalk,
-            markBrows: agent.markBrows,
-            markGaze: agent.markGaze,
-            chatId: agent.chatId,
-          })),
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setSwitchableAgents([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [allowAgentSwitch, billingReady, activeCustomAgent?.id, newChatEntry]);
 
   useEffect(() => {
     if (!isAnonymous && signupOpen) setSignupOpen(false);
@@ -420,104 +372,47 @@ export function useChatScreenChrome({
     }
     router.navigate("/history");
   }, [drawer]);
-  const openAgentSettings = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setAgentSettingsOpen(true);
-  }, []);
-  const selectPearlAgent = useCallback(() => {
-    if (
-      activeCustomAgent == null &&
-      activeBuiltinSpecialistKey == null &&
-      activeChatId === null
-    ) {
-      return;
-    }
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    newChat();
-  }, [activeBuiltinSpecialistKey, activeChatId, activeCustomAgent, newChat]);
-  const selectCustomAgent = useCallback(
-    (agent: ThreadIdentityAgentOption) => {
-      if (activeCustomAgent?.id === agent.id) return;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-        () => {},
-      );
-      void selectChat(agent.chatId);
-    },
-    [activeCustomAgent?.id, selectChat],
-  );
-  const specialistLabel =
-    builtinSpecialistBySlug(activeBuiltinSpecialistKey)?.label ?? null;
-  const projectAsTitle =
-    Boolean(activeProjectId) &&
-    !activeCustomAgent &&
-    !specialistLabel &&
-    Boolean(projectLabel);
+  const projectAsTitle = Boolean(activeProjectId) && Boolean(projectLabel);
+  const displayTitle =
+    projectAsTitle && projectLabel
+      ? projectLabel
+      : activeTitle && activeTitle !== "New chat"
+        ? activeTitle
+        : "Pearl";
 
   const titleSlot = useMemo(
     () =>
       createElement(ThreadIdentityMenu, {
-        name: projectAsTitle
-          ? projectLabel!
-          : (activeCustomAgent?.name ?? specialistLabel ?? "Pearl"),
-        accent: activeCustomAgent?.accent ?? PEARL_IDENTITY_ACCENT,
-        markShape: activeCustomAgent?.markShape,
-        markTalk: activeCustomAgent?.markTalk,
-        markBrows: activeCustomAgent?.markBrows,
-        markGaze: activeCustomAgent?.markGaze,
-        heightRatio: activeCustomAgent ? undefined : PEARL_MARK_HEIGHT_RATIO,
+        name: displayTitle,
+        accent: PEARL_IDENTITY_ACCENT,
+        heightRatio: PEARL_MARK_HEIGHT_RATIO,
         projectAsTitle,
         projectLabel,
         hasProject: Boolean(activeProjectId),
         canManageThread: Boolean(activeChatId),
-        showAgentSettings:
-          Boolean(activeCustomAgent) || Boolean(activeBuiltinSpecialistKey),
-        onAgentSettings:
-          activeCustomAgent || activeBuiltinSpecialistKey
-            ? openAgentSettings
-            : undefined,
+        showAgentSettings: false,
         onAddOrChangeProject: openProjectPicker,
         onRemoveProject: clearProject,
         onViewCost: openCost,
         onDelete: confirmDelete,
-        allowAgentSwitch:
-          allowAgentSwitch && !projectAsTitle && !specialistLabel,
-        agents: switchableAgents,
-        currentAgentId: activeCustomAgent?.id ?? null,
-        onSelectPearl: selectPearlAgent,
-        onSelectAgent: selectCustomAgent,
+        allowAgentSwitch: false,
       }),
     [
       activeChatId,
-      activeCustomAgent,
       activeProjectId,
-      allowAgentSwitch,
       clearProject,
       confirmDelete,
-      openAgentSettings,
+      displayTitle,
       openCost,
       openProjectPicker,
       projectAsTitle,
       projectLabel,
-      selectCustomAgent,
-      selectPearlAgent,
-      specialistLabel,
-      switchableAgents,
     ],
   );
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
-    // Custom agents hide thread chrome; project-linked Pearl hides Computer only
-    // (sandbox lives on the project Sources tab). Came-from-project hides history.
-    const hideThreadActions =
-      !activeChatId ||
-      Boolean(activeCustomAgent) ||
-      Boolean(activeBuiltinSpecialistKey);
-    const hideComputer =
-      hideThreadActions || Boolean(activeProjectId);
-    const hideHistory =
-      historyOpen ||
-      Boolean(activeCustomAgent) ||
-      Boolean(activeBuiltinSpecialistKey) ||
-      Boolean(returnProjectId);
+    const hideThreadActions = !activeChatId;
+    const hideComputer = hideThreadActions || Boolean(activeProjectId);
+    const hideHistory = historyOpen || Boolean(returnProjectId);
     return [
       {
         label: "Open history",
@@ -549,9 +444,7 @@ export function useChatScreenChrome({
       },
     ];
   }, [
-    activeBuiltinSpecialistKey,
     activeChatId,
-    activeCustomAgent,
     activeProjectId,
     computerOpen,
     historyOpen,
@@ -567,8 +460,6 @@ export function useChatScreenChrome({
     setComputerOpen,
     flushPendingCanvas,
     openEditableFromComputer,
-    agentSettingsOpen,
-    setAgentSettingsOpen,
     costOpen,
     setCostOpen,
     signupOpen,

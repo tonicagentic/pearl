@@ -83,10 +83,10 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/feed/feed-hub-body", () => {
+jest.mock("@/components/jobs/jobs-hub-body", () => {
   const { Text } = require("react-native");
   return {
-    FeedHubBody: () => <Text>Feed body</Text>,
+    JobsHubBody: () => <Text>Jobs body</Text>,
   };
 });
 
@@ -129,25 +129,25 @@ describe("Overview screen UI", () => {
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Feed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
-    expect(screen.queryByText("Feed body")).toBeNull();
+    expect(screen.queryByText("Jobs body")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Tasks lives in More, not on the home surface.
     expect(screen.queryByText("Tasks")).toBeNull();
   });
 
-  it("hides the greeting on Feed and switches to Goals and More", async () => {
+  it("hides the greeting on Jobs and switches to Goals and More", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    fireEvent.press(screen.getByRole("button", { name: "Feed" }));
+    fireEvent.press(screen.getByRole("button", { name: "Jobs" }));
     await waitFor(() => {
-      expect(screen.getByText("Feed body")).toBeTruthy();
+      expect(screen.getByText("Jobs body")).toBeTruthy();
     });
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
 
@@ -162,6 +162,8 @@ describe("Overview screen UI", () => {
     });
     expect(screen.getByText("Automations")).toBeTruthy();
     expect(screen.getByText("Library")).toBeTruthy();
+    // Custom agents and specialists were removed from mobile More.
+    expect(screen.queryByText("Agents")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
 
     fireEvent.press(screen.getByRole("button", { name: "Tasks" }));
@@ -172,7 +174,7 @@ describe("Overview screen UI", () => {
 describe("home tab pill geometry", () => {
   it("computes sliding pill offsets for evenly spaced tabs", () => {
     expect(homeOverviewIndexForKey("chat")).toBe(0);
-    expect(homeOverviewIndexForKey("feed")).toBe(1);
+    expect(homeOverviewIndexForKey("jobs")).toBe(1);
     expect(homeOverviewIndexForKey("goals")).toBe(2);
     expect(homeOverviewIndexForKey("more")).toBe(3);
     expect(tabPillOffset({ rowWidth: 400, index: 0, pillWidth: 48 })).toBe(26);

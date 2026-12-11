@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { usePathname } from "expo-router";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { router, usePathname } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
 import { tabBarInsetForPath } from "@/components/home/home-tab-bar";
@@ -7,6 +8,7 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { useAuth } from "@/src/auth";
 import { type ProjectEntryFrom } from "@/src/overview-ui";
+import { queryKeys } from "@/src/query-client";
 import {
   composerWaitingQuestions,
   getPendingApprovals,
@@ -32,6 +34,8 @@ import { useQuickPathStream } from "@/components/chat/use-quick-path-stream";
 import {
   useChatSendPipeline,
   useChatSendState,
+  type ChatLane,
+  type JobHandoffRequest,
 } from "@/components/chat/use-chat-send-pipeline";
 import { useChatScreenChrome } from "@/components/chat/use-chat-screen-chrome";
 
@@ -45,6 +49,7 @@ import { useChatScreenChrome } from "@/components/chat/use-chat-screen-chrome";
 export function ChatScreen({
   chromeRevealed = true,
   embedded = false,
+  lane: laneProp,
   returnProjectId = null,
   returnEntryFrom,
 }: {
@@ -52,10 +57,14 @@ export function ChatScreen({
   chromeRevealed?: boolean;
   /** Home Pearl tab: skip stack header/toolbar; autofocus without waiting for push. */
   embedded?: boolean;
+  /** Explicit execution lane: Home Chat stays `"quick"`, `/chat?mode=job` runs `"durable"`. */
+  lane?: ChatLane;
   /** Opened from a project — Back returns there and history stays hidden. */
   returnProjectId?: string | null;
   returnEntryFrom?: ProjectEntryFrom;
 } = {}) {
+  const lane: ChatLane = laneProp ?? (embedded ? "quick" : "durable");
+  const queryClient = useQueryClient();
   const headerHeight = useStableHeaderHeight();
   // Home is full-bleed under Liquid Glass — pass the stable nav height so
   // the list rests below the compose / … buttons from frame 1. Pushed /chat
@@ -72,12 +81,14 @@ export function ChatScreen({
   const {
     store,
     activeChatId,
+    activeTitle,
     activeProjectId,
     setActiveProjectId,
-    activeCustomAgent, activeBuiltinSpecialistKey,
-    setActiveCustomAgent,
+    activeCustomAgent,
+    activeBuiltinSpecialistKey,
     newChatEntry,
     newChat,
+    startNewChatWithMessage,
     selectChat,
     persistenceError,
     connectionError,
@@ -96,6 +107,35 @@ export function ChatScreen({
   const { offline, slowLink, reportNetworkFailure, reportNetworkSuccess } =
     useNetworkStatus();
 
+  const [jobHandoff, setJobHandoff] = useState<JobHandoffRequest | null>(null);
+  useEffect(() => {
+    setJobHandoff(null);
+  }, [activeChatId, newChatEntry, lane]);
+
+  const handleOpenAsJob = useCallback(() => {
+    const pending = jobHandoff;
+    setJobHandoff(null);
+    if (isAnonymous) {
+      router.push("/sign-in");
+      return;
+    }
+    const prompt = pending?.text.trim() ?? "";
+    if (prompt) {
+      startNewChatWithMessage(prompt);
+    } else {
+      newChat();
+    }
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+    router.push({
+      pathname: "/chat",
+      params: { mode: "job" },
+    });
+  }, [isAnonymous, jobHandoff, newChat, queryClient, startNewChatWithMessage]);
+
+  const handleDurableTurnAccepted = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+  }, [queryClient]);
+
   const quick = useQuickPathStream({
     store,
     activeChatId,
@@ -108,15 +148,12 @@ export function ChatScreen({
     returnProjectId,
     returnEntryFrom,
     isAnonymous,
-    billingReady,
     activeChatId,
+    activeTitle,
     activeProjectId,
     setActiveProjectId,
-    activeCustomAgent,
-    activeBuiltinSpecialistKey,
     newChatEntry,
     newChat,
-    selectChat,
   });
 
   const [saveRetrying, setSaveRetrying] = useState(false);
@@ -304,6 +341,10 @@ export function ChatScreen({
 
   const { adapter, answerInteraction, resendStoredMessage } =
     useChatSendPipeline({
+      lane,
+      onQuickPathNeedsJob: setJobHandoff,
+      onQuickPathAnswered: () => setJobHandoff(null),
+      onDurableTurnAccepted: handleDurableTurnAccepted,
       sendState,
       store,
       status,
@@ -356,7 +397,7 @@ export function ChatScreen({
     sendError: sendError?.store === store ? sendError.message : null,
     persistenceError,
   });
-  const notice = classifyThreadNotice({
+  const baseNotice = classifyThreadNotice({
     offline,
     connectionError,
     persistenceError,
@@ -384,6 +425,20 @@ export function ChatScreen({
     },
     onResend: () => void resendStoredMessage(),
   });
+  const notice =
+    baseNotice ??
+    (lane === "quick" && jobHandoff
+      ? {
+          kind: "job-handoff" as const,
+          title: "This needs a durable Pearl job",
+          detail:
+            jobHandoff.reason === "attachments"
+              ? "Attachments and files run in a Job thread so Pearl can inspect them and keep working in the background."
+              : "Multi-step work and tools run in a durable Job thread so Pearl can keep working and message you back.",
+          onOpenAsJob: handleOpenAsJob,
+          onDismiss: () => setJobHandoff(null),
+        }
+      : null);
 
   const pathname = usePathname();
   const composerBottomExtra = tabBarInsetForPath(pathname);
@@ -409,11 +464,6 @@ export function ChatScreen({
       setComputerOpen={chrome.setComputerOpen}
       flushPendingCanvas={chrome.flushPendingCanvas}
       openEditableFromComputer={chrome.openEditableFromComputer}
-      agentSettingsOpen={chrome.agentSettingsOpen}
-      setAgentSettingsOpen={chrome.setAgentSettingsOpen}
-      activeCustomAgent={activeCustomAgent}
-      setActiveCustomAgent={setActiveCustomAgent}
-      activeBuiltinSpecialistKey={activeBuiltinSpecialistKey}
       answerInteraction={answerInteraction}
       costOpen={chrome.costOpen}
       setCostOpen={chrome.setCostOpen}

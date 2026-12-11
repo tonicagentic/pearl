@@ -1,8 +1,8 @@
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { FeedHubBody } from "@/components/feed/feed-hub-body";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
+import { JobsHubBody } from "@/components/jobs/jobs-hub-body";
 import {
   HOME_TAB_BAR_FADE,
   homeTabBarHeight,
@@ -12,12 +12,14 @@ import { overviewGoalHref } from "@/src/overview-ui";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /**
- * Feed or Goals on the empty home, under the nav and above the tab bar.
+ * Jobs or Goals on the empty home, under the nav and above the tab bar.
  */
 export function HomeOverviewHub({
   page,
+  onStartNewJob,
 }: {
-  readonly page: Extract<HomeOverviewPage, "feed" | "goals">;
+  readonly page: Extract<HomeOverviewPage, "jobs" | "goals">;
+  readonly onStartNewJob?: () => void;
 }) {
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -26,8 +28,8 @@ export function HomeOverviewHub({
 
   return (
     <View style={{ flex: 1, paddingTop: top }}>
-      {page === "feed" ? (
-        <FeedHubBody scrollable contentBottom={bottom} />
+      {page === "jobs" ? (
+        <JobsHubBody contentBottom={bottom} onStartNewJob={onStartNewJob} />
       ) : (
         <GoalsHubBody
           scrollable

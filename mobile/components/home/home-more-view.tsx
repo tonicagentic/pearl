@@ -2,7 +2,6 @@ import { Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import {
   BookOpenIcon,
-  BotIcon,
   ChevronRightIcon,
   FolderKanbanIcon,
   LibraryIcon,
@@ -30,12 +29,6 @@ type MoreCard = {
 };
 
 const MORE_CARDS: readonly MoreCard[] = [
-  {
-    label: "Agents",
-    detail: "Specialists and your project agents",
-    href: "/agents",
-    Icon: BotIcon,
-  },
   {
     label: "Projects",
     detail: "Areas Pearl is helping you run",

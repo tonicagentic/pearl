@@ -19,6 +19,7 @@ import type {
   ChatListPage,
   ChatSearchHit,
 } from "@/lib/chat/types";
+import type { ChatListMode } from "@/lib/chat/shared-client-types";
 import {
   quickTurnsFromRow,
   type QuickTurn,
@@ -35,6 +36,8 @@ import {
   agentFile,
   agentFileRevision,
   agentAttachment,
+  feedActionCard,
+  pearlAutomation,
 } from "@/lib/db/schema";
 import { resolveRecordedModelCost } from "@/lib/billing/provider-pricing";
 import { db } from "@/lib/db/client";
@@ -107,11 +110,21 @@ export async function listChatsByUser(userId: string): Promise<ChatListItem[]> {
 export async function listChatsPageByUser(
   userId: string,
   cursor?: string | null,
-  options?: { readonly builtinSpecialistKey?: string },
+  options?: {
+    readonly builtinSpecialistKey?: string;
+    readonly mode?: ChatListMode;
+  },
 ): Promise<ChatListPage> {
   const cursorValue = cursor?.trim();
   const parsedCursor = cursorValue ? decodeChatCursor(cursorValue) : null;
   const specialistKey = options?.builtinSpecialistKey?.trim() || null;
+  const mode = options?.mode;
+  const modeFilter =
+    mode === "durable"
+      ? sql`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`
+      : mode === "quick"
+        ? sql`(${chat.eveSession} is null and ${chat.pendingUserMessage} is null and not exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`
+        : undefined;
   const rows = await db
     .select({
       id: chat.id,
@@ -121,6 +134,7 @@ export async function listChatsPageByUser(
       remoteAgentId: chat.remoteAgentId,
       lastReadAt: chat.lastReadAt,
       builtinSpecialistKey: chat.builtinSpecialistKey,
+      pendingUserMessage: chat.pendingUserMessage,
     })
     .from(chat)
     .where(
@@ -131,6 +145,7 @@ export async function listChatsPageByUser(
         specialistKey
           ? eq(chat.builtinSpecialistKey, specialistKey)
           : isNull(chat.builtinSpecialistKey),
+        modeFilter,
         parsedCursor
           ? or(
               lt(chat.updatedAt, parsedCursor.updatedAt),
@@ -145,12 +160,27 @@ export async function listChatsPageByUser(
   const hasMore = rows.length > CHAT_HISTORY_PAGE_SIZE;
   const pageRows = hasMore ? rows.slice(0, CHAT_HISTORY_PAGE_SIZE) : rows;
   const last = pageRows[pageRows.length - 1];
-  const presenceByChatId = await presenceByChatIds(
-    pageRows.map((row) => ({
-      id: row.id,
-      lastReadAt: row.lastReadAt,
-    })),
-  );
+  const chatIds = pageRows.map((row) => row.id);
+  const [presenceByChatId, previewByChatId, automationChatIds] =
+    await Promise.all([
+      presenceByChatIds(
+        pageRows.map((row) => ({
+          id: row.id,
+          lastReadAt: row.lastReadAt,
+        })),
+      ),
+      mode === "durable"
+        ? lastMessagePreviewByChatIds(
+            pageRows.map((row) => ({
+              id: row.id,
+              pendingUserMessage: row.pendingUserMessage,
+            })),
+          )
+        : Promise.resolve(null),
+      mode === "durable"
+        ? automationChatIdsForUser(userId, chatIds)
+        : Promise.resolve(null),
+    ]);
 
   return {
     items: pageRows.map((row) => {
@@ -164,10 +194,167 @@ export async function listChatsPageByUser(
         builtinSpecialistKey: row.builtinSpecialistKey ?? null,
         waitingForInput: presence === "waiting",
         presence,
+        ...(previewByChatId
+          ? { lastMessagePreview: previewByChatId.get(row.id) ?? null }
+          : {}),
+        ...(automationChatIds
+          ? { isAutomation: automationChatIds.has(row.id) }
+          : {}),
       };
     }),
     nextCursor: hasMore && last ? encodeChatCursor(last.updatedAt, last.id) : null,
   };
+}
+
+function cleanPreviewText(raw: string, max = 140): string | null {
+  const cleaned = raw
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`#>~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.length > max
+    ? `${cleaned.slice(0, max - 1).trimEnd()}…`
+    : cleaned;
+}
+
+function extractEventPreviewText(event: SessionStreamEvent): string | null {
+  if (event.type === "content.completed") {
+    const data = event.data as {
+      readonly kind?: string;
+      readonly value?: unknown;
+      readonly fallbackText?: string;
+    };
+    if (data.kind && data.kind !== "text") return null;
+    if (typeof data.value === "string") return cleanPreviewText(data.value);
+    if (typeof data.fallbackText === "string") {
+      return cleanPreviewText(data.fallbackText);
+    }
+    return null;
+  }
+  if (event.type === "delivery.consumed") {
+    const data = event.data as {
+      readonly parts?: ReadonlyArray<{
+        readonly type?: string;
+        readonly text?: string;
+      }>;
+    };
+    const parts = data.parts ?? [];
+    const text = parts
+      .filter((part) => part.type === "text" && typeof part.text === "string")
+      .map((part) => part.text ?? "")
+      .join(" ");
+    return cleanPreviewText(text);
+  }
+  if (event.type === "interaction.opened") {
+    const data = event.data as {
+      readonly request?: { readonly prompt?: string; readonly title?: string };
+    };
+    const prompt = data.request?.prompt ?? data.request?.title;
+    return typeof prompt === "string" ? cleanPreviewText(prompt) : null;
+  }
+  return null;
+}
+
+/** Batch-extract latest message preview snippet for durable Jobs rows. */
+async function lastMessagePreviewByChatIds(
+  chats: readonly { readonly id: string; readonly pendingUserMessage: string | null }[],
+): Promise<Map<string, string | null>> {
+  const previews = new Map<string, string | null>();
+  for (const item of chats) {
+    previews.set(
+      item.id,
+      item.pendingUserMessage ? cleanPreviewText(item.pendingUserMessage) : null,
+    );
+  }
+  if (chats.length === 0) return previews;
+
+  const chatIds = chats.map((item) => item.id);
+  const ranked = db.$with("ranked_preview").as(
+    db
+      .select({
+        chatId: chatEvent.chatId,
+        event: chatEvent.event,
+        eventIndex: chatEvent.eventIndex,
+        rn: sql<number>`row_number() over (
+          partition by ${chatEvent.chatId}
+          order by ${chatEvent.eventIndex} desc
+        )`.as("rn"),
+      })
+      .from(chatEvent)
+      .where(
+        and(
+          inArray(chatEvent.chatId, [...chatIds]),
+          sql`${chatEvent.event} ->> 'type' in (
+            'content.completed',
+            'delivery.consumed',
+            'interaction.opened'
+          )`,
+        ),
+      ),
+  );
+
+  const rows = await db
+    .with(ranked)
+    .select({
+      chatId: ranked.chatId,
+      event: ranked.event,
+      rn: ranked.rn,
+    })
+    .from(ranked)
+    .where(sql`${ranked.rn} <= 8`)
+    .orderBy(asc(ranked.chatId), asc(ranked.rn));
+
+  const found = new Set<string>();
+  for (const row of rows) {
+    if (found.has(row.chatId)) continue;
+    const text = extractEventPreviewText(row.event);
+    if (text) {
+      previews.set(row.chatId, text);
+      found.add(row.chatId);
+    }
+  }
+
+  return previews;
+}
+
+async function automationChatIdsForUser(
+  userId: string,
+  chatIds: readonly string[],
+): Promise<Set<string>> {
+  const matched = new Set<string>();
+  if (chatIds.length === 0) return matched;
+
+  const [autoRows, feedRows] = await Promise.all([
+    db
+      .select({ lastChatId: pearlAutomation.lastChatId })
+      .from(pearlAutomation)
+      .where(
+        and(
+          eq(pearlAutomation.userId, userId),
+          inArray(pearlAutomation.lastChatId, [...chatIds]),
+        ),
+      ),
+    db
+      .select({ chatId: feedActionCard.chatId })
+      .from(feedActionCard)
+      .where(
+        and(
+          eq(feedActionCard.userId, userId),
+          eq(feedActionCard.source, "automation"),
+          inArray(feedActionCard.chatId, [...chatIds]),
+        ),
+      ),
+  ]);
+
+  for (const row of autoRows) {
+    if (row.lastChatId) matched.add(row.lastChatId);
+  }
+  for (const row of feedRows) {
+    if (row.chatId) matched.add(row.chatId);
+  }
+  return matched;
 }
 
 type PresenceChatRef = {

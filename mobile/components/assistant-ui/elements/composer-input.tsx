@@ -57,7 +57,6 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
-import { builtinSpecialistBySlug } from "../../../../lib/builtin-specialists/catalog";
 import {
   deleteChipBeforeCaret,
   draftPartsFromText,
@@ -114,11 +113,7 @@ export const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({
   const hydrated = useHydrated();
   const aui = useAui();
   const storeText = useAuiState((s) => s.composer.text);
-  const {
-    activeProjectId,
-    activeCustomAgent,
-    activeBuiltinSpecialistKey,
-  } = useActiveChat();
+  const { activeProjectId } = useActiveChat();
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
@@ -126,27 +121,13 @@ export const DefaultComposerInput: FC<{ autoFocus?: boolean }> = ({
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const placeholder = useMemo(() => {
-    if (activeCustomAgent?.name) {
-      return composerPlaceholderForProject(activeCustomAgent.name);
-    }
-    if (activeBuiltinSpecialistKey) {
-      const label =
-        builtinSpecialistBySlug(activeBuiltinSpecialistKey)?.label ??
-        activeBuiltinSpecialistKey;
-      return composerPlaceholderForProject(label);
-    }
     if (!activeProjectId) return "Ask Pearl";
     const name = projectsQuery.data?.find(
       (project) => project.id === activeProjectId,
     )?.name;
     // Keep “Message …” once a project is attached, even before the name loads.
     return composerPlaceholderForProject(name ?? "project");
-  }, [
-    activeBuiltinSpecialistKey,
-    activeCustomAgent?.name,
-    activeProjectId,
-    projectsQuery.data,
-  ]);
+  }, [activeProjectId, projectsQuery.data]);
   const expandedHeight = useContext(ComposerInputHeightContext);
   const keyboardHeight = useContext(KeyboardHeightContext);
   const keyboardSpan = useContext(KeyboardSpanContext);
