@@ -64,7 +64,6 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from "react-native-reanimated";
 import {
@@ -553,35 +552,6 @@ function useMarkdownTypeStyle(variant: MarkdownTextVariant | undefined) {
   return { fallbackClass, typeStyle } as const;
 }
 
-/** Dot cursor — mirrors StreamingText's st-pulse; nested Text (not View). */
-function StreamingDotCursor({ style }: { readonly style: TextStyle }) {
-  const motion = useMotion();
-  const pulse = useSharedValue(0.45);
-  useEffect(() => {
-    if (!motion) {
-      pulse.value = 1;
-      return;
-    }
-    pulse.value = withRepeat(
-      withTiming(1, { duration: 600, easing: Easing.inOut(Easing.ease) }),
-      -1,
-      true,
-    );
-  }, [motion, pulse]);
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: pulse.value,
-  }));
-  return (
-    <Animated.Text
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={[style, { fontSize: 7, lineHeight: style.lineHeight }, animatedStyle]}
-    >
-      {" ●"}
-    </Animated.Text>
-  );
-}
-
 /**
  * Desktop `st-fade`: opacity 0→1 + light rise (blur approximated — RN Text
  * filter support is uneven). Nested inside a parent Text so wrapping matches
@@ -683,32 +653,18 @@ const StreamingMarkdownText: FC<
   const { typeStyle } = useMarkdownTypeStyle(variant);
   const motion = useMotion();
   const baseOptions = useMarkdownOptions(variant);
-  const { revealed, clip, writing, fadeFromWord, tokens, visibleCount } =
-    reveal;
+  const { revealed, clip, writing, fadeFromWord, visibleCount } = reveal;
 
   // Partial last word via clip — matches StreamingText smoother.
   const visible =
     clip > 0 ? text.slice(0, clip) : text.slice(0, revealed);
 
-  const tipWord =
-    animateFade &&
-    motion &&
-    visibleCount > 0 &&
-    fadeFromWord < visibleCount &&
-    tokens[visibleCount - 1]
-      ? tokens[visibleCount - 1]!.text.trim()
-      : "";
-  const settledSource =
-    tipWord && tokens[visibleCount - 1]
-      ? visible.slice(0, tokens[visibleCount - 1]!.start)
-      : visible;
-
   const { closed, open } = useMemo(
-    () => splitClosedAndOpen(settledSource),
-    [settledSource],
+    () => splitClosedAndOpen(visible),
+    [visible],
   );
   const openSource =
-    open.length === 0 && !tipWord && visible.length > 0 ? visible : open;
+    open.length === 0 && visible.length > 0 && !closed ? visible : open;
   const openDisplay = stabilizeStreamingMarkdown(openSource);
 
   const closedRenderer = useMemo(
@@ -725,11 +681,23 @@ const StreamingMarkdownText: FC<
   if (!openRendererRef.current) {
     openRendererRef.current = new StreamingMarkdownRenderer(openDisplay);
   }
-  // Tip already peeled off — open tail has no st-fade words.
-  openRendererRef.current.beginPaint(
-    Number.POSITIVE_INFINITY,
-    false,
-  );
+  // Tip-fade only the newest word inline inside the open paragraph — never
+  // split the tip word or a dot cursor onto separate vertical block lines.
+  const closedWordCount = useMemo(() => {
+    if (!closed) return 0;
+    let count = 0;
+    const re = /\S+\s*/g;
+    while (re.exec(closed)) count += 1;
+    return count;
+  }, [closed]);
+  const hasTipFade =
+    Boolean(animateFade && motion) &&
+    visibleCount > 0 &&
+    fadeFromWord < visibleCount;
+  const openFadeFromWord = hasTipFade
+    ? Math.max(0, fadeFromWord - closedWordCount)
+    : Number.POSITIVE_INFINITY;
+  openRendererRef.current.beginPaint(openFadeFromWord, hasTipFade);
   const openOptions = useMemo(
     () => ({ ...baseOptions, renderer: openRendererRef.current! }),
     [baseOptions],
@@ -739,12 +707,6 @@ const StreamingMarkdownText: FC<
   if (!text && !writing) {
     return <View className="aui-md-root" />;
   }
-
-  const wordStyle = {
-    fontSize: typeStyle.fontSize,
-    lineHeight: typeStyle.lineHeight,
-    color: typeStyle.color ?? "#0d0d0d",
-  } as TextStyle;
 
   const renderElements = (elements: ReactNode[], keyPrefix: string) =>
     elements.map((element, index) => {
@@ -766,20 +728,6 @@ const StreamingMarkdownText: FC<
     >
       {closed ? renderElements(closedElements, "md-c") : null}
       {openDisplay ? renderElements(openElements, "md-o") : null}
-      {tipWord ? (
-        <RNText style={wordStyle}>
-          <StreamingWord
-            word={tipWord}
-            style={wordStyle}
-            fade={Boolean(motion && animateFade)}
-          />
-        </RNText>
-      ) : null}
-      {writing ? (
-        <RNText style={wordStyle}>
-          <StreamingDotCursor style={wordStyle} />
-        </RNText>
-      ) : null}
     </View>
   );
 };

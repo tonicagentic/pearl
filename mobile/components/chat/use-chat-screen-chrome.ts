@@ -300,10 +300,14 @@ export function useChatScreenChrome({
 
   const performDelete = useCallback(() => {
     if (!activeChatId) return;
-    void deleteChat(activeChatId).catch(() => {
-      Alert.alert("Could not delete", "Check your connection and try again.");
-    });
-  }, [activeChatId, deleteChat]);
+    void deleteChat(activeChatId)
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      })
+      .catch(() => {
+        Alert.alert("Could not delete", "Check your connection and try again.");
+      });
+  }, [activeChatId, deleteChat, queryClient]);
 
   const confirmDelete = useCallback(() => {
     if (!activeChatId) return;

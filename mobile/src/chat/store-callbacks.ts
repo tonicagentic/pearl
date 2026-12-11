@@ -437,18 +437,9 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           activeProjectIdRef.current = binding.projectId;
           setActiveProjectIdState(binding.projectId);
         }
-        // Specialist sessions stay under Agents, not home Recents.
-        if (!binding.builtinSpecialistKey) {
-          setChats((current) => [
-            {
-              ...created,
-              remoteAgentId,
-              waitingForInput: false,
-              presence: "idle" as const,
-            },
-            ...current.filter((chat) => chat.id !== created.id),
-          ]);
-        }
+        // Durable eve threads belong in the Jobs inbox, never in quick-chat
+        // Drawer History — strip if an id somehow existed there.
+        setChats((current) => current.filter((chat) => chat.id !== created.id));
       } else {
         const limit = await limitPromise;
         if (!limit.allowed) {

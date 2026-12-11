@@ -34,6 +34,7 @@ import {
 import { SessionTodoList } from "@/components/assistant-ui/elements/todo-list";
 import { TaskGroup, DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
+import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
 import { TurnElapsedProvider } from "@/components/assistant-ui/elements/turn-elapsed";
 import { MessageSources } from "@/components/assistant-ui/elements/citation";
 import {
@@ -66,6 +67,10 @@ import {
 import { type WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ConnectionState } from "@/components/assistant-ui/elements/connection-state";
 import { ErrorState } from "@/components/assistant-ui/elements/error-state";
+import {
+  isAssistantFooterVisible,
+  quickStatusLabelFromMetadata,
+} from "@/src/chat/chat-lane";
 import {
   formatMessageDay,
   formatMessageTime,
@@ -112,7 +117,6 @@ import {
   CopyIcon,
   MicIcon,
   PhoneIcon,
-  Share2Icon,
 } from "lucide-react-native";
 import {
   type ComponentRef,
@@ -138,7 +142,6 @@ import {
   type NativeSyntheticEvent,
   Platform,
   Pressable,
-  Share,
   StyleSheet,
   useColorScheme,
   View,
@@ -949,24 +952,6 @@ const MessageDayRule: FC = () => {
   );
 };
 
-const MessageTime: FC<{ className?: string }> = ({ className }) => {
-  const time = useAuiState((s) => {
-    if (isHiddenThreadMessage(s.message)) return null;
-    const at = s.message.createdAt;
-    if (!(at instanceof Date) || Number.isNaN(at.getTime())) return null;
-    return formatMessageTime(at);
-  });
-  if (!time) return null;
-  return (
-    <Text
-      variant="caption"
-      className={cn("text-muted-foreground/50 shrink-0 tabular-nums", className)}
-    >
-      {time}
-    </Text>
-  );
-};
-
 const ThreadMessage: FC = () => {
   const role = useAuiState((s) => s.message.role);
   const isEditing = useAuiState((s) => s.message.composer.isEditing);
@@ -1062,7 +1047,6 @@ const SpokenMessage: FC = () => {
               />
             )}
           </View>
-          {role === "assistant" ? <MessageTime /> : null}
           <SpokenActionBar />
         </View>
       </View>
@@ -1299,6 +1283,12 @@ const AssistantMessage: FC = () => {
   );
   const lastTimeline = lastTimelineBlockIndex(blocks);
   const statusType = useAuiState((s) => s.message.status?.type);
+  const quickStatusLabel = useAuiState((s) =>
+    quickStatusLabelFromMetadata(
+      s.message.metadata?.custom as Record<string, unknown> | undefined,
+      s.message.parts as readonly { readonly type?: string; readonly text?: unknown }[],
+    ),
+  );
   // Keep timeline live until the answer has painted a finished word — otherwise
   // chrome dies as soon as a text part mounts and the body is still blank.
   const answerHasPaintedWord = messageParts.some(
@@ -1327,6 +1317,19 @@ const AssistantMessage: FC = () => {
     }
     return map;
   }, [blocks, ToolFallbackComponent, TaskGroupComponent]);
+
+  // Quick-path pre-byte waiting / local tool status renders via muted
+  // shimmering ThinkingIndicator — never as full-size dark body prose with a
+  // streaming cursor or footer.
+  if (quickStatusLabel) {
+    return (
+      <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
+        <View className="aui-assistant-message-content">
+          <ThinkingIndicator label={quickStatusLabel} />
+        </View>
+      </MessagePrimitive.Root>
+    );
+  }
 
   return (
     <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
@@ -1380,32 +1383,21 @@ const AssistantMessage: FC = () => {
 
 const AssistantMessageFooter: FC = () => {
   const motion = useMotion();
-  const branchCount = useAuiState((s) => s.message.branchCount);
-  const settled = useAuiState(
-    (s) =>
-      !(s.message.role === "assistant" && s.message.status?.type === "running"),
+  const settled = useAuiState((s) =>
+    isAssistantFooterVisible({
+      role: s.message.role,
+      statusType: s.message.status?.type,
+      custom: s.message.metadata?.custom as Record<string, unknown> | undefined,
+    }),
   );
-  // Only enter-animate Sources/copy after an in-session settle — not when
-  // opening a previous thread that already finished.
+  // Only enter-animate Sources/copy/timestamp after an in-session settle — not
+  // when opening a previous thread that already finished.
   const sawRunningRef = useRef(false);
   if (!settled) sawRunningRef.current = true;
   const enterFromLiveSettle = sawRunningRef.current && settled;
-  if (branchCount <= 1 && !settled) {
-    return (
-      <View className="aui-assistant-message-footer flex-row items-center">
-        <MessageTime />
-      </View>
-    );
-  }
-  // Sources wait for settle and enter with copy/share (not mid-stream).
-  if (!settled) {
-    return (
-      <View className="aui-assistant-message-footer flex-row items-center gap-2">
-        <MessageTime />
-        <BranchPicker />
-      </View>
-    );
-  }
+  // Defer sources, branch picker, and copy/quote until the assistant message
+  // finishes loading/streaming.
+  if (!settled) return null;
   return (
     <Animated.View
       entering={motion && enterFromLiveSettle ? actionBarEnter : undefined}
@@ -1413,7 +1405,6 @@ const AssistantMessageFooter: FC = () => {
     >
       <MessageSources />
       <View className="flex-row items-center gap-2">
-        <MessageTime />
         <BranchPicker />
         <AssistantActionBar />
       </View>
@@ -1425,29 +1416,6 @@ const AssistantMessageFooter: FC = () => {
 const assistantActionButtonClassName =
   "aui-assistant-action-button active:bg-muted size-7 items-center justify-center rounded-md";
 const assistantActionHitSlop = { top: 8, bottom: 8, left: 8, right: 8 };
-
-const ShareMarkdown: FC = () => {
-  const markdown = useAuiState((s) =>
-    proseFromMessageText(
-      s.message.parts
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n\n"),
-    ),
-  );
-  if (Platform.OS === "web" || !markdown.trim()) return null;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Share response as Markdown"
-      className={assistantActionButtonClassName}
-      hitSlop={assistantActionHitSlop}
-      onPress={() => void Share.share({ message: markdown, title: "Pearl response" }).catch(() => {})}
-    >
-      <Icon as={Share2Icon} className="text-muted-foreground size-4" />
-    </Pressable>
-  );
-};
 
 const AssistantActionBar: FC = () => {
   const markdown = useAuiState((s) =>
@@ -1474,7 +1442,6 @@ const AssistantActionBar: FC = () => {
         )}
       </ActionBarPrimitive.Copy>
       <SaveQuoteAction markdown={markdown} />
-      <ShareMarkdown />
     </View>
   );
 };

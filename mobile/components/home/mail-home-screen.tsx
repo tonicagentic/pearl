@@ -97,6 +97,7 @@ export function MailHomeScreen() {
     setActiveProjectId,
     newChat,
     startNewChatWithMessage,
+    quickTurns,
   } = useActiveChat();
 
   const [costOpen, setCostOpen] = useState(false);
@@ -120,7 +121,12 @@ export function MailHomeScreen() {
   const pearlComposeArmedRef = useRef(false);
 
   // Thread chrome on the chat tab. Jobs / Goals / More replace it.
-  const showPearlThreadChrome =
+  // Hide Voice and show New chat immediately once a quick turn starts, even
+  // before the first response returns a persisted chatId.
+  const hasVisibleChat =
+    overviewPage === "chat" && (activeChatId != null || quickTurns.length > 0);
+  const showPearlThreadChrome = hasVisibleChat;
+  const showPersistedThreadMenu =
     overviewPage === "chat" && activeChatId != null;
 
   const armPearlCompose = useCallback(() => {
@@ -419,7 +425,7 @@ export function MailHomeScreen() {
   const hubEntering = motion ? FadeIn.duration(140) : undefined;
   const showVoiceAction =
     onChatTab &&
-    activeChatId == null &&
+    !hasVisibleChat &&
     billingReady;
 
   const openLiveVoice = useCallback(() => {
@@ -491,14 +497,14 @@ export function MailHomeScreen() {
       {
         type: "spacer",
         width: 8,
-        hidden: !showPearlThreadChrome || projectAsTitle,
+        hidden: !showPersistedThreadMenu || projectAsTitle,
       },
       {
         type: "menu",
         label: "Thread details",
         systemImage: "ellipsis",
         icon: MoreHorizontalIcon,
-        hidden: !showPearlThreadChrome || projectAsTitle,
+        hidden: !showPersistedThreadMenu || projectAsTitle,
         onPress: openThreadDetails,
         items: [...threadMenuItems],
       },
@@ -515,6 +521,7 @@ export function MailHomeScreen() {
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,
+    showPersistedThreadMenu,
     showVoiceAction,
     threadMenuItems,
   ]);

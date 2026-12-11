@@ -119,11 +119,12 @@ export async function listChatsPageByUser(
   const parsedCursor = cursorValue ? decodeChatCursor(cursorValue) : null;
   const specialistKey = options?.builtinSpecialistKey?.trim() || null;
   const mode = options?.mode;
+  const isDurableExpr = sql<boolean>`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`;
   const modeFilter =
     mode === "durable"
-      ? sql`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`
+      ? isDurableExpr
       : mode === "quick"
-        ? sql`(${chat.eveSession} is null and ${chat.pendingUserMessage} is null and not exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`
+        ? sql`not (${isDurableExpr})`
         : undefined;
   const rows = await db
     .select({
@@ -135,6 +136,7 @@ export async function listChatsPageByUser(
       lastReadAt: chat.lastReadAt,
       builtinSpecialistKey: chat.builtinSpecialistKey,
       pendingUserMessage: chat.pendingUserMessage,
+      isDurable: isDurableExpr,
     })
     .from(chat)
     .where(
@@ -194,6 +196,7 @@ export async function listChatsPageByUser(
         builtinSpecialistKey: row.builtinSpecialistKey ?? null,
         waitingForInput: presence === "waiting",
         presence,
+        mode: row.isDurable ? "durable" : "quick",
         ...(previewByChatId
           ? { lastMessagePreview: previewByChatId.get(row.id) ?? null }
           : {}),

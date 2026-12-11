@@ -103,6 +103,7 @@ export function ChatScreen({
     spokenTurns,
     quickTurns,
     setQuickTurns,
+    bindQuickChat,
   } = useActiveChat();
   const { offline, slowLink, reportNetworkFailure, reportNetworkSuccess } =
     useNetworkStatus();
@@ -351,6 +352,7 @@ export function ChatScreen({
       projectedMessages,
       isRunning,
       quickStreamActive: quick.quickStreamActive,
+      cancelQuickStream: quick.cancelQuickStream,
       runQuickPathIfEligible: quick.runQuickPathIfEligible,
       needsSignup,
       isAnonymous,
@@ -372,6 +374,7 @@ export function ChatScreen({
       reconnect,
       setActiveProjectId,
       selectChat,
+      bindQuickChat,
       quickTurns,
       setQuickTurns,
       patchChatMeta,

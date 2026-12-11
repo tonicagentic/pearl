@@ -193,10 +193,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     try {
       const page = await listChats(null, { mode: "quick" });
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
+      const quickOnly = page.chats.filter((row) => row.mode !== "durable");
       setChats((current) =>
         applyChatListPage({
           current,
-          page: page.chats,
+          page: quickOnly,
           silent,
         }),
       );
@@ -231,7 +232,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
     try {
       const page = await listChats(cursor, { mode: "quick" });
-      setChats((current) => appendChatListPage(current, page.chats));
+      const quickOnly = page.chats.filter((row) => row.mode !== "durable");
+      setChats((current) => appendChatListPage(current, quickOnly));
       setCursor(page.nextCursor);
       setChatsError(null);
     } catch {
@@ -279,6 +281,50 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       setChats((current) => applyChatMeta(current, chatId, meta));
     },
     [bindings, retainedStores],
+  );
+
+  const bindQuickChat = useCallback(
+    (
+      chatId: string,
+      meta?: { readonly title?: string; readonly updatedAt?: string },
+    ) => {
+      const active = activeStoreRef.current;
+      const binding = active ? bindings.get(active) : undefined;
+      const updatedAt = meta?.updatedAt ?? new Date().toISOString();
+      const title = meta?.title?.trim() || "New chat";
+      if (binding) {
+        binding.id = chatId;
+        if (meta?.title) binding.title = title;
+      }
+      if (active) {
+        touchRetained(chatId, active);
+      }
+      activeChatIdRef.current = chatId;
+      setActiveChatId(chatId);
+      if (meta?.title) setActiveTitle(title);
+      setChats((current) => {
+        if (current.some((row) => row.id === chatId)) {
+          return applyChatMeta(current, chatId, {
+            updatedAt,
+            ...(meta?.title ? { title } : {}),
+          });
+        }
+        return [
+          {
+            id: chatId,
+            title,
+            updatedAt,
+            projectId: activeProjectIdRef.current,
+            remoteAgentId: null,
+            builtinSpecialistKey: null,
+            waitingForInput: false,
+            presence: "idle" as const,
+          },
+          ...current,
+        ];
+      });
+    },
+    [bindings, touchRetained],
   );
 
   const markActiveChatRead = useCallback((chatId: string) => {
@@ -1154,6 +1200,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       saveSpokenTurns,
       quickTurns,
       setQuickTurns,
+      bindQuickChat,
     }),
     [
       store,
@@ -1187,6 +1234,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       saveSpokenTurns,
       quickTurns,
       setQuickTurns,
+      bindQuickChat,
     ],
   );
 
@@ -1210,6 +1258,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       startNewChatWithMessage,
       saveSpokenTurns,
       setQuickTurns,
+      bindQuickChat,
     }),
     [
       getActiveStore,
@@ -1230,6 +1279,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       startNewChatWithMessage,
       saveSpokenTurns,
       setQuickTurns,
+      bindQuickChat,
     ],
   );
 

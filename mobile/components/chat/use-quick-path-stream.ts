@@ -36,6 +36,7 @@ export type QuickPathSendContext = {
     meta: { readonly title?: string; readonly updatedAt?: string },
   ) => void;
   readonly selectChat: ActiveChatContextValue["selectChat"];
+  readonly bindQuickChat?: ActiveChatContextValue["bindQuickChat"];
 };
 
 export type UseQuickPathStreamInput = {
@@ -70,6 +71,7 @@ export type UseQuickPathStreamResult = {
   readonly quickStreamActive: boolean;
   readonly startQuickConnectingLate: () => void;
   readonly clearQuickConnectingLate: () => void;
+  readonly cancelQuickStream: () => void;
   readonly runQuickPathIfEligible: (
     input: RunQuickPathInput,
   ) => Promise<RunQuickPathOutcome>;
@@ -88,6 +90,9 @@ export function useQuickPathStream({
   const [quickStreamOwner, setQuickStreamOwner] = useState<object | null>(null);
   const quickStreamOwnerRef = useRef<object | null>(null);
   quickStreamOwnerRef.current = quickStreamOwner;
+  const quickStreamingTextRef = useRef("");
+  quickStreamingTextRef.current = quickStreamingText;
+  const abortControllerRef = useRef<AbortController | null>(null);
   const cancelQuickConnectingLateRef = useRef<(() => void) | null>(null);
   const clearQuickConnectingLate = useCallback(() => {
     cancelQuickConnectingLateRef.current?.();
@@ -99,6 +104,19 @@ export function useQuickPathStream({
     cancelQuickConnectingLateRef.current = scheduleConnectingLateLabel(() => {
       setQuickConnectingLate(true);
     });
+  }, [clearQuickConnectingLate]);
+
+  const cancelQuickStream = useCallback(() => {
+    const controller = abortControllerRef.current;
+    if (controller && !controller.signal.aborted) {
+      controller.abort();
+    }
+    abortControllerRef.current = null;
+    clearQuickConnectingLate();
+    setQuickStreaming(false);
+    setQuickStreamingText("");
+    setQuickToolStatus(null);
+    setQuickStreamOwner(null);
   }, [clearQuickConnectingLate]);
 
   // One React update per frame for quick-path text deltas.
@@ -118,6 +136,8 @@ export function useQuickPathStream({
   useEffect(() => {
     if (!quickStreaming) return;
     if (quickStreamOwner === store) return;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     clearQuickConnectingLate();
     setQuickStreaming(false);
     setQuickStreamingText("");
@@ -178,10 +198,14 @@ export function useQuickPathStream({
       startQuickConnectingLate();
       beginStreamTrace("quick");
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      abortControllerRef.current?.abort();
+      const abortController = new AbortController();
+      abortControllerRef.current = abortController;
       try {
         const credential = getAuthCookie();
         const response = await fetch(`${AGENT_URL}/api/chat/quick`, {
           method: "POST",
+          signal: abortController.signal,
           headers: {
             "content-type": "application/json",
             ...(credential ? { authorization: `Bearer ${credential}` } : {}),
@@ -214,8 +238,15 @@ export function useQuickPathStream({
             },
           });
           quickTextCoalescerRef.current?.flushNow();
+          if (abortController.signal.aborted) {
+            traceStream("settled");
+            return "answered";
+          }
           if (result.outcome === "answered") {
             traceStream("settled");
+            if (abortControllerRef.current === abortController) {
+              abortControllerRef.current = null;
+            }
             if (stillOrigin()) {
               clearQuickConnectingLate();
               ctx.setQuickTurns([...result.turns]);
@@ -225,15 +256,22 @@ export function useQuickPathStream({
               setQuickStreamOwner(null);
             }
             if (result.chatId) {
-              ctx.patchChatMeta(result.chatId, {
+              const meta = {
                 updatedAt: new Date().toISOString(),
                 ...(result.title ? { title: result.title } : {}),
-              });
+              };
               if (
                 stillOrigin() &&
                 result.chatId !== latestRef.current.activeChatId
               ) {
-                await ctx.selectChat(result.chatId);
+                if (ctx.bindQuickChat) {
+                  ctx.bindQuickChat(result.chatId, meta);
+                } else {
+                  ctx.patchChatMeta(result.chatId, meta);
+                  await ctx.selectChat(result.chatId);
+                }
+              } else {
+                ctx.patchChatMeta(result.chatId, meta);
               }
             }
             return "answered";
@@ -244,9 +282,29 @@ export function useQuickPathStream({
           traceStream("settled");
         }
       } catch {
+        if (abortController.signal.aborted) {
+          traceStream("settled");
+          const partial = quickStreamingTextRef.current.trim();
+          if (stillOrigin() && partial) {
+            ctx.setQuickTurns([
+              ...priorQuick,
+              optimistic,
+              {
+                id: `quick:aborted:${Date.now()}`,
+                role: "assistant" as const,
+                text: partial,
+              },
+            ]);
+          }
+          return "answered";
+        }
         latestRef.current.reportNetworkFailure();
         traceStream("settled");
         // Fall through to eve.
+      } finally {
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
       }
       quickTextCoalescerRef.current?.flushNow();
       if (stillOrigin()) {
@@ -273,6 +331,7 @@ export function useQuickPathStream({
     quickStreamActive,
     startQuickConnectingLate,
     clearQuickConnectingLate,
+    cancelQuickStream,
     runQuickPathIfEligible,
   };
 }

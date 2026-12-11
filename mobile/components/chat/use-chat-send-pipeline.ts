@@ -157,6 +157,7 @@ export type UseChatSendPipelineInput = {
   readonly projectedMessages: ThreadMessageLike[];
   readonly isRunning: boolean;
   readonly quickStreamActive: boolean;
+  readonly cancelQuickStream?: () => void;
   readonly runQuickPathIfEligible: UseQuickPathStreamResult["runQuickPathIfEligible"];
 
   // Auth / signup
@@ -185,6 +186,7 @@ export type UseChatSendPipelineInput = {
   readonly reconnect: ActiveChatContextValue["reconnect"];
   readonly setActiveProjectId: ActiveChatContextValue["setActiveProjectId"];
   readonly selectChat: ActiveChatContextValue["selectChat"];
+  readonly bindQuickChat?: ActiveChatContextValue["bindQuickChat"];
   readonly quickTurns: ActiveChatContextValue["quickTurns"];
   readonly setQuickTurns: ActiveChatContextValue["setQuickTurns"];
   readonly patchChatMeta: (
@@ -237,6 +239,7 @@ export function useChatSendPipeline({
   projectedMessages,
   isRunning,
   quickStreamActive,
+  cancelQuickStream,
   runQuickPathIfEligible,
   needsSignup,
   isAnonymous,
@@ -258,6 +261,7 @@ export function useChatSendPipeline({
   reconnect,
   setActiveProjectId,
   selectChat,
+  bindQuickChat,
   quickTurns,
   setQuickTurns,
   patchChatMeta,
@@ -306,6 +310,9 @@ export function useChatSendPipeline({
     onQuickPathNeedsJob,
     onQuickPathAnswered,
     onDurableTurnAccepted,
+    quickStreamActive,
+    cancelQuickStream,
+    bindQuickChat,
     store,
     localSend,
     pendingMessage,
@@ -612,6 +619,10 @@ export function useChatSendPipeline({
         setSendError({ store: activeStore, message: result.message });
       },
       onCancel: async () => {
+        if (sendCtxRef.current.quickStreamActive) {
+          sendCtxRef.current.cancelQuickStream?.();
+          return;
+        }
         await sendCtxRef.current.store.cancel();
       },
       onRespondToToolApproval: async (response: { approvalId: string; optionId?: string; approved?: boolean; text?: string }) => {

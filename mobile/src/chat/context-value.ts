@@ -118,6 +118,11 @@ export type ActiveChatContextValue = {
   /** Session-free quick-path turns until eve imports them on escalate. */
   readonly quickTurns: readonly SpokenTurn[];
   readonly setQuickTurns: (turns: readonly SpokenTurn[]) => void;
+  /** Attach a newly created quick-path chatId to the active store without refetching. */
+  readonly bindQuickChat: (
+    chatId: string,
+    meta?: { readonly title?: string; readonly updatedAt?: string },
+  ) => void;
 };
 
 export type ActiveChatActionsValue = Pick<
@@ -140,6 +145,7 @@ export type ActiveChatActionsValue = Pick<
   | "startNewChatWithMessage"
   | "saveSpokenTurns"
   | "setQuickTurns"
+  | "bindQuickChat"
 >;
 
 export type ChatsContextValue = ChatListContextValue & ActiveChatContextValue;

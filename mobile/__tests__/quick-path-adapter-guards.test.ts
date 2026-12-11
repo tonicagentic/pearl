@@ -1,12 +1,15 @@
 /**
- * Pure adapter / onNew gating for quick-path streaming and explicit lane split.
- * Mirrors chat-screen `isSendDisabled` and quick-only vs durable lane routing.
+ * Pure adapter / onNew gating for quick-path streaming, explicit lane split,
+ * quick status indicator extraction, and assistant footer visibility.
  */
 
 import {
+  isAssistantFooterVisible,
+  quickStatusLabelFromMetadata,
   shouldRouteDirectlyToEve,
   shouldTriggerJobHandoff,
 } from "@/src/chat/chat-lane";
+import { appendQuickTurnMessages } from "@/src/message-projection";
 
 function isSendDisabled(input: {
   readonly unresolvedSend: boolean;
@@ -54,5 +57,63 @@ describe("quick-path adapter guards", () => {
     expect(shouldTriggerJobHandoff("quick", "fallthrough")).toBe(true);
     expect(shouldTriggerJobHandoff("durable", "fallthrough")).toBe(false);
     expect(shouldTriggerJobHandoff("durable", "answered")).toBe(false);
+  });
+
+  test("quick waiting/tool status extracts ThinkingIndicator label instead of prose", () => {
+    expect(
+      quickStatusLabelFromMetadata(
+        { quickPath: true, streaming: true, waiting: true },
+        [{ type: "text", text: "Thinking…" }],
+      ),
+    ).toBe("Thinking…");
+    expect(
+      quickStatusLabelFromMetadata(
+        { quickPath: true, streaming: true, toolStatus: true },
+        [{ type: "text", text: "Checking weather" }],
+      ),
+    ).toBe("Checking weather");
+    expect(
+      quickStatusLabelFromMetadata(
+        { quickPath: true, streaming: true },
+        [{ type: "text", text: "Hey! How can I help?" }],
+      ),
+    ).toBeNull();
+  });
+
+  test("assistant footer (timestamp, copy, sources) stays hidden until message settles", () => {
+    expect(
+      isAssistantFooterVisible({ role: "assistant", statusType: "running" }),
+    ).toBe(false);
+    expect(
+      isAssistantFooterVisible({
+        role: "assistant",
+        statusType: "complete",
+        custom: { quickPath: true, waiting: true },
+      }),
+    ).toBe(false);
+    expect(
+      isAssistantFooterVisible({
+        role: "assistant",
+        statusType: "complete",
+        custom: { quickPath: true, streaming: true },
+      }),
+    ).toBe(false);
+    expect(
+      isAssistantFooterVisible({
+        role: "assistant",
+        statusType: "complete",
+        custom: { quickPath: true },
+      }),
+    ).toBe(true);
+  });
+
+  test("appendQuickTurnMessages keeps stable createdAt across re-projections", () => {
+    const turns = [{ id: "quick:chat-1:0", role: "user" as const, text: "hi" }];
+    const first = appendQuickTurnMessages([], turns, "", "", "Thinking…");
+    const second = appendQuickTurnMessages([], turns, "Hey there", "", "");
+    expect(first[0]?.createdAt).toBeInstanceOf(Date);
+    expect(second[0]?.createdAt).toBe(first[0]?.createdAt);
+    expect((first[1]?.metadata?.custom as Record<string, unknown>)?.waiting).toBe(true);
+    expect((second[1]?.metadata?.custom as Record<string, unknown>)?.streaming).toBe(true);
   });
 });

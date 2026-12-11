@@ -5,7 +5,7 @@ import {
   stepCountIs,
   streamText,
 } from "ai";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import {
   PEARL_QUICK_FALLBACK,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/chat/local-chat-tools";
 import { QUICK_PATH_SYSTEM_PROMPT } from "@/lib/chat/quick-path-prompt";
 import { toQuickTurns, type QuickTurn } from "@/lib/chat/quick-turns";
+import { createFallbackTitle } from "@/lib/chat/title";
 import {
   assertCanSpend,
   recordUsage,
@@ -64,23 +65,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
-  try {
-    await enforceRateLimit({
-      prefix: "chat-quick",
-      key: viewer.id,
-      limit: 40,
-      windowSeconds: 60,
-    });
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
-      );
-    }
-    throw error;
-  }
-
   const body = (await request.json().catch(() => null)) as {
     readonly chatId?: string | null;
     readonly message?: string;
@@ -101,68 +85,123 @@ export async function POST(request: Request) {
     Math.max(4, requestedHistory),
   );
 
-  let chatId = typeof body?.chatId === "string" ? body.chatId.trim() : "";
-  let existingTurns: QuickTurn[] = [];
-  let chatProjectId: string | null = null;
+  const requestedChatId =
+    typeof body?.chatId === "string" ? body.chatId.trim() : "";
 
-  if (chatId) {
-    const chat = await getChatForUser(chatId, viewer.id);
-    if (!chat) {
-      return NextResponse.json({ error: "Chat not found." }, { status: 404 });
-    }
-    if (
-      !canUseQuickPath({
-        text: message,
-        hasEveSession: Boolean(chat.session),
-        hasAttachments: false,
-        hasCustomAgent: Boolean(chat.customAgent),
-        hasRemoteAgent: Boolean(chat.remoteAgentId),
-        hasProject: Boolean(chat.projectId),
-        hasPinnedModel: false,
-        quickTurnCount: chat.quickTurns.length,
-      })
-    ) {
-      return NextResponse.json(
-        { error: "Not eligible for quick path.", escalate: true },
-        { status: 409 },
-      );
-    }
-    existingTurns = [...chat.quickTurns];
-    chatProjectId = chat.projectId ?? null;
-  } else {
-    if (
-      !canUseQuickPath({
-        text: message,
-        hasEveSession: false,
-        hasAttachments: false,
-        hasCustomAgent: false,
-        hasRemoteAgent: false,
-        hasProject: false,
-        hasPinnedModel: false,
-        quickTurnCount: 0,
-      })
-    ) {
-      return NextResponse.json(
-        { error: "Not eligible for quick path.", escalate: true },
-        { status: 409 },
-      );
-    }
-    // Session-free quick answers must not set pendingUserMessage — that marker
-    // is for Carry-out / Eve auto-send and would re-send the same turn after
-    // selectChat, duplicating the quick pair in the thread.
-    const created = await createChat(viewer.id);
-    chatId = created.id;
+  if (
+    !requestedChatId &&
+    !canUseQuickPath({
+      text: message,
+      hasEveSession: false,
+      hasAttachments: false,
+      hasCustomAgent: false,
+      hasRemoteAgent: false,
+      hasProject: false,
+      hasPinnedModel: false,
+      quickTurnCount: 0,
+    })
+  ) {
+    return NextResponse.json(
+      { error: "Not eligible for quick path.", escalate: true },
+      { status: 409 },
+    );
   }
 
-  const gate = await assertCanSpend({
-    userId: viewer.id,
-    reason: "quick-path",
-  });
+  // Run rate-limit, spend gate, and chat lookup/creation concurrently so we
+  // pay one round-trip before streaming instead of three sequential awaits.
+  let rateLimitResult: { readonly ok: true } | { readonly ok: false; readonly error: RateLimitError };
+  let gate: Awaited<ReturnType<typeof assertCanSpend>>;
+  let existingChat: Awaited<ReturnType<typeof getChatForUser>> | null = null;
+  let createdChat: Awaited<ReturnType<typeof createChat>> | null = null;
+
+  const [rl, spendGate, chatRow] = await Promise.all([
+    enforceRateLimit({
+      prefix: "chat-quick",
+      key: viewer.id,
+      limit: 40,
+      windowSeconds: 60,
+    })
+      .then(() => ({ ok: true as const }))
+      .catch((error: unknown) => {
+        if (error instanceof RateLimitError) {
+          return { ok: false as const, error };
+        }
+        throw error;
+      }),
+    assertCanSpend({
+      userId: viewer.id,
+      reason: "quick-path",
+    }),
+    requestedChatId
+      ? getChatForUser(requestedChatId, viewer.id)
+      : createChat(viewer.id),
+  ]);
+  rateLimitResult = rl;
+  gate = spendGate;
+  if (requestedChatId) {
+    existingChat = chatRow as Awaited<ReturnType<typeof getChatForUser>>;
+  } else {
+    createdChat = chatRow as Awaited<ReturnType<typeof createChat>>;
+  }
+
+  const releaseGateIfNeeded = async () => {
+    if (gate.ok && gate.reservationId && gate.reservationId !== "noop") {
+      await releaseReservation(gate.reservationId).catch(() => {});
+    }
+  };
+
+  if (!rateLimitResult.ok) {
+    await releaseGateIfNeeded();
+    return NextResponse.json(
+      { error: rateLimitResult.error.message },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimitResult.error.retryAfter) },
+      },
+    );
+  }
+
   if (!gate.ok) {
     return NextResponse.json(
       { error: "Billing required.", reason: gate.reason },
       { status: 402 },
     );
+  }
+
+  let chatId = requestedChatId;
+  let existingTurns: QuickTurn[] = [];
+  let chatProjectId: string | null = null;
+
+  if (requestedChatId) {
+    if (!existingChat) {
+      await releaseGateIfNeeded();
+      return NextResponse.json({ error: "Chat not found." }, { status: 404 });
+    }
+    if (
+      !canUseQuickPath({
+        text: message,
+        hasEveSession: Boolean(existingChat.session),
+        hasAttachments: false,
+        hasCustomAgent: Boolean(existingChat.customAgent),
+        hasRemoteAgent: Boolean(existingChat.remoteAgentId),
+        hasProject: Boolean(existingChat.projectId),
+        hasPinnedModel: false,
+        quickTurnCount: existingChat.quickTurns.length,
+      })
+    ) {
+      await releaseGateIfNeeded();
+      return NextResponse.json(
+        { error: "Not eligible for quick path.", escalate: true },
+        { status: 409 },
+      );
+    }
+    existingTurns = [...existingChat.quickTurns];
+    chatProjectId = existingChat.projectId ?? null;
+  } else {
+    // Session-free quick answers must not set pendingUserMessage — that marker
+    // is for Carry-out / Eve auto-send and would re-send the same turn after
+    // selectChat, duplicating the quick pair in the thread.
+    chatId = createdChat!.id;
   }
 
   // Full quickTurns stay stored; only a trailing window goes to the mini model.
@@ -172,6 +211,59 @@ export async function POST(request: Request) {
     content: turn.text,
   }));
   historyMessages.push({ role: "user", content: message });
+
+  type PostStreamWork = {
+    readonly chatId: string;
+    readonly firstUserText: string;
+    readonly runId: string;
+    readonly usagePromise: PromiseLike<unknown>;
+  };
+  let resolvePostStream: (work: PostStreamWork | null) => void = () => {};
+  let settledPostStream = false;
+  const postStreamPromise = new Promise<PostStreamWork | null>((resolve) => {
+    resolvePostStream = (work) => {
+      if (settledPostStream) return;
+      settledPostStream = true;
+      resolve(work);
+    };
+  });
+
+  // Run title upgrade (extra LLM call) and usage ledger recording after the
+  // NDJSON response stream closes so the client settles immediately on `done`.
+  after(async () => {
+    const work = await postStreamPromise;
+    if (!work) return;
+    await Promise.allSettled([
+      maybeUpgradeChatTitle({
+        chatId: work.chatId,
+        userId: viewer.id,
+        firstUserText: work.firstUserText,
+      }),
+      Promise.resolve(work.usagePromise).then((usage) => {
+        const usageRecord = usage as unknown as {
+          readonly costUsd?: number;
+          readonly inputTokens?: number;
+          readonly outputTokens?: number;
+        };
+        const costUsd =
+          typeof usageRecord?.costUsd === "number" ? usageRecord.costUsd : 0;
+        return recordUsage({
+          idempotencyKey: `quick:${work.runId}`,
+          userId: viewer.id,
+          source: "model",
+          costUsd,
+          reservationId: gate.reservationId,
+          metadata: {
+            path: "quick",
+            modelId: PEARL_QUICK_MODEL,
+            inputTokens: usageRecord?.inputTokens ?? null,
+            outputTokens: usageRecord?.outputTokens ?? null,
+            chatId: work.chatId,
+          },
+        });
+      }),
+    ]);
+  });
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -185,6 +277,7 @@ export async function POST(request: Request) {
           model: gateway(PEARL_QUICK_MODEL),
           system: QUICK_PATH_SYSTEM_PROMPT,
           messages: historyMessages,
+          abortSignal: request.signal,
           tools: createLocalChatTools({
             userId: viewer.id,
             authMode: setupStatus.authMode,
@@ -269,16 +362,17 @@ export async function POST(request: Request) {
           }
         }
 
-        if (escalated) {
-          if (gate.reservationId && gate.reservationId !== "noop") {
-            await releaseReservation(gate.reservationId);
-          }
+        if (escalated || request.signal.aborted) {
+          await releaseGateIfNeeded();
+          resolvePostStream(null);
           controller.close();
           return;
         }
 
         const reply = text.trim();
         if (!reply) {
+          await releaseGateIfNeeded();
+          resolvePostStream(null);
           controller.enqueue(
             encodeEvent({
               type: "error",
@@ -306,46 +400,35 @@ export async function POST(request: Request) {
 
         const firstUserText =
           nextTurns.find((turn) => turn.role === "user")?.text ?? message;
-        const upgradedTitle = await maybeUpgradeChatTitle({
-          chatId,
-          userId: viewer.id,
-          firstUserText,
-        });
-
-        const usage = await result.usage;
-        const usageRecord = usage as unknown as {
-          readonly costUsd?: number;
-          readonly inputTokens?: number;
-          readonly outputTokens?: number;
-        };
-        const costUsd =
-          typeof usageRecord.costUsd === "number" ? usageRecord.costUsd : 0;
-
-        await recordUsage({
-          idempotencyKey: `quick:${runId}`,
-          userId: viewer.id,
-          source: "model",
-          costUsd,
-          reservationId: gate.reservationId,
-          metadata: {
-            path: "quick",
-            modelId: PEARL_QUICK_MODEL,
-            inputTokens: usageRecord.inputTokens ?? null,
-            outputTokens: usageRecord.outputTokens ?? null,
-            chatId,
-          },
-        });
+        const immediateTitle =
+          existingTurns.length === 0 ? createFallbackTitle(firstUserText) : undefined;
 
         controller.enqueue(
           encodeEvent({
             type: "done",
             turns: nextTurns,
             chatId,
-            ...(upgradedTitle ? { title: upgradedTitle } : {}),
+            ...(immediateTitle ? { title: immediateTitle } : {}),
           }),
         );
+        resolvePostStream({
+          chatId,
+          firstUserText,
+          runId,
+          usagePromise: result.usage,
+        });
         controller.close();
       } catch (error) {
+        await releaseGateIfNeeded();
+        resolvePostStream(null);
+        if (request.signal.aborted) {
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed by client abort.
+          }
+          return;
+        }
         console.error("[quick-path]", error);
         controller.enqueue(
           encodeEvent({
@@ -356,6 +439,10 @@ export async function POST(request: Request) {
         );
         controller.close();
       }
+    },
+    cancel() {
+      resolvePostStream(null);
+      void releaseGateIfNeeded();
     },
   });
 

@@ -119,6 +119,7 @@ export function JobsHubBody({
     const out: ChatListItem[] = [];
     for (const page of jobsQuery.data?.pages ?? []) {
       for (const item of page.chats) {
+        if (item.mode === "quick") continue;
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         out.push(item);

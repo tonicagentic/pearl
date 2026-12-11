@@ -896,6 +896,20 @@ export function appendSpokenTurnMessages(
   return [...projected, ...overlay];
 }
 
+const quickTurnCreatedAt = new Map<string, Date>();
+
+function stableQuickTurnCreatedAt(id: string): Date {
+  const existing = quickTurnCreatedAt.get(id);
+  if (existing) return existing;
+  if (quickTurnCreatedAt.size > 500) {
+    const oldest = quickTurnCreatedAt.keys().next().value;
+    if (oldest !== undefined) quickTurnCreatedAt.delete(oldest);
+  }
+  const now = new Date();
+  quickTurnCreatedAt.set(id, now);
+  return now;
+}
+
 /** Overlay session-free quick-path turns until eve imports them. */
 export function appendQuickTurnMessages(
   projected: readonly ThreadMessageLike[],
@@ -918,6 +932,7 @@ export function appendQuickTurnMessages(
   }
   const overlay: ThreadMessageLike[] = quick.map((turn) => ({
     role: turn.role === "assistant" ? ("assistant" as const) : ("user" as const),
+    createdAt: stableQuickTurnCreatedAt(turn.id),
     content: [{ type: "text" as const, text: turn.text }],
     metadata: {
       custom: { historyId: turn.id, quickPath: true },

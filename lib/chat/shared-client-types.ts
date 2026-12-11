@@ -26,6 +26,7 @@ export type ChatListItem = {
   readonly builtinSpecialistKey?: string | null;
   readonly waitingForInput: boolean;
   readonly presence: ChatPresence;
+  readonly mode?: ChatListMode;
   readonly lastMessagePreview?: string | null;
   readonly isAutomation?: boolean;
 };
