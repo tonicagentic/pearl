@@ -49,6 +49,7 @@ const PERSISTED_SNAPSHOT_ENTRIES: ReadonlyArray<{
   { kind: "automations", queryKey: ["automations"] },
   { kind: "wiki", queryKey: ["wiki"] },
   { kind: "financesAccounts", queryKey: ["finances-accounts"] },
+  { kind: "feed", queryKey: ["feed"] },
 ];
 
 export async function hydrateDomainQueries(
@@ -291,6 +292,7 @@ export const queryKeys = {
   billingStatus: ["billing-status"] as const,
   wikiRevisions: (id: string) => ["wiki", "revisions", id] as const,
   activity: (category: string) => ["activity", category] as const,
+  feed: ["feed"] as const,
 };
 
 export { DOMAIN_LIST_STALE_MS };

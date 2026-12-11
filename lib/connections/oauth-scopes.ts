@@ -79,6 +79,29 @@ export const NEON_OAUTH_SCOPES = ["read", "write"] as const;
  */
 export const BETTERSTACK_OAUTH_SCOPES = ["read", "write"] as const;
 
+/** Slack user token scopes for read/search; posting still uses confirm_step. */
+export const SLACK_OAUTH_SCOPES = [
+  "channels:history",
+  "channels:read",
+  "groups:history",
+  "groups:read",
+  "im:history",
+  "mpim:history",
+  "search:read",
+  "users:read",
+] as const;
+
+/** Microsoft Graph scopes for Outlook mail read + draft. */
+export const OUTLOOK_OAUTH_SCOPES = [
+  "openid",
+  "profile",
+  "email",
+  "offline_access",
+  "Mail.Read",
+  "Mail.ReadWrite",
+  "User.Read",
+] as const;
+
 /** Extra Connect token params for a catalog connection (scopes, etc.). */
 export function connectionTokenParams(id: ConnectionId): {
   readonly scopes?: string[];
@@ -106,6 +129,12 @@ export function connectionTokenParams(id: ConnectionId): {
   }
   if (id === "betterstack") {
     return { scopes: [...BETTERSTACK_OAUTH_SCOPES] };
+  }
+  if (id === "slack") {
+    return { scopes: [...SLACK_OAUTH_SCOPES] };
+  }
+  if (id === "outlook") {
+    return { scopes: [...OUTLOOK_OAUTH_SCOPES] };
   }
   return {};
 }

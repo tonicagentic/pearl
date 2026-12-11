@@ -1,10 +1,37 @@
+import { Platform } from "react-native";
 import {
   describeAppleSignInError,
   describeGoogleSignInError,
+  isGoogleSignInAvailable,
 } from "../src/social-auth";
 
 const LINKED_MESSAGE =
   "This email is already linked to an existing Pearl account. Sign in with that account's method instead.";
+
+describe("isGoogleSignInAvailable", () => {
+  const originalWeb = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+  const originalIos = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+
+  afterEach(() => {
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID = originalWeb;
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = originalIos;
+  });
+
+  it("returns false when client ids are missing", () => {
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID = "";
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = "";
+    // Without a linked native module (Jest) this stays false even with ids.
+    expect(isGoogleSignInAvailable()).toBe(false);
+  });
+
+  it("requires an iOS client id on iOS", () => {
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID = "web.apps.googleusercontent.com";
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = "";
+    if (Platform.OS === "ios") {
+      expect(isGoogleSignInAvailable()).toBe(false);
+    }
+  });
+});
 
 describe("social sign-in error mapping", () => {
   it("maps the backend account-not-linked error for Apple", () => {

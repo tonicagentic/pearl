@@ -13,7 +13,9 @@ export type AccountPluginId =
   | "vercel"
   | "expo"
   | "neon"
-  | "betterstack";
+  | "betterstack"
+  | "slack"
+  | "outlook";
 
 export type TonicPluginId = "tempo";
 
@@ -136,6 +138,24 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
     detail: "View and manage your calendar",
     description:
       "Check upcoming events, free/busy times, and schedule details from Google Calendar. Pearl uses this when you ask about meetings or planning around your day.",
+  },
+  {
+    id: "slack",
+    connectionId: "slack",
+    kind: "account",
+    label: "Slack",
+    detail: "Search and summarize workspace messages",
+    description:
+      "Connect Slack so Pearl can search channels and summarize threads you can access. Posting always asks for approval.",
+  },
+  {
+    id: "outlook",
+    connectionId: "outlook",
+    kind: "account",
+    label: "Outlook",
+    detail: "Read Outlook mail and create drafts",
+    description:
+      "Connect Microsoft 365 / Outlook so Pearl can search mail and create drafts. Sending always asks for approval.",
   },
   {
     id: "github",
@@ -354,7 +374,7 @@ export const COMING_SOON_PLUGINS: readonly ComingSoonPluginEntry[] = [
  * Built-ins that are not named in Email–Small Business stay under Also available.
  */
 export const PLUGIN_SECTIONS: readonly PluginSection[] = [
-  { id: "email", title: "Email", pluginIds: ["gmail"] },
+  { id: "email", title: "Email", pluginIds: ["gmail", "outlook", "slack"] },
   {
     id: "calendar",
     title: "Calendar",

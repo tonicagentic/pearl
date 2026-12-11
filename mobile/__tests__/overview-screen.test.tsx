@@ -83,26 +83,10 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/home/agents-hub-body", () => {
-  const ReactLocal = require("react");
-  const { Pressable, Text, View } = require("react-native");
-  const { router } = require("expo-router");
+jest.mock("@/components/feed/feed-hub-body", () => {
+  const { Text } = require("react-native");
   return {
-    AgentsHubBody: () =>
-      ReactLocal.createElement(
-        View,
-        null,
-        ReactLocal.createElement(Text, null, "2 agents."),
-        ReactLocal.createElement(
-          Pressable,
-          {
-            accessibilityLabel: "Researcher",
-            onPress: () => router.push("/agent/a1"),
-          },
-          ReactLocal.createElement(Text, null, "Researcher"),
-        ),
-        ReactLocal.createElement(Text, null, "Writer"),
-      ),
+    FeedHubBody: () => <Text>Feed body</Text>,
   };
 });
 
@@ -141,29 +125,27 @@ describe("Overview screen UI", () => {
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Feed" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
-    expect(screen.queryByText("2 agents.")).toBeNull();
+    expect(screen.queryByText("Feed body")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Tasks lives in More, not on the home surface.
     expect(screen.queryByText("Tasks")).toBeNull();
   });
 
-  it("hides the greeting on Agents and switches to Goals and More", async () => {
+  it("hides the greeting on Feed and switches to Goals and More", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    fireEvent.press(screen.getByRole("button", { name: "Agents" }));
+    fireEvent.press(screen.getByRole("button", { name: "Feed" }));
     await waitFor(() => {
-      expect(screen.getByText("2 agents.")).toBeTruthy();
+      expect(screen.getByText("Feed body")).toBeTruthy();
     });
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
-    expect(screen.getByText("Researcher")).toBeTruthy();
-    expect(screen.getByText("Writer")).toBeTruthy();
 
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
@@ -182,19 +164,4 @@ describe("Overview screen UI", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/tasks");
   });
 
-  it("opens an agent on the home stack from Overview", async () => {
-    await render(
-      <QueryClientProvider client={client}>
-        <TrackScreen />
-      </QueryClientProvider>,
-    );
-
-    fireEvent.press(screen.getByRole("button", { name: "Agents" }));
-    await waitFor(() => {
-      expect(screen.getByText("Researcher")).toBeTruthy();
-    });
-
-    fireEvent.press(screen.getByLabelText(/Researcher/));
-    expect(mockPush).toHaveBeenCalledWith("/agent/a1");
-  });
 });

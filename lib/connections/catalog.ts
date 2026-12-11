@@ -12,6 +12,8 @@ export const CONNECTION_IDS = [
   "xero",
   "tempo",
   "sheets",
+  "slack",
+  "outlook",
 ] as const;
 
 export type ConnectionId = (typeof CONNECTION_IDS)[number];
@@ -51,6 +53,8 @@ const LABELS: Record<ConnectionId, string> = {
   xero: "Xero",
   tempo: "Tempo",
   sheets: "Google Sheets",
+  slack: "Slack",
+  outlook: "Outlook",
 };
 
 const OPT_IN_ENV: Record<ConnectionId, string> = {
@@ -65,6 +69,8 @@ const OPT_IN_ENV: Record<ConnectionId, string> = {
   xero: "XERO_CONNECTOR",
   tempo: "TEMPO_CONNECTOR",
   sheets: "SHEETS_CONNECTOR",
+  slack: "SLACK_CONNECTOR",
+  outlook: "OUTLOOK_CONNECTOR",
 };
 
 export function connectionConfiguration(

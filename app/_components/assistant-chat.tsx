@@ -1428,6 +1428,9 @@ function CanvasBrowserChrome({
   onForward,
   onReload,
   onToggleControl,
+  onSaveSiteSession,
+  savingSiteSession,
+  siteSessionFeedback,
 }: {
   readonly url: string;
   readonly controlMode: "agent" | "user";
@@ -1436,6 +1439,9 @@ function CanvasBrowserChrome({
   readonly onForward: () => void;
   readonly onReload: () => void;
   readonly onToggleControl: () => void;
+  readonly onSaveSiteSession?: () => void;
+  readonly savingSiteSession?: boolean;
+  readonly siteSessionFeedback?: string | null;
 }) {
   const [draft, setDraft] = useState(url);
   useEffect(() => {
@@ -1443,56 +1449,80 @@ function CanvasBrowserChrome({
   }, [url]);
 
   return (
-    <div className="border-foreground/[0.07] flex items-center gap-1 border-b px-2 py-1.5">
-      <button
-        type="button"
-        aria-label="Back"
-        className={cn(ghostButton, "size-7 shrink-0")}
-        onClick={onBack}
-      >
-        <ArrowLeftIcon className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label="Forward"
-        className={cn(ghostButton, "size-7 shrink-0")}
-        onClick={onForward}
-      >
-        <ArrowRightIcon className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label="Reload"
-        className={cn(ghostButton, "size-7 shrink-0")}
-        onClick={onReload}
-      >
-        <RefreshCwIcon className="size-3.5" />
-      </button>
-      <form
-        className="min-w-0 flex-1"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onNavigate(normalizeBrowserUrl(draft));
-        }}
-      >
-        <input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          aria-label="Address"
-          placeholder="Search or enter a URL"
-          className="border-border/60 bg-foreground/[0.03] h-7 w-full rounded-md border px-2.5 text-[12px] outline-none"
-        />
-      </form>
-      <span className={cn(mono, "text-foreground/35 hidden sm:inline")}>
-        {controlMode === "user" ? "you" : "agent"}
-      </span>
-      <button
-        type="button"
-        className={cn(ghostButton, "h-7 shrink-0 px-2 text-[12px]")}
-        onClick={onToggleControl}
-      >
-        {controlMode === "user" ? "Hand back" : "Take over"}
-      </button>
+    <div className="border-foreground/[0.07] flex flex-col gap-1 border-b px-2 py-1.5">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label="Back"
+          className={cn(ghostButton, "size-7 shrink-0")}
+          onClick={onBack}
+        >
+          <ArrowLeftIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Forward"
+          className={cn(ghostButton, "size-7 shrink-0")}
+          onClick={onForward}
+        >
+          <ArrowRightIcon className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Reload"
+          className={cn(ghostButton, "size-7 shrink-0")}
+          onClick={onReload}
+        >
+          <RefreshCwIcon className="size-3.5" />
+        </button>
+        <form
+          className="min-w-0 flex-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onNavigate(normalizeBrowserUrl(draft));
+          }}
+        >
+          <input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            aria-label="Address"
+            placeholder="Search or enter a URL"
+            className="border-border/60 bg-foreground/[0.03] h-7 w-full rounded-md border px-2.5 text-[12px] outline-none"
+          />
+        </form>
+        <span className={cn(mono, "text-foreground/35 hidden sm:inline")}>
+          {controlMode === "user" ? "you" : "agent"}
+        </span>
+        <button
+          type="button"
+          className={cn(ghostButton, "h-7 shrink-0 px-2 text-[12px]")}
+          onClick={onToggleControl}
+        >
+          {controlMode === "user" ? "Hand back" : "Take over"}
+        </button>
+        {controlMode === "user" && onSaveSiteSession ? (
+          <button
+            type="button"
+            className={cn(ghostButton, "h-7 shrink-0 px-2 text-[12px]")}
+            onClick={onSaveSiteSession}
+            disabled={savingSiteSession}
+          >
+            {savingSiteSession ? "Saving…" : "Save login session"}
+          </button>
+        ) : null}
+      </div>
+      {siteSessionFeedback ? (
+        <p
+          className={cn(
+            "px-1 text-[11px]",
+            siteSessionFeedback.startsWith("Saved")
+              ? "text-foreground/60"
+              : "text-destructive",
+          )}
+        >
+          {siteSessionFeedback}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -1525,6 +1555,10 @@ function CanvasLayout() {
   const hasPageTab = tabs.some((tab) => tab.kind === "page");
   const hasDesktopTab = tabs.some((tab) => tab.kind === "desktop");
   const [saving, setSaving] = useState(false);
+  const [savingSiteSession, setSavingSiteSession] = useState(false);
+  const [siteSessionFeedback, setSiteSessionFeedback] = useState<string | null>(
+    null,
+  );
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty =
     active?.kind === "file" ? Boolean(active.dirty) : false;
@@ -1650,6 +1684,42 @@ function CanvasLayout() {
     if (!chatId) return;
     void postBrowserOp(chatId, { op: "control", mode }).then(applyBrowserResult);
   };
+
+  const saveSiteSession = useCallback(async () => {
+    if (!chatId || active?.kind !== "page" || savingSiteSession) return;
+    let domain = "";
+    try {
+      domain = new URL(active.url).hostname;
+    } catch {
+      setSiteSessionFeedback("Open a real site before saving a login session.");
+      return;
+    }
+    setSavingSiteSession(true);
+    setSiteSessionFeedback(null);
+    try {
+      const res = await fetch("/api/browser/site-sessions/capture", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chatId, domain }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(data?.error ?? "Could not save login session.");
+      }
+      const data = (await res.json().catch(() => null)) as {
+        domain?: string;
+      } | null;
+      setSiteSessionFeedback(`Saved ${data?.domain ?? domain}`);
+    } catch (cause) {
+      setSiteSessionFeedback(
+        cause instanceof Error ? cause.message : "Could not save login session.",
+      );
+    } finally {
+      setSavingSiteSession(false);
+    }
+  }, [active, chatId, savingSiteSession]);
 
   const runPageOp = (
     op: "navigate" | "back" | "forward" | "reload",
@@ -1794,6 +1864,9 @@ function CanvasLayout() {
                   onToggleControl={() =>
                     setMode(controlMode === "user" ? "agent" : "user")
                   }
+                  onSaveSiteSession={() => void saveSiteSession()}
+                  savingSiteSession={savingSiteSession}
+                  siteSessionFeedback={siteSessionFeedback}
                 />
                 <div className="bg-foreground/[0.03] relative min-h-0 flex-1">
                   {viewUrl ? (

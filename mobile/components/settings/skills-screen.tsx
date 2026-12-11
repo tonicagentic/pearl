@@ -50,8 +50,8 @@ function slugFromTitle(title: string): string {
 
 /**
  * Mobile skills manager: list, enable/disable, create/edit custom skills,
- * and install published packages from skills.sh. Mirrors web Settings → Skills
- * over `/api/skills`.
+ * and install published packages from skills.sh. Mirrors web Settings →
+ * Specialties (reusable workflows) over `/api/skills`.
  */
 export function SkillsScreen() {
   const queryClient = useQueryClient();

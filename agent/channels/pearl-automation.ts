@@ -312,6 +312,28 @@ export default defineChannel({
       });
     }
 
+    // Surface the run in Feed so background work is discoverable.
+    try {
+      const { upsertActionCard } = await import("@/lib/feed/action-cards");
+      await upsertActionCard(userId, {
+        source: "automation",
+        title: automationName,
+        summary: "Automation ran — open to review the result.",
+        ctaLabel: "Review run",
+        prompt: `Open the automation run "${automationName}" (chat ${chat.id}) and summarize what happened. Continue any follow-ups that still need me.`,
+        payloadJson: {
+          chatId: chat.id,
+          eveScheduleName: eveScheduleName || null,
+          automationName,
+        },
+        chatId: chat.id,
+        dedupeKey: `automation-run:${chat.id}`,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      });
+    } catch {
+      // Feed card is best-effort; never fail the automation delivery.
+    }
+
     return delivery;
   },
 });

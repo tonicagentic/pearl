@@ -2055,3 +2055,156 @@ export const builtinSpecialistIntegration = pgTable(
 
 export type BuiltinSpecialistIntegration =
   typeof builtinSpecialistIntegration.$inferSelect;
+
+export type FeedActionSource =
+  | "gmail"
+  | "calendar"
+  | "finance"
+  | "reminder"
+  | "agent"
+  | "automation";
+
+export type FeedActionStatus =
+  | "pending"
+  | "snoozed"
+  | "running"
+  | "done"
+  | "dismissed";
+
+/**
+ * Proactive one-tap Action Cards for the Feed (Hark-style).
+ * Generated from reminders, bills, mail/calendar signals, and agent tools.
+ */
+export const feedActionCard = pgTable(
+  "feed_action_card",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    source: text("source", {
+      enum: ["gmail", "calendar", "finance", "reminder", "agent", "automation"],
+    })
+      .notNull()
+      .$type<FeedActionSource>(),
+    title: text("title").notNull(),
+    summary: text("summary"),
+    ctaLabel: text("cta_label").notNull(),
+    /** Bound prompt executed when the user taps the primary CTA. */
+    prompt: text("prompt").notNull(),
+    payloadJson: jsonb("payload_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    status: text("status", {
+      enum: ["pending", "snoozed", "running", "done", "dismissed"],
+    })
+      .notNull()
+      .default("pending")
+      .$type<FeedActionStatus>(),
+    scheduledFor: timestamp("scheduled_for"),
+    expiresAt: timestamp("expires_at"),
+    chatId: text("chat_id").references(() => chat.id, { onDelete: "set null" }),
+    /** Stable key so generators can upsert without duplicating cards. */
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_feed_action_card_user_status").on(table.userId, table.status),
+    index("idx_feed_action_card_user_scheduled").on(
+      table.userId,
+      table.scheduledFor,
+    ),
+    uniqueIndex("idx_feed_action_card_user_dedupe").on(
+      table.userId,
+      table.dedupeKey,
+    ),
+  ],
+);
+
+export type FeedActionCard = typeof feedActionCard.$inferSelect;
+
+export type FeedPanelDataSource =
+  | "reminders"
+  | "goals"
+  | "spend_summary"
+  | "tasks"
+  | "custom_kv"
+  | null;
+
+/**
+ * Persistent Feed Panels rendered via json-render on Web and Mobile.
+ * Users create them by prompting Pearl; Reply iterates the same panel.
+ */
+export const feedPanel = pgTable(
+  "feed_panel",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    subtitle: text("subtitle"),
+    /** Validated json-render catalog spec. */
+    specJson: jsonb("spec_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    dataSource: text("data_source"),
+    stateJson: jsonb("state_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    position: integer("position").notNull().default(0),
+    chatId: text("chat_id").references(() => chat.id, { onDelete: "set null" }),
+    pinned: boolean("pinned").notNull().default(false),
+    archivedAt: timestamp("archived_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_feed_panel_user").on(table.userId),
+    index("idx_feed_panel_user_position").on(table.userId, table.position),
+    index("idx_feed_panel_user_archived").on(table.userId, table.archivedAt),
+  ],
+);
+
+export type FeedPanel = typeof feedPanel.$inferSelect;
+
+/**
+ * Encrypted Playwright storageState for a site domain (Handoff logins).
+ * Cookie/localStorage blobs never appear in model-visible tool results.
+ */
+export const browserSiteSession = pgTable(
+  "browser_site_session",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** Normalized eTLD+1, e.g. amazon.com. */
+    domain: text("domain").notNull(),
+    label: text("label").notNull(),
+    storageStateCiphertext: text("storage_state_ciphertext").notNull(),
+    lastUsedAt: timestamp("last_used_at").notNull().defaultNow(),
+    expiresAt: timestamp("expires_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_browser_site_session_user").on(table.userId),
+    uniqueIndex("idx_browser_site_session_user_domain").on(
+      table.userId,
+      table.domain,
+    ),
+  ],
+);
+
+export type BrowserSiteSession = typeof browserSiteSession.$inferSelect;

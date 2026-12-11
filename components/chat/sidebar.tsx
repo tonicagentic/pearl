@@ -8,6 +8,7 @@ import {
   InboxIcon,
   BookOpenIcon,
   LibraryIcon,
+  NewspaperIcon,
   PanelLeftIcon,
   PlusIcon,
   SearchIcon,
@@ -80,6 +81,7 @@ export function ChatSidebar({
   const onChatRoute = pathname === "/" || pathname?.startsWith("/chat") || false;
   const newSessionActive = activeChatId === null && onChatRoute;
   const tasksActive = pathname?.startsWith("/tasks") ?? false;
+  const feedActive = pathname?.startsWith("/feed") ?? false;
   const goalsActive = pathname?.startsWith("/goals") ?? false;
   const automationsActive = pathname?.startsWith("/automations") ?? false;
   const libraryActive = pathname?.startsWith("/library") ?? false;
@@ -192,6 +194,16 @@ export function ChatSidebar({
         >
  <WalletIcon className="size-4" />
           Finances
+        </Link>
+        <Link
+ className={cn(
+            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+            feedActive ? activeRowClass : inactiveRowClass,
+          )}
+          href="/feed"
+        >
+ <NewspaperIcon className="size-4" />
+          Feed
         </Link>
         {/* Tasks inbox: styled like the chat rows but anchored to its own
             route rather than the chat list. */}

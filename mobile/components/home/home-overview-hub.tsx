@@ -1,23 +1,23 @@
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AgentsHubBody } from "@/components/home/agents-hub-body";
+import { FeedHubBody } from "@/components/feed/feed-hub-body";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
 import {
   HOME_TAB_BAR_FADE,
   homeTabBarHeight,
 } from "@/components/home/home-tab-bar";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
-import { overviewGoalHref, overviewSpecialistHref } from "@/src/overview-ui";
+import { overviewGoalHref } from "@/src/overview-ui";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /**
- * Agents or Goals on the empty home, under the nav and above the tab bar.
+ * Feed or Goals on the empty home, under the nav and above the tab bar.
  */
 export function HomeOverviewHub({
   page,
 }: {
-  readonly page: Extract<HomeOverviewPage, "agents" | "goals">;
+  readonly page: Extract<HomeOverviewPage, "feed" | "goals">;
 }) {
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -26,13 +26,8 @@ export function HomeOverviewHub({
 
   return (
     <View style={{ flex: 1, paddingTop: top }}>
-      {page === "agents" ? (
-        <AgentsHubBody
-          scrollable
-          contentBottom={bottom}
-          specialistHref={overviewSpecialistHref}
-          showAddFab={false}
-        />
+      {page === "feed" ? (
+        <FeedHubBody scrollable contentBottom={bottom} />
       ) : (
         <GoalsHubBody
           scrollable

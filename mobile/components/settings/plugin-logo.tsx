@@ -145,6 +145,32 @@ const BRAND_LOGOS: Partial<Record<PluginMarkId, BrandSpec>> = {
       </>
     ),
   },
+  slack: {
+    background: "#F4EDE4",
+    foreground: "#4A154B",
+    render: (color) => (
+      <Path
+        d="M6.7 14.2a1.5 1.5 0 1 1-1.5-1.5h1.5v1.5Zm.8 0a1.5 1.5 0 1 1 3 0v3.8a1.5 1.5 0 1 1-3 0v-3.8ZM9.8 6.7a1.5 1.5 0 1 1 1.5-1.5v1.5H9.8Zm0 .8a1.5 1.5 0 1 1 0 3H6a1.5 1.5 0 1 1 0-3h3.8ZM17.3 9.8a1.5 1.5 0 1 1 1.5 1.5h-1.5V9.8Zm-.8 0a1.5 1.5 0 1 1-3 0V6a1.5 1.5 0 1 1 3 0v3.8ZM14.2 17.3a1.5 1.5 0 1 1-1.5 1.5v-1.5h1.5Zm0-.8a1.5 1.5 0 1 1 0-3H18a1.5 1.5 0 1 1 0 3h-3.8Z"
+        fill={color}
+      />
+    ),
+  },
+  outlook: {
+    background: "#E8F1FB",
+    foreground: "#0F6CBD",
+    render: (color) => (
+      <>
+        <Rect x="3.5" y="5" width="17" height="14" rx="2" fill={color} />
+        <Path
+          d="M5.5 7.5 12 12.2 18.5 7.5"
+          stroke="#fff"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </>
+    ),
+  },
   expo: {
     background: "#000000",
     foreground: "#FFFFFF",

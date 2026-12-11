@@ -20,6 +20,8 @@ const PLUGIN_HREF: Partial<Record<ConnectionId, string>> = {
   betterstack: "/settings/connections/betterstack",
   tempo: "/settings/connections/tempo",
   sheets: "/settings/connections/sheets",
+  slack: "/settings/connections/slack",
+  outlook: "/settings/connections/outlook",
 };
 
 /**

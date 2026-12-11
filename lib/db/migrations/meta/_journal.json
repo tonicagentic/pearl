@@ -519,6 +519,13 @@
       "when": 1798000000000,
       "tag": "0076_builtin_specialist_prefs",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0077_feed_and_browser_sessions",
+      "breakpoints": true
     }
   ]
 }

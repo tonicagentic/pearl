@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { callBrowserAction } from "@/lib/browser/client";
 import { ensureBrowserSession } from "@/lib/browser/session";
+import { hydrateSiteSessionIfSaved } from "@/lib/browser/site-session-bridge";
 import { getChatLinkByEveSessionId } from "@/lib/db/queries";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -119,11 +120,39 @@ const tool = defineTool({
         userId: chatLink.userId,
       });
 
+      if (input.action === "navigate") {
+        const hydrated = await hydrateSiteSessionIfSaved({
+          userId: chatLink.userId,
+          handle,
+          url: input.url,
+        });
+        const result = await callBrowserAction(handle, input);
+        if (hydrated.hydratedDomain && result.ok) {
+          return {
+            ...result,
+            note: [
+              result.note,
+              `Restored saved login session for ${hydrated.hydratedDomain}.`,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          };
+        }
+        return result;
+      }
+
       if (input.action === "tabs") {
         if (input.op === "list") {
           return callBrowserAction(handle, { action: "tabs", op: "list" });
         }
         if (input.op === "new") {
+          if (input.url) {
+            await hydrateSiteSessionIfSaved({
+              userId: chatLink.userId,
+              handle,
+              url: input.url,
+            });
+          }
           return callBrowserAction(handle, {
             action: "tabs",
             op: "new",

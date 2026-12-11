@@ -41,7 +41,13 @@ export type BrowserAction =
   | { readonly action: "forward"; readonly tabId?: string }
   | { readonly action: "reload"; readonly tabId?: string }
   | { readonly action: "control"; readonly mode: BrowserControlMode }
-  | { readonly action: "heartbeat" };
+  | { readonly action: "heartbeat" }
+  | { readonly action: "get_storage_state"; readonly tabId?: string }
+  | {
+      readonly action: "set_storage_state";
+      readonly storageState: unknown;
+      readonly tabId?: string;
+    };
 
 /** Safe result returned to the model — never includes secrets or view URLs. */
 export type BrowserActionResult = {

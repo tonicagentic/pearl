@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/settings-form";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { Text } from "@/components/ui/text";
 import {
   BROWSER_TIMEOUT_MINUTES,
   CODER_TIMEOUT_MINUTES,
@@ -19,6 +20,13 @@ import {
   type SandboxSettings,
   type SandboxSettingsPatch,
 } from "@/src/sandbox-settings-client";
+import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
+
+type SavedSite = {
+  readonly id: string;
+  readonly domain: string;
+  readonly label: string;
+};
 
 function minutesLabel(minutes: number): string {
   return `${minutes} min`;
@@ -34,6 +42,7 @@ function vcpuLabel(vcpus: number): string {
  */
 export function ComputerUseScreen() {
   const [settings, setSettings] = useState<SandboxSettings | null>(null);
+  const [sites, setSites] = useState<readonly SavedSite[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -59,13 +68,45 @@ export function ComputerUseScreen() {
     }
   }, []);
 
+  const loadSites = useCallback(async () => {
+    try {
+      const cookie = await getAuthCookie();
+      const res = await fetch(`${AGENT_URL}/api/browser/site-sessions`, {
+        headers: cookie ? { cookie } : undefined,
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { sites?: SavedSite[] };
+      setSites(data.sites ?? []);
+    } catch {
+      // Non-fatal — sandbox settings still work.
+    }
+  }, []);
+
+  const revokeSite = useCallback(async (id: string) => {
+    try {
+      const cookie = await getAuthCookie();
+      await fetch(`${AGENT_URL}/api/browser/site-sessions/${id}`, {
+        method: "DELETE",
+        headers: cookie ? { cookie } : undefined,
+      });
+      setSites((prev) => prev.filter((s) => s.id !== id));
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not revoke site login.",
+      );
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       void loadSettings();
+      void loadSites();
       return () => {
         loadSeqRef.current += 1;
       };
-    }, [loadSettings]),
+    }, [loadSettings, loadSites]),
   );
 
   const save = async (patch: SandboxSettingsPatch) => {
@@ -173,6 +214,38 @@ export function ComputerUseScreen() {
               options={SANDBOX_VCPU_OPTIONS.map(vcpuLabel)}
               selection={vcpuLabel(settings.coderVcpus)}
             />
+          </SettingsSection>
+
+          <SettingsSection title="Saved site logins">
+            {sites.length === 0 ? (
+              <SettingsFormText tone="secondary">
+                No saved logins yet. Take over in the live browser, sign in, then
+                save the session.
+              </SettingsFormText>
+            ) : (
+              sites.map((site) => (
+                <View
+                  key={site.id}
+                  className="flex-row items-center justify-between gap-3 py-2"
+                >
+                  <View className="min-w-0 flex-1">
+                    <Text className="text-foreground text-sm font-medium">
+                      {site.label}
+                    </Text>
+                    <Text className="text-muted-foreground text-xs">
+                      {site.domain}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void revokeSite(site.id)}
+                    className="min-h-11 justify-center px-2"
+                  >
+                    <Text className="text-destructive text-sm">Revoke</Text>
+                  </Pressable>
+                </View>
+              ))
+            )}
           </SettingsSection>
         </>
       ) : null}

@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { AgentChatBootstrapSync } from "@/app/_components/agent-chat-bootstrap-sync";
 import { AgentChatShell } from "@/app/_components/agent-chat-shell";
+import { FirstRunGate } from "@/components/onboarding/first-run-gate";
 import { listCustomAgents } from "@/lib/custom-agents/store";
 import { listChatsPageByUser } from "@/lib/db/queries";
 import { getServerViewer } from "@/lib/session";
@@ -22,6 +23,7 @@ export function ChatAppShell({ children }: { readonly children: ReactNode }) {
       viewer={null}
     >
       {children}
+      <FirstRunGate />
       <div className="hidden" aria-hidden>
         <Suspense fallback={null}>
           <ResolvedChatBootstrap />

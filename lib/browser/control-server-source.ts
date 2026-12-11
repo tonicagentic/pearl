@@ -303,6 +303,29 @@ async function handleAction(body) {
     : await ensurePage();
   activePageId = id;
 
+  if (body.action === "get_storage_state") {
+    const state = await page.context().storageState();
+    return resultBase({ storageState: state });
+  }
+  if (body.action === "set_storage_state") {
+    const state = body.storageState || {};
+    const ctx = page.context();
+    if (Array.isArray(state.cookies) && state.cookies.length) {
+      await ctx.addCookies(state.cookies).catch(() => {});
+    }
+    if (Array.isArray(state.origins)) {
+      for (const origin of state.origins) {
+        if (!origin || !origin.origin || !Array.isArray(origin.localStorage)) continue;
+        await page.goto(origin.origin, { waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => {});
+        await page.evaluate((entries) => {
+          for (const entry of entries) {
+            try { window.localStorage.setItem(entry.name, entry.value); } catch {}
+          }
+        }, origin.localStorage).catch(() => {});
+      }
+    }
+    return resultBase({ note: "storage state applied" });
+  }
   if (body.action === "navigate") {
     await page.goto(body.url, { waitUntil: "domcontentloaded", timeout: 30000 });
     const snap = await buildSnapshot(page);

@@ -16,7 +16,9 @@ export type ConnectionId =
   | "betterstack"
   | "xero"
   | "tempo"
-  | "sheets";
+  | "sheets"
+  | "slack"
+  | "outlook";
 
 export type ConnectionStatus = {
   id: ConnectionId;

@@ -4,9 +4,9 @@ import { router, usePathname } from "expo-router";
 import { runOnJS } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
-  BotIcon,
   HomeIcon,
   LayoutGridIcon,
+  NewspaperIcon,
   TargetIcon,
   type LucideIcon,
 } from "lucide-react-native";
@@ -50,7 +50,7 @@ type TabDef = {
 
 const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
-  { key: "agents", label: "Agents", Icon: BotIcon },
+  { key: "feed", label: "Feed", Icon: NewspaperIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "More", Icon: LayoutGridIcon },
 ];

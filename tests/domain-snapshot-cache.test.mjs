@@ -5,7 +5,9 @@ const {
   DOMAIN_SNAPSHOT_VERSION,
   buildDomainSnapshot,
   serializeDomainSnapshot,
+  serializeDomainValueSnapshot,
   parseDomainSnapshot,
+  parseDomainValueSnapshot,
 } = await import("../lib/chat/domain-snapshot-codec.ts");
 
 test("buildDomainSnapshot wraps items with version and fetchedAt", () => {
@@ -52,4 +54,21 @@ test("parseDomainSnapshot rejects bad version or shape", () => {
     parseDomainSnapshot(JSON.stringify({ version: 1, items: [] })),
     null,
   );
+});
+
+test("feed value snapshot serializes cards and panels", () => {
+  const feed = {
+    cards: [{ id: "c1", title: "Pay rent" }],
+    panels: [{ id: "p1", title: "Habits", stateJson: { streak: 3 } }],
+  };
+  const raw = serializeDomainValueSnapshot(
+    feed,
+    "2026-03-01T00:00:00.000Z",
+  );
+  const parsed = parseDomainValueSnapshot(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.version, DOMAIN_SNAPSHOT_VERSION);
+  assert.equal(parsed.fetchedAt, "2026-03-01T00:00:00.000Z");
+  assert.equal(parsed.data.cards[0].id, "c1");
+  assert.equal(parsed.data.panels[0].stateJson.streak, 3);
 });

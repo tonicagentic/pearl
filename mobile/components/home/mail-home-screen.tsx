@@ -39,7 +39,7 @@ import {
   usePrefetchHomeWalkthroughCompleted,
 } from "@/components/home/home-walkthrough";
 import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
-import { openAgentsAddSheet } from "@/src/agents-add-sheet";
+import { FirstRunCard } from "@/components/home/first-run-card";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
@@ -60,7 +60,7 @@ import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
 /**
- * Mail-style home: history sidebar left; empty home is New chat, Agents,
+ * Mail-style home: history sidebar left; empty home is New chat, Feed,
  * or Goals. The tab bar lives on the drawer scene, including over a thread.
  * Profile lives in the drawer dock.
  */
@@ -432,19 +432,12 @@ export function MailHomeScreen() {
     showAgentThreadChrome,
   ]);
 
-  const onAgentsTab = overviewPage === "agents";
+  const onFeedTab = overviewPage === "feed";
   const onGoalsTab = overviewPage === "goals";
   const onMoreTab = overviewPage === "more";
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
-      {
-        label: "Add agent",
-        systemImage: "plus",
-        icon: PlusIcon,
-        onPress: openAgentsAddSheet,
-        hidden: !onAgentsTab || isAnonymous,
-      },
       {
         label: "New goal",
         systemImage: "plus",
@@ -477,7 +470,6 @@ export function MailHomeScreen() {
   }, [
     createGoal,
     isAnonymous,
-    onAgentsTab,
     onGoalsTab,
     openNewChat,
     openThreadDetails,
@@ -487,8 +479,8 @@ export function MailHomeScreen() {
     threadMenuItems,
   ]);
 
-  const overviewTitle = onAgentsTab
-    ? "Agents"
+  const overviewTitle = onFeedTab
+    ? "Feed"
     : onGoalsTab
       ? "Goals"
       : onMoreTab
@@ -514,13 +506,16 @@ export function MailHomeScreen() {
                   style={{
                     flex: 1,
                     display:
-                      onAgentsTab || onGoalsTab || onMoreTab ? "none" : "flex",
+                      onFeedTab || onGoalsTab || onMoreTab ? "none" : "flex",
                   }}
                 >
+                  {signedIn && !isAnonymous && chats.length === 0 ? (
+                    <FirstRunCard enabled />
+                  ) : null}
                   <ChatScreen embedded />
                 </View>
-                {onAgentsTab || onGoalsTab ? (
-                  <HomeOverviewHub page={onAgentsTab ? "agents" : "goals"} />
+                {onFeedTab || onGoalsTab ? (
+                  <HomeOverviewHub page={onFeedTab ? "feed" : "goals"} />
                 ) : onMoreTab ? (
                   <HomeMoreView />
                 ) : null}
@@ -530,7 +525,7 @@ export function MailHomeScreen() {
 
           {billingReady &&
           guestHasThread &&
-          !onAgentsTab &&
+          !onFeedTab &&
           !onGoalsTab &&
           !onMoreTab ? (
             <SignInForNewChatCard />

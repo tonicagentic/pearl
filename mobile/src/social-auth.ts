@@ -31,10 +31,13 @@ export type SocialIdToken = {
   readonly name: string | null;
 };
 
-const googleWebClientId =
-  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
-const googleIosClientId =
-  process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() ?? "";
+function googleWebClientId(): string {
+  return process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
+}
+
+function googleIosClientId(): string {
+  return process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() ?? "";
+}
 
 let googleConfigured = false;
 
@@ -44,27 +47,30 @@ function ensureGoogleConfigured() {
     throw new Error("Google sign-in isn’t available in Expo Go.");
   }
   if (googleConfigured) return;
-  if (!googleWebClientId) {
+  const webClientId = googleWebClientId();
+  if (!webClientId) {
     throw new Error(
       "Google sign-in isn’t configured. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.",
     );
   }
   google.GoogleSignin.configure({
-    webClientId: googleWebClientId,
-    iosClientId: googleIosClientId || undefined,
+    webClientId,
+    iosClientId: googleIosClientId() || undefined,
     offlineAccess: false,
   });
   googleConfigured = true;
 }
 
 /**
- * Hidden for now: simulator / local native builds often miss the Google
- * reversed-client URL scheme and surface a hard error on the gate. Re-enable
- * once the Expo Google Sign-In plugin scheme is present in the binary
- * (`com.googleusercontent.apps…` in Info.plist CFBundleURLSchemes).
+ * Preview/production/dev-client builds show Continue with Google when the
+ * native module is linked and client IDs are present. Expo Go degrades
+ * gracefully (module missing → false) without crashing.
  */
 export function isGoogleSignInAvailable() {
-  return false;
+  if (loadGoogleSignin() == null) return false;
+  if (!googleWebClientId()) return false;
+  if (Platform.OS === "ios" && !googleIosClientId()) return false;
+  return true;
 }
 
 /**

@@ -334,6 +334,21 @@ export function BillingScreen() {
         </SettingsSection>
       ) : null}
 
+      {status.exempt ? (
+        <SettingsSection
+          title="Billing exempt"
+          footer={
+            <SettingsFormText tone="secondary">
+              This account has a free pass and is not invoiced. Subscribe,
+              credit packs, and spend-cap controls are hidden so Friend-trial
+              and paid flows can be tested on a non-exempt account instead.
+            </SettingsFormText>
+          }
+        >
+          <SettingsLabeledValue label="Invoicing" value="Exempt" />
+        </SettingsSection>
+      ) : null}
+
       {status.trial ? (
         <SettingsSection
           title="Plans"

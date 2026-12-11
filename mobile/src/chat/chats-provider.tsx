@@ -425,13 +425,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       if (chatId === activeChatIdRef.current) {
         const active = activeStoreRef.current;
         const binding = active ? bindings.get(active) : undefined;
-        // Specialist / custom-agent threads stay under Agents; Pearl under New chat.
-        setHomeOverviewPage(
-          binding?.builtinSpecialistKey || binding?.customAgent
-            ? "agents"
-            : "chat",
-          "tap",
-        );
+        // Specialist threads open on Home with the thread visible.
+        setHomeOverviewPage("chat", "tap");
         if (active?.snapshot.session) {
           // Reconnect flushes catch-up; mark read after the gap has painted.
           void reconnect(active).then((ok) => {
@@ -459,12 +454,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveCustomAgentState(binding.customAgent);
         activeBuiltinSpecialistKeyRef.current = binding.builtinSpecialistKey;
         setActiveBuiltinSpecialistKeyState(binding.builtinSpecialistKey);
-        setHomeOverviewPage(
-          binding.builtinSpecialistKey || binding.customAgent
-            ? "agents"
-            : "chat",
-          "tap",
-        );
+        setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(binding.remoteAgentId);
         // Empty carry-out auto-sends. Pending with history is an unconfirmed
         // send — keep it for the retry ladder; do not auto-send into history.
@@ -542,12 +532,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeBuiltinSpecialistKeyRef.current =
           chat.builtinSpecialistKey ?? null;
         setActiveBuiltinSpecialistKeyState(chat.builtinSpecialistKey ?? null);
-        setHomeOverviewPage(
-          chat.builtinSpecialistKey || chat.customAgent
-            ? "agents"
-            : "chat",
-          "tap",
-        );
+        setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(chat.remoteAgentId ?? null);
         setPendingMessage(stillPending);
         setSpokenTurns(chat.spokenTurns ?? []);

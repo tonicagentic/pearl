@@ -120,6 +120,20 @@ const CONNECTION_CAPABILITIES: Record<
       "Import prospects or log meetings",
     ],
   },
+  slack: {
+    canDo: [
+      "Search Slack messages you can access",
+      "Summarize recent channel activity",
+    ],
+    needsApproval: ["Post or send Slack messages"],
+  },
+  outlook: {
+    canDo: [
+      "Search Outlook / Microsoft 365 mail",
+      "Create email drafts in your mailbox",
+    ],
+    needsApproval: ["Send Outlook mail"],
+  },
 };
 
 const CREDENTIAL_CAPABILITIES: Partial<

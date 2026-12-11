@@ -204,8 +204,55 @@ export function WorkspacePanel({
   const { height } = useWindowDimensions();
   const WebView = useMemo(() => loadWebView(), []);
   const [sharing, setSharing] = useState(false);
+  const [savingSiteSession, setSavingSiteSession] = useState(false);
+  const [siteSessionFeedback, setSiteSessionFeedback] = useState<string | null>(
+    null,
+  );
 
   const active = tabs.find((tab) => tab.id === activeTabId) ?? null;
+
+  const saveSiteSession = async () => {
+    if (!chatId || active?.kind !== "page" || savingSiteSession) return;
+    let domain = "";
+    try {
+      domain = new URL(active.url).hostname;
+    } catch {
+      setSiteSessionFeedback("Open a real site before saving a login.");
+      return;
+    }
+    setSavingSiteSession(true);
+    setSiteSessionFeedback(null);
+    try {
+      const cookie = getAuthCookie();
+      const res = await fetch(
+        `${AGENT_URL}/api/browser/site-sessions/capture`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(cookie ? { cookie } : {}),
+          },
+          body: JSON.stringify({ chatId, domain }),
+        },
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(data?.error ?? "Could not save login.");
+      }
+      const data = (await res.json().catch(() => null)) as {
+        domain?: string;
+      } | null;
+      setSiteSessionFeedback(`Saved ${data?.domain ?? domain}`);
+    } catch (cause) {
+      setSiteSessionFeedback(
+        cause instanceof Error ? cause.message : "Could not save login.",
+      );
+    } finally {
+      setSavingSiteSession(false);
+    }
+  };
 
   useEffect(() => {
     if (active?.kind === "page") {
@@ -372,7 +419,30 @@ export function WorkspacePanel({
             </Text>
           </Pressable>
         ) : null}
+        {active?.kind === "page" && controlMode === "user" && chatId ? (
+          <Pressable
+            accessibilityRole="button"
+            className="min-h-11 justify-center px-2"
+            disabled={savingSiteSession}
+            onPress={() => void saveSiteSession()}
+          >
+            <Text className="text-foreground text-xs">
+              {savingSiteSession ? "Saving…" : "Save login"}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
+      {siteSessionFeedback ? (
+        <Text
+          className={
+            siteSessionFeedback.startsWith("Saved")
+              ? "text-muted-foreground px-3 pb-1 text-xs"
+              : "text-destructive px-3 pb-1 text-xs"
+          }
+        >
+          {siteSessionFeedback}
+        </Text>
+      ) : null}
 
       <View style={{ flex: 1, minHeight: height * 0.5 }}>
         {tabs.length === 0 ? (

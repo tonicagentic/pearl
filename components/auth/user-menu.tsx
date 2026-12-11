@@ -149,10 +149,18 @@ export function UserMenu({
         <DropdownMenuItem
           onSelect={(event) => {
             event.preventDefault();
+            router.push("/settings/computer");
+          }}
+        >
+          Computer Use
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault();
             router.push("/settings/skills");
           }}
         >
-          Skills
+          Specialties
         </DropdownMenuItem>
         <DropdownMenuItem
           aria-busy={signingOut}

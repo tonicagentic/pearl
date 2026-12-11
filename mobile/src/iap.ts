@@ -145,8 +145,27 @@ function isMissingSkuError(error: unknown): boolean {
   return (
     /sku not found/i.test(error.message) ||
     /sku-not-found/i.test(error.message) ||
-    /invalid product/i.test(error.message)
+    /invalid product/i.test(error.message) ||
+    /product not (found|available)/i.test(error.message) ||
+    /could not find product/i.test(error.message)
   );
+}
+
+function describeIapPurchaseError(error: unknown, productId: string): Error {
+  if (!(error instanceof Error)) {
+    return new Error("Purchase failed.");
+  }
+  if (isMissingSkuError(error)) {
+    return new Error(
+      `App Store did not return product “${productId}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
+    );
+  }
+  if (/sandbox/i.test(error.message) && /account|sign.?in|login/i.test(error.message)) {
+    return new Error(
+      "Sign into a Sandbox Apple ID (Settings → App Store → Sandbox Account), then retry the purchase.",
+    );
+  }
+  return error;
 }
 
 /**
@@ -188,6 +207,12 @@ export async function purchaseAppleSubscription(): Promise<void> {
     throw new Error("In-app purchases are unavailable on this device.");
   }
   try {
+    const catalog = await fetchIapCatalog();
+    if (!catalog.subscription) {
+      throw new Error(
+        `App Store did not return product “${APPLE_IAP_SUBSCRIPTION_ID}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
+      );
+    }
     const purchase = await requestAndWaitForPurchase({
       sku: APPLE_IAP_SUBSCRIPTION_ID,
       type: "subs",
@@ -200,7 +225,7 @@ export async function purchaseAppleSubscription(): Promise<void> {
     ) {
       return;
     }
-    throw error;
+    throw describeIapPurchaseError(error, APPLE_IAP_SUBSCRIPTION_ID);
   }
 }
 
@@ -212,6 +237,12 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
     throw new Error("Unknown usage pack.");
   }
   try {
+    const catalog = await fetchIapCatalog();
+    if (!catalog.packs.some((pack) => pack.id === productId)) {
+      throw new Error(
+        `App Store did not return product “${productId}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
+      );
+    }
     const purchase = await requestAndWaitForPurchase({
       sku: productId,
       type: "in-app",
@@ -221,7 +252,7 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
     if (isMissingSkuError(error) && (await tryE2eAppleIapGrant(productId))) {
       return;
     }
-    throw error;
+    throw describeIapPurchaseError(error, productId);
   }
 }
 

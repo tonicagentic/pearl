@@ -1,25 +1,45 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AssistantChatSurface } from "@/app/_components/assistant-chat";
 import { ErrorToast } from "@/app/_components/error-toast";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 
 export function HomeChatPage() {
-  const { setActiveChatId, setupStatus } = useChatShell();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { setActiveChatId } = useChatShell();
   const [clientError, setClientError] = useState<string | null>(null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
-  const toastError = clientError && dismissedError !== clientError ? clientError : null;
+  const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(
+    null,
+  );
+  const toastError =
+    clientError && dismissedError !== clientError ? clientError : null;
 
   useEffect(() => {
     setActiveChatId(null);
   }, [setActiveChatId]);
+
+  useEffect(() => {
+    const q = searchParams.get("q")?.trim() ?? "";
+    if (!q) return;
+    setPendingUserMessage(q);
+  }, [searchParams]);
 
   const handleChatCreated = useCallback((chatId: string) => {
     // Keep the surface mounted (the runtime owns the in-flight turn) while the
     // URL moves to the durable chat route.
     window.history.replaceState(null, "", `/chat/${chatId}`);
   }, []);
+
+  const handlePendingSettled = useCallback(() => {
+    setPendingUserMessage(null);
+    if (searchParams.get("q")) {
+      router.replace("/");
+    }
+  }, [router, searchParams]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -34,6 +54,8 @@ export function HomeChatPage() {
         <AssistantChatSurface
           activeChat={null}
           chatId={null}
+          pendingUserMessage={pendingUserMessage}
+          onPendingUserMessageSettled={handlePendingSettled}
           onChatCreated={handleChatCreated}
         />
       </div>

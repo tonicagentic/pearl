@@ -77,3 +77,31 @@ export async function getExpoUserToken(userId: string): Promise<string> {
     ...connectionTokenParams("expo"),
   });
 }
+
+/** Resolve the signed-in user's Slack OAuth bearer via Vercel Connect. */
+export async function getSlackUserToken(userId: string): Promise<string> {
+  const connector = connectionConfiguration("slack").connector;
+  if (!connector) {
+    throw new Error(
+      "Slack is not configured. Attach SLACK_CONNECTOR, then connect Slack in Settings → Connections.",
+    );
+  }
+  return getToken(connector, {
+    subject: connectionSubjectForUser(userId),
+    ...connectionTokenParams("slack"),
+  });
+}
+
+/** Resolve the signed-in user's Outlook / Microsoft 365 bearer via Vercel Connect. */
+export async function getOutlookUserToken(userId: string): Promise<string> {
+  const connector = connectionConfiguration("outlook").connector;
+  if (!connector) {
+    throw new Error(
+      "Outlook is not configured. Attach OUTLOOK_CONNECTOR, then connect Outlook in Settings → Connections.",
+    );
+  }
+  return getToken(connector, {
+    subject: connectionSubjectForUser(userId),
+    ...connectionTokenParams("outlook"),
+  });
+}

@@ -6,7 +6,9 @@ import {
   GITHUB_OAUTH_SCOPES,
   GMAIL_OAUTH_SCOPES,
   NEON_OAUTH_SCOPES,
+  OUTLOOK_OAUTH_SCOPES,
   SHEETS_OAUTH_SCOPES,
+  SLACK_OAUTH_SCOPES,
   XERO_OAUTH_SCOPES,
 } from "@/lib/connections/oauth-scopes";
 
@@ -42,4 +44,6 @@ export const GRANT_SCOPE_CATALOGS = {
   expo: EXPO_OAUTH_SCOPES,
   neon: NEON_OAUTH_SCOPES,
   betterstack: BETTERSTACK_OAUTH_SCOPES,
+  slack: SLACK_OAUTH_SCOPES,
+  outlook: OUTLOOK_OAUTH_SCOPES,
 } as const;

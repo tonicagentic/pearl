@@ -10,7 +10,8 @@ export type DomainSnapshotKind =
   | "library"
   | "automations"
   | "wiki"
-  | "financesAccounts";
+  | "financesAccounts"
+  | "feed";
 
 export type DomainSnapshot<T> = {
   readonly version: typeof DOMAIN_SNAPSHOT_VERSION;

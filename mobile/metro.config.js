@@ -35,6 +35,8 @@ config.resolver.extraNodeModules = {
   // `../lib/streaming-text-reveal` imports `react`; resolve from mobile, not the
   // web root (adding root node_modules breaks native ExpoAsset).
   react: path.resolve(mobileNodeModules, "react"),
+  clsx: path.resolve(mobileNodeModules, "clsx"),
+  "tailwind-merge": path.resolve(mobileNodeModules, "tailwind-merge"),
 };
 
 // uniwind styles React Native components by redirecting every

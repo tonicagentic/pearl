@@ -42,6 +42,12 @@ import {
   type NoteDto,
   type NoteSummaryDto,
 } from "./notes-client";
+import {
+  patchFeedCard,
+  patchFeedPanel,
+  type FeedCardPatchAction,
+  type FeedPayload,
+} from "./feed-client";
 import { saveProfile, type ProfileFormInput } from "./profile-client";
 import {
   createProjectRequest,
@@ -189,6 +195,20 @@ export type OfflineMutationOp =
   | {
       readonly kind: "profile:update";
       readonly payload: ProfileFormInput;
+    }
+  | {
+      readonly kind: "feed:card-patch";
+      readonly id: string;
+      readonly action: FeedCardPatchAction;
+      readonly snoozeUntil?: string;
+    }
+  | {
+      readonly kind: "feed:panel-patch";
+      readonly id: string;
+      readonly payload: {
+        readonly stateJson?: Record<string, unknown>;
+        readonly archive?: boolean;
+      };
     };
 
 export type QueuedOfflineMutation = {
@@ -206,7 +226,8 @@ type EntityFamily =
   | "wiki"
   | "automation"
   | "finance-txn"
-  | "profile";
+  | "profile"
+  | "feed";
 
 function entityFamily(op: OfflineMutationOp): EntityFamily {
   return op.kind.split(":")[0] as EntityFamily;
@@ -679,6 +700,42 @@ async function executeQueuedOp(
       queryClient.setQueryData(queryKeys.profile, saved);
       return {};
     }
+    case "feed:card-patch": {
+      await patchFeedCard(op.id, {
+        action: op.action,
+        snoozeUntil: op.snoozeUntil,
+      });
+      queryClient.setQueryData<FeedPayload>(queryKeys.feed, (current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          cards: current.cards.filter((card) => card.id !== op.id),
+        };
+      });
+      return {};
+    }
+    case "feed:panel-patch": {
+      await patchFeedPanel(op.id, op.payload);
+      queryClient.setQueryData<FeedPayload>(queryKeys.feed, (current) => {
+        if (!current) return current;
+        if (op.payload.archive) {
+          return {
+            ...current,
+            panels: current.panels.filter((panel) => panel.id !== op.id),
+          };
+        }
+        if (!op.payload.stateJson) return current;
+        return {
+          ...current,
+          panels: current.panels.map((panel) =>
+            panel.id === op.id
+              ? { ...panel, stateJson: op.payload.stateJson! }
+              : panel,
+          ),
+        };
+      });
+      return {};
+    }
   }
 }
 
@@ -710,6 +767,9 @@ function invalidateForFailedOp(op: OfflineMutationOp, queryClient: QueryClient) 
       break;
     case "profile":
       void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
+      break;
+    case "feed":
+      void queryClient.invalidateQueries({ queryKey: queryKeys.feed });
       break;
   }
 }

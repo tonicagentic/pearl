@@ -17,6 +17,8 @@ export const AGENT_INTEGRATION_LABELS: Record<AgentIntegrationId, string> = {
   xero: "Xero",
   tempo: "Tempo",
   sheets: "Google Sheets",
+  slack: "Slack",
+  outlook: "Outlook",
 };
 
 export function isAgentIntegrationId(

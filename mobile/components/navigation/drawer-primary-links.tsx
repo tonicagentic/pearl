@@ -5,6 +5,7 @@ import {
   HomeIcon,
   LibraryIcon,
   ListTodoIcon,
+  NewspaperIcon,
   TargetIcon,
   WalletIcon,
   ZapIcon,
@@ -40,8 +41,14 @@ type DrawerRow = TabRow | RouteRow;
 /** Home tabs, then the destinations that live under More. */
 const ROWS: readonly DrawerRow[] = [
   { kind: "tab", label: "Home", page: "chat", Icon: HomeIcon },
-  { kind: "tab", label: "Agents", page: "agents", Icon: BotIcon },
+  { kind: "tab", label: "Feed", page: "feed", Icon: NewspaperIcon },
   { kind: "tab", label: "Goals", page: "goals", Icon: TargetIcon },
+  {
+    kind: "route",
+    label: "Agents",
+    href: "/agents",
+    Icon: BotIcon,
+  },
   { kind: "route", label: "Projects", href: "/projects", Icon: FolderKanbanIcon },
   { kind: "route", label: "Tasks", href: "/tasks", Icon: ListTodoIcon },
   { kind: "route", label: "Automations", href: "/automations", Icon: ZapIcon },
