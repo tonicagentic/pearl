@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useCSSVariable } from "uniwind";
 
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import { VerticalBarChart } from "@/components/finances/vertical-bar-chart";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Text } from "@/components/ui/text";
 import type { TaxSummaryPayload } from "@/src/finances-client";
 import {
@@ -51,22 +53,37 @@ function MoneyRow({
   );
 }
 
-function urgencyColors(
-  item: TaxTimelineItem,
-  borderColor?: string,
-): { border: string; bg: string; text: string } {
-  switch (item.urgency) {
+function urgencyTone(urgency: TaxTimelineItem["urgency"]): BadgeTone {
+  switch (urgency) {
     case "overdue":
-      return { border: "#fecaca", bg: "#fef2f2", text: "#b91c1c" };
+      return "destructive";
     case "due_soon":
-      return { border: "#fde68a", bg: "#fffbeb", text: "#b45309" };
+      return "warning";
     case "filed":
-      return { border: "#a7f3d0", bg: "#ecfdf5", text: "#047857" };
+      return "success";
     default:
-      return {
-        border: borderColor ?? "#e5e7eb",
-        bg: "transparent",
-        text: "#6b7280" };
+      return "muted";
+  }
+}
+
+function urgencyBorder(
+  urgency: TaxTimelineItem["urgency"],
+  tokens: {
+    readonly destructive?: string;
+    readonly warning?: string;
+    readonly success?: string;
+    readonly border?: string;
+  },
+): string | undefined {
+  switch (urgency) {
+    case "overdue":
+      return tokens.destructive ?? tokens.border;
+    case "due_soon":
+      return tokens.warning ?? tokens.border;
+    case "filed":
+      return tokens.success ?? tokens.border;
+    default:
+      return tokens.border;
   }
 }
 
@@ -85,21 +102,31 @@ export function FinancesTaxSummarySections({
 }) {
   const router = useRouter();
   const timeline = useMemo(() => buildTaxTimeline(tax), [tax]);
+  const destructiveColor = useCSSVariable("--color-destructive") as
+    | string
+    | undefined;
+  const warningColor = useCSSVariable("--color-warning") as string | undefined;
+  const successColor = useCSSVariable("--color-success") as string | undefined;
+  const primaryColor = useCSSVariable("--color-primary") as string | undefined;
+  const mutedFgColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const resolvedMuted = mutedColor ?? mutedFgColor;
 
   const byKind = tax.byKind ?? [];
   const curve = tax.owedCurve ?? [];
   const kindColor = (kind: string) =>
     kind === "w2"
-      ? "#3d6b5a"
+      ? successColor
       : kind === "self_employed"
-        ? "#c47a3a"
+        ? warningColor
         : kind === "investments"
-          ? "#2f6f7e"
+          ? primaryColor
           : kind === "k1"
-            ? "#4a6fa5"
+            ? foregroundColor
             : kind === "rental"
-              ? "#7a5c8a"
-              : "#6b6b6b";
+              ? destructiveColor
+              : resolvedMuted;
 
   return (
     <>
@@ -171,14 +198,14 @@ export function FinancesTaxSummarySections({
                 Cumulative by month
               </Text>
               <VerticalBarChart
-                mutedColor={mutedColor}
+                mutedColor={resolvedMuted}
                 foregroundColor={foregroundColor}
                 items={curve.map((point) => ({
                   id: `m-${point.month}`,
                   label: point.label,
                   value: point.expectedTotal,
                   valueLabel: point.expectedTotalLabel,
-                  color: "#c47a3a" }))}
+                  color: warningColor }))}
               />
             </View>
           </View>
@@ -203,14 +230,18 @@ export function FinancesTaxSummarySections({
         ) : (
           <View style={{ gap: 8 }}>
             {timeline.map((item) => {
-              const colors = urgencyColors(item, borderColor);
+              const itemBorderColor = urgencyBorder(item.urgency, {
+                destructive: destructiveColor,
+                warning: warningColor,
+                success: successColor,
+                border: borderColor,
+              });
               return (
                 <View
                   key={item.id}
                   style={{
                     borderWidth: 1,
-                    borderColor: colors.border,
-                    backgroundColor: colors.bg,
+                    borderColor: itemBorderColor,
                     borderRadius: 10,
                     paddingHorizontal: 12,
                     paddingVertical: 10,
@@ -219,6 +250,7 @@ export function FinancesTaxSummarySections({
                   <View
                     style={{
                       flexDirection: "row",
+                      alignItems: "center",
                       justifyContent: "space-between",
                       gap: 12 }}
                   >
@@ -229,15 +261,12 @@ export function FinancesTaxSummarySections({
                     >
                       {item.title}
                     </Text>
-                    <Text
-                      variant="caption"
-                      weight="medium"
-                      style={{ color: colors.text }}
-                    >
-                      {daysUntilLabel(item)}
-                    </Text>
+                    <Badge
+                      label={daysUntilLabel(item)}
+                      tone={urgencyTone(item.urgency)}
+                    />
                   </View>
-                  <Text variant="caption" style={{ color: mutedColor }}>
+                  <Text variant="caption" style={{ color: resolvedMuted }}>
                     Due {item.dueLabel}
                     {item.detail ? ` · ${item.detail}` : ""}
                   </Text>

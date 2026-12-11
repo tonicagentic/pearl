@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -11,6 +11,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   archiveCapability,
@@ -87,10 +88,12 @@ export function CapabilitiesScreen() {
   const [rows, setRows] = useState<readonly CapabilityDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
+  const loadSeqRef = useRef(0);
 
   const reload = useCallback(async (includeArchived = showArchived) => {
     const next = await fetchCapabilities(includeArchived);
@@ -99,28 +102,33 @@ export function CapabilitiesScreen() {
     return next;
   }, [showArchived]);
 
+  const loadCapabilities = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setRetrying(true);
+    try {
+      const next = await fetchCapabilities(showArchived);
+      if (loadSeqRef.current !== seq) return;
+      setRows(next);
+      setError(null);
+    } catch (cause) {
+      if (loadSeqRef.current !== seq) return;
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load capabilities.",
+      );
+    } finally {
+      if (loadSeqRef.current === seq) setRetrying(false);
+    }
+  }, [showArchived]);
+
   useFocusEffect(
     useCallback(() => {
-      let cancelled = false;
-      void (async () => {
-        try {
-          const next = await fetchCapabilities(showArchived);
-          if (cancelled) return;
-          setRows(next);
-          setError(null);
-        } catch (cause) {
-          if (cancelled) return;
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not load capabilities.",
-          );
-        }
-      })();
+      void loadCapabilities();
       return () => {
-        cancelled = true;
+        loadSeqRef.current += 1;
       };
-    }, [showArchived]),
+    }, [loadCapabilities]),
   );
 
   const run = async (action: () => Promise<CapabilityDto>) => {
@@ -165,7 +173,7 @@ export function CapabilitiesScreen() {
         </SettingsFormText>
       }
     >
-      {error ? (
+      {error && rows !== null ? (
         <SettingsFormText tone="destructive">{error}</SettingsFormText>
       ) : null}
 
@@ -210,7 +218,15 @@ export function CapabilitiesScreen() {
 
       {rows === null && !error ? (
         <LoadingCenter />
-      ) : rows === null ? null : visible.length === 0 ? (
+      ) : rows === null ? (
+        <ErrorState
+          compact
+          title="Could not load capabilities"
+          message={error ?? "Could not load capabilities."}
+          onRetry={() => void loadCapabilities()}
+          retrying={retrying}
+        />
+      ) : visible.length === 0 ? (
         <SettingsFormText tone="secondary">
           Nothing here yet. Add a skill, product, or service you can sell.
         </SettingsFormText>

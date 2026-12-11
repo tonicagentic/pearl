@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
 import { BotIcon, PlusIcon } from "lucide-react-native";
 
@@ -143,7 +143,7 @@ export function DrawerPanel({
   }, [go]);
 
   const scrollingHeader = (
-    <View style={styles.navBlock}>
+    <View className="gap-px pb-1" style={{ paddingHorizontal: DRAWER_EDGE }}>
       <DrawerPrimaryLinks
         onOpenOverviewPage={openOverviewPage}
         onOpenRoute={go}
@@ -175,7 +175,8 @@ export function DrawerPanel({
 
   return (
     <View
-      style={{ flex: 1, backgroundColor: drawerBackground }}
+      className="flex-1"
+      style={{ backgroundColor: drawerBackground }}
       accessibilityElementsHidden={!drawerOpen}
       importantForAccessibility={
         drawerOpen ? "auto" : "no-hide-descendants"
@@ -198,11 +199,3 @@ export function DrawerPanel({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  navBlock: {
-    paddingHorizontal: DRAWER_EDGE,
-    paddingBottom: 4,
-    gap: 1,
-  },
-});

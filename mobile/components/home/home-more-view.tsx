@@ -12,7 +12,6 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import {
   HOME_TAB_BAR_FADE,
@@ -78,20 +77,13 @@ export function HomeMoreView() {
   const insets = useSafeAreaInsets();
   const top = headerHeight > 0 ? headerHeight + 8 : insets.top + 52;
   const bottom = homeTabBarHeight(insets.bottom) + HOME_TAB_BAR_FADE + 16;
-  const card =
-    (useCSSVariable("--color-card") as string | undefined) ?? "#212020";
-  const muted =
-    (useCSSVariable("--color-muted-foreground") as string | undefined) ??
-    "#8e8e93";
 
   return (
     <View
+      className="flex-1 gap-3 px-5"
       style={{
-        flex: 1,
         paddingTop: top,
         paddingBottom: bottom,
-        paddingHorizontal: 20,
-        gap: 12,
       }}
     >
       {MORE_CARDS.map((item) => (
@@ -100,28 +92,20 @@ export function HomeMoreView() {
           accessibilityRole="button"
           accessibilityLabel={item.label}
           onPress={() => router.navigate(item.href as never)}
-          style={({ pressed }) => [
-            {
-              backgroundColor: card,
-              borderRadius: 20,
-              minHeight: 88,
-              paddingHorizontal: 18,
-              paddingVertical: 16,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 14,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
+          className="min-h-[88px] flex-row items-center gap-3.5 rounded-[20px] bg-card px-[18px] py-4 active:opacity-70"
         >
           <Icon as={item.Icon} size={22} className="text-foreground" />
-          <View style={{ flex: 1, gap: 2 }}>
+          <View className="flex-1 gap-0.5">
             <Text variant="label">{item.label}</Text>
-            <Text variant="secondary" style={{ color: muted }}>
+            <Text variant="secondary" tone="muted">
               {item.detail}
             </Text>
           </View>
-          <Icon as={ChevronRightIcon} size={18} color={muted} />
+          <Icon
+            as={ChevronRightIcon}
+            size={18}
+            className="text-muted-foreground"
+          />
         </Pressable>
       ))}
     </View>

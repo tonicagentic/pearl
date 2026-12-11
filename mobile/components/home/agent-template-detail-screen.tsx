@@ -8,6 +8,7 @@ import {
   useAgentTemplateDetail,
 } from "@/components/home/agent-template-browser";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
 import { addAgentFromTemplateRequest } from "@/src/agent-templates-client";
 import { useActiveChat } from "@/src/chat-context";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
@@ -120,7 +121,15 @@ export function AgentTemplateDetailScreen() {
         contentContainerClassName="gap-5 px-5 pb-6 pt-4"
         contentInsetAdjustmentBehavior="automatic"
       >
-        <AgentTemplateDetailBody template={template} error={error} />
+        {error && !template ? (
+          <ErrorState
+            title="Could not load agent template"
+            message={error}
+            onRetry={reload}
+          />
+        ) : (
+          <AgentTemplateDetailBody template={template} error={error} />
+        )}
       </ScrollView>
       {template ? (
         <View

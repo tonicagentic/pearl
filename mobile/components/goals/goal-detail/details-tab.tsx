@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View, type TextInputInstance } from "react-native";
 import { router } from "expo-router";
 import {
   CircleDashedIcon,
@@ -19,10 +19,11 @@ import { SourceHeader } from "@/components/entity-detail/source-header";
 import { GoalTargetTimeline } from "@/components/goals/goal-target-timeline";
 import { PropertyPill } from "@/components/projects/project-detail/shared";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { SectionLabel } from "@/components/ui/section-label";
-import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import { TEXT_METRICS, Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { KeyboardController } from "@/src/keyboard-controller";
 import type { GoalNoteSummaryDto } from "@/src/goals-client";
 import type { GoalProgressStatus } from "@/src/updates-client";
@@ -89,7 +90,7 @@ export function GoalDetailsTab({
     : statusOverview.trim();
   const showEmptyAction = !statusLoading && progressStatus === null && !overview;
   const [editingDoneLooksLike, setEditingDoneLooksLike] = useState(false);
-  const doneLooksLikeRef = useRef<TextInput>(null);
+  const doneLooksLikeRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
     if (!editingDoneLooksLike) return;
@@ -146,27 +147,23 @@ export function GoalDetailsTab({
         <View className="flex-row items-center justify-between">
           <SectionLabel>What done looks like</SectionLabel>
           {editingDoneLooksLike ? (
-            <Pressable
+            <Button
               accessibilityLabel="Done"
-              accessibilityRole="button"
-              className="min-h-9 justify-center px-1"
+              label="Done"
+              variant="ghost"
+              size="sm"
+              className="px-1"
               onPress={finishDoneLooksLike}
-            >
-              <Text variant="secondary" weight="semibold">
-                Done
-              </Text>
-            </Pressable>
+            />
           ) : null}
         </View>
 
         {editingDoneLooksLike ? (
-          <TextInput
+          <TextField
             ref={doneLooksLikeRef}
+            variant="plain"
             accessibilityLabel="What done looks like"
-            className={cn(
-              "min-h-28",
-              textVariants({ variant: "body", includeSize: false }),
-            )}
+            className="min-h-28"
             multiline
             onBlur={() => {
               setEditingDoneLooksLike(false);
@@ -177,10 +174,12 @@ export function GoalDetailsTab({
             placeholderTextColor={placeholderColor}
             scrollEnabled
             style={{
+              minHeight: 112,
+              paddingTop: 0,
+              paddingBottom: 0,
               ...TEXT_METRICS.body,
               lineHeight: 22,
             }}
-            textAlignVertical="top"
             value={doneLooksLike}
           />
         ) : (

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { router } from "expo-router";
 
@@ -7,7 +8,7 @@ import type { IssueDto } from "@/src/issues-client";
 import { localTodayIso } from "@/src/task-smart-lists";
 
 /** Compact Linear-style task row — tap opens detail; checkbox completes. */
-export function TaskRow({
+export const TaskRow = memo(function TaskRow({
   issue,
   busy,
   onResolve,
@@ -89,4 +90,4 @@ export function TaskRow({
       </View>
     </View>
   );
-}
+});

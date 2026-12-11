@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -99,6 +100,7 @@ import {
   unlinkProjectPinRequest,
   updateProjectLinkRequest,
   updateProjectRequest,
+  type ProjectDto,
   type ProjectGoalDto,
   type ProjectLabelDto,
   type ProjectLinkDto,
@@ -107,6 +109,12 @@ import {
   type ProjectStatus,
   type ProjectWorkspaceDto,
 } from "@/src/projects-client";
+import { useNetworkStatus } from "@/src/network-status";
+import {
+  isRetryableMutationError,
+  isTempId,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 import {
   drawerGoalHref,
   overviewGoalHref,
@@ -164,7 +172,15 @@ function parseDay(ymd: string): Date {
 }
 
 /** Project hub: chats first, sources for instructions and linked work. */
-export function ProjectDetailScreen({
+export function ProjectDetailScreen(props: {
+  readonly projectId: string;
+  /** Where the user opened this project from — drives the back affordance. */
+  readonly entryFrom?: ProjectEntryFrom;
+}) {
+  return <ProjectDetailScreenInner key={props.projectId} {...props} />;
+}
+
+function ProjectDetailScreenInner({
   projectId,
   entryFrom,
 }: {
@@ -173,6 +189,9 @@ export function ProjectDetailScreen({
   readonly entryFrom?: ProjectEntryFrom;
 }) {
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
+  const offlineRef = useRef(offline);
   const {
     chats,
     activeChatId,
@@ -182,10 +201,50 @@ export function ProjectDetailScreen({
   } = useChats();
   const { isAnonymous } = useAuth();
   const drawer = usePearlDrawerOptional();
-  const [workspace, setWorkspace] = useState<ProjectWorkspaceDto | null>(null);
+  const seededProject = useMemo(
+    () =>
+      queryClient
+        .getQueryData<readonly ProjectDto[]>(queryKeys.projects)
+        ?.find((row) => row.id === projectId) ?? null,
+    [projectId, queryClient],
+  );
+  const [workspace, setWorkspace] = useState<ProjectWorkspaceDto | null>(() =>
+    seededProject
+      ? {
+          project: seededProject,
+          plans: [],
+          agents: [],
+          chats: [],
+          pins: [],
+          issues: [],
+          artifacts: [],
+          goals: [],
+          notes: [],
+          links: [],
+          updates: [],
+        }
+      : null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [instructions, setInstructions] = useState("");
+  const [name, setName] = useState(() => seededProject?.name ?? "");
+  const [instructions, setInstructions] = useState(
+    () => seededProject?.instructions ?? "",
+  );
+  const workspaceRef = useRef(workspace);
+  const nameRef = useRef(name);
+  const instructionsRef = useRef(instructions);
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
+  useEffect(() => {
+    workspaceRef.current = workspace;
+  }, [workspace]);
+  useEffect(() => {
+    nameRef.current = name;
+  }, [name]);
+  useEffect(() => {
+    instructionsRef.current = instructions;
+  }, [instructions]);
   const [saving, setSaving] = useState(false);
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
@@ -240,22 +299,23 @@ export function ProjectDetailScreen({
     );
   }, [chats, projectId, workspace?.chats]);
 
-  const applyWorkspace = useCallback(
-    (data: ProjectWorkspaceDto) => {
-      const headerDirty =
-        workspace !== null &&
-        (name.trim() !== workspace.project.name ||
-          instructions !== workspace.project.instructions);
-      if (headerDirty && workspace) {
-        setWorkspace({ ...data, project: workspace.project });
-      } else {
-        setWorkspace(data);
-        setName(data.project.name);
-        setInstructions(data.project.instructions);
-      }
-    },
-    [instructions, name, workspace],
-  );
+  const applyWorkspace = useCallback((data: ProjectWorkspaceDto) => {
+    const currentWorkspace = workspaceRef.current;
+    const sameProject =
+      currentWorkspace !== null &&
+      currentWorkspace.project.id === data.project.id;
+    const headerDirty =
+      sameProject &&
+      (nameRef.current.trim() !== currentWorkspace.project.name ||
+        instructionsRef.current !== currentWorkspace.project.instructions);
+    if (headerDirty && currentWorkspace) {
+      setWorkspace({ ...data, project: currentWorkspace.project });
+    } else {
+      setWorkspace(data);
+      setName(data.project.name);
+      setInstructions(data.project.instructions);
+    }
+  }, []);
 
   const invalidateProject = useCallback(() => {
     void queryClient.invalidateQueries({
@@ -264,7 +324,23 @@ export function ProjectDetailScreen({
     void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
   }, [projectId, queryClient]);
 
+  const patchProjectInList = useCallback(
+    (updated: ProjectDto) => {
+      queryClient.setQueryData<readonly ProjectDto[]>(
+        queryKeys.projects,
+        (current) =>
+          current
+            ? current.map((row) =>
+                row.id === updated.id ? { ...row, ...updated } : row,
+              )
+            : current,
+      );
+    },
+    [queryClient],
+  );
+
   const reload = useCallback(async () => {
+    if (isTempId(projectId)) return;
     try {
       setError(null);
       const data = await fetchProjectWorkspace(projectId);
@@ -278,6 +354,7 @@ export function ProjectDetailScreen({
   }, [applyWorkspace, invalidateProject, projectId]);
 
   useEffect(() => {
+    if (isTempId(projectId)) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -288,6 +365,12 @@ export function ProjectDetailScreen({
         }
       } catch (cause) {
         if (!cancelled) {
+          if (
+            workspaceRef.current !== null &&
+            (offlineRef.current || isRetryableMutationError(cause))
+          ) {
+            return;
+          }
           setError(
             cause instanceof Error
               ? cause.message
@@ -308,31 +391,71 @@ export function ProjectDetailScreen({
 
   const saveIfDirty = useCallback(() => {
     if (!workspace || !dirty || saving || !name.trim()) return;
-    setSaving(true);
     setError(null);
+    const previousProject = workspace.project;
     const sentName = name.trim();
     const sentInstructions = instructions;
-    void updateProjectRequest(projectId, {
+    const payload = {
       name: sentName,
       instructions: sentInstructions,
-    })
+    };
+    const optimisticProject: ProjectDto = {
+      ...previousProject,
+      name: sentName,
+      instructions: sentInstructions,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setWorkspace((current) =>
+      current ? { ...current, project: optimisticProject } : current,
+    );
+    patchProjectInList(optimisticProject);
+
+    if (offline || isTempId(projectId)) {
+      enqueueMutation({ kind: "project:update", id: projectId, payload });
+      return;
+    }
+
+    setSaving(true);
+    void updateProjectRequest(projectId, payload)
       .then((project) => {
         setWorkspace((current) =>
           current ? { ...current, project } : current,
         );
+        patchProjectInList(project);
         invalidateProject();
         const draftUnchanged =
-          name.trim() === sentName && instructions === sentInstructions;
+          nameRef.current.trim() === sentName &&
+          instructionsRef.current === sentInstructions;
         if (draftUnchanged) {
           setName(project.name);
           setInstructions(project.instructions);
         }
       })
       .catch((cause) => {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({ kind: "project:update", id: projectId, payload });
+          return;
+        }
+        setWorkspace((current) =>
+          current ? { ...current, project: previousProject } : current,
+        );
+        patchProjectInList(previousProject);
         setError(cause instanceof Error ? cause.message : "Could not save.");
       })
       .finally(() => setSaving(false));
-  }, [dirty, instructions, invalidateProject, name, projectId, saving, workspace]);
+  }, [
+    dirty,
+    enqueueMutation,
+    instructions,
+    invalidateProject,
+    name,
+    offline,
+    patchProjectInList,
+    projectId,
+    saving,
+    workspace,
+  ]);
 
   const openChatCompose = useCallback(() => {
     if (isAnonymous) {
@@ -830,21 +953,79 @@ export function ProjectDetailScreen({
         readonly color?: ProjectLabelColor | null;
       },
     ) => {
+      const previousProject = workspaceRef.current?.project ?? null;
       setError(null);
+      if (previousProject) {
+        const optimisticProject: ProjectDto = {
+          ...previousProject,
+          status: input.status ?? previousProject.status,
+          priority: input.priority ?? previousProject.priority,
+          startDate:
+            input.startDate !== undefined
+              ? input.startDate
+              : previousProject.startDate,
+          targetDate:
+            input.targetDate !== undefined
+              ? input.targetDate
+              : previousProject.targetDate,
+          iconKey:
+            input.iconKey !== undefined
+              ? input.iconKey
+              : previousProject.iconKey,
+          color:
+            input.color !== undefined ? input.color : previousProject.color,
+          updatedAt: new Date().toISOString(),
+        };
+        setWorkspace((current) =>
+          current ? { ...current, project: optimisticProject } : current,
+        );
+        patchProjectInList(optimisticProject);
+      }
+
+      if (offline || isTempId(projectId)) {
+        enqueueMutation({
+          kind: "project:update",
+          id: projectId,
+          payload: input,
+        });
+        return;
+      }
+
       void updateProjectRequest(projectId, input)
         .then((project) => {
           setWorkspace((current) =>
             current ? { ...current, project } : current,
           );
+          patchProjectInList(project);
           invalidateProject();
         })
         .catch((cause) => {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({
+              kind: "project:update",
+              id: projectId,
+              payload: input,
+            });
+            return;
+          }
+          if (previousProject) {
+            setWorkspace((current) =>
+              current ? { ...current, project: previousProject } : current,
+            );
+            patchProjectInList(previousProject);
+          }
           setError(
             cause instanceof Error ? cause.message : "Could not save.",
           );
         });
     },
-    [invalidateProject, projectId],
+    [
+      enqueueMutation,
+      invalidateProject,
+      offline,
+      patchProjectInList,
+      projectId,
+    ],
   );
 
   const selectStatus = useCallback(
@@ -1556,7 +1737,7 @@ export function ProjectDetailScreen({
         <BottomSheet
           isPresented={datesOpen}
           onDismiss={closeDatesSheet}
-          snapPoints={["65%"]}
+          snapPoints={[{ fraction: 0.65 }]}
           containerColor={backgroundColor}
           contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
         >

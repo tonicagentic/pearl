@@ -1,19 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { BottomSheet, RNHostView } from "@expo/ui";
-import { XIcon } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Pressable, View } from "react-native";
 
-import { Icon } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
-import { usePearlScreenBackground } from "@/src/navigation-theme";
 import {
   listWikiRevisions,
   restoreWikiRevision,
@@ -67,8 +58,6 @@ export function WikiHistorySheet({
   readonly pageId: string | null;
   readonly onRestored: () => void;
 }) {
-  const insets = useSafeAreaInsets();
-  const backgroundColor = usePearlScreenBackground();
   const [revisions, setRevisions] = useState<WikiRevisionDto[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -141,36 +130,14 @@ export function WikiHistorySheet({
     }
   };
 
-  const body = (
-    <View
-      style={{
-        backgroundColor,
-        paddingBottom: Math.max(insets.bottom, 16),
-        maxHeight: "92%",
-      }}
+  return (
+    <PlatformSheet
+      open={open}
+      onClose={onClose}
+      title="History"
+      snapPoints={["half", "full"]}
     >
-      <View className="mb-2 flex-row items-center justify-between px-5 pt-2">
-        <Text variant="title">History</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          hitSlop={8}
-          onPress={onClose}
-          className="size-9 items-center justify-center rounded-full bg-muted active:opacity-80"
-        >
-          <Icon as={XIcon} className="size-4 text-foreground" />
-        </Pressable>
-      </View>
-
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingBottom: 12,
-          gap: 12,
-        }}
-      >
+      <View className="gap-3">
         {loading ? (
           <ActivityIndicator />
         ) : error ? (
@@ -178,7 +145,7 @@ export function WikiHistorySheet({
             {error}
           </Text>
         ) : revisions.length === 0 ? (
-          <Text variant="secondary">No revisions yet.</Text>
+          <EmptyState text="No revisions yet." className="px-0" />
         ) : (
           <>
             <View className="gap-1">
@@ -212,47 +179,19 @@ export function WikiHistorySheet({
                 <Text variant="caption" className="font-mono">
                   {diffText}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
+                <Button
+                  label="Restore this version"
+                  loading={restoring}
+                  loadingLabel="Restoring…"
                   accessibilityLabel="Restore this revision"
-                  disabled={restoring}
                   onPress={() => void restore()}
-                  className="mt-1 min-h-11 items-center justify-center rounded-xl bg-primary active:opacity-80 disabled:opacity-50"
-                >
-                  <Text variant="label" className="text-primary-foreground">
-                    {restoring ? "Restoring…" : "Restore this version"}
-                  </Text>
-                </Pressable>
+                  className="mt-1"
+                />
               </View>
             ) : null}
           </>
         )}
-      </ScrollView>
-    </View>
-  );
-
-  if (Platform.OS === "ios") {
-    return (
-      <BottomSheet
-        isPresented={open}
-        onDismiss={onClose}
-        snapPoints={["half", "full"]}
-        containerColor={backgroundColor}
-        contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
-      >
-        <RNHostView matchContents>{body}</RNHostView>
-      </BottomSheet>
-    );
-  }
-
-  return (
-    <Modal
-      visible={open}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      {body}
-    </Modal>
+      </View>
+    </PlatformSheet>
   );
 }

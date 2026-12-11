@@ -1,4 +1,5 @@
 import { Pressable, View } from "react-native";
+import { useCSSVariable } from "uniwind";
 
 import { Text } from "@/components/ui/text";
 
@@ -25,16 +26,24 @@ export type VerticalBarItem = {
   };
 };
 
-function dueColor(urgency: VerticalBarDueUrgency): string {
+function dueColor(
+  urgency: VerticalBarDueUrgency,
+  tokens: {
+    readonly destructive?: string;
+    readonly warning?: string;
+    readonly success?: string;
+    readonly muted?: string;
+  },
+): string | undefined {
   switch (urgency) {
     case "overdue":
-      return "#ef4444";
+      return tokens.destructive;
     case "due_soon":
-      return "#f59e0b";
+      return tokens.warning;
     case "filed":
-      return "#10b981";
+      return tokens.success;
     default:
-      return "#737373";
+      return tokens.muted;
   }
 }
 
@@ -52,13 +61,28 @@ export function VerticalBarChart({
   readonly empty?: string;
   readonly height?: number;
 }) {
+  const successColor = useCSSVariable("--color-success") as string | undefined;
+  const warningColor = useCSSVariable("--color-warning") as string | undefined;
+  const destructiveColor = useCSSVariable("--color-destructive") as
+    | string
+    | undefined;
+  const mutedFgColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const resolvedMuted = mutedColor ?? mutedFgColor;
+  const dueTokens = {
+    destructive: destructiveColor,
+    warning: warningColor,
+    success: successColor,
+    muted: resolvedMuted,
+  };
   const max = Math.max(1, ...items.map((i) => Math.abs(i.value)));
   const hasDueDots = items.some((i) => i.due);
   const hasDueAmounts = items.some((i) => i.due?.amountLabel);
 
   if (items.length === 0) {
     return (
-      <Text variant="secondary" style={{ color: mutedColor }}>
+      <Text variant="secondary" style={{ color: resolvedMuted }}>
         {empty ?? "Nothing to chart yet."}
       </Text>
     );
@@ -95,7 +119,10 @@ export function VerticalBarChart({
                   maxWidth: 28,
                   height: `${hPct}%`,
                   borderRadius: 3,
-                  backgroundColor: item.color ?? "#3d6b5a",
+                  backgroundColor:
+                    item.color ??
+                    (item.value < 0 ? destructiveColor : successColor) ??
+                    resolvedMuted,
                   opacity:
                     item.muted || item.disabled
                       ? 0.28
@@ -110,7 +137,7 @@ export function VerticalBarChart({
                     width: 7,
                     height: 7,
                     borderRadius: 999,
-                    backgroundColor: dueColor(item.due.urgency),
+                    backgroundColor: dueColor(item.due.urgency, dueTokens),
                   }}
                   accessibilityLabel={
                     item.due.amountLabel
@@ -127,7 +154,7 @@ export function VerticalBarChart({
                   numberOfLines={1}
                   style={{
                     color: item.due
-                      ? dueColor(item.due.urgency)
+                      ? dueColor(item.due.urgency, dueTokens)
                       : "transparent",
                     fontSize: 9,
                     fontWeight: "500",
@@ -141,7 +168,7 @@ export function VerticalBarChart({
               <Text
                 variant="caption"
                 style={{
-                  color: item.selected ? foregroundColor : mutedColor,
+                  color: item.selected ? foregroundColor : resolvedMuted,
                   fontWeight: item.selected ? "600" : undefined,
                   fontSize: 10,
                 }}
@@ -172,7 +199,7 @@ export function VerticalBarChart({
         })}
       </View>
       {hasDueDots ? (
-        <Text variant="caption" style={{ color: mutedColor, fontSize: 11 }}>
+        <Text variant="caption" style={{ color: resolvedMuted, fontSize: 11 }}>
           Dots mark tax dues
           {hasDueAmounts ? " with estimated amounts due" : ""}.
         </Text>

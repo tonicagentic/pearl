@@ -1,5 +1,7 @@
 import { ThreadPrimitive, useAuiState, AuiIf } from "@assistant-ui/react-native";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
+
+import { Text } from "@/components/ui/text";
 
 // RN port of the web follow-up-suggestions element: suggestion chips shown
 // after a response completes, in a horizontal scroller (no edge-fade mask —
@@ -28,10 +30,12 @@ const FollowupSuggestionsRow = () => {
           prompt={suggestion.prompt}
           send
         >
-          <Text className="text-sm text-foreground">
+          <Text variant="secondary" tone="default">
             {suggestion.title ?? suggestion.prompt}
             {suggestion.label ? (
-              <Text className="ml-1 text-muted-foreground">{suggestion.label}</Text>
+              <Text variant="secondary" tone="muted" className="ml-1">
+                {suggestion.label}
+              </Text>
             ) : null}
           </Text>
         </ThreadPrimitive.Suggestion>

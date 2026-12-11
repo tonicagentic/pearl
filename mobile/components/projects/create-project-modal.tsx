@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { TextInput } from "react-native";
-import { useCSSVariable } from "uniwind";
 
 import { ProjectMark } from "@/components/project-mark";
 import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
 import { AddComposer } from "@/components/ui/add-composer";
-import { textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import { TEXT_METRICS } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
+import { useNetworkStatus } from "@/src/network-status";
+import {
+  createTempId,
+  isRetryableMutationError,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 import {
   createProjectRequest,
   type ProjectDto,
@@ -25,6 +29,8 @@ export function CreateProjectModal({
   readonly onClose: () => void;
   readonly onCreated: (project: ProjectDto) => void;
 }) {
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
   const [step, setStep] = useState<Step>(0);
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -33,9 +39,6 @@ export function CreateProjectModal({
   const [iconSheetOpen, setIconSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -53,14 +56,59 @@ export function CreateProjectModal({
     if (busy || name.trim().length === 0) return;
     setBusy(true);
     setError(null);
+    const trimmedName = name.trim();
+    const trimmedInstructions = instructions.trim();
+
+    const enqueueOfflineProject = () => {
+      const tempId = createTempId();
+      const now = new Date().toISOString();
+      const optimistic: ProjectDto = {
+        id: tempId,
+        name: trimmedName,
+        instructions: trimmedInstructions,
+        status: "backlog",
+        priority: "none",
+        startDate: null,
+        targetDate: null,
+        iconKey,
+        color,
+        driveName: null,
+        labels: [],
+        openIssueCount: 0,
+        resolvedIssueCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      enqueueMutation({
+        kind: "project:create",
+        tempId,
+        payload: {
+          name: trimmedName,
+          instructions: trimmedInstructions || undefined,
+          icon: iconKey,
+          color,
+        },
+      });
+      onCreated(optimistic);
+    };
+
+    if (offline) {
+      enqueueOfflineProject();
+      return;
+    }
+
     void createProjectRequest({
-      name: name.trim(),
-      instructions: instructions.trim() || undefined,
+      name: trimmedName,
+      instructions: trimmedInstructions || undefined,
       iconKey,
       color,
     })
       .then(onCreated)
       .catch((cause) => {
+        if (isRetryableMutationError(cause)) {
+          enqueueOfflineProject();
+          return;
+        }
         setError(
           cause instanceof Error
             ? cause.message
@@ -123,15 +171,15 @@ export function CreateProjectModal({
         }
       >
         {step === 1 ? (
-          <TextInput
+          <TextField
+            variant="plain"
             accessibilityLabel="Project summary"
             autoFocus
-            className={cn("min-h-24", textVariants({ variant: "body" }))}
+            className="min-h-24"
+            style={TEXT_METRICS.body}
             multiline
             onChangeText={setInstructions}
             placeholder="Short summary…"
-            placeholderTextColor={placeholderColor}
-            textAlignVertical="top"
             value={instructions}
           />
         ) : null}

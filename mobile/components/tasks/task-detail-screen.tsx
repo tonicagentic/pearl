@@ -1,11 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,7 +7,6 @@ import {
   CircleDashedIcon,
   MoreHorizontalIcon,
 } from "lucide-react-native";
-import { useCSSVariable } from "uniwind";
 
 import {
   ScreenChrome,
@@ -23,7 +16,8 @@ import { PropertyPill } from "@/components/projects/project-detail/shared";
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { Text, textVariants } from "@/components/ui/text";
+import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import {
   deleteIssueRequest,
@@ -31,7 +25,14 @@ import {
   setIssueResolvedRequest,
   updateIssueRequest,
   type IssueDto,
+  type IssuesPayload,
 } from "@/src/issues-client";
+import { useNetworkStatus } from "@/src/network-status";
+import {
+  isRetryableMutationError,
+  isTempId,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 function shortIssueKey(id: string): string {
@@ -52,7 +53,14 @@ function formatActivityWhen(iso: string): string {
 }
 
 /** Linear-style task detail — property pills, description, activity. */
-export function TaskDetailScreen({
+export function TaskDetailScreen(props: {
+  readonly issueId: string;
+  readonly returnTo?: string;
+}) {
+  return <TaskDetailScreenInner key={props.issueId} {...props} />;
+}
+
+function TaskDetailScreenInner({
   issueId,
   returnTo,
 }: {
@@ -68,6 +76,15 @@ export function TaskDetailScreen({
     else router.replace("/");
   }, [returnTo]);
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
+  const seededIssue = useMemo(
+    () =>
+      queryClient
+        .getQueryData<IssuesPayload>(queryKeys.tasks)
+        ?.issues.find((row) => row.id === issueId),
+    [issueId, queryClient],
+  );
   const query = useQuery({
     queryKey: queryKeys.task(issueId),
     queryFn: async () => {
@@ -78,6 +95,11 @@ export function TaskDetailScreen({
         throw cause;
       }
     },
+    initialData: seededIssue,
+    initialDataUpdatedAt: seededIssue
+      ? queryClient.getQueryState(queryKeys.tasks)?.dataUpdatedAt
+      : undefined,
+    enabled: !isTempId(issueId),
     retry: (failureCount, cause) => !isNotFound(cause) && failureCount < 1,
   });
   const issue: IssueDto | null = query.data ?? null;
@@ -96,20 +118,36 @@ export function TaskDetailScreen({
   const reviewDate = reviewDateDraft ?? issue?.reviewDate ?? "";
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
+
+  const patchTaskCaches = useCallback(
+    (row: IssueDto) => {
+      queryClient.setQueryData(queryKeys.task(issueId), row);
+      queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
+        current
+          ? {
+              ...current,
+              issues: current.issues.map((item) =>
+                item.id === row.id ? { ...item, ...row } : item,
+              ),
+            }
+          : current,
+      );
+    },
+    [issueId, queryClient],
+  );
 
   const applyIssue = useCallback(
     (row: IssueDto) => {
-      queryClient.setQueryData(queryKeys.task(issueId), row);
+      patchTaskCaches(row);
       setTitle(null);
       setDescription(null);
       setDueDate(null);
       setReviewDate(null);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      if (!isTempId(row.id)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      }
     },
-    [issueId, queryClient],
+    [patchTaskCaches, queryClient],
   );
 
   const reload = useCallback(async () => {
@@ -124,34 +162,61 @@ export function TaskDetailScreen({
       readonly dueDate: string;
       readonly reviewDate: string;
     }) => {
-      if (!issue || saving || !patch.title.trim()) return;
+      if (!issue || !patch.title.trim()) return;
+      const nextTitle = patch.title.trim();
       const nextDescription = patch.description.trim() || null;
       const nextDue = patch.dueDate.trim() || null;
       const nextReview = patch.reviewDate.trim() || null;
       const changed =
-        patch.title.trim() !== issue.title ||
+        nextTitle !== issue.title ||
         nextDescription !== (issue.description ?? null) ||
         nextDue !== (issue.dueDate ?? null) ||
         nextReview !== (issue.reviewDate ?? null);
       if (!changed) return;
 
-      setSaving(true);
-      setError(null);
-      void updateIssueRequest(issueId, {
-        title: patch.title.trim(),
+      const previous = issue;
+      const optimistic: IssueDto = {
+        ...issue,
+        title: nextTitle,
         description: nextDescription,
         dueDate: nextDue,
         reviewDate: nextReview,
-      })
+      };
+      const payload = {
+        title: nextTitle,
+        description: nextDescription,
+        dueDate: nextDue,
+        reviewDate: nextReview,
+      };
+
+      setError(null);
+      patchTaskCaches(optimistic);
+      setTitle(null);
+      setDescription(null);
+      setDueDate(null);
+      setReviewDate(null);
+
+      if (offline || isTempId(issueId)) {
+        enqueueMutation({ kind: "task:update", id: issueId, payload });
+        return;
+      }
+
+      setSaving(true);
+      void updateIssueRequest(issueId, payload)
         .then(applyIssue)
         .catch((cause) => {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({ kind: "task:update", id: issueId, payload });
+            return;
+          }
+          patchTaskCaches(previous);
           setError(
             cause instanceof Error ? cause.message : "Could not save.",
           );
         })
         .finally(() => setSaving(false));
     },
-    [applyIssue, issue, issueId, saving],
+    [applyIssue, enqueueMutation, issue, issueId, offline, patchTaskCaches],
   );
 
   const saveIfDirty = useCallback(() => {
@@ -176,11 +241,37 @@ export function TaskDetailScreen({
 
   const toggleResolved = useCallback(() => {
     if (!issue || busy) return;
-    setBusy(true);
+    const nextResolved = issue.status !== "resolved";
+    const previous = issue;
+    const optimistic: IssueDto = {
+      ...issue,
+      status: nextResolved ? "resolved" : "open",
+      state: nextResolved ? "resolved" : "active",
+      resolvedAt: nextResolved ? new Date().toISOString() : null,
+    };
     setError(null);
-    void setIssueResolvedRequest(issueId, issue.status !== "resolved")
+    patchTaskCaches(optimistic);
+    if (offline || isTempId(issueId)) {
+      enqueueMutation({
+        kind: "task:resolve",
+        id: issueId,
+        resolved: nextResolved,
+      });
+      return;
+    }
+    setBusy(true);
+    void setIssueResolvedRequest(issueId, nextResolved)
       .then(applyIssue)
       .catch((cause) => {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({
+            kind: "task:resolve",
+            id: issueId,
+            resolved: nextResolved,
+          });
+          return;
+        }
+        patchTaskCaches(previous);
         setError(
           cause instanceof Error
             ? cause.message
@@ -188,7 +279,7 @@ export function TaskDetailScreen({
         );
       })
       .finally(() => setBusy(false));
-  }, [applyIssue, busy, issue, issueId]);
+  }, [applyIssue, busy, enqueueMutation, issue, issueId, offline, patchTaskCaches]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete task?", "This cannot be undone.", [
@@ -197,11 +288,31 @@ export function TaskDetailScreen({
         text: "Delete",
         style: "destructive",
         onPress: () => {
+          queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
+            current
+              ? {
+                  ...current,
+                  issues: current.issues.filter((row) => row.id !== issueId),
+                }
+              : current,
+          );
+          if (offline || isTempId(issueId)) {
+            enqueueMutation({ kind: "task:delete", id: issueId });
+            goBack();
+            return;
+          }
           void deleteIssueRequest(issueId)
             .then(() => {
+              queryClient.removeQueries({ queryKey: queryKeys.task(issueId) });
               goBack();
             })
             .catch((cause) => {
+              if (isRetryableMutationError(cause)) {
+                enqueueMutation({ kind: "task:delete", id: issueId });
+                goBack();
+                return;
+              }
+              void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
               setError(
                 cause instanceof Error
                   ? cause.message
@@ -211,7 +322,7 @@ export function TaskDetailScreen({
         },
       },
     ]);
-  }, [goBack, issueId]);
+  }, [enqueueMutation, goBack, issueId, offline, queryClient]);
 
   const openOverflow = useCallback(() => {
     Alert.alert(title.trim() || "Task", undefined, [
@@ -291,17 +402,24 @@ export function TaskDetailScreen({
               {shortIssueKey(issueId)}
               {issue?.areaName ? ` · ${issue.areaName}` : ""}
             </Text>
-            <TextInput
+            <TextField
+              variant="plain"
               accessibilityLabel="Task title"
               className={cn(
                 "min-h-10 py-0 tracking-tight",
-                textVariants({ variant: "display" }),
+                textVariants({ variant: "display", includeSize: false }),
               )}
+              style={{
+                height: undefined,
+                minHeight: 40,
+                paddingTop: 0,
+                paddingBottom: 0,
+                ...TEXT_METRICS.display,
+              }}
               maxLength={200}
               onBlur={saveIfDirty}
               onChangeText={setTitle}
               placeholder="Task title"
-              placeholderTextColor={placeholderColor}
               value={title}
             />
           </View>
@@ -360,15 +478,20 @@ export function TaskDetailScreen({
           </View>
 
           <View className="gap-2">
-            <TextInput
+            <TextField
+              variant="plain"
               accessibilityLabel="Description"
-              className={cn("min-h-28", textVariants({ variant: "body" }))}
+              className="min-h-28"
+              style={{
+                minHeight: 112,
+                paddingTop: 0,
+                paddingBottom: 0,
+                ...TEXT_METRICS.body,
+              }}
               multiline
               onBlur={saveIfDirty}
               onChangeText={setDescription}
               placeholder="Add description…"
-              placeholderTextColor={placeholderColor}
-              textAlignVertical="top"
               value={description}
             />
             {saving ? (

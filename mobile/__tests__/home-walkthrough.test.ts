@@ -1,5 +1,6 @@
 jest.mock("uniwind", () => ({
   useCSSVariable: () => "#111111",
+  withUniwind: (Component: unknown) => Component,
 }));
 
 jest.mock("expo-router/react-navigation", () => ({

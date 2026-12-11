@@ -24,7 +24,11 @@ const OCCUPANCY = [
   { value: "use", label: "Use" },
 ] as const;
 
-export function MoneyHomeDetailScreen({ homeId }: { readonly homeId: string }) {
+export function MoneyHomeDetailScreen(props: { readonly homeId: string }) {
+  return <MoneyHomeDetailScreenInner key={props.homeId} {...props} />;
+}
+
+function MoneyHomeDetailScreenInner({ homeId }: { readonly homeId: string }) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: queryKeys.financesHome(homeId),

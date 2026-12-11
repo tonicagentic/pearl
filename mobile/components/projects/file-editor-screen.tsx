@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, ScrollView, View } from "react-native";
 import { router } from "expo-router";
-import { useCSSVariable } from "uniwind";
 
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { revealChatThread } from "@/components/chat-history-push";
+import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { setAgentMode } from "@/src/agent-mode";
 import { useActiveChat } from "@/src/chat-context";
 import {
@@ -19,7 +21,19 @@ import {
 } from "@/src/projects-client";
 
 /** Project file editor — enriched markdown for .md, plain otherwise. */
-export function FileEditorScreen({
+export function FileEditorScreen(props: {
+  readonly projectId: string;
+  readonly artifactId: string;
+}) {
+  return (
+    <FileEditorScreenInner
+      key={`${props.projectId}:${props.artifactId}`}
+      {...props}
+    />
+  );
+}
+
+function FileEditorScreenInner({
   projectId,
   artifactId,
 }: {
@@ -35,40 +49,50 @@ export function FileEditorScreen({
   const [saving, setSaving] = useState(false);
   const [carryingOut, setCarryingOut] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
+  const [reloading, setReloading] = useState(false);
+  const loadSeqRef = useRef(0);
 
   const isMarkdown = useMemo(() => {
     const name = artifact?.pathname ?? "";
     return /\.(md|markdown)$/i.test(name) || name.includes("/docs/plans/");
   }, [artifact?.pathname]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
+  const loadFile = useCallback(
+    async (seq: number) => {
       try {
         const row = await fetchProjectFileContent(projectId, artifactId);
-        if (!cancelled) {
-          setArtifact(row.artifact);
-          setPath(row.path);
-          setTitle(row.artifact.title);
-          setContent(row.content);
-          setLoaded(true);
-          setError(null);
-        }
+        if (loadSeqRef.current !== seq) return;
+        setArtifact(row.artifact);
+        setPath(row.path);
+        setTitle(row.artifact.title);
+        setContent(row.content);
+        setLoaded(true);
+        setError(null);
       } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error ? cause.message : "Failed to load file.",
-          );
-        }
+        if (loadSeqRef.current !== seq) return;
+        setError(
+          cause instanceof Error ? cause.message : "Failed to load file.",
+        );
+      } finally {
+        if (loadSeqRef.current === seq) setReloading(false);
       }
-    })();
+    },
+    [projectId, artifactId],
+  );
+
+  const reload = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    setReloading(true);
+    void loadFile(seq);
+  }, [loadFile]);
+
+  useEffect(() => {
+    const seq = ++loadSeqRef.current;
+    void loadFile(seq);
     return () => {
-      cancelled = true;
+      loadSeqRef.current += 1;
     };
-  }, [projectId, artifactId]);
+  }, [loadFile]);
 
   const [baseline, setBaseline] = useState<{
     title: string;
@@ -202,7 +226,20 @@ export function FileEditorScreen({
     title,
   ]);
 
-  if (!loaded && !error) {
+  if (!loaded && error) {
+    return (
+      <StackScreen>
+        <ErrorState
+          title="Could not load file"
+          message={error}
+          onRetry={reload}
+          retrying={reloading}
+        />
+      </StackScreen>
+    );
+  }
+
+  if (!loaded) {
     return (
       <StackScreen>
         <LoadingCenter />
@@ -224,11 +261,18 @@ export function FileEditorScreen({
           </Text>
         ) : null}
 
-        <TextInput
-          className="text-xl font-semibold text-foreground"
+        <TextField
+          variant="plain"
+          className="text-xl font-semibold"
+          style={{
+            height: undefined,
+            paddingTop: 0,
+            paddingBottom: 0,
+            fontSize: 20,
+            lineHeight: 28,
+          }}
           onChangeText={setTitle}
           placeholder="File title"
-          placeholderTextColor={placeholderColor}
           value={title}
         />
         {path ? (
@@ -239,6 +283,7 @@ export function FileEditorScreen({
 
         {loaded ? (
           <MarkdownRichEditor
+            key={`${projectId}:${artifactId}`}
             defaultValue={content}
             onChangeMarkdown={setContent}
             placeholder="File contents…"
@@ -247,32 +292,31 @@ export function FileEditorScreen({
         ) : null}
 
         <View className="flex-row flex-wrap gap-3">
-          <Pressable
-            className="rounded-full bg-foreground px-4 py-2.5"
-            disabled={!isDirty || saving}
+          <Button
+            label="Save"
+            loading={saving}
+            loadingLabel="Saving…"
+            variant="primary"
+            size="inline"
+            disabled={!isDirty}
             onPress={save}
-          >
-            <Text className="text-sm font-medium text-background">
-              {saving ? "Saving…" : "Save"}
-            </Text>
-          </Pressable>
+          />
           {isMarkdown ? (
-            <Pressable
-              className="rounded-full border border-border px-4 py-2.5"
-              disabled={carryingOut}
+            <Button
+              label="Carry out"
+              loading={carryingOut}
+              loadingLabel="Starting…"
+              variant="secondary"
+              size="inline"
               onPress={carryOut}
-            >
-              <Text className="text-sm font-medium text-foreground">
-                {carryingOut ? "Starting…" : "Carry out"}
-              </Text>
-            </Pressable>
+            />
           ) : null}
-          <Pressable
-            className="rounded-full border border-border px-4 py-2.5"
+          <Button
+            label="Unlink"
+            variant="destructive"
+            size="inline"
             onPress={confirmUnlink}
-          >
-            <Text className="text-sm font-medium text-destructive">Unlink</Text>
-          </Pressable>
+          />
         </View>
       </ScrollView>
     </StackScreen>

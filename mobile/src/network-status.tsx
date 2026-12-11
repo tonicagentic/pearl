@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import * as Network from "expo-network";
+import { onlineManager } from "@tanstack/react-query";
 
 type NetworkStatusValue = {
   readonly offline: boolean;
@@ -64,13 +65,19 @@ export function NetworkStatusProvider({
     };
   }, []);
 
+  useEffect(() => {
+    onlineManager.setOnline(!offline);
+  }, [offline]);
+
   const reportNetworkFailure = useCallback(() => {
     setOffline(true);
     setSlowLink(true);
+    onlineManager.setOnline(false);
   }, []);
 
   const reportNetworkSuccess = useCallback(() => {
     setOffline(false);
+    onlineManager.setOnline(true);
   }, []);
 
   const value = useMemo(

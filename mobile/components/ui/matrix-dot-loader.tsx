@@ -11,6 +11,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import {
+  usePearlForeground,
+  usePearlMutedForeground,
+} from "@/src/navigation-theme";
+
 /** transitions.dev matrix-dot-loader — scan variant delays (col * cycle/10). */
 const CYCLE_MS = 1200;
 const DOT = 2;
@@ -34,11 +39,15 @@ type MatrixDotLoaderProps = {
  * transitions.dev matrix-dot-loader (scan) to Reanimated.
  */
 export function MatrixDotLoader({
-  baseColor = "#d9d9d9",
-  activeColor = "#85858f",
+  baseColor,
+  activeColor,
   style,
 }: MatrixDotLoaderProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
+  const mutedForeground = usePearlMutedForeground();
+  const foreground = usePearlForeground();
+  const resolvedBase = baseColor ?? mutedForeground;
+  const resolvedActive = activeColor ?? foreground;
 
   useEffect(() => {
     let mounted = true;
@@ -59,12 +68,11 @@ export function MatrixDotLoader({
     <View
       accessibilityElementsHidden
       importantForAccessibility="no"
+      className="flex-row flex-wrap"
       style={[
         {
           width: SIZE,
           height: SIZE,
-          flexDirection: "row",
-          flexWrap: "wrap",
           gap: GAP,
         },
         style,
@@ -77,15 +85,15 @@ export function MatrixDotLoader({
             style={{
               width: DOT,
               height: DOT,
-              backgroundColor: baseColor,
+              backgroundColor: resolvedBase,
             }}
           />
         ) : (
           <MatrixDot
             key={index}
             delayMs={delay}
-            baseColor={baseColor}
-            activeColor={activeColor}
+            baseColor={resolvedBase}
+            activeColor={resolvedActive}
           />
         ),
       )}

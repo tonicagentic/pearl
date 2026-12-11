@@ -3,16 +3,16 @@ import {
   Platform,
   TextInput,
   View,
+  type StyleProp,
   type TextInputInstance,
   type TextInputProps,
-  type StyleProp,
   type ViewStyle,
 } from "react-native";
 import { SearchIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
-import { TEXT_METRICS, textVariants } from "@/components/ui/text";
+import { Text, TEXT_METRICS, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 
 export type TextFieldSize = "default" | "compact";
@@ -22,6 +22,13 @@ export type TextFieldProps = TextInputProps & {
   readonly size?: TextFieldSize;
   /** `plain` is for settings rows: no pill fill or border. */
   readonly variant?: TextFieldVariant;
+  /** Optional field label rendered above the input. */
+  readonly label?: string;
+  /** Optional error copy; highlights the border in destructive color. */
+  readonly error?: string | null;
+  /** Optional muted helper text below the input. */
+  readonly helperText?: string;
+  readonly containerClassName?: string;
 };
 
 const FIELD = {
@@ -48,7 +55,7 @@ const FIELD = {
   },
 } as const;
 
-/** Themed text field for auth and form surfaces. */
+/** Themed text field (single-line or multiline) for auth, forms, and sheets. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
   function TextField(
     {
@@ -57,6 +64,11 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
       className,
       size = "default",
       variant = "filled",
+      label,
+      error,
+      helperText,
+      containerClassName,
+      multiline,
       ...props
     },
     ref,
@@ -68,14 +80,23 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
       | string
       | undefined;
     const borderColor = useCSSVariable("--color-border") as string | undefined;
+    const destructiveColor = useCSSVariable("--color-destructive") as
+      | string
+      | undefined;
     const fillColor = useCSSVariable("--color-muted") as string | undefined;
     const plain = variant === "plain";
     const metrics = plain ? FIELD.plain : FIELD[size];
-    const padY = (metrics.height - metrics.line) / 2;
+    const padY = multiline ? 12 : (metrics.height - metrics.line) / 2;
+    const resolvedBorder = plain
+      ? "transparent"
+      : error
+        ? destructiveColor
+        : borderColor;
 
-    return (
+    const input = (
       <TextInput
         ref={ref}
+        multiline={multiline}
         className={cn(
           textVariants({
             variant: !plain && size === "compact" ? "body" : "label",
@@ -86,10 +107,12 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
         )}
         placeholderTextColor={placeholderTextColor ?? hintColor ?? undefined}
         underlineColorAndroid="transparent"
-        textAlignVertical="center"
+        textAlignVertical={multiline ? "top" : "center"}
         style={[
           {
-            height: metrics.height,
+            ...(multiline
+              ? { minHeight: plain ? 64 : 96 }
+              : { height: metrics.height }),
             paddingHorizontal: metrics.padX,
             paddingTop: padY,
             paddingBottom: padY,
@@ -98,7 +121,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
             fontSize: metrics.font,
             lineHeight: metrics.line,
             color: foregroundColor,
-            borderColor: plain ? "transparent" : borderColor,
+            borderColor: resolvedBorder,
             backgroundColor: plain ? "transparent" : fillColor,
             ...(Platform.OS === "android"
               ? { includeFontPadding: false }
@@ -108,6 +131,30 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(
         ]}
         {...props}
       />
+    );
+
+    if (!label && !error && !helperText && !containerClassName) {
+      return input;
+    }
+
+    return (
+      <View className={cn("gap-1.5", containerClassName)}>
+        {label ? (
+          <Text variant="caption" tone="muted" weight="medium" className="px-0.5">
+            {label}
+          </Text>
+        ) : null}
+        {input}
+        {error ? (
+          <Text variant="caption" tone="destructive" className="px-0.5">
+            {error}
+          </Text>
+        ) : helperText ? (
+          <Text variant="caption" tone="muted" className="px-0.5">
+            {helperText}
+          </Text>
+        ) : null}
+      </View>
     );
   },
 );

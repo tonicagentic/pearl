@@ -18,7 +18,10 @@ import {
 import * as Sharing from "expo-sharing";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import {
@@ -58,7 +61,9 @@ export function WikiScreen() {
     staleTime: 30_000,
   });
 
+  const hasCachedPages = listQuery.data !== undefined;
   const pages = listQuery.data ?? [];
+  const showOfflineEmpty = offline && !hasCachedPages && !listQuery.isFetching;
   const loadError =
     showQueryErrorBanner(offline, listQuery.error) && listQuery.error
       ? queryErrorMessage(listQuery.error, "Could not load wiki.")
@@ -222,25 +227,26 @@ export function WikiScreen() {
             gap: 12,
           }}
         >
+          <OfflineBanner compact className="px-1" />
+
           <Text variant="secondary" className="px-1">
             {trashMode
               ? "Restore pages you moved to trash."
               : "Personal documentation Pearl can read and propose updates for."}
           </Text>
 
-          {listQuery.isLoading && pages.length === 0 ? (
+          {!showOfflineEmpty && listQuery.isLoading && pages.length === 0 ? (
             <ActivityIndicator />
           ) : null}
 
           {loadError || actionError ? (
-            <Text
-              accessibilityRole="alert"
-              variant="secondary"
-              tone="destructive"
-              className="px-1"
-            >
-              {actionError ?? loadError}
-            </Text>
+            <RetryBanner
+              message={actionError ?? loadError ?? "Could not load wiki."}
+              onPress={() => {
+                setActionError(null);
+                void listQuery.refetch();
+              }}
+            />
           ) : null}
 
           {!trashMode ? (
@@ -256,14 +262,18 @@ export function WikiScreen() {
             </Pressable>
           ) : null}
 
-          <WikiTree
-            pages={pages}
-            trashMode={trashMode}
-            onSelect={openPage}
-            onCreateChild={(parentId) => void createPage(parentId)}
-            onDelete={confirmDelete}
-            onRestore={(id) => void restore(id)}
-          />
+          {showOfflineEmpty ? (
+            <ErrorState variant="offline" compact />
+          ) : listQuery.isLoading && !hasCachedPages ? null : (
+            <WikiTree
+              pages={pages}
+              trashMode={trashMode}
+              onSelect={openPage}
+              onCreateChild={(parentId) => void createPage(parentId)}
+              onDelete={confirmDelete}
+              onRestore={(id) => void restore(id)}
+            />
+          )}
         </ScrollView>
       </View>
     </ScreenChrome>

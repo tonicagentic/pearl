@@ -10,9 +10,10 @@ import {
   useAnnounce,
   useMotion,
 } from "@/components/assistant-ui/elements/surfaces";
+import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { type FC, useEffect, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 export type { QuestionsWaitingAction, WaitingQuestionItem };
@@ -167,7 +168,9 @@ const ApprovalOrAuthCard: FC<{
         className="gap-1.5"
       >
         <Text
-          className="text-foreground text-sm font-medium leading-snug"
+          variant="body"
+          weight="medium"
+          className="leading-snug"
           testID={action.prompt ? "waiting-action-prompt" : undefined}
         >
           {headline}
@@ -180,10 +183,8 @@ const ApprovalOrAuthCard: FC<{
             testID="waiting-action-detail-scroll"
           >
             <Text
-              className={cn(
-                "text-muted-foreground text-xs leading-snug",
-                mono,
-              )}
+              variant="caption"
+              className={cn("leading-snug", mono)}
               style={monoStyle}
               selectable
               testID="waiting-action-detail"
@@ -228,10 +229,10 @@ const ApprovalOrAuthCard: FC<{
                   )}
                 >
                   <Text
-                    className={cn(
-                      "text-sm font-medium",
-                      primary ? "text-background" : "text-foreground",
-                    )}
+                    variant="secondary"
+                    tone="default"
+                    weight="medium"
+                    className={primary ? "text-background" : undefined}
                   >
                     {submitting === option.id ? "…" : option.label}
                   </Text>
@@ -242,7 +243,7 @@ const ApprovalOrAuthCard: FC<{
         </View>
       ) : null}
       {error ? (
-        <Text className="text-destructive mt-2 text-xs" selectable>
+        <Text variant="caption" tone="destructive" className="mt-2" selectable>
           {error}
         </Text>
       ) : null}

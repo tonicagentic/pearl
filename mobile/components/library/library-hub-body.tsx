@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -34,12 +35,14 @@ import {
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Icon } from "@/components/ui/icon";
 import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { PillChip } from "@/components/ui/pill-chip";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
@@ -49,6 +52,7 @@ import {
   downloadArtifactToCache,
   listArtifacts,
   type ArtifactDto,
+  type ProjectArtifactLinkDto,
 } from "@/src/artifacts-client";
 import { fetchAllGoals } from "@/src/goals-client";
 import { usePearlMutedBackground } from "@/src/navigation-theme";
@@ -128,16 +132,18 @@ export function LibraryHubBody({
   const rowRefs = useRef(new Map<string, ElementRef<typeof View> | null>());
   const mutedColor = usePearlMutedBackground();
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const matchesSearch = useCallback(
     (...parts: readonly (string | null | undefined)[]) => {
       if (!searchActive) return true;
-      const needle = searchQuery.trim().toLowerCase();
+      const needle = deferredSearchQuery.trim().toLowerCase();
       if (!needle) return true;
       return parts.some((part) =>
         (part ?? "").toLowerCase().includes(needle),
       );
     },
-    [searchActive, searchQuery],
+    [searchActive, deferredSearchQuery],
   );
 
   const libraryQuery = useQuery({
@@ -184,10 +190,68 @@ export function LibraryHubBody({
     projectsQuery.error ??
     goalsQuery.error;
   const showError = showQueryErrorBanner(offline, loadError);
-  const pending =
-    (items === null && libraryQuery.isPending) ||
-    (quotes === null && quotesQuery.isPending) ||
-    (notes === null && notesQuery.isPending);
+  const offlineEmpty = (() => {
+    if (!offline) return false;
+    switch (filter) {
+      case "templates":
+        return false;
+      case "notes":
+        return notes === null && !notesQuery.isFetching;
+      case "files":
+      case "images":
+        return items === null && !libraryQuery.isFetching;
+      case "quotes":
+        return quotes === null && !quotesQuery.isFetching;
+      case "all": {
+        const activeQueries =
+          scopeFilter === "all"
+            ? [
+                { hasData: items !== null, isFetching: libraryQuery.isFetching },
+                { hasData: quotes !== null, isFetching: quotesQuery.isFetching },
+                { hasData: notes !== null, isFetching: notesQuery.isFetching },
+              ]
+            : [
+                { hasData: items !== null, isFetching: libraryQuery.isFetching },
+                { hasData: notes !== null, isFetching: notesQuery.isFetching },
+              ];
+        return (
+          activeQueries.every((query) => !query.hasData) &&
+          activeQueries.every((query) => !query.isFetching)
+        );
+      }
+    }
+  })();
+  const pending = (() => {
+    if (offlineEmpty) return false;
+    switch (filter) {
+      case "templates":
+        return false;
+      case "notes":
+        return notes === null && notesQuery.isPending;
+      case "files":
+      case "images":
+        return items === null && libraryQuery.isPending;
+      case "quotes":
+        return quotes === null && quotesQuery.isPending;
+      case "all": {
+        const activeQueries =
+          scopeFilter === "all"
+            ? [
+                { hasData: items !== null, isPending: libraryQuery.isPending },
+                { hasData: quotes !== null, isPending: quotesQuery.isPending },
+                { hasData: notes !== null, isPending: notesQuery.isPending },
+              ]
+            : [
+                { hasData: items !== null, isPending: libraryQuery.isPending },
+                { hasData: notes !== null, isPending: notesQuery.isPending },
+              ];
+        return (
+          activeQueries.every((query) => !query.hasData) &&
+          activeQueries.some((query) => query.isPending)
+        );
+      }
+    }
+  })();
 
   const deleteMutation = useMutation({
     mutationFn: deleteArtifact,
@@ -895,6 +959,8 @@ export function LibraryHubBody({
         ) : null}
       </View>
 
+      <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+
       {showError ? (
         <RetryBanner
           className={scrollable ? "mx-5 my-3" : "mb-3"}
@@ -909,7 +975,15 @@ export function LibraryHubBody({
         />
       ) : null}
 
-      {pending ? <LoadingCenter /> : list}
+      {offlineEmpty ? (
+        <View className={scrollable ? "px-5 pt-2" : "pt-2"}>
+          <ErrorState variant="offline" compact />
+        </View>
+      ) : pending ? (
+        <LoadingCenter />
+      ) : (
+        list
+      )}
 
       {viewerIndex != null ? (
         <LibraryImageViewer

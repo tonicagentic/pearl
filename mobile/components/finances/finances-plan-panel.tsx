@@ -1,15 +1,16 @@
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
+import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/error-state";
+import { IconButton } from "@/components/ui/icon-button";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import {
   createMoneyGoal,
   fetchPlanSummary,
@@ -43,6 +44,9 @@ export function FinancesPlanPanel() {
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
+  const backgroundColor = useCSSVariable("--color-background") as
+    | string
+    | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
 
   const query = useQuery({
@@ -53,7 +57,10 @@ export function FinancesPlanPanel() {
   });
 
   const data = query.data;
-  const error = queryErrorMessage(query.error);
+  const error = query.error
+    ? queryErrorMessage(query.error, "Failed to load cash plan.")
+    : null;
+  const showErrorBanner = showQueryErrorBanner(offline, query.error);
 
   const shiftMonth = (delta: number) => {
     const d = new Date(year, month - 1 + delta, 1);
@@ -71,12 +78,23 @@ export function FinancesPlanPanel() {
     );
   }
 
+  if (offline && !data) {
+    return <ErrorState variant="offline" compact />;
+  }
+
+  if (showErrorBanner && error && !data) {
+    return <RetryBanner message={error} onPress={() => void refresh()} />;
+  }
+
   if (error && !data) {
-    showQueryErrorBanner(error);
     return (
-      <Text variant="secondary" style={{ color: mutedColor }}>
-        {error}
-      </Text>
+      <ErrorState
+        compact
+        title="Could not load cash plan"
+        message={error}
+        onRetry={() => void refresh()}
+        retrying={query.isRefetching}
+      />
     );
   }
 
@@ -100,6 +118,9 @@ export function FinancesPlanPanel() {
 
   return (
     <View style={{ gap: 20 }}>
+      {showErrorBanner && error ? (
+        <RetryBanner message={error} onPress={() => void refresh()} />
+      ) : null}
       <View style={{ gap: 8 }}>
         <Text variant="secondary" style={{ color: mutedColor }}>
           Coming up
@@ -130,7 +151,7 @@ export function FinancesPlanPanel() {
               <Text
                 variant="caption"
                 style={{
-                  color: horizon === h ? "#fff" : mutedColor,
+                  color: horizon === h ? backgroundColor : mutedColor,
                 }}
               >
                 {h}d
@@ -185,7 +206,10 @@ export function FinancesPlanPanel() {
                 charges
               </Text>
               <View style={{ flexDirection: "row", gap: 8 }}>
-                <Pressable
+                <Button
+                  label="Dismiss"
+                  variant="ghost"
+                  size="sm"
                   disabled={busy}
                   onPress={() => {
                     setBusy(true);
@@ -193,12 +217,11 @@ export function FinancesPlanPanel() {
                       .then(() => refresh())
                       .finally(() => setBusy(false));
                   }}
-                >
-                  <Text variant="caption" style={{ color: mutedColor }}>
-                    Dismiss
-                  </Text>
-                </Pressable>
-                <Pressable
+                />
+                <Button
+                  label="Add bill"
+                  variant="secondary"
+                  size="sm"
                   disabled={busy}
                   onPress={() => {
                     setBusy(true);
@@ -206,11 +229,7 @@ export function FinancesPlanPanel() {
                       .then(() => refresh())
                       .finally(() => setBusy(false));
                   }}
-                >
-                  <Text variant="caption" style={{ color: foregroundColor }}>
-                    Add bill
-                  </Text>
-                </Pressable>
+                />
               </View>
             </View>
           ))}
@@ -225,18 +244,29 @@ export function FinancesPlanPanel() {
             justifyContent: "space-between",
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Pressable onPress={() => shiftMonth(-1)}>
-              <Text style={{ color: mutedColor }}>‹</Text>
-            </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <IconButton
+              label="Previous month"
+              icon={ChevronLeftIcon}
+              iconSize={16}
+              size="sm"
+              onPress={() => shiftMonth(-1)}
+            />
             <Text variant="body" style={{ color: foregroundColor }}>
               {data.monthLabel}
             </Text>
-            <Pressable onPress={() => shiftMonth(1)}>
-              <Text style={{ color: mutedColor }}>›</Text>
-            </Pressable>
+            <IconButton
+              label="Next month"
+              icon={ChevronRightIcon}
+              iconSize={16}
+              size="sm"
+              onPress={() => shiftMonth(1)}
+            />
           </View>
-          <Pressable
+          <Button
+            label="Apply median"
+            variant="ghost"
+            size="sm"
             disabled={busy}
             onPress={() => {
               setBusy(true);
@@ -248,11 +278,7 @@ export function FinancesPlanPanel() {
                 .then(() => refresh())
                 .finally(() => setBusy(false));
             }}
-          >
-            <Text variant="caption" style={{ color: mutedColor }}>
-              Apply median
-            </Text>
-          </Pressable>
+          />
         </View>
         <Text variant="caption" style={{ color: mutedColor }}>
           Planned {data.envelopeTotals.plannedLabel} · spent{" "}
@@ -311,7 +337,10 @@ export function FinancesPlanPanel() {
                 }}
               />
             </View>
-            <Pressable
+            <Button
+              label="+$100 funded"
+              variant="secondary"
+              size="sm"
               disabled={busy}
               onPress={() => {
                 setBusy(true);
@@ -321,63 +350,38 @@ export function FinancesPlanPanel() {
                   .then(() => refresh())
                   .finally(() => setBusy(false));
               }}
-            >
-              <Text variant="caption" style={{ color: mutedColor }}>
-                +$100 funded
-              </Text>
-            </Pressable>
+            />
           </View>
         ))}
-        <TextInput
+        <TextField
+          size="compact"
           placeholder="Goal name"
-          placeholderTextColor={mutedColor}
           value={goalName}
           onChangeText={setGoalName}
-          style={{
-            borderWidth: 1,
-            borderColor,
-            borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            color: foregroundColor,
-          }}
         />
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <TextInput
+          <TextField
+            size="compact"
             placeholder="Target $"
-            placeholderTextColor={mutedColor}
             keyboardType="decimal-pad"
             value={goalTarget}
             onChangeText={setGoalTarget}
-            style={{
-              flex: 1,
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-            }}
+            style={{ flex: 1 }}
           />
-          <TextInput
+          <TextField
+            size="compact"
             placeholder="$/mo"
-            placeholderTextColor={mutedColor}
             keyboardType="decimal-pad"
             value={goalSetAside}
             onChangeText={setGoalSetAside}
-            style={{
-              width: 88,
-              borderWidth: 1,
-              borderColor,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: foregroundColor,
-            }}
+            style={{ width: 88 }}
           />
         </View>
-        <Pressable
-          disabled={busy}
+        <Button
+          label="Add goal"
+          variant="primary"
+          size="inline"
+          loading={busy}
           onPress={() => {
             const target = Number(goalTarget);
             if (!goalName.trim() || !Number.isFinite(target)) return;
@@ -395,11 +399,7 @@ export function FinancesPlanPanel() {
               })
               .finally(() => setBusy(false));
           }}
-        >
-          <Text variant="body" style={{ color: foregroundColor }}>
-            Add goal
-          </Text>
-        </Pressable>
+        />
       </View>
 
       <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: borderColor, paddingTop: 16 }}>
@@ -413,9 +413,9 @@ export function FinancesPlanPanel() {
           Funded {data.future.portfolio.fundedPercentLabel} · gap{" "}
           {data.future.portfolio.gapLabel}
         </Text>
-        <TextInput
+        <TextField
+          size="compact"
           placeholder="Monthly contribute"
-          placeholderTextColor={mutedColor}
           keyboardType="decimal-pad"
           value={contribution}
           onChangeText={setContribution}
@@ -424,17 +424,12 @@ export function FinancesPlanPanel() {
               setContribution(String(data.future.plan.monthlyContribution || ""));
             }
           }}
-          style={{
-            borderWidth: 1,
-            borderColor,
-            borderRadius: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            color: foregroundColor,
-          }}
         />
-        <Pressable
-          disabled={busy}
+        <Button
+          label="Save projection"
+          variant="primary"
+          size="inline"
+          loading={busy}
           onPress={() => {
             setBusy(true);
             void upsertFuturePlan({
@@ -444,11 +439,7 @@ export function FinancesPlanPanel() {
               .then(() => refresh())
               .finally(() => setBusy(false));
           }}
-        >
-          <Text variant="body" style={{ color: foregroundColor }}>
-            Save projection
-          </Text>
-        </Pressable>
+        />
       </View>
     </View>
   );

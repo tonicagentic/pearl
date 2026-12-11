@@ -1,26 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import { SearchIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { SearchDock } from "@/components/search/search-dock";
-import { Icon } from "@/components/ui/icon";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Text } from "@/components/ui/text";
 import {
   searchChats,
   type ChatSearchHit,
 } from "@/src/chats-client";
-import {
-  usePearlMutedBackground,
-  usePearlScreenBackground,
-} from "@/src/navigation-theme";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const DOCK_CLEARANCE = 72;
@@ -32,7 +24,6 @@ const DOCK_CLEARANCE = 72;
 export default function ChatSearchScreen() {
   const insets = useSafeAreaInsets();
   const backgroundColor = usePearlScreenBackground();
-  const mutedColor = usePearlMutedBackground();
   const { onSelectChatFromDrawer } = usePearlDrawer();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<readonly ChatSearchHit[] | null>(null);
@@ -84,25 +75,20 @@ export default function ChatSearchScreen() {
   }, [active, trimmed]);
 
   return (
-    <View style={[styles.root, { backgroundColor }]}>
+    <View className="flex-1" style={{ backgroundColor }}>
       <View
+        className="flex-1"
         style={{
-          flex: 1,
           paddingTop: Math.max(insets.top, 12) + 8,
         }}
       >
         {!active ? (
-          <View style={styles.empty}>
-            <View style={{ opacity: 0.35 }}>
-              <Icon
-                as={SearchIcon}
-                className="size-16 text-muted-foreground"
-              />
-            </View>
-            <Text variant="secondary" className="mt-4 opacity-70">
-              Search chats
-            </Text>
-          </View>
+          <EmptyState
+            icon={SearchIcon}
+            title="Search chats"
+            variant="fullscreen"
+            className="pb-32"
+          />
         ) : (
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -111,9 +97,7 @@ export default function ChatSearchScreen() {
               paddingBottom: DOCK_CLEARANCE + Math.max(insets.bottom, 12),
             }}
           >
-            {loading && hits == null ? (
-              <SearchSkeleton mutedColor={mutedColor} />
-            ) : null}
+            {loading && hits == null ? <SearchSkeleton /> : null}
             {error ? (
               <Text
                 variant="body"
@@ -125,23 +109,20 @@ export default function ChatSearchScreen() {
               </Text>
             ) : null}
             {!loading && !error && hits && hits.length === 0 ? (
-              <Text variant="secondary" className="py-8">
-                No chats match
-              </Text>
+              <EmptyState text="No chats match" className="px-0 py-8" />
             ) : null}
             {(hits ?? []).map((hit) => (
               <Pressable
                 key={hit.id}
                 accessibilityRole="button"
                 accessibilityLabel={hit.title}
-                className="active:opacity-70"
+                className="border-b border-border/60 py-3.5 active:opacity-70"
                 onPress={() => {
                   dismiss();
                   requestAnimationFrame(() => {
                     void onSelectChatFromDrawer(hit.id);
                   });
                 }}
-                style={styles.hit}
               >
                 <Text variant="label" numberOfLines={1}>
                   {hit.title}
@@ -173,33 +154,20 @@ export default function ChatSearchScreen() {
   );
 }
 
-function SearchSkeleton({ mutedColor }: { readonly mutedColor: string }) {
+function SearchSkeleton() {
   return (
-    <View style={{ gap: 16, paddingTop: 8 }}>
+    <View className="gap-4 pt-2">
       {[0, 1, 2, 3, 4].map((index) => (
-        <View key={index} style={styles.skeletonRow}>
-          <View
-            style={[styles.skeletonAvatar, { backgroundColor: mutedColor }]}
-          />
-          <View style={{ flex: 1, gap: 8 }}>
+        <View key={index} className="flex-row items-center gap-3">
+          <View className="size-9 rounded-[10px] bg-muted" />
+          <View className="flex-1 gap-2">
             <View
-              style={[
-                styles.skeletonLine,
-                {
-                  backgroundColor: mutedColor,
-                  width: index % 2 === 0 ? "72%" : "54%",
-                },
-              ]}
+              className="h-3 rounded-md bg-muted"
+              style={{ width: index % 2 === 0 ? "72%" : "54%" }}
             />
             <View
-              style={[
-                styles.skeletonLine,
-                {
-                  backgroundColor: mutedColor,
-                  width: index % 2 === 0 ? "90%" : "78%",
-                  height: 10,
-                },
-              ]}
+              className="h-2.5 rounded-md bg-muted"
+              style={{ width: index % 2 === 0 ? "90%" : "78%" }}
             />
           </View>
         </View>
@@ -207,34 +175,3 @@ function SearchSkeleton({ mutedColor }: { readonly mutedColor: string }) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  empty: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingBottom: DOCK_CLEARANCE + 48,
-  },
-  hit: {
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(128,128,128,0.25)",
-  },
-  skeletonRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  skeletonAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-  },
-  skeletonLine: {
-    height: 12,
-    borderRadius: 6,
-  },
-});

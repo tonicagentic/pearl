@@ -107,6 +107,7 @@
       "**/__tests__/**/*.(test|spec).(ts|tsx)"
     ],
     "moduleNameMapper": {
+      "^@/lib/(.*)$": "<rootDir>/../lib/$1",
       "^@/(.*)$": "<rootDir>/$1"
     },
     "modulePaths": [

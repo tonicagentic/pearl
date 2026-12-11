@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useState,
@@ -13,7 +14,11 @@ import {
   View,
   type StyleProp,
   type ViewStyle } from "react-native";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type InfiniteData } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
@@ -26,8 +31,12 @@ import {
   patchFinanceTransaction,
   type FinanceAccount,
   type FinanceMerchant,
-  type FinancesTransaction } from "@/src/finances-client";
+  type FinancesTransaction,
+  type FinancesTransactionsPayload } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
+import {
+  isRetryableMutationError,
+  useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import {
   queryErrorMessage,
   queryKeys,
@@ -104,7 +113,9 @@ export function FinancesTransactionList({
   readonly contentContainerStyle?: StyleProp<ViewStyle>;
   readonly style?: StyleProp<ViewStyle>;
 }) {
+  const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [localOverrides, setLocalOverrides] = useState<
     Record<string, Partial<FinancesTransaction>>
@@ -311,8 +322,10 @@ export function FinancesTransactionList({
     return null;
   }, [categoryGroups, detailCategoryId]);
 
+  const deferredCategorySearch = useDeferredValue(categorySearch);
+
   const filteredCategoryGroups = useMemo(() => {
-    const q = categorySearch.trim().toLowerCase();
+    const q = deferredCategorySearch.trim().toLowerCase();
     if (!q) return categoryGroups;
     return categoryGroups
       .map((g) => ({
@@ -322,7 +335,7 @@ export function FinancesTransactionList({
           return hay.includes(q);
         }) }))
       .filter((g) => g.categories.length > 0);
-  }, [categoryGroups, categorySearch]);
+  }, [categoryGroups, deferredCategorySearch]);
 
   const accounts = accountsQuery.data?.accounts ?? [];
   const selectedAccount =
@@ -359,30 +372,133 @@ export function FinancesTransactionList({
       ...(value ? { [key]: value } : { [key]: undefined }) });
   };
 
+  const applyTransactionPatch = useCallback(
+    (id: string, patch: Partial<FinancesTransaction>) => {
+      setLocalOverrides((prev) => ({
+        ...prev,
+        [id]: { ...prev[id], ...patch } }));
+      setDetail((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
+      queryClient.setQueriesData<InfiniteData<FinancesTransactionsPayload>>(
+        { queryKey: ["finances-transactions"] },
+        (current) => {
+          if (!current) return current;
+          let changed = false;
+          const pages = current.pages.map((page) => {
+            let pageChanged = false;
+            const nextItems = page.items.map((item) => {
+              if (item.id !== id) return item;
+              pageChanged = true;
+              changed = true;
+              return { ...item, ...patch };
+            });
+            return pageChanged ? { ...page, items: nextItems } : page;
+          });
+          return changed ? { ...current, pages } : current;
+        },
+      );
+    },
+    [queryClient],
+  );
+
   const onClear = async (row: FinancesTransaction) => {
+    const clear = row.status !== "cleared";
+    const payload = { reconcile: clear };
+    const optimisticPatch: Partial<FinancesTransaction> = {
+      status: clear ? "cleared" : row.category ? "categorized" : "inbox",
+      reconciledAt: clear ? new Date().toISOString() : null };
+    const revertPatch: Partial<FinancesTransaction> = {
+      status: row.status,
+      reconciledAt: row.reconciledAt ?? null };
+
+    applyTransactionPatch(row.id, optimisticPatch);
+
+    if (offline) {
+      enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
+      return;
+    }
+
     setBusyId(row.id);
     try {
-      const clear = row.status !== "cleared";
-      await patchFinanceTransaction(row.id, { reconcile: clear });
-      const patch: Partial<FinancesTransaction> = {
-        status: clear ? "cleared" : row.category ? "categorized" : "inbox",
-        reconciledAt: clear ? new Date().toISOString() : null };
-      setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
-      setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
+      await patchFinanceTransaction(row.id, payload);
+    } catch (cause) {
+      if (isRetryableMutationError(cause)) {
+        enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
+      } else {
+        applyTransactionPatch(row.id, revertPatch);
+      }
     } finally {
       setBusyId(null);
     }
   };
 
   const onSaveClassify = async (row: FinancesTransaction) => {
+    const payload = {
+      categoryId: detailCategoryId || null,
+      merchantId: detailMerchantId || null,
+      billId: detailBillId || null,
+      why: detailWhy.trim() || null,
+      counterpartyAccountId: detailCounterpartyId || null };
+
+    const nextCategory = selectedCategory
+      ? {
+          id: selectedCategory.id,
+          name: selectedCategory.name,
+          slug: selectedCategory.slug,
+          code: selectedCategory.code,
+          groupName: selectedCategory.groupName }
+      : null;
+    const matchedMerchant = detailMerchantId
+      ? merchants.find((m) => m.id === detailMerchantId) ?? null
+      : null;
+    const matchedBill = detailBillId
+      ? bills.find((b) => b.id === detailBillId) ?? null
+      : null;
+    const matchedCounterparty = detailCounterpartyId
+      ? accounts.find((a) => a.id === detailCounterpartyId) ?? null
+      : null;
+
+    const optimisticPatch: Partial<FinancesTransaction> = {
+      category: nextCategory,
+      merchant: matchedMerchant
+        ? { id: matchedMerchant.id, name: matchedMerchant.name }
+        : null,
+      billId: detailBillId || null,
+      bill: matchedBill ? { id: matchedBill.id, name: matchedBill.name } : null,
+      transferPairId: detailCounterpartyId ? row.transferPairId ?? null : null,
+      counterpartyAccount: matchedCounterparty
+        ? {
+            id: matchedCounterparty.id,
+            name: matchedCounterparty.name,
+            type: matchedCounterparty.type }
+        : null,
+      why: detailWhy.trim() || null,
+      status:
+        row.status === "cleared"
+          ? "cleared"
+          : nextCategory
+            ? "categorized"
+            : "inbox" };
+    const revertPatch: Partial<FinancesTransaction> = {
+      type: row.type,
+      category: row.category ?? null,
+      merchant: row.merchant ?? null,
+      billId: row.billId ?? null,
+      bill: row.bill ?? null,
+      transferPairId: row.transferPairId ?? null,
+      counterpartyAccount: row.counterpartyAccount ?? null,
+      why: row.why ?? null,
+      status: row.status };
+
+    applyTransactionPatch(row.id, optimisticPatch);
+
+    if (offline) {
+      enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
+      return;
+    }
+
     setBusyId(row.id);
     try {
-      const result = await patchFinanceTransaction(row.id, {
-        categoryId: detailCategoryId || null,
-        merchantId: detailMerchantId || null,
-        billId: detailBillId || null,
-        why: detailWhy.trim() || null,
-        counterpartyAccountId: detailCounterpartyId || null });
+      const result = await patchFinanceTransaction(row.id, payload);
       const patch: Partial<FinancesTransaction> = {
         type: result.item.type,
         category: result.item.category ?? null,
@@ -398,15 +514,86 @@ export function FinancesTransactionList({
             : result.item.category
               ? "categorized"
               : "inbox" };
-      setLocalOverrides((prev) => ({ ...prev, [row.id]: patch }));
-      setDetail((prev) => (prev?.id === row.id ? { ...prev, ...patch } : prev));
+      applyTransactionPatch(row.id, patch);
       setDetailCategoryId(result.item.category?.id ?? "");
       setDetailMerchantId(result.item.merchant?.id ?? "");
       setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
+    } catch (cause) {
+      if (isRetryableMutationError(cause)) {
+        enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
+      } else {
+        applyTransactionPatch(row.id, revertPatch);
+      }
     } finally {
       setBusyId(null);
     }
   };
+
+  const hasAccountFilter = Boolean(effectiveFilters.accountId);
+
+  const renderTransactionItem = useCallback(
+    ({ item }: { item: FinancesTransaction }) => (
+      <Pressable
+        onPress={() => setDetail(item)}
+        style={{
+          paddingVertical: 12,
+          borderBottomWidth: 1,
+          borderBottomColor: borderColor,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 12 }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text variant="body" weight="medium" numberOfLines={1}>
+            {item.memo?.trim() || "Untitled"}
+          </Text>
+          <Text variant="secondary" tone="muted" numberOfLines={1}>
+            {item.transferPairId
+              ? item.counterpartyAccount?.name
+                ? `Paired transfer → ${item.counterpartyAccount.name}`
+                : "Paired transfer"
+              : item.counterpartyAccount?.name
+                ? `Transfer → ${item.counterpartyAccount.name}`
+                : item.merchant?.name
+                  ? `Merchant ${item.merchant.name}`
+                  : item.status
+                    ? statusLabel(item.status)
+                    : ""}
+            {!item.counterpartyAccount?.name &&
+            !item.transferPairId &&
+            item.category?.name
+              ? ` · What ${
+                  item.category.code
+                    ? `${item.category.code} ${item.category.name}`
+                    : item.category.name
+                }`
+              : ""}
+            {!hasAccountFilter && item.account?.name
+              ? ` · ${item.account.name}`
+              : ""}
+          </Text>
+        </View>
+        <View style={{ alignItems: "flex-end" }}>
+          <Text
+            variant="body"
+            weight="medium"
+            style={{ color: amountColor(item.amount, foregroundColor) }}
+          >
+            {moneyLabel(item.amount, item.amountLabel)}
+          </Text>
+          {hasAccountFilter && item.balanceAfterLabel ? (
+            <Text variant="caption" tone="muted">
+              Bal {item.balanceAfterLabel}
+            </Text>
+          ) : null}
+        </View>
+        <Text variant="secondary" tone="muted">
+          ›
+        </Text>
+      </Pressable>
+    ),
+    [borderColor, foregroundColor, hasAccountFilter],
+  );
 
   const detailDirty =
     detail !== null &&
@@ -968,66 +1155,7 @@ export function FinancesTransactionList({
             </Text>
           </View>
         )}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => setDetail(item)}
-            style={{
-              paddingVertical: 12,
-              borderBottomWidth: 1,
-              borderBottomColor: borderColor,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12 }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text variant="body" weight="medium" numberOfLines={1}>
-                {item.memo?.trim() || "Untitled"}
-              </Text>
-              <Text variant="secondary" tone="muted" numberOfLines={1}>
-                {item.transferPairId
-                  ? item.counterpartyAccount?.name
-                    ? `Paired transfer → ${item.counterpartyAccount.name}`
-                    : "Paired transfer"
-                  : item.counterpartyAccount?.name
-                    ? `Transfer → ${item.counterpartyAccount.name}`
-                    : item.merchant?.name
-                      ? `Merchant ${item.merchant.name}`
-                      : item.status
-                        ? statusLabel(item.status)
-                        : ""}
-                {!item.counterpartyAccount?.name &&
-                !item.transferPairId &&
-                item.category?.name
-                  ? ` · What ${
-                      item.category.code
-                        ? `${item.category.code} ${item.category.name}`
-                        : item.category.name
-                    }`
-                  : ""}
-                {!effectiveFilters.accountId && item.account?.name
-                  ? ` · ${item.account.name}`
-                  : ""}
-              </Text>
-            </View>
-            <View style={{ alignItems: "flex-end" }}>
-              <Text
-                variant="body"
-                weight="medium"
-                style={{ color: amountColor(item.amount, foregroundColor) }}
-              >
-                {moneyLabel(item.amount, item.amountLabel)}
-              </Text>
-              {effectiveFilters.accountId && item.balanceAfterLabel ? (
-                <Text variant="caption" tone="muted">
-                  Bal {item.balanceAfterLabel}
-                </Text>
-              ) : null}
-            </View>
-            <Text variant="secondary" tone="muted">
-              ›
-            </Text>
-          </Pressable>
-        )}
+        renderItem={renderTransactionItem}
         stickySectionHeadersEnabled
       />
       {detailModal}

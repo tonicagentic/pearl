@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import Animated, {
   Easing,
@@ -9,7 +9,9 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+import { useCSSVariable } from "uniwind";
 
+import { Text } from "@/components/ui/text";
 import {
   liveVoiceStatusLabel,
   type LiveVoiceMode,
@@ -18,24 +20,33 @@ import {
 export type LiveVoiceOrbSize = "stage" | "compact";
 
 const SIZE = {
-  stage: { core: 248, minHeight: 280, labelTop: 28, labelSize: 16 },
-  compact: { core: 40, minHeight: 40, labelTop: 0, labelSize: 13 },
+  stage: { core: 248, minHeight: 280, labelTop: 28 },
+  compact: { core: 40, minHeight: 40, labelTop: 0 },
 } as const;
 
-function modeAccent(mode: LiveVoiceMode): string {
+const ORB_ACCENT = {
+  speaking: "#5B8CFF",
+  listening: "#7EB6FF",
+  working: "#6A9BFF",
+  mutedFallback: "#9AA3B2",
+  connecting: "#B7C7E8",
+  idle: "#8EB6FF",
+} as const;
+
+function modeAccent(mode: LiveVoiceMode, mutedColor?: string): string {
   switch (mode) {
     case "speaking":
-      return "#5B8CFF";
+      return ORB_ACCENT.speaking;
     case "listening":
-      return "#7EB6FF";
+      return ORB_ACCENT.listening;
     case "working":
-      return "#6A9BFF";
+      return ORB_ACCENT.working;
     case "muted":
-      return "#9AA3B2";
+      return mutedColor ?? ORB_ACCENT.mutedFallback;
     case "connecting":
-      return "#B7C7E8";
+      return ORB_ACCENT.connecting;
     default:
-      return "#8EB6FF";
+      return ORB_ACCENT.idle;
   }
 }
 
@@ -139,7 +150,10 @@ export function LiveVoiceOrb({
     opacity: interpolate(breath.value, [0, 1], stage ? [0.35, 0.18] : [0.2, 0.08]),
   }));
 
-  const tint = modeAccent(mode);
+  const mutedColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const tint = modeAccent(mode, mutedColor);
   const coreBox = { width: dim.core, height: dim.core, borderRadius: 999 };
 
   if (!stage) {
@@ -226,7 +240,12 @@ export function LiveVoiceOrb({
         <View style={[StyleSheet.absoluteFill, styles.stageSheen]} />
       </Animated.View>
       {showLabel ? (
-        <Text style={[styles.label, { marginTop: dim.labelTop, fontSize: dim.labelSize }]}>
+        <Text
+          variant="body"
+          tone="muted"
+          weight="medium"
+          style={[styles.label, { marginTop: dim.labelTop }]}
+        >
           {liveVoiceStatusLabel(mode)}
         </Text>
       ) : null}
@@ -270,8 +289,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   label: {
-    color: "rgba(0,0,0,0.45)",
-    fontWeight: "500",
     letterSpacing: 0.2,
   },
 });

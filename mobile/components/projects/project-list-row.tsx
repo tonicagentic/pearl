@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
 
@@ -8,7 +9,7 @@ import type { ProjectDto } from "@/src/projects-client";
 import { drawerProjectHref } from "@/src/overview-ui";
 
 /** Compact projects-hub row: mark | name | task progress. */
-export function ProjectListRow({
+export const ProjectListRow = memo(function ProjectListRow({
   project,
   href,
 }: {
@@ -40,4 +41,4 @@ export function ProjectListRow({
       />
     </Pressable>
   );
-}
+});

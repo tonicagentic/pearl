@@ -10,7 +10,9 @@ import {
   SettingsSection,
   SettingsSecureField,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import {
   fetchTaxProfile,
   putTaxProfile,
@@ -38,9 +40,9 @@ export function MoneyTaxScreen() {
   const loading = query.isLoading;
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const error =
-    actionError ??
-    (query.error ? queryErrorMessage(query.error, "Could not load profile.") : null);
+  const loadError = query.error
+    ? queryErrorMessage(query.error, "Could not load profile.")
+    : null;
   const [hint, setHint] = useState<string | null>(null);
   const [ssn, setSsn] = useState("");
   const [spouseSsn, setSpouseSsn] = useState("");
@@ -90,9 +92,12 @@ export function MoneyTaxScreen() {
   if (!profile) {
     return (
       <SettingsForm>
-        <SettingsFormText tone="destructive">
-          {error ?? "Tax profile unavailable."}
-        </SettingsFormText>
+        <ErrorState
+          title="Could not load tax profile"
+          message={loadError ?? "Tax profile unavailable."}
+          onRetry={() => void query.refetch()}
+          retrying={query.isRefetching}
+        />
       </SettingsForm>
     );
   }
@@ -225,8 +230,14 @@ export function MoneyTaxScreen() {
         />
       </SettingsSection>
 
-      {error ? (
-        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+      {actionError ? (
+        <SettingsFormText tone="destructive">{actionError}</SettingsFormText>
+      ) : null}
+      {loadError ? (
+        <RetryBanner
+          message={loadError}
+          onPress={() => void query.refetch()}
+        />
       ) : null}
       {hint ? (
         <SettingsFormText tone="secondary">{hint}</SettingsFormText>

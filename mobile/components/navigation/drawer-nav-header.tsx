@@ -54,13 +54,14 @@ export function DrawerNavHeader() {
     <View
       collapsable={false}
       pointerEvents="box-none"
-      style={[styles.overlay, { height: totalHeight }]}
+      className="absolute inset-x-0 top-0 z-10"
+      style={{ height: totalHeight, elevation: 10 }}
     >
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View pointerEvents="none" className="absolute inset-0">
         <MaskedView
           style={StyleSheet.absoluteFill}
           maskElement={
-            <View style={styles.maskRoot}>
+            <View className="flex-1 bg-transparent">
               <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
                 <Defs>
                   <LinearGradient
@@ -142,10 +143,25 @@ export function DrawerNavHeader() {
 
       <View
         pointerEvents="box-none"
-        style={[styles.wrap, { paddingTop: insets.top }]}
+        style={{
+          paddingTop: insets.top,
+          paddingHorizontal: DRAWER_EDGE + DRAWER_ROW_PAD_X,
+          paddingBottom: HEADER_PAD_BOTTOM,
+        }}
       >
-        <View style={styles.row}>
-          <View accessible accessibilityLabel="Pearl" style={styles.logo}>
+        <View
+          className="flex-row items-center justify-between"
+          style={{ minHeight: HEADER_CONTROL_SIZE }}
+        >
+          <View
+            accessible
+            accessibilityLabel="Pearl"
+            className="items-center justify-center"
+            style={{
+              width: HEADER_CONTROL_SIZE,
+              height: HEADER_CONTROL_SIZE,
+            }}
+          >
             <PearlIcon size={26} color={foregroundColor} />
           </View>
 
@@ -160,34 +176,3 @@ export function DrawerNavHeader() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-    elevation: 10,
-  },
-  maskRoot: {
-    flex: 1,
-    backgroundColor: "transparent",
-  },
-  wrap: {
-    paddingHorizontal: DRAWER_EDGE + DRAWER_ROW_PAD_X,
-    paddingBottom: HEADER_PAD_BOTTOM,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: HEADER_CONTROL_SIZE,
-  },
-  logo: {
-    width: HEADER_CONTROL_SIZE,
-    height: HEADER_CONTROL_SIZE,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

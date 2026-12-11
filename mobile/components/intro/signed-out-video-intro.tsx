@@ -59,6 +59,15 @@ function consumeReveal(): void {
 
 type Phase = "black" | "line" | "hold" | "cross" | "settled";
 
+const CAPABLE_LINE_STYLE: TextStyle = {
+  color: "white",
+  fontSize: 20,
+  lineHeight: 26,
+  fontWeight: "500",
+  textAlign: "center",
+  letterSpacing: -0.3,
+};
+
 /**
  * Same motion as chat `StreamingWord`: opacity 0→1 + light rise.
  */
@@ -230,27 +239,27 @@ export function SignInGateReveal({
     phase === "line" || phase === "hold" || phase === "cross";
 
   return (
-    <View style={styles.root}>
-      <View style={styles.blackField} />
+    <View className="flex-1 bg-black">
+      <View className="absolute inset-0 bg-black" />
 
       <Animated.View
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, restStyle]}
       >
         {showVideoLayer ? (
-          <View style={styles.filmHost}>
+          <View className="absolute inset-0 bg-black">
             {!firstFrame || reduceMotion === true ? (
               <Image
                 accessibilityIgnoresInvertColors
                 source={INTRO_POSTER}
-                style={styles.film}
+                style={StyleSheet.absoluteFill}
                 contentFit="cover"
               />
             ) : null}
             {reduceMotion === true ? null : (
               <VideoView
                 player={player}
-                style={styles.film}
+                style={StyleSheet.absoluteFill}
                 contentFit="cover"
                 nativeControls={false}
                 fullscreenOptions={{ enable: false }}
@@ -265,10 +274,18 @@ export function SignInGateReveal({
       {showLine ? (
         <Animated.View
           pointerEvents="none"
-          style={[StyleSheet.absoluteFill, styles.lineWrap, lineStyle]}
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              alignItems: "center",
+              justifyContent: "center",
+              paddingHorizontal: 28,
+            },
+            lineStyle,
+          ]}
         >
           <Text
-            style={styles.capableLine}
+            style={CAPABLE_LINE_STYLE}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.75}
@@ -278,7 +295,7 @@ export function SignInGateReveal({
                 <CapableWord
                   key={`cw-${idx}`}
                   word={word}
-                  style={styles.capableLine}
+                  style={CAPABLE_LINE_STYLE}
                   fade
                 />
               ) : null,
@@ -294,21 +311,24 @@ export function SignInGateReveal({
         <SafeAreaView
           // Email: no bottom inset — sticky Continue owns keyboard + home-indicator clearance.
           edges={showMark ? undefined : ["top", "left", "right"]}
-          style={[styles.chrome, !showMark ? styles.chromeEmail : null]}
+          className={showMark ? "flex-1 pb-3" : "flex-1 pb-0"}
           pointerEvents="box-none"
         >
           {showMark ? (
-            <View style={styles.brandBlock} accessibilityRole="header">
+            <View
+              className="min-h-0 flex-1 items-center justify-center px-9"
+              accessibilityRole="header"
+            >
               <View
                 accessible
                 accessibilityLabel="Pearl"
-                style={styles.brandMark}
+                className="items-center justify-center"
               >
-                <PearlIcon size={56} color="#FFFFFF" />
+                <PearlIcon size={56} color="white" />
               </View>
             </View>
           ) : null}
-          <View style={showMark ? undefined : styles.chromeFill}>
+          <View className={showMark ? undefined : "min-h-0 flex-1"}>
             {children}
           </View>
         </SafeAreaView>
@@ -316,56 +336,3 @@ export function SignInGateReveal({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "#000",
-  },
-  blackField: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "#000",
-  },
-  filmHost: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "#000",
-  },
-  film: {
-    ...StyleSheet.absoluteFill,
-  },
-  lineWrap: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 28,
-  },
-  capableLine: {
-    color: "rgba(255,255,255,0.96)",
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: "500",
-    textAlign: "center",
-    letterSpacing: -0.3,
-  },
-  chrome: {
-    flex: 1,
-    paddingBottom: 12,
-  },
-  chromeEmail: {
-    paddingBottom: 0,
-  },
-  chromeFill: {
-    flex: 1,
-    minHeight: 0,
-  },
-  brandBlock: {
-    flex: 1,
-    minHeight: 0,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 36,
-  },
-  brandMark: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

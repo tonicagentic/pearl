@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -104,17 +104,57 @@ export function FinancesReconcilePanel({
     queryFn: fetchFinanceBills,
     staleTime: 60_000 });
 
+  const staleRef = useRef({
+    accounts: false,
+    categories: false,
+    bills: false,
+    uncleared: false });
+  const {
+    isStale: accountsStale,
+    isFetching: accountsFetching,
+    refetch: refetchAccounts } = accountsQuery;
+  const {
+    isStale: categoriesStale,
+    isFetching: categoriesFetching,
+    refetch: refetchCategories } = categoriesQuery;
+  const {
+    isStale: billsStale,
+    isFetching: billsFetching,
+    refetch: refetchBills } = billsQuery;
+  const {
+    isStale: unclearedStale,
+    isFetching: unclearedFetching,
+    refetch: refetchUncleared } = unclearedQuery;
+
+  useEffect(() => {
+    staleRef.current = {
+      accounts: accountsStale && !accountsFetching,
+      categories: categoriesStale && !categoriesFetching,
+      bills: billsStale && !billsFetching,
+      uncleared: unclearedStale && !unclearedFetching };
+  }, [
+    accountsStale,
+    accountsFetching,
+    categoriesStale,
+    categoriesFetching,
+    billsStale,
+    billsFetching,
+    unclearedStale,
+    unclearedFetching ]);
+
   useFocusEffect(
     useCallback(() => {
-      void accountsQuery.refetch();
-      void categoriesQuery.refetch();
-      void billsQuery.refetch();
-      if (effectiveAccountId) void unclearedQuery.refetch();
+      if (staleRef.current.accounts) void refetchAccounts();
+      if (staleRef.current.categories) void refetchCategories();
+      if (staleRef.current.bills) void refetchBills();
+      if (effectiveAccountId && staleRef.current.uncleared) {
+        void refetchUncleared();
+      }
     }, [
-      accountsQuery.refetch,
-      categoriesQuery.refetch,
-      billsQuery.refetch,
-      unclearedQuery.refetch,
+      refetchAccounts,
+      refetchCategories,
+      refetchBills,
+      refetchUncleared,
       effectiveAccountId ]),
   );
 

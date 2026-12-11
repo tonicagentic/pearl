@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from "react";
-import { Pressable, StyleSheet, View, useColorScheme } from "react-native";
+import { Pressable, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import { runOnJS } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -145,9 +145,17 @@ export function HomeTabBarScrim({
   const height = lead + solidHeight;
 
   return (
-    <View pointerEvents="none" style={[styles.scrim, { height }]}>
+    <View
+      pointerEvents="none"
+      className="absolute inset-x-0 bottom-0 z-[15]"
+      style={{ height }}
+    >
       {lead > 0 ? (
-        <Svg width="100%" height={lead} style={styles.scrimFade}>
+        <Svg
+          width="100%"
+          height={lead}
+          style={{ position: "absolute", top: 0, left: 0, right: 0 }}
+        >
           <Defs>
             <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={background} stopOpacity="0" />
@@ -160,10 +168,8 @@ export function HomeTabBarScrim({
       ) : null}
       {/* Solid under icons + home indicator so list text cannot show through. */}
       <View
-        style={[
-          styles.scrimSolid,
-          { height: solidHeight, backgroundColor: background },
-        ]}
+        className="absolute inset-x-0 bottom-0"
+        style={{ height: solidHeight, backgroundColor: background }}
       />
     </View>
   );
@@ -182,11 +188,8 @@ export function HomeTabBar({
   readonly onSelectTab?: (key: HomeOverviewPage) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const scheme = useColorScheme();
   const background = usePearlScreenBackground();
   const { page } = useHomeOverview();
-  const pill =
-    scheme === "dark" ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.08)";
   const paddingBottom = Math.max(insets.bottom, 8);
 
   const selectTab = useCallback(
@@ -205,19 +208,25 @@ export function HomeTabBar({
     <>
       <View
         pointerEvents={suppressed ? "none" : "box-none"}
-        style={[
-          styles.bar,
-          {
-            paddingBottom,
-            opacity: suppressed ? 0 : 1,
-            backgroundColor: background,
-          },
-        ]}
+        className="absolute inset-x-0 bottom-0 z-20"
+        style={{
+          paddingBottom,
+          opacity: suppressed ? 0 : 1,
+          backgroundColor: background,
+        }}
         accessibilityElementsHidden={suppressed}
         importantForAccessibility={suppressed ? "no-hide-descendants" : "auto"}
         testID="home-tab-bar"
       >
-        <WalkthroughHost id="carousel" style={styles.row}>
+        <WalkthroughHost
+          id="carousel"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-evenly",
+            height: HOME_TAB_BAR_ROW,
+          }}
+        >
           {TABS.map((tab) => {
             const selected = page === tab.key;
             return (
@@ -227,14 +236,14 @@ export function HomeTabBar({
                 accessibilityLabel={tab.label}
                 accessibilityState={{ selected }}
                 onPress={() => selectTab(tab.key)}
-                style={styles.hit}
+                className="min-h-11 min-w-16 items-center justify-center"
               >
                 <View
-                  style={[
-                    styles.pill,
-                    selected ? { backgroundColor: pill } : null,
-                    { opacity: selected ? 1 : 0.5 },
-                  ]}
+                  className={
+                    selected
+                      ? "h-9 min-w-12 items-center justify-center rounded-[18px] bg-foreground/10 px-3.5"
+                      : "h-9 min-w-12 items-center justify-center rounded-[18px] px-3.5 opacity-50"
+                  }
                 >
                   <Icon as={tab.Icon} size={22} className="text-foreground" />
                 </View>
@@ -274,52 +283,3 @@ export function PersistentTabBar() {
     <HomeTabBar suppressed={keyboardOpen} onSelectTab={selectTab} />
   );
 }
-
-const styles = StyleSheet.create({
-  scrim: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 15,
-  },
-  scrimFade: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  scrimSolid: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  bar: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 20,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-evenly",
-    height: HOME_TAB_BAR_ROW,
-  },
-  hit: {
-    minWidth: 64,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pill: {
-    minWidth: 48,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 14,
-  },
-});

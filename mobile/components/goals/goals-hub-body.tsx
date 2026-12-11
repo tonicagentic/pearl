@@ -1,13 +1,11 @@
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   LayoutAnimation,
   Platform,
   Pressable,
-  StyleSheet,
   UIManager,
-  useColorScheme,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -20,8 +18,11 @@ import {
 } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
@@ -32,6 +33,10 @@ import {
   type GoalDto,
 } from "@/src/goals-client";
 import { useNetworkStatus } from "@/src/network-status";
+import {
+  isRetryableMutationError,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 import {
   DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
@@ -85,20 +90,12 @@ export function GoalsHubBody({
 } = {}) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const scheme = useColorScheme();
-  const cardColor = useCSSVariable("--color-card") as string | undefined;
-  const cardStyle = useMemo(
-    () => [
-      scheme === "dark" ? styles.cardShadow : null,
-      { backgroundColor: cardColor ?? "#212020" },
-    ],
-    [cardColor, scheme],
-  );
 
   const goalsQuery = useQuery({
     queryKey: queryKeys.goals,
@@ -106,10 +103,14 @@ export function GoalsHubBody({
     staleTime: DOMAIN_LIST_STALE_MS,
   });
 
+  const { isStale: goalsIsStale, refetch: refetchGoals } = goalsQuery;
+
   useFocusEffect(
     useCallback(() => {
-      void goalsQuery.refetch();
-    }, [goalsQuery.refetch]),
+      if (goalsIsStale) {
+        void refetchGoals();
+      }
+    }, [goalsIsStale, refetchGoals]),
   );
 
   const goals = goalsQuery.data ?? null;
@@ -170,14 +171,35 @@ export function GoalsHubBody({
       setBusyId(goal.id);
       setActionError(null);
       const nextStatus = goal.status === "done" ? "active" : "done";
-      const optimistic: GoalDto = { ...goal, status: nextStatus };
+      const optimistic: GoalDto = {
+        ...goal,
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      };
       patchGoal(optimistic);
+      if (offline) {
+        enqueueMutation({
+          kind: "goal:update",
+          id: goal.id,
+          payload: { status: nextStatus },
+        });
+        setBusyId(null);
+        return;
+      }
       try {
         await updateMutation.mutateAsync({
           goalId: goal.id,
           input: { status: nextStatus },
         });
       } catch (cause) {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({
+            kind: "goal:update",
+            id: goal.id,
+            payload: { status: nextStatus },
+          });
+          return;
+        }
         patchGoal(goal);
         if (showQueryErrorBanner(offline, cause)) {
           setActionError(
@@ -188,7 +210,7 @@ export function GoalsHubBody({
         setBusyId(null);
       }
     },
-    [offline, patchGoal, updateMutation],
+    [enqueueMutation, offline, patchGoal, updateMutation],
   );
 
   const deleteGoal = useCallback(
@@ -199,9 +221,18 @@ export function GoalsHubBody({
         queryKeys.goals,
       );
       removeGoal(goal.id);
+      if (offline) {
+        enqueueMutation({ kind: "goal:delete", id: goal.id });
+        setBusyId(null);
+        return;
+      }
       try {
         await deleteMutation.mutateAsync(goal.id);
       } catch (cause) {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({ kind: "goal:delete", id: goal.id });
+          return;
+        }
         if (snapshot) {
           queryClient.setQueryData(queryKeys.goals, snapshot);
         }
@@ -214,7 +245,7 @@ export function GoalsHubBody({
         setBusyId(null);
       }
     },
-    [deleteMutation, offline, queryClient, removeGoal],
+    [deleteMutation, enqueueMutation, offline, queryClient, removeGoal],
   );
 
   const confirmDelete = useCallback(
@@ -306,6 +337,13 @@ export function GoalsHubBody({
     return rows;
   }, [active, bannerError, done]);
 
+  const handleOpenGoal = useCallback(
+    (goalId: string) => {
+      router.push(goalHref(goalId));
+    },
+    [goalHref],
+  );
+
   const renderHubRow = useCallback(
     ({ item }: { item: GoalsHubRow }) => {
       switch (item.type) {
@@ -322,24 +360,24 @@ export function GoalsHubBody({
           );
         case "tracking-empty":
           return (
-            <Text variant="body" tone="muted" className="mb-7 px-1">
-              Nothing is being tracked yet
-            </Text>
+            <EmptyState
+              text="Nothing is being tracked yet"
+              className="mb-4 px-1 py-4"
+            />
           );
         case "active":
         case "done":
           return (
             <View
-              className={`rounded-2xl border border-border/70 ${
+              className={`rounded-2xl border border-border/70 bg-card shadow-sm ${
                 item.index === item.total - 1 ? "mb-7" : "mb-2"
               }`}
-              style={cardStyle}
             >
               <GoalRow
                 goal={item.goal}
                 busy={busyId === item.goal.id}
-                onOpen={() => router.push(goalHref(item.goal.id))}
-                onMore={() => openGoalMenu(item.goal)}
+                onOpen={handleOpenGoal}
+                onMore={openGoalMenu}
               />
             </View>
           );
@@ -351,11 +389,27 @@ export function GoalsHubBody({
           return null;
       }
     },
-    [busyId, cardStyle, goalHref, goalsQuery, openGoalMenu],
+    [busyId, goalsQuery, handleOpenGoal, openGoalMenu],
   );
 
+  const showOfflineEmpty = offline && goals === null && !goalsQuery.isFetching;
+
+  if (showOfflineEmpty) {
+    return (
+      <View className={scrollable ? "flex-1 px-5 pt-2" : undefined}>
+        <OfflineBanner compact className="px-0" />
+        <ErrorState variant="offline" compact className="mt-2" />
+      </View>
+    );
+  }
+
   if (goals === null && goalsQuery.isPending) {
-    return <ActivityIndicator color={placeholderColor ?? undefined} />;
+    return (
+      <View className={scrollable ? "flex-1 items-center justify-center" : "py-6"}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        <ActivityIndicator color={placeholderColor ?? undefined} />
+      </View>
+    );
   }
 
   if (scrollable) {
@@ -376,6 +430,7 @@ export function GoalsHubBody({
         }}
         estimatedItemSize={64}
         recycleItems
+        ListHeaderComponent={<OfflineBanner compact className="px-0 pb-3" />}
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingBottom:
@@ -390,6 +445,7 @@ export function GoalsHubBody({
 
   return (
     <>
+      <OfflineBanner compact className="px-0 pb-3" />
       {hubRows.map((row, index) => (
         <View key={`${row.type}-${index}`}>{renderHubRow({ item: row })}</View>
       ))}
@@ -397,7 +453,7 @@ export function GoalsHubBody({
   );
 }
 
-function GoalRow({
+const GoalRow = memo(function GoalRow({
   goal,
   busy,
   onOpen,
@@ -405,8 +461,8 @@ function GoalRow({
 }: {
   readonly goal: GoalDto;
   readonly busy: boolean;
-  readonly onOpen: () => void;
-  readonly onMore: () => void;
+  readonly onOpen: (goalId: string) => void;
+  readonly onMore: (goal: GoalDto) => void;
 }) {
   const done = goal.status === "done";
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
@@ -419,7 +475,7 @@ function GoalRow({
         accessibilityRole="button"
         accessibilityLabel={`Open ${goal.title}`}
         className="min-w-0 flex-1 active:opacity-80"
-        onPress={onOpen}
+        onPress={() => onOpen(goal.id)}
       >
         <Text
           variant="body"
@@ -434,7 +490,7 @@ function GoalRow({
         accessibilityLabel="Goal options"
         disabled={busy}
         className="-mr-1 h-8 w-8 items-center justify-center rounded-full active:bg-muted"
-        onPress={onMore}
+        onPress={() => onMore(goal)}
       >
         {busy ? (
           <ActivityIndicator
@@ -450,14 +506,4 @@ function GoalRow({
       </Pressable>
     </View>
   );
-}
-
-const styles = StyleSheet.create({
-  cardShadow: {
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
-    elevation: 4,
-  },
 });

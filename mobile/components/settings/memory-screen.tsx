@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -10,6 +10,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   addMemory,
@@ -48,29 +49,36 @@ export function MemoryScreen() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
+  const loadSeqRef = useRef(0);
+
+  const loadMemories = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setRetrying(true);
+    try {
+      const next = await fetchMemories();
+      if (loadSeqRef.current !== seq) return;
+      setSnapshot(next);
+      setError(null);
+    } catch (cause) {
+      if (loadSeqRef.current !== seq) return;
+      setError(
+        cause instanceof Error ? cause.message : "Could not load memory.",
+      );
+    } finally {
+      if (loadSeqRef.current === seq) setRetrying(false);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      let cancelled = false;
-      void (async () => {
-        try {
-          const next = await fetchMemories();
-          if (cancelled) return;
-          setSnapshot(next);
-          setError(null);
-        } catch (cause) {
-          if (cancelled) return;
-          setError(
-            cause instanceof Error ? cause.message : "Could not load memory.",
-          );
-        }
-      })();
+      void loadMemories();
       return () => {
-        cancelled = true;
+        loadSeqRef.current += 1;
       };
-    }, []),
+    }, [loadMemories]),
   );
 
   const run = async (action: () => Promise<MemorySnapshot>) => {
@@ -147,7 +155,7 @@ export function MemoryScreen() {
         </SettingsFormText>
       }
     >
-      {error ? (
+      {error && snapshot !== null ? (
         <SettingsFormText tone="destructive">{error}</SettingsFormText>
       ) : null}
 
@@ -174,7 +182,15 @@ export function MemoryScreen() {
 
       {snapshot === null && !error ? (
         <LoadingCenter />
-      ) : snapshot === null ? null : entries.length === 0 ? (
+      ) : snapshot === null ? (
+        <ErrorState
+          compact
+          title="Could not load memories"
+          message={error ?? "Could not load memory."}
+          onRetry={() => void loadMemories()}
+          retrying={retrying}
+        />
+      ) : entries.length === 0 ? (
         <SettingsFormText tone="secondary">
           No memories yet. Add one above, or ask Pearl to remember a preference
           in chat.

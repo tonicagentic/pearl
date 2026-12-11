@@ -45,6 +45,12 @@ jest.mock("@/components/settings/sheet-scaffold", () => {
   };
 });
 
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { IconButton } from "@/components/ui/icon-button";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Section } from "@/components/ui/section";
@@ -55,6 +61,7 @@ import {
   SettingsPicker,
   SettingsSecureField,
 } from "@/components/ui/settings-form";
+import { TextField } from "@/components/ui/text-field";
 import { TaskCard } from "@/components/assistant-ui/elements/task-card";
 import { Text } from "@/components/ui/text";
 
@@ -150,6 +157,88 @@ describe("shared UI primitives", () => {
       />,
     );
     expect(getByTestId("e2e-current-password")).toBeTruthy();
+  });
+
+  test("Card and Badge render content", async () => {
+    const { getByText } = await render(
+      <Card>
+        <Badge label="Synced" tone="success" />
+      </Card>,
+    );
+    expect(getByText("Synced")).toBeTruthy();
+  });
+
+  test("Button supports destructive variant and triggers onPress", async () => {
+    const onPress = jest.fn();
+    const { getByRole } = await render(
+      <Button
+        label="Delete"
+        variant="destructive"
+        size="sm"
+        onPress={onPress}
+      />,
+    );
+    fireEvent.press(getByRole("button", { name: "Delete" }));
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  test("IconButton exposes accessibilityLabel and handles press", async () => {
+    const onPress = jest.fn();
+    const { getByRole } = await render(
+      <IconButton
+        label="Close sheet"
+        variant="muted"
+        shape="circle"
+        size="sm"
+        onPress={onPress}
+      />,
+    );
+    fireEvent.press(getByRole("button", { name: "Close sheet" }));
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  test("TextField renders label and error copy", async () => {
+    const { getByText } = await render(
+      <TextField
+        label="Title"
+        error="Required"
+        multiline
+        value=""
+        onChangeText={() => {}}
+      />,
+    );
+    expect(getByText("Title")).toBeTruthy();
+    expect(getByText("Required")).toBeTruthy();
+  });
+
+  test("EmptyState renders hub variant with title, description, and CTA", async () => {
+    const onPress = jest.fn();
+    const { getByText, getByRole } = await render(
+      <EmptyState
+        title="No projects yet"
+        description="Create your first project."
+        action={{ label: "New Project", onPress }}
+      />,
+    );
+    expect(getByText("No projects yet")).toBeTruthy();
+    expect(getByText("Create your first project.")).toBeTruthy();
+    fireEvent.press(getByRole("button", { name: "New Project" }));
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  test("ErrorState renders retry button and alert role", async () => {
+    const onRetry = jest.fn();
+    const { getByRole, getByText } = await render(
+      <ErrorState
+        title="Could not load"
+        message="Server unavailable"
+        onRetry={onRetry}
+      />,
+    );
+    expect(getByRole("alert")).toBeTruthy();
+    expect(getByText("Server unavailable")).toBeTruthy();
+    fireEvent.press(getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });
 

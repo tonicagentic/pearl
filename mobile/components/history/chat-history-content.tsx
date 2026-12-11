@@ -63,6 +63,7 @@ import type { ThreadTraceEvent } from "@/src/thread-trace";
 import { useStackSearch } from "@/src/use-stack-search";
 
 const SEARCH_DEBOUNCE_MS = 250;
+const FOCUS_RELOAD_MIN_INTERVAL_MS = 10_000;
 
 /**
  * Shared history list body for the `/history` route and the swipe sidebar.
@@ -119,8 +120,15 @@ export function ChatHistoryContent({
   const drawerBackground = usePearlDrawerBackground();
   const listBackground = isDrawer ? drawerBackground : pageBackground;
 
+  const lastFocusReloadAtRef = useRef(0);
+
   useFocusEffect(
     useCallback(() => {
+      const now = Date.now();
+      if (now - lastFocusReloadAtRef.current < FOCUS_RELOAD_MIN_INTERVAL_MS) {
+        return;
+      }
+      lastFocusReloadAtRef.current = now;
       void reloadChats({ silent: true });
     }, [reloadChats]),
   );
@@ -444,31 +452,83 @@ export function ChatHistoryListAndroid({
     }, [queryClient]),
   );
 
-  const openChatActions = (chat: ChatListItem) => {
-    const projectId = chat.projectId ?? null;
-    Alert.alert(chat.title, undefined, [
-      { text: "Rename", onPress: () => actions.onRename(chat) },
-      { text: "View cost", onPress: () => actions.onViewCost(chat) },
-      {
-        text: projectId ? "Move to project" : "Add to project",
-        onPress: () => actions.onMoveToProject(chat),
-      },
-      ...(projectId
-        ? [
-            {
-              text: "Remove from project",
-              onPress: () => actions.onRemoveFromProject(chat),
-            },
-          ]
-        : []),
-      {
-        text: "Delete",
-        style: "destructive" as const,
-        onPress: () => actions.onDelete(chat),
-      },
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  };
+  const openChatActions = useCallback(
+    (chat: ChatListItem) => {
+      const projectId = chat.projectId ?? null;
+      Alert.alert(chat.title, undefined, [
+        { text: "Rename", onPress: () => actions.onRename(chat) },
+        { text: "View cost", onPress: () => actions.onViewCost(chat) },
+        {
+          text: projectId ? "Move to project" : "Add to project",
+          onPress: () => actions.onMoveToProject(chat),
+        },
+        ...(projectId
+          ? [
+              {
+                text: "Remove from project",
+                onPress: () => actions.onRemoveFromProject(chat),
+              },
+            ]
+          : []),
+        {
+          text: "Delete",
+          style: "destructive" as const,
+          onPress: () => actions.onDelete(chat),
+        },
+        { text: "Cancel", style: "cancel" as const },
+      ]);
+    },
+    [actions],
+  );
+
+  const renderChatItem = useCallback(
+    ({ item: chat }: { item: ChatListItem }) => {
+      const open = () => {
+        void selectChat(chat.id).then((selected) => {
+          if (selected) onOpenChat(chat.id);
+        });
+      };
+      if (isDrawer) {
+        return (
+          <DrawerChatRow
+            chat={chat}
+            selected={activeChatId === chat.id}
+            mutedDot={mutedDot}
+            onPress={open}
+            onLongPress={() => openChatActions(chat)}
+          />
+        );
+      }
+      return (
+        <HistoryChatRowAndroid
+          chat={chat}
+          selected={activeChatId === chat.id}
+          mutedDot={mutedDot}
+          projectName={
+            chat.projectId
+              ? (projectNames.get(chat.projectId) ?? "Project")
+              : null
+          }
+          onPress={open}
+          onLongPress={() => openChatActions(chat)}
+        />
+      );
+    },
+    [
+      activeChatId,
+      isDrawer,
+      mutedDot,
+      onOpenChat,
+      openChatActions,
+      projectNames,
+      selectChat,
+    ],
+  );
+
+  const listExtraData = useMemo(
+    () => ({ activeChatId, projectNames, mutedDot }),
+    [activeChatId, projectNames, mutedDot],
+  );
 
   const emptyLabel = search.active
     ? search.loading
@@ -498,7 +558,7 @@ export function ChatHistoryListAndroid({
         onScroll={onScroll}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
-        extraData={`${activeChatId}:${search.active}:${rows.map((chat) => chat.presence ?? (chat.waitingForInput ? "waiting" : "idle")).join("")}`}
+        extraData={listExtraData}
         keyExtractor={(chat) => chat.id}
         ItemSeparatorComponent={
           isDrawer
@@ -575,38 +635,7 @@ export function ChatHistoryListAndroid({
             ) : null}
           </>
         }
-        renderItem={({ item: chat }) => {
-          const open = () => {
-            void selectChat(chat.id).then((selected) => {
-              if (selected) onOpenChat(chat.id);
-            });
-          };
-          if (isDrawer) {
-            return (
-              <DrawerChatRow
-                chat={chat}
-                selected={activeChatId === chat.id}
-                mutedDot={mutedDot}
-                onPress={open}
-                onLongPress={() => openChatActions(chat)}
-              />
-            );
-          }
-          return (
-            <HistoryChatRowAndroid
-              chat={chat}
-              selected={activeChatId === chat.id}
-              mutedDot={mutedDot}
-              projectName={
-                chat.projectId
-                  ? (projectNames.get(chat.projectId) ?? "Project")
-                  : null
-              }
-              onPress={open}
-              onLongPress={() => openChatActions(chat)}
-            />
-          );
-        }}
+        renderItem={renderChatItem}
       />
     </View>
   );

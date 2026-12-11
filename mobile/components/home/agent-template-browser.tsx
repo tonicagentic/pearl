@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { BotIcon } from "lucide-react-native";
-import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { SearchField } from "@/components/ui/text-field";
 import {
   AGENT_INTEGRATION_LABELS,
   type AgentIntegrationId,
@@ -37,9 +32,6 @@ export function AgentTemplateList({
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
 
   const reload = useCallback(() => {
     void fetchAgentTemplates(projectId ? { projectId } : undefined)
@@ -107,11 +99,9 @@ export function AgentTemplateList({
         ))}
       </View>
 
-      <TextInput
-        className="min-h-11 rounded-lg border border-border bg-card px-3 text-foreground"
+      <SearchField
         onChangeText={setQuery}
         placeholder="Search by name or description"
-        placeholderTextColor={placeholderColor}
         value={query}
       />
 

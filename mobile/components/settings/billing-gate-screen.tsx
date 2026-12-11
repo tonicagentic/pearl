@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 
 import { AppleSubscriptionDisclosure } from "@/components/billing/apple-subscription-disclosure";
 import { Button } from "@/components/ui/button";
@@ -120,7 +120,7 @@ export function BillingGateScreen({
   };
 
   return (
-    <View style={styles.container}>
+    <View className="flex-1 justify-center gap-4 px-6">
       {trialEnded ? (
         <>
           <Text variant="title">Monthly allowance used</Text>
@@ -194,7 +194,7 @@ export function BillingGateScreen({
             </>
           ) : null}
           {polling ? (
-            <View style={styles.row}>
+            <View className="flex-row items-center gap-2">
               <ActivityIndicator />
               <Text
                 accessibilityLabel={
@@ -226,17 +226,3 @@ export function BillingGateScreen({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: "center",
-    gap: 16,
-    paddingHorizontal: 24,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-});

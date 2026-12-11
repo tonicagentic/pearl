@@ -12,8 +12,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Sharing from "expo-sharing";
 import { EllipsisIcon, FileIcon, ShareIcon } from "lucide-react-native";
 
+import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -54,16 +56,15 @@ export function LibraryArtifactEditor({
   const [content, setContent] = useState("");
   const [baseline, setBaseline] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [projectLinks, setProjectLinks] = useState<
     readonly ProjectArtifactLinkDto[]
   >([]);
 
   const contentRef = useRef(content);
   const baselineRef = useRef(baseline);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savingRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     contentRef.current = content;
@@ -72,15 +73,13 @@ export function LibraryArtifactEditor({
     baselineRef.current = baseline;
   }, [baseline]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
+  const loadArtifact = useCallback(
+    async (seq: number) => {
       try {
         if (!editable) {
-          if (!cancelled) {
-            setLoaded(true);
-            setError("This file type opens via share, not the in-app editor.");
-          }
+          if (loadSeqRef.current !== seq) return;
+          setLoaded(true);
+          setError("This file type opens via share, not the in-app editor.");
           return;
         }
         const [text, library] = await Promise.all([
@@ -91,78 +90,84 @@ export function LibraryArtifactEditor({
             staleTime: 60_000,
           }),
         ]);
-        if (!cancelled) {
-          setContent(text);
-          setBaseline(text);
-          contentRef.current = text;
-          baselineRef.current = text;
-          setProjectLinks(
-            library.projectLinks.filter((link) => link.pathname === pathname),
-          );
-          setLoaded(true);
-          setError(null);
-        }
+        if (loadSeqRef.current !== seq) return;
+        setContent(text);
+        setBaseline(text);
+        contentRef.current = text;
+        baselineRef.current = text;
+        setProjectLinks(
+          library.projectLinks.filter((link) => link.pathname === pathname),
+        );
+        setLoaded(true);
+        setError(null);
       } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error ? cause.message : "Failed to load file.",
-          );
-          setLoaded(true);
-        }
+        if (loadSeqRef.current !== seq) return;
+        setError(
+          cause instanceof Error ? cause.message : "Failed to load file.",
+        );
+      } finally {
+        if (loadSeqRef.current === seq) setReloading(false);
       }
-    })();
+    },
+    [editable, pathname, queryClient],
+  );
+
+  const reload = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    setReloading(true);
+    void loadArtifact(seq);
+  }, [loadArtifact]);
+
+  useEffect(() => {
+    const seq = ++loadSeqRef.current;
+    void loadArtifact(seq);
     return () => {
-      cancelled = true;
+      loadSeqRef.current += 1;
     };
-  }, [editable, pathname, queryClient]);
+  }, [loadArtifact]);
 
   const isDirty = baseline !== null && content !== baseline;
 
-  const persistNow = useCallback(async () => {
-    if (!editable || savingRef.current) return;
-    const sent = contentRef.current;
-    if (baselineRef.current === null || sent === baselineRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
-    try {
-      await saveArtifactText(pathname, sent);
-      setBaseline(sent);
-      baselineRef.current = sent;
-      void queryClient.invalidateQueries({ queryKey: queryKeys.library });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save file.");
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }, [editable, pathname, queryClient]);
+  const isArtifactDirty = useCallback(
+    () =>
+      editable &&
+      baselineRef.current !== null &&
+      contentRef.current !== baselineRef.current,
+    [editable],
+  );
 
-  const scheduleSave = useCallback(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      void persistNow();
-    }, SAVE_DEBOUNCE_MS);
-  }, [persistNow]);
-
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
+  const { saving, scheduleSave } = useAutosaveDocument({
+    documentKey: pathname,
+    debounceMs: SAVE_DEBOUNCE_MS,
+    isDirty: isArtifactDirty,
+    onSave: async ({ isCurrent }) => {
+      const sent = contentRef.current;
+      if (isCurrent()) setError(null);
+      try {
+        await saveArtifactText(pathname, sent);
+        if (isCurrent()) {
+          setBaseline(sent);
+          baselineRef.current = sent;
+        }
+        void queryClient.invalidateQueries({ queryKey: queryKeys.library });
+        return true;
+      } catch (cause) {
+        if (isCurrent()) {
+          setError(
+            cause instanceof Error ? cause.message : "Could not save file.",
+          );
+        }
+        return false;
       }
-      if (
-        editable &&
-        baselineRef.current !== null &&
-        contentRef.current !== baselineRef.current
-      ) {
-        void saveArtifactText(pathname, contentRef.current).then(() => {
+    },
+    onUnmountSave: () => {
+      void saveArtifactText(pathname, contentRef.current)
+        .then(() => {
           void queryClient.invalidateQueries({ queryKey: queryKeys.library });
-        });
-      }
-    };
-  }, [editable, pathname, queryClient]);
+        })
+        .catch(() => {});
+    },
+  });
 
   const onChangeMarkdown = useCallback(
     (next: string) => {
@@ -266,6 +271,19 @@ export function LibraryArtifactEditor({
         ? "Unsaved"
         : null;
 
+  if (!loaded && error) {
+    return (
+      <ScreenChrome title={basename} leading="back" contentPaddingTop={0}>
+        <ErrorState
+          title="Could not load file"
+          message={error}
+          onRetry={reload}
+          retrying={reloading}
+        />
+      </ScreenChrome>
+    );
+  }
+
   if (!loaded) {
     return (
       <ScreenChrome title={basename} leading="back" contentPaddingTop={0}>
@@ -300,6 +318,7 @@ export function LibraryArtifactEditor({
 
         {editable ? (
           <MarkdownRichEditor
+            key={pathname}
             defaultValue={content}
             onChangeMarkdown={onChangeMarkdown}
             placeholder="File contents…"

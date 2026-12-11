@@ -29,7 +29,10 @@ import {
   HOME_TAB_BAR_FADE,
   HOME_TAB_BAR_ROW,
 } from "@/components/home/home-tab-bar";
+import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
@@ -190,6 +193,8 @@ export function FinancesHubBody({
   });
   const spendAccounts = accountsQuery.data?.accounts ?? [];
   const feeds = accountsQuery.data?.feeds ?? [];
+  const effectiveHasFeeds =
+    hasFeeds ?? (accountsQuery.data ? feeds.length > 0 : null);
 
   useEffect(() => {
     if (!accountsQuery.isSuccess) return;
@@ -218,13 +223,13 @@ export function FinancesHubBody({
   }, [accountsQuery]);
 
   useEffect(() => {
-    if (hasFeeds !== true) return;
+    if (effectiveHasFeeds !== true) return;
     if (feeds.length === 0) return;
     const timeoutId = setTimeout(() => scheduleOpenSync(feeds), 400);
     return () => clearTimeout(timeoutId);
     // Mount / first linked: deferred soft sync-all.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasFeeds]);
+  }, [effectiveHasFeeds]);
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financesMonth(year, month, spendAccountId || undefined),
@@ -236,10 +241,12 @@ export function FinancesHubBody({
       }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-    enabled: tab === "spend" && hasFeeds === true,
+    enabled: tab === "spend" && effectiveHasFeeds === true,
   });
 
   const summary = summaryQuery.data;
+  const showSummaryOfflineEmpty =
+    offline && summary === undefined && !summaryQuery.isFetching;
   const loading = summaryQuery.isPending && summary === undefined;
   const showError =
     showQueryErrorBanner(offline, summaryQuery.error) && !summary;
@@ -329,7 +336,37 @@ export function FinancesHubBody({
   const horizontalPad = scrollable ? 20 : 0;
   const bottomPad = 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
 
-  if (accountsQuery.isPending && hasFeeds === null) {
+  const accountsOfflineEmpty =
+    offline &&
+    !accountsQuery.data &&
+    effectiveHasFeeds === null &&
+    !accountsQuery.isFetching;
+
+  if (accountsOfflineEmpty) {
+    const offlineBody = (
+      <View style={{ gap: 12, paddingTop: 8 }}>
+        <OfflineBanner compact className="px-0" />
+        <ErrorState variant="offline" compact />
+      </View>
+    );
+    if (scrollable) {
+      return (
+        <ScrollView
+          style={{ flex: 1, backgroundColor }}
+          contentContainerStyle={{
+            paddingHorizontal: horizontalPad,
+            paddingBottom: bottomPad,
+          }}
+          contentInsetAdjustmentBehavior="automatic"
+        >
+          {offlineBody}
+        </ScrollView>
+      );
+    }
+    return offlineBody;
+  }
+
+  if (accountsQuery.isPending && !accountsQuery.data && effectiveHasFeeds === null) {
     const loadingBody = (
       <View style={{ paddingVertical: 40, alignItems: "center" }}>
         <ActivityIndicator />
@@ -355,7 +392,7 @@ export function FinancesHubBody({
     return loadingBody;
   }
 
-  if (hasFeeds === false) {
+  if (effectiveHasFeeds === false) {
     const onboard = (
       <FinancesOnboarding
         onComplete={() => {
@@ -398,6 +435,7 @@ export function FinancesHubBody({
         }}
       >
         <View style={{ paddingHorizontal: horizontalPad, paddingTop: 8 }}>
+          <OfflineBanner compact className="px-0" />
           {subnav}
         </View>
         <FinancesTransactionList
@@ -410,6 +448,7 @@ export function FinancesHubBody({
 
   const panels = (
     <>
+      <OfflineBanner compact className="px-0" />
       {subnav}
 
       {tab === "spend" ? (
@@ -556,20 +595,7 @@ export function FinancesHubBody({
             ))}
           </ScrollView>
 
-          {loading ? (
-            <View style={{ paddingVertical: 40, alignItems: "center" }}>
-              <ActivityIndicator />
-            </View>
-          ) : showError ? (
-            <Pressable onPress={() => void summaryQuery.refetch()}>
-              <Text variant="secondary" style={{ color: mutedColor }}>
-                {queryErrorMessage(
-                  summaryQuery.error,
-                  "Failed to load finances.",
-                )}
-              </Text>
-            </Pressable>
-          ) : summary ? (
+          {summary ? (
             <View style={{ gap: 20 }}>
               {(summary.inboxSpent ?? 0) > 0.0001 ? (
                 <View
@@ -680,6 +706,20 @@ export function FinancesHubBody({
                 onChanged={() => void summaryQuery.refetch()}
               />
             </View>
+          ) : showSummaryOfflineEmpty ? (
+            <ErrorState variant="offline" compact />
+          ) : loading ? (
+            <View style={{ paddingVertical: 40, alignItems: "center" }}>
+              <ActivityIndicator />
+            </View>
+          ) : showError ? (
+            <RetryBanner
+              message={queryErrorMessage(
+                summaryQuery.error,
+                "Failed to load finances.",
+              )}
+              onPress={() => void summaryQuery.refetch()}
+            />
           ) : summaryQuery.isFetching ? (
             <View style={{ paddingVertical: 40, alignItems: "center" }}>
               <ActivityIndicator />

@@ -1,18 +1,17 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Pressable,
-  StyleSheet,
-  Text,
   View,
   type GestureResponderEvent,
 } from "react-native";
-import type { LucideProps } from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
 
 import { Icon } from "@/components/ui/icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
 } from "@/components/ui/matrix-dot-loader";
+import { Text } from "@/components/ui/text";
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
@@ -23,10 +22,8 @@ import type { ChatListItem } from "@/src/chats-client";
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
 import {
   usePearlDrawerSelectedBackground,
-  usePearlForeground,
   usePearlPressWash,
 } from "@/src/navigation-theme";
-import { useCSSVariable } from "uniwind";
 
 /** Outer list / nav stack inset — pairs with row horizontal pad. */
 export const DRAWER_EDGE = 8;
@@ -37,8 +34,6 @@ export const DRAWER_ROW_MIN_HEIGHT = 44;
 export const DRAWER_ROW_RADIUS = 12;
 export const DRAWER_ICON_SLOT = 24;
 export const DRAWER_ICON_GAP = 12;
-
-type LucideIcon = ComponentType<LucideProps>;
 
 /**
  * Destination / action row (Home, Goals, …). Icon slot matches chat rows
@@ -55,7 +50,6 @@ export function DrawerLinkRow({
   readonly onPress: (event: GestureResponderEvent) => void;
   readonly selected?: boolean;
 }) {
-  const color = usePearlForeground();
   const pressWash = usePearlPressWash();
   const selectedBg = usePearlDrawerSelectedBackground();
   return (
@@ -64,22 +58,22 @@ export function DrawerLinkRow({
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.row,
-        {
-          backgroundColor: selected
-            ? selectedBg
-            : pressed
-              ? pressWash
-              : "transparent",
-        },
-      ]}
+      className="min-h-11 flex-row items-center gap-3 rounded-xl px-3 py-2.5"
+      style={({ pressed }) => ({
+        backgroundColor: selected
+          ? selectedBg
+          : pressed
+            ? pressWash
+            : "transparent",
+      })}
     >
-      <View style={styles.iconSlot}>
+      <View className="size-6 items-center justify-center">
         <Icon as={RowIcon} className="size-5 text-foreground" />
       </View>
       <Text
-        style={[styles.linkLabel, { color }]}
+        variant="label"
+        weight="medium"
+        className="shrink"
         numberOfLines={1}
       >
         {label}
@@ -118,10 +112,6 @@ export function DrawerChatRow({
   const when = formatChatUpdatedAt(chat.updatedAt);
   const selectedBg = usePearlDrawerSelectedBackground();
   const pressWash = usePearlPressWash();
-  const foreground = usePearlForeground();
-  const mutedForeground =
-    (useCSSVariable("--color-muted-foreground") as string | undefined) ??
-    "#8E8E93";
   const markColor =
     presence === "waiting"
       ? CHAT_PRESENCE_AMBER
@@ -137,37 +127,46 @@ export function DrawerChatRow({
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
-      style={({ pressed }) => [
-        styles.row,
-        {
-          backgroundColor: selected
-            ? selectedBg
-            : pressed
-              ? pressWash
-              : "transparent",
-        },
-      ]}
+      className="min-h-11 flex-row items-center gap-3 rounded-xl px-3 py-2.5"
+      style={({ pressed }) => ({
+        backgroundColor: selected
+          ? selectedBg
+          : pressed
+            ? pressWash
+            : "transparent",
+      })}
     >
-      <View style={styles.iconSlot}>
+      <View className="size-6 items-center justify-center">
         {presence === "working" ? (
-          <View style={styles.presenceInner}>
+          <View
+            className="items-center justify-center"
+            style={{
+              width: MATRIX_DOT_LOADER_SIZE,
+              height: MATRIX_DOT_LOADER_SIZE,
+            }}
+          >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
         ) : markColor ? (
           <View
-            style={[styles.presenceDot, { backgroundColor: markColor }]}
+            className="size-2 rounded-full"
+            style={{ backgroundColor: markColor }}
           />
         ) : null}
       </View>
       <Text
-        style={[styles.chatTitle, { color: foreground }]}
+        variant="body"
+        className="min-w-0 flex-1 shrink"
         numberOfLines={1}
       >
         {chat.title}
       </Text>
       {when ? (
         <Text
-          style={[styles.chatMeta, { color: mutedForeground }]}
+          variant="secondary"
+          tone="muted"
+          className="shrink-0"
+          style={{ fontVariant: ["tabular-nums"] }}
           numberOfLines={1}
         >
           {when}
@@ -188,12 +187,14 @@ export function DrawerSectionLabel({
   readonly actionAccessibilityLabel?: string;
   readonly onActionPress?: () => void;
 }) {
-  const mutedForeground =
-    (useCSSVariable("--color-muted-foreground") as string | undefined) ??
-    "#8E8E93";
   return (
-    <View style={styles.sectionLabelRow}>
-      <Text style={[styles.sectionLabel, { color: mutedForeground, flex: 1 }]}>
+    <View className="flex-row items-center pb-1 pr-3 pt-2.5">
+      <Text
+        variant="secondary"
+        tone="muted"
+        weight="semibold"
+        className="flex-1 px-3"
+      >
         {children}
       </Text>
       {actionLabel && onActionPress ? (
@@ -202,9 +203,9 @@ export function DrawerSectionLabel({
           accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
           hitSlop={8}
           onPress={onActionPress}
-          style={styles.sectionAction}
+          className="min-h-7 min-w-7 items-center justify-center px-1"
         >
-          <Text style={[styles.sectionActionLabel, { color: mutedForeground }]}>
+          <Text variant="label" tone="muted" weight="medium">
             {actionLabel}
           </Text>
         </Pressable>
@@ -212,73 +213,3 @@ export function DrawerSectionLabel({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  row: {
-    minHeight: DRAWER_ROW_MIN_HEIGHT,
-    paddingHorizontal: DRAWER_ROW_PAD_X,
-    paddingVertical: DRAWER_ROW_PAD_Y,
-    borderRadius: DRAWER_ROW_RADIUS,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: DRAWER_ICON_GAP,
-  },
-  iconSlot: {
-    width: DRAWER_ICON_SLOT,
-    height: DRAWER_ICON_SLOT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  presenceInner: {
-    width: MATRIX_DOT_LOADER_SIZE,
-    height: MATRIX_DOT_LOADER_SIZE,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  presenceDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  linkLabel: {
-    flexShrink: 1,
-    fontSize: 17,
-    fontWeight: "500",
-  },
-  chatTitle: {
-    flex: 1,
-    flexShrink: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: "400",
-  },
-  chatMeta: {
-    flexShrink: 0,
-    fontSize: 13,
-    fontVariant: ["tabular-nums"],
-  },
-  sectionLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingTop: 10,
-    paddingBottom: 4,
-    paddingRight: DRAWER_ROW_PAD_X,
-  },
-  sectionLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    paddingHorizontal: DRAWER_ROW_PAD_X,
-  },
-  sectionAction: {
-    minHeight: 28,
-    minWidth: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-  },
-  sectionActionLabel: {
-    fontSize: 18,
-    fontWeight: "500",
-    lineHeight: 22,
-  },
-});

@@ -9,7 +9,9 @@ import { AppState, type AppStateStatus, Platform } from "react-native";
 import {
   DOMAIN_LIST_STALE_MS,
   readDomainSnapshot,
-  writeDomainSnapshot,
+  readDomainValueSnapshot,
+  writeDomainValueSnapshot,
+  type DomainSnapshotKind,
 } from "./domain-snapshot-cache";
 import type { GoalDto } from "./goals-client";
 import { isTransportFailure } from "./http";
@@ -35,52 +37,139 @@ function onAppStateChange(status: AppStateStatus) {
   }
 }
 
-async function hydrateDomainQueries(
+const PERSISTED_SNAPSHOT_ENTRIES: ReadonlyArray<{
+  readonly kind: DomainSnapshotKind;
+  readonly queryKey: readonly unknown[];
+}> = [
+  { kind: "projects", queryKey: ["projects"] },
+  { kind: "goals", queryKey: ["goals"] },
+  { kind: "tasks", queryKey: ["tasks"] },
+  { kind: "notes", queryKey: ["notes"] },
+  { kind: "library", queryKey: ["library"] },
+  { kind: "automations", queryKey: ["automations"] },
+  { kind: "wiki", queryKey: ["wiki"] },
+  { kind: "financesAccounts", queryKey: ["finances-accounts"] },
+];
+
+export async function hydrateDomainQueries(
   client: QueryClient,
   accountKey: string,
+  options?: {
+    readonly isCancelled?: () => boolean;
+    readonly readSnapshot?: typeof readDomainSnapshot;
+    readonly readValueSnapshot?: typeof readDomainValueSnapshot;
+    readonly hydratingKeys?: Set<string>;
+  },
 ): Promise<void> {
   if (!accountKey || accountKey === "signed-out") return;
+  const isCancelled = options?.isCancelled ?? (() => false);
 
-  const [projects, goals] = await Promise.all([
-    readDomainSnapshot<ProjectDto>(accountKey, "projects"),
-    readDomainSnapshot<GoalDto>(accountKey, "goals"),
-  ]);
+  const entries = options?.readSnapshot
+    ? PERSISTED_SNAPSHOT_ENTRIES.slice(0, 2)
+    : PERSISTED_SNAPSHOT_ENTRIES;
 
-  if (projects?.items) {
-    client.setQueryData(queryKeys.projects, projects.items);
-  }
-  if (goals?.items) {
-    client.setQueryData(queryKeys.goals, goals.items);
+  const snapshots = await Promise.all(
+    entries.map(async (entry) => {
+      if (options?.readSnapshot) {
+        const snap = await options.readSnapshot<unknown>(
+          accountKey,
+          entry.kind,
+        );
+        return {
+          entry,
+          data: snap?.items,
+          fetchedAt: snap?.fetchedAt,
+        };
+      }
+      const reader = options?.readValueSnapshot ?? readDomainValueSnapshot;
+      const snap = await reader<unknown>(accountKey, entry.kind);
+      return {
+        entry,
+        data: snap?.data,
+        fetchedAt: snap?.fetchedAt,
+      };
+    }),
+  );
+
+  if (isCancelled()) return;
+
+  const seedIfEmpty = (
+    key: readonly unknown[],
+    data: unknown,
+    fetchedAt?: string,
+  ) => {
+    if (isCancelled() || data === undefined) return;
+    const state = client.getQueryState(key);
+    if (state && (state.dataUpdatedAt > 0 || state.data !== undefined)) {
+      return;
+    }
+    const parsedTime = fetchedAt ? Date.parse(fetchedAt) : Number.NaN;
+    const updatedAt = Number.isFinite(parsedTime) ? parsedTime : 1;
+    const hash = JSON.stringify(key);
+    options?.hydratingKeys?.add(hash);
+    try {
+      client.setQueryData(key, data, { updatedAt });
+    } finally {
+      options?.hydratingKeys?.delete(hash);
+    }
+  };
+
+  for (const { entry, data, fetchedAt } of snapshots) {
+    if (data !== undefined) {
+      seedIfEmpty(entry.queryKey, data, fetchedAt);
+    }
   }
 }
+
+const KEY_TO_SNAPSHOT_KIND = new Map<string, DomainSnapshotKind>(
+  PERSISTED_SNAPSHOT_ENTRIES.map((entry) => [
+    JSON.stringify(entry.queryKey),
+    entry.kind,
+  ]),
+);
 
 function attachDomainSnapshotPersistence(
   client: QueryClient,
   accountKey: string,
+  hydratingKeys: ReadonlySet<string>,
 ): () => void {
   if (!accountKey || accountKey === "signed-out") return () => {};
 
-  return client.getQueryCache().subscribe((event) => {
+  const timers = new Map<DomainSnapshotKind, ReturnType<typeof setTimeout>>();
+
+  const scheduleWrite = (kind: DomainSnapshotKind, data: unknown) => {
+    const existing = timers.get(kind);
+    if (existing) clearTimeout(existing);
+    timers.set(
+      kind,
+      setTimeout(() => {
+        timers.delete(kind);
+        void writeDomainValueSnapshot(accountKey, kind, data);
+      }, 450),
+    );
+  };
+
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const query = event.query;
     if (query.state.status !== "success") return;
     const data = query.state.data;
-    if (!Array.isArray(data)) return;
-    const key = query.queryKey;
-    if (key.length === 1 && key[0] === "projects") {
-      void writeDomainSnapshot(
-        accountKey,
-        "projects",
-        data as readonly ProjectDto[],
-      );
-    } else if (key.length === 1 && key[0] === "goals") {
-      void writeDomainSnapshot(
-        accountKey,
-        "goals",
-        data as readonly GoalDto[],
-      );
+    if (data === undefined || data === null) return;
+    const hash = JSON.stringify(query.queryKey);
+    if (hydratingKeys.has(hash)) return;
+    const kind = KEY_TO_SNAPSHOT_KIND.get(hash);
+    if (kind) {
+      scheduleWrite(kind, data);
     }
   });
+
+  return () => {
+    unsubscribe();
+    for (const timer of timers.values()) {
+      clearTimeout(timer);
+    }
+    timers.clear();
+  };
 }
 
 /**
@@ -107,8 +196,21 @@ export function QueryProvider({
     if (accountKey === "signed-out") {
       return;
     }
-    void hydrateDomainQueries(client, accountKey);
-    return attachDomainSnapshotPersistence(client, accountKey);
+    let cancelled = false;
+    const hydratingKeys = new Set<string>();
+    const unsubscribe = attachDomainSnapshotPersistence(
+      client,
+      accountKey,
+      hydratingKeys,
+    );
+    void hydrateDomainQueries(client, accountKey, {
+      isCancelled: () => cancelled,
+      hydratingKeys,
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [accountKey, client]);
 
   return (
@@ -135,6 +237,7 @@ export function queryErrorMessage(error: unknown, fallback: string): string {
 export const queryKeys = {
   automations: ["automations"] as const,
   goals: ["goals"] as const,
+  goal: (id: string) => ["goals", id] as const,
   notes: ["notes"] as const,
   note: (id: string) => ["notes", id] as const,
   tasks: ["tasks"] as const,

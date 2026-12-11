@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
-import { useCSSVariable } from "uniwind";
+import { ActivityIndicator, Pressable, View } from "react-native";
 
-import { Text, textVariants } from "@/components/ui/text";
+import { Button } from "@/components/ui/button";
+import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import {
   AGENT_INTEGRATION_IDS,
@@ -42,9 +43,6 @@ export function AgentConfigSections({
   const [section, setSection] = useState<Section>(null);
   const [config, setConfig] = useState<CustomAgentConfigBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
 
   const reload = () => {
     void fetchCustomAgentConfig(agentId)
@@ -106,21 +104,18 @@ export function AgentConfigSections({
                     agentId={agentId}
                     memories={config.memories}
                     onChange={reload}
-                    placeholderColor={placeholderColor}
                   />
                 ) : key === "skills" ? (
                   <Skills
                     agentId={agentId}
                     skills={config.skills}
                     onChange={reload}
-                    placeholderColor={placeholderColor}
                   />
                 ) : key === "routines" ? (
                   <Routines
                     agentId={agentId}
                     routines={config.routines}
                     onChange={reload}
-                    placeholderColor={placeholderColor}
                   />
                 ) : (
                   <Integrations
@@ -147,12 +142,10 @@ function Memories({
   agentId,
   memories,
   onChange,
-  placeholderColor,
 }: {
   readonly agentId: string;
   readonly memories: CustomAgentConfigBundle["memories"];
   readonly onChange: () => void;
-  readonly placeholderColor?: string;
 }) {
   const [text, setText] = useState("");
   return (
@@ -162,25 +155,25 @@ function Memories({
           <Text variant="body" className="flex-1">
             {row.text}
           </Text>
-          <Pressable
+          <Button
+            label="Remove"
+            variant="ghost"
+            size="sm"
             onPress={() => {
               void deleteCustomAgentMemoryRequest(agentId, row.id).then(onChange);
             }}
-          >
-            <Text variant="secondary" tone="muted">
-              Remove
-            </Text>
-          </Pressable>
+          />
         </View>
       ))}
-      <TextInput
-        className={cn("min-h-10", textVariants({ variant: "body" }))}
+      <TextField
+        size="compact"
         onChangeText={setText}
         placeholder="Add a fact"
-        placeholderTextColor={placeholderColor}
         value={text}
       />
-      <Pressable
+      <Button
+        label="Add"
+        size="sm"
         disabled={!text.trim()}
         onPress={() => {
           void addCustomAgentMemoryRequest(agentId, text).then(() => {
@@ -188,11 +181,7 @@ function Memories({
             onChange();
           });
         }}
-      >
-        <Text variant="label" weight="semibold">
-          Add
-        </Text>
-      </Pressable>
+      />
     </View>
   );
 }
@@ -201,12 +190,10 @@ function Skills({
   agentId,
   skills,
   onChange,
-  placeholderColor,
 }: {
   readonly agentId: string;
   readonly skills: CustomAgentConfigBundle["skills"];
   readonly onChange: () => void;
-  readonly placeholderColor?: string;
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -222,41 +209,40 @@ function Skills({
                 {row.description}
               </Text>
             </View>
-            <Pressable
+            <Button
+              label="Remove"
+              variant="ghost"
+              size="sm"
               onPress={() => {
                 void deleteCustomAgentSkillRequest(agentId, row.id).then(onChange);
               }}
-            >
-              <Text variant="secondary" tone="muted">
-                Remove
-              </Text>
-            </Pressable>
+            />
           </View>
         </View>
       ))}
-      <TextInput
-        className={textVariants({ variant: "body" })}
+      <TextField
+        size="compact"
         onChangeText={setTitle}
         placeholder="Skill title"
-        placeholderTextColor={placeholderColor}
         value={title}
       />
-      <TextInput
-        className={textVariants({ variant: "body" })}
+      <TextField
+        size="compact"
         onChangeText={setDescription}
         placeholder="Short description"
-        placeholderTextColor={placeholderColor}
         value={description}
       />
-      <TextInput
-        className={cn("min-h-20", textVariants({ variant: "body" }))}
+      <TextField
+        size="compact"
         multiline
+        style={{ minHeight: 80 }}
         onChangeText={setMarkdown}
         placeholder="Playbook markdown"
-        placeholderTextColor={placeholderColor}
         value={markdown}
       />
-      <Pressable
+      <Button
+        label="Add skill"
+        size="sm"
         disabled={!title.trim() || !description.trim() || !markdown.trim()}
         onPress={() => {
           void upsertCustomAgentSkillRequest(agentId, {
@@ -271,11 +257,7 @@ function Skills({
             onChange();
           });
         }}
-      >
-        <Text variant="label" weight="semibold">
-          Add skill
-        </Text>
-      </Pressable>
+      />
     </View>
   );
 }
@@ -284,12 +266,10 @@ function Routines({
   agentId,
   routines,
   onChange,
-  placeholderColor,
 }: {
   readonly agentId: string;
   readonly routines: CustomAgentConfigBundle["routines"];
   readonly onChange: () => void;
-  readonly placeholderColor?: string;
 }) {
   const [name, setName] = useState("");
   const [cron, setCron] = useState("0 9 * * 1-5");
@@ -305,43 +285,42 @@ function Routines({
                 {row.cron}
               </Text>
             </View>
-            <Pressable
+            <Button
+              label="Remove"
+              variant="ghost"
+              size="sm"
               onPress={() => {
                 void deleteCustomAgentRoutineRequest(agentId, row.id).then(
                   onChange,
                 );
               }}
-            >
-              <Text variant="secondary" tone="muted">
-                Remove
-              </Text>
-            </Pressable>
+            />
           </View>
         </View>
       ))}
-      <TextInput
-        className={textVariants({ variant: "body" })}
+      <TextField
+        size="compact"
         onChangeText={setName}
         placeholder="Routine name"
-        placeholderTextColor={placeholderColor}
         value={name}
       />
-      <TextInput
-        className={textVariants({ variant: "body" })}
+      <TextField
+        size="compact"
         onChangeText={setCron}
         placeholder="Cron"
-        placeholderTextColor={placeholderColor}
         value={cron}
       />
-      <TextInput
-        className={cn("min-h-16", textVariants({ variant: "body" }))}
+      <TextField
+        size="compact"
         multiline
+        style={{ minHeight: 64 }}
         onChangeText={setPrompt}
         placeholder="Prompt"
-        placeholderTextColor={placeholderColor}
         value={prompt}
       />
-      <Pressable
+      <Button
+        label="Add routine"
+        size="sm"
         disabled={!name.trim() || !cron.trim() || !prompt.trim()}
         onPress={() => {
           void upsertCustomAgentRoutineRequest(agentId, {
@@ -354,11 +333,7 @@ function Routines({
             onChange();
           });
         }}
-      >
-        <Text variant="label" weight="semibold">
-          Add routine
-        </Text>
-      </Pressable>
+      />
     </View>
   );
 }
@@ -398,15 +373,13 @@ function Integrations({
           </Pressable>
         );
       })}
-      <Pressable
+      <Button
+        label="Save apps"
+        size="sm"
         onPress={() => {
           void setCustomAgentIntegrationsRequest(agentId, local).then(onChange);
         }}
-      >
-        <Text variant="label" weight="semibold">
-          Save apps
-        </Text>
-      </Pressable>
+      />
     </View>
   );
 }

@@ -1,9 +1,5 @@
-import { useCallback, useMemo } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  View,
-} from "react-native";
+import { useCallback, useDeferredValue, useMemo } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useFocusEffect } from "expo-router";
 import { FolderIcon } from "lucide-react-native";
@@ -12,8 +8,10 @@ import { useCSSVariable } from "uniwind";
 
 import { ProjectListRow } from "@/components/projects/project-list-row";
 import { groupProjectsByStatus } from "@/components/projects/project-list-sections";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
-import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
@@ -67,26 +65,31 @@ export function ProjectsHubBody({
     staleTime: DOMAIN_LIST_STALE_MS,
   });
 
+  const { isStale: projectsIsStale, refetch: refetchProjects } = projectsQuery;
+
   useFocusEffect(
     useCallback(() => {
-      void projectsQuery.refetch();
-    }, [projectsQuery.refetch]),
+      if (projectsIsStale) {
+        void refetchProjects();
+      }
+    }, [projectsIsStale, refetchProjects]),
   );
 
   const projects = projectsQuery.data ?? null;
   const showError = showQueryErrorBanner(offline, projectsQuery.error);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filtered = useMemo(() => {
     const all = projects ?? [];
     if (!searchActive) return all;
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
       (project) =>
         project.name.toLowerCase().includes(q) ||
         project.instructions.toLowerCase().includes(q),
     );
-  }, [projects, searchActive, searchQuery]);
+  }, [deferredSearchQuery, projects, searchActive]);
 
   const rows = useMemo((): readonly ListRow[] => {
     const sections = groupProjectsByStatus(filtered);
@@ -113,7 +116,9 @@ export function ProjectsHubBody({
     return out;
   }, [filtered, searchActive]);
 
-  const isEmpty = (projects?.length ?? 0) === 0 && !projectsQuery.isPending;
+  const showOfflineEmpty =
+    offline && projects === null && !projectsQuery.isFetching;
+  const isEmpty = projects !== null && projects.length === 0;
 
   const renderRow = useCallback(
     ({ item }: { readonly item: ListRow }) => {
@@ -151,38 +156,50 @@ export function ProjectsHubBody({
     />
   ) : null;
 
+  if (showOfflineEmpty) {
+    return (
+      <View className={scrollable ? "flex-1 px-5 pt-2" : "py-2"}>
+        <OfflineBanner compact className="px-0" />
+        <ErrorState variant="offline" compact className="mt-2" />
+      </View>
+    );
+  }
+
   if (projects === null && projectsQuery.isPending) {
     return (
       <View className={scrollable ? "flex-1 items-center justify-center" : "py-6"}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         {banner}
         <ActivityIndicator color={placeholderColor ?? undefined} />
       </View>
     );
   }
 
+  if (projects === null && showError) {
+    return (
+      <View className={scrollable ? "flex-1" : undefined}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        {banner}
+      </View>
+    );
+  }
+
   if (isEmpty && !searchActive) {
     return (
-      <View>
+      <View className={scrollable ? "flex-1" : undefined}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         {banner}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New project"
-          className={`min-h-12 flex-row items-center gap-3 py-3 active:opacity-80 ${scrollable ? "mx-5" : ""}`}
-          onPress={onCreatePress}
-          disabled={!onCreatePress}
-        >
-          <View className="size-8 items-center justify-center rounded-lg bg-muted">
-            <Icon as={FolderIcon} className="size-4 text-muted-foreground" />
-          </View>
-          <View className="min-w-0 flex-1">
-            <Text variant="body" weight="medium">
-              New Project
-            </Text>
-            <Text variant="secondary" className="mt-0.5">
-              No projects yet
-            </Text>
-          </View>
-        </Pressable>
+        <EmptyState
+          icon={FolderIcon}
+          title="No projects yet"
+          description="Organize your work, goals, and chats into projects."
+          action={
+            onCreatePress
+              ? { label: "New Project", onPress: onCreatePress }
+              : undefined
+          }
+          variant="hub"
+        />
       </View>
     );
   }
@@ -190,6 +207,7 @@ export function ProjectsHubBody({
   if (scrollable) {
     return (
       <View className="flex-1">
+        <OfflineBanner compact />
         {banner}
         <LegendList
           className="flex-1 px-5"
@@ -209,9 +227,7 @@ export function ProjectsHubBody({
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             searchActive ? (
-              <View className="py-8">
-                <Text variant="secondary">No projects match</Text>
-              </View>
+              <EmptyState text="No projects match" className="px-0 py-8" />
             ) : null
           }
           renderItem={renderRow}
@@ -222,11 +238,10 @@ export function ProjectsHubBody({
 
   return (
     <View>
+      <OfflineBanner compact className="px-0" />
       {banner}
       {rows.length === 0 && searchActive ? (
-        <View className="py-8">
-          <Text variant="secondary">No projects match</Text>
-        </View>
+        <EmptyState text="No projects match" className="px-0 py-8" />
       ) : (
         rows.map((row) => (
           <View

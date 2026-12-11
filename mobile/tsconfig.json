@@ -4,6 +4,9 @@
     "strict": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@/lib/*": [
+        "../lib/*"
+      ],
       "@/*": [
         "./*"
       ]
@@ -48,7 +51,9 @@
     "../lib/automations/schedule.ts",
     "../lib/finance/category-icon.ts",
     "../lib/finance/merchant-domain.ts",
-    "../lib/finance/plaid-freshness.ts"
+    "../lib/finance/plaid-freshness.ts",
+    "../lib/tasks/smart-lists.ts",
+    "../lib/projects/list-sections.ts"
   ],
 
   "exclude": [

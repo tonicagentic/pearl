@@ -5,6 +5,12 @@ import {
   type CreateIssueInput,
   type IssueDto,
 } from "@/src/issues-client";
+import { useNetworkStatus } from "@/src/network-status";
+import {
+  createTempId,
+  isRetryableMutationError,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 
 type UseCreateTaskFormOptions = {
   readonly initialDueDate?: string | null;
@@ -27,6 +33,8 @@ export function useCreateTaskForm({
   extra,
   onCreated,
 }: UseCreateTaskFormOptions) {
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState(initialDueDate ?? "");
@@ -39,17 +47,47 @@ export function useCreateTaskForm({
 
   const submit = useCallback(() => {
     if (busy || trimmedTitle.length === 0) return;
-    setBusy(true);
     setError(null);
-    void createIssueRequest({
+    const input: CreateIssueInput = {
       ...extra,
       title: trimmedTitle,
       description: description.trim() || undefined,
       dueDate: dueDate.trim() || null,
       reviewDate: reviewDate.trim() || null,
-    })
+    };
+
+    const buildOptimisticIssue = (tempId: string): IssueDto => ({
+      id: tempId,
+      title: trimmedTitle,
+      description: description.trim() || null,
+      status: "open",
+      state: "active",
+      dueDate: dueDate.trim() || null,
+      reviewDate: reviewDate.trim() || null,
+      resolvedAt: null,
+      createdAt: new Date().toISOString(),
+      areaName: extra?.areaName ?? null,
+      projectId: extra?.projectId ?? null,
+      goalId: extra?.goalId ?? null,
+    } as IssueDto);
+
+    if (offline) {
+      const tempId = createTempId();
+      enqueueMutation({ kind: "task:create", tempId, payload: input });
+      onCreated(buildOptimisticIssue(tempId));
+      return;
+    }
+
+    setBusy(true);
+    void createIssueRequest(input)
       .then(onCreated)
       .catch((cause) => {
+        if (isRetryableMutationError(cause)) {
+          const tempId = createTempId();
+          enqueueMutation({ kind: "task:create", tempId, payload: input });
+          onCreated(buildOptimisticIssue(tempId));
+          return;
+        }
         setError(
           cause instanceof Error
             ? cause.message
@@ -61,7 +99,9 @@ export function useCreateTaskForm({
     busy,
     description,
     dueDate,
+    enqueueMutation,
     extra,
+    offline,
     onCreated,
     reviewDate,
     trimmedTitle,

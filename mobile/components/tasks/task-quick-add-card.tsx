@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet,
   TextInput,
   View,
 } from "react-native";
@@ -14,16 +13,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { useCreateTaskForm } from "@/components/tasks/use-create-task-form";
-import { Icon } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { IconButton } from "@/components/ui/icon-button";
 import { Text } from "@/components/ui/text";
 import { type IssueDto } from "@/src/issues-client";
-import {
-  usePearlCardBackground,
-  usePearlForeground,
-  usePearlMutedForeground,
-  usePearlPrimary,
-  usePearlPrimaryForeground,
-} from "@/src/navigation-theme";
+import { usePearlMutedForeground } from "@/src/navigation-theme";
 import {
   createDefaultsForBucket,
   type TaskSmartBucket,
@@ -60,10 +55,6 @@ function TaskQuickAddForm({
   const [mounted, setMounted] = useState(false);
 
   const mutedColor = usePearlMutedForeground();
-  const foregroundColor = usePearlForeground();
-  const cardBg = usePearlCardBackground();
-  const primaryColor = usePearlPrimary();
-  const primaryFg = usePearlPrimaryForeground();
 
   const handleCreated = useCallback(
     (created: IssueDto) => {
@@ -99,41 +90,38 @@ function TaskQuickAddForm({
   const bottomInset = Math.max(insets.bottom, 8);
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View className="absolute inset-0 z-40 justify-end" pointerEvents="box-none">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Dismiss"
-        style={styles.dimmer}
+        className="absolute inset-0 bg-scrim"
         onPress={dismiss}
       />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={0}
-        style={styles.keyboardHost}
+        className="w-full"
         pointerEvents="box-none"
       >
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: cardBg,
-              marginBottom: bottomInset,
-            },
-          ]}
+        <Card
+          className="mx-3 rounded-2xl px-4 pb-3.5 pt-3"
+          style={{ marginBottom: bottomInset }}
         >
-          <View style={styles.headerRow}>
+          <View className="mb-2 flex-row items-center justify-between">
             <Text variant="label" weight="semibold">
               New To-Do
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cancel"
+            <IconButton
+              label="Cancel"
+              icon={XIcon}
+              iconSize={20}
+              iconClassName="text-muted-foreground"
+              variant="muted"
+              shape="circle"
+              size="sm"
               hitSlop={8}
-              style={styles.iconBtn}
               onPress={dismiss}
-            >
-              <Icon as={XIcon} className="size-5 text-muted-foreground" />
-            </Pressable>
+            />
           </View>
 
           {mounted ? (
@@ -147,13 +135,10 @@ function TaskQuickAddForm({
               editable={!form.busy}
               autoFocus
               showSoftInputOnFocus
-              style={[
-                styles.titleInput,
-                { color: foregroundColor },
-              ]}
+              className="min-h-10 py-2 text-[22px] font-semibold leading-7 text-foreground"
             />
           ) : (
-            <View style={styles.titleInput} />
+            <View className="min-h-10 py-2" />
           )}
 
           <TextInput
@@ -163,10 +148,10 @@ function TaskQuickAddForm({
             placeholderTextColor={mutedColor}
             multiline
             editable={!form.busy}
-            style={[styles.notesInput, { color: mutedColor }]}
+            className="max-h-[100px] min-h-11 py-1 text-[16px] leading-[22px] text-muted-foreground"
           />
 
-          <View style={styles.dates}>
+          <View className="mt-2.5 flex-row gap-2">
             <TaskDateField label="Due" value={form.dueDate} onChange={form.setDueDate} />
             <TaskDateField
               label="Review"
@@ -181,96 +166,16 @@ function TaskQuickAddForm({
             </Text>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label="Add task"
             accessibilityLabel="Add task"
+            icon={CheckIcon}
             disabled={!canSave}
-            style={[
-              styles.saveBtn,
-              {
-                backgroundColor: primaryColor,
-                opacity: canSave ? 1 : 0.4,
-              },
-            ]}
             onPress={form.submit}
-          >
-            <Icon as={CheckIcon} size={18} color={primaryFg} />
-            <Text
-              variant="label"
-              weight="semibold"
-              style={{ color: primaryFg }}
-            >
-              Add task
-            </Text>
-          </Pressable>
-        </View>
+            className="mt-3.5 min-h-12"
+          />
+        </Card>
       </KeyboardAvoidingView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 40,
-    justifyContent: "flex-end",
-  },
-  dimmer: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: "rgba(0,0,0,0.35)",
-  },
-  keyboardHost: {
-    width: "100%",
-  },
-  card: {
-    marginHorizontal: 12,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(127,127,127,0.35)",
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(120,120,128,0.12)",
-  },
-  titleInput: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: "600",
-    paddingVertical: 8,
-    minHeight: 40,
-  },
-  notesInput: {
-    fontSize: 16,
-    lineHeight: 22,
-    paddingVertical: 4,
-    minHeight: 44,
-    maxHeight: 100,
-  },
-  dates: {
-    marginTop: 10,
-    flexDirection: "row",
-    gap: 8,
-  },
-  saveBtn: {
-    marginTop: 14,
-    minHeight: 48,
-    borderRadius: 24,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-});

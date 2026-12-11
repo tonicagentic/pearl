@@ -21,7 +21,9 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
+import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { createChat, listChats, type ChatListItem } from "@/src/chats-client";
@@ -51,30 +53,50 @@ export function SpecialistSessionsScreen({
     ? builtinSpecialistBySlug(slug)
     : null;
   const [chats, setChats] = useState<readonly ChatListItem[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reloading, setReloading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const reload = useCallback(async () => {
     if (!specialist) return;
-    setError(null);
+    setReloading(true);
     try {
       const page = await listChats(null, {
         builtinSpecialistKey: specialist.slug,
       });
       setChats(page.chats);
+      setLoadError(null);
     } catch (cause) {
-      setError(
+      setLoadError(
         cause instanceof Error ? cause.message : "Could not load sessions.",
       );
-      setChats((current) => current ?? []);
+    } finally {
+      setReloading(false);
     }
   }, [specialist]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (!specialist) return;
+    let cancelled = false;
+    void listChats(null, { builtinSpecialistKey: specialist.slug })
+      .then((page) => {
+        if (cancelled) return;
+        setChats(page.chats);
+        setLoadError(null);
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        setLoadError(
+          cause instanceof Error ? cause.message : "Could not load sessions.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [specialist]);
 
   const openSpecialistChat = useCallback(
     async (chatId: string) => {
@@ -90,14 +112,14 @@ export function SpecialistSessionsScreen({
   const startNew = useCallback(async () => {
     if (!specialist || busy) return;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       const created = await createChat(undefined, undefined, undefined, {
         builtinSpecialistKey: specialist.slug,
       });
       await openSpecialistChat(created.id);
     } catch (cause) {
-      setError(
+      setActionError(
         cause instanceof Error ? cause.message : "Could not start a new chat.",
       );
     } finally {
@@ -126,7 +148,7 @@ export function SpecialistSessionsScreen({
                   );
                 })
                 .catch((cause) => {
-                  setError(
+                  setActionError(
                     cause instanceof Error
                       ? cause.message
                       : "Could not delete session.",
@@ -202,17 +224,30 @@ export function SpecialistSessionsScreen({
             </Text>
           </Pressable>
 
-          {error ? (
+          {actionError ? (
             <Text variant="secondary" tone="destructive">
-              {error}
+              {actionError}
             </Text>
+          ) : null}
+
+          {chats !== null && loadError ? (
+            <RetryBanner message={loadError} onPress={() => void reload()} />
           ) : null}
 
           <View className="gap-1">
             <Text variant="label" weight="semibold">
               {specialist.label} sessions
             </Text>
-            {chats === null ? (
+            {chats === null && loadError ? (
+              <ErrorState
+                compact
+                title="Could not load sessions"
+                message={loadError}
+                onRetry={() => void reload()}
+                retrying={reloading}
+                className="mt-2"
+              />
+            ) : chats === null ? (
               <ActivityIndicator className="mt-3" />
             ) : chats.length === 0 ? (
               <Text variant="body" tone="muted" className="mt-2">

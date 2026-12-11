@@ -12,6 +12,7 @@ import {
   SettingsLabeledValue,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   fetchBillingStatus,
@@ -88,6 +89,7 @@ function planSummary(status: MobileBillingStatus): string {
 export function BillingScreen() {
   const [status, setStatus] = useState<MobileBillingStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [pending, setPending] = useState<
@@ -233,6 +235,18 @@ export function BillingScreen() {
     }
   }, [capDollars, pending, refresh]);
 
+  const retry = useCallback(async () => {
+    setRetrying(true);
+    try {
+      await refresh();
+    } catch (cause) {
+      setStatus(null);
+      setError(cause instanceof Error ? cause.message : "Could not load billing.");
+    } finally {
+      setRetrying(false);
+    }
+  }, [refresh]);
+
   if (loading && !status) {
     return <LoadingCenter />;
   }
@@ -240,9 +254,12 @@ export function BillingScreen() {
   if (!status) {
     return (
       <SettingsForm>
-        <SettingsFormText tone="destructive">
-          {error ?? "Could not load billing."}
-        </SettingsFormText>
+        <ErrorState
+          title="Could not load billing"
+          message={error ?? "Could not load billing."}
+          onRetry={() => void retry()}
+          retrying={retrying}
+        />
       </SettingsForm>
     );
   }

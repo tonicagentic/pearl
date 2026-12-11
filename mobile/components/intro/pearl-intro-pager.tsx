@@ -3,12 +3,9 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
   ScrollView,
-  StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
-
-import { useCSSVariable } from "uniwind";
 
 import { PearlIntroGraphic } from "@/components/intro/pearl-intro-graphic";
 import { PEARL_INTRO_PANELS } from "@/components/intro/pearl-intro-panels";
@@ -42,9 +39,6 @@ export function PearlIntroPager({
   const [index, setIndex] = useState(0);
   const pagerRef = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const dotActive = useCSSVariable("--color-foreground") as string | undefined;
-  const dotIdle = useCSSVariable("--color-border") as string | undefined;
-
   const lastIndex = PEARL_INTRO_PANELS.length - 1;
   const onLast = index >= lastIndex;
 
@@ -74,7 +68,7 @@ export function PearlIntroPager({
 
   return (
     <View
-      style={styles.root}
+      className="flex-1"
       onLayout={(event) => {
         const next = event.nativeEvent.layout.width;
         if (next > 0 && Math.abs(next - pageWidth) > 0.5) {
@@ -90,22 +84,27 @@ export function PearlIntroPager({
         decelerationRate="fast"
         onScroll={onScroll}
         scrollEventThrottle={16}
-        style={styles.pager}
+        className="flex-1"
       >
         {PEARL_INTRO_PANELS.map((panel, pageIndex) => (
-          <View key={panel.id} style={[styles.page, { width: pageWidth }]}>
+          <View
+            key={panel.id}
+            className="flex-1 px-6"
+            style={{ width: pageWidth }}
+          >
             <View
-              style={[
-                styles.graphic,
-                compact ? styles.graphicCompact : null,
-              ]}
+              className={
+                compact
+                  ? "mb-2 mt-0 min-h-[140px] flex-1 overflow-hidden"
+                  : "mb-3 mt-2 min-h-[220px] flex-1 overflow-hidden"
+              }
             >
               <PearlIntroGraphic
                 panelId={panel.id}
                 active={pageIndex === index}
               />
             </View>
-            <View style={styles.copy}>
+            <View className="gap-2.5 pb-2">
               <Text
                 variant={compact ? "title" : "display"}
                 className={
@@ -128,24 +127,27 @@ export function PearlIntroPager({
         ))}
       </ScrollView>
 
-      <View style={[styles.footer, !showActions ? styles.footerDotsOnly : null]}>
-        <View style={styles.dots}>
+      <View
+        className={
+          showActions
+            ? "gap-3.5 px-6 pb-1 pt-2"
+            : "gap-0 px-6 pb-0 pt-2"
+        }
+      >
+        <View className="flex-row justify-center gap-2">
           {PEARL_INTRO_PANELS.map((panel, i) => (
             <View
               key={panel.id}
-              style={[
-                styles.dot,
-                {
-                  backgroundColor:
-                    i === index ? (dotActive ?? "#111") : (dotIdle ?? "#ccc"),
-                  opacity: i === index ? 1 : 0.55,
-                },
-              ]}
+              className={
+                i === index
+                  ? "size-[7px] rounded-full bg-foreground"
+                  : "size-[7px] rounded-full bg-border opacity-55"
+              }
             />
           ))}
         </View>
         {showActions ? (
-          <View style={styles.ctaStack}>
+          <View className="gap-2.5">
             <Button
               label={onLast ? continueLabel : "Next"}
               onPress={goNext}
@@ -163,56 +165,3 @@ export function PearlIntroPager({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  pager: {
-    flex: 1,
-  },
-  page: {
-    flex: 1,
-    paddingHorizontal: 24,
-  },
-  graphic: {
-    flexGrow: 1,
-    flexBasis: 0,
-    minHeight: 220,
-    marginTop: 8,
-    marginBottom: 12,
-    overflow: "hidden",
-  },
-  graphicCompact: {
-    minHeight: 140,
-    marginTop: 0,
-    marginBottom: 8,
-  },
-  copy: {
-    gap: 10,
-    paddingBottom: 8,
-  },
-  footer: {
-    paddingHorizontal: 24,
-    paddingTop: 8,
-    paddingBottom: 4,
-    gap: 14,
-  },
-  footerDotsOnly: {
-    paddingBottom: 0,
-    gap: 0,
-  },
-  dots: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  ctaStack: {
-    gap: 10,
-  },
-});

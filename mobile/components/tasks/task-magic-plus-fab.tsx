@@ -1,8 +1,7 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { PlusIcon, type LucideIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import {
   HOME_TAB_BAR_FADE,
@@ -33,16 +32,13 @@ export function TaskMagicPlusFab({
 }) {
   const insets = useSafeAreaInsets();
   const cardColor = usePearlCardBackground();
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
   const restingPad =
     Math.max(insets.bottom, 12) + 4 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
 
   if (hidden) return null;
 
   return (
-    <View pointerEvents="box-none" style={styles.host}>
+    <View pointerEvents="box-none" className="absolute inset-0 z-20">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -52,45 +48,27 @@ export function TaskMagicPlusFab({
           );
           onPress();
         }}
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: restingPad, right: EDGE },
-          pressed ? styles.pressed : null,
-        ]}
+        className="absolute active:opacity-85"
+        style={{ bottom: restingPad, right: EDGE }}
       >
         <LiquidGlassShell
           interactive
           fallbackColor={cardColor}
-          style={styles.shell}
-          contentStyle={styles.content}
+          style={{
+            width: FAB_SIZE,
+            height: FAB_SIZE,
+            borderRadius: FAB_SIZE / 2,
+          }}
+          contentStyle={{
+            width: FAB_SIZE,
+            height: FAB_SIZE,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
-          <Icon as={icon} size={26} color={foregroundColor ?? "#111111"} />
+          <Icon as={icon} size={26} className="text-foreground" />
         </LiquidGlassShell>
       </Pressable>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  host: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 20,
-  },
-  fab: {
-    position: "absolute",
-  },
-  shell: {
-    width: FAB_SIZE,
-    height: FAB_SIZE,
-    borderRadius: FAB_SIZE / 2,
-  },
-  content: {
-    width: FAB_SIZE,
-    height: FAB_SIZE,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-});

@@ -25,6 +25,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import {
   isEnrichedMarkdownNativeAvailable,
   MarkdownFormatToolbar,
@@ -37,6 +38,7 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
@@ -46,6 +48,7 @@ import {
   KeyboardStickyView,
   useKeyboardHandler,
 } from "@/src/keyboard-controller";
+import { useNetworkStatus } from "@/src/network-status";
 import {
   deleteNoteRequest,
   fetchNote,
@@ -57,7 +60,11 @@ import {
   defaultNoteTitle,
   notePreviewFromMarkdown,
 } from "@/src/note-title";
-import { queryKeys } from "@/src/query-client";
+import {
+  isRetryableMutationError,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
+import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const SAVE_DEBOUNCE_MS = 800;
 /** Fallback until the sticky accessory reports its real height. */
@@ -96,15 +103,28 @@ export function NoteEditorScreen({
         ? returnToRaw[0]
         : undefined;
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
+  const offlineRef = useRef(offline);
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
   const insets = useSafeAreaInsets();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
-  const [title, setTitle] = useState("");
+  const cachedSummary = useMemo(
+    () =>
+      queryClient
+        .getQueryData<readonly NoteSummaryDto[]>(queryKeys.notes)
+        ?.find((item) => item.id === noteId) ?? null,
+    [noteId, queryClient],
+  );
+
+  const [title, setTitle] = useState(() => cachedSummary?.title ?? "");
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [styleState, setStyleState] = useState<StyleState | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
@@ -116,26 +136,38 @@ export function NoteEditorScreen({
   const noteRef = useRef<NoteDto | null>(null);
   const titleRef = useRef(title);
   const markdownRef = useRef(markdown);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const savingRef = useRef(false);
-  const pendingSaveRef = useRef(false);
-  const flushGenerationRef = useRef(0);
   const keyboardHeight = useSharedValue(0);
   const accessoryPad = useSharedValue(0);
   const measuredAccessoryHeightRef = useRef(ACCESSORY_BAR_FALLBACK_HEIGHT);
-  const persistNowRef = useRef<() => Promise<boolean>>(async () => true);
 
   const noteQuery = useQuery({
     queryKey: queryKeys.note(noteId),
     queryFn: () => fetchNote(noteId),
     staleTime: 60_000,
+    placeholderData: () => {
+      const summary = queryClient
+        .getQueryData<readonly NoteSummaryDto[]>(queryKeys.notes)
+        ?.find((item) => item.id === noteId);
+      if (!summary) return undefined;
+      return {
+        id: summary.id,
+        projectId: summary.projectId,
+        projectName: summary.projectName,
+        goalId: summary.goalId,
+        title: summary.title,
+        markdown: "",
+        createdAt: summary.updatedAt,
+        updatedAt: summary.updatedAt,
+      } satisfies NoteDto;
+    },
   });
 
   const note = noteQuery.data ?? null;
+  const isPlaceholder = noteQuery.isPlaceholderData;
 
   useEffect(() => {
-    noteRef.current = note;
-  }, [note]);
+    noteRef.current = isPlaceholder ? null : note;
+  }, [isPlaceholder, note]);
   useEffect(() => {
     titleRef.current = title;
   }, [title]);
@@ -144,7 +176,15 @@ export function NoteEditorScreen({
   }, [markdown]);
 
   useEffect(() => {
-    if (!note || hydratedId === note.id) return;
+    if (!note) return;
+    if (isPlaceholder) {
+      if (hydratedId !== note.id && !titleRef.current) {
+        setTitle(note.title);
+        titleRef.current = note.title;
+      }
+      return;
+    }
+    if (hydratedId === note.id) return;
     setTitle(note.title);
     setMarkdown(note.markdown);
     titleRef.current = note.title;
@@ -152,7 +192,7 @@ export function NoteEditorScreen({
     noteRef.current = note;
     setHydratedId(note.id);
     setError(null);
-  }, [hydratedId, note]);
+  }, [hydratedId, isPlaceholder, note]);
 
   useEffect(() => {
     if (noteQuery.error) {
@@ -188,97 +228,95 @@ export function NoteEditorScreen({
     [queryClient],
   );
 
-  const persistNow = useCallback(async (): Promise<boolean> => {
+  const isNoteDirty = useCallback(() => {
     const current = noteRef.current;
-    if (!current) return true;
+    if (!current) return false;
     const sentTitle =
       titleRef.current.trim() ||
       noteRef.current?.title ||
       defaultNoteTitle();
-    const sentMarkdown = markdownRef.current;
-    const dirty =
-      sentTitle !== current.title || sentMarkdown !== current.markdown;
-    if (!dirty) {
-      pendingSaveRef.current = false;
-      return true;
-    }
-    if (savingRef.current) {
-      // Debounce fired while a save is in flight — retry after it finishes.
-      pendingSaveRef.current = true;
-      return false;
-    }
+    return sentTitle !== current.title || markdownRef.current !== current.markdown;
+  }, []);
 
-    savingRef.current = true;
-    setSaving(true);
-    setError(null);
-    const generation = ++flushGenerationRef.current;
-    try {
-      const row = await updateNoteRequest(noteId, {
+  const {
+    saving,
+    scheduleSave,
+    flushNow: flushPendingSave,
+    cancelPending: cancelPendingSave,
+    hasPendingTimer,
+  } = useAutosaveDocument({
+    documentKey: noteId,
+    debounceMs: SAVE_DEBOUNCE_MS,
+    isDirty: isNoteDirty,
+    onSave: async ({ isCurrent }) => {
+      const current = noteRef.current;
+      if (!current) return true;
+      const sentTitle =
+        titleRef.current.trim() ||
+        noteRef.current?.title ||
+        defaultNoteTitle();
+      const sentMarkdown = markdownRef.current;
+      const optimisticRow: NoteDto = {
+        ...current,
         title: sentTitle,
         markdown: sentMarkdown,
-      });
-      if (flushGenerationRef.current === generation) {
-        noteRef.current = row;
-        // Only snap draft if the user hasn't typed further since this save.
-        if (
-          (titleRef.current.trim() ||
-            noteRef.current?.title ||
-            defaultNoteTitle()) === sentTitle &&
-          markdownRef.current === sentMarkdown
-        ) {
-          setTitle(row.title);
-          setMarkdown(row.markdown);
-          titleRef.current = row.title;
-          markdownRef.current = row.markdown;
-        }
-        patchNoteCaches(row);
-      }
-      return true;
-    } catch (cause) {
-      if (flushGenerationRef.current === generation) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not save document.",
-        );
-      }
-      return false;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-      if (pendingSaveRef.current) {
-        pendingSaveRef.current = false;
-        // Latest draft landed mid-save — flush immediately (no second debounce).
-        queueMicrotask(() => {
-          void persistNowRef.current();
+        updatedAt: new Date().toISOString(),
+      };
+      noteRef.current = optimisticRow;
+      patchNoteCaches(optimisticRow);
+
+      if (isCurrent()) setError(null);
+
+      if (offlineRef.current) {
+        enqueueMutation({
+          kind: "note:update",
+          id: noteId,
+          payload: { title: sentTitle, markdown: sentMarkdown },
         });
+        return true;
       }
-    }
-  }, [noteId, patchNoteCaches]);
 
-  persistNowRef.current = persistNow;
-
-  const scheduleSave = useCallback(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      void persistNow();
-    }, SAVE_DEBOUNCE_MS);
-  }, [persistNow]);
-
-  const flushPendingSave = useCallback(async () => {
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    await persistNow();
-  }, [persistNow]);
-
-  // Flush on unmount so a killed screen still persists the last draft.
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
+      try {
+        const row = await updateNoteRequest(noteId, {
+          title: sentTitle,
+          markdown: sentMarkdown,
+        });
+        if (isCurrent()) {
+          noteRef.current = row;
+          if (
+            (titleRef.current.trim() ||
+              noteRef.current?.title ||
+              defaultNoteTitle()) === sentTitle &&
+            markdownRef.current === sentMarkdown
+          ) {
+            setTitle(row.title);
+            setMarkdown(row.markdown);
+            titleRef.current = row.title;
+            markdownRef.current = row.markdown;
+          }
+          patchNoteCaches(row);
+        }
+        return true;
+      } catch (cause) {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({
+            kind: "note:update",
+            id: noteId,
+            payload: { title: sentTitle, markdown: sentMarkdown },
+          });
+          return true;
+        }
+        if (isCurrent()) {
+          noteRef.current = current;
+          patchNoteCaches(current);
+          setError(
+            cause instanceof Error ? cause.message : "Could not save document.",
+          );
+        }
+        return false;
       }
+    },
+    onUnmountSave: () => {
       const current = noteRef.current;
       if (!current) return;
       const sentTitle =
@@ -286,21 +324,40 @@ export function NoteEditorScreen({
         noteRef.current?.title ||
         defaultNoteTitle();
       const sentMarkdown = markdownRef.current;
-      if (
-        sentTitle === current.title &&
-        sentMarkdown === current.markdown
-      ) {
+      const optimisticRow: NoteDto = {
+        ...current,
+        title: sentTitle,
+        markdown: sentMarkdown,
+        updatedAt: new Date().toISOString(),
+      };
+      patchNoteCaches(optimisticRow);
+      if (offlineRef.current) {
+        enqueueMutation({
+          kind: "note:update",
+          id: noteId,
+          payload: { title: sentTitle, markdown: sentMarkdown },
+        });
         return;
       }
       void updateNoteRequest(noteId, {
         title: sentTitle,
         markdown: sentMarkdown,
-      }).then((row) => {
-        queryClient.setQueryData(queryKeys.note(row.id), row);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-      });
-    };
-  }, [noteId, queryClient]);
+      })
+        .then((row) => {
+          queryClient.setQueryData(queryKeys.note(row.id), row);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
+        })
+        .catch((cause) => {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({
+              kind: "note:update",
+              id: noteId,
+              payload: { title: sentTitle, markdown: sentMarkdown },
+            });
+          }
+        });
+    },
+  });
 
   // Flush before stack pop / swipe-back so the list sees the latest title.
   useEffect(() => {
@@ -326,7 +383,7 @@ export function NoteEditorScreen({
       const dirty =
         sentTitle !== current.title ||
         sentMarkdown !== current.markdown ||
-        saveTimerRef.current != null;
+        hasPendingTimer();
       if (!dirty) return;
 
       event.preventDefault();
@@ -335,7 +392,7 @@ export function NoteEditorScreen({
       });
     });
     return unsub;
-  }, [flushPendingSave, navigation]);
+  }, [flushPendingSave, hasPendingTimer, navigation]);
 
   const syncKeyboardOpen = useCallback((open: boolean) => {
     setKeyboardOpen(open);
@@ -474,10 +531,7 @@ export function NoteEditorScreen({
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            if (saveTimerRef.current) {
-              clearTimeout(saveTimerRef.current);
-              saveTimerRef.current = null;
-            }
+            cancelPendingSave();
             void deleteNoteRequest(noteId)
               .then(() => {
                 queryClient.removeQueries({ queryKey: queryKeys.note(noteId) });
@@ -579,10 +633,17 @@ export function NoteEditorScreen({
         onBack={goBack}
         contentPaddingTop={0}
       >
-        {error ? (
-          <View className="flex-1 items-center justify-center px-5">
-            <Text className="text-center text-sm text-destructive">{error}</Text>
-          </View>
+        {noteQuery.isError ? (
+          <ErrorState
+            title="Could not load document"
+            message={queryErrorMessage(
+              noteQuery.error,
+              "Failed to load document.",
+            )}
+            onRetry={() => void noteQuery.refetch()}
+            retrying={noteQuery.isRefetching}
+            onBack={goBack}
+          />
         ) : (
           <LoadingCenter />
         )}
@@ -683,28 +744,32 @@ export function NoteEditorScreen({
             </View>
           </View>
 
-          <Pressable
-            accessibilityLabel="Document body"
-            className="min-h-0 flex-1"
-            onPress={focusBody}
-          >
-            <MarkdownRichEditor
-              key={loadedNote.id}
-              className="flex-1"
-              defaultValue={loadedNote.markdown}
-              editorRef={editorRef}
-              plainInputRef={plainBodyRef}
-              onBlur={() => {
-                setBodyFocused(false);
-                void flushPendingSave();
-              }}
-              onChangeMarkdown={onChangeMarkdown}
-              onChangeState={setStyleState}
-              onFocus={() => setBodyFocused(true)}
-              placeholder="Start writing…"
-              variant="document"
-            />
-          </Pressable>
+          {isPlaceholder ? (
+            <LoadingCenter />
+          ) : (
+            <Pressable
+              accessibilityLabel="Document body"
+              className="min-h-0 flex-1"
+              onPress={focusBody}
+            >
+              <MarkdownRichEditor
+                key={`${loadedNote.id}:${hydratedId ?? "init"}`}
+                className="flex-1"
+                defaultValue={loadedNote.markdown}
+                editorRef={editorRef}
+                plainInputRef={plainBodyRef}
+                onBlur={() => {
+                  setBodyFocused(false);
+                  void flushPendingSave();
+                }}
+                onChangeMarkdown={onChangeMarkdown}
+                onChangeState={setStyleState}
+                onFocus={() => setBodyFocused(true)}
+                placeholder="Start writing…"
+                variant="document"
+              />
+            </Pressable>
+          )}
         </Animated.View>
 
         {showAccessory ? (

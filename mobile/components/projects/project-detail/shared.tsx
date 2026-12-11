@@ -7,13 +7,13 @@ import {
   EmptyRow,
   LinkRow,
 } from "@/components/entity-detail/list-primitives";
+import { SourceSection } from "@/components/entity-detail/source-header";
 import { Icon } from "@/components/ui/icon";
-import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import type { ProjectGoalDto } from "@/src/projects-client";
 
-export { EmptyRow, LinkRow };
+export { EmptyRow, LinkRow, SourceSection };
 
 export function PropertyPill({
   label,
@@ -35,34 +35,6 @@ export function PropertyPill({
         {label}
       </Text>
     </Pressable>
-  );
-}
-
-export function SourceSection({
-  title,
-  onAdd,
-  addLabel = "Add",
-  children,
-}: {
-  readonly title: string;
-  readonly onAdd: () => void;
-  readonly addLabel?: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <View className="gap-2">
-      <View className="flex-row items-center justify-between">
-        <SectionLabel>{title}</SectionLabel>
-        <Pressable onPress={onAdd}>
-          <Text variant="secondary" tone="muted">
-            {addLabel}
-          </Text>
-        </Pressable>
-      </View>
-      <View className="overflow-hidden rounded-xl border border-border/40">
-        {children}
-      </View>
-    </View>
   );
 }
 

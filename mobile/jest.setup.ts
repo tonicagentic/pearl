@@ -29,6 +29,10 @@ jest.mock("eve/events", () => ({
   waiting: () => undefined,
 }));
 
+jest.mock("eve/client", () => ({
+  SessionStore: class MockSessionStore {},
+}));
+
 // WaitingActionCard falls back to View when motion is off; keep a stub so
 // importing react-native-reanimated does not load native worklets in Jest.
 jest.mock("react-native-reanimated", () => {

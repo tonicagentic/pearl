@@ -1,10 +1,9 @@
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 import { XIcon } from "lucide-react-native";
 
 import { SignInScreen } from "@/components/auth/sign-in-screen";
-import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 
 /**
  * Modal hosting the continue-method auth gate so a guest can upgrade in place.
@@ -18,12 +17,6 @@ export function SignupSheet({
   readonly onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
 
   return (
     <Modal
@@ -32,38 +25,23 @@ export function SignupSheet({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View style={[styles.root, { backgroundColor, paddingTop: insets.top }]}>
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            onPress={onClose}
+      <View
+        className="flex-1 bg-background"
+        style={{ paddingTop: insets.top }}
+      >
+        <View className="h-11 justify-center px-4">
+          <IconButton
+            label="Close"
+            icon={XIcon}
+            iconSize={22}
+            size="sm"
             hitSlop={12}
-            style={styles.close}
-          >
-            <Icon as={XIcon} size={22} color={foregroundColor ?? "#111"} />
-          </Pressable>
+            onPress={onClose}
+            className="self-start"
+          />
         </View>
         <SignInScreen skipIntro />
       </View>
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  header: {
-    height: 44,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  close: {
-    alignSelf: "flex-start",
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

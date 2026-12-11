@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";
 import { openWebUrlExternally } from "@/src/open-web-url";
@@ -12,15 +12,15 @@ const TERMS_URL = "https://pearl.diy/terms";
  */
 export function AppleSubscriptionDisclosure() {
   return (
-    <View style={styles.wrap} accessibilityRole="summary">
-      <Text variant="secondary" tone="muted" style={styles.body}>
+    <View className="gap-2" accessibilityRole="summary">
+      <Text variant="secondary" tone="muted">
         Pearl Monthly is an auto-renewable subscription at $29.99 per month and
         includes $10 of usage. Payment is charged to your Apple ID at
         confirmation. The subscription renews unless you cancel at least 24
         hours before the end of the current period. Manage or cancel in Apple
         ID account settings.
       </Text>
-      <View style={styles.links}>
+      <View className="flex-row items-center gap-2">
         <Pressable
           accessibilityRole="link"
           accessibilityLabel="Privacy policy"
@@ -46,13 +46,3 @@ export function AppleSubscriptionDisclosure() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: { gap: 8 },
-  body: { lineHeight: 18 },
-  links: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-});

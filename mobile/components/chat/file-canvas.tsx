@@ -35,6 +35,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
@@ -119,11 +120,15 @@ export function FileCanvas() {
     index: 0,
   });
   const [askText, setAskText] = useState("");
-  const [saving, setSaving] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [mounted, setMounted] = useState(false);
   const applyingAgentRef = useRef(false);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyRef = useRef(dirty);
+  const pathRef = useRef(path);
+  useEffect(() => {
+    dirtyRef.current = dirty || Boolean(activeFile?.dirty);
+    pathRef.current = path;
+  }, [dirty, activeFile?.dirty, path]);
   const openedRef = useRef(false);
 
   const progress = useSharedValue(0);
@@ -154,11 +159,22 @@ export function FileCanvas() {
     activeFile,
   ]);
 
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    };
-  }, []);
+  const { saving, scheduleSave, flushNow: flushCanvasSave } =
+    useAutosaveDocument({
+      documentKey: path || "file-canvas",
+      debounceMs: SAVE_DEBOUNCE_MS,
+      isDirty: () => Boolean(pathRef.current) && dirtyRef.current,
+      onSave: async () => {
+        if (!pathRef.current) return true;
+        await saveFile(pathRef.current);
+        return true;
+      },
+      onUnmountSave: () => {
+        if (pathRef.current && dirtyRef.current) {
+          void saveFile(pathRef.current);
+        }
+      },
+    });
 
   useEffect(() => {
     if (!canvasOpen) {
@@ -214,6 +230,9 @@ export function FileCanvas() {
   }, [closeCanvas]);
 
   const requestClose = useCallback(() => {
+    if (pathRef.current && dirtyRef.current) {
+      void flushCanvasSave();
+    }
     progress.value = withTiming(
       0,
       { duration: CLOSE_MS, easing: Easing.out(Easing.cubic) },
@@ -221,16 +240,7 @@ export function FileCanvas() {
         if (finished) runOnJS(finishClose)();
       },
     );
-  }, [finishClose, progress]);
-
-  const scheduleSave = useCallback(() => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveTimerRef.current = null;
-      setSaving(true);
-      void saveFile(path).finally(() => setSaving(false));
-    }, SAVE_DEBOUNCE_MS);
-  }, [path, saveFile]);
+  }, [finishClose, flushCanvasSave, progress]);
 
   const onChangeText = useCallback(
     (next: string) => {
@@ -303,18 +313,12 @@ export function FileCanvas() {
     const text = askText.trim();
     if (!text || threadRunning) return;
     if (dirty || activeFile?.dirty) {
-      setSaving(true);
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-      await saveFile(path);
-      setSaving(false);
+      await flushCanvasSave();
     }
     aui.composer.setText(text);
     setAskText("");
     aui.composer.send();
-  }, [askText, threadRunning, dirty, activeFile?.dirty, saveFile, path, aui]);
+  }, [askText, threadRunning, dirty, activeFile?.dirty, flushCanvasSave, aui]);
 
   const kind = useMemo(
     () => (path ? previewKindForPath(path) : "text"),

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
@@ -18,7 +18,10 @@ import { useCSSVariable } from "uniwind";
 import { TASK_ROW_ESTIMATED_HEIGHT } from "@/components/tasks/task-list-metrics";
 import { TaskRow } from "@/components/tasks/task-row";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SearchField } from "@/components/ui/text-field";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -30,6 +33,7 @@ import {
 } from "@/src/issues-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -56,6 +60,7 @@ const TODAY_PREVIEW = 5;
 type TasksHubRow =
   | { readonly type: "search" }
   | { readonly type: "banner"; readonly message: string }
+  | { readonly type: "offline-empty" }
   | { readonly type: "loading" }
   | { readonly type: "search-empty" }
   | {
@@ -86,7 +91,11 @@ type TasksHubRow =
       readonly index: number;
       readonly total: number;
     }
-  | { readonly type: "inline-empty"; readonly label: string };
+  | {
+      readonly type: "inline-empty";
+      readonly bucket: TaskSmartBucket;
+      readonly label: string;
+    };
 
 /**
  * Tasks hub body: Quick Find, smart lists, Today preview.
@@ -129,14 +138,18 @@ export function TasksHubBody({
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks,
     queryFn: fetchIssues,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
 
   useFocusEffect(
     useCallback(() => {
-      void tasksQuery.refetch();
-    }, [tasksQuery.refetch]),
+      if (tasksQuery.isStale && !tasksQuery.isFetching) {
+        void tasksQuery.refetch();
+      }
+    }, [tasksQuery.isFetching, tasksQuery.isStale, tasksQuery.refetch]),
   );
 
+  const deferredQuery = useDeferredValue(query);
   const payload = tasksQuery.data ?? null;
   const allIssues = payload?.issues ?? [];
   const issues = useMemo(
@@ -151,7 +164,10 @@ export function TasksHubBody({
     () => issuesForSmartBucket(issues, "today").slice(0, TODAY_PREVIEW),
     [issues],
   );
-  const hits = useMemo(() => searchIssues(issues, query), [issues, query]);
+  const hits = useMemo(
+    () => searchIssues(issues, deferredQuery),
+    [deferredQuery, issues],
+  );
   const searching = query.trim().length > 0;
   const inlineMeta = inlineBucket
     ? (TASK_SMART_LIST_META.find((row) => row.id === inlineBucket) ??
@@ -170,6 +186,7 @@ export function TasksHubBody({
     : showLoadError
       ? tasksQuery.error
       : null;
+  const showOfflineEmpty = offline && !payload && !tasksQuery.isFetching;
 
   const openSmartList = useCallback(
     (bucket: TaskSmartBucket) => {
@@ -213,10 +230,16 @@ export function TasksHubBody({
               : queryErrorMessage(bannerError, "Failed to load tasks."),
         });
       }
-      if (!payload && tasksQuery.isPending) {
+      if (showOfflineEmpty) {
+        rows.push({ type: "offline-empty" });
+      } else if (!payload && tasksQuery.isPending) {
         rows.push({ type: "loading" });
       } else if (inlineIssues.length === 0) {
-        rows.push({ type: "inline-empty", label: inlineMeta.label });
+        rows.push({
+          type: "inline-empty",
+          bucket: inlineBucket,
+          label: inlineMeta.label,
+        });
       } else {
         inlineIssues.forEach((issue, index) => {
           rows.push({
@@ -239,6 +262,10 @@ export function TasksHubBody({
             ? bannerError
             : queryErrorMessage(bannerError, "Failed to load tasks."),
       });
+    }
+    if (showOfflineEmpty) {
+      rows.push({ type: "offline-empty" });
+      return rows;
     }
     if (!payload && tasksQuery.isPending) {
       rows.push({ type: "loading" });
@@ -290,6 +317,7 @@ export function TasksHubBody({
     inlineMeta,
     payload,
     searching,
+    showOfflineEmpty,
     tasksQuery.isPending,
     todayPreview,
   ]);
@@ -317,6 +345,8 @@ export function TasksHubBody({
               }}
             />
           );
+        case "offline-empty":
+          return <ErrorState variant="offline" compact />;
         case "loading":
           return (
             <ActivityIndicator color={placeholderColor ?? undefined} />
@@ -324,9 +354,7 @@ export function TasksHubBody({
         case "search-empty":
           return (
             <View className="overflow-hidden rounded-2xl bg-muted/35">
-              <Text variant="body" tone="muted" className="px-3.5 py-4">
-                No matches
-              </Text>
+              <EmptyState text="No matches" className="px-3.5 py-4" />
             </View>
           );
         case "search-hit":
@@ -420,11 +448,12 @@ export function TasksHubBody({
           );
         case "inline-empty":
           return (
-            <View className="items-center justify-center py-16 opacity-30">
-              <Text variant="title" tone="muted">
-                {item.label}
-              </Text>
-            </View>
+            <EmptyState
+              icon={BUCKET_ICONS[item.bucket]}
+              title={item.label}
+              description="No tasks yet."
+              variant="hub"
+            />
           );
         default:
           return null;
@@ -462,6 +491,7 @@ export function TasksHubBody({
         }}
         estimatedItemSize={TASK_ROW_ESTIMATED_HEIGHT}
         recycleItems
+        ListHeaderComponent={<OfflineBanner compact className="px-0 pb-3" />}
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingBottom: contentBottom,
@@ -477,6 +507,7 @@ export function TasksHubBody({
 
   return (
     <>
+      <OfflineBanner compact className="px-0 pb-3" />
       {hubRows.map((row, index) => (
         <View key={`${row.type}-${index}`}>{renderHubRow({ item: row })}</View>
       ))}

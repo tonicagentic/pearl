@@ -83,30 +83,25 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/projects/projects-hub-body", () => {
+jest.mock("@/components/home/agents-hub-body", () => {
   const ReactLocal = require("react");
   const { Pressable, Text, View } = require("react-native");
   const { router } = require("expo-router");
   return {
-    ProjectsHubBody: ({
-      projectHref,
-    }: {
-      projectHref?: (projectId: string) => string;
-    }) =>
+    AgentsHubBody: () =>
       ReactLocal.createElement(
         View,
         null,
-        ReactLocal.createElement(Text, null, "2 projects."),
+        ReactLocal.createElement(Text, null, "2 agents."),
         ReactLocal.createElement(
           Pressable,
           {
-            accessibilityLabel: "Personal",
-            onPress: () =>
-              router.push(projectHref ? projectHref("p1") : "/project/p1"),
+            accessibilityLabel: "Researcher",
+            onPress: () => router.push("/agent/a1"),
           },
-          ReactLocal.createElement(Text, null, "Personal"),
+          ReactLocal.createElement(Text, null, "Researcher"),
         ),
-        ReactLocal.createElement(Text, null, "test"),
+        ReactLocal.createElement(Text, null, "Writer"),
       ),
   };
 });
@@ -146,29 +141,29 @@ describe("Overview screen UI", () => {
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
-    expect(screen.queryByText("2 projects.")).toBeNull();
+    expect(screen.queryByText("2 agents.")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Tasks lives in More, not on the home surface.
     expect(screen.queryByText("Tasks")).toBeNull();
   });
 
-  it("hides the greeting on Projects and switches to Goals", async () => {
+  it("hides the greeting on Agents and switches to Goals and More", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.press(screen.getByRole("button", { name: "Agents" }));
     await waitFor(() => {
-      expect(screen.getByText("2 projects.")).toBeTruthy();
+      expect(screen.getByText("2 agents.")).toBeTruthy();
     });
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
-    expect(screen.getByText("Personal")).toBeTruthy();
-    expect(screen.getByText("test")).toBeTruthy();
+    expect(screen.getByText("Researcher")).toBeTruthy();
+    expect(screen.getByText("Writer")).toBeTruthy();
 
     fireEvent.press(screen.getByRole("button", { name: "Goals" }));
     await waitFor(() => {
@@ -187,19 +182,19 @@ describe("Overview screen UI", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/tasks");
   });
 
-  it("opens a project on the home stack from Overview", async () => {
+  it("opens an agent on the home stack from Overview", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.press(screen.getByRole("button", { name: "Agents" }));
     await waitFor(() => {
-      expect(screen.getByText("Personal")).toBeTruthy();
+      expect(screen.getByText("Researcher")).toBeTruthy();
     });
 
-    fireEvent.press(screen.getByLabelText(/Personal/));
-    expect(mockPush).toHaveBeenCalledWith("/project/p1");
+    fireEvent.press(screen.getByLabelText(/Researcher/));
+    expect(mockPush).toHaveBeenCalledWith("/agent/a1");
   });
 });

@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Redirect } from "expo-router";
 
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { useAuth } from "@/src/auth";
 
 /**
@@ -13,7 +14,7 @@ export function RequireSignedIn({
   readonly children: ReactNode;
 }): ReactElement | null {
   const { signedIn, restoring } = useAuth();
-  if (restoring) return null;
+  if (restoring) return <LoadingCenter />;
   if (!signedIn) return <Redirect href="/" />;
   return <>{children}</>;
 }

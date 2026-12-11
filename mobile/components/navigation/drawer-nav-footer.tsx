@@ -1,28 +1,20 @@
 import type { FC, ReactNode } from "react";
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { SquarePenIcon, UserIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 // React 19 typings for this package are incomplete; cast for JSX.
 import MaskedViewOrigin from "@react-native-masked-view/masked-view";
-import { useCSSVariable } from "uniwind";
 
 import { DrawerGlassButton } from "@/components/navigation/drawer-glass-button";
 import { DRAWER_EDGE } from "@/components/navigation/drawer-rows";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
 import { initials as viewerInitials } from "@/src/initials";
-import {
-  usePearlDrawerBackground,
-  usePearlForeground,
-} from "@/src/navigation-theme";
+import { usePearlDrawerBackground } from "@/src/navigation-theme";
 
 const MaskedView = MaskedViewOrigin as unknown as FC<{
   readonly style?: object;
@@ -56,10 +48,6 @@ export function DrawerNavFooter({
 }) {
   const insets = useSafeAreaInsets();
   const drawerBackground = usePearlDrawerBackground();
-  const foregroundColor = usePearlForeground();
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
   const { isAnonymous, viewerEmail, viewerName } = useAuth();
   const profileInitials = isAnonymous
     ? null
@@ -74,13 +62,14 @@ export function DrawerNavFooter({
     <View
       collapsable={false}
       pointerEvents="box-none"
-      style={[styles.overlay, { height: totalHeight }]}
+      className="absolute inset-x-0 bottom-0 z-[11]"
+      style={{ height: totalHeight, elevation: 11 }}
     >
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <View pointerEvents="none" className="absolute inset-0">
         <MaskedView
           style={StyleSheet.absoluteFill}
           maskElement={
-            <View style={styles.maskRoot}>
+            <View className="flex-1 bg-transparent">
               <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
                 <Defs>
                   <LinearGradient
@@ -162,9 +151,17 @@ export function DrawerNavFooter({
 
       <View
         pointerEvents="box-none"
-        style={[styles.wrap, { paddingBottom: bottomPad }]}
+        className="flex-1 justify-end"
+        style={{
+          paddingHorizontal: DRAWER_EDGE + 4,
+          paddingTop: FOOTER_PAD_TOP,
+          paddingBottom: bottomPad,
+        }}
       >
-        <View style={styles.row}>
+        <View
+          className="flex-row items-center justify-between"
+          style={{ minHeight: FOOTER_CONTENT_HEIGHT }}
+        >
           <DrawerGlassButton
             accessibilityLabel={isAnonymous ? "Sign in" : "Settings"}
             testID={isAnonymous ? "e2e-sign-in" : "e2e-open-settings"}
@@ -173,83 +170,22 @@ export function DrawerNavFooter({
             {isAnonymous ? (
               <Icon as={UserIcon} className="size-5 text-foreground" />
             ) : (
-              <Text style={[styles.initials, { color: foregroundColor }]}>
+              <Text variant="secondary" tone="default" weight="semibold">
                 {profileInitials ?? "·"}
               </Text>
             )}
           </DrawerGlassButton>
 
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            variant="primary"
+            size="inline"
+            icon={SquarePenIcon}
+            label="Chat"
             accessibilityLabel="New chat"
             onPress={onNewChatPress}
-            style={({ pressed }) => [
-              styles.chatPill,
-              {
-                backgroundColor: foregroundColor,
-                opacity: pressed ? 0.88 : 1,
-              },
-            ]}
-          >
-            <Icon
-              as={SquarePenIcon}
-              size={18}
-              color={backgroundColor ?? "#fff"}
-            />
-            <Text
-              style={[
-                styles.chatPillLabel,
-                { color: backgroundColor ?? "#fff" },
-              ]}
-            >
-              Chat
-            </Text>
-          </Pressable>
+          />
         </View>
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 11,
-    elevation: 11,
-  },
-  maskRoot: {
-    flex: 1,
-    backgroundColor: "transparent",
-  },
-  wrap: {
-    flex: 1,
-    justifyContent: "flex-end",
-    paddingHorizontal: DRAWER_EDGE + 4,
-    paddingTop: FOOTER_PAD_TOP,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    minHeight: FOOTER_CONTENT_HEIGHT,
-  },
-  chatPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-  },
-  chatPillLabel: {
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  initials: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-});

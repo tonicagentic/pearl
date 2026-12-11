@@ -9,7 +9,9 @@ import {
   SettingsFormText,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import {
   createFinanceVehicle,
   fetchFinanceVehicles,
@@ -27,9 +29,9 @@ export function MoneyVehiclesScreen() {
   const vehicles: FinanceVehicleListItem[] = query.data?.vehicles ?? [];
   const loading = query.isLoading;
   const [actionError, setActionError] = useState<string | null>(null);
-  const error =
-    actionError ??
-    (query.error ? queryErrorMessage(query.error, "Could not load vehicles.") : null);
+  const loadError = query.error
+    ? queryErrorMessage(query.error, "Could not load vehicles.")
+    : null;
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -57,6 +59,19 @@ export function MoneyVehiclesScreen() {
     return <LoadingCenter />;
   }
 
+  if (query.isError && !query.data) {
+    return (
+      <SettingsForm>
+        <ErrorState
+          title="Could not load vehicles"
+          message={loadError ?? "Could not load vehicles."}
+          onRetry={() => void query.refetch()}
+          retrying={query.isRefetching}
+        />
+      </SettingsForm>
+    );
+  }
+
   return (
     <SettingsForm>
       <SettingsSection title="Add">
@@ -75,8 +90,14 @@ export function MoneyVehiclesScreen() {
         />
       </SettingsSection>
 
-      {error ? (
-        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+      {actionError ? (
+        <SettingsFormText tone="destructive">{actionError}</SettingsFormText>
+      ) : null}
+      {loadError ? (
+        <RetryBanner
+          message={loadError}
+          onPress={() => void query.refetch()}
+        />
       ) : null}
 
       <SettingsSection title="Vehicles">

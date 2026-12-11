@@ -29,7 +29,13 @@ const CADENCE = [
   { value: "annual", label: "Annual" },
 ] as const;
 
-export function MoneyVehicleDetailScreen({
+export function MoneyVehicleDetailScreen(props: {
+  readonly vehicleId: string;
+}) {
+  return <MoneyVehicleDetailScreenInner key={props.vehicleId} {...props} />;
+}
+
+function MoneyVehicleDetailScreenInner({
   vehicleId,
 }: {
   readonly vehicleId: string;

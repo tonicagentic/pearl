@@ -1,13 +1,9 @@
 import { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  TextInput,
-  View,
-} from "react-native";
-import { useCSSVariable } from "uniwind";
+import { Pressable, View } from "react-native";
 
-import { Text, textVariants } from "@/components/ui/text";
+import { Button } from "@/components/ui/button";
+import { TEXT_METRICS, Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import type {
   GoalProgressStatus,
@@ -59,9 +55,6 @@ export function ActivityUpdatesSection({
     useState<GoalProgressStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
 
   const submit = useCallback(() => {
     const body = draft.trim();
@@ -95,44 +88,34 @@ export function ActivityUpdatesSection({
 
       <View className="overflow-hidden rounded-2xl border border-border/40 bg-muted/35">
         <View className="flex-row items-end gap-2 px-3 py-2.5">
-          <TextInput
+          <TextField
+            variant="plain"
             accessibilityLabel="New update"
-            className={cn("min-h-10 flex-1 py-2", textVariants({ variant: "body" }))}
+            className="flex-1"
+            style={{
+              minHeight: 40,
+              paddingTop: 8,
+              paddingBottom: 8,
+              ...TEXT_METRICS.body,
+            }}
             editable={!busy}
             maxLength={4000}
             multiline
             onChangeText={setDraft}
             placeholder="Add an update…"
-            placeholderTextColor={placeholderColor}
-            textAlignVertical="top"
             value={draft}
           />
-          <Pressable
-            accessibilityRole="button"
+          <Button
             accessibilityLabel="Post update"
-            className={cn(
-              "mb-1 min-h-9 justify-center rounded-full px-3",
-              draft.trim().length > 0 && !busy
-                ? "bg-foreground"
-                : "bg-muted",
-            )}
-            disabled={draft.trim().length === 0 || busy}
+            label="Post"
+            loading={busy}
+            loadingLabel="Posting…"
+            variant="primary"
+            size="sm"
+            className="mb-1"
+            disabled={draft.trim().length === 0}
             onPress={submit}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" />
-            ) : (
-              <Text
-                variant="caption"
-                weight="medium"
-                className={
-                  draft.trim().length > 0 ? "text-background" : undefined
-                }
-              >
-                Post
-              </Text>
-            )}
-          </Pressable>
+          />
         </View>
         {allowProgressStatus ? (
           <View className="flex-row flex-wrap gap-1.5 border-t border-border/40 px-3 py-2.5">

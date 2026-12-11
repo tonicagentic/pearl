@@ -10,6 +10,11 @@ import {
 } from "@/src/issues-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  isRetryableMutationError,
+  isTempId,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
+import {
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -30,6 +35,7 @@ function animateList() {
 export function useTasksActions() {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -83,10 +89,12 @@ export function useTasksActions() {
         }
         return { ...current, issues: [normalized, ...current.issues] };
       });
-      // Soft refresh later — avoid racing the optimistic row out of the list.
-      setTimeout(() => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-      }, 800);
+      // Soft refresh for server-created items only; temp IDs stay until outbox sync.
+      if (!isTempId(normalized.id)) {
+        setTimeout(() => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+        }, 800);
+      }
     },
     [queryClient],
   );
@@ -108,7 +116,6 @@ export function useTasksActions() {
 
   const setResolved = useCallback(
     (issue: IssueDto, resolved: boolean) => {
-      setBusyId(issue.id);
       setActionError(null);
       const optimistic: IssueDto = {
         ...issue,
@@ -117,12 +124,21 @@ export function useTasksActions() {
         resolvedAt: resolved ? new Date().toISOString() : null,
       };
       patchIssue(optimistic);
+      if (offline || isTempId(issue.id)) {
+        enqueueMutation({ kind: "task:resolve", id: issue.id, resolved });
+        return;
+      }
+      setBusyId(issue.id);
       void (async () => {
         try {
           const updated = await setIssueResolvedRequest(issue.id, resolved);
           patchIssue(updated);
           void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
         } catch (cause) {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({ kind: "task:resolve", id: issue.id, resolved });
+            return;
+          }
           patchIssue(issue);
           if (showQueryErrorBanner(offline, cause)) {
             setActionError(
@@ -134,22 +150,30 @@ export function useTasksActions() {
         }
       })();
     },
-    [offline, patchIssue, queryClient],
+    [enqueueMutation, offline, patchIssue, queryClient],
   );
 
   const deleteTask = useCallback(
     (issue: IssueDto) => {
+      setActionError(null);
+      const snapshot = queryClient.getQueryData<IssuesPayload>(
+        queryKeys.tasks,
+      );
+      removeIssue(issue.id);
+      if (offline || isTempId(issue.id)) {
+        enqueueMutation({ kind: "task:delete", id: issue.id });
+        return;
+      }
       void (async () => {
         setBusyId(issue.id);
-        setActionError(null);
-        const snapshot = queryClient.getQueryData<IssuesPayload>(
-          queryKeys.tasks,
-        );
-        removeIssue(issue.id);
         try {
           await deleteIssueRequest(issue.id);
           void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
         } catch (cause) {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({ kind: "task:delete", id: issue.id });
+            return;
+          }
           if (snapshot) {
             queryClient.setQueryData(queryKeys.tasks, snapshot);
           }
@@ -163,7 +187,7 @@ export function useTasksActions() {
         }
       })();
     },
-    [offline, queryClient, removeIssue],
+    [enqueueMutation, offline, queryClient, removeIssue],
   );
 
   return {

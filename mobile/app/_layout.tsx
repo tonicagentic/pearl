@@ -45,6 +45,7 @@ import {
 } from "@/src/navigation-theme";
 import { NetworkStatusProvider } from "@/src/network-status";
 import { Observe, ObserveRoot, observeAvailable } from "@/src/observe";
+import { OfflineMutationProvider } from "@/src/offline-mutation-queue";
 import { QueryProvider } from "@/src/query-client";
 import { WorkspaceProvider } from "@/src/workspace-context";
 
@@ -106,11 +107,9 @@ function AuthenticatedLayout() {
   const headerStyle =
     Platform.OS === "ios" ? undefined : { backgroundColor };
   useEffect(() => {
-    configureThemePreferencePersistence(saveThemePreference);
     configureModelSelectionPersistence(saveModelSelection);
     configureImageModelSelectionPersistence(saveImageModelSelection);
     configureVectorModelSelectionPersistence(saveVectorModelSelection);
-    void restoreThemePreference(loadSavedThemePreference).catch(() => {});
     void restoreModelSelection(loadSavedModelSelection).catch(() => {});
     void restoreImageModelSelection(loadSavedImageModelSelection).catch(
       () => {},
@@ -144,6 +143,7 @@ function AuthenticatedLayout() {
   return (
     <NetworkStatusProvider>
       <QueryProvider accountKey={accountKey}>
+        <OfflineMutationProvider accountKey={accountKey}>
         <ChatsProvider key={accountKey}>
           <WorkspaceProvider>
             <PearlDrawerProvider>
@@ -314,6 +314,7 @@ function AuthenticatedLayout() {
             </PearlDrawerProvider>
           </WorkspaceProvider>
         </ChatsProvider>
+        </OfflineMutationProvider>
       </QueryProvider>
     </NetworkStatusProvider>
   );

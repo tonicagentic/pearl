@@ -1,19 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { PlusIcon, XIcon } from "lucide-react-native";
-import { useCSSVariable } from "uniwind";
+import { PlusIcon } from "lucide-react-native";
 
 import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { ProjectMark } from "@/components/project-mark";
 import { Icon } from "@/components/ui/icon";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
@@ -38,10 +31,6 @@ export function ProjectPickerModal({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const insets = useSafeAreaInsets();
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -65,36 +54,17 @@ export function ProjectPickerModal({
 
   return (
     <>
-      <Modal
-        visible={open}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={onClose}
+      <PlatformSheet
+        open={open}
+        onClose={onClose}
+        title="Choose a project"
+        snapPoints={["half", "full"]}
       >
-        <View
-          className="flex-1"
-          style={{ backgroundColor, paddingTop: insets.top }}
-        >
-          <View className="flex-row items-center justify-between px-4 pb-2 pt-2">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close project picker"
-              className="h-10 w-10 items-center justify-center rounded-full bg-muted/60 active:opacity-80"
-              onPress={onClose}
-            >
-              <Icon as={XIcon} className="size-5 text-foreground" />
-            </Pressable>
-          </View>
-
-          <View className="gap-1 px-5 pb-3">
-            <Text variant="title" className="tracking-tight">
-              Choose a project
-            </Text>
-            <Text variant="secondary">{description}</Text>
-          </View>
+        <View className="gap-3 pb-4">
+          <Text variant="secondary">{description}</Text>
 
           {error ? (
-            <Text variant="secondary" tone="destructive" className="px-5 pb-2">
+            <Text variant="secondary" tone="destructive">
               {error}
             </Text>
           ) : null}
@@ -104,11 +74,7 @@ export function ProjectPickerModal({
               <ActivityIndicator />
             </View>
           ) : (
-            <ScrollView
-              className="flex-1 px-5"
-              contentContainerClassName="gap-1 pb-10"
-              keyboardShouldPersistTaps="handled"
-            >
+            <View className="gap-1">
               {projects.length === 0 ? (
                 <Text variant="secondary" className="py-2">
                   No projects yet. Create one below.
@@ -154,10 +120,10 @@ export function ProjectPickerModal({
                   New project
                 </Text>
               </Pressable>
-            </ScrollView>
+            </View>
           )}
         </View>
-      </Modal>
+      </PlatformSheet>
 
       <CreateProjectModal
         open={showCreate}

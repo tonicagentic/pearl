@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -8,14 +8,15 @@ import {
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { LegendList } from "@legendapp/list/react-native";
-import { ClockIcon, ZapIcon } from "lucide-react-native";
+import { ZapIcon } from "lucide-react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
-import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import {
@@ -26,6 +27,11 @@ import {
 } from "@/src/automations-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  isRetryableMutationError,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
+import {
+  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -43,6 +49,8 @@ export function AutomationsHubBody({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
+  const [busyId, setBusyId] = useState<string | null>(null);
   const muted = useCSSVariable("--color-muted") as string | undefined;
   const mutedFg = useCSSVariable("--color-muted-foreground") as
     | string
@@ -53,12 +61,15 @@ export function AutomationsHubBody({
   const listQuery = useQuery({
     queryKey: queryKeys.automations,
     queryFn: fetchAutomations,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
 
   useFocusEffect(
     useCallback(() => {
-      void listQuery.refetch();
-    }, [listQuery.refetch]),
+      if (listQuery.isStale && !listQuery.isFetching) {
+        void listQuery.refetch();
+      }
+    }, [listQuery.isFetching, listQuery.isStale, listQuery.refetch]),
   );
 
   const rows = listQuery.data ?? [];
@@ -80,9 +91,117 @@ export function AutomationsHubBody({
     },
   });
 
-  const openNew = () => router.push("/automations/new");
-  const openEdit = (id: string) =>
-    router.push(`/automations/edit?id=${encodeURIComponent(id)}`);
+  const handleToggle = useCallback(
+    (id: string, enabled: boolean) => {
+      const previous = queryClient.getQueryData<readonly AutomationDto[]>(
+        queryKeys.automations,
+      );
+      queryClient.setQueryData<readonly AutomationDto[]>(
+        queryKeys.automations,
+        (current) =>
+          current
+            ? current.map((row) =>
+                row.id === id ? { ...row, enabled } : row,
+              )
+            : current,
+      );
+      if (offline) {
+        enqueueMutation({ kind: "automation:toggle", id, enabled });
+        return;
+      }
+      setBusyId(id);
+      void toggleMutation
+        .mutateAsync({ id, enabled })
+        .catch((cause) => {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({ kind: "automation:toggle", id, enabled });
+            return;
+          }
+          if (previous) {
+            queryClient.setQueryData(queryKeys.automations, previous);
+          }
+        })
+        .finally(() => setBusyId((cur) => (cur === id ? null : cur)));
+    },
+    [enqueueMutation, offline, queryClient, toggleMutation],
+  );
+
+  const handleDelete = useCallback(
+    (row: AutomationDto) => {
+      Alert.alert(
+        "Delete automation?",
+        `Remove “${row.name}”? This cannot be undone.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () => {
+              const previous = queryClient.getQueryData<readonly AutomationDto[]>(
+                queryKeys.automations,
+              );
+              queryClient.setQueryData<readonly AutomationDto[]>(
+                queryKeys.automations,
+                (current) =>
+                  current ? current.filter((item) => item.id !== row.id) : current,
+              );
+              if (offline) {
+                enqueueMutation({ kind: "automation:delete", id: row.id });
+                return;
+              }
+              setBusyId(row.id);
+              void deleteMutation
+                .mutateAsync(row.id)
+                .catch((cause) => {
+                  if (isRetryableMutationError(cause)) {
+                    enqueueMutation({ kind: "automation:delete", id: row.id });
+                    return;
+                  }
+                  if (previous) {
+                    queryClient.setQueryData(queryKeys.automations, previous);
+                  }
+                })
+                .finally(() => setBusyId((cur) => (cur === row.id ? null : cur)));
+            },
+          },
+        ],
+      );
+    },
+    [deleteMutation, enqueueMutation, offline, queryClient],
+  );
+
+  const openNew = useCallback(() => router.push("/automations/new"), []);
+  const openEdit = useCallback(
+    (id: string) =>
+      router.push(`/automations/edit?id=${encodeURIComponent(id)}`),
+    [],
+  );
+
+  const renderAutomationItem = useCallback(
+    ({ item: row }: { item: AutomationDto }) => (
+      <AutomationRow
+        row={row}
+        cardColor={card ?? muted}
+        trackColor={primary}
+        busy={busyId === row.id}
+        onPress={() => openEdit(row.id)}
+        onToggle={(enabled) => handleToggle(row.id, enabled)}
+        onDelete={() => handleDelete(row)}
+      />
+    ),
+    [busyId, card, handleDelete, handleToggle, muted, openEdit, primary],
+  );
+
+  const showOfflineEmpty = offline && !listQuery.data && !listQuery.isFetching;
+
+  if (showOfflineEmpty) {
+    return (
+      <View className={scrollable ? "flex-1" : undefined}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        <ErrorState variant="offline" />
+      </View>
+    );
+  }
 
   if (loading) {
     return (
@@ -94,43 +213,30 @@ export function AutomationsHubBody({
 
   if (showError) {
     return (
-      <RetryBanner
-        className="mx-5 mt-2"
-        message={queryErrorMessage(
-          listQuery.error,
-          "Failed to load automations.",
-        )}
-        onPress={() => void listQuery.refetch()}
-      />
+      <View className={scrollable ? "flex-1" : undefined}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        <RetryBanner
+          className={scrollable ? "mx-5 mt-2" : "mt-2"}
+          message={queryErrorMessage(
+            listQuery.error,
+            "Failed to load automations.",
+          )}
+          onPress={() => void listQuery.refetch()}
+        />
+      </View>
     );
   }
 
   if (rows.length === 0) {
     return (
-      <View className="items-center justify-center px-8 py-16">
-        <View
-          style={{ backgroundColor: muted ?? card }}
-          className="mb-5 size-16 items-center justify-center rounded-full"
-        >
-          <View className="relative">
-            <Icon as={ClockIcon} className="size-7 text-foreground" />
-            <View className="absolute -bottom-1 -right-1 rounded-full bg-background p-0.5">
-              <Icon as={ZapIcon} className="size-3.5 text-foreground" />
-            </View>
-          </View>
-        </View>
-        <Text variant="title" className="mb-2 text-center">
-          Start by adding an automation
-        </Text>
-        <Text variant="secondary" className="mb-8 text-center">
-          Schedule an automation to run any prompt and get reminded when it
-          completes
-        </Text>
-        <Button
-          label="New Automation"
-          size="inline"
-          variant="secondary"
-          onPress={openNew}
+      <View className={scrollable ? "flex-1" : undefined}>
+        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        <EmptyState
+          icon={ZapIcon}
+          title="Start by adding an automation"
+          description="Schedule an automation to run any prompt and get reminded when it completes"
+          action={{ label: "New Automation", onPress: openNew }}
+          variant="hub"
         />
       </View>
     );
@@ -144,6 +250,7 @@ export function AutomationsHubBody({
       estimatedItemSize={88}
       recycleItems
       scrollEnabled={scrollable}
+      ListHeaderComponent={<OfflineBanner compact className="px-0 pb-3" />}
       contentContainerStyle={{
         paddingHorizontal: scrollable ? 20 : 0,
         paddingBottom: scrollable
@@ -156,32 +263,7 @@ export function AutomationsHubBody({
       contentInsetAdjustmentBehavior={
         scrollable ? "automatic" : undefined
       }
-      renderItem={({ item: row }) => (
-        <AutomationRow
-          row={row}
-          cardColor={card ?? muted}
-          trackColor={primary}
-          busy={toggleMutation.isPending || deleteMutation.isPending}
-          onPress={() => openEdit(row.id)}
-          onToggle={(enabled) =>
-            toggleMutation.mutate({ id: row.id, enabled })
-          }
-          onDelete={() => {
-            Alert.alert(
-              "Delete automation?",
-              `Remove “${row.name}”? This cannot be undone.`,
-              [
-                { text: "Cancel", style: "cancel" },
-                {
-                  text: "Delete",
-                  style: "destructive",
-                  onPress: () => deleteMutation.mutate(row.id),
-                },
-              ],
-            );
-          }}
-        />
-      )}
+      renderItem={renderAutomationItem}
     />
   );
 
@@ -189,7 +271,7 @@ export function AutomationsHubBody({
   return <View>{list}</View>;
 }
 
-function AutomationRow({
+const AutomationRow = memo(function AutomationRow({
   row,
   cardColor,
   trackColor,
@@ -224,7 +306,7 @@ function AutomationRow({
           {row.name}
         </Text>
         <Text variant="caption" tone="muted" numberOfLines={1}>
-          {row.triggerLabel}
+          {row.scheduleSummary}
         </Text>
       </View>
       <Switch
@@ -239,4 +321,4 @@ function AutomationRow({
       />
     </Pressable>
   );
-}
+});

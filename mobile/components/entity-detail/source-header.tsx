@@ -18,12 +18,34 @@ export function SourceHeader({
     <View className="mb-2 flex-row items-center justify-between">
       <SectionLabel>{title}</SectionLabel>
       {onAdd ? (
-        <Pressable onPress={onAdd}>
+        <Pressable accessibilityRole="button" onPress={onAdd}>
           <Text variant="secondary" tone="muted">
             {addLabel}
           </Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+
+/** Section header + rounded hairline card wrapper for entity-detail sources. */
+export function SourceSection({
+  title,
+  onAdd,
+  addLabel = "Add",
+  children,
+}: {
+  readonly title: string;
+  readonly onAdd?: () => void;
+  readonly addLabel?: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <View>
+      <SourceHeader title={title} onAdd={onAdd} addLabel={addLabel} />
+      <View className="overflow-hidden rounded-xl border border-border/40">
+        {children}
+      </View>
     </View>
   );
 }

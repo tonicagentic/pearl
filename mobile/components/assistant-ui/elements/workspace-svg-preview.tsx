@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { SvgXml } from "react-native-svg";
+
+import { Text } from "@/components/ui/text";
 
 import { isSvgWorkspacePath } from "../../../../lib/design/chat-file-url";
 import { fileBasename, isContentUrl } from "../../../../lib/design/file-preview";
@@ -77,7 +79,7 @@ export function WorkspaceSvgPreview({
           ) : loading ? (
             <ActivityIndicator />
           ) : (
-            <Text className="text-muted-foreground text-xs">SVG unavailable</Text>
+            <Text variant="caption">SVG unavailable</Text>
           )}
         </View>
       </Pressable>
@@ -89,7 +91,9 @@ export function WorkspaceSvgPreview({
             void workspace?.openPath(path, contentProp ?? fetched ?? undefined);
           }}
         >
-          <Text className="text-primary text-[15px] underline">{label}</Text>
+          <Text variant="body" tone="primary" className="underline">
+            {label}
+          </Text>
         </Pressable>
       ) : null}
     </View>

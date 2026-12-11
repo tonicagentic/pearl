@@ -203,7 +203,7 @@ export function GoalTargetTimeline({
         <BottomSheet
           isPresented={open}
           onDismiss={close}
-          snapPoints={["60%"]}
+          snapPoints={[{ fraction: 0.6 }]}
           containerColor={backgroundColor}
           contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
         >

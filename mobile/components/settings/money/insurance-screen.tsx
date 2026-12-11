@@ -11,7 +11,9 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import {
   createFinanceHealthPlan,
   fetchFinanceHealth,
@@ -51,12 +53,23 @@ export function MoneyInsuranceScreen() {
   const homes: FinanceHomeListItem[] = homesQuery.data?.homes ?? [];
   const loading =
     healthQuery.isLoading || vehiclesQuery.isLoading || homesQuery.isLoading;
+  const allMissing =
+    !healthQuery.data && !vehiclesQuery.data && !homesQuery.data;
   const loadError =
     healthQuery.error ?? vehiclesQuery.error ?? homesQuery.error;
+  const loadErrorMessage = loadError
+    ? queryErrorMessage(loadError, "Could not load insurance.")
+    : null;
+  const retrying =
+    healthQuery.isRefetching ||
+    vehiclesQuery.isRefetching ||
+    homesQuery.isRefetching;
+  const refetchFailed = () => {
+    if (healthQuery.isError) void healthQuery.refetch();
+    if (vehiclesQuery.isError) void vehiclesQuery.refetch();
+    if (homesQuery.isError) void homesQuery.refetch();
+  };
   const [actionError, setActionError] = useState<string | null>(null);
-  const error =
-    actionError ??
-    (loadError ? queryErrorMessage(loadError, "Could not load insurance.") : null);
   const [busy, setBusy] = useState(false);
   const [carrier, setCarrier] = useState("");
   const [planName, setPlanName] = useState("");
@@ -88,8 +101,21 @@ export function MoneyInsuranceScreen() {
     }
   };
 
-  if (loading && plans.length === 0 && vehicles.length === 0) {
+  if (loading && allMissing) {
     return <LoadingCenter />;
+  }
+
+  if (loadErrorMessage && allMissing) {
+    return (
+      <SettingsForm>
+        <ErrorState
+          title="Could not load insurance"
+          message={loadErrorMessage}
+          onRetry={refetchFailed}
+          retrying={retrying}
+        />
+      </SettingsForm>
+    );
   }
 
   return (
@@ -125,8 +151,11 @@ export function MoneyInsuranceScreen() {
         />
       </SettingsSection>
 
-      {error ? (
-        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+      {actionError ? (
+        <SettingsFormText tone="destructive">{actionError}</SettingsFormText>
+      ) : null}
+      {loadErrorMessage ? (
+        <RetryBanner message={loadErrorMessage} onPress={refetchFailed} />
       ) : null}
 
       <SettingsSection title="Your plans">

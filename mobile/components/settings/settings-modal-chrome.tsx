@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { router, usePathname } from "expo-router";
 import {
   ChevronLeftIcon,
@@ -125,7 +125,7 @@ export function SettingsModalChromeProvider({
 
   return (
     <SettingsModalChromeContext.Provider value={value}>
-      <View style={{ flex: 1 }}>
+      <View className="flex-1">
         <SettingsModalHeader
           title={title}
           canGoBack={canGoBack}
@@ -133,7 +133,7 @@ export function SettingsModalChromeProvider({
           searchOpen={value.searchOpen}
           onToggleSearch={() => setSearchOpen(!value.searchOpen)}
         />
-        <View style={{ flex: 1 }}>{children}</View>
+        <View className="flex-1">{children}</View>
       </View>
     </SettingsModalChromeContext.Provider>
   );
@@ -186,15 +186,8 @@ function SettingsModalHeader({
   };
 
   return (
-    <View
-      style={[
-        styles.header,
-        {
-          backgroundColor,
-        },
-      ]}
-    >
-      <View style={styles.bar}>
+    <View className="pb-2 pt-3" style={{ backgroundColor }}>
+      <View className="h-11 flex-row items-center gap-3 px-4">
         <DrawerGlassButton
           testID={canGoBack ? "e2e-settings-back" : "e2e-close-settings"}
           accessibilityLabel={canGoBack ? "Back" : "Close settings"}
@@ -210,7 +203,7 @@ function SettingsModalHeader({
           variant="label"
           weight="semibold"
           numberOfLines={1}
-          style={styles.title}
+          className="flex-1 text-center"
         >
           {title}
         </Text>
@@ -233,31 +226,14 @@ function SettingsModalHeader({
             <Icon as={InfoIcon} className="size-4 text-foreground" />
           </DrawerGlassButton>
         ) : (
-          <View style={styles.circleSpacer} />
+          <View
+            style={{
+              width: HEADER_CONTROL_SIZE,
+              height: HEADER_CONTROL_SIZE,
+            }}
+          />
         )}
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  bar: {
-    height: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  circleSpacer: {
-    width: HEADER_CONTROL_SIZE,
-    height: HEADER_CONTROL_SIZE,
-  },
-  title: {
-    flex: 1,
-    textAlign: "center",
-  },
-});

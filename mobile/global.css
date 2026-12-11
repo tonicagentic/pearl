@@ -44,6 +44,10 @@
       --color-accent: oklch(0.94 0.001 286.375);
       --color-accent-foreground: oklch(0.21 0.006 285.885);
       --color-destructive: oklch(0.577 0.245 27.325);
+      --color-destructive-foreground: #ffffff;
+      --color-success: #15803d;
+      --color-warning: #b45309;
+      --color-scrim: rgb(0 0 0 / 35%);
       --color-border: oklch(0.92 0.004 286.32);
       --color-input: oklch(0.92 0.004 286.32);
       --color-ring: oklch(0.705 0.015 286.067);
@@ -64,6 +68,10 @@
       --color-accent: #212020;
       --color-accent-foreground: #ffffff;
       --color-destructive: oklch(0.704 0.191 22.216);
+      --color-destructive-foreground: #ffffff;
+      --color-success: #4ade80;
+      --color-warning: #fbbf24;
+      --color-scrim: rgb(0 0 0 / 55%);
       --color-border: rgb(255 255 255 / 10%);
       --color-input: #212020;
       --color-ring: #8e8e93;

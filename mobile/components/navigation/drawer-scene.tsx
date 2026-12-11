@@ -58,15 +58,19 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
   }));
 
   return (
-    <View style={styles.root}>
+    <View className="flex-1 bg-transparent">
       <Animated.View
         style={[
-          styles.sheet,
+          {
+            flex: 1,
+            overflow: "hidden",
+            backgroundColor: sheetFill,
+            borderCurve: "continuous",
+          },
           cardStyle,
-          { backgroundColor: sheetFill, borderCurve: "continuous" },
         ]}
       >
-        <View style={styles.content}>{children}</View>
+        <View className="flex-1">{children}</View>
         {/* Under the dim wash so an open drawer fades the scrim with the scene. */}
         <HomeTabBarScrim />
         <Animated.View
@@ -111,17 +115,3 @@ function displayCornerRadius(width: number, height: number): number {
   if (short >= 375) return 47;
   return 39;
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "transparent",
-  },
-  sheet: {
-    flex: 1,
-    overflow: "hidden",
-  },
-  content: {
-    flex: 1,
-  },
-});

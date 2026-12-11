@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -60,16 +60,38 @@ export function FinancesConnectionsPanel({
     queryFn: fetchFinanceEntities,
   });
 
+  const staleRef = useRef({ accounts: false, entities: false });
+  const {
+    isStale: accountsStale,
+    isFetching: accountsFetching,
+    refetch: refetchAccounts,
+  } = accountsQuery;
+  const {
+    isStale: entitiesStale,
+    isFetching: entitiesFetching,
+    refetch: refetchEntities,
+  } = entitiesQuery;
+  useEffect(() => {
+    staleRef.current = {
+      accounts: accountsStale && !accountsFetching,
+      entities: entitiesStale && !entitiesFetching,
+    };
+  }, [accountsStale, accountsFetching, entitiesStale, entitiesFetching]);
+
   useFocusEffect(
     useCallback(() => {
-      void accountsQuery.refetch();
-      void entitiesQuery.refetch();
+      if (staleRef.current.accounts) {
+        void refetchAccounts();
+      }
+      if (staleRef.current.entities) {
+        void refetchEntities();
+      }
       void createPlaidLinkToken()
         .then((token) => {
           setSandbox(Boolean(token.sandbox) || token.env === "sandbox");
         })
         .catch(() => undefined);
-    }, [accountsQuery.refetch, entitiesQuery.refetch]),
+    }, [refetchAccounts, refetchEntities]),
   );
 
   const entities = entitiesQuery.data?.entities ?? [];

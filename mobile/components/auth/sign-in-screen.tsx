@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet,
   TextInput,
   View,
   type LayoutChangeEvent,
@@ -23,6 +22,7 @@ import { SignInGateReveal } from "@/components/intro/signed-out-video-intro";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
@@ -44,14 +44,9 @@ type AuthStep = "email" | "password";
  */
 export type SignInVariant = "full" | "gate" | "email";
 
-const VIDEO_FG = "#FFFFFF";
-const VIDEO_MUTED = "rgba(255,255,255,0.55)";
-const VIDEO_BORDER = "rgba(255,255,255,0.22)";
-const VIDEO_CTA_DISABLED = "rgba(255,255,255,0.28)";
-const VIDEO_ERROR = "#FF8A80";
-
 const INPUT_FONT = 28;
 const INPUT_LINE = 34;
+const LARGE_INPUT_HEIGHT = TEXT_METRICS.display.lineHeight + 16;
 
 /**
  * Signed-out gate: capable-line reveal → video + continue methods, then email.
@@ -102,13 +97,6 @@ export function SignInScreen({
     | string
     | undefined;
   const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const primaryFg = useCSSVariable("--color-primary-foreground") as
-    | string
-    | undefined;
-  const destructiveColor = useCSSVariable("--color-destructive") as
     | string
     | undefined;
 
@@ -231,24 +219,24 @@ export function SignInScreen({
     return unsub;
   }, [busy, flow, handOffActive, isStackEmail, navigation, step]);
 
-  const progressSegmentsFor = (active: string, idle: string) =>
+  const renderProgressSegments = (onVideo: boolean) =>
     Array.from({ length: stepCount }, (_, i) => (
       <View
         key={i}
-        style={[
-          styles.progressSegment,
-          {
-            backgroundColor: i <= stepIndex ? active : idle,
-          },
-        ]}
+        className={
+          onVideo
+            ? i <= stepIndex
+              ? "h-[3px] flex-1 rounded-xs bg-white"
+              : "h-[3px] flex-1 rounded-xs bg-white/20"
+            : i <= stepIndex
+              ? "h-[3px] flex-1 rounded-xs bg-foreground"
+              : "h-[3px] flex-1 rounded-xs bg-border"
+        }
       />
     ));
 
-  const progressSegments = progressSegmentsFor(
-    foregroundColor ?? "#111",
-    borderColor ?? "#e5e5e5",
-  );
-  const videoProgressSegments = progressSegmentsFor(VIDEO_FG, VIDEO_BORDER);
+  const progressSegments = renderProgressSegments(false);
+  const videoProgressSegments = renderProgressSegments(true);
 
   const onCtaLayout = (event: LayoutChangeEvent) => {
     const target = event.target;
@@ -428,8 +416,17 @@ export function SignInScreen({
 
   const showBack = !handOffActive;
 
+  const largeInputStyle = {
+    fontSize: INPUT_FONT,
+    lineHeight: INPUT_LINE,
+    minHeight: LARGE_INPUT_HEIGHT,
+    height: LARGE_INPUT_HEIGHT,
+    paddingVertical: 8,
+    ...(Platform.OS === "android" ? { includeFontPadding: false } : null),
+  } as const;
+
   const methodStack = (
-    <View style={styles.methodStack}>
+    <View className="gap-3 px-6 pt-4">
       {googleAvailable ? (
         <Button
           label="Continue with Google"
@@ -452,7 +449,7 @@ export function SignInScreen({
               : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
           }
           cornerRadius={12}
-          style={styles.appleButton}
+          style={{ width: "100%", height: 48 }}
           onPress={() => {
             if (busy || handOffActive) return;
             void signInWithApple(ctaFrameRef.current);
@@ -468,23 +465,13 @@ export function SignInScreen({
         <Text
           accessibilityRole="alert"
           variant="secondary"
-          style={{
-            color: onVideoGate ? VIDEO_ERROR : destructiveColor,
-            textAlign: "center",
-          }}
+          tone="destructive"
+          className="text-center"
         >
           {error}
         </Text>
       ) : null}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 12,
-          marginTop: 8,
-        }}
-      >
+      <View className="mt-2 flex-row items-center justify-center gap-3">
         <Pressable
           accessibilityRole="link"
           accessibilityLabel="Privacy policy"
@@ -492,11 +479,10 @@ export function SignInScreen({
         >
           <Text
             variant="caption"
-            className={onVideoGate ? undefined : "opacity-70 underline"}
-            style={
+            className={
               onVideoGate
-                ? { color: VIDEO_MUTED, textDecorationLine: "underline" }
-                : undefined
+                ? "text-white/55 underline"
+                : "opacity-70 underline"
             }
           >
             Privacy
@@ -504,8 +490,7 @@ export function SignInScreen({
         </Pressable>
         <Text
           variant="caption"
-          className={onVideoGate ? undefined : "opacity-40"}
-          style={onVideoGate ? { color: VIDEO_MUTED, opacity: 0.5 } : undefined}
+          className={onVideoGate ? "text-white/30" : "opacity-40"}
         >
           ·
         </Text>
@@ -516,11 +501,10 @@ export function SignInScreen({
         >
           <Text
             variant="caption"
-            className={onVideoGate ? undefined : "opacity-70 underline"}
-            style={
+            className={
               onVideoGate
-                ? { color: VIDEO_MUTED, textDecorationLine: "underline" }
-                : undefined
+                ? "text-white/55 underline"
+                : "opacity-70 underline"
             }
           >
             Terms
@@ -538,15 +522,13 @@ export function SignInScreen({
 
   const videoEmailForm = (
     <View
-      style={[
-        styles.column,
-        {
-          opacity: handOffActive ? 0 : 1,
-          paddingBottom: videoEmailBottomPad,
-        },
-      ]}
+      className="flex-1 px-6"
+      style={{
+        opacity: handOffActive ? 0 : 1,
+        paddingBottom: videoEmailBottomPad,
+      }}
     >
-      <View style={styles.topBar}>
+      <View className="min-h-11 flex-row items-center gap-4 pt-1">
         {showBack ? (
           <Pressable
             accessibilityRole="button"
@@ -554,32 +536,34 @@ export function SignInScreen({
             disabled={busy}
             hitSlop={12}
             onPress={onGateBack}
-            style={styles.backHit}
+            className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
           >
-            <Icon as={ChevronLeftIcon} size={20} color={VIDEO_FG} />
-            <Text variant="body" weight="medium" style={{ color: VIDEO_FG }}>
+            <Icon as={ChevronLeftIcon} size={20} className="text-white" />
+            <Text variant="body" weight="medium" className="text-white">
               Back
             </Text>
           </Pressable>
         ) : (
-          <View style={styles.cornerHit} />
+          <View className="min-h-11 min-w-12 justify-center pl-2" />
         )}
-        <View style={styles.progressRow}>{videoProgressSegments}</View>
-        <View style={styles.cornerHit} />
+        <View className="flex-1 flex-row items-center gap-1.5">
+          {videoProgressSegments}
+        </View>
+        <View className="min-h-11 min-w-12 justify-center pl-2" />
       </View>
 
-      <View style={styles.header}>
+      <View className="items-center gap-1.5 pt-3">
         <Text
           variant="title"
           weight="semibold"
-          style={{ color: VIDEO_FG, textAlign: "center" }}
+          className="text-center text-white"
         >
           {title}
         </Text>
         <Text
           variant="body"
           numberOfLines={1}
-          style={{ color: VIDEO_MUTED, textAlign: "center" }}
+          className="text-center text-white/55"
         >
           {subtitle}
         </Text>
@@ -589,7 +573,7 @@ export function SignInScreen({
             accessibilityLabel={info}
             accessibilityRole="text"
             variant="secondary"
-            style={{ color: VIDEO_FG, textAlign: "center", marginTop: 8 }}
+            className="mt-2 text-center text-white"
           >
             {info}
           </Text>
@@ -598,14 +582,15 @@ export function SignInScreen({
           <Text
             accessibilityRole="alert"
             variant="secondary"
-            style={{ color: VIDEO_ERROR, textAlign: "center", marginTop: 8 }}
+            tone="destructive"
+            className="mt-2 text-center"
           >
             {error}
           </Text>
         ) : null}
       </View>
 
-      <View style={styles.fieldStage}>
+      <View className="min-h-0 flex-1 justify-center gap-4">
         {step === "email" || flow === "forgot" ? (
           <TextInput
             ref={emailRef}
@@ -622,22 +607,17 @@ export function SignInScreen({
             }}
             onSubmitEditing={onContinue}
             placeholder="Email address"
-            placeholderTextColor={VIDEO_MUTED}
+            placeholderTextColor={mutedColor ?? undefined}
             returnKeyType="go"
             textAlign="center"
             textContentType="emailAddress"
             value={email}
-            style={[
-              styles.largeInput,
-              { color: VIDEO_FG },
-              Platform.OS === "android"
-                ? { includeFontPadding: false }
-                : null,
-            ]}
+            className="font-medium text-white"
+            style={largeInputStyle}
             keyboardAppearance="dark"
           />
         ) : (
-          <View style={styles.passwordStack}>
+          <View className="gap-5">
             <TextInput
               ref={passwordRef}
               accessibilityLabel="Password"
@@ -654,7 +634,7 @@ export function SignInScreen({
                 else onContinue();
               }}
               placeholder="Password"
-              placeholderTextColor={VIDEO_MUTED}
+              placeholderTextColor={mutedColor ?? undefined}
               returnKeyType={flow === "sign-up" ? "next" : "go"}
               secureTextEntry
               textAlign="center"
@@ -662,13 +642,8 @@ export function SignInScreen({
                 flow === "sign-up" ? "newPassword" : "password"
               }
               value={password}
-              style={[
-                styles.largeInput,
-                { color: VIDEO_FG },
-                Platform.OS === "android"
-                  ? { includeFontPadding: false }
-                  : null,
-              ]}
+              className="font-medium text-white"
+              style={largeInputStyle}
               keyboardAppearance="dark"
             />
             {flow === "sign-up" ? (
@@ -683,19 +658,14 @@ export function SignInScreen({
                 }}
                 onSubmitEditing={onContinue}
                 placeholder="Confirm password"
-                placeholderTextColor={VIDEO_MUTED}
+                placeholderTextColor={mutedColor ?? undefined}
                 returnKeyType="go"
                 secureTextEntry
                 textAlign="center"
                 textContentType="newPassword"
                 value={confirmPassword}
-                style={[
-                  styles.largeInput,
-                  { color: VIDEO_FG },
-                  Platform.OS === "android"
-                    ? { includeFontPadding: false }
-                    : null,
-                ]}
+                className="font-medium text-white"
+                style={largeInputStyle}
                 keyboardAppearance="dark"
               />
             ) : null}
@@ -703,7 +673,7 @@ export function SignInScreen({
         )}
       </View>
 
-      <View style={[styles.footer, { paddingBottom: 0 }]}>
+      <View className="gap-2 pb-0">
         {flow === "sign-in" && step === "password" ? (
           <Pressable
             accessibilityRole="button"
@@ -718,15 +688,12 @@ export function SignInScreen({
               setConfirmPassword("");
             }}
           >
-            <Text
-              variant="body"
-              style={{ color: VIDEO_MUTED, textAlign: "center" }}
-            >
+            <Text variant="body" className="text-center text-white/55">
               Forgot password?
             </Text>
           </Pressable>
         ) : keyboardLift > 0 ? null : (
-          <View style={styles.footerSpacer} />
+          <View className="min-h-11" />
         )}
         <View onLayout={onCtaLayout} collapsable={false}>
           <Pressable
@@ -737,19 +704,16 @@ export function SignInScreen({
             }}
             disabled={!canContinue}
             onPress={onContinue}
-            style={[
-              styles.cta,
-              {
-                backgroundColor: canContinue
-                  ? VIDEO_FG
-                  : VIDEO_CTA_DISABLED,
-              },
-            ]}
+            className={
+              canContinue
+                ? "min-h-[54px] items-center justify-center rounded-full bg-white"
+                : "min-h-[54px] items-center justify-center rounded-full bg-white/30"
+            }
           >
             <Text
               variant="label"
               weight="semibold"
-              style={{ color: canContinue ? "#111" : VIDEO_MUTED }}
+              className={canContinue ? "text-black" : "text-white/55"}
             >
               {ctaLabel}
             </Text>
@@ -762,10 +726,10 @@ export function SignInScreen({
   if (onVideoGate) {
     return (
       <View
-        style={[StyleSheet.absoluteFill, { backgroundColor: "#000" }]}
+        className="absolute inset-0 bg-black"
         pointerEvents={handOffActive ? "none" : "auto"}
       >
-        <View style={{ flex: 1, opacity: handOffActive ? 0 : 1 }}>
+        <View className="flex-1" style={{ opacity: handOffActive ? 0 : 1 }}>
           <SignInGateReveal showMark={showingGate}>
             {showingGate ? methodStack : videoEmailForm}
           </SignInGateReveal>
@@ -777,20 +741,21 @@ export function SignInScreen({
   if (showingGate) {
     return (
       <SafeAreaView
-        style={[StyleSheet.absoluteFill, { backgroundColor }]}
+        className="absolute inset-0 bg-background"
         pointerEvents={handOffActive ? "none" : "auto"}
       >
         <View
-          style={[styles.gateRoot, { opacity: handOffActive ? 0 : 1 }]}
+          className="flex-1 pb-3"
+          style={{ opacity: handOffActive ? 0 : 1 }}
         >
           {onBack && !handOffActive ? (
-            <View style={styles.gateTopBar}>
+            <View className="min-h-11 flex-row items-center px-6 pt-1">
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Back"
                 hitSlop={12}
                 onPress={onGateBack}
-                style={styles.backHit}
+                className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
               >
                 <Icon
                   as={ChevronLeftIcon}
@@ -803,7 +768,7 @@ export function SignInScreen({
             </View>
           ) : null}
 
-          <View style={styles.methodsHeader}>
+          <View className="flex-1 justify-center gap-1.5 px-6">
             <Text
               variant="title"
               weight="semibold"
@@ -824,7 +789,7 @@ export function SignInScreen({
 
   return (
     <SafeAreaView
-      style={[StyleSheet.absoluteFill, { backgroundColor }]}
+      className="absolute inset-0 bg-background"
       // Stack email: top inset comes from the transparent header.
       // Leave bottom to KeyboardAvoidingView so Continue stays above the keyboard.
       edges={isStackEmail ? ["left", "right"] : ["top", "left", "right"]}
@@ -846,7 +811,9 @@ export function SignInScreen({
               headerBackVisible: Platform.OS !== "ios",
               headerBackButtonDisplayMode: "minimal",
               headerTitle: () => (
-                <View style={styles.headerProgress}>{progressSegments}</View>
+                <View className="w-[120px] flex-row items-center gap-1.5">
+                  {progressSegments}
+                </View>
               ),
             }}
           />
@@ -868,11 +835,11 @@ export function SignInScreen({
       ) : null}
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
+        className="flex-1"
       >
         <View
+          className="flex-1 px-6"
           style={[
-            styles.column,
             { opacity: handOffActive ? 0 : 1 },
             isStackEmail
               ? {
@@ -883,7 +850,7 @@ export function SignInScreen({
           ]}
         >
           {isStackEmail ? null : (
-            <View style={styles.topBar}>
+            <View className="min-h-11 flex-row items-center gap-4 pt-1">
               {showBack ? (
                 <Pressable
                   accessibilityRole="button"
@@ -891,7 +858,7 @@ export function SignInScreen({
                   disabled={busy}
                   hitSlop={12}
                   onPress={onGateBack}
-                  style={styles.backHit}
+                  className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
                 >
                   <Icon
                     as={ChevronLeftIcon}
@@ -902,14 +869,16 @@ export function SignInScreen({
                   </Text>
                 </Pressable>
               ) : (
-                <View style={styles.cornerHit} />
+                <View className="min-h-11 min-w-12 justify-center pl-2" />
               )}
-              <View style={styles.progressRow}>{progressSegments}</View>
-              <View style={styles.cornerHit} />
+              <View className="flex-1 flex-row items-center gap-1.5">
+                {progressSegments}
+              </View>
+              <View className="min-h-11 min-w-12 justify-center pl-2" />
             </View>
           )}
 
-          <View style={styles.header}>
+          <View className="items-center gap-1.5 pt-3">
             <Text
               variant="title"
               weight="semibold"
@@ -940,17 +909,19 @@ export function SignInScreen({
               <Text
                 accessibilityRole="alert"
                 variant="secondary"
-                style={{ color: destructiveColor, textAlign: "center", marginTop: 8 }}
+                tone="destructive"
+                className="mt-2 text-center"
               >
                 {error}
               </Text>
             ) : null}
           </View>
 
-          <View style={styles.fieldStage}>
+          <View className="min-h-0 flex-1 justify-center gap-4">
             {step === "email" || flow === "forgot" ? (
-              <TextInput
+              <TextField
                 ref={emailRef}
+                variant="plain"
                 accessibilityLabel="Email address"
                 autoCapitalize="none"
                 autoComplete="email"
@@ -964,23 +935,18 @@ export function SignInScreen({
                 }}
                 onSubmitEditing={onContinue}
                 placeholder="Email address"
-                placeholderTextColor={mutedColor ?? undefined}
                 returnKeyType="go"
                 textAlign="center"
                 textContentType="emailAddress"
                 value={email}
-                style={[
-                  styles.largeInput,
-                  { color: foregroundColor },
-                  Platform.OS === "android"
-                    ? { includeFontPadding: false }
-                    : null,
-                ]}
+                className="font-medium"
+                style={largeInputStyle}
               />
             ) : (
-              <View style={styles.passwordStack}>
-                <TextInput
+              <View className="gap-5">
+                <TextField
                   ref={passwordRef}
+                  variant="plain"
                   accessibilityLabel="Password"
                   autoComplete={
                     flow === "sign-up" ? "new-password" : "password"
@@ -995,7 +961,6 @@ export function SignInScreen({
                     else onContinue();
                   }}
                   placeholder="Password"
-                  placeholderTextColor={mutedColor ?? undefined}
                   returnKeyType={flow === "sign-up" ? "next" : "go"}
                   secureTextEntry
                   textAlign="center"
@@ -1003,17 +968,13 @@ export function SignInScreen({
                     flow === "sign-up" ? "newPassword" : "password"
                   }
                   value={password}
-                  style={[
-                    styles.largeInput,
-                    { color: foregroundColor },
-                    Platform.OS === "android"
-                      ? { includeFontPadding: false }
-                      : null,
-                  ]}
+                  className="font-medium"
+                  style={largeInputStyle}
                 />
                 {flow === "sign-up" ? (
-                  <TextInput
+                  <TextField
                     ref={confirmRef}
+                    variant="plain"
                     accessibilityLabel="Confirm password"
                     autoComplete="new-password"
                     editable={!busy && !handOffActive}
@@ -1023,26 +984,20 @@ export function SignInScreen({
                     }}
                     onSubmitEditing={onContinue}
                     placeholder="Confirm password"
-                    placeholderTextColor={mutedColor ?? undefined}
                     returnKeyType="go"
                     secureTextEntry
                     textAlign="center"
                     textContentType="newPassword"
                     value={confirmPassword}
-                    style={[
-                      styles.largeInput,
-                      { color: foregroundColor },
-                      Platform.OS === "android"
-                        ? { includeFontPadding: false }
-                        : null,
-                    ]}
+                    className="font-medium"
+                    style={largeInputStyle}
                   />
                 ) : null}
               </View>
             )}
           </View>
 
-          <View style={styles.footer}>
+          <View className="gap-2 pb-3">
             {flow === "sign-in" && step === "password" && !handOffActive ? (
               <Pressable
                 accessibilityRole="button"
@@ -1062,35 +1017,17 @@ export function SignInScreen({
                 </Text>
               </Pressable>
             ) : (
-              <View style={styles.footerSpacer} />
+              <View className="min-h-11" />
             )}
 
             <View onLayout={onCtaLayout} collapsable={false}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{
-                  disabled: !canContinue,
-                  busy,
-                }}
+              <Button
+                label={ctaLabel}
+                loading={busy}
+                loadingLabel={ctaLabel}
                 disabled={!canContinue}
                 onPress={onContinue}
-                style={[
-                  styles.cta,
-                  {
-                    backgroundColor: canContinue
-                      ? (foregroundColor ?? "#111")
-                      : (borderColor ?? "#e5e5e5"),
-                  },
-                ]}
-              >
-                <Text
-                  variant="label"
-                  weight="semibold"
-                  style={{ color: primaryFg ?? "#fff" }}
-                >
-                  {ctaLabel}
-                </Text>
-              </Pressable>
+              />
             </View>
           </View>
         </View>
@@ -1098,110 +1035,3 @@ export function SignInScreen({
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  gateRoot: {
-    flex: 1,
-    paddingBottom: 12,
-  },
-  gateTopBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 44,
-    paddingHorizontal: 24,
-    paddingTop: 4,
-  },
-  methodsHeader: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 6,
-  },
-  methodStack: {
-    gap: 12,
-    paddingHorizontal: 24,
-    paddingTop: 16,
-  },
-  appleButton: {
-    width: "100%",
-    height: 48,
-  },
-  column: {
-    flex: 1,
-    paddingHorizontal: 24,
-  },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    minHeight: 44,
-    paddingTop: 4,
-  },
-  progressRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  headerProgress: {
-    width: 120,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  progressSegment: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-  },
-  backHit: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    marginLeft: -6,
-  },
-  cornerHit: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingLeft: 8,
-    minWidth: 48,
-  },
-  header: {
-    paddingTop: 12,
-    gap: 6,
-    alignItems: "center",
-  },
-  fieldStage: {
-    flex: 1,
-    minHeight: 0,
-    justifyContent: "center",
-    gap: 16,
-  },
-  passwordStack: {
-    gap: 20,
-  },
-  largeInput: {
-    fontSize: INPUT_FONT,
-    lineHeight: INPUT_LINE,
-    fontWeight: "500",
-    paddingVertical: 8,
-    // Keep vertical metrics stable vs label TextField chrome.
-    minHeight: TEXT_METRICS.display.lineHeight + 16,
-  },
-  footer: {
-    gap: 8,
-    paddingBottom: 12,
-  },
-  footerSpacer: {
-    minHeight: 44,
-  },
-  cta: {
-    minHeight: 54,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

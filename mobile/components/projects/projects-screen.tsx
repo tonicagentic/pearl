@@ -9,6 +9,7 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { isTempId } from "@/src/offline-mutation-queue";
 import type { ProjectDto } from "@/src/projects-client";
 import { queryKeys } from "@/src/query-client";
 import { drawerProjectHref } from "@/src/overview-ui";
@@ -68,7 +69,9 @@ export function ProjectsScreen() {
                 ? [project, ...current.filter((row) => row.id !== project.id)]
                 : [project],
           );
-          void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+          if (!isTempId(project.id)) {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+          }
           router.push(drawerProjectHref(project.id) as never);
         }}
       />

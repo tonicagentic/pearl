@@ -4,19 +4,31 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
+import type { LucideIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
+
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "quiet"
+  | "destructive"
+  | "ghost";
+
+export type ButtonSize = "full" | "inline" | "sm";
 
 export type ButtonProps = Omit<PressableProps, "children" | "style"> & {
   readonly label: string;
   readonly loading?: boolean;
   readonly loadingLabel?: string;
-  /** primary = filled stadium; secondary = bordered; quiet = card fill. */
-  readonly variant?: "primary" | "secondary" | "quiet";
-  /** full = stadium CTA; inline = hug-content pill. */
-  readonly size?: "full" | "inline";
+  readonly icon?: LucideIcon;
+  /** primary = filled stadium; secondary = bordered; quiet = card fill; destructive = red; ghost = borderless. */
+  readonly variant?: ButtonVariant;
+  /** full = stadium CTA; inline = hug-content pill; sm = compact pill. */
+  readonly size?: ButtonSize;
   readonly style?: StyleProp<ViewStyle>;
   readonly className?: string;
 };
@@ -26,6 +38,7 @@ export function Button({
   label,
   loading = false,
   loadingLabel,
+  icon,
   variant = "primary",
   size = "full",
   disabled,
@@ -42,13 +55,35 @@ export function Button({
     | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
   const cardColor = useCSSVariable("--color-card") as string | undefined;
+  const destructiveColor = useCSSVariable("--color-destructive") as
+    | string
+    | undefined;
+  const destructiveTextColor = useCSSVariable(
+    "--color-destructive-foreground",
+  ) as string | undefined;
+
   const isDisabled = disabled || loading;
   const secondary = variant === "secondary";
   const quiet = variant === "quiet";
+  const destructive = variant === "destructive";
+  const ghost = variant === "ghost";
   const inline = size === "inline";
+  const small = size === "sm";
   const outlined = secondary;
-  const textColor =
-    quiet || secondary ? foregroundColor : buttonTextColor;
+
+  const backgroundColor = destructive
+    ? destructiveColor
+    : quiet
+      ? cardColor
+      : secondary || ghost
+        ? "transparent"
+        : buttonColor;
+
+  const textColor = destructive
+    ? (destructiveTextColor ?? buttonTextColor)
+    : quiet || secondary || ghost
+      ? foregroundColor
+      : buttonTextColor;
 
   const accessibleLabel = loading ? (loadingLabel ?? label) : label;
 
@@ -58,22 +93,20 @@ export function Button({
       accessibilityLabel={accessibleLabel}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={cn(
-        "items-center justify-center active:opacity-90",
-        inline
-          ? quiet
-            ? "min-h-11 self-start rounded-[10px] px-4"
-            : "min-h-11 self-start rounded-full px-5"
-          : "min-h-[54px] w-full rounded-full",
+        "flex-row items-center justify-center gap-2 active:opacity-90",
+        small
+          ? "min-h-9 self-start rounded-full px-3.5"
+          : inline
+            ? quiet
+              ? "min-h-11 self-start rounded-[10px] px-4"
+              : "min-h-11 self-start rounded-full px-5"
+            : "min-h-[54px] w-full rounded-full",
         className,
       )}
       disabled={isDisabled}
       style={[
         {
-          backgroundColor: quiet
-            ? cardColor
-            : secondary
-              ? "transparent"
-              : buttonColor,
+          backgroundColor,
           borderWidth: outlined ? 1 : 0,
           borderColor: outlined ? borderColor : "transparent",
           opacity: isDisabled ? 0.45 : 1,
@@ -82,9 +115,12 @@ export function Button({
       ]}
       {...props}
     >
+      {icon ? (
+        <Icon as={icon} size={small ? 15 : 17} color={textColor} />
+      ) : null}
       <Text
-        variant="label"
-        weight={quiet ? "regular" : "semibold"}
+        variant={small ? "secondary" : "label"}
+        weight={quiet || ghost ? "medium" : "semibold"}
         style={{ color: textColor }}
       >
         {loading ? (loadingLabel ?? label) : label}

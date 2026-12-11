@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
@@ -11,14 +11,20 @@ import { TaskQuickAddCard } from "@/components/tasks/task-quick-add-card";
 import { TASK_ROW_ESTIMATED_HEIGHT } from "@/components/tasks/task-list-metrics";
 import { TaskRow } from "@/components/tasks/task-row";
 import { useTasksActions } from "@/components/tasks/use-tasks-actions";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { taskHubContentBottom } from "@/components/ui/hub-list-padding";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import {
   fetchIssues,
   issuesInAreaSubtree,
+  type IssueDto,
 } from "@/src/issues-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
+  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner,
@@ -69,12 +75,15 @@ export function TaskListScreen({
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks,
     queryFn: fetchIssues,
+    staleTime: DOMAIN_LIST_STALE_MS,
   });
 
   useFocusEffect(
     useCallback(() => {
-      void tasksQuery.refetch();
-    }, [tasksQuery.refetch]),
+      if (tasksQuery.isStale && !tasksQuery.isFetching) {
+        void tasksQuery.refetch();
+      }
+    }, [tasksQuery.isFetching, tasksQuery.isStale, tasksQuery.refetch]),
   );
 
   const payload = tasksQuery.data ?? null;
@@ -98,37 +107,41 @@ export function TaskListScreen({
     : showLoadError
       ? tasksQuery.error
       : null;
+  const showOfflineEmpty = offline && !payload && !tasksQuery.isFetching;
 
   const listHeader = useMemo(
     () => (
       <View className="px-5 pt-1">
+        <OfflineBanner compact className="mb-2 px-0" />
         <Text variant="title" className="mb-1">
           {meta.label}
         </Text>
-        <Text variant="secondary" tone="muted" className="mb-5">
-          {issues.length === 0
-            ? "No tasks"
-            : `${issues.length} task${issues.length === 1 ? "" : "s"}`}
-        </Text>
+        {payload ? (
+          <Text variant="secondary" tone="muted" className="mb-5">
+            {issues.length === 0
+              ? "No tasks"
+              : `${issues.length} task${issues.length === 1 ? "" : "s"}`}
+          </Text>
+        ) : (
+          <View className="mb-5" />
+        )}
 
         {bannerError ? (
-          <Pressable
-            accessibilityRole="button"
-            className="mb-4 rounded-2xl bg-destructive/10 px-4 py-3"
+          <RetryBanner
+            className="mb-4"
+            message={
+              typeof bannerError === "string"
+                ? bannerError
+                : queryErrorMessage(bannerError, "Failed to load tasks.")
+            }
             onPress={() => {
               setActionError(null);
               void tasksQuery.refetch();
             }}
-          >
-            <Text variant="secondary" tone="destructive">
-              {typeof bannerError === "string"
-                ? bannerError
-                : queryErrorMessage(bannerError, "Failed to load tasks.")}
-            </Text>
-          </Pressable>
+          />
         ) : null}
 
-        {!tasksQuery.data && tasksQuery.isPending ? (
+        {!showOfflineEmpty && !tasksQuery.data && tasksQuery.isPending ? (
           <ActivityIndicator color={placeholderColor ?? undefined} />
         ) : null}
       </View>
@@ -137,10 +150,32 @@ export function TaskListScreen({
       bannerError,
       issues.length,
       meta.label,
+      payload,
       placeholderColor,
       setActionError,
+      showOfflineEmpty,
       tasksQuery,
     ],
+  );
+
+  const renderTaskItem = useCallback(
+    ({ item: issue, index }: { item: IssueDto; index: number }) => (
+      <View
+        className={`mx-5 overflow-hidden bg-muted/35 ${
+          index === 0 ? "rounded-t-2xl" : ""
+        } ${index === issues.length - 1 ? "rounded-b-2xl" : ""}`}
+      >
+        <TaskRow
+          issue={issue}
+          index={index}
+          busy={busyId === issue.id}
+          onResolve={setResolved}
+          onDelete={deleteTask}
+          onUpdated={patchIssue}
+        />
+      </View>
+    ),
+    [busyId, deleteTask, issues.length, patchIssue, setResolved],
   );
 
   return (
@@ -160,30 +195,19 @@ export function TaskListScreen({
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
-            tasksQuery.data || !tasksQuery.isPending ? (
-              <View className="flex-1 items-center justify-center py-24 opacity-30">
-                <Text variant="title" tone="muted">
-                  {meta.label}
-                </Text>
+            showOfflineEmpty ? (
+              <View className="px-5">
+                <ErrorState variant="offline" compact />
               </View>
+            ) : tasksQuery.data || !tasksQuery.isPending ? (
+              <EmptyState
+                title={meta.label}
+                description="No tasks yet."
+                variant="fullscreen"
+              />
             ) : null
           }
-          renderItem={({ item: issue, index }) => (
-            <View
-              className={`mx-5 overflow-hidden bg-muted/35 ${
-                index === 0 ? "rounded-t-2xl" : ""
-              } ${index === issues.length - 1 ? "rounded-b-2xl" : ""}`}
-            >
-              <TaskRow
-                issue={issue}
-                index={index}
-                busy={busyId === issue.id}
-                onResolve={setResolved}
-                onDelete={deleteTask}
-                onUpdated={patchIssue}
-              />
-            </View>
-          )}
+          renderItem={renderTaskItem}
         />
 
         {allowCreate ? (

@@ -9,18 +9,24 @@ import { Platform } from "react-native";
 import {
   DOMAIN_SNAPSHOT_VERSION,
   parseDomainSnapshot,
+  parseDomainValueSnapshot,
   serializeDomainSnapshot,
+  serializeDomainValueSnapshot,
   type DomainSnapshot,
   type DomainSnapshotKind,
+  type DomainValueSnapshot,
 } from "../../lib/chat/domain-snapshot-codec";
 
 export {
   DOMAIN_SNAPSHOT_VERSION,
   buildDomainSnapshot,
   serializeDomainSnapshot,
+  serializeDomainValueSnapshot,
   parseDomainSnapshot,
+  parseDomainValueSnapshot,
   type DomainSnapshot,
   type DomainSnapshotKind,
+  type DomainValueSnapshot,
 } from "../../lib/chat/domain-snapshot-codec";
 
 /** Prefer this staleTime for projects/goals list queries when disk-backed. */
@@ -79,6 +85,45 @@ export async function writeDomainSnapshot<T>(
   try {
     const file = snapshotFile(accountKey, kind);
     const body = serializeDomainSnapshot(items);
+    if (file.exists) {
+      file.create({ overwrite: true });
+    } else {
+      file.create();
+    }
+    await file.write(body);
+  } catch {
+    // Best-effort cache; hubs still work from network.
+  }
+}
+
+export async function readDomainValueSnapshot<T>(
+  accountKey: string,
+  kind: DomainSnapshotKind,
+): Promise<DomainValueSnapshot<T> | null> {
+  if (!diskEnabled() || !accountKey || accountKey === "signed-out") {
+    return null;
+  }
+  try {
+    const file = snapshotFile(accountKey, kind);
+    if (!file.exists) return null;
+    const raw = await file.text();
+    return parseDomainValueSnapshot<T>(raw);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeDomainValueSnapshot<T>(
+  accountKey: string,
+  kind: DomainSnapshotKind,
+  data: T,
+): Promise<void> {
+  if (!diskEnabled() || !accountKey || accountKey === "signed-out") return;
+  try {
+    const file = snapshotFile(accountKey, kind);
+    const body = Array.isArray(data)
+      ? serializeDomainSnapshot(data)
+      : serializeDomainValueSnapshot(data);
     if (file.exists) {
       file.create({ overwrite: true });
     } else {

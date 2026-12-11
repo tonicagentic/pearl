@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -42,6 +42,7 @@ import {
   fetchGoalStatusSummary,
   fetchGoalWorkspace,
   updateGoalRequest,
+  type GoalDto,
   type GoalNoteSummaryDto,
   type GoalWorkspaceDto,
 } from "@/src/goals-client";
@@ -57,6 +58,12 @@ import {
   updateNoteRequest,
 } from "@/src/notes-client";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import { useNetworkStatus } from "@/src/network-status";
+import {
+  isRetryableMutationError,
+  isTempId,
+  useOfflineSyncStatus,
+} from "@/src/offline-mutation-queue";
 import { queryKeys } from "@/src/query-client";
 import {
   createGoalUpdateRequest,
@@ -73,7 +80,15 @@ const GOAL_TABS: readonly PillSubnavTab<GoalTab>[] = [
 ];
 
 /** Goal detail: edit fields, tasks, chats, and notes. */
-export function GoalDetailScreen({
+export function GoalDetailScreen(props: {
+  readonly goalId: string;
+  /** Which stack pushed this screen. System back pops that stack. */
+  readonly entryFrom?: GoalEntryFrom;
+}) {
+  return <GoalDetailScreenInner key={props.goalId} {...props} />;
+}
+
+function GoalDetailScreenInner({
   goalId,
   entryFrom,
 }: {
@@ -82,12 +97,41 @@ export function GoalDetailScreen({
   readonly entryFrom?: GoalEntryFrom;
 }) {
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const { enqueueMutation } = useOfflineSyncStatus();
+  const offlineRef = useRef(offline);
   const { selectChat, setActiveProjectId } = useChats();
-  const [workspace, setWorkspace] = useState<GoalWorkspaceDto | null>(null);
+  const seededGoal = useMemo(
+    () =>
+      queryClient
+        .getQueryData<readonly GoalDto[]>(queryKeys.goals)
+        ?.find((row) => row.id === goalId) ?? null,
+    [goalId, queryClient],
+  );
+  const [workspace, setWorkspace] = useState<GoalWorkspaceDto | null>(() =>
+    seededGoal
+      ? {
+          goal: seededGoal,
+          tasks: [],
+          chats: [],
+          notes: [],
+          updates: [],
+        }
+      : null,
+  );
+  const workspaceRef = useRef(workspace);
+  useEffect(() => {
+    offlineRef.current = offline;
+  }, [offline]);
+  useEffect(() => {
+    workspaceRef.current = workspace;
+  }, [workspace]);
   const [error, setError] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [notes, setNotes] = useState("");
-  const [targetDate, setTargetDate] = useState("");
+  const [title, setTitle] = useState(() => seededGoal?.title ?? "");
+  const [notes, setNotes] = useState(() => seededGoal?.notes ?? "");
+  const [targetDate, setTargetDate] = useState(
+    () => seededGoal?.targetDate ?? "",
+  );
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -150,6 +194,7 @@ export function GoalDetailScreen({
   }, [applyWorkspace, goalId, leaveGoal, loadStatusSummary]);
 
   useEffect(() => {
+    if (isTempId(goalId)) return;
     let cancelled = false;
     (async () => {
       try {
@@ -161,6 +206,12 @@ export function GoalDetailScreen({
         }
       } catch (cause) {
         if (cancelled) return;
+        if (
+          workspaceRef.current !== null &&
+          (offlineRef.current || isRetryableMutationError(cause))
+        ) {
+          return;
+        }
         const message =
           cause instanceof Error ? cause.message : "Failed to load goal.";
         setError(message);
@@ -180,6 +231,26 @@ export function GoalDetailScreen({
     void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
   }, [queryClient]);
 
+  const patchGoalInList = useCallback(
+    (updated: GoalDto) => {
+      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
+        current
+          ? current.map((row) => (row.id === updated.id ? updated : row))
+          : current,
+      );
+    },
+    [queryClient],
+  );
+
+  const removeGoalFromList = useCallback(
+    (id: string) => {
+      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
+        current ? current.filter((row) => row.id !== id) : current,
+      );
+    },
+    [queryClient],
+  );
+
   const persist = useCallback(
     (patch: {
       readonly title: string;
@@ -187,35 +258,71 @@ export function GoalDetailScreen({
       readonly targetDate: string;
     }) => {
       if (!workspace || saving || !patch.title.trim()) return;
+      const nextTitle = patch.title.trim();
       const nextNotes = patch.notes.trim() || null;
       const nextTarget = patch.targetDate.trim() || null;
       const changed =
-        patch.title.trim() !== workspace.goal.title ||
+        nextTitle !== workspace.goal.title ||
         nextNotes !== (workspace.goal.notes ?? null) ||
         nextTarget !== (workspace.goal.targetDate ?? null);
       if (!changed) return;
 
-      setSaving(true);
-      setError(null);
-      void updateGoalRequest(goalId, {
-        title: patch.title.trim(),
+      const previousGoal = workspace.goal;
+      const payload = {
+        title: nextTitle,
         notes: nextNotes,
         targetDate: nextTarget,
-      })
+      };
+      const optimisticGoal: GoalDto = {
+        ...previousGoal,
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setWorkspace((current) =>
+        current ? { ...current, goal: optimisticGoal } : current,
+      );
+      patchGoalInList(optimisticGoal);
+      setError(null);
+
+      if (offline || isTempId(goalId)) {
+        enqueueMutation({ kind: "goal:update", id: goalId, payload });
+        return;
+      }
+
+      setSaving(true);
+      void updateGoalRequest(goalId, payload)
         .then((goal) => {
           setWorkspace((current) =>
             current ? { ...current, goal } : current,
           );
+          patchGoalInList(goal);
           invalidate();
         })
         .catch((cause) => {
+          if (isRetryableMutationError(cause)) {
+            enqueueMutation({ kind: "goal:update", id: goalId, payload });
+            return;
+          }
+          setWorkspace((current) =>
+            current ? { ...current, goal: previousGoal } : current,
+          );
+          patchGoalInList(previousGoal);
           setError(
             cause instanceof Error ? cause.message : "Could not save.",
           );
         })
         .finally(() => setSaving(false));
     },
-    [goalId, invalidate, saving, workspace],
+    [
+      enqueueMutation,
+      goalId,
+      invalidate,
+      offline,
+      patchGoalInList,
+      saving,
+      workspace,
+    ],
   );
 
   const saveIfDirty = useCallback(() => {
@@ -232,17 +339,51 @@ export function GoalDetailScreen({
 
   const toggleDone = useCallback(() => {
     if (!workspace || busy) return;
-    setBusy(true);
+    const previousGoal = workspace.goal;
+    const nextStatus = previousGoal.status === "done" ? "active" : "done";
+    const optimisticGoal: GoalDto = {
+      ...previousGoal,
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setWorkspace((current) =>
+      current ? { ...current, goal: optimisticGoal } : current,
+    );
+    patchGoalInList(optimisticGoal);
     setError(null);
-    const nextStatus = workspace.goal.status === "done" ? "active" : "done";
+
+    if (offline || isTempId(goalId)) {
+      enqueueMutation({
+        kind: "goal:update",
+        id: goalId,
+        payload: { status: nextStatus },
+      });
+      return;
+    }
+
+    setBusy(true);
     void updateGoalRequest(goalId, { status: nextStatus })
       .then((goal) => {
         setWorkspace((current) =>
           current ? { ...current, goal } : current,
         );
+        patchGoalInList(goal);
         invalidate();
       })
       .catch((cause) => {
+        if (isRetryableMutationError(cause)) {
+          enqueueMutation({
+            kind: "goal:update",
+            id: goalId,
+            payload: { status: nextStatus },
+          });
+          return;
+        }
+        setWorkspace((current) =>
+          current ? { ...current, goal: previousGoal } : current,
+        );
+        patchGoalInList(previousGoal);
         setError(
           cause instanceof Error
             ? cause.message
@@ -250,7 +391,15 @@ export function GoalDetailScreen({
         );
       })
       .finally(() => setBusy(false));
-  }, [busy, goalId, invalidate, workspace]);
+  }, [
+    busy,
+    enqueueMutation,
+    goalId,
+    invalidate,
+    offline,
+    patchGoalInList,
+    workspace,
+  ]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete goal?", "This cannot be undone.", [
@@ -259,12 +408,29 @@ export function GoalDetailScreen({
         text: "Delete",
         style: "destructive",
         onPress: () => {
+          const snapshot = queryClient.getQueryData<readonly GoalDto[]>(
+            queryKeys.goals,
+          );
+          removeGoalFromList(goalId);
+          if (offline || isTempId(goalId)) {
+            enqueueMutation({ kind: "goal:delete", id: goalId });
+            leaveGoal();
+            return;
+          }
           void deleteGoalRequest(goalId)
             .then(() => {
               invalidate();
               leaveGoal();
             })
             .catch((cause) => {
+              if (isRetryableMutationError(cause)) {
+                enqueueMutation({ kind: "goal:delete", id: goalId });
+                leaveGoal();
+                return;
+              }
+              if (snapshot) {
+                queryClient.setQueryData(queryKeys.goals, snapshot);
+              }
               setError(
                 cause instanceof Error
                   ? cause.message
@@ -274,7 +440,15 @@ export function GoalDetailScreen({
         },
       },
     ]);
-  }, [goalId, invalidate, leaveGoal]);
+  }, [
+    enqueueMutation,
+    goalId,
+    invalidate,
+    leaveGoal,
+    offline,
+    queryClient,
+    removeGoalFromList,
+  ]);
 
   const setProject = useCallback(
     (projectId: string | null, projectName: string | null) => {

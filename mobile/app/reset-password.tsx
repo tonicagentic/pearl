@@ -5,11 +5,9 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  StyleSheet,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -31,9 +29,6 @@ export default function ResetPasswordRoute() {
   const linkError = Array.isArray(errorParam) ? errorParam[0] : errorParam;
 
   const { resetPassword, signInState, signInError } = useAuth();
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -70,9 +65,9 @@ export default function ResetPasswordRoute() {
     return (
       <>
         <ObserveInteractiveMarker />
-        <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor }]}>
+        <SafeAreaView className="absolute inset-0 bg-background">
           <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
-          <View style={styles.center}>
+          <View className="flex-1 justify-center gap-3.5 px-6">
             <Text variant="display" className="text-center tracking-tight">
               Link expired
             </Text>
@@ -94,9 +89,9 @@ export default function ResetPasswordRoute() {
     return (
       <>
         <ObserveInteractiveMarker />
-        <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor }]}>
+        <SafeAreaView className="absolute inset-0 bg-background">
           <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
-          <View style={styles.center}>
+          <View className="flex-1 justify-center gap-3.5 px-6">
             <Text variant="display" className="text-center tracking-tight">
               Password updated
             </Text>
@@ -116,81 +111,70 @@ export default function ResetPasswordRoute() {
   return (
     <>
       <ObserveInteractiveMarker />
-      <SafeAreaView style={[StyleSheet.absoluteFill, { backgroundColor }]}>
-      <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
-        <View style={styles.center}>
-          <Text variant="display" className="text-center tracking-tight">
-            Choose a new password
-          </Text>
-          <Text variant="body" tone="muted" className="mb-1 text-center leading-[22px]">
-            Use at least 8 characters.
-          </Text>
-          <View style={styles.fields}>
-            <TextField
-              accessibilityLabel="New password"
-              autoComplete="new-password"
-              editable={!busy}
-              onChangeText={setPassword}
-              placeholder="New password"
-              secureTextEntry
-              textContentType="newPassword"
-              value={password}
-            />
-            <TextField
-              accessibilityLabel="Confirm new password"
-              autoComplete="new-password"
-              editable={!busy}
-              onChangeText={setConfirmPassword}
-              onSubmitEditing={submit}
-              placeholder="Confirm password"
-              secureTextEntry
-              textContentType="newPassword"
-              value={confirmPassword}
-            />
-          </View>
-          <Button
-            disabled={password.length === 0 || confirmPassword.length === 0}
-            label="Update password"
-            loading={busy}
-            loadingLabel="Saving…"
-            onPress={submit}
-          />
-          {error ? (
-            <Text
-              accessibilityRole="alert"
-              variant="secondary"
-              tone="destructive"
-              className="text-center"
-            >
-              {error}
+      <SafeAreaView className="absolute inset-0 bg-background">
+        <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          className="flex-1"
+        >
+          <View className="flex-1 justify-center gap-3.5 px-6">
+            <Text variant="display" className="text-center tracking-tight">
+              Choose a new password
             </Text>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            className="min-h-11 items-center justify-center"
-            disabled={busy}
-            onPress={() => router.replace("/sign-in")}
-          >
-            <Text variant="secondary">Back to sign in</Text>
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+            <Text variant="body" tone="muted" className="mb-1 text-center leading-[22px]">
+              Use at least 8 characters.
+            </Text>
+            <View className="gap-3">
+              <TextField
+                accessibilityLabel="New password"
+                autoComplete="new-password"
+                editable={!busy}
+                onChangeText={setPassword}
+                placeholder="New password"
+                secureTextEntry
+                textContentType="newPassword"
+                value={password}
+              />
+              <TextField
+                accessibilityLabel="Confirm new password"
+                autoComplete="new-password"
+                editable={!busy}
+                onChangeText={setConfirmPassword}
+                onSubmitEditing={submit}
+                placeholder="Confirm password"
+                secureTextEntry
+                textContentType="newPassword"
+                value={confirmPassword}
+              />
+            </View>
+            <Button
+              disabled={password.length === 0 || confirmPassword.length === 0}
+              label="Update password"
+              loading={busy}
+              loadingLabel="Saving…"
+              onPress={submit}
+            />
+            {error ? (
+              <Text
+                accessibilityRole="alert"
+                variant="secondary"
+                tone="destructive"
+                className="text-center"
+              >
+                {error}
+              </Text>
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-11 items-center justify-center"
+              disabled={busy}
+              onPress={() => router.replace("/sign-in")}
+            >
+              <Text variant="secondary">Back to sign in</Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 14,
-  },
-  fields: { gap: 12 },
-});

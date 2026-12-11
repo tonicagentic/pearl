@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -51,10 +51,22 @@ export function FinancesAccountsPanel({
     queryFn: fetchFinanceCategories,
   });
 
+  const categoriesStaleRef = useRef(false);
+  const {
+    isStale: categoriesStale,
+    isFetching: categoriesFetching,
+    refetch: refetchCategories,
+  } = categoriesQuery;
+  useEffect(() => {
+    categoriesStaleRef.current = categoriesStale && !categoriesFetching;
+  }, [categoriesStale, categoriesFetching]);
+
   useFocusEffect(
     useCallback(() => {
-      void categoriesQuery.refetch();
-    }, [categoriesQuery.refetch]),
+      if (categoriesStaleRef.current) {
+        void refetchCategories();
+      }
+    }, [refetchCategories]),
   );
 
   const groups = categoriesQuery.data?.groups ?? [];

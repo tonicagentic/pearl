@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   Switch,
-  TextInput,
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
@@ -23,8 +21,13 @@ import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TriggerPickerModal } from "@/components/automations/trigger-picker";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { LoadingCenter } from "@/components/ui/loading-center";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import {
   formatScheduleSummary,
   normalizeTriggerConfig,
@@ -84,7 +87,6 @@ export function AutomationEditorScreen() {
   const mutedFg = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const foreground = useCSSVariable("--color-foreground") as string | undefined;
   const card = useCSSVariable("--color-card") as string | undefined;
   const border = useCSSVariable("--color-border") as string | undefined;
   const primary = useCSSVariable("--color-primary") as string | undefined;
@@ -112,10 +114,13 @@ export function AutomationEditorScreen() {
     "granted" | "denied" | "undetermined" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const hydratedIdRef = useRef<string | null>(null);
   const timezone = deviceTimeZone();
 
   useEffect(() => {
     if (!existing) return;
+    if (hydratedIdRef.current === existing.id) return;
+    hydratedIdRef.current = existing.id;
     setName(existing.name);
     setInstructions(existing.instructions);
     setTriggerKind(existing.triggerKind);
@@ -200,48 +205,66 @@ export function AutomationEditorScreen() {
         style={{ paddingTop: insets.top + 8 }}
         className="flex-row items-center justify-between px-4 pb-3"
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close"
+        <IconButton
+          label="Close"
+          icon={XIcon}
+          iconSize={20}
+          variant="muted"
+          shape="circle"
+          size="md"
           onPress={close}
-          className="size-10 items-center justify-center rounded-full bg-muted"
-        >
-          <Icon as={XIcon} className="size-5 text-foreground" />
-        </Pressable>
+        />
         <Text variant="title" className="text-[17px]">
           {isEdit ? "Edit Automation" : "New Automation"}
         </Text>
-        <Pressable
-          accessibilityRole="button"
+        <Button
           accessibilityLabel={isEdit ? "Save" : "Create"}
-          disabled={!canCreate || saveMutation.isPending}
+          label={isEdit ? "Save" : "Create"}
+          loading={saveMutation.isPending}
+          loadingLabel={isEdit ? "Saving…" : "Creating…"}
+          variant="primary"
+          size="sm"
+          disabled={!canCreate}
           onPress={() => {
             setError(null);
             saveMutation.mutate();
           }}
-          className="min-h-10 min-w-16 items-center justify-center rounded-full px-3"
-          style={{
-            opacity: canCreate && !saveMutation.isPending ? 1 : 0.4,
-            backgroundColor: canCreate ? (muted ?? undefined) : "transparent",
-          }}
-        >
-          {saveMutation.isPending ? (
-            <ActivityIndicator color={foreground ?? undefined} />
-          ) : (
-            <Text
-              className="font-semibold"
-              style={{ color: canCreate ? foreground : mutedFg }}
-            >
-              {isEdit ? "Save" : "Create"}
-            </Text>
-          )}
-        </Pressable>
+        />
       </View>
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        {isEdit && !existing ? (
+          listQuery.isPending ? (
+            <LoadingCenter />
+          ) : listQuery.isError ? (
+            <View className="flex-1 justify-center px-5">
+              <RetryBanner
+                message={
+                  listQuery.error instanceof Error
+                    ? listQuery.error.message
+                    : "Failed to load automation."
+                }
+                onPress={() => void listQuery.refetch()}
+              />
+            </View>
+          ) : (
+            <View className="flex-1 items-center justify-center gap-3 px-6">
+              <Text variant="body" tone="muted" className="text-center">
+                Automation not found.
+              </Text>
+              <Button
+                label="Close"
+                variant="quiet"
+                size="sm"
+                className="self-center"
+                onPress={close}
+              />
+            </View>
+          )
+        ) : (
         <ScrollView
           className="flex-1"
           contentContainerStyle={{
@@ -261,17 +284,16 @@ export function AutomationEditorScreen() {
             </View>
           </View>
 
-          <TextInput
+          <TextField
             value={name}
             onChangeText={setName}
             placeholder="Automation Name"
-            placeholderTextColor={mutedFg}
-            className="mb-5 rounded-2xl px-4 py-3.5 text-[16px] text-foreground"
+            className="mb-5"
             style={{
               backgroundColor: card ?? muted,
+              borderWidth: 0,
               fontSize: TEXT_METRICS.body.fontSize,
               lineHeight: TEXT_METRICS.body.lineHeight,
-              color: foreground,
             }}
           />
 
@@ -311,28 +333,21 @@ export function AutomationEditorScreen() {
             )}
           </Pressable>
 
-          <Text variant="caption" className="mb-2 px-1 text-muted-foreground">
-            Instructions
-          </Text>
-          <View
-            className="mb-5 overflow-hidden rounded-2xl"
-            style={{ backgroundColor: card ?? muted }}
-          >
-            <TextInput
-              value={instructions}
-              onChangeText={setInstructions}
-              placeholder="Tell the agent what it should do"
-              placeholderTextColor={mutedFg}
-              multiline
-              textAlignVertical="top"
-              className="min-h-36 px-4 py-3.5 text-[16px] text-foreground"
-              style={{
-                color: foreground,
-                fontSize: TEXT_METRICS.body.fontSize,
-                lineHeight: TEXT_METRICS.body.lineHeight,
-              }}
-            />
-          </View>
+          <TextField
+            label="Instructions"
+            containerClassName="mb-5"
+            value={instructions}
+            onChangeText={setInstructions}
+            placeholder="Tell the agent what it should do"
+            multiline
+            style={{
+              minHeight: 144,
+              backgroundColor: card ?? muted,
+              borderWidth: 0,
+              fontSize: TEXT_METRICS.body.fontSize,
+              lineHeight: TEXT_METRICS.body.lineHeight,
+            }}
+          />
 
           <Text variant="caption" className="mb-2 px-1 text-muted-foreground">
             Notifications
@@ -366,6 +381,7 @@ export function AutomationEditorScreen() {
             </Text>
           ) : null}
         </ScrollView>
+        )}
       </KeyboardAvoidingView>
 
       {showEnableNotifications ? (

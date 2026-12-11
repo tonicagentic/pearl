@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { TextInput, View } from "react-native";
-import { useCSSVariable } from "uniwind";
+import { View } from "react-native";
 
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { useCreateTaskForm } from "@/components/tasks/use-create-task-form";
 import { AddComposer } from "@/components/ui/add-composer";
-import { textVariants } from "@/components/ui/text";
-import { cn } from "@/lib/utils";
+import { TEXT_METRICS } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { type IssueDto } from "@/src/issues-client";
 
 type CreateTaskModalProps = {
@@ -42,9 +41,6 @@ function CreateTaskModalForm({
     extra: { projectId: projectId ?? undefined, goalId: goalId ?? undefined },
     onCreated,
   });
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
 
   return (
     <AddComposer
@@ -67,14 +63,14 @@ function CreateTaskModalForm({
       scrollable
       error={form.error}
     >
-      <TextInput
+      <TextField
+        variant="plain"
         accessibilityLabel="Task notes"
-        className={cn("min-h-24", textVariants({ variant: "body" }))}
+        className="min-h-24"
+        style={TEXT_METRICS.body}
         multiline
         onChangeText={form.setDescription}
         placeholder="Notes"
-        placeholderTextColor={placeholderColor}
-        textAlignVertical="top"
         value={form.description}
       />
       <View className="mt-6 flex-row gap-3">

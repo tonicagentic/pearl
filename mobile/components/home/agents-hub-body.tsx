@@ -10,8 +10,12 @@ import { BotIcon, SettingsIcon, SparklesIcon } from "lucide-react-native";
 
 import { AgentsAddSheet } from "@/components/home/agents-add-sheet";
 import { AgentSettingsModal } from "@/components/custom-agents/agent-settings-modal";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
 import { Text } from "@/components/ui/text";
 import { useActiveChat } from "@/src/chat-context";
@@ -25,6 +29,7 @@ import {
   addAgentFromTemplateRequest,
   fetchAgentTemplates,
 } from "@/src/agent-templates-client";
+import { useNetworkStatus } from "@/src/network-status";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import {
   openAgentsAddSheet,
@@ -65,6 +70,7 @@ export function AgentsHubBody({
   readonly showAddFab?: boolean;
 } = {}) {
   const { selectChat } = useActiveChat();
+  const { offline } = useNetworkStatus();
   const [agents, setAgents] = useState<readonly CustomAgentDto[] | null>(null);
   const [templates, setTemplates] = useState<
     readonly AgentTemplateSummary[] | null
@@ -73,6 +79,7 @@ export function AgentsHubBody({
   const [projectId, setProjectId] = useState("");
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,6 +90,7 @@ export function AgentsHubBody({
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const reload = useCallback(async () => {
+    setLoading(true);
     setError(null);
     try {
       const [agentRows, templateRows, projectRows] = await Promise.all([
@@ -98,8 +106,8 @@ export function AgentsHubBody({
       setError(
         cause instanceof Error ? cause.message : "Could not load agents.",
       );
-      setAgents((current) => current ?? []);
-      setTemplates((current) => current ?? []);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -210,16 +218,18 @@ export function AgentsHubBody({
     [specialistHref],
   );
 
+  const showOfflineEmpty = offline && agents === null && !loading;
+
   const body = (
     <>
+      <OfflineBanner compact className="px-0" />
+
       <Text variant="body" tone="muted">
         Pearl specialists for focused work, plus your project agents.
       </Text>
 
-      {error ? (
-        <Text variant="secondary" tone="destructive">
-          {error}
-        </Text>
+      {error && !offline && agents !== null ? (
+        <RetryBanner message={error} onPress={() => void reload()} />
       ) : null}
 
       <View className="gap-2">
@@ -256,12 +266,29 @@ export function AgentsHubBody({
         <Text variant="label" weight="semibold">
           Your agents
         </Text>
-        {agents === null ? (
+        {showOfflineEmpty ? (
+          <ErrorState variant="offline" compact />
+        ) : agents === null && loading ? (
+          <ActivityIndicator className="mt-2" />
+        ) : agents === null && error ? (
+          <ErrorState
+            variant="error"
+            compact
+            message={error}
+            onRetry={() => void reload()}
+            retrying={loading}
+          />
+        ) : agents === null ? (
           <ActivityIndicator className="mt-2" />
         ) : memberAgents.length === 0 ? (
-          <Text variant="body" tone="muted">
-            No agents yet. Tap Add to pick a suggested role or create your own.
-          </Text>
+          <EmptyState
+            icon={BotIcon}
+            title="No agents yet"
+            description="Tap Add to pick a suggested role or create your own."
+            action={{ label: "Add agent", onPress: openAdd }}
+            variant="hub"
+            className="py-8"
+          />
         ) : (
           memberAgents.map((row) => (
             <View
@@ -311,7 +338,7 @@ export function AgentsHubBody({
         open={addOpen}
         onClose={closeAdd}
         featured={featured}
-        templatesLoading={templates === null}
+        templatesLoading={templates === null && loading}
         projects={projects}
         projectId={projectId}
         onProjectIdChange={setProjectId}

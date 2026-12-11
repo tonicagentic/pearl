@@ -9,6 +9,7 @@ import {
   Trash2Icon,
 } from "lucide-react-native";
 
+import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import type { WikiPageMetaDto } from "@/src/wiki-client";
@@ -145,9 +146,10 @@ export function WikiTree({
 
   if (pages.length === 0) {
     return (
-      <Text variant="secondary" className="px-1 py-4">
-        {trashMode ? "Trash is empty." : "No pages yet."}
-      </Text>
+      <EmptyState
+        text={trashMode ? "Trash is empty." : "No pages yet."}
+        className="px-1"
+      />
     );
   }
 
@@ -245,7 +247,7 @@ export function WikiChildLinks({
         </Pressable>
       </View>
       {children.length === 0 ? (
-        <Text variant="secondary">No subpages.</Text>
+        <EmptyState text="No subpages." className="px-0 py-1" />
       ) : (
         <View className="gap-1">
           {children.map((child) => (

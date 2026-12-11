@@ -1,22 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { BottomSheet, RNHostView } from "@expo/ui";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { router } from "expo-router";
-import { XIcon } from "lucide-react-native";
 
-import { Icon } from "@/components/ui/icon";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
 import {
   getConnections,
   type ConnectionStatus,
 } from "@/src/connections-client";
-import { usePearlScreenBackground } from "@/src/navigation-theme";
-import { AGENT_INTEGRATION_LABELS } from "../../../lib/custom-agents/integrations";
+import {
+  AGENT_INTEGRATION_LABELS,
+  type AgentIntegrationId,
+} from "../../../lib/custom-agents/integrations";
 import {
   builtinSpecialistBySlug,
   type BuiltinSpecialistConnection,
@@ -55,7 +50,6 @@ export function SpecialistSettingsSheet({
   >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const backgroundColor = usePearlScreenBackground();
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -87,114 +81,88 @@ export function SpecialistSettingsSheet({
   };
 
   return (
-    <BottomSheet
-      isPresented={open}
-      onDismiss={onClose}
+    <PlatformSheet
+      open={open}
+      onClose={onClose}
+      title={specialist?.label ?? "Specialist"}
       snapPoints={["full"]}
-      containerColor={backgroundColor}
-      contentPadding={{ top: 4, left: 0, right: 0, bottom: 0 }}
     >
-      <RNHostView>
-        <View className="flex-1 px-5 pt-1">
-          <View className="mb-3 flex-row items-center justify-between">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              hitSlop={8}
-              className="h-10 w-10 items-center justify-center rounded-full bg-muted/60 active:opacity-80"
-              onPress={onClose}
-            >
-              <Icon as={XIcon} className="size-5 text-foreground" />
-            </Pressable>
-            <Text variant="label" weight="semibold">
-              {specialist?.label ?? "Specialist"}
-            </Text>
-            <View className="h-10 w-10" />
-          </View>
+      <View className="gap-5 pb-4">
+        {error ? (
+          <Text variant="secondary" tone="destructive">
+            {error}
+          </Text>
+        ) : null}
 
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerClassName="gap-5 pb-8"
-            style={{ flex: 1 }}
-          >
-            {error ? (
-              <Text variant="secondary" tone="destructive">
-                {error}
+        {!specialist ? (
+          <Text variant="body" tone="muted">
+            Unknown specialist.
+          </Text>
+        ) : (
+          <>
+            <View className="gap-1.5">
+              <Text variant="label" weight="semibold">
+                What it does
               </Text>
-            ) : null}
-
-            {!specialist ? (
               <Text variant="body" tone="muted">
-                Unknown specialist.
+                {specialist.about}
               </Text>
-            ) : (
-              <>
-                <View className="gap-1.5">
-                  <Text variant="label" weight="semibold">
-                    What it does
-                  </Text>
-                  <Text variant="body" tone="muted">
-                    {specialist.about}
-                  </Text>
-                </View>
+            </View>
 
-                <View className="gap-2">
-                  <Text variant="label" weight="semibold">
-                    Connections
-                  </Text>
-                  {specialist.connectionsNote ? (
-                    <Text variant="secondary" tone="muted">
-                      {specialist.connectionsNote}
-                    </Text>
-                  ) : null}
+            <View className="gap-2">
+              <Text variant="label" weight="semibold">
+                Connections
+              </Text>
+              {specialist.connectionsNote ? (
+                <Text variant="secondary" tone="muted">
+                  {specialist.connectionsNote}
+                </Text>
+              ) : null}
 
-                  {loading && !connections ? (
-                    <ActivityIndicator className="mt-2" />
-                  ) : specialist.connections.length === 0 ? null : (
-                    specialist.connections.map((row) => {
-                      const status = statusById.get(row.id);
-                      const connected = status?.status === "connected";
-                      return (
-                        <Pressable
-                          key={row.id}
-                          accessibilityRole="button"
-                          className="gap-1 rounded-xl border border-border bg-card px-3 py-3 active:opacity-80"
-                          onPress={() => openConnection(row)}
+              {loading && !connections ? (
+                <ActivityIndicator className="mt-2" />
+              ) : specialist.connections.length === 0 ? null : (
+                specialist.connections.map((row) => {
+                  const status = statusById.get(row.id);
+                  const connected = status?.status === "connected";
+                  return (
+                    <Pressable
+                      key={row.id}
+                      accessibilityRole="button"
+                      className="gap-1 rounded-xl border border-border bg-card px-3 py-3 active:opacity-80"
+                      onPress={() => openConnection(row)}
+                    >
+                      <View className="flex-row items-center justify-between gap-2">
+                        <Text variant="label" weight="semibold">
+                          {AGENT_INTEGRATION_LABELS[row.id as AgentIntegrationId]}
+                        </Text>
+                        <Text
+                          variant="caption"
+                          tone={connected ? "default" : "muted"}
                         >
-                          <View className="flex-row items-center justify-between gap-2">
-                            <Text variant="label" weight="semibold">
-                              {AGENT_INTEGRATION_LABELS[row.id]}
-                            </Text>
-                            <Text
-                              variant="caption"
-                              tone={connected ? "default" : "muted"}
-                            >
-                              {statusLabel(status?.status)}
-                            </Text>
-                          </View>
-                          <Text variant="secondary" tone="muted">
-                            {row.role === "required" ? "Needed · " : "Optional · "}
-                            {row.why}
-                          </Text>
-                          {status?.accountLabel ? (
-                            <Text variant="caption" tone="muted">
-                              {status.accountLabel}
-                            </Text>
-                          ) : null}
-                          <Text variant="caption" weight="medium">
-                            {connected ? "Manage in Settings" : "Connect in Settings"}
-                          </Text>
-                        </Pressable>
-                      );
-                    })
-                  )}
-                </View>
-              </>
-            )}
-          </ScrollView>
-        </View>
-      </RNHostView>
-    </BottomSheet>
+                          {statusLabel(status?.status)}
+                        </Text>
+                      </View>
+                      <Text variant="secondary" tone="muted">
+                        {row.role === "required" ? "Needed · " : "Optional · "}
+                        {row.why}
+                      </Text>
+                      {status?.accountLabel ? (
+                        <Text variant="caption" tone="muted">
+                          {status.accountLabel}
+                        </Text>
+                      ) : null}
+                      <Text variant="caption" weight="medium">
+                        {connected ? "Manage in Settings" : "Connect in Settings"}
+                      </Text>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
+          </>
+        )}
+      </View>
+    </PlatformSheet>
   );
 }

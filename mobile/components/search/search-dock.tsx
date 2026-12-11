@@ -1,20 +1,15 @@
 import { useEffect, useRef } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { Platform, Pressable, TextInput, View } from "react-native";
 import { SearchIcon, XIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { TEXT_METRICS, textVariants } from "@/components/ui/text";
+import { cn } from "@/lib/utils";
 import { KeyboardStickyView } from "@/src/keyboard-controller";
-import {
-  usePearlForeground,
-  usePearlMutedBackground,
-} from "@/src/navigation-theme";
+import { usePearlForeground } from "@/src/navigation-theme";
 
 type SearchDockProps = {
   readonly value: string;
@@ -41,7 +36,6 @@ export function SearchDock({
   const inputRef = useRef<{ focus: () => void } | null>(null);
   const insets = useSafeAreaInsets();
   const foregroundColor = usePearlForeground();
-  const mutedColor = usePearlMutedBackground();
   const mutedForeground = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -57,13 +51,18 @@ export function SearchDock({
   return (
     <KeyboardStickyView
       offset={{ closed: 0, opened: 0 }}
-      style={[
-        styles.sticky,
-        { paddingBottom: Math.max(insets.bottom, 12) },
-      ]}
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        paddingHorizontal: 16,
+        paddingTop: 8,
+        paddingBottom: Math.max(insets.bottom, 12),
+      }}
     >
-      <View style={styles.row}>
-        <View style={[styles.pill, { backgroundColor: mutedColor }]}>
+      <View className="flex-row items-center gap-2.5">
+        <View className="h-12 flex-1 flex-row items-center gap-2 rounded-full bg-muted px-3.5">
           <Icon as={SearchIcon} className="size-4 text-muted-foreground" />
           <TextInput
             ref={inputRef as never}
@@ -75,7 +74,23 @@ export function SearchDock({
             placeholder={placeholder}
             placeholderTextColor={mutedForeground}
             returnKeyType="search"
-            style={[styles.input, { color: foregroundColor }]}
+            textAlignVertical="center"
+            underlineColorAndroid="transparent"
+            className={cn(
+              textVariants({
+                variant: "label",
+                weight: "regular",
+                includeSize: false,
+              }),
+              "min-h-0 flex-1 py-0",
+            )}
+            style={{
+              fontSize: TEXT_METRICS.label.fontSize,
+              color: foregroundColor,
+              ...(Platform.OS === "android"
+                ? { includeFontPadding: false }
+                : null),
+            }}
             value={value}
             clearButtonMode="never"
           />
@@ -85,67 +100,23 @@ export function SearchDock({
               accessibilityLabel="Clear search"
               hitSlop={8}
               onPress={() => onChangeText("")}
-              style={[styles.clearChip, { backgroundColor: mutedForeground }]}
+              className="size-5 items-center justify-center rounded-full bg-muted-foreground/55"
             >
               <Icon as={XIcon} className="size-3 text-background" />
             </Pressable>
           ) : null}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close search"
+        <IconButton
+          label="Close search"
+          icon={XIcon}
+          iconSize={20}
+          variant="muted"
+          shape="circle"
           hitSlop={8}
           onPress={onDismiss}
-          style={[styles.dismiss, { backgroundColor: mutedColor }]}
-        >
-          <Icon as={XIcon} className="size-5 text-foreground" />
-        </Pressable>
+          className="size-12 bg-muted"
+        />
       </View>
     </KeyboardStickyView>
   );
 }
-
-const styles = StyleSheet.create({
-  sticky: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  pill: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    height: 48,
-    borderRadius: 24,
-    paddingHorizontal: 14,
-  },
-  input: {
-    flex: 1,
-    fontSize: 17,
-    paddingVertical: 0,
-  },
-  clearChip: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    opacity: 0.55,
-  },
-  dismiss: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});

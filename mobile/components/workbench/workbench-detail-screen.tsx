@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { RefreshCwIcon } from "lucide-react-native";
 
@@ -13,12 +7,14 @@ import {
   ScreenChrome,
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
+import { Button } from "@/components/ui/button";
 import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   addPinDomain,
@@ -307,20 +303,21 @@ function ResourcesTab({ pinId }: { readonly pinId: string }) {
           {d.verified ? "" : " (unverified)"}
         </Text>
       ))}
-      <TextInput
-        className="mt-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+      <TextField
+        size="compact"
+        className="mt-2"
         placeholder="add.example.com"
-        placeholderTextColor="#888"
         value={domainInput}
         onChangeText={setDomainInput}
         autoCapitalize="none"
       />
-      <Pressable
-        className="mt-2 self-start rounded-lg bg-primary px-3 py-1.5"
+      <Button
+        label="Add domain"
+        variant="primary"
+        size="sm"
+        className="mt-2"
         onPress={() => void confirmAddDomain()}
-      >
-        <Text className="text-sm text-primary-foreground">Add domain</Text>
-      </Pressable>
+      />
 
       <Text className="mb-2 mt-4 text-sm font-semibold text-foreground">
         Env names
@@ -330,28 +327,29 @@ function ResourcesTab({ pinId }: { readonly pinId: string }) {
           {e.key} · {e.target.join(", ") || "—"}
         </Text>
       ))}
-      <TextInput
-        className="mt-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+      <TextField
+        size="compact"
+        className="mt-2"
         placeholder="KEY"
-        placeholderTextColor="#888"
         value={envKey}
         onChangeText={setEnvKey}
         autoCapitalize="characters"
       />
-      <TextInput
-        className="mt-2 rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+      <TextField
+        size="compact"
+        className="mt-2"
         placeholder="value (not shown again)"
-        placeholderTextColor="#888"
         value={envValue}
         onChangeText={setEnvValue}
         secureTextEntry
       />
-      <Pressable
-        className="mt-2 self-start rounded-lg bg-primary px-3 py-1.5"
+      <Button
+        label="Set env"
+        variant="primary"
+        size="sm"
+        className="mt-2"
         onPress={() => void confirmWriteEnv()}
-      >
-        <Text className="text-sm text-primary-foreground">Set env</Text>
-      </Pressable>
+      />
 
       <Text className="mb-2 mt-4 text-sm font-semibold text-foreground">
         Storage
@@ -454,20 +452,22 @@ function DatabaseTab({ pinId }: { readonly pinId: string }) {
       <Text className="mb-2 mt-4 text-sm font-semibold text-foreground">
         Read-only query
       </Text>
-      <TextInput
-        className="min-h-[80px] rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground"
+      <TextField
+        size="compact"
         multiline
+        style={{ minHeight: 80 }}
         value={sql}
         onChangeText={setSql}
         autoCapitalize="none"
         autoCorrect={false}
       />
-      <Pressable
-        className="mt-2 self-start rounded-lg bg-primary px-3 py-1.5"
+      <Button
+        label="Run SELECT"
+        variant="primary"
+        size="sm"
+        className="mt-2"
         onPress={() => void run()}
-      >
-        <Text className="text-sm text-primary-foreground">Run SELECT</Text>
-      </Pressable>
+      />
       {result ? (
         <Text className="mt-3 font-mono text-xs text-foreground">{result}</Text>
       ) : null}

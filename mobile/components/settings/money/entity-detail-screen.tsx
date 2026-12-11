@@ -25,7 +25,13 @@ const TAX_CLASS_OPTIONS = [
   { value: "c_corp", label: "C corporation" },
 ] as const;
 
-export function MoneyEntityDetailScreen({
+export function MoneyEntityDetailScreen(props: {
+  readonly entityId: string;
+}) {
+  return <MoneyEntityDetailScreenInner key={props.entityId} {...props} />;
+}
+
+function MoneyEntityDetailScreenInner({
   entityId,
 }: {
   readonly entityId: string;

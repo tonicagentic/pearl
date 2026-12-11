@@ -1,7 +1,5 @@
-import { StyleSheet } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useCSSVariable } from "uniwind";
 
 import { PearlIntroPager } from "@/components/intro/pearl-intro-pager";
 import { isHostedLocked } from "@/src/eve-transport";
@@ -11,14 +9,11 @@ import { isHostedLocked } from "@/src/eve-transport";
  * hosted continue (pop) or Self-host (push connect screen) when unlocked.
  */
 export function AboutScreen() {
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
   const locked = isHostedLocked();
 
   return (
     <SafeAreaView
-      style={[styles.root, { backgroundColor }]}
+      className="flex-1 bg-background"
       edges={["left", "right", "bottom"]}
     >
       <PearlIntroPager
@@ -32,9 +27,3 @@ export function AboutScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-});

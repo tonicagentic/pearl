@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ActivityIndicator } from "react-native";
 import { useFocusEffect } from "expo-router";
 
@@ -8,6 +8,7 @@ import {
   SettingsPicker,
   SettingsSection,
 } from "@/components/ui/settings-form";
+import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
   BROWSER_TIMEOUT_MINUTES,
@@ -35,28 +36,36 @@ export function ComputerUseScreen() {
   const [settings, setSettings] = useState<SandboxSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const loadSeqRef = useRef(0);
+
+  const loadSettings = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setRetrying(true);
+    try {
+      const next = await fetchSandboxSettings();
+      if (loadSeqRef.current !== seq) return;
+      setSettings(next);
+      setError(null);
+    } catch (cause) {
+      if (loadSeqRef.current !== seq) return;
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not load sandbox settings.",
+      );
+    } finally {
+      if (loadSeqRef.current === seq) setRetrying(false);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      let cancelled = false;
-      void fetchSandboxSettings()
-        .then((next) => {
-          if (cancelled) return;
-          setSettings(next);
-          setError(null);
-        })
-        .catch((cause: unknown) => {
-          if (cancelled) return;
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not load sandbox settings.",
-          );
-        });
+      void loadSettings();
       return () => {
-        cancelled = true;
+        loadSeqRef.current += 1;
       };
-    }, []),
+    }, [loadSettings]),
   );
 
   const save = async (patch: SandboxSettingsPatch) => {
@@ -85,12 +94,19 @@ export function ComputerUseScreen() {
         </SettingsFormText>
       }
     >
-      {error ? (
+      {error && settings != null ? (
         <SettingsFormText tone="destructive">{error}</SettingsFormText>
       ) : null}
 
       {settings == null && error == null ? (
         <LoadingCenter />
+      ) : settings == null ? (
+        <ErrorState
+          title="Could not load sandbox settings"
+          message={error ?? "Could not load sandbox settings."}
+          onRetry={() => void loadSettings()}
+          retrying={retrying}
+        />
       ) : null}
 
       {settings ? (
