@@ -117,11 +117,15 @@ export function snapStreamingReveal(key?: string | null): void {
   snapProgress(getProgress(resolveKey(key)));
 }
 
+/** Max words in one coalesced live frame that still get the rolling word fade. */
+const LIVE_FADE_BURST_MAX = 12;
+
 /**
  * Reveal everything the model has already produced.
  * Word-rate typewriter caps were removed so fast models don't re-pace
- * buffered text. Tip fade still marks the newest word when the buffer grows
- * by exactly one word; a multi-word burst appends in place with no fade.
+ * buffered text. Live coalesced arrivals (1..12 words per frame) fade in as a
+ * smooth rolling wave; catch-up snaps and large dumps append in place with no
+ * fade so reopened threads never replay animation.
  */
 export function advanceStreamingReveal(
   tokens: readonly Token[],
@@ -147,13 +151,14 @@ export function advanceStreamingReveal(
     progress.fadeFromChar = ready > 0 ? (tokens[ready - 1]?.end ?? 0) : 0;
   } else if (ready > previousShown) {
     const gained = ready - previousShown;
-    if (gained === 1) {
-      // Single new tip word — fade from the previous frontier.
+    if (gained <= LIVE_FADE_BURST_MAX) {
+      // Live delta (single word or fast-model coalesced chunk): fade from the
+      // previous frontier so words roll in continuously like ChatGPT.
       progress.fadeFromWord = previousShown;
       progress.fadeFromChar =
         previousShown > 0 ? (tokens[previousShown - 1]?.end ?? 0) : 0;
     } else {
-      // Burst of words in one frame: append in place, no fade.
+      // Large catch-up / hydrate dump: append in place with no fade.
       progress.fadeFromWord = ready;
       progress.fadeFromChar = ready > 0 ? (tokens[ready - 1]?.end ?? 0) : 0;
     }

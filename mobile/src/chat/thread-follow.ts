@@ -18,3 +18,66 @@ export function followEndOffset({
   if (belowInset <= viewportHeight) return 0;
   return contentHeight - viewportHeight;
 }
+
+/**
+ * Temporary bottom runway height below the latest live turn so a newly sent
+ * user message can glide cleanly to the top of the viewport (right beneath
+ * `topInset`) and let the assistant reply stream downward into open space
+ * without pushing the prompt off-screen.
+ *
+ * As `activeTurnHeight` grows while streaming, the runway shrinks pixel-for-
+ * pixel so total scroll height stays calm until the reply fills the viewport,
+ * at which point the runway reaches 0 and stays 0.
+ */
+export function turnRunwayHeight({
+  viewportHeight,
+  topInset,
+  bottomInset,
+  activeTurnHeight,
+  turnGap = 12,
+}: {
+  readonly viewportHeight: number;
+  readonly topInset: number;
+  readonly bottomInset: number;
+  readonly activeTurnHeight: number;
+  readonly turnGap?: number;
+}): number {
+  if (viewportHeight <= 0) return 0;
+  const usableViewport = Math.max(0, viewportHeight - topInset - bottomInset);
+  if (usableViewport <= 0) return 0;
+  const occupied = Math.max(0, activeTurnHeight) + Math.max(0, turnGap);
+  return Math.max(0, Math.round(usableViewport - occupied));
+}
+
+/**
+ * True when a newly mounted user bubble belongs to an active live send —
+ * including when the pending assistant placeholder mounted in the same React
+ * batch (`index === messageCount - 2`), which happens on both quick-path and
+ * eve sends.
+ */
+export function isLiveTrailingUserMessage({
+  role,
+  index,
+  messageCount,
+  threadRunning,
+  lastRole,
+}: {
+  readonly role: string;
+  readonly index: number;
+  readonly messageCount: number;
+  readonly threadRunning: boolean;
+  readonly lastRole?: string;
+}): boolean {
+  if (role !== "user" || !threadRunning || messageCount <= 0) return false;
+  if (index === messageCount - 1) return true;
+  return index === messageCount - 2 && lastRole === "assistant";
+}
+
+/**
+ * Whether a live send should allocate a turn-top runway and glide the new user
+ * bubble beneath the top header. Brand-new 1-turn chats (`userTurnIndex === 0`)
+ * already start under `topInset` at scroll offset 0 and need no runway.
+ */
+export function isTurnAnchorEligible(userTurnIndex: number): boolean {
+  return userTurnIndex > 0;
+}

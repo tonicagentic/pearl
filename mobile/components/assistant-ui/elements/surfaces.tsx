@@ -160,8 +160,8 @@ export const THINK_SWAP_Y = 8;
 export const THINK_SWAP_BLUR = 2;
 /** streaming-text `--stream-gap` */
 export const STREAM_GAP_MS = 60;
-/** streaming-text `--stream-fade` (match web StreamingText st-fade 400ms) */
-export const STREAM_FADE_MS = 400;
+/** streaming-text `--stream-fade` (smooth ChatGPT-like word opacity wave) */
+export const STREAM_FADE_MS = 280;
 /** streaming-text `--stream-blur` */
 export const STREAM_BLUR = 1;
 /** streaming-text `--stream-ease` */
@@ -169,8 +169,9 @@ export const STREAM_EASE = Easing.bezier(0.22, 1, 0.36, 1);
 
 export const STEP_ENTER_MS = 220;
 export const STEP_ENTER_Y = 6;
-export const MESSAGE_ENTER_MS = 220;
-export const MESSAGE_ENTER_Y = 14;
+export const MESSAGE_ENTER_MS = 260;
+export const MESSAGE_ENTER_Y = 18;
+export const MESSAGE_ENTER_SCALE = 0.95;
 export const COLLAPSE_MS = 200;
 
 /** Accordion / collapse ease (web collapsePanel). */
@@ -203,6 +204,42 @@ export const messageEnter = FadeInDown.duration(MESSAGE_ENTER_MS)
     opacity: 0,
     transform: [{ translateY: MESSAGE_ENTER_Y }],
   });
+
+/**
+ * ChatGPT-style live user message drop-in: rises smoothly from below with a
+ * subtle scale settle (0.95 -> 1) and fade (0 -> 1). Latched on mount so
+ * subsequent status flips or settles never replay or cancel mid-flight.
+ */
+export const UserMessageDropIn: FC<{
+  readonly animate: boolean;
+  readonly children: ReactNode;
+}> = ({ animate, children }) => {
+  const shouldAnimate = useRef(animate).current;
+  const progress = useSharedValue(shouldAnimate ? 0 : 1);
+
+  useEffect(() => {
+    if (!shouldAnimate) return;
+    progress.value = withTiming(1, {
+      duration: MESSAGE_ENTER_MS,
+      easing: STREAM_EASE,
+    });
+  }, [progress, shouldAnimate]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const p = progress.value;
+    const scale = MESSAGE_ENTER_SCALE + (1 - MESSAGE_ENTER_SCALE) * p;
+    return {
+      opacity: p,
+      transform: [{ translateY: (1 - p) * MESSAGE_ENTER_Y }, { scale }],
+    };
+  });
+
+  if (!shouldAnimate) {
+    return <View>{children}</View>;
+  }
+
+  return <Reanimated.View style={animatedStyle}>{children}</Reanimated.View>;
+};
 
 /** Copy / share bar after the assistant message settles. */
 export const ACTION_BAR_ENTER_MS = 240;

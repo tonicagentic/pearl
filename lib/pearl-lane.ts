@@ -16,6 +16,9 @@ export const PEARL_LANE_LABELS: Record<PearlLane, string> = {
 
 // Avoid bare "email"/"mail" — "companies to email" is a prospecting ask, not
 // a mailbox tool ask. Prefer gmail/inbox or "my email" / "send an email".
+const LIVE_INFO_CUES =
+  /\b(right\s+now|latest|currently|today'?s\s+(?:news|weather|price|scores?|market)|who\s+won|what(?:'s|\s+is)\s+the\s+(?:best|latest|current|newest|top))\b/i;
+
 const TOOL_CUES =
   /\b(calendar|gmail|inbox|my\s+e-?mails?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|tasks?|automations?|capabilities?|project\s+files?|find\s+(?:the\s+)?file|mark\s+(?:it|this|that)?\s*done)\b/i;
 
@@ -43,7 +46,7 @@ export function classifyPearlHeuristic(text: string): PearlLane | null {
   if (!trimmed) return "voice";
 
   const longPaste = trimmed.length >= LONG_PASTE_CHARS;
-  const hasTool = TOOL_CUES.test(trimmed);
+  const hasTool = TOOL_CUES.test(trimmed) || LIVE_INFO_CUES.test(trimmed);
   const hasAnalysis = ANALYSIS_CUES.test(trimmed) || longPaste;
   const hasProse = PROSE_CUES.test(trimmed);
   const strongAnalysis = STRONG_ANALYSIS_CUES.test(trimmed);
@@ -97,7 +100,10 @@ export function waitingLabelForText(text: string): string {
       return "Listing your projects";
     }
     if (/\b(weather)\b/i.test(text)) return "Checking the weather";
-    if (/\b(search|look\s*up|browser|fetch|open)\b/i.test(text)) {
+    if (
+      /\b(search|look\s*up|browser|fetch|open)\b/i.test(text) ||
+      LIVE_INFO_CUES.test(text)
+    ) {
       return "Looking that up";
     }
     return PEARL_LANE_LABELS.tools;

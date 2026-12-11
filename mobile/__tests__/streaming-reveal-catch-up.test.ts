@@ -31,6 +31,18 @@ describe("snapStreamingReveal", () => {
     expect(next.fadeFromWord).toBe(6);
   });
 
+  it("shows a small live coalesced burst (2-12 words) with rolling fade", () => {
+    snapStreamingReveal();
+    const backlog = tokenize("one two three");
+    const first = advanceStreamingReveal(backlog, 20, 1_000);
+    expect(first.fadeFromWord).toBe(3);
+
+    const grown = tokenize("one two three four five six seven");
+    const next = advanceStreamingReveal(grown, 20, 1_016);
+    expect(next.shown).toBe(7);
+    expect(next.fadeFromWord).toBe(3);
+  });
+
   it("shows a 120-token burst immediately with no tip fade", () => {
     const words = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ");
     const tokens = tokenize(words);

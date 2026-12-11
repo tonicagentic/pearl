@@ -537,6 +537,8 @@ function useMarkdownTypeStyle(variant: MarkdownTextVariant | undefined) {
       : textVariants({ variant: "label", includeSize: false });
   const typeStyle = {
     padding: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
     margin: 0,
     fontSize: variant === "muted" ? MUTED_SIZE : BODY_SIZE,
     lineHeight: variant === "muted" ? MUTED_LINE : BODY_LINE,
@@ -553,9 +555,10 @@ function useMarkdownTypeStyle(variant: MarkdownTextVariant | undefined) {
 }
 
 /**
- * Desktop `st-fade`: opacity 0→1 + light rise (blur approximated — RN Text
- * filter support is uneven). Nested inside a parent Text so wrapping matches
- * web's continuous markdown flow instead of flex-wrap chips.
+ * ChatGPT-style inline word opacity wave: newly arrived words fade smoothly
+ * from 0 -> 1 over STREAM_FADE_MS and finish their curve even as newer words
+ * arrive on the next frame (never snapping mid-fade). Pure opacity without
+ * inline translateY avoids iOS Fabric glyph jitter.
  */
 function StreamingWord({
   word,
@@ -566,40 +569,41 @@ function StreamingWord({
   readonly style: TextStyle;
   readonly fade: boolean;
 }) {
-  const progress = useSharedValue(fade ? 0 : 1);
+  const shouldFadeRef = useRef(fade);
+  const shouldFade = shouldFadeRef.current;
+  const progress = useSharedValue(shouldFade ? 0 : 1);
   useEffect(() => {
-    if (!fade) {
-      progress.value = 1;
-      return;
-    }
+    if (!shouldFade) return;
     progress.value = withTiming(1, {
       duration: STREAM_FADE_MS,
       easing: STREAM_EASE,
     });
-  }, [fade, progress]);
+  }, [progress, shouldFade]);
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ translateY: (1 - progress.value) * 3 }],
   }));
-  if (!fade) {
+  if (!shouldFade) {
     return <RNText style={style}>{word}</RNText>;
   }
   return <Animated.Text style={[style, animatedStyle]}>{word}</Animated.Text>;
 }
 
 /**
- * Marked leaf text → per-word st-fade for the paced tail (desktop StreamingText).
- * Word indices are stable as the visible prefix grows so earlier words do not
- * remount/re-fade on every delta.
+ * Marked leaf text -> per-word opacity wave for the live open tail.
+ * Global word indices (`baseWordOffset + wordIndex`) stay stable even when
+ * earlier paragraphs graduate into `closed`, so new paragraphs always mount
+ * fresh fading words and earlier words never remount.
  */
 class StreamingMarkdownRenderer extends MarkdownRenderer {
   wordIndex = 0;
+  baseWordOffset = 0;
   fadeFromWord = 0;
   motion = false;
 
-  beginPaint(fadeFromWord: number, motion: boolean) {
+  beginPaint(fadeFromWord: number, motion: boolean, baseWordOffset = 0) {
     this.keyIndex = 0;
     this.wordIndex = 0;
+    this.baseWordOffset = baseWordOffset;
     this.fadeFromWord = fadeFromWord;
     this.motion = motion;
   }
@@ -615,9 +619,10 @@ class StreamingMarkdownRenderer extends MarkdownRenderer {
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
       const idx = this.wordIndex++;
+      const globalIdx = this.baseWordOffset + idx;
       nodes.push(
         <StreamingWord
-          key={`sw-${idx}`}
+          key={`sw-${globalIdx}`}
           word={m[0]}
           style={style}
           fade={this.motion && idx >= this.fadeFromWord}
@@ -697,7 +702,11 @@ const StreamingMarkdownText: FC<
   const openFadeFromWord = hasTipFade
     ? Math.max(0, fadeFromWord - closedWordCount)
     : Number.POSITIVE_INFINITY;
-  openRendererRef.current.beginPaint(openFadeFromWord, hasTipFade);
+  openRendererRef.current.beginPaint(
+    openFadeFromWord,
+    hasTipFade,
+    closedWordCount,
+  );
   const openOptions = useMemo(
     () => ({ ...baseOptions, renderer: openRendererRef.current! }),
     [baseOptions],

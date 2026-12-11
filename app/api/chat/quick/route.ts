@@ -18,6 +18,10 @@ import {
   LOCAL_CHAT_TOOL_LABELS,
 } from "@/lib/chat/local-chat-tools";
 import { QUICK_PATH_SYSTEM_PROMPT } from "@/lib/chat/quick-path-prompt";
+import {
+  detectTrailingRepetition,
+  resolveQuickStepPolicy,
+} from "@/lib/chat/stream-repeat-guard";
 import { toQuickTurns, type QuickTurn } from "@/lib/chat/quick-turns";
 import { createFallbackTitle } from "@/lib/chat/title";
 import {
@@ -269,7 +273,18 @@ export async function POST(request: Request) {
     async start(controller) {
       let text = "";
       let escalated = false;
+      let repetitionTripped = false;
+      let needsStepSeparator = false;
       const runId = randomUUID();
+      const streamAbort = new AbortController();
+      const onRequestAbort = () => streamAbort.abort();
+      if (request.signal.aborted) {
+        streamAbort.abort();
+      } else {
+        request.signal.addEventListener("abort", onRequestAbort, {
+          once: true,
+        });
+      }
 
       try {
         const lane = classifyPearlHeuristic(message);
@@ -277,7 +292,8 @@ export async function POST(request: Request) {
           model: gateway(PEARL_QUICK_MODEL),
           system: QUICK_PATH_SYSTEM_PROMPT,
           messages: historyMessages,
-          abortSignal: request.signal,
+          maxOutputTokens: 2048,
+          abortSignal: streamAbort.signal,
           tools: createLocalChatTools({
             userId: viewer.id,
             authMode: setupStatus.authMode,
@@ -286,21 +302,10 @@ export async function POST(request: Request) {
           // Allow list → read (e.g. project files) then answer.
           stopWhen: [hasToolCall("escalate"), stepCountIs(4)],
           prepareStep: ({ stepNumber, steps }) => {
-            // Chitchat / drafting: no mail/web/weather — escalate only.
-            if (stepNumber === 0 && (lane === "voice" || lane === "think")) {
-              return {
-                activeTools: ["escalate"] as const,
-                toolChoice: "auto" as const,
-              };
-            }
-            // After two tool rounds: answer instead of longer chains.
             const toolRounds = steps.filter(
               (step) => (step.toolCalls?.length ?? 0) > 0,
             ).length;
-            if (stepNumber > 0 && toolRounds >= 2) {
-              return { toolChoice: "none" as const };
-            }
-            return {};
+            return resolveQuickStepPolicy({ lane, stepNumber, toolRounds });
           },
           providerOptions: {
             gateway: {
@@ -314,15 +319,34 @@ export async function POST(request: Request) {
         });
 
         for await (const part of result.fullStream) {
-          if (part.type === "text-delta") {
-            const delta =
+          if (part.type === "start-step") {
+            if (text.trim().length > 0) {
+              needsStepSeparator = true;
+            }
+          } else if (part.type === "text-delta") {
+            const rawDelta =
               "text" in part && typeof part.text === "string"
                 ? part.text
                 : "delta" in part && typeof part.delta === "string"
                   ? part.delta
                   : "";
-            if (!delta) continue;
-            text += delta;
+            if (!rawDelta) continue;
+            let delta = rawDelta;
+            if (needsStepSeparator) {
+              needsStepSeparator = false;
+              if (!text.endsWith("\n\n") && !delta.startsWith("\n")) {
+                delta = `\n\n${delta}`;
+              }
+            }
+            const candidateText = text + delta;
+            const repeatCheck = detectTrailingRepetition(candidateText);
+            if (repeatCheck.tripped) {
+              repetitionTripped = true;
+              text = repeatCheck.cleanText;
+              streamAbort.abort();
+              break;
+            }
+            text = candidateText;
             controller.enqueue(
               encodeEvent({ type: "text-delta", delta }),
             );
@@ -376,7 +400,9 @@ export async function POST(request: Request) {
           controller.enqueue(
             encodeEvent({
               type: "error",
-              message: "Quick path returned an empty reply.",
+              message: repetitionTripped
+                ? "Quick path detected a repeated response."
+                : "Quick path returned an empty reply.",
             }),
           );
           controller.close();
@@ -438,6 +464,8 @@ export async function POST(request: Request) {
           }),
         );
         controller.close();
+      } finally {
+        request.signal.removeEventListener("abort", onRequestAbort);
       }
     },
     cancel() {
