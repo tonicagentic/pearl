@@ -24,7 +24,7 @@ import { clearSession, sessionInvalid } from "./session-store";
 export { toThreadMessages } from "./message-projection";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-export const DEFAULT_AGENT_URL = "https://my-agent-pi-eight.vercel.app";
+export const DEFAULT_AGENT_URL = "https://pearl.diy";
 
 function metroLanHostname(): string | null {
   const hostUri =

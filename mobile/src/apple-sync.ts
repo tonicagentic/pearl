@@ -90,9 +90,9 @@ export function openDeviceSettings(): void {
 }
 
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
-  const cookie = getAuthCookie();
+  const credential = getAuthCookie();
   return {
-    ...(cookie ? { cookie } : {}),
+    ...(credential ? { authorization: `Bearer ${credential}` } : {}),
     ...(extra ?? {}),
   };
 }
@@ -610,6 +610,7 @@ export async function syncEnabledAppleSources(options?: {
   readonly force?: boolean;
 }): Promise<void> {
   if (Platform.OS !== "ios") return;
+  if (!getAuthCookie()) return;
   const now = Date.now();
   if (
     !options?.force &&

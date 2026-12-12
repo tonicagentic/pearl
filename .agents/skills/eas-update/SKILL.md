@@ -70,11 +70,26 @@ Default phone installs use the **preview** channel.
    ```
 
    Settings shows `ota N` via `src/app-version.ts`.
-4. Publish:
+4. Publish with the profile's `EXPO_PUBLIC_*` env vars from `mobile/eas.json`:
+
+   **Important:** `eas update` does **not** read `build.<profile>.env` from
+   `mobile/eas.json`. If EAS Dashboard has no env vars for `preview` /
+   `production`, running bare `eas update` silently bundles `undefined` for
+   `EXPO_PUBLIC_AGENT_URL`, `EXPO_PUBLIC_LOCK_HOSTED`,
+   `EXPO_PUBLIC_APPLE_TEAM_ID`, and `EXPO_PUBLIC_GOOGLE_*_CLIENT_ID` (which
+   breaks Google Sign-In, shared Keychain, and host locking).
+
+   Always inject `eas.json`'s `build.<profile>.env` into the command
+   environment (or verify `eas env:list <env>` has all of them):
 
    ```bash
    cd mobile
-   npx eas-cli@latest update \
+   EXPO_PUBLIC_AGENT_URL=https://pearl.diy \
+   EXPO_PUBLIC_LOCK_HOSTED=1 \
+   EXPO_PUBLIC_APPLE_TEAM_ID=5829T4LMH6 \
+   EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=350590311352-8iaqc08ipt5nofaf0eugjfuqlkubdg19.apps.googleusercontent.com \
+   EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=350590311352-1ee8ut2vddsj94q52a7i9bg0kjvkbdgc.apps.googleusercontent.com \
+   eas update \
      --channel preview \
      --environment preview \
      --message "<short user-facing summary>" \
@@ -84,7 +99,9 @@ Default phone installs use the **preview** channel.
    `--environment` is **required** with `--non-interactive`. Use `preview` for
    the preview channel and `production` for production.
 5. Confirm output shows the expected **Runtime version** (not a newer unused
-   version). Save the EAS Dashboard URL from the success line.
+   version), and spot-check `dist/_expo/static/js/ios/*.hbc` contains
+   `5829T4LMH6` and the Google client ID so you know the env vars were inlined.
+   Save the EAS Dashboard URL from the success line.
 6. Tell the user to force-quit and reopen Pearl (cold start runs
    `applyUpdatesOnLaunch` in `app/_layout.tsx`). Settings should show the new
    `ota N` and a non-`embedded` update id prefix.
