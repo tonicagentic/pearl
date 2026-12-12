@@ -6,10 +6,12 @@ import { integrationAllowed } from "../../../lib/gate-integration.js";
 import { toolSurfaceEnabled } from "../../../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
 
-// Same Calendar Workspace MCP as the root — read-only for briefings.
+// Legacy Workspace MCP for Calendar (opt-in only). Briefings use first-party
+// REST tools re-exported under agent/subagents/updates/tools/.
 export default defineDynamic(async (ctx) => {
   const connector = process.env.CALENDAR_CONNECTOR?.trim();
   if (
+    process.env.CALENDAR_MCP_ENABLED !== "1" ||
     !connector ||
     !toolSurfaceEnabled() ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||

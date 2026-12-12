@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, Platform, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/settings-form";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { Text } from "@/components/ui/text";
 import {
   addMemory,
   clearMemories,
@@ -141,6 +142,25 @@ export function MemoryScreen() {
   };
 
   const entries = snapshot?.entries ?? [];
+  const recallPercent =
+    snapshot?.summary?.recallPercent ??
+    (snapshot && snapshot.recallLimit > 0
+      ? Math.min(
+          100,
+          Math.round((snapshot.recallCharacters / snapshot.recallLimit) * 100),
+        )
+      : 0);
+  const summaryOverview =
+    snapshot?.summary?.overview ??
+    (entries.length === 0
+      ? "Pearl hasn’t saved any long-term memories yet. Tell Pearl your preferences in chat or add facts below."
+      : `Pearl recalls ${entries.length} saved ${entries.length === 1 ? "fact" : "facts"} before every chat (${recallPercent}% of your recall budget).`);
+  const summaryHighlights =
+    snapshot?.summary?.highlights ??
+    entries
+      .slice(-4)
+      .reverse()
+      .map((entry) => entry.text);
 
   return (
     <SettingsForm
@@ -153,6 +173,35 @@ export function MemoryScreen() {
     >
       {error && snapshot !== null ? (
         <SettingsFormText tone="destructive">{error}</SettingsFormText>
+      ) : null}
+
+      {snapshot !== null ? (
+        <SettingsSection title="Memory summary">
+          <View className="gap-2.5 px-4 py-3">
+            <Text variant="body">{summaryOverview}</Text>
+            <View className="h-2 overflow-hidden rounded-full bg-muted">
+              <View
+                className="h-full rounded-full bg-foreground"
+                style={{ width: `${Math.max(entries.length > 0 ? 4 : 0, recallPercent)}%` }}
+              />
+            </View>
+            <Text variant="caption" tone="muted">
+              {`${entries.length} ${entries.length === 1 ? "memory" : "memories"} · ${snapshot.recallCharacters.toLocaleString("en-US")} / ${snapshot.recallLimit.toLocaleString("en-US")} chars (${recallPercent}%)`}
+            </Text>
+            {summaryHighlights.length > 0 ? (
+              <View className="gap-1 pt-1">
+                <Text variant="caption" weight="semibold" tone="muted">
+                  Recent highlights
+                </Text>
+                {summaryHighlights.map((line, idx) => (
+                  <Text key={`hl-${idx}`} variant="caption" tone="muted" numberOfLines={2}>
+                    {`• ${line}`}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        </SettingsSection>
       ) : null}
 
       <SettingsSection title="Add">
@@ -169,12 +218,6 @@ export function MemoryScreen() {
           onPress={() => void remember()}
         />
       </SettingsSection>
-
-      {snapshot && snapshot.entries.length > 0 ? (
-        <SettingsFormText tone="secondary">
-          {`${snapshot.recallCharacters.toLocaleString("en-US")} of ${snapshot.recallLimit.toLocaleString("en-US")} characters Pearl can recall`}
-        </SettingsFormText>
-      ) : null}
 
       {snapshot === null && !error ? (
         <LoadingCenter />

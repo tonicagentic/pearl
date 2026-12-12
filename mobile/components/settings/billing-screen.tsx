@@ -55,7 +55,9 @@ function planLabel(status: MobileBillingStatus): string {
   if (!status.enabled) return "Off";
   if (status.exempt) return "Free pass";
   if (status.trial) {
-    return status.reason === "trial_cap_reached" ? "Allowance used" : "Friend beta";
+    return status.reason === "trial_cap_reached"
+      ? "Free plan (cap reached)"
+      : "Free plan";
   }
   if (status.needsCheckout) return "Not subscribed";
   if (status.reason === "payment_failed") return "Payment failed";
@@ -77,7 +79,11 @@ function planSummary(status: MobileBillingStatus): string {
   const reset = formatReset(status.periodEnd);
   const resetSentence = reset ? ` Resets ${reset}.` : "";
   if (status.trial) {
-    return `Friend beta — $20/mo included allowance (not billed). Upgrade to Pearl Monthly for more.${resetSentence}`;
+    const cap =
+      status.usageCapCents != null
+        ? formatSpendCents(status.usageCapCents)
+        : "$20";
+    return `Free plan — ${cap}/mo included allowance (not billed). Upgrade to Pearl Monthly for higher limits.${resetSentence}`;
   }
   if (status.paymentProvider === "apple") {
     return status.hasExtendedUsageBilling
@@ -354,13 +360,13 @@ export function BillingScreen() {
           title="Plans"
           footer={
             <SettingsFormText tone="secondary">
-              Friend trial: $20/mo soft cap, not billed. Pearl Monthly: $29.99
+              Free plan: $20/mo soft cap, not billed. Pearl Monthly: $29.99/mo
               with $10 included — then prepaid packs (iOS) or a card with a
               $100 default spend cap.
             </SettingsFormText>
           }
         >
-          <SettingsLabeledValue label="Current" value="Friend trial" />
+          <SettingsLabeledValue label="Current" value="Free plan" />
           <SettingsLabeledValue
             label="Pearl Monthly"
             value="$29.99/mo"

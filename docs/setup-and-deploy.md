@@ -409,9 +409,15 @@ vercel connect attach <slack-connector-uid> --triggers --trigger-path /eve/v1/sl
 # For local evals without Google OAuth, set GMAIL_MOCK=1 (see evals/README.md § mail/).
 # Never set GMAIL_MOCK in production.
 #
-# Calendar / Drive still use Workspace MCP (developer preview). Enable those
-# MCP APIs, create a Web OAuth client marked for an AI-powered agent, then:
-vercel connect create https://calendarmcp.googleapis.com/mcp/v1 --name calendar
+# Google Calendar uses first-party REST (same pattern as Gmail, not preview MCP):
+# Enable the Google Calendar API in Google Cloud, reuse the Web OAuth client
+# with redirect https://connect.vercel.com/callback, then:
+#   vercel connect create google --connection-method oauth --name pearl-calendar \
+#     --data @.secrets/pearl-google-oauth.json
+# Set CALENDAR_CONNECTOR to the returned UID. Scopes: calendar.readonly, calendar.events.
+#
+# Drive uses Workspace MCP (developer preview) with explicit drive.readonly scope.
+# Enable Drive API / Drive MCP in Google Cloud, then:
 vercel connect create https://drivemcp.googleapis.com/mcp/v1 --name drive
 
 # Google Sheets MCP (developer preview, same Google Cloud project and OAuth

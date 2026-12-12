@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  TextInput,
+  useColorScheme,
   View,
   type LayoutChangeEvent,
   type TextInputInstance,
@@ -18,7 +17,7 @@ import {
 import { ChevronLeftIcon } from "lucide-react-native";
 import { useCSSVariable } from "uniwind";
 
-import { SignInGateReveal } from "@/components/intro/signed-out-video-intro";
+import { PearlIcon } from "@/components/pearl-icon";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
@@ -39,7 +38,7 @@ type AuthStep = "email" | "password";
 
 /**
  * `full` — local phase swap (signup sheet).
- * `gate` — methods ↔ email in place (video stays for cold start).
+ * `gate` — methods ↔ email in place.
  * `email` — stack route `/sign-in/email` for deep links.
  */
 export type SignInVariant = "full" | "gate" | "email";
@@ -49,14 +48,13 @@ const INPUT_LINE = 34;
 const LARGE_INPUT_HEIGHT = TEXT_METRICS.display.lineHeight + 16;
 
 /**
- * Signed-out gate: capable-line reveal → video + continue methods, then email.
+ * Signed-out gate: clean themed branding + continue methods, then email.
  * Sign-in vs sign-up is inferred from the email probe — never a user choice.
  */
 export function SignInScreen({
   onCtaFrame,
   onBack,
   handOffActive = false,
-  skipIntro = false,
   variant = "full",
 }: {
   /** Latest measured CTA frame for the composer morph. */
@@ -65,10 +63,7 @@ export function SignInScreen({
   onBack?: () => void;
   /** Hide interactive chrome while the morph overlay owns the transition. */
   handOffActive?: boolean;
-  /**
-   * Guest push / signup sheet: no reveal — methods with a short header.
-   * Cold signed-out entry runs the capable-line → video gate reveal.
-   */
+  /** Kept for caller compatibility; intro video has been removed. */
   skipIntro?: boolean;
   /** How gate ↔ email are connected — see `SignInVariant`. */
   variant?: SignInVariant;
@@ -87,6 +82,8 @@ export function SignInScreen({
   const [appleAvailable, setAppleAvailable] = useState(false);
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === "dark";
   /** Pushed `/sign-in/email` route — native liquid-glass back + swipe-to-pop. */
   const isStackEmail = variant === "email";
 
@@ -94,9 +91,6 @@ export function SignInScreen({
     | string
     | undefined;
   const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
@@ -111,8 +105,6 @@ export function SignInScreen({
   const [localError, setLocalError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
-  /** Root overlay lift for video-email Continue (px from screen bottom). */
-  const [keyboardLift, setKeyboardLift] = useState(0);
   const ctaFrameRef = useRef<AuthCtaFrame | null>(null);
   const emailRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -125,8 +117,6 @@ export function SignInScreen({
   // Phase owns gate↔email for `gate` / `full`. Stack `email` is always email.
   const showingGate = !isStackEmail && phase === "gate";
   const showingEmail = isStackEmail || phase === "email";
-  /** Cold signed-out entry — keep SignInGateReveal mounted across methods ↔ email. */
-  const onVideoGate = variant === "gate" && !skipIntro;
 
   const stepCount = flow === "forgot" ? 1 : 2;
   const stepIndex = flow === "forgot" || step === "email" ? 0 : 1;
@@ -160,30 +150,6 @@ export function SignInScreen({
     });
     return () => cancelAnimationFrame(id);
   }, [step, flow, handOffActive, showingEmail]);
-
-  useEffect(() => {
-    if (!onVideoGate || !showingEmail) {
-      setKeyboardLift(0);
-      return;
-    }
-    const onShow = (event: { endCoordinates: { height: number } }) => {
-      setKeyboardLift(Math.max(0, event.endCoordinates.height));
-    };
-    const onHide = () => setKeyboardLift(0);
-    const subs = [
-      Keyboard.addListener("keyboardWillShow", onShow),
-      Keyboard.addListener("keyboardDidShow", onShow),
-      Keyboard.addListener("keyboardWillHide", onHide),
-      Keyboard.addListener("keyboardDidHide", onHide),
-    ];
-    const visible = Keyboard.metrics();
-    if (visible && visible.height > 0) {
-      setKeyboardLift(visible.height);
-    }
-    return () => {
-      for (const sub of subs) sub.remove();
-    };
-  }, [onVideoGate, showingEmail]);
 
   // Swipe-back / toolbar back: step password → email first, then pop.
   useEffect(() => {
@@ -222,24 +188,16 @@ export function SignInScreen({
     return unsub;
   }, [busy, flow, handOffActive, isStackEmail, navigation, step]);
 
-  const renderProgressSegments = (onVideo: boolean) =>
-    Array.from({ length: stepCount }, (_, i) => (
-      <View
-        key={i}
-        className={
-          onVideo
-            ? i <= stepIndex
-              ? "h-[3px] flex-1 rounded-xs bg-white"
-              : "h-[3px] flex-1 rounded-xs bg-white/20"
-            : i <= stepIndex
-              ? "h-[3px] flex-1 rounded-xs bg-foreground"
-              : "h-[3px] flex-1 rounded-xs bg-border"
-        }
-      />
-    ));
-
-  const progressSegments = renderProgressSegments(false);
-  const videoProgressSegments = renderProgressSegments(true);
+  const progressSegments = Array.from({ length: stepCount }, (_, i) => (
+    <View
+      key={i}
+      className={
+        i <= stepIndex
+          ? "h-[3px] flex-1 rounded-xs bg-foreground"
+          : "h-[3px] flex-1 rounded-xs bg-border"
+      }
+    />
+  ));
 
   const onCtaLayout = (event: LayoutChangeEvent) => {
     const target = event.target;
@@ -286,7 +244,6 @@ export function SignInScreen({
     setStep("email");
     setPassword("");
     setConfirmPassword("");
-    // Gate stays mounted (video keeps looping); stack email is deep-link only.
     setPhase("email");
   };
 
@@ -428,327 +385,15 @@ export function SignInScreen({
     ...(Platform.OS === "android" ? { includeFontPadding: false } : null),
   } as const;
 
-  const methodStack = (
-    <View className="gap-3 px-6 pt-4">
-      {googleAvailable ? (
-        <Button
-          label="Continue with Google"
-          variant="secondary"
-          loading={busy}
-          disabled={busy || handOffActive}
-          onPress={() => void signInWithGoogle(ctaFrameRef.current)}
-        />
-      ) : null}
-      {appleAvailable ? (
-        <AppleAuthentication.AppleAuthenticationButton
-          testID="e2e-apple-sign-in"
-          accessibilityLabel="Continue with Apple"
-          buttonType={
-            AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
-          }
-          buttonStyle={
-            onVideoGate
-              ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-              : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-          }
-          cornerRadius={12}
-          style={{ width: "100%", height: 48 }}
-          onPress={() => {
-            if (busy || handOffActive) return;
-            void signInWithApple(ctaFrameRef.current);
-          }}
-        />
-      ) : null}
-      <Button
-        label="Continue with Email"
-        disabled={busy || handOffActive}
-        onPress={goToEmail}
-      />
-      {error && showingGate && !handOffActive ? (
-        <Text
-          accessibilityRole="alert"
-          variant="secondary"
-          tone="destructive"
-          className="text-center"
-        >
-          {error}
-        </Text>
-      ) : null}
-      <View className="mt-2 flex-row items-center justify-center gap-3">
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Privacy policy"
-          onPress={() => openWebUrlExternally(PRIVACY_URL)}
-        >
-          <Text
-            variant="caption"
-            className={
-              onVideoGate
-                ? "text-white/55 underline"
-                : "opacity-70 underline"
-            }
-          >
-            Privacy
-          </Text>
-        </Pressable>
-        <Text
-          variant="caption"
-          className={onVideoGate ? "text-white/30" : "opacity-40"}
-        >
-          ·
-        </Text>
-        <Pressable
-          accessibilityRole="link"
-          accessibilityLabel="Terms of service"
-          onPress={() => openWebUrlExternally(TERMS_URL)}
-        >
-          <Text
-            variant="caption"
-            className={
-              onVideoGate
-                ? "text-white/55 underline"
-                : "opacity-70 underline"
-            }
-          >
-            Terms
-          </Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-
-  // Small gap above the keys so Continue isn’t flush with the keyboard.
-  const videoEmailBottomPad =
-    keyboardLift > 0
-      ? keyboardLift + 20
-      : Math.max(insets.bottom, 12);
-
-  const videoEmailForm = (
-    <View
-      className="flex-1 px-6"
-      style={{
-        opacity: handOffActive ? 0 : 1,
-        paddingBottom: videoEmailBottomPad,
-      }}
-    >
-      <View className="min-h-11 flex-row items-center gap-4 pt-1">
-        {showBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            disabled={busy}
-            hitSlop={12}
-            onPress={onGateBack}
-            className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
-          >
-            <Icon as={ChevronLeftIcon} size={20} className="text-white" />
-            <Text variant="body" weight="medium" className="text-white">
-              Back
-            </Text>
-          </Pressable>
-        ) : (
-          <View className="min-h-11 min-w-12 justify-center pl-2" />
-        )}
-        <View className="flex-1 flex-row items-center gap-1.5">
-          {videoProgressSegments}
-        </View>
-        <View className="min-h-11 min-w-12 justify-center pl-2" />
-      </View>
-
-      <View className="items-center gap-1.5 pt-3">
-        <Text
-          variant="title"
-          weight="semibold"
-          className="text-center text-white"
-        >
-          {title}
-        </Text>
-        <Text
-          variant="body"
-          numberOfLines={1}
-          className="text-center text-white/55"
-        >
-          {subtitle}
-        </Text>
-        {info && !handOffActive ? (
-          <Text
-            testID="forgot-password-sent"
-            accessibilityLabel={info}
-            accessibilityRole="text"
-            variant="secondary"
-            className="mt-2 text-center text-white"
-          >
-            {info}
-          </Text>
-        ) : null}
-        {error && !handOffActive ? (
-          <Text
-            accessibilityRole="alert"
-            variant="secondary"
-            tone="destructive"
-            className="mt-2 text-center"
-          >
-            {error}
-          </Text>
-        ) : null}
-      </View>
-
-      <View className="min-h-0 flex-1 justify-center gap-4">
-        {step === "email" || flow === "forgot" ? (
-          <TextInput
-            ref={emailRef}
-            accessibilityLabel="Email address"
-            autoCapitalize="none"
-            autoComplete="email"
-            autoCorrect={false}
-            autoFocus
-            editable={!busy && !handOffActive}
-            keyboardType="email-address"
-            onChangeText={(value) => {
-              setEmail(value);
-              clearMessages();
-            }}
-            onSubmitEditing={onContinue}
-            placeholder="Email address"
-            placeholderTextColor={mutedColor ?? undefined}
-            returnKeyType="go"
-            textAlign="center"
-            textContentType="emailAddress"
-            value={email}
-            className="font-medium text-white"
-            style={largeInputStyle}
-            keyboardAppearance="dark"
-          />
-        ) : (
-          <View className="gap-5">
-            <TextInput
-              ref={passwordRef}
-              accessibilityLabel="Password"
-              autoComplete={
-                flow === "sign-up" ? "new-password" : "password"
-              }
-              editable={!busy && !handOffActive}
-              onChangeText={(value) => {
-                setPassword(value);
-                clearMessages();
-              }}
-              onSubmitEditing={() => {
-                if (flow === "sign-up") confirmRef.current?.focus();
-                else onContinue();
-              }}
-              placeholder="Password"
-              placeholderTextColor={mutedColor ?? undefined}
-              returnKeyType={flow === "sign-up" ? "next" : "go"}
-              secureTextEntry
-              textAlign="center"
-              textContentType={
-                flow === "sign-up" ? "newPassword" : "password"
-              }
-              value={password}
-              className="font-medium text-white"
-              style={largeInputStyle}
-              keyboardAppearance="dark"
-            />
-            {flow === "sign-up" ? (
-              <TextInput
-                ref={confirmRef}
-                accessibilityLabel="Confirm password"
-                autoComplete="new-password"
-                editable={!busy && !handOffActive}
-                onChangeText={(value) => {
-                  setConfirmPassword(value);
-                  clearMessages();
-                }}
-                onSubmitEditing={onContinue}
-                placeholder="Confirm password"
-                placeholderTextColor={mutedColor ?? undefined}
-                returnKeyType="go"
-                secureTextEntry
-                textAlign="center"
-                textContentType="newPassword"
-                value={confirmPassword}
-                className="font-medium text-white"
-                style={largeInputStyle}
-                keyboardAppearance="dark"
-              />
-            ) : null}
-          </View>
-        )}
-      </View>
-
-      <View className="gap-2 pb-0">
-        {flow === "sign-in" && step === "password" ? (
-          <Pressable
-            accessibilityRole="button"
-            className="min-h-11 items-center justify-center"
-            disabled={busy}
-            onPress={() => {
-              clearMessages();
-              setFlow("forgot");
-              setStep("email");
-              // Keep the email already entered on the password step.
-              setPassword("");
-              setConfirmPassword("");
-            }}
-          >
-            <Text variant="body" className="text-center text-white/55">
-              Forgot password?
-            </Text>
-          </Pressable>
-        ) : keyboardLift > 0 ? null : (
-          <View className="min-h-11" />
-        )}
-        <View onLayout={onCtaLayout} collapsable={false}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{
-              disabled: !canContinue,
-              busy,
-            }}
-            disabled={!canContinue}
-            onPress={onContinue}
-            className={
-              canContinue
-                ? "min-h-[54px] items-center justify-center rounded-full bg-white"
-                : "min-h-[54px] items-center justify-center rounded-full bg-white/30"
-            }
-          >
-            <Text
-              variant="label"
-              weight="semibold"
-              className={canContinue ? "text-black" : "text-white/55"}
-            >
-              {ctaLabel}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    </View>
-  );
-
-  if (onVideoGate) {
-    return (
-      <View
-        className="absolute inset-0 bg-black"
-        pointerEvents={handOffActive ? "none" : "auto"}
-      >
-        <View className="flex-1" style={{ opacity: handOffActive ? 0 : 1 }}>
-          <SignInGateReveal showMark={showingGate}>
-            {showingGate ? methodStack : videoEmailForm}
-          </SignInGateReveal>
-        </View>
-      </View>
-    );
-  }
-
   if (showingGate) {
     return (
       <SafeAreaView
         className="absolute inset-0 bg-background"
+        edges={["top", "left", "right", "bottom"]}
         pointerEvents={handOffActive ? "none" : "auto"}
       >
         <View
-          className="flex-1 pb-3"
+          className="flex-1 justify-between"
           style={{ opacity: handOffActive ? 0 : 1 }}
         >
           {onBack && !handOffActive ? (
@@ -769,22 +414,105 @@ export function SignInScreen({
                 </Text>
               </Pressable>
             </View>
-          ) : null}
+          ) : (
+            <View className="h-4" />
+          )}
 
-          <View className="flex-1 justify-center gap-1.5 px-6">
-            <Text
-              variant="title"
-              weight="semibold"
-              className="text-center tracking-tight"
+          <View className="flex-1 items-center justify-center gap-4 px-8">
+            <View
+              accessible
+              accessibilityLabel="Pearl"
+              className="items-center justify-center"
             >
-              Continue to Pearl
-            </Text>
-            <Text variant="body" tone="muted" className="text-center">
-              Use any option — new or returning
-            </Text>
+              <PearlIcon
+                size={56}
+                color={foregroundColor ?? (isDark ? "#FFFFFF" : "#111111")}
+              />
+            </View>
+            <View className="items-center gap-1.5">
+              <Text
+                variant="title"
+                weight="semibold"
+                className="text-center tracking-tight"
+              >
+                Continue to Pearl
+              </Text>
+              <Text variant="body" tone="muted" className="text-center">
+                Use any option — new or returning
+              </Text>
+            </View>
           </View>
 
-          {methodStack}
+          <View className="w-full max-w-md self-center gap-3 px-6 pb-6 pt-4">
+            {appleAvailable ? (
+              <AppleAuthentication.AppleAuthenticationButton
+                testID="e2e-apple-sign-in"
+                accessibilityLabel="Continue with Apple"
+                buttonType={
+                  AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
+                }
+                buttonStyle={
+                  isDark
+                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                }
+                cornerRadius={14}
+                style={{ width: "100%", height: 52 }}
+                onPress={() => {
+                  if (busy || handOffActive) return;
+                  void signInWithApple(ctaFrameRef.current);
+                }}
+              />
+            ) : null}
+            {googleAvailable ? (
+              <Button
+                label="Continue with Google"
+                variant="secondary"
+                loading={busy}
+                disabled={busy || handOffActive}
+                onPress={() => void signInWithGoogle(ctaFrameRef.current)}
+              />
+            ) : null}
+            <Button
+              label="Continue with Email"
+              variant={appleAvailable || googleAvailable ? "secondary" : "primary"}
+              disabled={busy || handOffActive}
+              onPress={goToEmail}
+            />
+            {error && !handOffActive ? (
+              <Text
+                accessibilityRole="alert"
+                variant="secondary"
+                tone="destructive"
+                className="pt-1 text-center"
+              >
+                {error}
+              </Text>
+            ) : null}
+            <View className="mt-2 flex-row items-center justify-center gap-3">
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Privacy policy"
+                onPress={() => openWebUrlExternally(PRIVACY_URL)}
+              >
+                <Text variant="caption" className="opacity-70 underline">
+                  Privacy
+                </Text>
+              </Pressable>
+              <Text variant="caption" className="opacity-40">
+                ·
+              </Text>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Terms of service"
+                onPress={() => openWebUrlExternally(TERMS_URL)}
+              >
+                <Text variant="caption" className="opacity-70 underline">
+                  Terms
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
       </SafeAreaView>
     );
@@ -822,10 +550,6 @@ export function SignInScreen({
           />
           {Platform.OS === "ios" ? (
             <Stack.Toolbar placement="left">
-              {/*
-                Native Toolbar.Button — circular liquid glass + press.
-                Custom GlassView on a flat black field reads as invisible.
-              */}
               <Stack.Toolbar.Button
                 icon="chevron.left"
                 accessibilityLabel="Back"
@@ -1000,7 +724,10 @@ export function SignInScreen({
             )}
           </View>
 
-          <View className="gap-2 pb-3">
+          <View
+            className="w-full max-w-md self-center gap-2"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          >
             {flow === "sign-in" && step === "password" && !handOffActive ? (
               <Pressable
                 accessibilityRole="button"
@@ -1010,7 +737,6 @@ export function SignInScreen({
                   clearMessages();
                   setFlow("forgot");
                   setStep("email");
-                  // Keep the email already entered on the password step.
                   setPassword("");
                   setConfirmPassword("");
                 }}

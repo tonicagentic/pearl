@@ -46,3 +46,8 @@ export function getPlaidProducts(): string[] {
 }
 
 export const PLAID_COUNTRY_CODES = ["US"] as const;
+
+export function getPlaidRedirectUri(): string | null {
+  const explicit = process.env.PLAID_REDIRECT_URI?.trim();
+  return explicit || null;
+}

@@ -526,6 +526,13 @@
       "when": 1798100000000,
       "tag": "0077_feed_and_browser_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798200000000,
+      "tag": "0078_apple_device_sync",
+      "breakpoints": true
     }
   ]
 }

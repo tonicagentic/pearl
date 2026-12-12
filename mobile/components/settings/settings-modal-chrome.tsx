@@ -32,6 +32,8 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   plugins: "Plugins",
   email: "Email",
   calendar: "Calendar",
+  reminders: "Apple Reminders",
+  contacts: "Apple Contacts",
   models: "Models",
   "computer-use": "Computer Use",
   usage: "Usage",

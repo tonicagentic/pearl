@@ -6,12 +6,14 @@ import { integrationAllowed } from "../lib/gate-integration.js";
 import { toolSurfaceEnabled } from "../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 
-// CALENDAR_CONNECTOR is the Vercel Connect UID for the Calendar Workspace MCP
-// OAuth connector. Create with:
-//   vercel connect create https://calendarmcp.googleapis.com/mcp/v1 --name calendar
+// Legacy Workspace MCP for Calendar. Pearl now uses first-party Calendar REST
+// tools (agent/tools/list_calendars.ts, list_calendar_events.ts,
+// get_calendar_event.ts, create_calendar_event.ts) backed by a standard Google
+// OAuth connector. Only mount the preview MCP when explicitly opted in.
 export default defineDynamic(async (ctx) => {
   const connector = process.env.CALENDAR_CONNECTOR?.trim();
   if (
+    process.env.CALENDAR_MCP_ENABLED !== "1" ||
     !connector ||
     !toolSurfaceEnabled() ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||

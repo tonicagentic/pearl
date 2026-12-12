@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
+import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownToLineIcon,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react-native";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { Button } from "@/components/ui/button";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";
@@ -153,23 +155,60 @@ export function UsageScreen() {
         })}
       </View>
 
-      {billing?.enabled &&
-      !billing.exempt &&
-      billing.remainingCents != null &&
-      billing.usageCapCents != null ? (
+      {billing?.enabled && !billing.exempt ? (
         <SettingsCard>
-          <View className="flex-row items-center justify-between gap-3 px-4 py-3">
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text variant="secondary">Remaining this period</Text>
-              <Text variant="title" className="tabular-nums">
-                {formatSpendCents(billing.remainingCents)}
-              </Text>
-              <Text variant="caption" tone="muted">
-                {formatSpendCents(billing.spentCents)} of{" "}
-                {formatSpendCents(billing.usageCapCents)}
-                {billing.trial ? " · friend trial" : ""}
-              </Text>
+          <View className="gap-3 px-4 py-4">
+            <View className="flex-row items-center justify-between gap-3">
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text variant="secondary" weight="medium">
+                  {billing.trial
+                    ? "Free plan allowance"
+                    : billing.needsCheckout
+                      ? "Plan required"
+                      : "Included usage cap"}
+                </Text>
+                {billing.remainingCents != null ? (
+                  <Text variant="title" className="tabular-nums">
+                    {formatSpendCents(billing.remainingCents)} remaining
+                  </Text>
+                ) : null}
+                {billing.usageCapCents != null ? (
+                  <Text variant="caption" tone="muted">
+                    {formatSpendCents(billing.spentCents)} of{" "}
+                    {formatSpendCents(billing.usageCapCents)} used
+                    {billing.periodEnd
+                      ? ` · resets ${formatPeriodChip(billing.periodEnd)}`
+                      : ""}
+                  </Text>
+                ) : null}
+              </View>
             </View>
+            {billing.usageCapCents != null && billing.usageCapCents > 0 ? (
+              <View className="h-2 overflow-hidden rounded-full bg-muted">
+                <View
+                  className="h-full rounded-full bg-foreground"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (billing.spentCents / billing.usageCapCents) * 100,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </View>
+            ) : null}
+            <Button
+              label={
+                billing.trial || billing.needsCheckout
+                  ? "Upgrade to Pearl Monthly ($29.99/mo)"
+                  : "Manage plan & spend cap"
+              }
+              variant={
+                billing.trial || billing.needsCheckout ? "primary" : "secondary"
+              }
+              onPress={() => router.push("/settings/billing")}
+            />
           </View>
         </SettingsCard>
       ) : null}

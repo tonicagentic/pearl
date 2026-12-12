@@ -2208,3 +2208,188 @@ export const browserSiteSession = pgTable(
 );
 
 export type BrowserSiteSession = typeof browserSiteSession.$inferSelect;
+
+export type AppleSyncKind = "calendar" | "reminders" | "contacts";
+
+export type AppleDeviceActionKind =
+  | "create_calendar_event"
+  | "create_reminder"
+  | "complete_reminder";
+
+export type AppleDeviceActionStatus = "pending" | "applied" | "failed";
+
+/** Per-user on-device iOS Apple sync state (Calendar, Reminders, Contacts). */
+export const appleDeviceSyncState = pgTable(
+  "apple_device_sync_state",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AppleSyncKind>().notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    lastSyncedAt: timestamp("last_synced_at"),
+    selectedSourceIds: jsonb("selected_source_ids")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    itemCount: integer("item_count").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("idx_apple_device_sync_state_user_kind").on(
+      table.userId,
+      table.kind,
+    ),
+  ],
+);
+
+export type AppleDeviceSyncState = typeof appleDeviceSyncState.$inferSelect;
+
+/** Synced snapshot of EventKit calendar events from the user's iPhone. */
+export const appleCalendarEvent = pgTable(
+  "apple_calendar_event",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    calendarId: text("calendar_id").notNull(),
+    calendarTitle: text("calendar_title"),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    location: text("location"),
+    startAt: timestamp("start_at").notNull(),
+    endAt: timestamp("end_at").notNull(),
+    allDay: boolean("all_day").notNull().default(false),
+    url: text("url"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_apple_calendar_event_user_start").on(
+      table.userId,
+      table.startAt,
+    ),
+    uniqueIndex("idx_apple_calendar_event_user_ext").on(
+      table.userId,
+      table.externalId,
+    ),
+  ],
+);
+
+export type AppleCalendarEventRow = typeof appleCalendarEvent.$inferSelect;
+
+/** Synced snapshot of EventKit reminders from the user's iPhone. */
+export const appleReminderItem = pgTable(
+  "apple_reminder_item",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    listId: text("list_id").notNull(),
+    listTitle: text("list_title"),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    dueAt: timestamp("due_at"),
+    completed: boolean("completed").notNull().default(false),
+    priority: integer("priority").notNull().default(0),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_apple_reminder_item_user_completed").on(
+      table.userId,
+      table.completed,
+      table.dueAt,
+    ),
+    uniqueIndex("idx_apple_reminder_item_user_ext").on(
+      table.userId,
+      table.externalId,
+    ),
+  ],
+);
+
+export type AppleReminderItemRow = typeof appleReminderItem.$inferSelect;
+
+/** Synced snapshot of Apple Contacts from the user's iPhone. */
+export const appleContactRecord = pgTable(
+  "apple_contact_record",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    fullName: text("full_name").notNull(),
+    givenName: text("given_name"),
+    familyName: text("family_name"),
+    company: text("company"),
+    emails: jsonb("emails")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    phones: jsonb("phones")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    birthday: text("birthday"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_apple_contact_record_user_name").on(
+      table.userId,
+      table.fullName,
+    ),
+    uniqueIndex("idx_apple_contact_record_user_ext").on(
+      table.userId,
+      table.externalId,
+    ),
+  ],
+);
+
+export type AppleContactRecordRow = typeof appleContactRecord.$inferSelect;
+
+/** Approved cloud-to-phone EventKit write queue executed by the iOS app. */
+export const appleDeviceAction = pgTable(
+  "apple_device_action",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AppleDeviceActionKind>().notNull(),
+    payload: jsonb("payload")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    status: text("status")
+      .$type<AppleDeviceActionStatus>()
+      .notNull()
+      .default("pending"),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    appliedAt: timestamp("applied_at"),
+  },
+  (table) => [
+    index("idx_apple_device_action_user_status").on(
+      table.userId,
+      table.status,
+      table.createdAt,
+    ),
+  ],
+);
+
+export type AppleDeviceActionRow = typeof appleDeviceAction.$inferSelect;

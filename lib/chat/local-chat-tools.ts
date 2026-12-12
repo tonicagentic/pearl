@@ -7,6 +7,12 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import {
+  getAppleSyncSourceState,
+  listSyncedAppleCalendarEvents,
+  listSyncedAppleReminders,
+  searchSyncedAppleContacts,
+} from "@/lib/apple-sync/store";
+import {
   getCalendarEvent,
   listCalendarEvents,
   listCalendars,
@@ -86,6 +92,9 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_calendars: "Checking your calendars",
   list_calendar_events: "Checking your calendar",
   get_calendar_event: "Reading an event",
+  list_apple_calendar_events: "Checking your Apple Calendar",
+  list_apple_reminders: "Checking your Apple Reminders",
+  search_apple_contacts: "Searching your contacts",
   search_github_repositories: "Searching GitHub",
   get_github_file_contents: "Reading a GitHub file",
   get_github_issue: "Reading a GitHub issue",
@@ -483,6 +492,92 @@ export function createLocalChatTools(input: {
                 : "Could not read event.",
           };
         }
+      },
+    }),
+
+    list_apple_calendar_events: tool({
+      description:
+        "List or search events synced from the user's iPhone Apple Calendar (EventKit).",
+      inputSchema: z.object({
+        timeMin: z.string().nullish(),
+        timeMax: z.string().nullish(),
+        calendarTitle: z.string().nullish(),
+        query: z.string().nullish(),
+        limit: z.number().int().min(1).max(100).nullish(),
+      }),
+      execute: async (input) => {
+        const state = await getAppleSyncSourceState(userId, "calendar");
+        if (!state?.enabled) {
+          return {
+            status: "not_connected" as const,
+            error:
+              "Apple Calendar is not enabled yet. Enable it in Pearl iOS Settings → Calendar.",
+            events: [],
+          };
+        }
+        const events = await listSyncedAppleCalendarEvents(userId, input);
+        return {
+          status: "ok" as const,
+          lastSyncedAt: state.lastSyncedAt?.toISOString() ?? null,
+          events,
+        };
+      },
+    }),
+
+    list_apple_reminders: tool({
+      description:
+        "List or search reminders synced from the user's iPhone Apple Reminders app. Defaults to incomplete reminders.",
+      inputSchema: z.object({
+        completed: z.boolean().nullish(),
+        listTitle: z.string().nullish(),
+        query: z.string().nullish(),
+        limit: z.number().int().min(1).max(150).nullish(),
+      }),
+      execute: async (input) => {
+        const state = await getAppleSyncSourceState(userId, "reminders");
+        if (!state?.enabled) {
+          return {
+            status: "not_connected" as const,
+            error:
+              "Apple Reminders is not enabled yet. Enable it in Pearl iOS Settings → Apple Reminders.",
+            reminders: [],
+          };
+        }
+        const reminders = await listSyncedAppleReminders(userId, {
+          ...input,
+          completed: input.completed ?? false,
+        });
+        return {
+          status: "ok" as const,
+          lastSyncedAt: state.lastSyncedAt?.toISOString() ?? null,
+          reminders,
+        };
+      },
+    }),
+
+    search_apple_contacts: tool({
+      description:
+        "Search contacts synced from the user's iPhone Apple Contacts (name, email, phone, or company).",
+      inputSchema: z.object({
+        query: z.string().min(1).max(200),
+        limit: z.number().int().min(1).max(50).nullish(),
+      }),
+      execute: async (input) => {
+        const state = await getAppleSyncSourceState(userId, "contacts");
+        if (!state?.enabled) {
+          return {
+            status: "not_connected" as const,
+            error:
+              "Apple Contacts is not enabled yet. Enable it in Pearl iOS Settings → Apple Contacts.",
+            contacts: [],
+          };
+        }
+        const contacts = await searchSyncedAppleContacts(userId, input);
+        return {
+          status: "ok" as const,
+          lastSyncedAt: state.lastSyncedAt?.toISOString() ?? null,
+          contacts,
+        };
       },
     }),
 

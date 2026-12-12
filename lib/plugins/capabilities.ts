@@ -46,9 +46,11 @@ const CONNECTION_CAPABILITIES: Record<
     canDo: [
       "List your calendars and upcoming events",
       "Search events and read event details",
-      "Suggest meeting times from free/busy",
+      "Check open time slots for scheduling",
     ],
-    needsApproval: [],
+    needsApproval: [
+      "Create calendar events (always asks before adding)",
+    ],
   },
   github: {
     canDo: [

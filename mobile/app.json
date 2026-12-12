@@ -3,7 +3,7 @@
     "name": "Pearl",
     "slug": "pearl",
     "owner": "tonicagentic",
-    "version": "0.1.10",
+    "version": "0.1.11",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -103,6 +103,19 @@
           "icon": "./assets/notification-icon.png",
           "color": "#111111",
           "defaultChannel": "default"
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Pearl reads and adds calendar events on your iPhone when you enable Apple Calendar.",
+          "remindersPermission": "Pearl reads and manages your iPhone Reminders when you enable Apple Reminders."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Pearl looks up contact details when you enable Apple Contacts."
         }
       ],
       "./plugins/with-live-audio-session.js",

@@ -10,6 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BootReveal } from "@/components/shell/boot-fade-overlay";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
 import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
+import { AppleSyncBridge } from "@/components/shell/apple-sync-bridge";
 import { PushNotificationsBridge } from "@/components/shell/push-notifications-bridge";
 import { applyUpdatesOnLaunch } from "@/src/apply-updates";
 import { AuthProvider, useAuth } from "@/src/auth";
@@ -148,6 +149,7 @@ function AuthenticatedLayout() {
           <WorkspaceProvider>
             <PearlDrawerProvider>
             <PushNotificationsBridge />
+            <AppleSyncBridge />
             <GestureHandlerRootView
               className="flex-1"
               style={{ backgroundColor }}
@@ -164,7 +166,7 @@ function AuthenticatedLayout() {
                     // still covers this until hideAsync runs.
                     <View style={{ flex: 1, backgroundColor }} />
                   ) : (
-                    <BootReveal appearance={signedOut ? "dark" : undefined}>
+                    <BootReveal>
                       <ThemeProvider value={navigationTheme}>
                       <Stack
                     // Remount per auth zone so home is the initial route, not a

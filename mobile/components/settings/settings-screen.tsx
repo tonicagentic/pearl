@@ -6,12 +6,13 @@ import {
   BellIcon,
   BotIcon,
   Building2Icon,
+  CalendarIcon,
   Code2Icon,
   CoinsIcon,
-  HomeIcon,
   IdCardIcon,
   LandmarkIcon,
   Link2Icon,
+  ListChecksIcon,
   ListTreeIcon,
   LogOutIcon,
   MailIcon,
@@ -19,6 +20,7 @@ import {
   NotebookPenIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  UsersIcon,
   WalletIcon,
   WrenchIcon,
 } from "lucide-react-native";
@@ -32,6 +34,7 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { getAppVersionDetail } from "@/src/app-version";
+import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
 import { initials } from "@/src/initials";
 import { fetchBillingStatus } from "@/src/billing-client";
@@ -113,6 +116,13 @@ export function SettingsScreen() {
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: GMAIL_ENABLED,
   });
+  const isIos = Platform.OS === "ios";
+  const appleSyncQuery = useQuery({
+    queryKey: queryKeys.appleSyncStatus,
+    queryFn: fetchAppleSyncStatus,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: isIos,
+  });
   const usageQuery = useQuery({
     queryKey: queryKeys.usageSummary,
     queryFn: () => fetchUsageSummary(),
@@ -159,6 +169,20 @@ export function SettingsScreen() {
       : mailboxCount === 0
         ? "None connected"
         : `${mailboxCount} connected`;
+
+  const appleSources = appleSyncQuery.data?.sources ?? null;
+  const appleCalendarDetail = appleSources?.calendar.enabled
+    ? `Synced · ${appleSources.calendar.itemCount} event${appleSources.calendar.itemCount === 1 ? "" : "s"}`
+    : "Not connected";
+  const appleRemindersDetail = appleSources?.reminders.enabled
+    ? `Synced · ${appleSources.reminders.itemCount} reminder${appleSources.reminders.itemCount === 1 ? "" : "s"}`
+    : "Not connected";
+  const appleContactsDetail = appleSources?.contacts.enabled
+    ? `Synced · ${appleSources.contacts.itemCount} contact${appleSources.contacts.itemCount === 1 ? "" : "s"}`
+    : "Not connected";
+  const calendarDetail = appleSources?.calendar.enabled
+    ? "Google & Apple Calendar"
+    : "Google & iPhone calendars";
   const confirmSignOut = () => {
     const complete = () => {
       // Clear session first, then dismiss the settings page sheet so a
@@ -207,6 +231,21 @@ export function SettingsScreen() {
   );
   const showEmail =
     GMAIL_ENABLED && search.matches("Email", emailDetail);
+  const showCalendar = search.matches(
+    "Calendar",
+    "Google Calendar",
+    "Events",
+    calendarDetail,
+  );
+  const showAppleCalendar =
+    isIos &&
+    search.matches("Apple Calendar", "iPhone Calendar", "Events", appleCalendarDetail);
+  const showAppleReminders =
+    isIos &&
+    search.matches("Apple Reminders", "iPhone Reminders", "Tasks", appleRemindersDetail);
+  const showAppleContacts =
+    isIos &&
+    search.matches("Apple Contacts", "iPhone Contacts", "Address book", appleContactsDetail);
   const showConnections = search.matches(
     "Connections",
     "Plugins",
@@ -234,14 +273,6 @@ export function SettingsScreen() {
     "Tax",
     "Tax profile",
     "Entities",
-    "Money",
-    "Finances",
-  );
-  const showLifestyle = search.matches(
-    "Lifestyle",
-    "Homes",
-    "Vehicles",
-    "Insurance",
     "Money",
     "Finances",
   );
@@ -288,11 +319,14 @@ export function SettingsScreen() {
     showIdentity ||
     showAppearance ||
     showEmail ||
+    showCalendar ||
     showConnections ||
     showNotifications;
+  const showAppleSection =
+    isIos && (showAppleCalendar || showAppleReminders || showAppleContacts);
   const showMoneySection =
     FINANCES_ENABLED &&
-    (showBanking || showBooks || showMoneyTax || showLifestyle);
+    (showBanking || showBooks || showMoneyTax);
   const showMake = showCoder;
   const showAgent =
     showModels ||
@@ -317,6 +351,7 @@ export function SettingsScreen() {
                   showIdentity ||
                   showAppearance ||
                   showEmail ||
+                  showCalendar ||
                   showConnections ||
                   showNotifications
                 }
@@ -326,11 +361,12 @@ export function SettingsScreen() {
               <SettingsRow
                 icon={<Icon as={IdCardIcon} className="size-5 text-foreground" />}
                 label="Identity"
-                detail="Profile and preferences"
+                detail="Display name and birthday"
                 onPress={() => router.push("/settings/identity")}
                 showSeparator={
                   showAppearance ||
                   showEmail ||
+                  showCalendar ||
                   showConnections ||
                   showNotifications
                 }
@@ -343,7 +379,7 @@ export function SettingsScreen() {
                 detail={themeDetail}
                 onPress={() => router.push("/settings/appearance")}
                 showSeparator={
-                  showEmail || showConnections || showNotifications
+                  showEmail || showCalendar || showConnections || showNotifications
                 }
               />
             ) : null}
@@ -353,6 +389,15 @@ export function SettingsScreen() {
                 label="Email"
                 detail={emailDetail}
                 onPress={() => router.push("/settings/email")}
+                showSeparator={showCalendar || showConnections || showNotifications}
+              />
+            ) : null}
+            {showCalendar ? (
+              <SettingsRow
+                icon={<Icon as={CalendarIcon} className="size-5 text-foreground" />}
+                label="Calendar"
+                detail={calendarDetail}
+                onPress={() => router.push("/settings/calendar")}
                 showSeparator={showConnections || showNotifications}
               />
             ) : null}
@@ -399,6 +444,41 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
+        {showAppleSection ? (
+          <Section title="Apple on this iPhone">
+            {showAppleCalendar ? (
+              <SettingsRow
+                icon={
+                  <Icon as={CalendarIcon} className="size-5 text-foreground" />
+                }
+                label="Apple Calendar"
+                detail={appleCalendarDetail}
+                onPress={() => router.push("/settings/calendar")}
+                showSeparator={showAppleReminders || showAppleContacts}
+              />
+            ) : null}
+            {showAppleReminders ? (
+              <SettingsRow
+                icon={
+                  <Icon as={ListChecksIcon} className="size-5 text-foreground" />
+                }
+                label="Apple Reminders"
+                detail={appleRemindersDetail}
+                onPress={() => router.push("/settings/reminders")}
+                showSeparator={showAppleContacts}
+              />
+            ) : null}
+            {showAppleContacts ? (
+              <SettingsRow
+                icon={<Icon as={UsersIcon} className="size-5 text-foreground" />}
+                label="Apple Contacts"
+                detail={appleContactsDetail}
+                onPress={() => router.push("/settings/contacts")}
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
         {showMoneySection ? (
           <Section title="Money">
             {showBanking ? (
@@ -409,7 +489,7 @@ export function SettingsScreen() {
                 label="Banking"
                 detail="Plaid and linked accounts"
                 onPress={() => router.push("/settings/money/bank-feeds")}
-                showSeparator={showBooks || showMoneyTax || showLifestyle}
+                showSeparator={showBooks || showMoneyTax}
               />
             ) : null}
             {showBooks ? (
@@ -420,7 +500,7 @@ export function SettingsScreen() {
                 label="Books"
                 detail="Chart of accounts, merchants, rules"
                 onPress={() => router.push("/settings/money/books")}
-                showSeparator={showMoneyTax || showLifestyle}
+                showSeparator={showMoneyTax}
               />
             ) : null}
             {showMoneyTax ? (
@@ -431,15 +511,6 @@ export function SettingsScreen() {
                 label="Tax"
                 detail="Filing profile and entities"
                 onPress={() => router.push("/settings/money/taxes")}
-                showSeparator={showLifestyle}
-              />
-            ) : null}
-            {showLifestyle ? (
-              <SettingsRow
-                icon={<Icon as={HomeIcon} className="size-5 text-foreground" />}
-                label="Lifestyle"
-                detail="Homes, vehicles, insurance"
-                onPress={() => router.push("/settings/money/lifestyle")}
               />
             ) : null}
           </Section>

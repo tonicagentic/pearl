@@ -4,6 +4,7 @@ import {
   getPlaidClient,
   getPlaidEnv,
   getPlaidProducts,
+  getPlaidRedirectUri,
   plaidConfigured,
   PLAID_COUNTRY_CODES,
 } from "@/lib/finance/plaid";
@@ -52,6 +53,7 @@ export async function createLinkToken(input: {
     };
 
     const webhook = getPlaidWebhookUrl() ?? undefined;
+    const redirectUri = getPlaidRedirectUri() ?? undefined;
 
     if (input.plaidItemId) {
       const item = await prisma.plaidItem.findUnique({
@@ -64,6 +66,7 @@ export async function createLinkToken(input: {
         ...base,
         access_token: decryptSecret(item.accessTokenEnc),
         ...(webhook ? { webhook } : {}),
+        ...(redirectUri ? { redirect_uri: redirectUri } : {}),
       });
       return { linkToken: res.link_token, env: getPlaidEnv() };
     }
@@ -72,6 +75,7 @@ export async function createLinkToken(input: {
       ...base,
       products: getPlaidProducts() as ["transactions"],
       ...(webhook ? { webhook } : {}),
+      ...(redirectUri ? { redirect_uri: redirectUri } : {}),
     });
     return { linkToken: res.link_token, env: getPlaidEnv() };
   } catch (e) {

@@ -106,6 +106,8 @@ type AuthContextValue = {
   readonly markBillingReady: () => void;
   /** Updates the cached display name after Account saves. */
   readonly setViewerName: (name: string | null) => void;
+  /** Updates the cached email address after Account updates email. */
+  readonly setViewerEmail: (email: string | null) => void;
   readonly signOut: () => void;
 };
 
@@ -769,6 +771,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       completeAuthHandOff,
       markBillingReady,
       setViewerName,
+      setViewerEmail,
       signOut,
     }),
     [

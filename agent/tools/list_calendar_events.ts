@@ -1,0 +1,46 @@
+import { defineDynamic, defineTool } from "eve/tools";
+import { z } from "zod";
+
+import { listCalendarEvents } from "@/lib/agent/calendar-api";
+import { gatedToolExport } from "#lib/gated-tool.js";
+import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
+
+const tool = defineTool({
+  description:
+    "List or search events in the signed-in user's Google Calendar. " +
+    "Pass ISO-8601 timeMin/timeMax to scope the window. Defaults to the primary calendar.",
+  inputSchema: z.object({
+    calendarId: z.string().nullish(),
+    timeMin: z.string().nullish(),
+    timeMax: z.string().nullish(),
+    query: z.string().nullish(),
+    maxResults: z.number().int().min(1).max(50).nullish(),
+  }),
+  async execute(input, ctx) {
+    const auth = await resolveCalendarToolToken(ctx.session.auth.current);
+    if (!auth.ok) return { status: "error", error: auth.error };
+    try {
+      const events = await listCalendarEvents(auth.token, {
+        calendarId: input.calendarId,
+        timeMin: input.timeMin,
+        timeMax: input.timeMax,
+        query: input.query,
+        maxResults: input.maxResults,
+      });
+      return { status: "ok", events };
+    } catch (cause) {
+      return {
+        status: "error",
+        error:
+          cause instanceof Error
+            ? cause.message
+            : "Could not list calendar events.",
+      };
+    }
+  },
+});
+
+export default defineDynamic(async (ctx) => {
+  if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
+  return gatedToolExport("calendar", tool)(ctx);
+});

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Platform, Share, View } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press
 // Delete reliably.
@@ -20,14 +20,44 @@ import { SettingsRow } from "@/components/ui/settings-row";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { sessionInvalid } from "@/src/session-store";
+import {
+  describeAppleSignInError,
+  describeGoogleSignInError,
+  isAppleSignInAvailable,
+  isGoogleSignInAvailable,
+  requestAppleIdToken,
+  requestGoogleIdToken,
+} from "@/src/social-auth";
+
+type LinkedProviderDto = {
+  readonly id: string;
+  readonly providerId: string;
+  readonly accountId: string;
+  readonly createdAt: string;
+};
+
+type AccountProvidersResponse = {
+  readonly hasPassword: boolean;
+  readonly providers: readonly LinkedProviderDto[];
+  readonly configured: {
+    readonly google: boolean;
+    readonly apple: boolean;
+  };
+};
 
 /**
- * Account settings: better-auth name + email, password change via a sheet,
- * and account deletion. Identity’s display name stays separate (fit / health
- * context).
+ * Account settings: better-auth name, email, password (change or initial set),
+ * linked OAuth sign-in providers (Google / Apple), ZIP data export, and
+ * account deletion (cancels active Stripe subscriptions automatically).
  */
 export function AccountScreen() {
-  const { viewerEmail, viewerName, setViewerName, signOut } = useAuth();
+  const {
+    viewerEmail,
+    viewerName,
+    setViewerName,
+    setViewerEmail,
+    signOut,
+  } = useAuth();
   const [name, setName] = useState(viewerName ?? "");
   const [nameDraft, setNameDraft] = useState(viewerName ?? "");
   const [nameReady, setNameReady] = useState(Boolean(viewerName));
@@ -36,6 +66,12 @@ export function AccountScreen() {
   const [nameHint, setNameHint] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
 
+  const [emailDraft, setEmailDraft] = useState(viewerEmail ?? "");
+  const [emailSheetOpen, setEmailSheetOpen] = useState(false);
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailHint, setEmailHint] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
   const [passwordSheetOpen, setPasswordSheetOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -43,6 +79,15 @@ export function AccountScreen() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordHint, setPasswordHint] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const [providersState, setProvidersState] =
+    useState<AccountProvidersResponse | null>(null);
+  const [providerBusy, setProviderBusy] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [providerHint, setProviderHint] = useState<string | null>(null);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const googleAvailable = isGoogleSignInAvailable();
+
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -57,12 +102,60 @@ export function AccountScreen() {
   }, [viewerName]);
 
   useEffect(() => {
+    if (viewerEmail != null) {
+      setEmailDraft(viewerEmail);
+    }
+  }, [viewerEmail]);
+
+  useEffect(() => {
     if (nameReady || !viewerEmail) return;
     const fallback = viewerEmail.split("@")[0] || "";
     setName((current) => current || fallback);
     setNameDraft((current) => current || fallback);
     setNameReady(true);
   }, [nameReady, viewerEmail]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void isAppleSignInAvailable().then((ok) => {
+      if (!cancelled) setAppleAvailable(ok);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadProviders = useCallback(async () => {
+    try {
+      const credential = getAuthCookie();
+      const response = await fetch(`${AGENT_URL}/api/account/providers`, {
+        headers: credential
+          ? { authorization: `Bearer ${credential}` }
+          : undefined,
+      });
+      if (response.status === 401) {
+        sessionInvalid();
+        return;
+      }
+      if (!response.ok) return;
+      const data = (await response.json()) as AccountProvidersResponse;
+      setProvidersState(data);
+    } catch {
+      // Non-fatal: keep defaults.
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadProviders();
+    }, [loadProviders]),
+  );
+
+  const hasPassword = providersState?.hasPassword ?? true;
+  const googleLink =
+    providersState?.providers.find((p) => p.providerId === "google") ?? null;
+  const appleLink =
+    providersState?.providers.find((p) => p.providerId === "apple") ?? null;
 
   const onExportData = useCallback(() => {
     if (exportBusy) return;
@@ -86,21 +179,21 @@ export function AccountScreen() {
           );
         }
         const stamp = new Date().toISOString().slice(0, 10);
-        const name = `pearl-export-${stamp}.zip`;
+        const filename = `pearl-export-${stamp}.zip`;
         const buffer = await response.arrayBuffer();
-        const file = new File(Paths.cache, name);
+        const file = new File(Paths.cache, filename);
         file.create({ overwrite: true });
         file.write(new Uint8Array(buffer));
         if (Platform.OS === "ios") {
-          await Share.share({ url: file.uri, title: name });
+          await Share.share({ url: file.uri, title: filename });
         } else if (await Sharing.isAvailableAsync()) {
           await Sharing.shareAsync(file.uri, {
-            dialogTitle: name,
+            dialogTitle: filename,
             mimeType: "application/zip",
             UTI: "public.zip-archive",
           });
         } else {
-          await Share.share({ url: file.uri, title: name });
+          await Share.share({ url: file.uri, title: filename });
         }
       } catch (cause) {
         setExportError(
@@ -118,6 +211,13 @@ export function AccountScreen() {
     setNameHint(null);
     setNameSheetOpen(true);
   }, [name]);
+
+  const openEmailSheet = useCallback(() => {
+    setEmailDraft(viewerEmail ?? "");
+    setEmailError(null);
+    setEmailHint(null);
+    setEmailSheetOpen(true);
+  }, [viewerEmail]);
 
   const openPasswordSheet = useCallback(() => {
     setCurrentPassword("");
@@ -150,7 +250,9 @@ export function AccountScreen() {
           throw new Error("Signed out. Sign in again.");
         }
         if (!response.ok) {
-          throw new Error(await authErrorMessage(response, "Could not save name."));
+          throw new Error(
+            await authErrorMessage(response, "Could not save name."),
+          );
         }
         setViewerName(trimmed);
         setName(trimmed);
@@ -167,6 +269,54 @@ export function AccountScreen() {
     })();
   }, [nameDraft, nameSaving, setViewerName]);
 
+  const onSaveEmail = useCallback(() => {
+    const trimmed = emailDraft.trim().toLowerCase();
+    if (!trimmed || emailSaving) return;
+    if (!trimmed.includes("@") || !trimmed.includes(".")) {
+      setEmailError("Enter a valid email address.");
+      return;
+    }
+    if (trimmed === (viewerEmail ?? "").trim().toLowerCase()) {
+      setEmailSheetOpen(false);
+      return;
+    }
+    setEmailSaving(true);
+    setEmailError(null);
+    setEmailHint(null);
+    void (async () => {
+      try {
+        const credential = getAuthCookie();
+        const response = await fetch(`${AGENT_URL}/api/auth/change-email`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+          },
+          body: JSON.stringify({ newEmail: trimmed }),
+        });
+        if (response.status === 401) {
+          sessionInvalid();
+          throw new Error("Signed out. Sign in again.");
+        }
+        if (!response.ok) {
+          throw new Error(
+            await authErrorMessage(response, "Could not update email."),
+          );
+        }
+        setViewerEmail(trimmed);
+        setEmailDraft(trimmed);
+        setEmailHint("Email updated.");
+        setEmailSheetOpen(false);
+      } catch (cause) {
+        setEmailError(
+          cause instanceof Error ? cause.message : "Could not update email.",
+        );
+      } finally {
+        setEmailSaving(false);
+      }
+    })();
+  }, [emailDraft, emailSaving, setViewerEmail, viewerEmail]);
+
   const onChangePassword = useCallback(() => {
     if (passwordSaving) return;
     setPasswordError(null);
@@ -179,7 +329,7 @@ export function AccountScreen() {
       setPasswordError("Passwords don’t match.");
       return;
     }
-    if (!currentPassword) {
+    if (hasPassword && !currentPassword) {
       setPasswordError("Enter your current password.");
       return;
     }
@@ -187,15 +337,95 @@ export function AccountScreen() {
     void (async () => {
       try {
         const credential = getAuthCookie();
-        const response = await fetch(`${AGENT_URL}/api/auth/change-password`, {
+        const response = hasPassword
+          ? await fetch(`${AGENT_URL}/api/auth/change-password`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+              },
+              body: JSON.stringify({
+                currentPassword,
+                newPassword,
+              }),
+            })
+          : await fetch(`${AGENT_URL}/api/account/providers`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+              },
+              body: JSON.stringify({
+                op: "set-password",
+                newPassword,
+              }),
+            });
+        if (response.status === 401) {
+          sessionInvalid();
+          throw new Error("Signed out. Sign in again.");
+        }
+        if (!response.ok) {
+          throw new Error(
+            await authErrorMessage(
+              response,
+              hasPassword
+                ? "Could not change password."
+                : "Could not set password.",
+            ),
+          );
+        }
+        setCurrentPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setPasswordHint(hasPassword ? "Password updated" : "Password added");
+        setPasswordSheetOpen(false);
+        await loadProviders();
+      } catch (cause) {
+        setPasswordError(
+          cause instanceof Error
+            ? cause.message
+            : "Could not update password.",
+        );
+      } finally {
+        setPasswordSaving(false);
+      }
+    })();
+  }, [
+    confirmPassword,
+    currentPassword,
+    hasPassword,
+    loadProviders,
+    newPassword,
+    passwordSaving,
+  ]);
+
+  const linkProvider = useCallback(
+    async (provider: "google" | "apple") => {
+      if (providerBusy) return;
+      setProviderBusy(provider);
+      setProviderError(null);
+      setProviderHint(null);
+      try {
+        const idToken =
+          provider === "google"
+            ? await requestGoogleIdToken()
+            : await requestAppleIdToken();
+        const credential = getAuthCookie();
+        const response = await fetch(`${AGENT_URL}/api/auth/link-social`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
             ...(credential ? { authorization: `Bearer ${credential}` } : {}),
           },
           body: JSON.stringify({
-            currentPassword,
-            newPassword,
+            provider,
+            idToken: {
+              token: idToken.token,
+              ...(idToken.nonce ? { nonce: idToken.nonce } : {}),
+              ...(idToken.accessToken
+                ? { accessToken: idToken.accessToken }
+                : {}),
+            },
           }),
         });
         if (response.status === 401) {
@@ -204,23 +434,115 @@ export function AccountScreen() {
         }
         if (!response.ok) {
           throw new Error(
-            await authErrorMessage(response, "Could not change password."),
+            await authErrorMessage(
+              response,
+              `Could not link ${provider === "google" ? "Google" : "Apple"}.`,
+            ),
           );
         }
-        setCurrentPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-        setPasswordHint("Password updated");
-        setPasswordSheetOpen(false);
+        if (provider === "apple" && idToken.authorizationCode) {
+          void fetch(`${AGENT_URL}/api/auth/apple-authorization-code`, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+            },
+            body: JSON.stringify({ code: idToken.authorizationCode }),
+          }).catch(() => {});
+        }
+        await loadProviders();
+        setProviderHint(
+          `${provider === "google" ? "Google" : "Apple"} linked.`,
+        );
       } catch (cause) {
-        setPasswordError(
-          cause instanceof Error ? cause.message : "Could not change password.",
+        const message =
+          provider === "google"
+            ? describeGoogleSignInError(cause)
+            : describeAppleSignInError(cause);
+        if (!/cancelled/i.test(message)) {
+          setProviderError(message);
+        }
+      } finally {
+        setProviderBusy(null);
+      }
+    },
+    [loadProviders, providerBusy],
+  );
+
+  const unlinkProvider = useCallback(
+    async (provider: "google" | "apple", accountId: string) => {
+      if (providerBusy) return;
+      setProviderBusy(provider);
+      setProviderError(null);
+      setProviderHint(null);
+      try {
+        const credential = getAuthCookie();
+        const response = await fetch(`${AGENT_URL}/api/account/providers`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(credential ? { authorization: `Bearer ${credential}` } : {}),
+          },
+          body: JSON.stringify({
+            op: "unlink",
+            providerId: provider,
+            accountId,
+          }),
+        });
+        if (response.status === 401) {
+          sessionInvalid();
+          throw new Error("Signed out. Sign in again.");
+        }
+        if (!response.ok) {
+          throw new Error(
+            await authErrorMessage(response, "Could not unlink provider."),
+          );
+        }
+        const data = (await response.json()) as AccountProvidersResponse;
+        setProvidersState(data);
+        setProviderHint(
+          `${provider === "google" ? "Google" : "Apple"} unlinked.`,
+        );
+      } catch (cause) {
+        setProviderError(
+          cause instanceof Error
+            ? cause.message
+            : "Could not unlink provider.",
         );
       } finally {
-        setPasswordSaving(false);
+        setProviderBusy(null);
       }
-    })();
-  }, [confirmPassword, currentPassword, newPassword, passwordSaving]);
+    },
+    [providerBusy],
+  );
+
+  const onPressProvider = useCallback(
+    (provider: "google" | "apple", link: LinkedProviderDto | null) => {
+      if (providerBusy) return;
+      const label = provider === "google" ? "Google" : "Apple";
+      if (!link) {
+        void linkProvider(provider);
+        return;
+      }
+      const run = () => void unlinkProvider(provider, link.accountId);
+      const title = `Unlink ${label}?`;
+      const body = `You will no longer be able to sign in with ${label} unless you link it again.`;
+      if (Platform.OS === "web") {
+        if (
+          typeof window !== "undefined" &&
+          window.confirm(`${title}\n\n${body}`)
+        ) {
+          run();
+        }
+        return;
+      }
+      Alert.alert(title, body, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Unlink", style: "destructive", onPress: run },
+      ]);
+    },
+    [linkProvider, providerBusy, unlinkProvider],
+  );
 
   const runDeleteAccount = useCallback(async () => {
     if (deleteBusy) return;
@@ -268,9 +590,12 @@ export function AccountScreen() {
   const confirmDeleteAccount = useCallback(() => {
     const title = "Delete your Pearl account?";
     const body =
-      "This removes your chats, projects, and connection grants on this host. It cannot be undone. An App Store subscription keeps renewing until you cancel it in Apple ID account settings.";
+      "This removes your chats, projects, and connection grants and cancels any active Stripe subscription immediately. It cannot be undone. An App Store subscription keeps renewing until you cancel it in Apple ID account settings.";
     if (Platform.OS === "web") {
-      if (typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`)) {
+      if (
+        typeof window !== "undefined" &&
+        window.confirm(`${title}\n\n${body}`)
+      ) {
         void runDeleteAccount();
       }
       return;
@@ -283,6 +608,13 @@ export function AccountScreen() {
   if (!nameReady) {
     return <LoadingCenter />;
   }
+
+  const showGoogleRow =
+    googleLink !== null ||
+    (googleAvailable && (providersState?.configured.google ?? true));
+  const showAppleRow =
+    appleLink !== null ||
+    (appleAvailable && (providersState?.configured.apple ?? true));
 
   return (
     <>
@@ -298,17 +630,69 @@ export function AccountScreen() {
           <SettingsRow
             label="Email"
             detail={viewerEmail ?? "—"}
+            onPress={openEmailSheet}
             accessibilityLabel={`Email, ${viewerEmail ?? "not set"}`}
           />
         </SettingsSection>
 
         <SettingsSection title="Security">
           <SettingsRow
-            label="Change password"
+            label={hasPassword ? "Change password" : "Set password"}
+            detail={hasPassword ? "Password set" : "Not set"}
             onPress={openPasswordSheet}
-            accessibilityLabel="Change password"
+            accessibilityLabel={
+              hasPassword ? "Change password" : "Set password"
+            }
           />
         </SettingsSection>
+
+        {showGoogleRow || showAppleRow ? (
+          <SettingsSection
+            title="Sign-in providers"
+            footer="Link Google or Apple so you can sign in with any connected method. Keep at least one sign-in method or a password before unlinking."
+          >
+            {showGoogleRow ? (
+              <SettingsRow
+                label="Google"
+                detail={
+                  providerBusy === "google"
+                    ? "Updating…"
+                    : googleLink
+                      ? "Connected · tap to unlink"
+                      : "Not linked · tap to link"
+                }
+                onPress={() => onPressProvider("google", googleLink)}
+                showSeparator={showAppleRow}
+              />
+            ) : null}
+            {showAppleRow ? (
+              <SettingsRow
+                label="Apple"
+                detail={
+                  providerBusy === "apple"
+                    ? "Updating…"
+                    : appleLink
+                      ? "Connected · tap to unlink"
+                      : "Not linked · tap to link"
+                }
+                onPress={() => onPressProvider("apple", appleLink)}
+              />
+            ) : null}
+          </SettingsSection>
+        ) : null}
+
+        {providerError ? (
+          <SettingsFormText tone="destructive">{providerError}</SettingsFormText>
+        ) : null}
+        {providerHint ? (
+          <SettingsFormText tone="secondary">{providerHint}</SettingsFormText>
+        ) : null}
+        {nameHint ? (
+          <SettingsFormText tone="secondary">{nameHint}</SettingsFormText>
+        ) : null}
+        {emailHint ? (
+          <SettingsFormText tone="secondary">{emailHint}</SettingsFormText>
+        ) : null}
 
         <SettingsSection
           title="Data & privacy"
@@ -347,9 +731,10 @@ export function AccountScreen() {
                 Delete your Pearl account?
               </SettingsFormText>
               <SettingsFormText tone="secondary">
-                This removes your chats, projects, and connection grants on this
-                host. It cannot be undone. An App Store subscription keeps
-                renewing until you cancel it in Apple ID account settings.
+                This removes your chats, projects, and connection grants and
+                cancels any active Stripe subscription immediately. It cannot be
+                undone. An App Store subscription keeps renewing until you
+                cancel it in Apple ID account settings.
               </SettingsFormText>
               <SettingsButton
                 testID="e2e-delete-account-cancel"
@@ -409,29 +794,66 @@ export function AccountScreen() {
       </SettingsEditSheet>
 
       <SettingsEditSheet
+        open={emailSheetOpen}
+        onClose={() => setEmailSheetOpen(false)}
+        title="Update email"
+        footer={
+          <SettingsButton
+            disabled={emailSaving || !emailDraft.trim()}
+            label={emailSaving ? "Saving…" : "Update email"}
+            onPress={onSaveEmail}
+          />
+        }
+      >
+        <SettingsSection>
+          <SettingsField
+            label="Email address"
+            placeholder="you@example.com"
+            onChangeText={(value) => {
+              setEmailDraft(value);
+              setEmailHint(null);
+              setEmailError(null);
+            }}
+            value={emailDraft}
+          />
+        </SettingsSection>
+        {emailError ? (
+          <SettingsFormText tone="destructive">{emailError}</SettingsFormText>
+        ) : null}
+      </SettingsEditSheet>
+
+      <SettingsEditSheet
         open={passwordSheetOpen}
         onClose={() => setPasswordSheetOpen(false)}
-        title="Change password"
+        title={hasPassword ? "Change password" : "Set password"}
         footer={
           <SettingsButton
             testID="e2e-change-password-submit"
             disabled={passwordSaving}
-            label={passwordSaving ? "Updating…" : "Update password"}
+            label={
+              passwordSaving
+                ? "Updating…"
+                : hasPassword
+                  ? "Update password"
+                  : "Set password"
+            }
             onPress={onChangePassword}
           />
         }
       >
         <SettingsSection>
-          <SettingsSecureField
-            testID="e2e-current-password"
-            label="Current password"
-            onChangeText={(value) => {
-              setCurrentPassword(value);
-              setPasswordHint(null);
-              setPasswordError(null);
-            }}
-            value={currentPassword}
-          />
+          {hasPassword ? (
+            <SettingsSecureField
+              testID="e2e-current-password"
+              label="Current password"
+              onChangeText={(value) => {
+                setCurrentPassword(value);
+                setPasswordHint(null);
+                setPasswordError(null);
+              }}
+              value={currentPassword}
+            />
+          ) : null}
           <SettingsSecureField
             testID="e2e-new-password"
             label="New password"

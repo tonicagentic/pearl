@@ -195,3 +195,143 @@ export async function getCalendarEvent(
   }>(token, `calendars/${calendarId}/events/${eventId}`);
   return summarizeEvent(raw);
 }
+
+export type CalendarEventWriteInput = {
+  readonly calendarId?: string | null;
+  readonly summary: string;
+  readonly start: string;
+  readonly end: string;
+  /** True for all-day YYYY-MM-DD dates; false/omitted for ISO-8601 dateTime. */
+  readonly allDay?: boolean | null;
+  readonly timeZone?: string | null;
+  readonly description?: string | null;
+  readonly location?: string | null;
+  readonly attendees?: readonly string[] | null;
+};
+
+function buildEventTime(
+  value: string,
+  allDay: boolean,
+  timeZone?: string | null,
+): { date: string } | { dateTime: string; timeZone?: string } {
+  const trimmed = value.trim();
+  if (allDay || /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return { date: trimmed.slice(0, 10) };
+  }
+  return timeZone?.trim()
+    ? { dateTime: trimmed, timeZone: timeZone.trim() }
+    : { dateTime: trimmed };
+}
+
+export async function createCalendarEvent(
+  token: string,
+  input: CalendarEventWriteInput,
+): Promise<CalendarEventSummary> {
+  const calendarId = encodeURIComponent(
+    (input.calendarId?.trim() || "primary").trim(),
+  );
+  const allDay = Boolean(input.allDay);
+  const body: Record<string, unknown> = {
+    summary: input.summary.trim(),
+    start: buildEventTime(input.start, allDay, input.timeZone),
+    end: buildEventTime(input.end, allDay, input.timeZone),
+  };
+  if (input.description?.trim()) body.description = input.description.trim();
+  if (input.location?.trim()) body.location = input.location.trim();
+  if (input.attendees && input.attendees.length > 0) {
+    body.attendees = input.attendees
+      .map((email) => email.trim())
+      .filter(Boolean)
+      .map((email) => ({ email }));
+  }
+
+  const raw = await calendarFetch<{
+    id?: string;
+    summary?: string;
+    description?: string;
+    location?: string;
+    status?: string;
+    htmlLink?: string;
+    start?: { dateTime?: string; date?: string };
+    end?: { dateTime?: string; date?: string };
+  }>(token, `calendars/${calendarId}/events`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return summarizeEvent(raw);
+}
+
+export async function updateCalendarEvent(
+  token: string,
+  input: {
+    readonly calendarId?: string | null;
+    readonly eventId: string;
+    readonly summary?: string | null;
+    readonly start?: string | null;
+    readonly end?: string | null;
+    readonly allDay?: boolean | null;
+    readonly timeZone?: string | null;
+    readonly description?: string | null;
+    readonly location?: string | null;
+    readonly attendees?: readonly string[] | null;
+  },
+): Promise<CalendarEventSummary> {
+  const calendarId = encodeURIComponent(
+    (input.calendarId?.trim() || "primary").trim(),
+  );
+  const eventId = encodeURIComponent(input.eventId.trim());
+  const allDay = Boolean(input.allDay);
+  const body: Record<string, unknown> = {};
+  if (input.summary != null) body.summary = input.summary.trim();
+  if (input.start != null) {
+    body.start = buildEventTime(input.start, allDay, input.timeZone);
+  }
+  if (input.end != null) {
+    body.end = buildEventTime(input.end, allDay, input.timeZone);
+  }
+  if (input.description !== undefined) {
+    body.description = input.description?.trim() ?? "";
+  }
+  if (input.location !== undefined) {
+    body.location = input.location?.trim() ?? "";
+  }
+  if (input.attendees != null) {
+    body.attendees = input.attendees
+      .map((email) => email.trim())
+      .filter(Boolean)
+      .map((email) => ({ email }));
+  }
+
+  const raw = await calendarFetch<{
+    id?: string;
+    summary?: string;
+    description?: string;
+    location?: string;
+    status?: string;
+    htmlLink?: string;
+    start?: { dateTime?: string; date?: string };
+    end?: { dateTime?: string; date?: string };
+  }>(token, `calendars/${calendarId}/events/${eventId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return summarizeEvent(raw);
+}
+
+export async function deleteCalendarEvent(
+  token: string,
+  input: {
+    readonly calendarId?: string | null;
+    readonly eventId: string;
+  },
+): Promise<void> {
+  const calendarId = encodeURIComponent(
+    (input.calendarId?.trim() || "primary").trim(),
+  );
+  const eventId = encodeURIComponent(input.eventId.trim());
+  await calendarFetch<void>(
+    token,
+    `calendars/${calendarId}/events/${eventId}`,
+    { method: "DELETE" },
+  );
+}

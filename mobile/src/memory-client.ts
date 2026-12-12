@@ -9,10 +9,18 @@ export type MemoryEntry = {
   text: string;
 };
 
+export type MemorySummary = {
+  entryCount: number;
+  recallPercent: number;
+  overview: string;
+  highlights: string[];
+};
+
 export type MemorySnapshot = {
   entries: MemoryEntry[];
   recallCharacters: number;
   recallLimit: number;
+  summary?: MemorySummary;
   notice?: "duplicate" | "missing" | null;
 };
 

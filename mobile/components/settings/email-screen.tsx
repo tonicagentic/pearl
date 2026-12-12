@@ -190,7 +190,9 @@ export function EmailScreen() {
             Each address is authorized separately through Google. Pearl never
             stores provider tokens on this device. Archive and mark-read need a
             one-time reconnect if an account was linked before those permissions
-            were added.
+            were added. Apple does not expose iOS Mail inbox reading to apps, so
+            connect Gmail here for mail search, drafts, and approval-gated
+            sends.
           </SettingsFormText>
         }
       >

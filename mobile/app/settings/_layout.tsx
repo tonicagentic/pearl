@@ -30,6 +30,8 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="plugins/[id]" options={{ title: "Plugin" }} />
         <Stack.Screen name="email" options={{ title: "Email" }} />
         <Stack.Screen name="calendar" options={{ title: "Calendar" }} />
+        <Stack.Screen name="reminders" options={{ title: "Apple Reminders" }} />
+        <Stack.Screen name="contacts" options={{ title: "Apple Contacts" }} />
         <Stack.Screen name="models" options={{ title: "Models" }} />
         <Stack.Screen name="computer-use" options={{ title: "Computer Use" }} />
         {/* Saved site logins live inside Computer Use. */}

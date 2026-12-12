@@ -251,6 +251,7 @@ export const queryKeys = {
   updates: ["updates"] as const,
   profile: ["profile"] as const,
   connections: ["connections"] as const,
+  appleSyncStatus: ["apple-sync-status"] as const,
   connectionGrants: ["connection-grants"] as const,
   connectedAgents: ["connected-agents"] as const,
   skills: ["skills"] as const,

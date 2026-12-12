@@ -168,10 +168,18 @@ export type ProfileMemoryResult =
       readonly content: string;
     };
 
+export type MemorySummary = {
+  readonly entryCount: number;
+  readonly recallPercent: number;
+  readonly overview: string;
+  readonly highlights: readonly string[];
+};
+
 export type MemorySnapshot = {
   readonly entries: MemoryEntry[];
   readonly recallCharacters: number;
   readonly recallLimit: number;
+  readonly summary: MemorySummary;
 };
 
 export type MemoryMutationSnapshot = MemorySnapshot & {
@@ -295,14 +303,62 @@ function parseLocated(content: string): MemoryFile {
   }
 }
 
-function toSnapshot(file: MemoryFile): MemorySnapshot {
+export function buildMemorySummary(
+  entries: readonly MemoryEntry[],
+  recallCharacters: number,
+  recallLimit: number,
+): MemorySummary {
+  const entryCount = entries.length;
+  const recallPercent =
+    recallLimit > 0
+      ? Math.min(100, Math.round((recallCharacters / recallLimit) * 100))
+      : 0;
+  const highlights = entries
+    .slice(-4)
+    .reverse()
+    .map((entry) =>
+      entry.text.length > 140 ? `${entry.text.slice(0, 137)}…` : entry.text,
+    );
+
+  let overview: string;
+  if (entryCount === 0) {
+    overview =
+      "Pearl hasn’t saved any long-term memories yet. Tell Pearl your preferences in chat or add facts below.";
+  } else {
+    const budgetNote =
+      recallPercent >= 85
+        ? " Your recall budget is nearly full — consider trimming older or redundant memories."
+        : "";
+    overview = `Pearl recalls ${entryCount} saved ${
+      entryCount === 1 ? "fact" : "facts"
+    } before every chat (${recallPercent}% of your ${recallLimit.toLocaleString(
+      "en-US",
+    )}-character recall budget).${budgetNote}`;
+  }
+
   return {
-    entries: file.entries.map((entry) => ({
-      index: entry.index,
-      text: entry.text,
-    })),
-    recallCharacters: recallCharacterCount(file.entries),
+    entryCount,
+    recallPercent,
+    overview,
+    highlights,
+  };
+}
+
+function toSnapshot(file: MemoryFile): MemorySnapshot {
+  const entries = file.entries.map((entry) => ({
+    index: entry.index,
+    text: entry.text,
+  }));
+  const recallCharacters = recallCharacterCount(file.entries);
+  return {
+    entries,
+    recallCharacters,
     recallLimit: MEMORY_RECALL_CHARACTER_LIMIT,
+    summary: buildMemorySummary(
+      entries,
+      recallCharacters,
+      MEMORY_RECALL_CHARACTER_LIMIT,
+    ),
   };
 }
 

@@ -1,12 +1,9 @@
-import { NextResponse } from "next/server";
-
 /**
- * Apple App Site Association for password Autofill (webcredentials).
- * Served at https://pearl.diy/.well-known/apple-app-site-association
- * (and any other production host for the same deploy).
+ * Apple App Site Association for password Autofill (webcredentials) and
+ * iOS Universal Links (applinks — required for Plaid OAuth bank redirects
+ * such as Chase, Bank of America, and Capital One in production).
  *
- * Set APPLE_TEAM_ID on the deploy (e.g. Vercel env). Without it, apps list is empty
- * so Autofill association stays off until configured.
+ * Served at https://pearl.diy/.well-known/apple-app-site-association.
  */
 export function GET() {
   const teamId = process.env.APPLE_TEAM_ID?.trim() ?? "";
@@ -19,12 +16,35 @@ export function GET() {
     : [];
 
   const body = {
+    applinks: {
+      apps: [],
+      details: teamId
+        ? [
+            {
+              appIDs: [
+                `${teamId}.com.tonicagentic.pearl`,
+                `${teamId}.com.tonicagentic.pearlmoney`,
+              ],
+              components: [
+                {
+                  "/": "/plaid-oauth",
+                  comment: "Plaid Link OAuth return for iOS universal links",
+                },
+                {
+                  "/": "/plaid-oauth/*",
+                  comment: "Plaid Link OAuth return paths",
+                },
+              ],
+            },
+          ]
+        : [],
+    },
     webcredentials: {
       apps,
     },
   };
 
-  return new NextResponse(JSON.stringify(body), {
+  return new Response(JSON.stringify(body), {
     status: 200,
     headers: {
       "Content-Type": "application/json",
