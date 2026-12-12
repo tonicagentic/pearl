@@ -1,0 +1,43 @@
+import { defineDynamic, defineTool } from "eve/tools";
+import { z } from "zod";
+
+import { listDriveFiles } from "@/lib/agent/drive-api";
+import { gatedToolExport } from "#lib/gated-tool.js";
+import { resolveDriveToolToken } from "../lib/drive-tool-helpers.js";
+
+const tool = defineTool({
+  description:
+    "List recent files or search files in the signed-in user's Google Drive (read-only). " +
+    "Returns file names, IDs, MIME types, modified times, and links.",
+  inputSchema: z.object({
+    query: z
+      .string()
+      .nullish()
+      .describe("Optional search text matching file name or content."),
+    maxResults: z.number().int().min(1).max(50).nullish(),
+  }),
+  async execute(input, ctx) {
+    const auth = await resolveDriveToolToken(ctx.session.auth.current);
+    if (!auth.ok) return { status: "error", error: auth.error };
+    try {
+      const files = await listDriveFiles(auth.token, {
+        query: input.query,
+        maxResults: input.maxResults,
+      });
+      return { status: "ok", files };
+    } catch (cause) {
+      return {
+        status: "error",
+        error:
+          cause instanceof Error
+            ? cause.message
+            : "Could not list Google Drive files.",
+      };
+    }
+  },
+});
+
+export default defineDynamic(async (ctx) => {
+  if (!process.env.DRIVE_CONNECTOR?.trim()) return null;
+  return gatedToolExport("drive", tool)(ctx);
+});

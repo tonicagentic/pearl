@@ -18,6 +18,11 @@ import {
   listCalendars,
   resolveCalendarToken,
 } from "@/lib/agent/calendar-api";
+import {
+  listDriveFiles,
+  readDriveFileContent,
+  resolveDriveToken,
+} from "@/lib/agent/drive-api";
 import { localWebSearch } from "@/lib/agent/exa-search";
 import {
   createGmailDraft,
@@ -92,6 +97,8 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_calendars: "Checking your calendars",
   list_calendar_events: "Checking your calendar",
   get_calendar_event: "Reading an event",
+  list_drive_files: "Searching Google Drive",
+  read_drive_file: "Reading a Drive file",
   list_apple_calendar_events: "Checking your Apple Calendar",
   list_apple_reminders: "Checking your Apple Reminders",
   search_apple_contacts: "Searching your contacts",
@@ -490,6 +497,55 @@ export function createLocalChatTools(input: {
               cause instanceof Error
                 ? cause.message
                 : "Could not read event.",
+          };
+        }
+      },
+    }),
+
+    list_drive_files: tool({
+      description:
+        "List recent files or search files in the signed-in user's Google Drive (read-only).",
+      inputSchema: z.object({
+        query: z.string().nullish(),
+        maxResults: z.number().int().min(1).max(50).nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveDriveToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const files = await listDriveFiles(auth.token, input);
+          return { status: "ok" as const, files };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list Google Drive files.",
+          };
+        }
+      },
+    }),
+
+    read_drive_file: tool({
+      description:
+        "Read metadata and text content of a Google Drive file by fileId (read-only). Exports Docs, Sheets, and Slides as plain text or CSV.",
+      inputSchema: z.object({
+        fileId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveDriveToken(userId);
+        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        try {
+          const result = await readDriveFileContent(auth.token, input.fileId);
+          return { status: "ok" as const, ...result };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read Google Drive file.",
           };
         }
       },

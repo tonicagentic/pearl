@@ -51,6 +51,23 @@ export async function getCalendarUserToken(userId: string): Promise<string> {
   });
 }
 
+/**
+ * Resolve the signed-in user's Google Drive OAuth bearer via Vercel Connect.
+ * Tokens stay in the app runtime — never passed into the sandbox.
+ */
+export async function getDriveUserToken(userId: string): Promise<string> {
+  const connector = connectionConfiguration("drive").connector;
+  if (!connector) {
+    throw new Error(
+      "Google Drive is not configured. Attach DRIVE_CONNECTOR, then connect Google Drive in Settings.",
+    );
+  }
+  return getToken(connector, {
+    subject: connectionSubjectForUser(userId),
+    ...connectionTokenParams("drive"),
+  });
+}
+
 /** Resolve the signed-in user's Vercel OAuth bearer via Vercel Connect. */
 export async function getVercelUserToken(userId: string): Promise<string> {
   const connector = connectionConfiguration("vercel").connector;
