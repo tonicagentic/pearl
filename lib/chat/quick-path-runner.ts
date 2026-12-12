@@ -21,6 +21,12 @@ import {
   extractConnectionPromptFromToolOutput,
   type QuickConnectionPrompt,
 } from "@/lib/chat/connection-prompt";
+import {
+  extractJobHandoffFromToolOutput,
+  extractStartedSessionFromToolOutput,
+  type QuickJobHandoffProposal,
+  type QuickStartedSession,
+} from "@/lib/chat/job-handoff";
 import { LOCAL_CHAT_TOOL_LABELS } from "@/lib/chat/local-chat-tools";
 import {
   buildQuickPathSystemPrompt,
@@ -70,6 +76,8 @@ export type QuickPathTurnCallbacks = {
   readonly onToolStart?: (toolName: string, label: string) => void;
   readonly onToolEnd?: (toolName: string, label: string) => void;
   readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
+  readonly onJobHandoff?: (handoff: QuickJobHandoffProposal) => void;
+  readonly onSessionStarted?: (session: QuickStartedSession) => void;
   readonly onEscalate?: () => void;
 };
 
@@ -105,6 +113,10 @@ export type QuickPathTurnResult = {
   readonly toolCalls: readonly QuickPathToolCallRecord[];
   /** Deduplicated external sources that returned `status: "not_connected"`. */
   readonly connectionPrompts: readonly QuickConnectionPrompt[];
+  /** Permissioned Job handoff proposal surfaced during this turn, if any. */
+  readonly jobHandoff: QuickJobHandoffProposal | null;
+  /** Newly started full eve session surfaced during this turn, if any. */
+  readonly startedSession: QuickStartedSession | null;
   readonly timing: QuickPathTiming;
   readonly usage: QuickPathUsage | null;
   readonly rawUsagePromise: PromiseLike<unknown> | null;
@@ -242,6 +254,8 @@ export async function runQuickPathTurn(
   const toolCallIndexById = new Map<string, number>();
   const connectionPrompts: QuickConnectionPrompt[] = [];
   const seenConnectionProviders = new Set<string>();
+  let jobHandoff: QuickJobHandoffProposal | null = null;
+  let startedSession: QuickStartedSession | null = null;
   const hasHistory = input.messages.length > 1;
   const resolvedSystemPrompt = buildQuickPathSystemPrompt(
     input.memories,
@@ -417,6 +431,17 @@ export async function runQuickPathTurn(
           connectionPrompts.push(connectionPrompt);
           input.callbacks?.onConnectionRequired?.(connectionPrompt);
         }
+        const extractedHandoff = extractJobHandoffFromToolOutput(toolOutput);
+        if (extractedHandoff) {
+          jobHandoff = extractedHandoff;
+          input.callbacks?.onJobHandoff?.(extractedHandoff);
+        }
+        const extractedSession =
+          extractStartedSessionFromToolOutput(toolOutput);
+        if (extractedSession) {
+          startedSession = extractedSession;
+          input.callbacks?.onSessionStarted?.(extractedSession);
+        }
         input.callbacks?.onToolEnd?.(toolName, quickToolLabel(toolName));
       }
     }
@@ -444,6 +469,8 @@ export async function runQuickPathTurn(
         toolRounds: toolRoundSteps.size,
         toolCalls,
         connectionPrompts,
+        jobHandoff,
+        startedSession,
         timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
         usage,
         rawUsagePromise,
@@ -465,6 +492,8 @@ export async function runQuickPathTurn(
         toolRounds: toolRoundSteps.size,
         toolCalls,
         connectionPrompts,
+        jobHandoff,
+        startedSession,
         timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
         usage,
         rawUsagePromise,
@@ -487,6 +516,8 @@ export async function runQuickPathTurn(
         toolRounds: toolRoundSteps.size,
         toolCalls,
         connectionPrompts,
+        jobHandoff,
+        startedSession,
         timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
         usage,
         rawUsagePromise,
@@ -512,6 +543,8 @@ export async function runQuickPathTurn(
         toolRounds: toolRoundSteps.size,
         toolCalls,
         connectionPrompts,
+        jobHandoff,
+        startedSession,
         timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
         usage,
         rawUsagePromise,
@@ -532,6 +565,8 @@ export async function runQuickPathTurn(
       toolRounds: toolRoundSteps.size,
       toolCalls,
       connectionPrompts,
+      jobHandoff,
+      startedSession,
       timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
       usage,
       rawUsagePromise,
@@ -553,6 +588,8 @@ export async function runQuickPathTurn(
         toolRounds: toolRoundSteps.size,
         toolCalls,
         connectionPrompts,
+        jobHandoff,
+        startedSession,
         timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
         usage: null,
         rawUsagePromise,
@@ -574,6 +611,8 @@ export async function runQuickPathTurn(
       toolRounds: toolRoundSteps.size,
       toolCalls,
       connectionPrompts,
+      jobHandoff,
+      startedSession,
       timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
       usage: null,
       rawUsagePromise,

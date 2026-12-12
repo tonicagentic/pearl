@@ -9,7 +9,6 @@ import {
   OUTLOOK_OAUTH_SCOPES,
   SHEETS_OAUTH_SCOPES,
   SLACK_OAUTH_SCOPES,
-  XERO_OAUTH_SCOPES,
 } from "@/lib/connections/oauth-scopes";
 
 /** Scopes Pearl asks for, including empty for providers that use connector defaults. */
@@ -40,7 +39,6 @@ export const GRANT_SCOPE_CATALOGS = {
   github: GITHUB_OAUTH_SCOPES,
   gmail: GMAIL_OAUTH_SCOPES,
   sheets: SHEETS_OAUTH_SCOPES,
-  xero: XERO_OAUTH_SCOPES,
   expo: EXPO_OAUTH_SCOPES,
   neon: NEON_OAUTH_SCOPES,
   betterstack: BETTERSTACK_OAUTH_SCOPES,

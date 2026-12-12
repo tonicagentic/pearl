@@ -111,17 +111,6 @@ const CONNECTION_CAPABILITIES: Record<
       "Create or edit dashboards, charts, and team membership",
     ],
   },
-  tempo: {
-    canDo: [
-      "Search and resolve people, companies, and deals in Tempo",
-      "Read meeting, proposal, and history context",
-      "List outstanding CRM work and clarifications",
-    ],
-    needsApproval: [
-      "Create or update CRM records, tasks, and notes",
-      "Import prospects or log meetings",
-    ],
-  },
   slack: {
     canDo: [
       "Search Slack messages you can access",

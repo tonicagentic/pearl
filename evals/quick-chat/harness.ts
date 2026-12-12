@@ -177,7 +177,7 @@ function formatToolSummary(turn: QuickExecutedTurn): string {
     .map((tc) => {
       const inp = tc.input !== undefined ? JSON.stringify(tc.input) : "{}";
       const out =
-        tc.output !== undefined ? JSON.stringify(tc.output).slice(0, 600) : "null";
+        tc.output !== undefined ? JSON.stringify(tc.output).slice(0, 2400) : "null";
       return `- ${tc.name}(${inp}) -> ${out}`;
     })
     .join("\n");
@@ -308,7 +308,10 @@ export async function runQuickScenario(
       }
       rawTurnResult = result;
 
-      if (result.outcome === "escalate") {
+      if (
+        result.outcome === "escalate" ||
+        result.toolCalls.some((tc) => tc.name === "propose_job_handoff")
+      ) {
         actualEscalated = true;
       }
       if (result.outcome === "error") {
@@ -387,14 +390,16 @@ export async function runQuickScenario(
     }
     if (turnSpec.expectEscalate) {
       const didEscalate =
-        executedTurn.preGateBlocked || executedTurn.outcome === "escalate";
+        executedTurn.preGateBlocked ||
+        executedTurn.outcome === "escalate" ||
+        calledToolNames.includes("propose_job_handoff");
       assertions.push(
         makeGate(
           `${turnPrefix}escalated`,
           didEscalate,
           didEscalate
             ? undefined
-            : `Expected escalation, got outcome=${executedTurn.outcome} tools=[${calledToolNames.join(",")}] reply="${executedTurn.reply.slice(0, 120)}"`,
+            : `Expected handoff/escalation, got outcome=${executedTurn.outcome} tools=[${calledToolNames.join(",")}] reply="${executedTurn.reply.slice(0, 120)}"`,
         ),
       );
       if (executedTurn.outcome === "escalate") {
@@ -539,6 +544,7 @@ export async function runQuickScenario(
       toolCalls: executedTurn.toolCalls,
       memories: fixture.memories,
       createdDrafts: fixture.createdDrafts,
+      startedSessions: fixture.startedSessions,
       transcript: formatTranscript(executedTurns),
     };
     for (const custom of turnSpec.customChecks ?? []) {

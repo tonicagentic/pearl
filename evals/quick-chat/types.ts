@@ -1,4 +1,5 @@
 import type { QuickFixtureState } from "./fixtures/tools.ts";
+import type { QuickStartedSession } from "@/lib/chat/job-handoff";
 import type {
   QuickPathTiming,
   QuickPathToolCallRecord,
@@ -15,6 +16,7 @@ export type QuickTurnCheckContext = {
   readonly toolCalls: readonly QuickPathToolCallRecord[];
   readonly memories: readonly string[];
   readonly createdDrafts: readonly { to: string; subject: string; body: string }[];
+  readonly startedSessions: readonly QuickStartedSession[];
   readonly transcript: string;
 };
 

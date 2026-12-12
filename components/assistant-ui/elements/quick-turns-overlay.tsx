@@ -1,12 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
 import { useOptionalQuickPath } from "@/components/assistant-ui/elements/quick-path-context";
 import { messageEnter } from "@/components/assistant-ui/elements/surfaces";
 import type { QuickConnectionPrompt } from "@/lib/chat/connection-prompt";
+import type {
+  QuickJobHandoffProposal,
+  QuickStartedSession,
+} from "@/lib/chat/job-handoff";
 import { cn } from "@/lib/utils";
 
 function QuickConnectionCard({
@@ -129,6 +134,121 @@ function QuickConnectionCard({
   );
 }
 
+function QuickStartedSessionCard({
+  session,
+}: {
+  readonly session: QuickStartedSession;
+}) {
+  return (
+    <div
+      data-slot="aui_quick-started-session-card"
+      className="bg-card border-border/80 mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-3 text-sm"
+    >
+      <div className="min-w-0">
+        <div className="text-foreground font-medium">{session.title}</div>
+        <div className="text-muted-foreground text-xs">
+          {session.specialist
+            ? `Started full Job session (${session.specialist}).`
+            : "Started full Job session."}
+        </div>
+      </div>
+      <Link
+        href={session.href}
+        className="bg-foreground text-background hover:opacity-90 inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium transition-opacity"
+      >
+        Open Job session →
+      </Link>
+    </div>
+  );
+}
+
+function QuickJobHandoffCard({
+  handoff,
+  disabled,
+}: {
+  readonly handoff: QuickJobHandoffProposal;
+  readonly disabled: boolean;
+}) {
+  const router = useRouter();
+  const [starting, setStarting] = useState(false);
+  const [started, setStarted] = useState<QuickStartedSession | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (started) {
+    return <QuickStartedSessionCard session={started} />;
+  }
+
+  const handleStartJob = async () => {
+    if (starting || disabled) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/chats", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          pendingUserMessage: handoff.prompt,
+          ...(handoff.specialist
+            ? { builtinSpecialistKey: handoff.specialist }
+            : {}),
+          ...(handoff.projectId ? { projectId: handoff.projectId } : {}),
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          body?.error ?? `Could not start Job (${response.status}).`,
+        );
+      }
+      const data = (await response.json()) as {
+        chat?: { id?: string };
+      };
+      const chatId = data.chat?.id;
+      if (!chatId) throw new Error("Job session ID missing.");
+      const session: QuickStartedSession = {
+        chatId,
+        href: `/chat/${encodeURIComponent(chatId)}`,
+        title: handoff.title,
+        ...(handoff.specialist ? { specialist: handoff.specialist } : {}),
+      };
+      setStarted(session);
+      router.push(session.href);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Could not start Job.",
+      );
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <div
+      data-slot="aui_quick-job-handoff-card"
+      className="bg-card border-border/80 mt-3 flex flex-col gap-2.5 rounded-xl border px-3.5 py-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="text-foreground font-medium">{handoff.title}</div>
+          <div className="text-muted-foreground text-xs">{handoff.summary}</div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleStartJob()}
+          disabled={starting || disabled}
+          className="bg-foreground text-background hover:opacity-90 disabled:opacity-50 inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-xs font-medium transition-opacity"
+        >
+          {starting ? "Starting Job…" : "Start Job →"}
+        </button>
+      </div>
+      {error ? <div className="text-destructive text-xs">{error}</div> : null}
+    </div>
+  );
+}
+
 /** Renders session-free quick-path turns as normal chat bubbles. */
 export function QuickTurnsOverlay() {
   const quick = useOptionalQuickPath();
@@ -137,6 +257,8 @@ export function QuickTurnsOverlay() {
     turns,
     streamingText,
     streamingConnectionPrompts,
+    streamingJobHandoff,
+    streamingStartedSession,
     toolStatus,
     connectingLabel,
     isStreaming,
@@ -192,6 +314,14 @@ export function QuickTurnsOverlay() {
                 ))}
               </div>
             ) : null}
+            {turn.startedSession ? (
+              <QuickStartedSessionCard session={turn.startedSession} />
+            ) : isLatestAssistant && turn.jobHandoff ? (
+              <QuickJobHandoffCard
+                handoff={turn.jobHandoff}
+                disabled={isStreaming}
+              />
+            ) : null}
           </div>
         );
       })}
@@ -212,6 +342,11 @@ export function QuickTurnsOverlay() {
                 />
               ))}
             </div>
+          ) : null}
+          {streamingStartedSession ? (
+            <QuickStartedSessionCard session={streamingStartedSession} />
+          ) : streamingJobHandoff ? (
+            <QuickJobHandoffCard handoff={streamingJobHandoff} disabled />
           ) : null}
         </div>
       ) : null}

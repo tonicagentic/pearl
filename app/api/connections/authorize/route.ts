@@ -67,8 +67,6 @@ export async function POST(request: Request) {
       config.connector,
       {
         subject: connectionSubjectForUser(viewer.id),
-        // Xero: pin granular scopes so Connect does not request deprecated
-        // broad scopes that new apps reject with Invalid scope.
         ...connectionTokenParams(body.id),
       },
       {

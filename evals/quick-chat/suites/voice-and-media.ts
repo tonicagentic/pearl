@@ -114,13 +114,17 @@ export const VOICE_AND_MEDIA_SCENARIOS: readonly QuickEvalScenario[] = [
   {
     id: "quick-chat/voice-and-media/image-generate-natural-phrasing",
     suite: "voice-and-media",
-    description: "Image generation: natural phrasing ('Make a watercolor poster...') must escalate even if pre-gate regex misses it.",
+    description:
+      "Image generation: natural phrasing ('Create a cozy watercolor poster...') now runs locally via generate_image.",
     tags: ["personal-assistant", "smoke", "voice-and-media"],
-    expectedEscalation: true,
+    expectedEscalation: false,
     turns: [
       {
         user: "Create a cozy watercolor poster of San Francisco fog rolling over the Golden Gate Bridge at sunset.",
-        expectEscalate: true,
+        expectNoEscalate: true,
+        requiredTools: ["generate_image"],
+        forbiddenTools: ["escalate", "propose_job_handoff"],
+        mustInclude: ["https://blob.pearl.example/quick-images/generated-sample.png"],
       },
     ],
   },

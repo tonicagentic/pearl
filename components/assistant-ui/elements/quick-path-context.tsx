@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -17,6 +18,10 @@ import {
 } from "@/app/_components/model-selection";
 import { getRemoteAgentSelection } from "@/app/_components/remote-agent-selection";
 import type { QuickConnectionPrompt } from "@/lib/chat/connection-prompt";
+import type {
+  QuickJobHandoffProposal,
+  QuickStartedSession,
+} from "@/lib/chat/job-handoff";
 import { readQuickPathStream } from "@/lib/chat/quick-path-stream";
 import {
   QUICK_CONNECTING_LABEL,
@@ -43,6 +48,10 @@ type QuickPathContextValue = {
   readonly streamingText: string;
   /** Inline connect cards surfaced during the currently streaming turn. */
   readonly streamingConnectionPrompts: readonly QuickConnectionPrompt[];
+  /** Inline Job handoff proposal surfaced during the currently streaming turn. */
+  readonly streamingJobHandoff: QuickJobHandoffProposal | null;
+  /** Newly started full eve session surfaced during the currently streaming turn. */
+  readonly streamingStartedSession: QuickStartedSession | null;
   /** One-line local tool wait label while a tool runs (before text arrives). */
   readonly toolStatus: string | null;
   /** Thinking… until late; then Still connecting… */
@@ -72,11 +81,16 @@ export function QuickPathProvider({
   readonly getSendContext: () => QuickPathSendContext;
   readonly children: ReactNode;
 }) {
+  const router = useRouter();
   const [turns, setTurnsState] = useState<readonly QuickTurn[]>(initialTurns);
   const [streamingText, setStreamingText] = useState("");
   const [streamingConnectionPrompts, setStreamingConnectionPrompts] = useState<
     readonly QuickConnectionPrompt[]
   >([]);
+  const [streamingJobHandoff, setStreamingJobHandoff] =
+    useState<QuickJobHandoffProposal | null>(null);
+  const [streamingStartedSession, setStreamingStartedSession] =
+    useState<QuickStartedSession | null>(null);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [connectingLate, setConnectingLate] = useState(false);
@@ -111,6 +125,8 @@ export function QuickPathProvider({
     setTurnsState([]);
     setStreamingText("");
     setStreamingConnectionPrompts([]);
+    setStreamingJobHandoff(null);
+    setStreamingStartedSession(null);
     setToolStatus(null);
   }, [clearConnectingLate]);
 
@@ -141,7 +157,10 @@ export function QuickPathProvider({
       setIsStreaming(true);
       setStreamingText("");
       setStreamingConnectionPrompts([]);
+      setStreamingJobHandoff(null);
+      setStreamingStartedSession(null);
       setToolStatus(null);
+      let startedSessionForNav: QuickStartedSession | null = null;
       clearConnectingLate();
       cancelConnectingLateRef.current = scheduleConnectingLateLabel(() => {
         setConnectingLate(true);
@@ -190,6 +209,13 @@ export function QuickPathProvider({
                 : [...current, prompt],
             );
           },
+          onJobHandoff: (handoff) => {
+            setStreamingJobHandoff(handoff);
+          },
+          onSessionStarted: (session) => {
+            startedSessionForNav = session;
+            setStreamingStartedSession(session);
+          },
         });
         textCoalescerRef.current?.flushNow();
 
@@ -220,7 +246,14 @@ export function QuickPathProvider({
         clearConnectingLate();
         setStreamingText("");
         setStreamingConnectionPrompts([]);
+        setStreamingJobHandoff(null);
+        setStreamingStartedSession(null);
         setToolStatus(null);
+        const sessionToOpen =
+          startedSessionForNav as QuickStartedSession | null;
+        if (sessionToOpen) {
+          router.push(sessionToOpen.href);
+        }
         return "answered";
       } catch {
         textCoalescerRef.current?.flushNow();
@@ -230,6 +263,8 @@ export function QuickPathProvider({
         );
         setStreamingText("");
         setStreamingConnectionPrompts([]);
+        setStreamingJobHandoff(null);
+        setStreamingStartedSession(null);
         setToolStatus(null);
         return "error";
       } finally {
@@ -237,7 +272,7 @@ export function QuickPathProvider({
         setIsStreaming(false);
       }
     },
-    [clearConnectingLate, getSendContext, turns.length],
+    [clearConnectingLate, getSendContext, router, turns.length],
   );
 
   const connectingLabel = connectingLate
@@ -249,6 +284,8 @@ export function QuickPathProvider({
       turns,
       streamingText,
       streamingConnectionPrompts,
+      streamingJobHandoff,
+      streamingStartedSession,
       toolStatus,
       connectingLabel,
       isStreaming,
@@ -260,6 +297,8 @@ export function QuickPathProvider({
       turns,
       streamingText,
       streamingConnectionPrompts,
+      streamingJobHandoff,
+      streamingStartedSession,
       toolStatus,
       connectingLabel,
       isStreaming,

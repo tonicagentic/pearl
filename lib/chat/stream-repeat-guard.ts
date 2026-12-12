@@ -79,6 +79,9 @@ export const QUICK_VOICE_ACTIVE_TOOLS = [
   "update_memory",
   "remove_memory",
   "get_profile",
+  "generate_image",
+  "propose_job_handoff",
+  "start_eve_session",
   "escalate",
 ] as const;
 

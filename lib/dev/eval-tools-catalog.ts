@@ -8,8 +8,6 @@ import {
   CONNECTION_READONLY_ALLOWLISTS,
   CONNECTION_SHEETS_ALLOWLIST,
   CONNECTION_VERCEL_ALLOWLIST,
-  CONNECTION_WRITE_BLOCKLISTS,
-  TEMPO_ALLOWLIST,
 } from "@/agent/lib/connection-allowlists";
 import { agentMeta, loadEvalCatalog } from "@/lib/dev/eval-catalog";
 import type {
@@ -165,19 +163,12 @@ function connectionToolNames(
       return { mode: "allow", names: CONNECTION_NEON_ALLOWLIST };
     case "sheets":
       return { mode: "allow", names: CONNECTION_SHEETS_ALLOWLIST };
-    case "tempo":
-      return { mode: "allow", names: TEMPO_ALLOWLIST };
     case "calendar":
     case "drive":
     case "github":
       return {
         mode: "allow",
         names: CONNECTION_READONLY_ALLOWLISTS[connectionId],
-      };
-    case "xero":
-      return {
-        mode: "block",
-        names: CONNECTION_WRITE_BLOCKLISTS.xero,
       };
     default:
       if (

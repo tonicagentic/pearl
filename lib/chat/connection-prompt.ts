@@ -9,6 +9,7 @@ export type QuickConnectionProvider =
   | "drive"
   | "github"
   | "vercel"
+  | "finances"
   | "apple_calendar"
   | "apple_reminders"
   | "apple_contacts";
@@ -78,6 +79,16 @@ const CONNECTION_PROMPTS: Readonly<
     settingsPath: "/settings/connections/vercel",
     settingsLabel: "Settings → Connections → Vercel",
     resumePrompt: "I connected Vercel — go ahead and check now.",
+  },
+  finances: {
+    provider: "finances",
+    label: "Pearl Finances",
+    authorizeEndpoint: null,
+    connectionId: null,
+    settingsPath: "/finances",
+    settingsLabel: "Finances → Connections",
+    resumePrompt:
+      "I linked my bank in Pearl Finances — go ahead and check my spending now.",
   },
   apple_calendar: {
     provider: "apple_calendar",

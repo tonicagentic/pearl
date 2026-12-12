@@ -91,45 +91,6 @@ const BRAND_LOGOS: Partial<Record<PluginMarkId, BrandSpec>> = {
     foreground: "#000000",
     render: (color) => <Path d="M12 4.5 21 19.5H3L12 4.5Z" fill={color} />,
   },
-  xero: {
-    background: "#E8F7F4",
-    foreground: "#13B5EA",
-    render: (color) => (
-      <>
-        <Circle cx="12" cy="12" r="8.5" fill={color} />
-        <Path
-          d="M8.2 8.2 15.8 15.8M15.8 8.2 8.2 15.8"
-          stroke="#fff"
-          strokeWidth={2.2}
-          strokeLinecap="round"
-        />
-      </>
-    ),
-  },
-  tempo: {
-    background: "#EEF2FF",
-    foreground: "#4F46E5",
-    render: (color) => (
-      <>
-        <Circle
-          cx="12"
-          cy="12"
-          r="8.5"
-          fill="none"
-          stroke={color}
-          strokeWidth={2}
-        />
-        <Path
-          d="M12 7.5V12l3 2"
-          fill="none"
-          stroke={color}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </>
-    ),
-  },
   sheets: {
     background: "#E6F4EA",
     foreground: "#0F9D58",

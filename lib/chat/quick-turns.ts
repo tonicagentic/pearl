@@ -1,4 +1,8 @@
 import type { QuickConnectionPrompt } from "./connection-prompt.ts";
+import type {
+  QuickJobHandoffProposal,
+  QuickStartedSession,
+} from "./job-handoff.ts";
 
 /** One quick-path line stored on the chat until eve imports it. */
 export type QuickTurn = {
@@ -7,6 +11,10 @@ export type QuickTurn = {
   readonly text: string;
   /** Optional inline connect prompts surfaced by `status: "not_connected"` tools. */
   readonly connectionPrompts?: readonly QuickConnectionPrompt[];
+  /** Optional permissioned Job handoff proposal surfaced by `propose_job_handoff`. */
+  readonly jobHandoff?: QuickJobHandoffProposal;
+  /** Optional newly started eve Job session link surfaced by `start_eve_session`. */
+  readonly startedSession?: QuickStartedSession;
 };
 
 /** Stable ids for eve `history` and for hiding the overlay once imported. */
@@ -16,6 +24,8 @@ export function toQuickTurns(
     readonly role: "user" | "assistant";
     readonly text: string;
     readonly connectionPrompts?: readonly QuickConnectionPrompt[];
+    readonly jobHandoff?: QuickJobHandoffProposal | null;
+    readonly startedSession?: QuickStartedSession | null;
   }[],
   startIndex = 0,
 ): QuickTurn[] {
@@ -31,6 +41,8 @@ export function toQuickTurns(
       ...(draft.connectionPrompts && draft.connectionPrompts.length > 0
         ? { connectionPrompts: [...draft.connectionPrompts] }
         : {}),
+      ...(draft.jobHandoff ? { jobHandoff: draft.jobHandoff } : {}),
+      ...(draft.startedSession ? { startedSession: draft.startedSession } : {}),
     });
     index += 1;
   }

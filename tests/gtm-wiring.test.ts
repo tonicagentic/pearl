@@ -63,22 +63,17 @@ test("GTM skill pack and instructions are present", async () => {
   assert.match(root, /list_capabilities/);
 });
 
-test("Tempo, Sheets, and Gmail compose connections are registered", async () => {
+test("Sheets and Gmail compose connections are registered (Tempo & Xero removed)", async () => {
   const files = await readdir("agent/connections");
-  assert.ok(files.includes("tempo.ts"));
+  assert.ok(!files.includes("tempo.ts"));
   assert.ok(files.includes("sheets.ts"));
   assert.ok(!files.includes("gmail.ts"));
 
   const catalog = await readFile("lib/connections/catalog.ts", "utf8");
-  assert.match(catalog, /"tempo"/);
+  assert.doesNotMatch(catalog, /"tempo"/);
+  assert.doesNotMatch(catalog, /"xero"/);
   assert.match(catalog, /"sheets"/);
-  assert.match(catalog, /TEMPO_CONNECTOR/);
   assert.match(catalog, /SHEETS_CONNECTOR/);
-
-  const tempo = await readFile("agent/connections/tempo.ts", "utf8");
-  assert.match(tempo, /TEMPO_MCP_URL/);
-  assert.match(tempo, /TEMPO_WRITE_TOOLS/);
-  assert.match(tempo, /writeToolApproval/);
 
   const sheets = await readFile("agent/connections/sheets.ts", "utf8");
   assert.match(sheets, /sheetsmcp\.googleapis\.com/);
@@ -91,12 +86,6 @@ test("Tempo, Sheets, and Gmail compose connections are registered", async () => 
   assert.match(draft, /createGmailDraft/);
   assert.match(draft, /always\(\)/);
   assert.match(api, /gmail\.googleapis\.com/);
-
-  const allowlists = await readFile(
-    "agent/lib/connection-allowlists.ts",
-    "utf8",
-  );
-  assert.match(allowlists, /TEMPO_ALLOWLIST/);
 
   const scopes = await readFile("lib/connections/oauth-scopes.ts", "utf8");
   assert.match(scopes, /gmail\.modify/);

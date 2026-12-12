@@ -390,7 +390,7 @@ Open the matching local URL and make sure the Vercel App contains the same callb
 
 ## Optional Vercel Connect Integrations
 
-Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Sheets, GitHub, Vercel, Expo, Neon, Better Stack, and Tempo MCP are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections), not a Xero MCP. Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
+Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Sheets, Outlook, GitHub, Vercel, Expo, Neon, and Better Stack MCP are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections). Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
 
 Create any connectors you want to use:
 
@@ -426,11 +426,6 @@ vercel connect create https://drivemcp.googleapis.com/mcp/v1 --name drive
 # Google moves it. The server has no create-spreadsheet tool; Pearl reads and
 # edits sheets you already have. Writes need approval each call.
 vercel connect create https://sheetsmcp.googleapis.com/mcp/v1 --name sheets
-
-# Tempo (company CRM) MCP: Streamable HTTP with OAuth through Better Auth's mcp
-# plugin on the CRM app. Set TEMPO_MCP_URL to your Tempo MCP endpoint and use
-# the same URL here. Tempo writes need approval.
-vercel connect create "$TEMPO_MCP_URL" --name tempo
 
 # User-scoped GitHub hosted MCP (OAuth bearer accepted by the readonly server;
 # do not use the managed GitHub App installation method). A bare
@@ -473,9 +468,6 @@ vercel connect create https://mcp.neon.tech/mcp --name pearl-neon
 # Better Stack.
 vercel connect create https://mcp.betterstack.com --name pearl-betterstack \
   --connector-type oauth --data @.secrets/pearl-betterstack-connect-create.json
-
-# Xero MCP is retired for Pearl Finances / agent spend. Banks link via Plaid
-# (Finances → Connections). Do not create a pearl-xero connector for new deploys.
 ```
 
 Attach each connector to the linked Vercel project if needed:
@@ -497,20 +489,22 @@ printf '%s' "<connector-uid>" | vercel env add EXPO_CONNECTOR production preview
 printf '%s' "<connector-uid>" | vercel env add NEON_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add BETTERSTACK_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add SHEETS_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add TEMPO_CONNECTOR production preview development
-# Required when TEMPO_CONNECTOR is set:
-printf '%s' "https://your-tempo.example/api/mcp" | vercel env add TEMPO_MCP_URL production preview development
 # Optional Sheets MCP endpoint override:
 printf '%s' "https://sheetsmcp.googleapis.com/mcp/v1" | vercel env add SHEETS_MCP_URL production preview development
 ```
+
+### Parallel for Personal Agents (Vercel AI Gateway + Marketplace)
+
+- General quick-chat `web_search` uses Vercel AI Gateway (`gateway.tools.parallelSearch({ mode: "fast", maxResults: 8 })`) and authenticates with `VERCEL_OIDC_TOKEN` — zero extra API key needed.
+- To enable Parallel structured vertical search (`search_shopping`, `search_flights`, `search_places`, `search_hotels`) and proactive Jobs Web Monitors (`/v1/monitors` + `/api/webhooks/parallel`), add the **Parallel** integration from Vercel Marketplace to your Vercel project so `PARALLEL_API_KEY` (and optional `PARALLEL_WEBHOOK_SECRET`) are provisioned, then merge only those lines into `.env.local`.
 
 Refresh local values without overwriting local-only secrets: a full
 `vercel env pull .env.local` can erase them, so pull to a temporary file and
 merge only the desired lines. Restart local dev or redeploy after changes.
 
-Gmail, Calendar, Drive, Sheets, GitHub, Vercel, Expo, and Tempo stay
+Gmail, Calendar, Drive, Sheets, Outlook, Slack, GitHub, Vercel, Expo, Neon, and Better Stack stay
 unavailable until their connector env vars are set and the connectors are
-attached. Tempo also requires `TEMPO_MCP_URL`. Pearl Finances needs
+attached. Pearl Finances needs
 `FINANCE_DATABASE_URL`, Plaid env, and (in production) webhook + `CRON_SECRET`.
 
 ### Wiki encryption
@@ -620,7 +614,7 @@ If rate limiting setup is missing, provision Upstash Redis and pull env vars aga
 
 If a user-scoped plugin stays Unavailable, confirm the matching `*_CONNECTOR`
 env var is set, the connector is attached with user authorization, and local
-env vars have been pulled again. Tempo also needs `TEMPO_MCP_URL`.
+env vars have been pulled again.
 
 ## Useful Links
 

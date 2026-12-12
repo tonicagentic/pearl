@@ -14,8 +14,6 @@ export const AGENT_INTEGRATION_LABELS: Record<AgentIntegrationId, string> = {
   expo: "Expo",
   neon: "Neon",
   betterstack: "Better Stack",
-  xero: "Xero",
-  tempo: "Tempo",
   sheets: "Google Sheets",
   slack: "Slack",
   outlook: "Outlook",

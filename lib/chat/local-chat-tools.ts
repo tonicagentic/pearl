@@ -3,16 +3,21 @@
  * Call app helpers with the signed-in user id — never eve defineTool / ctx.session.
  */
 
-import { tool } from "ai";
+import { gateway } from "@ai-sdk/gateway";
+import { generateImage, tool, type Tool } from "ai";
 import { z } from "zod";
 
+import { PEARL_ROUTINE_GATEWAY_OPTIONS } from "@/agent/model-router";
+import { DEFAULT_IMAGE_MODEL } from "@/agent/model-selection";
 import {
+  enqueueAppleDeviceAction,
   getAppleSyncSourceState,
   listSyncedAppleCalendarEvents,
   listSyncedAppleReminders,
   searchSyncedAppleContacts,
 } from "@/lib/apple-sync/store";
 import {
+  createCalendarEvent,
   getCalendarEvent,
   listCalendarEvents,
   listCalendars,
@@ -23,7 +28,6 @@ import {
   readDriveFileContent,
   resolveDriveToken,
 } from "@/lib/agent/drive-api";
-import { localWebSearch } from "@/lib/agent/exa-search";
 import {
   createGmailDraft,
   getGmailMessage,
@@ -40,6 +44,13 @@ import {
   searchGithubRepositories,
 } from "@/lib/agent/github-api";
 import {
+  isParallelApiConfigured,
+  searchParallelFlights,
+  searchParallelHotels,
+  searchParallelPlaces,
+  searchParallelShopping,
+} from "@/lib/agent/parallel-api";
+import {
   getVercelDeployment,
   getVercelProject,
   listVercelDeployments,
@@ -48,22 +59,36 @@ import {
   listVercelTeams,
   resolveVercelToken,
 } from "@/lib/agent/vercel-api";
+import { putPrivateBlob } from "@/lib/blob/private";
 import {
   buildNotConnectedToolResult,
   getQuickConnectionPrompt,
 } from "@/lib/chat/connection-prompt";
+import {
+  QUICK_JOB_SPECIALISTS,
+  type QuickJobHandoffProposal,
+  type QuickStartedSession,
+} from "@/lib/chat/job-handoff";
 import { getLocalWeather } from "@/lib/agent/weather-api";
 import { getProfileForPrincipal } from "@/agent/lib/user-profile";
 import { listCapabilitiesForPrincipal } from "@/agent/lib/capabilities";
 import { listAutomations } from "@/lib/automations/store";
 import {
+  createArea,
+  createIssue,
+  findAreaByName,
+  getArea,
   listAreas,
   listOpenIssues,
+  resolveIssue,
   type AreaNode,
 } from "@/lib/db/issues";
 import {
+  createGoal,
+  getGoal,
   listAllGoals,
   listProjectGoals,
+  updateGoal,
 } from "@/lib/db/project-goals";
 import {
   getProject,
@@ -71,7 +96,22 @@ import {
   listProjectIssueCounts,
   listProjects,
 } from "@/lib/db/projects";
-import { getWikiPage, listWikiPages, searchWiki } from "@/lib/db/wiki";
+import { createChat } from "@/lib/db/queries";
+import {
+  createWikiPage,
+  getWikiPage,
+  listWikiPages,
+  saveWikiPage,
+  searchWiki,
+} from "@/lib/db/wiki";
+import {
+  buildAccountsPayload,
+  buildTransactionsPayload,
+} from "@/lib/finance/api-v1";
+import { withUserDb } from "@/lib/finance/db";
+import { currentYearMonth } from "@/lib/finance/money";
+import { prisma as financePrisma } from "@/lib/finance/prisma";
+import { getMonthSpendSummary } from "@/lib/finance/spend-summary";
 import { issueState, todayIso } from "@/lib/issues";
 import {
   getGmailTokenForMailbox,
@@ -91,6 +131,8 @@ import {
 
 export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   escalate: "Opening full agent",
+  propose_job_handoff: "Preparing Job proposal",
+  start_eve_session: "Starting full Job session",
   list_mail_accounts: "Checking your mailboxes",
   search_gmail_threads: "Checking your mail",
   get_gmail_thread: "Reading a thread",
@@ -101,11 +143,18 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_calendars: "Checking your calendars",
   list_calendar_events: "Checking your calendar",
   get_calendar_event: "Reading an event",
+  create_calendar_event: "Creating a calendar event",
   list_drive_files: "Searching Google Drive",
   read_drive_file: "Reading a Drive file",
   list_apple_calendar_events: "Checking your Apple Calendar",
+  create_apple_calendar_event: "Adding to Apple Calendar",
   list_apple_reminders: "Checking your Apple Reminders",
+  create_apple_reminder: "Adding an Apple Reminder",
+  complete_apple_reminder: "Updating an Apple Reminder",
   search_apple_contacts: "Searching your contacts",
+  list_finance_accounts: "Checking your accounts",
+  get_spend_summary: "Checking your spend",
+  search_finance_transactions: "Searching transactions",
   search_github_repositories: "Searching GitHub",
   get_github_file_contents: "Reading a GitHub file",
   get_github_issue: "Reading a GitHub issue",
@@ -117,6 +166,11 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   get_vercel_deployment: "Reading a deployment",
   list_vercel_project_domains: "Listing domains",
   web_search: "Searching the web",
+  search_shopping: "Searching products",
+  search_flights: "Searching flights",
+  search_places: "Searching places",
+  search_hotels: "Searching hotels",
+  generate_image: "Generating an image",
   list_memories: "Reading your memories",
   add_memory: "Saving a memory",
   update_memory: "Updating a memory",
@@ -124,9 +178,14 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   list_wiki_pages: "Listing wiki pages",
   search_wiki: "Searching the wiki",
   read_wiki_page: "Reading a wiki page",
+  write_wiki_page: "Saving wiki page",
   list_goals: "Checking your goals",
+  create_goal: "Creating a goal",
+  update_goal: "Updating a goal",
   list_projects: "Listing your projects",
   list_issues: "Checking your tasks",
+  create_issue: "Adding a task",
+  resolve_issue: "Resolving a task",
   list_project_files: "Listing project files",
   read_project_file: "Reading a project file",
   list_automations: "Listing your automations",
@@ -652,23 +711,10 @@ export function createLocalChatTools(input: {
       },
     }),
 
-    web_search: tool({
-      description:
-        "Search the public web for current information. Use when the user " +
-        "needs live or external public facts and no more specific local tool " +
-        "(mail, calendar, wiki, GitHub, Vercel, profile, memories, weather) " +
-        "applies. Not for ordinary chat or stable general knowledge.",
-      inputSchema: z.object({
-        query: z.string().min(1),
-        numResults: z.number().int().min(1).max(10).nullish(),
-      }),
-      execute: async (toolInput) =>
-        localWebSearch({
-          userId,
-          query: toolInput.query,
-          numResults: toolInput.numResults,
-        }),
-    }),
+    web_search: gateway.tools.parallelSearch({
+      mode: "fast",
+      maxResults: 8,
+    }) as unknown as Tool<unknown, unknown>,
 
     list_memories: tool({
       description:
@@ -1473,6 +1519,1150 @@ export function createLocalChatTools(input: {
         city: z.string().min(1),
       }),
       execute: async (input) => getLocalWeather(input.city),
+    }),
+
+    // -----------------------------------------------------------------------
+    // Permissioned Job handoff (Quick Chat Assistant -> Full eve Job)
+    // -----------------------------------------------------------------------
+
+    propose_job_handoff: tool({
+      description:
+        "Propose handing off an autonomous, durable, or approval-gated task " +
+        "to a full Pearl Job (eve session) and ask the user for permission " +
+        "first. Use for cloud coding (sandbox edits, tests, PRs, Vercel " +
+        "deploys, Neon migrations, Expo builds), proactive Parallel web " +
+        "monitors / automations, deep multi-step research / prospecting lead " +
+        "lists, live browser/desktop control, or irreversible external actions " +
+        "(sending email, bulk mail ops, Slack posts, destructive deletes, " +
+        "Plaid bank rules). Never call start_eve_session before the user confirms.",
+      inputSchema: z.object({
+        title: z
+          .string()
+          .min(1)
+          .max(120)
+          .describe("Short title for the Job card, e.g. 'Fix auth bug & open PR'."),
+        summary: z
+          .string()
+          .min(1)
+          .max(400)
+          .describe("One-sentence summary of what the full Job will do."),
+        prompt: z
+          .string()
+          .min(1)
+          .max(4000)
+          .describe(
+            "Self-contained prompt with all context the new eve Job needs to start immediately once confirmed.",
+          ),
+        specialist: z
+          .enum(QUICK_JOB_SPECIALISTS)
+          .nullish()
+          .describe(
+            "Optional built-in specialist: coder, researcher, list-builder, updates, designer, or mail.",
+          ),
+        projectId: z.string().nullish(),
+        reason: z
+          .string()
+          .min(1)
+          .max(300)
+          .describe("Brief explanation of why this needs a full Job."),
+      }),
+      execute: async (toolInput) => {
+        const handoff: QuickJobHandoffProposal = {
+          title: toolInput.title.trim(),
+          summary: toolInput.summary.trim(),
+          prompt: toolInput.prompt.trim(),
+          specialist: toolInput.specialist ?? null,
+          projectId: toolInput.projectId?.trim() || chatProjectId || null,
+          reason: toolInput.reason.trim(),
+        };
+        return {
+          status: "proposal_ready" as const,
+          handoff,
+        };
+      },
+    }),
+
+    start_eve_session: tool({
+      description:
+        "Start a new full eve Job session with pendingUserMessage and return " +
+        "its /chat/<id> link. ONLY call this AFTER the user has explicitly " +
+        "confirmed starting a Job (for example 'yes, start it' or 'go ahead'). " +
+        "Never call this on the first turn without explicit confirmation.",
+      inputSchema: z.object({
+        title: z.string().min(1).max(120),
+        prompt: z
+          .string()
+          .min(1)
+          .max(4000)
+          .describe("Self-contained prompt passed as pendingUserMessage."),
+        specialist: z.enum(QUICK_JOB_SPECIALISTS).nullish(),
+        projectId: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const created = await createChat(userId, {
+            pendingUserMessage: toolInput.prompt.trim(),
+            builtinSpecialistKey: toolInput.specialist ?? null,
+            projectId: toolInput.projectId?.trim() || chatProjectId || null,
+          });
+          const session: QuickStartedSession = {
+            chatId: created.id,
+            href: `/chat/${encodeURIComponent(created.id)}`,
+            title: toolInput.title.trim(),
+            specialist: toolInput.specialist ?? null,
+          };
+          return {
+            status: "started" as const,
+            chatId: session.chatId,
+            href: session.href,
+            title: session.title,
+            session,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not start full Job session.",
+          };
+        }
+      },
+    }),
+
+    // -----------------------------------------------------------------------
+    // Parallel for Personal Agents (Structured live verticals)
+    // -----------------------------------------------------------------------
+
+    search_shopping: tool({
+      description:
+        "Search live products, prices, availability, and ratings across " +
+        "retailers via Parallel Shopping. Prefer this over web_search when " +
+        "the user is shopping for or comparing products to buy.",
+      inputSchema: z.object({
+        query: z.string().min(1).max(300),
+        maxPrice: z.number().positive().nullish(),
+        minPrice: z.number().nonnegative().nullish(),
+        category: z.string().max(120).nullish(),
+        maxResults: z.number().int().min(1).max(15).nullish(),
+        currency: z.string().max(8).nullish(),
+      }),
+      execute: async (toolInput) => {
+        if (!isParallelApiConfigured()) {
+          return {
+            status: "fallback_to_web_search" as const,
+            error:
+              "Structured shopping search is not configured yet (PARALLEL_API_KEY missing). Call web_search instead.",
+          };
+        }
+        try {
+          const data = await searchParallelShopping({
+            query: toolInput.query,
+            maxPrice: toolInput.maxPrice ?? undefined,
+            minPrice: toolInput.minPrice ?? undefined,
+            category: toolInput.category ?? undefined,
+            maxResults: toolInput.maxResults ?? 8,
+            currency: toolInput.currency ?? undefined,
+          });
+          return { status: "ok" as const, ...data };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Parallel shopping search failed.",
+          };
+        }
+      },
+    }),
+
+    search_flights: tool({
+      description:
+        "Search live flights, airlines, schedules, stops, and fares via " +
+        "Parallel Flights. Prefer this over web_search for flight lookups.",
+      inputSchema: z.object({
+        origin: z
+          .string()
+          .min(3)
+          .max(10)
+          .describe("Origin IATA airport/city code, e.g. SFO."),
+        destination: z
+          .string()
+          .min(3)
+          .max(10)
+          .describe("Destination IATA airport/city code, e.g. HND or NRT."),
+        departDate: z.string().min(8).describe("Departure date YYYY-MM-DD."),
+        returnDate: z.string().min(8).nullish().describe("Optional return date YYYY-MM-DD."),
+        passengers: z.number().int().min(1).max(9).nullish(),
+        cabinClass: z
+          .enum(["economy", "premium_economy", "business", "first"])
+          .nullish(),
+        maxStops: z.number().int().min(0).max(3).nullish(),
+        maxResults: z.number().int().min(1).max(15).nullish(),
+      }),
+      execute: async (toolInput) => {
+        if (!isParallelApiConfigured()) {
+          return {
+            status: "fallback_to_web_search" as const,
+            error:
+              "Structured flights search is not configured yet (PARALLEL_API_KEY missing). Call web_search instead.",
+          };
+        }
+        try {
+          const data = await searchParallelFlights({
+            origin: toolInput.origin,
+            destination: toolInput.destination,
+            departDate: toolInput.departDate,
+            returnDate: toolInput.returnDate ?? undefined,
+            passengers: toolInput.passengers ?? 1,
+            cabinClass: toolInput.cabinClass ?? undefined,
+            maxStops: toolInput.maxStops ?? undefined,
+            maxResults: toolInput.maxResults ?? 8,
+          });
+          return { status: "ok" as const, ...data };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Parallel flights search failed.",
+          };
+        }
+      },
+    }),
+
+    search_places: tool({
+      description:
+        "Search local restaurants, cafes, businesses, hours, ratings, and " +
+        "addresses via Parallel Places. Prefer this over web_search for local " +
+        "recommendations and places.",
+      inputSchema: z.object({
+        query: z.string().min(1).max(300),
+        location: z
+          .string()
+          .max(160)
+          .nullish()
+          .describe("City, neighborhood, or area (e.g. 'Mission District, San Francisco')."),
+        openNow: z.boolean().nullish(),
+        priceLevel: z.string().max(20).nullish(),
+        maxResults: z.number().int().min(1).max(15).nullish(),
+      }),
+      execute: async (toolInput) => {
+        if (!isParallelApiConfigured()) {
+          return {
+            status: "fallback_to_web_search" as const,
+            error:
+              "Structured places search is not configured yet (PARALLEL_API_KEY missing). Call web_search instead.",
+          };
+        }
+        try {
+          const data = await searchParallelPlaces({
+            query: toolInput.query,
+            location: toolInput.location ?? undefined,
+            openNow: toolInput.openNow ?? undefined,
+            priceLevel: toolInput.priceLevel ?? undefined,
+            maxResults: toolInput.maxResults ?? 8,
+          });
+          return { status: "ok" as const, ...data };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Parallel places search failed.",
+          };
+        }
+      },
+    }),
+
+    search_hotels: tool({
+      description:
+        "Search live hotels, nightly rates, availability, ratings, and " +
+        "amenities via Parallel Hotels. Prefer this over web_search for " +
+        "lodging lookups.",
+      inputSchema: z.object({
+        destination: z.string().min(1).max(160),
+        checkIn: z.string().min(8).describe("Check-in date YYYY-MM-DD."),
+        checkOut: z.string().min(8).describe("Check-out date YYYY-MM-DD."),
+        guests: z.number().int().min(1).max(10).nullish(),
+        maxPricePerNight: z.number().positive().nullish(),
+        amenities: z.array(z.string().max(60)).max(10).nullish(),
+        maxResults: z.number().int().min(1).max(15).nullish(),
+      }),
+      execute: async (toolInput) => {
+        if (!isParallelApiConfigured()) {
+          return {
+            status: "fallback_to_web_search" as const,
+            error:
+              "Structured hotels search is not configured yet (PARALLEL_API_KEY missing). Call web_search instead.",
+          };
+        }
+        try {
+          const data = await searchParallelHotels({
+            destination: toolInput.destination,
+            checkIn: toolInput.checkIn,
+            checkOut: toolInput.checkOut,
+            guests: toolInput.guests ?? 1,
+            maxPricePerNight: toolInput.maxPricePerNight ?? undefined,
+            amenities: toolInput.amenities ?? undefined,
+            maxResults: toolInput.maxResults ?? 8,
+          });
+          return { status: "ok" as const, ...data };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Parallel hotels search failed.",
+          };
+        }
+      },
+    }),
+
+    // -----------------------------------------------------------------------
+    // Pearl Finances (Plaid-linked ledger — read-only)
+    // -----------------------------------------------------------------------
+
+    list_finance_accounts: tool({
+      description:
+        "List the user's Pearl Finances accounts and linked bank feeds " +
+        "(Plaid). Returns names, types, balances, and institution labels. " +
+        "Never invent balances — if nothing is linked, return not_connected " +
+        "so the user can connect in Finances → Connections.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        if (!process.env.FINANCE_DATABASE_URL?.trim()) {
+          return buildNotConnectedToolResult(
+            "finances",
+            "Pearl Finances is not configured on this deploy.",
+          );
+        }
+        try {
+          const { accounts, feeds } = await withUserDb(userId, () =>
+            buildAccountsPayload(),
+          );
+          if (accounts.length === 0 && feeds.length === 0) {
+            return buildNotConnectedToolResult("finances");
+          }
+          return {
+            status: "ok" as const,
+            accounts: accounts.map((a) => ({
+              id: a.id,
+              name: a.name,
+              type: a.type,
+              source: a.source,
+              sourceLabel: a.sourceLabel,
+              currency: a.currency,
+              balance: a.balance,
+              balanceLabel: a.balanceLabel,
+              booksBalance: a.booksBalance,
+              booksBalanceLabel: a.booksBalanceLabel,
+              balanceAsOf: a.balanceAsOf,
+              entityName: a.entityName,
+              institutionName: a.institutionName,
+              inboxCount: a.inboxCount,
+              unclearedCount: a.unclearedCount,
+              needsReconcile: a.needsReconcile,
+            })),
+            feeds: feeds.map((f) => ({
+              id: f.id,
+              institutionName: f.institutionName,
+              status: f.status,
+              accountCount: f.accountCount,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read Pearl Finances accounts.",
+          };
+        }
+      },
+    }),
+
+    get_spend_summary: tool({
+      description:
+        "Summarize the user's lifestyle spend for a calendar month from Pearl " +
+        "Finances (linked banks via Plaid). Returns categorized totals, " +
+        "groups, and recurring bills. Never invent figures.",
+      inputSchema: z.object({
+        year: z
+          .number()
+          .int()
+          .min(2000)
+          .max(2100)
+          .nullish()
+          .describe("Calendar year; defaults to the current year."),
+        month: z
+          .number()
+          .int()
+          .min(1)
+          .max(12)
+          .nullish()
+          .describe("Month 1–12; defaults to the current month."),
+        accountId: z
+          .string()
+          .nullish()
+          .describe("Optional finance account id to scope the summary."),
+      }),
+      execute: async (toolInput) => {
+        if (!process.env.FINANCE_DATABASE_URL?.trim()) {
+          return buildNotConnectedToolResult(
+            "finances",
+            "Pearl Finances is not configured on this deploy.",
+          );
+        }
+        const now = currentYearMonth();
+        const year = toolInput.year ?? now.year;
+        const month = toolInput.month ?? now.month;
+        try {
+          const data = await withUserDb(userId, async () => {
+            const count = await financePrisma.account.count();
+            if (count === 0) return null;
+            const summary = await getMonthSpendSummary({
+              userId,
+              year,
+              month,
+              accountId: toolInput.accountId ?? null,
+            });
+            return {
+              year: summary.year,
+              month: summary.month,
+              label: summary.label,
+              from: summary.from,
+              to: summary.to,
+              totalSpent: summary.totalSpent,
+              totalSpentLabel: summary.totalSpentLabel,
+              inboxSpent: summary.inboxSpent,
+              inboxSpentLabel: summary.inboxSpentLabel,
+              groups: summary.groups.map((g) => ({
+                name: g.name,
+                amount: g.amount,
+              })),
+              categories: summary.categories.slice(0, 25).map((c) => ({
+                name: c.name,
+                groupName: c.groupName,
+                amount: c.amount,
+              })),
+              billsMonthlyBurn: summary.billsMonthlyBurn,
+              billsMonthlyBurnLabel: summary.billsMonthlyBurnLabel,
+              billsMonthPaid: summary.billsMonthPaid,
+              billsMonthPaidLabel: summary.billsMonthPaidLabel,
+              topBills: summary.bills.slice(0, 12).map((b) => ({
+                name: b.name,
+                amountLabel: b.amountLabel,
+                monthlyExpectedLabel: b.monthlyExpectedLabel,
+                cadence: b.cadence,
+                nextDateLabel: b.nextDateLabel,
+                categoryName: b.categoryName,
+              })),
+            };
+          });
+          if (!data) {
+            return buildNotConnectedToolResult("finances");
+          }
+          return { status: "ok" as const, ...data };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read Pearl Finances spend summary.",
+          };
+        }
+      },
+    }),
+
+    search_finance_transactions: tool({
+      description:
+        "Search or list recent transactions from Pearl Finances (Plaid " +
+        "ledger). Supports memo query, date range, account, type, and " +
+        "inboxOnly (uncategorized) filters. Never invent transactions.",
+      inputSchema: z.object({
+        q: z.string().nullish().describe("Memo / merchant substring to match."),
+        from: z
+          .string()
+          .nullish()
+          .describe("Inclusive start date (ISO date or datetime)."),
+        to: z
+          .string()
+          .nullish()
+          .describe("Exclusive end date (ISO date or datetime)."),
+        accountId: z.string().nullish(),
+        type: z.string().nullish(),
+        inboxOnly: z
+          .boolean()
+          .nullish()
+          .describe("When true, only uncategorized / inbox transactions."),
+        limit: z.number().int().min(1).max(100).nullish(),
+        cursor: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        if (!process.env.FINANCE_DATABASE_URL?.trim()) {
+          return buildNotConnectedToolResult(
+            "finances",
+            "Pearl Finances is not configured on this deploy.",
+          );
+        }
+        const from = toolInput.from ? new Date(toolInput.from) : undefined;
+        const to = toolInput.to ? new Date(toolInput.to) : undefined;
+        if (from && Number.isNaN(from.getTime())) {
+          return { status: "error" as const, error: "Invalid `from` date." };
+        }
+        if (to && Number.isNaN(to.getTime())) {
+          return { status: "error" as const, error: "Invalid `to` date." };
+        }
+        try {
+          const payload = await withUserDb(userId, async () => {
+            const count = await financePrisma.account.count();
+            if (count === 0) return null;
+            return buildTransactionsPayload({
+              q: toolInput.q ?? undefined,
+              from,
+              to,
+              accountId: toolInput.accountId ?? undefined,
+              type: toolInput.type ?? undefined,
+              inboxOnly: toolInput.inboxOnly ?? undefined,
+              limit: toolInput.limit ?? 40,
+              cursor: toolInput.cursor ?? undefined,
+            });
+          });
+          if (!payload) {
+            return buildNotConnectedToolResult("finances");
+          }
+          return {
+            status: "ok" as const,
+            items: payload.items.map((t) => ({
+              id: t.id,
+              date: t.date,
+              memo: t.memo,
+              amount: t.amount,
+              amountLabel: t.amountLabel,
+              type: t.type,
+              account: t.account,
+              category: t.category
+                ? {
+                    name: t.category.name,
+                    groupName: t.category.groupName,
+                    slug: t.category.slug,
+                  }
+                : null,
+              merchant: t.merchant,
+              bill: t.bill,
+              pending: t.pending,
+              status: t.status,
+            })),
+            nextCursor: payload.nextCursor,
+            hasMore: payload.hasMore,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not search Pearl Finances transactions.",
+          };
+        }
+      },
+    }),
+
+    // -----------------------------------------------------------------------
+    // Quick personal writes (reversible)
+    // -----------------------------------------------------------------------
+
+    create_issue: tool({
+      description:
+        "Create a task / open loop (issue) in the user's Pearl Tasks list. " +
+        "Defaults areaName to 'General' if none is specified.",
+      inputSchema: z.object({
+        title: z.string().min(1).max(200),
+        description: z.string().max(20_000).nullish(),
+        areaName: z.string().max(120).nullish(),
+        areaId: z.string().nullish(),
+        projectName: z.string().max(120).nullish(),
+        projectId: z.string().nullish(),
+        goalId: z.string().nullish(),
+        dueDate: z.string().nullish(),
+        reviewDate: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const title = toolInput.title.trim();
+          let areaId: string | undefined;
+          if (toolInput.areaId?.trim()) {
+            const known = await getArea(userId, toolInput.areaId.trim());
+            if (!known) {
+              return { status: "error" as const, error: "Unknown area id." };
+            }
+            areaId = known.id;
+          } else {
+            const name = toolInput.areaName?.trim() || "General";
+            const existing = await findAreaByName(userId, name);
+            areaId = existing?.id ?? (await createArea(userId, name)).id;
+          }
+
+          let projectId: string | null = null;
+          if (toolInput.projectId?.trim()) {
+            const known = await getProject(userId, toolInput.projectId.trim());
+            if (!known) {
+              return { status: "error" as const, error: "Unknown project id." };
+            }
+            projectId = known.id;
+          } else if (toolInput.projectName?.trim()) {
+            const known = await getProjectByName(
+              userId,
+              toolInput.projectName.trim(),
+            );
+            if (!known) {
+              return {
+                status: "error" as const,
+                error: "Unknown project name.",
+              };
+            }
+            projectId = known.id;
+          }
+
+          let goalId: string | null = null;
+          if (toolInput.goalId?.trim()) {
+            const known = await getGoal(userId, toolInput.goalId.trim());
+            if (!known) {
+              return { status: "error" as const, error: "Unknown goal id." };
+            }
+            goalId = known.id;
+            if (!projectId && known.projectId) projectId = known.projectId;
+          }
+
+          const issue = await createIssue(userId, {
+            title,
+            description: toolInput.description?.trim() || null,
+            areaId,
+            projectId,
+            goalId,
+            dueDate: toolInput.dueDate ?? null,
+            reviewDate: toolInput.reviewDate ?? null,
+          });
+          return {
+            status: "ok" as const,
+            issue: {
+              id: issue.id,
+              title: issue.title,
+              area: issue.areaName,
+              projectId: issue.projectId,
+              goalId: issue.goalId,
+              dueDate: issue.dueDate,
+              reviewDate: issue.reviewDate,
+            },
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not create task.",
+          };
+        }
+      },
+    }),
+
+    resolve_issue: tool({
+      description:
+        "Mark one of the user's open tasks (issues) as resolved by id. Call " +
+        "list_issues first to get the exact issueId.",
+      inputSchema: z.object({
+        issueId: z.string().min(1),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const open = await listOpenIssues(userId);
+          const match = open.find((row) => row.id === toolInput.issueId.trim());
+          if (!match) {
+            return {
+              status: "error" as const,
+              error: "No open task with that id. List tasks first.",
+            };
+          }
+          await resolveIssue(userId, match.id);
+          return {
+            status: "ok" as const,
+            resolved: match.title,
+            area: match.areaName,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not resolve task.",
+          };
+        }
+      },
+    }),
+
+    create_goal: tool({
+      description:
+        "Create a goal on Pearl's Goals list (title, optional targetDate " +
+        "YYYY-MM-DD, optional notes, optional project).",
+      inputSchema: z.object({
+        title: z.string().min(1).max(200),
+        notes: z.string().max(20_000).nullish(),
+        targetDate: z.string().nullish(),
+        projectName: z.string().max(120).nullish(),
+        projectId: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          let projectId: string | null = null;
+          let projectName: string | null = null;
+          if (toolInput.projectId?.trim()) {
+            const known = await getProject(userId, toolInput.projectId.trim());
+            if (!known) {
+              return { status: "error" as const, error: "Unknown project id." };
+            }
+            projectId = known.id;
+            projectName = known.name;
+          } else if (toolInput.projectName?.trim()) {
+            const known = await getProjectByName(
+              userId,
+              toolInput.projectName.trim(),
+            );
+            if (!known) {
+              return {
+                status: "error" as const,
+                error: "Unknown project name.",
+              };
+            }
+            projectId = known.id;
+            projectName = known.name;
+          }
+          const goal = await createGoal(userId, {
+            title: toolInput.title.trim(),
+            projectId,
+            targetDate: toolInput.targetDate ?? null,
+            notes: toolInput.notes?.trim() || null,
+          });
+          return {
+            status: "ok" as const,
+            goal: {
+              id: goal.id,
+              title: goal.title,
+              status: goal.status,
+              targetDate: goal.targetDate,
+              notes: goal.notes,
+              projectId: goal.projectId,
+              projectName: goal.projectName ?? projectName,
+            },
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not create goal.",
+          };
+        }
+      },
+    }),
+
+    update_goal: tool({
+      description:
+        "Update one of the user's goals (title, status active|done, " +
+        "targetDate, notes, or project). Call list_goals first to find goalId.",
+      inputSchema: z.object({
+        goalId: z.string().min(1),
+        title: z.string().max(200).nullish(),
+        status: z.enum(["active", "done"]).nullish(),
+        targetDate: z.string().nullish(),
+        notes: z.string().max(20_000).nullish(),
+        projectId: z.string().nullish(),
+        projectName: z.string().max(120).nullish(),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const existing = await getGoal(userId, toolInput.goalId.trim());
+          if (!existing) {
+            return {
+              status: "error" as const,
+              error: "No goal with that id. List goals first.",
+            };
+          }
+          let projectId: string | null | undefined;
+          if (toolInput.projectId !== undefined) {
+            if (toolInput.projectId === null || !toolInput.projectId.trim()) {
+              projectId = null;
+            } else {
+              const known = await getProject(
+                userId,
+                toolInput.projectId.trim(),
+              );
+              if (!known) {
+                return {
+                  status: "error" as const,
+                  error: "Unknown project id.",
+                };
+              }
+              projectId = known.id;
+            }
+          } else if (toolInput.projectName !== undefined) {
+            if (
+              toolInput.projectName === null ||
+              !toolInput.projectName.trim()
+            ) {
+              projectId = null;
+            } else {
+              const known = await getProjectByName(
+                userId,
+                toolInput.projectName.trim(),
+              );
+              if (!known) {
+                return {
+                  status: "error" as const,
+                  error: "Unknown project name.",
+                };
+              }
+              projectId = known.id;
+            }
+          }
+          const goal = await updateGoal(userId, existing.id, {
+            ...(toolInput.title ? { title: toolInput.title.trim() } : {}),
+            ...(toolInput.status ? { status: toolInput.status } : {}),
+            ...(toolInput.targetDate !== undefined
+              ? { targetDate: toolInput.targetDate }
+              : {}),
+            ...(toolInput.notes !== undefined
+              ? { notes: toolInput.notes }
+              : {}),
+            ...(projectId !== undefined ? { projectId } : {}),
+          });
+          return { status: "ok" as const, goal };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not update goal.",
+          };
+        }
+      },
+    }),
+
+    write_wiki_page: tool({
+      description:
+        "Create or update a personal Wiki page in Pearl. Pass title and " +
+        "markdown; pass pageId from list_wiki_pages to update an existing page.",
+      inputSchema: z.object({
+        pageId: z.string().nullish(),
+        parentId: z.string().nullish(),
+        title: z.string().max(200).nullish(),
+        markdown: z.string(),
+      }),
+      execute: async (toolInput) => {
+        const title = toolInput.title?.trim() || "Untitled";
+        const markdown = toolInput.markdown ?? "";
+        try {
+          if (toolInput.pageId?.trim()) {
+            const existing = await getWikiPage(
+              userId,
+              toolInput.pageId.trim(),
+            );
+            if (!existing) {
+              return {
+                status: "error" as const,
+                error: "Wiki page not found.",
+              };
+            }
+            const result = await saveWikiPage(userId, existing.id, {
+              title,
+              markdown,
+              expectedVersion: existing.version,
+              actor: "agent",
+              forceNewRevision: true,
+            });
+            if (!result.ok) {
+              return {
+                status: "error" as const,
+                error: "Wiki page changed while saving; read it again and retry.",
+              };
+            }
+            return {
+              status: "ok" as const,
+              id: result.page.id,
+              title: result.page.title,
+              version: result.page.version,
+              created: false,
+            };
+          }
+          const created = await createWikiPage(userId, {
+            title,
+            markdown,
+            parentId: toolInput.parentId?.trim() || null,
+            actor: "agent",
+          });
+          return {
+            status: "ok" as const,
+            id: created.id,
+            title: created.title,
+            version: created.version,
+            created: true,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not save wiki page.",
+          };
+        }
+      },
+    }),
+
+    create_calendar_event: tool({
+      description:
+        "Create an event on the signed-in user's Google Calendar when they " +
+        "explicitly ask to add or schedule an event.",
+      inputSchema: z.object({
+        calendarId: z.string().nullish(),
+        summary: z.string().min(1).max(500),
+        start: z
+          .string()
+          .min(1)
+          .describe("ISO-8601 dateTime or YYYY-MM-DD for all-day."),
+        end: z
+          .string()
+          .min(1)
+          .describe("ISO-8601 dateTime or YYYY-MM-DD for all-day."),
+        allDay: z.boolean().nullish(),
+        timeZone: z.string().nullish(),
+        description: z.string().nullish(),
+        location: z.string().nullish(),
+        attendees: z.array(z.string().email()).nullish(),
+      }),
+      execute: async (toolInput) => {
+        const auth = await resolveCalendarToken(userId);
+        if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
+        try {
+          const event = await createCalendarEvent(auth.token, {
+            calendarId: toolInput.calendarId,
+            summary: toolInput.summary,
+            start: toolInput.start,
+            end: toolInput.end,
+            allDay: toolInput.allDay,
+            timeZone: toolInput.timeZone,
+            description: toolInput.description,
+            location: toolInput.location,
+            attendees: toolInput.attendees,
+          });
+          return { status: "ok" as const, event };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not create Google Calendar event.",
+          };
+        }
+      },
+    }),
+
+    create_apple_reminder: tool({
+      description:
+        "Queue creating a reminder in the user's iPhone Apple Reminders app.",
+      inputSchema: z.object({
+        title: z.string().min(1).max(300),
+        notes: z.string().max(2000).nullish(),
+        dueAt: z.string().nullish(),
+        listId: z.string().nullish(),
+        listTitle: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        const state = await getAppleSyncSourceState(userId, "reminders");
+        if (!state?.enabled) {
+          return buildNotConnectedToolResult("apple_reminders");
+        }
+        const action = await enqueueAppleDeviceAction(
+          userId,
+          "create_reminder",
+          {
+            title: toolInput.title.trim(),
+            notes: toolInput.notes?.trim() || null,
+            dueAt: toolInput.dueAt?.trim() || null,
+            listId: toolInput.listId?.trim() || null,
+            listTitle: toolInput.listTitle?.trim() || null,
+          },
+        );
+        return {
+          status: "queued" as const,
+          actionId: action.id,
+          title: toolInput.title.trim(),
+          message:
+            "Queued for your iPhone. Pearl will add it to Apple Reminders when the app syncs.",
+        };
+      },
+    }),
+
+    complete_apple_reminder: tool({
+      description:
+        "Queue marking an Apple Reminder completed (or reopening it) on the " +
+        "user's iPhone. Call list_apple_reminders first to get reminderId.",
+      inputSchema: z.object({
+        reminderId: z.string().min(1),
+        title: z.string().nullish(),
+        completed: z.boolean().nullish(),
+      }),
+      execute: async (toolInput) => {
+        const state = await getAppleSyncSourceState(userId, "reminders");
+        if (!state?.enabled) {
+          return buildNotConnectedToolResult("apple_reminders");
+        }
+        const action = await enqueueAppleDeviceAction(
+          userId,
+          "complete_reminder",
+          {
+            reminderId: toolInput.reminderId.trim(),
+            completed: toolInput.completed ?? true,
+          },
+        );
+        return {
+          status: "queued" as const,
+          actionId: action.id,
+          reminderId: toolInput.reminderId.trim(),
+          completed: toolInput.completed ?? true,
+        };
+      },
+    }),
+
+    create_apple_calendar_event: tool({
+      description:
+        "Queue creating a calendar event in the user's iPhone Apple Calendar.",
+      inputSchema: z.object({
+        title: z.string().min(1).max(300),
+        startAt: z.string().min(1).describe("ISO-8601 start date/time."),
+        endAt: z.string().min(1).describe("ISO-8601 end date/time."),
+        allDay: z.boolean().nullish(),
+        location: z.string().max(500).nullish(),
+        notes: z.string().max(2000).nullish(),
+        calendarId: z.string().nullish(),
+      }),
+      execute: async (toolInput) => {
+        const state = await getAppleSyncSourceState(userId, "calendar");
+        if (!state?.enabled) {
+          return buildNotConnectedToolResult("apple_calendar");
+        }
+        const action = await enqueueAppleDeviceAction(
+          userId,
+          "create_calendar_event",
+          {
+            title: toolInput.title.trim(),
+            startAt: toolInput.startAt.trim(),
+            endAt: toolInput.endAt.trim(),
+            allDay: Boolean(toolInput.allDay),
+            location: toolInput.location?.trim() || null,
+            notes: toolInput.notes?.trim() || null,
+            calendarId: toolInput.calendarId?.trim() || null,
+          },
+        );
+        return {
+          status: "queued" as const,
+          actionId: action.id,
+          title: toolInput.title.trim(),
+        };
+      },
+    }),
+
+    // -----------------------------------------------------------------------
+    // Local image generation (AI SDK generateImage via Gateway ZDR)
+    // -----------------------------------------------------------------------
+
+    generate_image: tool({
+      description:
+        "Generate a single image from a prompt directly in quick chat and " +
+        "return a signed URL to embed as markdown (`![alt](url)`). Use for " +
+        "illustrations, mockups, concept art, and visual brainstorming.",
+      inputSchema: z.object({
+        prompt: z.string().min(3).max(2000),
+        aspectRatio: z
+          .enum(["1:1", "16:9", "9:16", "4:3", "3:4"])
+          .nullish()
+          .describe("Optional aspect ratio."),
+      }),
+      execute: async (toolInput) => {
+        try {
+          const callOptions = {
+            model: DEFAULT_IMAGE_MODEL,
+            prompt: toolInput.prompt.trim(),
+            n: 1 as const,
+            providerOptions: {
+              gateway: PEARL_ROUTINE_GATEWAY_OPTIONS,
+            },
+            ...(toolInput.aspectRatio
+              ? { aspectRatio: toolInput.aspectRatio as `${number}:${number}` }
+              : {}),
+          };
+          let result: Awaited<ReturnType<typeof generateImage>>;
+          try {
+            result = await generateImage(callOptions);
+          } catch (firstError) {
+            const msg =
+              firstError instanceof Error
+                ? firstError.message
+                : String(firstError);
+            if (!toolInput.aspectRatio || !/422|unprocessable|aspect/i.test(msg)) {
+              throw firstError;
+            }
+            result = await generateImage({
+              model: DEFAULT_IMAGE_MODEL,
+              prompt: toolInput.prompt.trim(),
+              n: 1 as const,
+              providerOptions: {
+                gateway: PEARL_ROUTINE_GATEWAY_OPTIONS,
+              },
+            });
+          }
+          const bytes = result.image.uint8Array;
+          const mediaType = result.image.mediaType || "image/png";
+          const ext = mediaType.includes("jpeg")
+            ? "jpg"
+            : mediaType.includes("webp")
+              ? "webp"
+              : "png";
+          const pathname = `quick-images/${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+          const blob = await putPrivateBlob(pathname, Buffer.from(bytes), {
+            addRandomSuffix: false,
+            allowOverwrite: true,
+            contentType: mediaType,
+          });
+          return {
+            status: "ok" as const,
+            url: blob.url,
+            downloadUrl: blob.downloadUrl,
+            pathname: blob.pathname,
+            model: DEFAULT_IMAGE_MODEL,
+            prompt: toolInput.prompt.trim(),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not generate image.",
+          };
+        }
+      },
     }),
   };
 }

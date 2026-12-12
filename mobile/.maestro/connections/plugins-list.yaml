@@ -14,9 +14,6 @@ tags:
 - assertVisible:
     text: "Google Drive"
     optional: true
-- assertVisible:
-    text: "Tempo"
-    optional: true
 - runFlow: ../subflows/open-coder.yaml
 - assertVisible:
     text: "GitHub"

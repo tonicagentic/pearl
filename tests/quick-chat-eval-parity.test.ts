@@ -23,12 +23,29 @@ describe("quick-chat eval fixture tool parity", () => {
     assert.deepEqual(fixtureNames, prodNames);
 
     for (const name of prodNames) {
-      const prodTool = prod[name]!;
+      const prodTool = prod[name] as {
+        type?: string;
+        id?: string;
+        description?: string;
+        inputSchema?: z.ZodType;
+      };
       const fixTool = fixture.tools[name] as {
         description?: string;
         inputSchema?: z.ZodType;
         execute?: unknown;
       };
+      assert.equal(typeof fixTool.execute, "function", `${name} missing execute`);
+      if (prodTool.type === "provider") {
+        // Provider-executed tools (e.g. gateway.tools.parallelSearch) are wrapped
+        // as local deterministic tools in evals while preserving the exact inputSchema.
+        assert.ok(prodTool.id, `provider tool ${name} missing id`);
+        assert.equal(
+          fixTool.inputSchema,
+          prodTool.inputSchema,
+          `provider tool inputSchema reference mismatch on ${name}`,
+        );
+        continue;
+      }
       assert.equal(
         fixTool.description,
         prodTool.description,
@@ -41,7 +58,6 @@ describe("quick-chat eval fixture tool parity", () => {
         z.toJSONSchema(prodTool.inputSchema),
         `inputSchema mismatch on ${name}`,
       );
-      assert.equal(typeof fixTool.execute, "function", `${name} missing execute`);
     }
   });
 

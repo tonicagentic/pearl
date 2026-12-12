@@ -47,8 +47,8 @@ export {
 const GITHUB_MANAGE_URL = "https://github.com/settings/applications";
 
 /**
- * Build grant rows for every catalog connection. Sheets/Xero appear even when
- * hidden from the plugin catalog, as long as their connector env is set (or
+ * Build grant rows for every catalog connection. Sheets appears even when
+ * hidden from the plugin catalog, as long as its connector env is set (or
  * the status check can still report unavailable).
  */
 export async function listConnectionGrants(

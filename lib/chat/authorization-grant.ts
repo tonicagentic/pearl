@@ -46,7 +46,6 @@ const NAME_HINTS: readonly {
   { id: "expo", test: /\bexpo\b|eas\.build/i },
   { id: "neon", test: /\bneon\b/i },
   { id: "betterstack", test: /better.?stack/i },
-  { id: "tempo", test: /\btempo\b/i },
   { id: "sheets", test: /sheets|google.?sheets/i },
 ];
 

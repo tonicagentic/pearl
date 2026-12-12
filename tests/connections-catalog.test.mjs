@@ -10,15 +10,10 @@ import {
   CONNECTION_NEON_DIAGNOSTIC_TOOLS,
   CONNECTION_READONLY_ALLOWLISTS,
   CONNECTION_SHEETS_ALLOWLIST,
-  CONNECTION_TEMPO_ALLOWLIST,
   CONNECTION_VERCEL_ALLOWLIST,
   CONNECTION_VERCEL_BLOCKLIST,
   CONNECTION_VERCEL_DIAGNOSTIC_TOOLS,
-  CONNECTION_WRITE_BLOCKLISTS,
   CONNECTION_WRITE_TOOLS,
-  TEMPO_ALLOWLIST,
-  TEMPO_READ_TOOLS,
-  TEMPO_WRITE_TOOLS,
   VERCEL_CODER_WRITE_TOOLS_FULL,
   looksLikeWriteOrLogTool,
 } from "../agent/lib/connection-allowlists.ts";
@@ -39,7 +34,6 @@ import {
   GMAIL_OAUTH_SCOPES,
   NEON_OAUTH_SCOPES,
   SHEETS_OAUTH_SCOPES,
-  XERO_OAUTH_SCOPES,
   connectionTokenParams,
 } from "../lib/connections/oauth-scopes.ts";
 
@@ -53,16 +47,17 @@ test("only fixed provider ids are accepted", () => {
     "expo",
     "neon",
     "betterstack",
-    "xero",
-    "tempo",
     "sheets",
+    "slack",
+    "outlook",
   ]);
   assert.equal(isConnectionId("github"), true);
   assert.equal(isConnectionId("gmail"), true);
   assert.equal(isConnectionId("expo"), true);
   assert.equal(isConnectionId("neon"), true);
   assert.equal(isConnectionId("betterstack"), true);
-  assert.equal(isConnectionId("xero"), true);
+  assert.equal(isConnectionId("xero"), false);
+  assert.equal(isConnectionId("tempo"), false);
   assert.equal(isConnectionId("notion"), false);
   assert.equal(isConnectionId("other"), false);
   assert.equal(isConnectionId({ id: "github" }), false);
@@ -80,7 +75,7 @@ test("durable Connect grant subject matches eve's Better Auth principal", () => 
   );
 });
 
-test("opt-in Google, GitHub, Vercel, and Xero need connector env vars", () => {
+test("opt-in Google, GitHub, Vercel, and coder connectors need env vars", () => {
   assert.equal(connectionConfiguration("gmail", {}).connector, null);
   assert.equal(
     connectionConfiguration("gmail", { GMAIL_CONNECTOR: "gmail/test" })
@@ -131,18 +126,6 @@ test("opt-in Google, GitHub, Vercel, and Xero need connector env vars", () => {
     }).connector,
     "mcp.betterstack.com/pearl-betterstack",
   );
-  assert.equal(connectionConfiguration("xero", {}).connector, null);
-  assert.equal(
-    connectionConfiguration("xero", { XERO_CONNECTOR: "xero/pearl-xero" })
-      .connector,
-    "xero/pearl-xero",
-  );
-  assert.equal(connectionConfiguration("tempo", {}).connector, null);
-  assert.equal(
-    connectionConfiguration("tempo", { TEMPO_CONNECTOR: "tempo/crm" })
-      .connector,
-    "tempo/crm",
-  );
   assert.equal(connectionConfiguration("sheets", {}).connector, null);
   assert.equal(
     connectionConfiguration("sheets", { SHEETS_CONNECTOR: "sheets/test" })
@@ -185,30 +168,12 @@ test("read-only Gmail allowlist stays free of create_draft; compose list adds wr
   assert.equal(CONNECTION_WRITE_TOOLS.gmail.includes("send_message"), false);
 });
 
-test("Sheets and Tempo write tools are the ones that need approval", () => {
+test("Sheets write tools are the ones that need approval", () => {
   for (const name of CONNECTION_WRITE_TOOLS.sheets) {
     assert.ok(CONNECTION_SHEETS_ALLOWLIST.includes(name), name);
   }
   for (const name of CONNECTION_READONLY_ALLOWLISTS.sheets) {
     assert.equal(CONNECTION_WRITE_TOOLS.sheets.includes(name), false, name);
-  }
-  assert.ok(TEMPO_ALLOWLIST.includes("search"));
-  assert.ok(TEMPO_ALLOWLIST.includes("upsert_company"));
-  assert.equal(TEMPO_ALLOWLIST.includes("dispatch_due_tasks"), false);
-  assert.equal(TEMPO_ALLOWLIST.includes("finish_agent_task"), false);
-  assert.deepEqual(CONNECTION_TEMPO_ALLOWLIST, TEMPO_ALLOWLIST);
-  // Every non-read Tempo tool must be classed as a write, and vice versa.
-  for (const name of TEMPO_READ_TOOLS) {
-    assert.equal(TEMPO_WRITE_TOOLS.includes(name), false, name);
-  }
-  for (const name of TEMPO_ALLOWLIST) {
-    const isRead = TEMPO_READ_TOOLS.includes(name);
-    const looksWrite =
-      looksLikeWriteOrLogTool(name) ||
-      /^(upsert|import|link|unlink|attach|answer|enqueue|record|replace|research|schedule|write)_/.test(
-        name,
-      );
-    assert.equal(isRead, !looksWrite, `${name} is misclassified`);
   }
 });
 
@@ -386,30 +351,33 @@ test("Vercel allowlist splits parent reads, coder diagnostics, and approval-gate
 
 test("write approval asks for writes, denies in plan mode, passes reads", () => {
   const ctx = (toolName) => ({ toolName });
-  const agentMode = writeToolApproval(TEMPO_WRITE_TOOLS, {
+  const agentMode = writeToolApproval(CONNECTION_WRITE_TOOLS.sheets, {
     planMode: () => false,
   });
   assert.equal(typeof agentMode, "object");
   assert.equal(typeof agentMode.request, "function");
   assert.equal(typeof agentMode.prompt, "function");
-  assert.equal(agentMode.request(ctx("tempo__upsert_company")), "user-approval");
-  assert.equal(agentMode.request(ctx("create_task")), "user-approval");
-  assert.equal(agentMode.request(ctx("tempo__search")), "not-applicable");
-  assert.equal(agentMode.request(ctx("tempo__list_meetings")), "not-applicable");
+  assert.equal(agentMode.request(ctx("sheets__update_values")), "user-approval");
+  assert.equal(agentMode.request(ctx("update_spreadsheet")), "user-approval");
+  assert.equal(agentMode.request(ctx("sheets__get_values")), "not-applicable");
+  assert.equal(
+    agentMode.request(ctx("sheets__get_spreadsheet")),
+    "not-applicable",
+  );
   assert.match(
     agentMode.prompt({
-      toolName: "tempo__upsert_company",
-      input: { name: "Acme" },
+      toolName: "sheets__update_values",
+      input: { range: "A1:B2" },
       callId: "call_1",
     }),
-    /Approve Upsert company/i,
+    /Approve Update values/i,
   );
 
-  const planMode = writeToolApproval(TEMPO_WRITE_TOOLS, {
+  const planMode = writeToolApproval(CONNECTION_WRITE_TOOLS.sheets, {
     planMode: () => true,
   });
-  assert.equal(planMode.request(ctx("tempo__upsert_company")).type, "denied");
-  assert.equal(planMode.request(ctx("tempo__search")), "not-applicable");
+  assert.equal(planMode.request(ctx("sheets__update_values")).type, "denied");
+  assert.equal(planMode.request(ctx("sheets__get_values")), "not-applicable");
   assert.equal(bareConnectionToolName("gmail__create_draft"), "create_draft");
 });
 
@@ -422,36 +390,6 @@ test("Gmail and Sheets token params request granular Google scopes", () => {
   );
   assert.deepEqual(connectionTokenParams("gmail").scopes, [...GMAIL_OAUTH_SCOPES]);
   assert.deepEqual(connectionTokenParams("sheets").scopes, [...SHEETS_OAUTH_SCOPES]);
-  assert.deepEqual(connectionTokenParams("tempo"), {});
-});
-
-test("Xero write blocklist only contains write tools", () => {
-  const tools = CONNECTION_WRITE_BLOCKLISTS.xero;
-  assert.ok(tools.length > 0);
-  for (const name of tools) {
-    assert.equal(
-      looksLikeWriteOrLogTool(name),
-      true,
-      `xero blocklist includes non-write tool ${name}`,
-    );
-  }
-});
-
-test("Xero OAuth scopes stay granular and read-oriented", () => {
-  assert.ok(XERO_OAUTH_SCOPES.includes("openid"));
-  assert.ok(XERO_OAUTH_SCOPES.includes("offline_access"));
-  assert.ok(XERO_OAUTH_SCOPES.includes("accounting.reports.profitandloss.read"));
-  assert.ok(XERO_OAUTH_SCOPES.includes("accounting.banktransactions.read"));
-  for (const scope of XERO_OAUTH_SCOPES) {
-    assert.notEqual(scope, "accounting.transactions");
-    assert.notEqual(scope, "accounting.transactions.read");
-    assert.notEqual(scope, "accounting.reports.read");
-    assert.equal(
-      scope.startsWith("payroll."),
-      false,
-      `unexpected payroll scope ${scope}`,
-    );
-  }
 });
 
 test("GitHub OAuth scopes stay read-oriented for Copilot MCP", () => {

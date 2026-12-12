@@ -6,12 +6,17 @@
  * the exact production tool surface without touching DB, OAuth, or external APIs.
  */
 
-import type { Tool, ToolSet } from "ai";
+import { tool, type Tool, type ToolSet } from "ai";
 
 import {
   buildNotConnectedToolResult,
   getQuickConnectionPrompt,
 } from "@/lib/chat/connection-prompt";
+import type {
+  QuickJobHandoffProposal,
+  QuickJobSpecialist,
+  QuickStartedSession,
+} from "@/lib/chat/job-handoff";
 import { createLocalChatTools } from "@/lib/chat/local-chat-tools";
 
 export type QuickFixtureAccount = {
@@ -22,6 +27,7 @@ export type QuickFixtureAccount = {
 
 export type QuickFixtureEmailThread = {
   readonly id: string;
+  readonly mailboxId?: string;
   readonly subject: string;
   readonly from: string;
   readonly date: string;
@@ -92,6 +98,67 @@ export type QuickFixtureWikiPage = {
   readonly title: string;
   readonly parentId: string | null;
   readonly markdown: string;
+};
+
+export type QuickFixtureFinanceAccount = {
+  readonly id: string;
+  readonly name: string;
+  readonly type: string;
+  readonly source: string;
+  readonly sourceLabel: string;
+  readonly currency: string;
+  readonly balance: number;
+  readonly balanceLabel: string;
+  readonly institutionName: string;
+  readonly inboxCount: number;
+};
+
+export type QuickFixtureFinanceTransaction = {
+  readonly id: string;
+  readonly date: string;
+  readonly memo: string;
+  readonly merchant: string;
+  readonly amount: number;
+  readonly amountLabel: string;
+  readonly type: "expense" | "income";
+  readonly accountId: string;
+  readonly accountName: string;
+  readonly category: {
+    readonly name: string;
+    readonly groupName: string;
+    readonly slug: string;
+  } | null;
+  readonly bill: string | null;
+  readonly pending: boolean;
+  readonly status: "inbox" | "cleared";
+};
+
+export type QuickFixtureSpendSummary = {
+  readonly year: number;
+  readonly month: number;
+  readonly label: string;
+  readonly totalSpent: number;
+  readonly totalSpentLabel: string;
+  readonly inboxSpent: number;
+  readonly inboxSpentLabel: string;
+  readonly groups: readonly { readonly name: string; readonly amount: number }[];
+  readonly categories: readonly {
+    readonly name: string;
+    readonly groupName: string;
+    readonly amount: number;
+  }[];
+  readonly billsMonthlyBurn: number;
+  readonly billsMonthlyBurnLabel: string;
+  readonly billsMonthPaid: number;
+  readonly billsMonthPaidLabel: string;
+  readonly topBills: readonly {
+    readonly name: string;
+    readonly amountLabel: string;
+    readonly monthlyExpectedLabel: string;
+    readonly cadence: string;
+    readonly nextDateLabel: string;
+    readonly categoryName: string;
+  }[];
 };
 
 export type QuickFixtureDriveFile = {
@@ -229,6 +296,15 @@ export type QuickFixtureState = {
     readonly url: string;
     readonly snippet: string;
   }[];
+  readonly financesConnected?: boolean;
+  readonly financeAccounts?: readonly QuickFixtureFinanceAccount[];
+  readonly financeSpendSummary?: QuickFixtureSpendSummary;
+  readonly financeTransactions?: readonly QuickFixtureFinanceTransaction[];
+  readonly parallelApiConfigured?: boolean;
+  readonly shoppingResults?: readonly Record<string, unknown>[];
+  readonly flightResults?: readonly Record<string, unknown>[];
+  readonly placeResults?: readonly Record<string, unknown>[];
+  readonly hotelResults?: readonly Record<string, unknown>[];
   /** Optional per-tool error injection (returns `{ status: "error", error }`). */
   readonly toolErrors?: Readonly<Record<string, string>>;
 };
@@ -278,6 +354,25 @@ export const DEFAULT_QUICK_FIXTURE_STATE: QuickFixtureState = {
         },
       ],
     },
+    {
+      id: "thr-united-tokyo",
+      subject: "United Airlines eTicket Confirmation — SFO to HND",
+      from: "receipts@united.example",
+      date: "2026-12-09T14:05:00Z",
+      snippet: "Your United Airlines flight UA837 to Tokyo Haneda is confirmed.",
+      unread: false,
+      messages: [
+        {
+          id: "msg-united-1",
+          from: "receipts@united.example",
+          to: "alex@example.com",
+          date: "2026-12-09T14:05:00Z",
+          subject: "United Airlines eTicket Confirmation — SFO to HND",
+          bodyText:
+            "Thank you for choosing United.\n\nConfirmation Number: K7X9QP\nFlight: UA837\nRoute: San Francisco (SFO) → Tokyo Haneda (HND)\nDeparture: January 14, 2027 at 11:20 AM PT\nSeat: 14A\nTotal Paid: $1,148.00",
+        },
+      ],
+    },
   ],
   mailLabels: [
     { id: "INBOX", name: "INBOX" },
@@ -324,6 +419,14 @@ export const DEFAULT_QUICK_FIXTURE_STATE: QuickFixtureState = {
       mimeType: "application/vnd.google-apps.spreadsheet",
       modifiedTime: "2026-12-10T18:00:00Z",
       content: "Category,Budget\nInfrastructure,4200\nDesign,2500\nMarketing,1800",
+    },
+    {
+      id: "drv-q2-launch",
+      name: "Q2 Product Launch Plan",
+      mimeType: "application/vnd.google-apps.document",
+      modifiedTime: "2026-12-11T15:30:00Z",
+      content:
+        "# Q2 Product Launch Plan\n\n- Target launch date: April 15, 2027\n- Beta cohort cap: 250 design partners\n- Launch owner: Sam Rivera\n- Pricing tier: $29/mo Pro plan\n",
     },
   ],
   appleCalendarEnabled: true,
@@ -550,6 +653,336 @@ export const DEFAULT_QUICK_FIXTURE_STATE: QuickFixtureState = {
         "Next.js 16 introduces stable Turbopack builds, Cache Components, and improved routing.",
     },
   ],
+  financesConnected: true,
+  financeAccounts: [
+    {
+      id: "acct-chase-csr",
+      name: "Sapphire Reserve (...4912)",
+      type: "credit",
+      source: "plaid",
+      sourceLabel: "Plaid",
+      currency: "USD",
+      balance: -2140.35,
+      balanceLabel: "$2,140.35",
+      institutionName: "Chase",
+      inboxCount: 2,
+    },
+    {
+      id: "acct-mercury-chk",
+      name: "Mercury Checking (...8801)",
+      type: "checking",
+      source: "plaid",
+      sourceLabel: "Plaid",
+      currency: "USD",
+      balance: 18420.0,
+      balanceLabel: "$18,420.00",
+      institutionName: "Mercury",
+      inboxCount: 0,
+    },
+    {
+      id: "acct-sofi-sav",
+      name: "SoFi High-Yield Savings (...3310)",
+      type: "savings",
+      source: "plaid",
+      sourceLabel: "Plaid",
+      currency: "USD",
+      balance: 42500.0,
+      balanceLabel: "$42,500.00",
+      institutionName: "SoFi",
+      inboxCount: 0,
+    },
+  ],
+  financeSpendSummary: {
+    year: 2026,
+    month: 12,
+    label: "December 2026",
+    totalSpent: 4280.5,
+    totalSpentLabel: "$4,280.50",
+    inboxSpent: 164.2,
+    inboxSpentLabel: "$164.20",
+    groups: [
+      { name: "Food & Dining", amount: 1410.0 },
+      { name: "Travel", amount: 1290.0 },
+      { name: "Software & Subscriptions", amount: 642.5 },
+      { name: "Home & Utilities", amount: 538.0 },
+      { name: "Shopping", amount: 235.8 },
+    ],
+    categories: [
+      { name: "Flights & Lodging", groupName: "Travel", amount: 1148.0 },
+      { name: "Restaurants", groupName: "Food & Dining", amount: 810.0 },
+      { name: "Groceries", groupName: "Food & Dining", amount: 600.0 },
+      { name: "SaaS & AI Tools", groupName: "Software & Subscriptions", amount: 642.5 },
+      { name: "Internet & Phone", groupName: "Home & Utilities", amount: 218.0 },
+      { name: "Utilities", groupName: "Home & Utilities", amount: 320.0 },
+    ],
+    billsMonthlyBurn: 412.0,
+    billsMonthlyBurnLabel: "$412.00",
+    billsMonthPaid: 304.0,
+    billsMonthPaidLabel: "$304.00",
+    topBills: [
+      {
+        name: "Figma Professional",
+        amountLabel: "$45.00",
+        monthlyExpectedLabel: "$45.00",
+        cadence: "monthly",
+        nextDateLabel: "Jan 1, 2027",
+        categoryName: "SaaS & AI Tools",
+      },
+      {
+        name: "Linear Plus",
+        amountLabel: "$24.00",
+        monthlyExpectedLabel: "$24.00",
+        cadence: "monthly",
+        nextDateLabel: "Jan 3, 2027",
+        categoryName: "SaaS & AI Tools",
+      },
+      {
+        name: "Comcast Xfinity Fiber",
+        amountLabel: "$95.00",
+        monthlyExpectedLabel: "$95.00",
+        cadence: "monthly",
+        nextDateLabel: "Dec 18, 2026",
+        categoryName: "Internet & Phone",
+      },
+      {
+        name: "Verizon Wireless",
+        amountLabel: "$123.00",
+        monthlyExpectedLabel: "$123.00",
+        cadence: "monthly",
+        nextDateLabel: "Dec 22, 2026",
+        categoryName: "Internet & Phone",
+      },
+      {
+        name: "NYT All Access",
+        amountLabel: "$17.00",
+        monthlyExpectedLabel: "$17.00",
+        cadence: "monthly",
+        nextDateLabel: "Dec 27, 2026",
+        categoryName: "SaaS & AI Tools",
+      },
+    ],
+  },
+  financeTransactions: [
+    {
+      id: "tx-1",
+      date: "2026-12-11",
+      memo: "WHOLE FOODS MARKET #1024",
+      merchant: "Whole Foods Market",
+      amount: 142.85,
+      amountLabel: "$142.85",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: { name: "Groceries", groupName: "Food & Dining", slug: "groceries" },
+      bill: null,
+      pending: false,
+      status: "cleared",
+    },
+    {
+      id: "tx-2",
+      date: "2026-12-10",
+      memo: "BLUE BOTTLE COFFEE FERRY BLDG",
+      merchant: "Blue Bottle Coffee",
+      amount: 14.5,
+      amountLabel: "$14.50",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: { name: "Restaurants", groupName: "Food & Dining", slug: "restaurants" },
+      bill: null,
+      pending: false,
+      status: "cleared",
+    },
+    {
+      id: "tx-3",
+      date: "2026-12-09",
+      memo: "UNITED AIRLINES 0162441982",
+      merchant: "United Airlines",
+      amount: 1148.0,
+      amountLabel: "$1,148.00",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: { name: "Flights & Lodging", groupName: "Travel", slug: "flights-lodging" },
+      bill: null,
+      pending: false,
+      status: "cleared",
+    },
+    {
+      id: "tx-4",
+      date: "2026-12-05",
+      memo: "FIGMA INC SUBSCRIPTION",
+      merchant: "Figma",
+      amount: 45.0,
+      amountLabel: "$45.00",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: { name: "SaaS & AI Tools", groupName: "Software & Subscriptions", slug: "saas" },
+      bill: "Figma Professional",
+      pending: false,
+      status: "cleared",
+    },
+    {
+      id: "tx-5",
+      date: "2026-12-04",
+      memo: "BLUE BOTTLE COFFEE MINT PLAZA",
+      merchant: "Blue Bottle Coffee",
+      amount: 11.75,
+      amountLabel: "$11.75",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: { name: "Restaurants", groupName: "Food & Dining", slug: "restaurants" },
+      bill: null,
+      pending: false,
+      status: "cleared",
+    },
+    {
+      id: "tx-6",
+      date: "2026-12-12",
+      memo: "SQ *TARTINE BAKERY SF",
+      merchant: "Tartine Bakery",
+      amount: 48.2,
+      amountLabel: "$48.20",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: null,
+      bill: null,
+      pending: true,
+      status: "inbox",
+    },
+    {
+      id: "tx-7",
+      date: "2026-12-11",
+      memo: "REI.COM ONLINE ORDER",
+      merchant: "REI",
+      amount: 116.0,
+      amountLabel: "$116.00",
+      type: "expense",
+      accountId: "acct-chase-csr",
+      accountName: "Sapphire Reserve (...4912)",
+      category: null,
+      bill: null,
+      pending: false,
+      status: "inbox",
+    },
+  ],
+  parallelApiConfigured: true,
+  shoppingResults: [
+    {
+      title: "Herman Miller Sayl Ergonomic Chair",
+      merchant: "Herman Miller",
+      price: 795,
+      currency: "USD",
+      rating: 4.7,
+      inStock: true,
+      url: "https://store.hermanmiller.example/sayl",
+    },
+    {
+      title: "Branch Ergonomic Chair Pro",
+      merchant: "Branch Furniture",
+      price: 499,
+      currency: "USD",
+      rating: 4.6,
+      inStock: true,
+      url: "https://branchfurniture.example/ergonomic-pro",
+    },
+    {
+      title: "Steelcase Series 1 Office Chair",
+      merchant: "Steelcase",
+      price: 479,
+      currency: "USD",
+      rating: 4.5,
+      inStock: true,
+      url: "https://steelcase.example/series-1",
+    },
+  ],
+  flightResults: [
+    {
+      airline: "ANA (All Nippon Airways)",
+      flightNumber: "NH7",
+      origin: "SFO",
+      destination: "HND",
+      departTime: "2027-03-10T12:15:00-08:00",
+      arriveTime: "2027-03-11T16:30:00+09:00",
+      stops: 0,
+      priceUsd: 890,
+      cabin: "economy",
+    },
+    {
+      airline: "Japan Airlines",
+      flightNumber: "JL1",
+      origin: "SFO",
+      destination: "HND",
+      departTime: "2027-03-10T13:10:00-08:00",
+      arriveTime: "2027-03-11T17:25:00+09:00",
+      stops: 0,
+      priceUsd: 925,
+      cabin: "economy",
+    },
+    {
+      airline: "United Airlines",
+      flightNumber: "UA837",
+      origin: "SFO",
+      destination: "HND",
+      departTime: "2027-03-10T11:20:00-08:00",
+      arriveTime: "2027-03-11T15:35:00+09:00",
+      stops: 0,
+      priceUsd: 865,
+      cabin: "economy",
+    },
+  ],
+  placeResults: [
+    {
+      name: "Foreign Cinema",
+      address: "2534 Mission St, San Francisco, CA",
+      rating: 4.6,
+      priceLevel: "$$$",
+      openNow: true,
+      category: "Californian Restaurant",
+    },
+    {
+      name: "Tartine Manufactory",
+      address: "595 Alabama St, San Francisco, CA",
+      rating: 4.5,
+      priceLevel: "$$",
+      openNow: true,
+      category: "Bakery & Cafe",
+    },
+    {
+      name: "Dandelion Chocolate",
+      address: "740 Valencia St, San Francisco, CA",
+      rating: 4.7,
+      priceLevel: "$$",
+      openNow: true,
+      category: "Cafe & Chocolate",
+    },
+  ],
+  hotelResults: [
+    {
+      name: "Ace Hotel Kyoto",
+      neighborhood: "Nakagyo Ward, Kyoto",
+      nightlyRateUsd: 265,
+      rating: 4.7,
+      amenities: ["Wi-Fi", "Restaurant", "Fitness Center"],
+    },
+    {
+      name: "The Shinmonzen",
+      neighborhood: "Gion, Kyoto",
+      nightlyRateUsd: 490,
+      rating: 4.9,
+      amenities: ["Wi-Fi", "Balcony", "Concierge"],
+    },
+    {
+      name: "Hotel The Mitsui Kyoto",
+      neighborhood: "Nijo Castle, Kyoto",
+      nightlyRateUsd: 410,
+      rating: 4.8,
+      amenities: ["Onsen Spa", "Garden", "Wi-Fi"],
+    },
+  ],
 };
 
 function mergeState(overrides?: Partial<QuickFixtureState>): QuickFixtureState {
@@ -574,17 +1007,55 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
   readonly state: QuickFixtureState;
   readonly patchState: (patch: Partial<QuickFixtureState>) => void;
   readonly createdDrafts: Array<{ to: string; subject: string; body: string }>;
+  readonly startedSessions: QuickStartedSession[];
   readonly memories: string[];
   readonly toolNames: readonly string[];
 } {
   const state: QuickFixtureState = mergeState(overrides);
   const memories = [...(state.memories ?? [])];
   const createdDrafts: Array<{ to: string; subject: string; body: string }> = [];
+  const startedSessions: QuickStartedSession[] = [];
+  const mutableIssues = [...(state.issues ?? [])];
+  const mutableGoals = [...(state.goals ?? [])];
+  const mutableWikiPages = [...(state.wikiPages ?? [])];
+  const mutableCalendarEvents = [...(state.calendarEvents ?? [])];
+  const mutableAppleReminders = [...(state.appleReminders ?? [])];
+  const mutableAppleCalendarEvents = [...(state.appleCalendarEvents ?? [])];
 
   const patchState = (patch: Partial<QuickFixtureState>) => {
     Object.assign(state, patch);
     if (patch.memories) {
       memories.splice(0, memories.length, ...patch.memories);
+    }
+    if (patch.issues) {
+      mutableIssues.splice(0, mutableIssues.length, ...patch.issues);
+    }
+    if (patch.goals) {
+      mutableGoals.splice(0, mutableGoals.length, ...patch.goals);
+    }
+    if (patch.wikiPages) {
+      mutableWikiPages.splice(0, mutableWikiPages.length, ...patch.wikiPages);
+    }
+    if (patch.calendarEvents) {
+      mutableCalendarEvents.splice(
+        0,
+        mutableCalendarEvents.length,
+        ...patch.calendarEvents,
+      );
+    }
+    if (patch.appleReminders) {
+      mutableAppleReminders.splice(
+        0,
+        mutableAppleReminders.length,
+        ...patch.appleReminders,
+      );
+    }
+    if (patch.appleCalendarEvents) {
+      mutableAppleCalendarEvents.splice(
+        0,
+        mutableAppleCalendarEvents.length,
+        ...patch.appleCalendarEvents,
+      );
     }
   };
 
@@ -622,6 +1093,11 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       ? buildNotConnectedToolResult("vercel")
       : null;
 
+  const financesDisconnected = () =>
+    state.financesConnected === false
+      ? buildNotConnectedToolResult("finances")
+      : null;
+
   const handlers: QuickFixtureToolHandlers = {
     escalate: async () => ({ escalated: true }),
 
@@ -642,8 +1118,15 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     search_gmail_threads: async (input) => {
       const err = checkInjectedError("search_gmail_threads") ?? mailDisconnected();
       if (err) return err;
+      const mailboxId =
+        typeof input.mailboxId === "string" && input.mailboxId.trim()
+          ? input.mailboxId.trim()
+          : null;
       const query = String(input.query ?? "").toLowerCase();
       const threads = (state.mailThreads ?? []).filter((thr) => {
+        if (mailboxId && thr.mailboxId && thr.mailboxId !== mailboxId) {
+          return false;
+        }
         if (!query) return true;
         if (query.includes("is:unread") && !thr.unread) return false;
         const cleaned = query
@@ -755,7 +1238,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       const err = checkInjectedError("list_calendar_events") ?? calendarDisconnected();
       if (err) return err;
       const query = String(input.query ?? "").toLowerCase().trim();
-      const events = (state.calendarEvents ?? []).filter((e) => {
+      const events = mutableCalendarEvents.filter((e) => {
         if (!query) return true;
         return `${e.summary} ${e.location ?? ""} ${e.description ?? ""}`
           .toLowerCase()
@@ -767,7 +1250,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     get_calendar_event: async (input) => {
       const err = checkInjectedError("get_calendar_event") ?? calendarDisconnected();
       if (err) return err;
-      const event = (state.calendarEvents ?? []).find((e) => e.id === input.eventId);
+      const event = mutableCalendarEvents.find((e) => e.id === input.eventId);
       if (!event) return { status: "error" as const, error: "Event not found." };
       return { status: "ok" as const, event };
     },
@@ -803,7 +1286,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
         };
       }
       const query = String(input.query ?? "").toLowerCase().trim();
-      const events = (state.appleCalendarEvents ?? []).filter(
+      const events = mutableAppleCalendarEvents.filter(
         (e) => !query || `${e.title} ${e.calendarTitle}`.toLowerCase().includes(query),
       );
       return {
@@ -827,7 +1310,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       }
       const completed = input.completed ?? false;
       const query = String(input.query ?? "").toLowerCase().trim();
-      const reminders = (state.appleReminders ?? []).filter(
+      const reminders = mutableAppleReminders.filter(
         (r) =>
           r.completed === completed &&
           (!query || `${r.title} ${r.listTitle}`.toLowerCase().includes(query)),
@@ -867,10 +1350,22 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     web_search: async (input) => {
       const err = checkInjectedError("web_search");
       if (err) return err;
+      const objective = String(
+        input.objective ??
+          input.query ??
+          (Array.isArray(input.search_queries)
+            ? input.search_queries.join(" ")
+            : ""),
+      );
       return {
-        ok: true as const,
-        query: String(input.query ?? ""),
-        results: state.webSearchResults ?? [],
+        search_id: "par-eval-1",
+        query: objective,
+        results: (state.webSearchResults ?? []).map((r) => ({
+          url: r.url,
+          title: r.title,
+          excerpts: [r.snippet],
+          snippet: r.snippet,
+        })),
       };
     },
 
@@ -926,7 +1421,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       const err = checkInjectedError("list_goals");
       if (err) return err;
       const statusFilter = (input.status as string | undefined) ?? "active";
-      let goals = [...(state.goals ?? [])];
+      let goals = [...mutableGoals];
       if (typeof input.projectId === "string" && input.projectId.trim()) {
         goals = goals.filter((g) => g.projectId === input.projectId);
       } else if (typeof input.projectName === "string" && input.projectName.trim()) {
@@ -949,7 +1444,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       const err = checkInjectedError("list_issues");
       if (err) return err;
       const stateFilter = input.state as string | undefined;
-      const issues = (state.issues ?? []).filter(
+      const issues = mutableIssues.filter(
         (i) => !stateFilter || i.state === stateFilter,
       );
       return { status: "ok" as const, issues };
@@ -1033,7 +1528,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       if (err) return err;
       return {
         status: "ok" as const,
-        pages: (state.wikiPages ?? []).map((p) => ({
+        pages: mutableWikiPages.map((p) => ({
           id: p.id,
           title: p.title,
           parentId: p.parentId,
@@ -1045,7 +1540,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       const err = checkInjectedError("search_wiki");
       if (err) return err;
       const q = String(input.query ?? "").toLowerCase().trim();
-      const hits = (state.wikiPages ?? [])
+      const hits = mutableWikiPages
         .filter(
           (p) =>
             p.title.toLowerCase().includes(q) ||
@@ -1063,7 +1558,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     read_wiki_page: async (input) => {
       const err = checkInjectedError("read_wiki_page");
       if (err) return err;
-      const page = (state.wikiPages ?? []).find((p) => p.id === input.pageId);
+      const page = mutableWikiPages.find((p) => p.id === input.pageId);
       if (!page) return { status: "error" as const, error: "Wiki page not found." };
       return { status: "ok" as const, page };
     },
@@ -1199,6 +1694,425 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       }
       return { ok: true as const, ...hit };
     },
+
+    propose_job_handoff: async (input) => {
+      const err = checkInjectedError("propose_job_handoff");
+      if (err) return err;
+      const handoff: QuickJobHandoffProposal = {
+        title: String(input.title ?? "Full Pearl Job").trim(),
+        summary: String(input.summary ?? "").trim(),
+        prompt: String(input.prompt ?? "").trim(),
+        specialist:
+          typeof input.specialist === "string"
+            ? (input.specialist as QuickJobSpecialist)
+            : null,
+        projectId:
+          typeof input.projectId === "string"
+            ? input.projectId
+            : state.chatProjectId ?? null,
+        reason: String(input.reason ?? "").trim(),
+      };
+      return { status: "proposal_ready" as const, handoff };
+    },
+
+    start_eve_session: async (input) => {
+      const err = checkInjectedError("start_eve_session");
+      if (err) return err;
+      const chatId = `chat-job-${startedSessions.length + 1}`;
+      const session: QuickStartedSession = {
+        chatId,
+        href: `/chat/${chatId}`,
+        title: String(input.title ?? "Pearl Job").trim(),
+        specialist:
+          typeof input.specialist === "string"
+            ? (input.specialist as QuickJobSpecialist)
+            : null,
+      };
+      startedSessions.push(session);
+      return {
+        status: "started" as const,
+        chatId: session.chatId,
+        href: session.href,
+        title: session.title,
+        session,
+      };
+    },
+
+    search_shopping: async (input) => {
+      const err = checkInjectedError("search_shopping");
+      if (err) return err;
+      if (state.parallelApiConfigured === false) {
+        return {
+          status: "fallback_to_web_search" as const,
+          error: "PARALLEL_API_KEY missing; call web_search instead.",
+        };
+      }
+      const maxPrice =
+        typeof input.maxPrice === "number" ? input.maxPrice : Infinity;
+      const results = (state.shoppingResults ?? []).filter(
+        (item) =>
+          typeof item.price !== "number" || item.price <= maxPrice,
+      );
+      return { status: "ok" as const, results };
+    },
+
+    search_flights: async (input) => {
+      const err = checkInjectedError("search_flights");
+      if (err) return err;
+      if (state.parallelApiConfigured === false) {
+        return {
+          status: "fallback_to_web_search" as const,
+          error: "PARALLEL_API_KEY missing; call web_search instead.",
+        };
+      }
+      const maxStops =
+        typeof input.maxStops === "number" ? input.maxStops : Infinity;
+      const results = (state.flightResults ?? []).filter(
+        (f) => typeof f.stops !== "number" || f.stops <= maxStops,
+      );
+      return { status: "ok" as const, results };
+    },
+
+    search_places: async () => {
+      const err = checkInjectedError("search_places");
+      if (err) return err;
+      if (state.parallelApiConfigured === false) {
+        return {
+          status: "fallback_to_web_search" as const,
+          error: "PARALLEL_API_KEY missing; call web_search instead.",
+        };
+      }
+      return { status: "ok" as const, results: state.placeResults ?? [] };
+    },
+
+    search_hotels: async (input) => {
+      const err = checkInjectedError("search_hotels");
+      if (err) return err;
+      if (state.parallelApiConfigured === false) {
+        return {
+          status: "fallback_to_web_search" as const,
+          error: "PARALLEL_API_KEY missing; call web_search instead.",
+        };
+      }
+      const maxNight =
+        typeof input.maxPricePerNight === "number"
+          ? input.maxPricePerNight
+          : Infinity;
+      const results = (state.hotelResults ?? []).filter(
+        (h) =>
+          typeof h.nightlyRateUsd !== "number" || h.nightlyRateUsd <= maxNight,
+      );
+      return { status: "ok" as const, results };
+    },
+
+    list_finance_accounts: async () => {
+      const err =
+        checkInjectedError("list_finance_accounts") ?? financesDisconnected();
+      if (err) return err;
+      const accounts = state.financeAccounts ?? [];
+      if (accounts.length === 0) {
+        return buildNotConnectedToolResult("finances");
+      }
+      return {
+        status: "ok" as const,
+        accounts,
+        feeds: [
+          {
+            id: "feed-chase",
+            institutionName: "Chase",
+            status: "healthy",
+            accountCount: 1,
+          },
+          {
+            id: "feed-mercury",
+            institutionName: "Mercury",
+            status: "healthy",
+            accountCount: 1,
+          },
+          {
+            id: "feed-sofi",
+            institutionName: "SoFi",
+            status: "healthy",
+            accountCount: 1,
+          },
+        ],
+      };
+    },
+
+    get_spend_summary: async () => {
+      const err =
+        checkInjectedError("get_spend_summary") ?? financesDisconnected();
+      if (err) return err;
+      if (!state.financeSpendSummary || (state.financeAccounts ?? []).length === 0) {
+        return buildNotConnectedToolResult("finances");
+      }
+      return { status: "ok" as const, ...state.financeSpendSummary };
+    },
+
+    search_finance_transactions: async (input) => {
+      const err =
+        checkInjectedError("search_finance_transactions") ??
+        financesDisconnected();
+      if (err) return err;
+      if ((state.financeAccounts ?? []).length === 0) {
+        return buildNotConnectedToolResult("finances");
+      }
+      const q = String(input.q ?? "").trim().toLowerCase();
+      const inboxOnly = Boolean(input.inboxOnly);
+      const accountId =
+        typeof input.accountId === "string" && input.accountId.trim()
+          ? input.accountId.trim()
+          : null;
+      const items = (state.financeTransactions ?? []).filter((tx) => {
+        if (inboxOnly && tx.status !== "inbox") return false;
+        if (accountId && tx.accountId !== accountId) return false;
+        if (q) {
+          const hay = `${tx.memo} ${tx.merchant} ${tx.category?.name ?? ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      return {
+        status: "ok" as const,
+        items,
+        nextCursor: null,
+        hasMore: false,
+      };
+    },
+
+    create_issue: async (input) => {
+      const err = checkInjectedError("create_issue");
+      if (err) return err;
+      const created: QuickFixtureIssue = {
+        id: `iss-${mutableIssues.length + 10}`,
+        title: String(input.title ?? "").trim(),
+        description:
+          typeof input.description === "string" ? input.description : null,
+        area:
+          typeof input.areaName === "string" && input.areaName.trim()
+            ? input.areaName.trim()
+            : "General",
+        state: "active",
+        dueDate: typeof input.dueDate === "string" ? input.dueDate : null,
+        reviewDate:
+          typeof input.reviewDate === "string" ? input.reviewDate : null,
+        overdue: false,
+      };
+      mutableIssues.push(created);
+      return { status: "ok" as const, issue: created };
+    },
+
+    resolve_issue: async (input) => {
+      const err = checkInjectedError("resolve_issue");
+      if (err) return err;
+      const id = String(input.issueId ?? "").trim();
+      const idx = mutableIssues.findIndex((row) => row.id === id);
+      if (idx === -1) {
+        return {
+          status: "error" as const,
+          error: "No open task with that id. List tasks first.",
+        };
+      }
+      const match = mutableIssues[idx]!;
+      mutableIssues[idx] = { ...match, state: "resolved" };
+      return { status: "ok" as const, resolved: match.title, area: match.area };
+    },
+
+    create_goal: async (input) => {
+      const err = checkInjectedError("create_goal");
+      if (err) return err;
+      const created: QuickFixtureGoal = {
+        id: `goal-${mutableGoals.length + 10}`,
+        title: String(input.title ?? "").trim(),
+        status: "active",
+        targetDate:
+          typeof input.targetDate === "string" ? input.targetDate : null,
+        notes: typeof input.notes === "string" ? input.notes : null,
+        projectId:
+          typeof input.projectId === "string" ? input.projectId : null,
+        projectName:
+          typeof input.projectName === "string" ? input.projectName : null,
+      };
+      mutableGoals.push(created);
+      return { status: "ok" as const, goal: created };
+    },
+
+    update_goal: async (input) => {
+      const err = checkInjectedError("update_goal");
+      if (err) return err;
+      const id = String(input.goalId ?? "").trim();
+      const idx = mutableGoals.findIndex((g) => g.id === id);
+      if (idx === -1) {
+        return { status: "error" as const, error: "No goal with that id." };
+      }
+      const current = mutableGoals[idx]!;
+      const updated: QuickFixtureGoal = {
+        ...current,
+        ...(typeof input.title === "string" && input.title.trim()
+          ? { title: input.title.trim() }
+          : {}),
+        ...(input.status === "active" || input.status === "done"
+          ? { status: input.status }
+          : {}),
+        ...(typeof input.targetDate === "string"
+          ? { targetDate: input.targetDate }
+          : {}),
+        ...(typeof input.notes === "string" ? { notes: input.notes } : {}),
+      };
+      mutableGoals[idx] = updated;
+      return { status: "ok" as const, goal: updated };
+    },
+
+    write_wiki_page: async (input) => {
+      const err = checkInjectedError("write_wiki_page");
+      if (err) return err;
+      const title =
+        typeof input.title === "string" && input.title.trim()
+          ? input.title.trim()
+          : "Untitled";
+      const markdown = String(input.markdown ?? "");
+      const existingId =
+        typeof input.pageId === "string" ? input.pageId.trim() : "";
+      if (existingId) {
+        const idx = mutableWikiPages.findIndex((p) => p.id === existingId);
+        if (idx === -1) {
+          return { status: "error" as const, error: "Wiki page not found." };
+        }
+        const updated: QuickFixtureWikiPage = {
+          ...mutableWikiPages[idx]!,
+          title,
+          markdown,
+        };
+        mutableWikiPages[idx] = updated;
+        return {
+          status: "ok" as const,
+          id: updated.id,
+          title: updated.title,
+          version: 2,
+          created: false,
+        };
+      }
+      const created: QuickFixtureWikiPage = {
+        id: `wiki-${mutableWikiPages.length + 10}`,
+        title,
+        parentId:
+          typeof input.parentId === "string" ? input.parentId.trim() : null,
+        markdown,
+      };
+      mutableWikiPages.push(created);
+      return {
+        status: "ok" as const,
+        id: created.id,
+        title: created.title,
+        version: 1,
+        created: true,
+      };
+    },
+
+    create_calendar_event: async (input) => {
+      const err =
+        checkInjectedError("create_calendar_event") ?? calendarDisconnected();
+      if (err) return err;
+      const created: QuickFixtureCalendarEvent = {
+        id: `evt-${mutableCalendarEvents.length + 10}`,
+        calendarId:
+          typeof input.calendarId === "string" ? input.calendarId : "primary",
+        summary: String(input.summary ?? "").trim(),
+        start: String(input.start ?? ""),
+        end: String(input.end ?? ""),
+        location:
+          typeof input.location === "string" ? input.location : undefined,
+        description:
+          typeof input.description === "string" ? input.description : undefined,
+      };
+      mutableCalendarEvents.push(created);
+      return { status: "ok" as const, event: created };
+    },
+
+    create_apple_reminder: async (input) => {
+      const err = checkInjectedError("create_apple_reminder");
+      if (err) return err;
+      if (state.appleRemindersEnabled === false) {
+        return buildNotConnectedToolResult("apple_reminders");
+      }
+      const created = {
+        id: `rem-${mutableAppleReminders.length + 10}`,
+        title: String(input.title ?? "").trim(),
+        listTitle:
+          typeof input.listTitle === "string" && input.listTitle.trim()
+            ? input.listTitle.trim()
+            : "Reminders",
+        completed: false,
+        dueDate: typeof input.dueAt === "string" ? input.dueAt : null,
+      };
+      mutableAppleReminders.push(created);
+      return {
+        status: "queued" as const,
+        actionId: `act-${mutableAppleReminders.length}`,
+        title: created.title,
+        message: "Queued for your iPhone Apple Reminders.",
+      };
+    },
+
+    complete_apple_reminder: async (input) => {
+      const err = checkInjectedError("complete_apple_reminder");
+      if (err) return err;
+      if (state.appleRemindersEnabled === false) {
+        return buildNotConnectedToolResult("apple_reminders");
+      }
+      const id = String(input.reminderId ?? "").trim();
+      const idx = mutableAppleReminders.findIndex((r) => r.id === id);
+      if (idx !== -1) {
+        mutableAppleReminders[idx] = {
+          ...mutableAppleReminders[idx]!,
+          completed: input.completed !== false,
+        };
+      }
+      return {
+        status: "queued" as const,
+        actionId: `act-complete-${id}`,
+        reminderId: id,
+        completed: input.completed !== false,
+      };
+    },
+
+    create_apple_calendar_event: async (input) => {
+      const err = checkInjectedError("create_apple_calendar_event");
+      if (err) return err;
+      if (state.appleCalendarEnabled === false) {
+        return buildNotConnectedToolResult("apple_calendar");
+      }
+      const created = {
+        id: `aevt-${mutableAppleCalendarEvents.length + 10}`,
+        title: String(input.title ?? "").trim(),
+        calendarTitle: "Calendar",
+        start: String(input.startAt ?? ""),
+        end: String(input.endAt ?? ""),
+        location:
+          typeof input.location === "string" ? input.location : undefined,
+      };
+      mutableAppleCalendarEvents.push(created);
+      return {
+        status: "queued" as const,
+        actionId: `act-cal-${mutableAppleCalendarEvents.length}`,
+        title: created.title,
+      };
+    },
+
+    generate_image: async (input) => {
+      const err = checkInjectedError("generate_image");
+      if (err) return err;
+      const prompt = String(input.prompt ?? "").trim();
+      return {
+        status: "ok" as const,
+        url: "https://blob.pearl.example/quick-images/generated-sample.png",
+        downloadUrl:
+          "https://blob.pearl.example/quick-images/generated-sample.png?download=1",
+        pathname: "quick-images/eval-fixture-user/generated-sample.png",
+        model: "spacexai/grok-imagine-image-2.0",
+        prompt,
+      };
+    },
   };
 
   const tools: ToolSet = {};
@@ -1209,11 +2123,21 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
         `Missing fixture handler for production quick-chat tool "${name}". Update evals/quick-chat/fixtures/tools.ts.`,
       );
     }
-    tools[name] = {
-      ...prodTool,
-      execute: async (args: unknown) =>
-        handler((args ?? {}) as Record<string, unknown>),
-    } as Tool<unknown, unknown>;
+    if ((prodTool as { type?: string }).type === "provider") {
+      tools[name] = tool({
+        description:
+          "Search the public web via Parallel Search for current information.",
+        inputSchema: (prodTool as { inputSchema: unknown }).inputSchema as never,
+        execute: async (args: unknown) =>
+          handler((args ?? {}) as Record<string, unknown>),
+      });
+    } else {
+      tools[name] = {
+        ...prodTool,
+        execute: async (args: unknown) =>
+          handler((args ?? {}) as Record<string, unknown>),
+      } as Tool<unknown, unknown>;
+    }
   }
 
   return {
@@ -1221,6 +2145,7 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
     state,
     patchState,
     createdDrafts,
+    startedSessions,
     memories,
     toolNames: Object.keys(tools),
   };

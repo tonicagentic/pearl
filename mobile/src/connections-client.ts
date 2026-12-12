@@ -14,8 +14,6 @@ export type ConnectionId =
   | "expo"
   | "neon"
   | "betterstack"
-  | "xero"
-  | "tempo"
   | "sheets"
   | "slack"
   | "outlook";

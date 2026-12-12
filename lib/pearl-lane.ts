@@ -20,7 +20,7 @@ const LIVE_INFO_CUES =
   /\b(right\s+now|latest|currently|today'?s\s+(?:news|weather|price|scores?|market)|who\s+won|what(?:'s|\s+is)\s+the\s+(?:best|latest|current|newest|top))\b/i;
 
 const TOOL_CUES =
-  /\b(calendar|gmail|inbox|my\s+e-?mails?|mailboxes?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind(?:er|ers)?|contacts?|phone\s+number|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|tasks?|automations?|capabilities?|project\s+files?|find\s+(?:the\s+)?file|mark\s+(?:it|this|that)?\s*done|google\s+drive|\bdrive\b|wiki|github|vercel|deployments?|pull\s+requests?|my\s+profile|my\s+memor(?:y|ies)|your\s+memor(?:y|ies)|what\s+(?:do\s+)?you\s+remember|remember\s+(?:that|this|about\s+me)|forget\s+(?:that|about))\b/i;
+  /\b(calendar|gmail|inbox|my\s+e-?mails?|mailboxes?|send\s+(?:an?\s+)?e-?mail|weather|look\s*up|search|check\s+my|add\s+to|send\s+|schedule|remind(?:er|ers)?|contacts?|phone\s+number|notification|browser|open\s+the\s+page|fetch|goals?|working\s+toward|working\s+on|projects?|open\s+loops?|issues?|tasks?|automations?|capabilities?|project\s+files?|find\s+(?:the\s+)?file|mark\s+(?:it|this|that)?\s*done|google\s+drive|\bdrive\b|wiki|github|vercel|deployments?|pull\s+requests?|my\s+profile|my\s+memor(?:y|ies)|your\s+memor(?:y|ies)|what\s+(?:do\s+)?you\s+remember|remember\s+(?:that|this|about\s+me)|forget\s+(?:that|about)|spend(?:ing)?|spent|charges?|transactions?|bank\s+accounts?|balances?|bills?|subscriptions?|cash\s+flow|finances?|flights?|airfare|nonstop|hotels?|prices?|where\s+to\s+buy|open\s+now|opening\s+hours|hours\s+for|generate\s+(?:an?\s+)?image|draw\s+(?:an?\s+)?(?:image|picture))\b/i;
 
 const ANALYSIS_CUES =
   /\b(summarize|analyse|analyze|diligence|contract|memo|briefing|financial|finance|legal|operations|ops\b|research\s+this|compare\s+these|review\s+this\s+(doc|document|pdf|deck|spreadsheet)|lead\s+list|lead\s+gen|prospect(?:ing|s)?|ideal\s+customer|\bICP\b|market\s+size|competitive\s+landscape|pricing\s+landscape|sales\s+prospecting|who\s+else\s+has|kinds\s+of\s+customers|icp_fit|outbound\s+list|fit\s+(?:over|matters)|targeted\s+(?:company\s+)?list|company\s+list|share(?:s|d)?\s+(?:that\s+)?pain|unplanned\s+compressor|customer\s+kinds|workspace\s+file)\b/i;
@@ -105,6 +105,15 @@ export function waitingLabelForText(text: string): string {
     if (/\b(projects?|working\s+on)\b/i.test(text)) {
       return "Listing your projects";
     }
+    if (/\b(spending|spent|transactions?|bank\s+accounts?|balances?|bills?|subscriptions?|cash\s+flow|finances?)\b/i.test(text)) {
+      return "Checking your finances";
+    }
+    if (/\b(flights?|airfare|nonstop)\b/i.test(text)) {
+      return "Searching flights";
+    }
+    if (/\b(hotels?)\b/i.test(text)) {
+      return "Searching hotels";
+    }
     if (/\b(weather)\b/i.test(text)) return "Checking the weather";
     if (
       /\b(search|look\s*up|browser|fetch|open)\b/i.test(text) ||
@@ -165,7 +174,7 @@ export const QUICK_PATH_MODEL_HISTORY_TURNS_SLOW = 12;
  * model still has an escalate tool for mutations.
  */
 const DURABLE_RUNTIME_CUES =
-  /\b(browser|desktop|sandbox|workspace\s+file|write\s+(?:a\s+)?(?:project\s+)?file|edit\s+(?:the\s+)?(?:project\s+)?file|write\s+(?:to\s+)?(?:the\s+)?project\s+file|subagent|delegate|create\s+(?:an?\s+)?automation|update\s+(?:an?\s+)?automation|delete\s+(?:an?\s+)?automation|enable\s+(?:an?\s+)?automation|disable\s+(?:an?\s+)?automation|generate\s+(?:an?\s+)?(?:image|svg|logo|illustration)|draw\s+(?:an?\s+)?(?:image|picture|logo)|open\s+(?:this\s+)?(?:in\s+)?(?:the\s+)?(?:browser|page)|screenshot|remote\s+desktop)\b/i;
+  /\b(browser|desktop|sandbox|workspace\s+file|write\s+(?:a\s+)?(?:project\s+)?file|edit\s+(?:the\s+)?(?:project\s+)?file|write\s+(?:to\s+)?(?:the\s+)?project\s+file|subagent|delegate|create\s+(?:an?\s+)?automation|update\s+(?:an?\s+)?automation|delete\s+(?:an?\s+)?automation|enable\s+(?:an?\s+)?automation|disable\s+(?:an?\s+)?automation|open\s+(?:this\s+)?(?:in\s+)?(?:the\s+)?(?:browser|page)|screenshot|remote\s+desktop)\b/i;
 
 export type QuickPathEligibility = {
   readonly text: string;

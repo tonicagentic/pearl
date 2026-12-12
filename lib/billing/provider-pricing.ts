@@ -24,6 +24,17 @@ export const EXA_SEARCH_INSTANT_MICROS = 4_000;
 /** Extra result above the included 10, per result ($0.001). */
 export const EXA_SEARCH_EXTRA_RESULT_MICROS = 1_000;
 
+/**
+ * Parallel Search via AI Gateway (`gateway.tools.parallelSearch`):
+ * - `fast` / `turbo` mode: $0 through Jan 31, 2027, $5 / 1k ($0.005) thereafter.
+ * - Vertical search APIs (`/v1/shopping`, `/v1/flights`, `/v1/places`, `/v1/hotels`): $5 / 1k ($0.005).
+ * - Proactive Web Monitor check (`/v1/monitors`): $3 / 1k ($0.003).
+ */
+export const PARALLEL_SEARCH_FAST_MICROS = 0;
+export const PARALLEL_SEARCH_MICROS = 5_000;
+export const PARALLEL_VERTICAL_SEARCH_MICROS = 5_000;
+export const PARALLEL_MONITOR_CHECK_MICROS = 3_000;
+
 export const EXA_SEARCH_AUTO_USD = EXA_SEARCH_AUTO_MICROS / MICROS_PER_USD;
 export const EXA_SEARCH_INSTANT_USD = EXA_SEARCH_INSTANT_MICROS / MICROS_PER_USD;
 export const EXA_SEARCH_EXTRA_RESULT_USD =

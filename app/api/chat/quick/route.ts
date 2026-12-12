@@ -306,6 +306,16 @@ export async function POST(request: Request) {
                 encodeEvent({ type: "connection-required", prompt }),
               );
             },
+            onJobHandoff: (handoff) => {
+              controller.enqueue(
+                encodeEvent({ type: "job-handoff", handoff }),
+              );
+            },
+            onSessionStarted: (session) => {
+              controller.enqueue(
+                encodeEvent({ type: "session-started", session }),
+              );
+            },
             onEscalate: () => {
               controller.enqueue(encodeEvent({ type: "escalate" }));
             },
@@ -352,6 +362,8 @@ export async function POST(request: Request) {
               role: "assistant",
               text: turnResult.reply,
               connectionPrompts: turnResult.connectionPrompts,
+              jobHandoff: turnResult.jobHandoff,
+              startedSession: turnResult.startedSession,
             },
           ],
           existingTurns.length,

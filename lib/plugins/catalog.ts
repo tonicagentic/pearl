@@ -17,7 +17,7 @@ export type AccountPluginId =
   | "slack"
   | "outlook";
 
-export type TonicPluginId = "tempo";
+export type TonicPluginId = never;
 
 export type BuiltinPluginId =
   | "browser"
@@ -53,7 +53,6 @@ export type MarketplacePluginId =
 export type PluginMarkId =
   | MarketplacePluginId
   | "sheets"
-  | "xero"
   | "icloud-calendar"
   | "icloud-drive";
 
@@ -204,17 +203,7 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
   },
 ] as const;
 
-export const TONIC_PLUGINS: readonly ConnectablePluginEntry[] = [
-  {
-    id: "tempo",
-    connectionId: "tempo",
-    kind: "tonic",
-    label: "Tempo",
-    detail: "CRM: people, companies, deals, and activity",
-    description:
-      "Tempo is Tonic Agentic’s CRM. After you authorize, Pearl can search people, companies, deals, meetings, and proposals, and propose writes that need your approval. Configure TEMPO_CONNECTOR and TEMPO_MCP_URL on the deployment.",
-  },
-] as const;
+export const TONIC_PLUGINS: readonly ConnectablePluginEntry[] = [] as const;
 
 export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
   {
@@ -400,7 +389,7 @@ export const PLUGIN_SECTIONS: readonly PluginSection[] = [
   {
     id: "small-business",
     title: "Small Business",
-    pluginIds: ["tempo", "stripe", "shopify", "brex"],
+    pluginIds: ["stripe", "shopify", "brex"],
   },
   {
     id: "also-available",

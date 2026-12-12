@@ -221,7 +221,7 @@ describe("canUseQuickPath", () => {
     );
     assert.equal(
       canUseQuickPath({ ...base, text: "Generate an image of a cat" }),
-      false,
+      true,
     );
   });
 

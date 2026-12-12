@@ -85,12 +85,6 @@ const SOURCES: readonly AnswerSource[] = [
     detail: "Projects and schema",
     logo: "neon",
   },
-  {
-    id: "tempo",
-    label: "Tempo",
-    detail: "People, companies, and deals",
-    logo: "tempo",
-  },
 ];
 
 /**

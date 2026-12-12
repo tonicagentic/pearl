@@ -1,4 +1,8 @@
 import type { QuickConnectionPrompt } from "./connection-prompt.ts";
+import type {
+  QuickJobHandoffProposal,
+  QuickStartedSession,
+} from "./job-handoff.ts";
 import type { QuickTurn } from "./quick-turns.ts";
 
 export type QuickPathStreamEvent =
@@ -16,6 +20,14 @@ export type QuickPathStreamEvent =
   | {
       readonly type: "connection-required";
       readonly prompt: QuickConnectionPrompt;
+    }
+  | {
+      readonly type: "job-handoff";
+      readonly handoff: QuickJobHandoffProposal;
+    }
+  | {
+      readonly type: "session-started";
+      readonly session: QuickStartedSession;
     }
   | { readonly type: "escalate" }
   | {
@@ -50,6 +62,8 @@ function handleEvent(
     readonly onTextDelta?: (delta: string) => void;
     readonly onToolStatus?: (label: string | null) => void;
     readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
+    readonly onJobHandoff?: (handoff: QuickJobHandoffProposal) => void;
+    readonly onSessionStarted?: (session: QuickStartedSession) => void;
     readonly onEscalate?: () => void;
     readonly onDone?: (payload: {
       readonly turns: readonly QuickTurn[];
@@ -76,6 +90,10 @@ function handleEvent(
     handlers.onToolStatus?.(null);
   } else if (event.type === "connection-required") {
     handlers.onConnectionRequired?.(event.prompt);
+  } else if (event.type === "job-handoff") {
+    handlers.onJobHandoff?.(event.handoff);
+  } else if (event.type === "session-started") {
+    handlers.onSessionStarted?.(event.session);
   } else if (event.type === "escalate") {
     state.escalated = true;
     handlers.onEscalate?.();
@@ -101,6 +119,8 @@ export async function readQuickPathStream(
     readonly onTextDelta?: (delta: string) => void;
     readonly onToolStatus?: (label: string | null) => void;
     readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
+    readonly onJobHandoff?: (handoff: QuickJobHandoffProposal) => void;
+    readonly onSessionStarted?: (session: QuickStartedSession) => void;
     readonly onEscalate?: () => void;
     readonly onDone?: (payload: {
       readonly turns: readonly QuickTurn[];
