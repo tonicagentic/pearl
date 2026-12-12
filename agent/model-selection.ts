@@ -17,18 +17,49 @@ export const DEFAULT_MODEL = "meta/muse-spark-open";
 export const AUTO_MODEL_KEY = "auto";
 
 export const CLIENT_MODEL_KEYS = {
+  "gpt-6.2-sol": "openai/gpt-6.2-sol",
+  "claude-sonnet-5.5": "anthropic/claude-sonnet-5.5",
   "inkling-2-mini": "thinkingmachines/inkling-2-mini",
   "inkling-2-small": "thinkingmachines/inkling-2-small",
-  "gpt-6.1-sol": "openai/gpt-6.1-sol",
   "glm-5.3-flash": "zai/glm-5.3-flash",
   "muse-spark-open": "meta/muse-spark-open",
   "grok-4.7": "spacexai/grok-4.7",
-  "gpt-6-astra": "openai/gpt-6-astra",
+  "gpt-6.3-astra": "openai/gpt-6.3-astra",
+  "gemini-4-neon-high": "google/gemini-4-neon",
+  "claude-opus-5.5": "anthropic/claude-opus-5.5",
   "gemini-4-argon": "google/gemini-4-argon",
   "muse-wonder-1.0": "meta/muse-wonder-1.0",
 } as const;
 
 export type ClientModelKey = keyof typeof CLIENT_MODEL_KEYS;
+
+export type ClientModelReasoning = "low" | "medium" | "high";
+
+export const CLIENT_MODEL_REASONING: Readonly<
+  Partial<Record<ClientModelKey, ClientModelReasoning>>
+> = {
+  "gemini-4-neon-high": "high",
+};
+
+export interface ClientModelPreference {
+  readonly key: ClientModelKey;
+  readonly model: string;
+  readonly reasoning?: ClientModelReasoning;
+}
+
+export function resolveClientModelKey(
+  key: string | null | undefined,
+): ClientModelPreference | undefined {
+  if (!key || key === AUTO_MODEL_KEY) return undefined;
+  if (!(key in CLIENT_MODEL_KEYS)) return undefined;
+  const typedKey = key as ClientModelKey;
+  const reasoning = CLIENT_MODEL_REASONING[typedKey];
+  return {
+    key: typedKey,
+    model: CLIENT_MODEL_KEYS[typedKey],
+    ...(reasoning ? { reasoning } : {}),
+  };
+}
 
 export const MODEL_SELECTION_MARKER = "eveModelSelection";
 
@@ -123,19 +154,20 @@ function readAllowlistedMarker(
 }
 
 // Scan a turn's messages (newest first) for the clientContext marker and
-// return the gateway model id it selects, or undefined when absent or unknown.
+// return the allowlisted model preference (id + optional reasoning effort), or
+// undefined when absent, auto, or unknown.
 //
 // eve serializes a JSON-object clientContext into an ephemeral framework user
 // message of kind "context.instruction", rendered as:
 //
 //   Client context:
-//   {"eveModelSelection":"gpt-6.1-sol"}
+//   {"eveModelSelection":"gpt-6.2-sol"}
 //
 // Regular user messages never carry that kind, so prose quoting the marker is
 // ignored. The captured value must be an allowlisted picker key.
-export function readClientModelSelection(
+export function readClientModelPreference(
   messages: readonly ScannedMessage[],
-): string | undefined {
+): ClientModelPreference | undefined {
   const markerPattern = new RegExp(
     `"${MODEL_SELECTION_MARKER}"\\s*:\\s*"([^"]+)"`,
   );
@@ -149,11 +181,16 @@ export function readClientModelSelection(
     const key = match[1];
     // Auto is the default route — treat it like a missing marker.
     if (key === AUTO_MODEL_KEY) return undefined;
-    if (key in CLIENT_MODEL_KEYS) {
-      return CLIENT_MODEL_KEYS[key as ClientModelKey];
-    }
+    const resolved = resolveClientModelKey(key);
+    if (resolved) return resolved;
   }
   return undefined;
+}
+
+export function readClientModelSelection(
+  messages: readonly ScannedMessage[],
+): string | undefined {
+  return readClientModelPreference(messages)?.model;
 }
 
 /** Gateway image-model id from clientContext, or undefined when absent/unknown. */

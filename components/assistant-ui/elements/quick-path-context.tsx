@@ -114,7 +114,8 @@ export function QuickPathProvider({
     }): Promise<QuickPathOutcome> => {
       const text = input.text.trim();
       const send = getSendContext();
-      const pinned = getModelSelection() !== DEFAULT_MODEL_KEY;
+      const selectedModel = getModelSelection();
+      const pinned = selectedModel !== DEFAULT_MODEL_KEY;
       if (
         !canUseQuickPath({
           text,
@@ -151,6 +152,7 @@ export function QuickPathProvider({
           body: JSON.stringify({
             chatId: send.chatId || null,
             message: text,
+            ...(pinned ? { model: selectedModel } : {}),
           }),
         });
 

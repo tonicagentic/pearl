@@ -13,7 +13,8 @@ import {
 import { setPearlLane } from "./lib/lane-state.ts";
 import {
   DEFAULT_MODEL,
-  readClientModelSelection,
+  readClientModelPreference,
+  type ClientModelReasoning,
   type ScannedMessageLike,
 } from "./model-selection.ts";
 
@@ -63,7 +64,7 @@ type AutoSelection = {
 function selectionWithGateway(
   model: string,
   gateway: JsonObject,
-  reasoning: "low" | "medium" = "low",
+  reasoning: ClientModelReasoning = "low",
 ): AutoSelection {
   return {
     model,
@@ -241,7 +242,7 @@ export function latestUserText(
   return "";
 }
 
-function gatewayPolicyForPinnedModel(model: string) {
+export function gatewayPolicyForPinnedModel(model: string) {
   // Mini, Small, and Ultramarine lack a reliable US zone pin in the catalog.
   if (
     model === PEARL_ROUTINE_MODEL ||
@@ -253,8 +254,11 @@ function gatewayPolicyForPinnedModel(model: string) {
   return { ...GATEWAY_PROVIDER_OPTIONS };
 }
 
-function pinnedSelection(model: string) {
-  return selectionWithGateway(model, gatewayPolicyForPinnedModel(model));
+function pinnedSelection(
+  model: string,
+  reasoning: ClientModelReasoning = "low",
+) {
+  return selectionWithGateway(model, gatewayPolicyForPinnedModel(model), reasoning);
 }
 
 /**
@@ -276,10 +280,10 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
     return pinnedSelection(override);
   }
 
-  const pinned = readClientModelSelection(messages);
+  const pinned = readClientModelPreference(messages);
   if (pinned) {
     setPearlLane(null);
-    return pinnedSelection(pinned);
+    return pinnedSelection(pinned.model, pinned.reasoning);
   }
 
   return evaluatePearlAuto(ctx);
@@ -292,8 +296,8 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
 export function resolvePinnedModelForStep(messages: ScannedMessageLike) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
   if (override) return pinnedSelection(override);
-  const pinned = readClientModelSelection(messages);
-  if (pinned) return pinnedSelection(pinned);
+  const pinned = readClientModelPreference(messages);
+  if (pinned) return pinnedSelection(pinned.model, pinned.reasoning);
   // Missing / auto marker → Auto would route; tests that hit this expect
   // DEFAULT_MODEL, the open-weight baseline subagents use.
   return pinnedSelection(DEFAULT_MODEL);

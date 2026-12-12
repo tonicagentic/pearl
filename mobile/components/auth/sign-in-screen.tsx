@@ -23,6 +23,10 @@ import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
+import {
+  usePearlCardBackground,
+  usePearlScreenBackground,
+} from "@/src/navigation-theme";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   isAppleSignInAvailable,
@@ -87,9 +91,8 @@ export function SignInScreen({
   /** Pushed `/sign-in/email` route — native liquid-glass back + swipe-to-pop. */
   const isStackEmail = variant === "email";
 
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
+  const backgroundColor = usePearlScreenBackground();
+  const cardBackground = usePearlCardBackground();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -388,7 +391,7 @@ export function SignInScreen({
   if (showingGate) {
     return (
       <SafeAreaView
-        className="absolute inset-0 bg-background"
+        style={{ flex: 1, backgroundColor }}
         edges={["top", "left", "right", "bottom"]}
         pointerEvents={handOffActive ? "none" : "auto"}
       >
@@ -456,8 +459,8 @@ export function SignInScreen({
                     ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
                     : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
                 }
-                cornerRadius={14}
-                style={{ width: "100%", height: 52 }}
+                cornerRadius={27}
+                style={{ width: "100%", height: 54 }}
                 onPress={() => {
                   if (busy || handOffActive) return;
                   void signInWithApple(ctaFrameRef.current);
@@ -468,6 +471,7 @@ export function SignInScreen({
               <Button
                 label="Continue with Google"
                 variant="secondary"
+                style={{ backgroundColor: cardBackground }}
                 loading={busy}
                 disabled={busy || handOffActive}
                 onPress={() => void signInWithGoogle(ctaFrameRef.current)}
@@ -476,6 +480,11 @@ export function SignInScreen({
             <Button
               label="Continue with Email"
               variant={appleAvailable || googleAvailable ? "secondary" : "primary"}
+              style={
+                appleAvailable || googleAvailable
+                  ? { backgroundColor: cardBackground }
+                  : undefined
+              }
               disabled={busy || handOffActive}
               onPress={goToEmail}
             />
@@ -520,7 +529,7 @@ export function SignInScreen({
 
   return (
     <SafeAreaView
-      className="absolute inset-0 bg-background"
+      style={{ flex: 1, backgroundColor }}
       // Stack email: top inset comes from the transparent header.
       // Leave bottom to KeyboardAvoidingView so Continue stays above the keyboard.
       edges={isStackEmail ? ["left", "right"] : ["top", "left", "right"]}

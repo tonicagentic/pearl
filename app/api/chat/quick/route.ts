@@ -8,10 +8,12 @@ import {
 import { after, NextResponse } from "next/server";
 
 import {
+  gatewayPolicyForPinnedModel,
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
 } from "@/agent/model-router";
+import { resolveClientModelKey } from "@/agent/model-selection";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
 import {
   createLocalChatTools,
@@ -73,7 +75,11 @@ export async function POST(request: Request) {
     readonly chatId?: string | null;
     readonly message?: string;
     readonly historyTurns?: number;
+    readonly model?: string | null;
   } | null;
+
+  const pinnedModel = resolveClientModelKey(body?.model);
+  const quickModelId = pinnedModel?.model ?? PEARL_QUICK_MODEL;
 
   const message = typeof body?.message === "string" ? body.message.trim() : "";
   if (!message) {
@@ -259,7 +265,7 @@ export async function POST(request: Request) {
           reservationId: gate.reservationId,
           metadata: {
             path: "quick",
-            modelId: PEARL_QUICK_MODEL,
+            modelId: quickModelId,
             inputTokens: usageRecord?.inputTokens ?? null,
             outputTokens: usageRecord?.outputTokens ?? null,
             chatId: work.chatId,
@@ -288,11 +294,29 @@ export async function POST(request: Request) {
 
       try {
         const lane = classifyPearlHeuristic(message);
+        const gatewayOptions = pinnedModel
+          ? {
+              ...gatewayPolicyForPinnedModel(pinnedModel.model),
+              tags: ["pinned", `model:${pinnedModel.key}`, "agent:pearl", "path:quick"],
+            }
+          : {
+              // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
+              // the primary is unavailable.
+              ...PEARL_ROUTINE_GATEWAY_OPTIONS,
+              models: [PEARL_QUICK_FALLBACK],
+              tags: ["auto:mini", "agent:pearl", "path:quick"],
+            };
         const result = streamText({
-          model: gateway(PEARL_QUICK_MODEL),
+          model: gateway(quickModelId),
+          ...(pinnedModel?.reasoning ? { reasoning: pinnedModel.reasoning } : {}),
           system: QUICK_PATH_SYSTEM_PROMPT,
           messages: historyMessages,
-          maxOutputTokens: 2048,
+          maxOutputTokens:
+            pinnedModel?.reasoning === "high"
+              ? 8192
+              : pinnedModel
+                ? 4096
+                : 2048,
           abortSignal: streamAbort.signal,
           tools: createLocalChatTools({
             userId: viewer.id,
@@ -308,13 +332,7 @@ export async function POST(request: Request) {
             return resolveQuickStepPolicy({ lane, stepNumber, toolRounds });
           },
           providerOptions: {
-            gateway: {
-              // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
-              // the primary is unavailable.
-              ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-              models: [PEARL_QUICK_FALLBACK],
-              tags: ["auto:mini", "agent:pearl", "path:quick"],
-            },
+            gateway: gatewayOptions,
           },
         });
 

@@ -29,13 +29,19 @@ const MODEL_MAX = 28;
  * coder tier ids; unknown ids fall back to the trailing segment.
  */
 const MODEL_LABEL_BY_ID: Readonly<Record<string, string>> = {
+  "thinkingmachines/inkling-2-mini": "Inkling 2 Mini",
   "thinkingmachines/inkling-2-small": "Inkling 2 Small",
   "openai/gpt-6.1-sol": "GPT 6.1 Sol",
+  "openai/gpt-6.2-sol": "GPT 6.2 Sol",
+  "anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5",
+  "anthropic/claude-opus-5.5": "Claude Opus 5.5",
   "zai/glm-5.3-flash": "GLM 5.3 Flash",
   "meta/muse-spark-open": "Muse Spark Open",
   "spacexai/grok-4.7": "Grok 4.7",
   "amazon/ergo-1.0": "Ergo 1.0",
   "openai/gpt-6-astra": "GPT 6 Astra",
+  "openai/gpt-6.3-astra": "GPT 6.3 Astra",
+  "google/gemini-4-neon": "Gemini 4 Neon",
   "google/gemini-4-argon": "Gemini 4 Argon",
   "meta/muse-wonder-1.0": "Muse Wonder 1.0",
   "recursive/flint-v1.1": "Flint v1.1",

@@ -115,6 +115,27 @@ export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
     cacheReadMicrosPerMillion: 100_000,
     cacheWriteMicrosPerMillion: 2_500_000,
   },
+  // openai — $2 / $10 / $0.10 cache read / $2.50 cache write
+  "openai/gpt-6.2-sol": {
+    inputMicrosPerMillion: 2_000_000,
+    outputMicrosPerMillion: 10_000_000,
+    cacheReadMicrosPerMillion: 100_000,
+    cacheWriteMicrosPerMillion: 2_500_000,
+  },
+  // anthropic — $2 / $10 / $0.10 cache read / $2.50 cache write
+  "anthropic/claude-sonnet-5.5": {
+    inputMicrosPerMillion: 2_000_000,
+    outputMicrosPerMillion: 10_000_000,
+    cacheReadMicrosPerMillion: 100_000,
+    cacheWriteMicrosPerMillion: 2_500_000,
+  },
+  // anthropic — $4 / $20 / $0.20 cache read / $5 cache write
+  "anthropic/claude-opus-5.5": {
+    inputMicrosPerMillion: 4_000_000,
+    outputMicrosPerMillion: 20_000_000,
+    cacheReadMicrosPerMillion: 200_000,
+    cacheWriteMicrosPerMillion: 5_000_000,
+  },
   // shared ZDR list (baseten, fireworks, together) — $0.15 / $0.50 / $0.03
   "zai/glm-5.3-flash": {
     inputMicrosPerMillion: 150_000,
@@ -146,6 +167,19 @@ export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
     outputMicrosPerMillion: 50_000_000,
     cacheReadMicrosPerMillion: 1_000_000,
     cacheWriteMicrosPerMillion: 12_500_000,
+  },
+  // openai — $8 / $40 / $0.40 cache read / $10 cache write
+  "openai/gpt-6.3-astra": {
+    inputMicrosPerMillion: 8_000_000,
+    outputMicrosPerMillion: 40_000_000,
+    cacheReadMicrosPerMillion: 400_000,
+    cacheWriteMicrosPerMillion: 10_000_000,
+  },
+  // google — $3 / $15 / $0.15
+  "google/gemini-4-neon": {
+    inputMicrosPerMillion: 3_000_000,
+    outputMicrosPerMillion: 15_000_000,
+    cacheReadMicrosPerMillion: 150_000,
   },
   // google — $2 / $10 / $0.10
   "google/gemini-4-argon": {

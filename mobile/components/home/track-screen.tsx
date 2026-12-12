@@ -1,16 +1,50 @@
+import { useCallback } from "react";
 import { View } from "react-native";
+import { usePathname } from "expo-router";
+import { useAui } from "@assistant-ui/react-native";
 import { useCSSVariable } from "uniwind";
 
 import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import { HomeOverviewProvider, useHomeOverview } from "@/components/home/home-overview-context";
-import { HOME_TAB_BAR_ROW, HomeTabBar } from "@/components/home/home-tab-bar";
-import { NewChatWelcome } from "@/components/home/home-new-chat-welcome";
+import {
+  HOME_TAB_BAR_ROW,
+  HomeTabBar,
+  tabBarInsetForPath,
+} from "@/components/home/home-tab-bar";
+import {
+  JobExamplesWelcome,
+  NewChatWelcome,
+} from "@/components/home/home-new-chat-welcome";
 
-/** Empty-chat welcome inside the thread. Hubs live beside the thread. */
+function useSendEmptyStatePrompt(): (prompt: string) => void {
+  const aui = useAui();
+  return useCallback(
+    (prompt: string) => {
+      aui.composer.setText(prompt);
+      aui.composer.send();
+    },
+    [aui],
+  );
+}
+
+/** Quick chat empty state inside the thread. Hubs live beside the thread. */
 export function ChatEmptyOverview() {
-  // Composer (~72) plus the tab row, so the greeting sits above both.
-  return <NewChatWelcome bottomInset={HOME_TAB_BAR_ROW + 88} />;
+  const pathname = usePathname();
+  const sendPrompt = useSendEmptyStatePrompt();
+  // Composer (~72–88) plus the tab row when on Home.
+  return (
+    <NewChatWelcome
+      bottomInset={tabBarInsetForPath(pathname) + 88}
+      onSendPrompt={sendPrompt}
+    />
+  );
+}
+
+/** Durable job chat empty state: only persistent Job prompt examples. */
+export function DurableJobEmptyOverview() {
+  const sendPrompt = useSendEmptyStatePrompt();
+  return <JobExamplesWelcome bottomInset={88} onSendPrompt={sendPrompt} />;
 }
 
 /**

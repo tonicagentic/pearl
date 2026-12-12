@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useAuth } from "@/src/auth";
+import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /**
  * In-app password reset when opened with ?token= (deep link or manual).
@@ -29,6 +30,7 @@ export default function ResetPasswordRoute() {
   const linkError = Array.isArray(errorParam) ? errorParam[0] : errorParam;
 
   const { resetPassword, signInState, signInError } = useAuth();
+  const backgroundColor = usePearlScreenBackground();
 
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -65,7 +67,7 @@ export default function ResetPasswordRoute() {
     return (
       <>
         <ObserveInteractiveMarker />
-        <SafeAreaView className="absolute inset-0 bg-background">
+        <SafeAreaView style={{ flex: 1, backgroundColor }}>
           <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
           <View className="flex-1 justify-center gap-3.5 px-6">
             <Text variant="display" className="text-center tracking-tight">
@@ -89,7 +91,7 @@ export default function ResetPasswordRoute() {
     return (
       <>
         <ObserveInteractiveMarker />
-        <SafeAreaView className="absolute inset-0 bg-background">
+        <SafeAreaView style={{ flex: 1, backgroundColor }}>
           <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
           <View className="flex-1 justify-center gap-3.5 px-6">
             <Text variant="display" className="text-center tracking-tight">
@@ -111,7 +113,7 @@ export default function ResetPasswordRoute() {
   return (
     <>
       <ObserveInteractiveMarker />
-      <SafeAreaView className="absolute inset-0 bg-background">
+      <SafeAreaView style={{ flex: 1, backgroundColor }}>
         <Stack.Screen options={{ title: "Reset password", headerShown: true }} />
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}

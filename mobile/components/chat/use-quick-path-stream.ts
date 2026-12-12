@@ -164,7 +164,8 @@ export function useQuickPathStream({
     }: RunQuickPathInput): Promise<RunQuickPathOutcome> => {
       const activeStore = ctx.store;
       const hasEveSession = Boolean(activeStore.snapshot.session);
-      const pinned = getModelSelection() !== DEFAULT_MODEL_KEY;
+      const selectedModel = getModelSelection();
+      const pinned = selectedModel !== DEFAULT_MODEL_KEY;
       if (
         !canUseQuickPath({
           text: turn.text,
@@ -213,6 +214,7 @@ export function useQuickPathStream({
           body: JSON.stringify({
             chatId: originChatId,
             message: turn.text.trim(),
+            ...(pinned ? { model: selectedModel } : {}),
             ...(ctx.slowLink
               ? { historyTurns: QUICK_PATH_MODEL_HISTORY_TURNS_SLOW }
               : {}),

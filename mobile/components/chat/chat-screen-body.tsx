@@ -11,7 +11,11 @@ import { EveAuthorization } from "@/components/assistant-ui/elements/authorizati
 import { SubagentRunsProvider } from "@/components/assistant-ui/elements/task-card.aui";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { SubagentTranscriptSheet } from "@/components/assistant-ui/elements/subagent-transcript-sheet";
-import { ChatEmptyOverview } from "@/components/home/track-screen";
+import {
+  ChatEmptyOverview,
+  DurableJobEmptyOverview,
+} from "@/components/home/track-screen";
+import type { ChatLane } from "@/src/chat/chat-lane";
 import {
   ComputerPanel,
   type ComputerEditableOpen,
@@ -36,8 +40,13 @@ import {
 } from "@/src/subagent-inspect-context";
 
 const COMPUTER_SHEET_SNAP_POINTS = ["92%"] as const;
+const QUICK_THREAD_COMPONENTS = { Welcome: ChatEmptyOverview } as const;
+const DURABLE_THREAD_COMPONENTS = {
+  Welcome: DurableJobEmptyOverview,
+} as const;
 
 export type ChatScreenBodyProps = {
+  readonly lane: ChatLane;
   readonly billingReady: boolean;
   readonly markBillingReady: () => void;
   readonly events: readonly unknown[];
@@ -86,6 +95,7 @@ export type ChatScreenBodyProps = {
 /** Runtime providers, thread, computer sheet, and chat overlays. */
 export function ChatScreenBody(props: ChatScreenBodyProps) {
   const {
+    lane,
     billingReady,
     markBillingReady,
     events,
@@ -137,7 +147,11 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     conversationId={activeChatId}
                     contentPaddingTop={embeddedContentPaddingTop}
                     focusNewChatKey={newChatEntry}
-                    components={{ Welcome: ChatEmptyOverview }}
+                    components={
+                      lane === "durable"
+                        ? DURABLE_THREAD_COMPONENTS
+                        : QUICK_THREAD_COMPONENTS
+                    }
                     notice={notice}
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}

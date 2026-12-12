@@ -450,6 +450,7 @@ export function ChatScreen({
 
   const body = (
     <ChatScreenBody
+      lane={lane}
       billingReady={billingReady}
       markBillingReady={markBillingReady}
       events={events}

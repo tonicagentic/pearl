@@ -19,6 +19,7 @@ import {
   COMPOSER_MINIMIZED_BOTTOM_GAP,
   COMPOSER_MINIMIZED_EDGE,
   COMPOSER_MORPH_RANGE,
+  COMPOSER_ROW_GAP,
   COMPOSER_SHADOW_DARK,
   COMPOSER_SHADOW_LIGHT,
   COMPOSER_SHELL_PAD_X,
@@ -43,6 +44,7 @@ import {
   WaitingActionCard,
   type WaitingAction,
 } from "@/components/assistant-ui/elements/waiting-action-card";
+import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
@@ -81,6 +83,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, {
   Extrapolation,
   interpolate,
+  runOnJS,
+  useAnimatedReaction,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -289,6 +293,27 @@ const Composer: FC<{
   // Transparency is actually on.
   const [reducedTransparency, setReducedTransparency] = useState(false);
   const [preparingAttachment, setPreparingAttachment] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(() =>
+    KeyboardController.isVisible(),
+  );
+  const applyComposerOpen = useCallback((open: boolean) => {
+    setComposerOpen(open);
+  }, []);
+  useAnimatedReaction(
+    () =>
+      Platform.OS === "ios"
+        ? composerChromeProgress(
+            keyboardHeight?.value ?? 0,
+            chromeApi?.stickyExpanded.value ?? 0,
+            keyboardSpan?.value ?? COMPOSER_MORPH_RANGE,
+            chromeApi?.textExpanded.value ?? 0,
+          ) > 0.45
+        : true,
+    (open, previous) => {
+      if (open === previous) return;
+      runOnJS(applyComposerOpen)(open);
+    },
+  );
   const [mentionMenu, setMentionMenu] = useState<MentionMenuState>({
     open: false,
     query: "",
@@ -455,6 +480,28 @@ const Composer: FC<{
     };
   });
 
+  // Model switcher appears only in the composer open state; collapsed capsule
+  // stays compact and lets taps go straight to the text field.
+  const modelPickerStyle = useAnimatedStyle(() => {
+    const progress = composerChromeProgress(
+      keyboardHeight?.value ?? 0,
+      chromeApi?.stickyExpanded.value ?? 0,
+      keyboardSpan?.value ?? COMPOSER_MORPH_RANGE,
+      chromeApi?.textExpanded.value ?? 0,
+    );
+    return {
+      opacity: interpolate(progress, [0.5, 1], [0, 1], Extrapolation.CLAMP),
+      maxWidth: interpolate(progress, [0.45, 1], [0, 184], Extrapolation.CLAMP),
+      marginLeft: interpolate(
+        progress,
+        [0.45, 1],
+        [0, COMPOSER_ROW_GAP],
+        Extrapolation.CLAMP,
+      ),
+      overflow: "hidden" as const,
+    };
+  });
+
   const inputFrameStyle = useAnimatedStyle(() => {
     const progress = composerChromeProgress(
       keyboardHeight?.value ?? 0,
@@ -586,6 +633,7 @@ const Composer: FC<{
                     onPreparingChange={setPreparingAttachment}
                     conversationId={conversationId}
                   />
+                  <ComposerModelPicker disabled={preparingAttachment} />
                   <ComposerRemoteAgentPicker disabled={preparingAttachment} />
                 </View>
                 {trailing}
@@ -679,6 +727,16 @@ const Composer: FC<{
                         onPreparingChange={setPreparingAttachment}
                         conversationId={conversationId}
                       />
+                      <Animated.View
+                        style={modelPickerStyle}
+                        pointerEvents={composerOpen ? "box-none" : "none"}
+                        accessibilityElementsHidden={!composerOpen}
+                        importantForAccessibility={
+                          composerOpen ? "auto" : "no-hide-descendants"
+                        }
+                      >
+                        <ComposerModelPicker disabled={preparingAttachment} />
+                      </Animated.View>
                       <ComposerRemoteAgentPicker
                         disabled={preparingAttachment}
                       />

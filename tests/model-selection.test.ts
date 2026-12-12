@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_MODEL,
   CLIENT_MODEL_KEYS,
+  CLIENT_MODEL_REASONING,
   CLIENT_IMAGE_MODEL_KEYS,
   CLIENT_VECTOR_MODEL_KEYS,
   DEFAULT_IMAGE_MODEL,
@@ -12,8 +13,10 @@ import {
   MODEL_SELECTION_MARKER,
   VECTOR_MODEL_SELECTION_MARKER,
   readClientImageModelSelection,
+  readClientModelPreference,
   readClientModelSelection,
   readClientVectorModelSelection,
+  resolveClientModelKey,
   resolveImageModelForTurn,
   resolveVectorModelForTurn,
 } from "../agent/model-selection.ts";
@@ -64,11 +67,29 @@ describe("readClientModelSelection", () => {
 
   it("rejects keys outside the allowlist", () => {
     expectUndefined([markerMessage("gpt-6-sol")]);
-    expectUndefined([markerMessage("openai/gpt-6.1-sol")]);
+    expectUndefined([markerMessage("openai/gpt-6.2-sol")]);
     expectUndefined([markerMessage("meta/muse-spark-open")]);
     expectUndefined([markerMessage("spacexai/grok-4.7")]);
     expectUndefined([markerMessage("x-proto/hyperion")]);
     expectUndefined([markerMessage("")]);
+  });
+
+  it("resolves reasoning overrides for high-effort models", () => {
+    assert.deepEqual(resolveClientModelKey("gemini-4-neon-high"), {
+      key: "gemini-4-neon-high",
+      model: "google/gemini-4-neon",
+      reasoning: "high",
+    });
+    assert.deepEqual(
+      readClientModelPreference([markerMessage("gemini-4-neon-high")]),
+      {
+        key: "gemini-4-neon-high",
+        model: "google/gemini-4-neon",
+        reasoning: "high",
+      },
+    );
+    assert.equal(resolveClientModelKey(AUTO_MODEL_KEY), undefined);
+    assert.equal(resolveClientModelKey("unknown-model"), undefined);
   });
 
   it("prefers the newest marker message", () => {
@@ -86,7 +107,7 @@ describe("readClientModelSelection", () => {
       {
         role: "assistant",
         kind: "context.instruction",
-        content: '{"eveModelSelection":"gpt-6.1-sol"}',
+        content: '{"eveModelSelection":"gpt-6.2-sol"}',
       },
     ]);
   });
@@ -96,9 +117,9 @@ describe("readClientModelSelection", () => {
       {
         role: "user",
         kind: "user",
-        content: 'I said {"eveModelSelection":"gpt-6.1-sol"} out loud',
+        content: 'I said {"eveModelSelection":"gpt-6.2-sol"} out loud',
       },
-      { role: "user", content: '{"eveModelSelection":"gpt-6.1-sol"}' },
+      { role: "user", content: '{"eveModelSelection":"gpt-6.2-sol"}' },
     ]);
   });
 
@@ -150,6 +171,10 @@ describe("resolvePinnedModelForStep", () => {
     for (const [key, model] of Object.entries(CLIENT_MODEL_KEYS)) {
       const selection = resolvePinnedModelForStep([markerMessage(key)]);
       assert.equal(selection.model, model);
+      assert.equal(
+        selection.reasoning,
+        CLIENT_MODEL_REASONING[key as keyof typeof CLIENT_MODEL_KEYS] ?? "low",
+      );
       assert.equal(gatewayOf(selection).zeroDataRetention, true);
       assert.equal(gatewayOf(selection).disallowPromptTraining, true);
       if (model.startsWith("thinkingmachines/inkling-2-")) {
@@ -210,7 +235,13 @@ describe("composer model lists", () => {
       WEB_SECTIONS.find((section) => section.id === "frontier")?.models.map(
         (model) => model.key,
       ),
-      ["gpt-6-astra", "gemini-4-argon", "muse-wonder-1.0"],
+      [
+        "gpt-6.3-astra",
+        "gemini-4-neon-high",
+        "claude-opus-5.5",
+        "gemini-4-argon",
+        "muse-wonder-1.0",
+      ],
     );
   });
 
@@ -265,7 +296,7 @@ describe("readClientImageModelSelection", () => {
 
   it("ignores chat-model keys sent as image selection", () => {
     assert.equal(
-      readClientImageModelSelection([imageMarkerMessage("gpt-6.1-sol")]),
+      readClientImageModelSelection([imageMarkerMessage("gpt-6.2-sol")]),
       undefined,
     );
   });
@@ -297,7 +328,7 @@ describe("readClientVectorModelSelection", () => {
 
   it("ignores chat and image keys sent as vector selection", () => {
     assert.equal(
-      readClientVectorModelSelection([vectorMarkerMessage("gpt-6.1-sol")]),
+      readClientVectorModelSelection([vectorMarkerMessage("gpt-6.2-sol")]),
       undefined,
     );
     assert.equal(

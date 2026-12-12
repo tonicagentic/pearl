@@ -39,6 +39,12 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
     id: "daily-driver",
     title: "Daily Driver",
     models: [
+      { key: "gpt-6.2-sol", label: "GPT 6.2 Sol", company: "OpenAI" },
+      {
+        key: "claude-sonnet-5.5",
+        label: "Claude Sonnet 5.5",
+        company: "Anthropic",
+      },
       {
         key: "inkling-2-mini",
         label: "Inkling 2 Mini",
@@ -49,7 +55,6 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
         label: "Inkling 2 Small",
         company: "Thinking Machines",
       },
-      { key: "gpt-6.1-sol", label: "GPT 6.1 Sol", company: "OpenAI" },
       {
         key: "glm-5.3-flash",
         label: "GLM 5.3 Flash",
@@ -71,7 +76,17 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
     description:
       "Frontier coding, long-running agents, and advanced computer use.",
     models: [
-      { key: "gpt-6-astra", label: "GPT 6 Astra", company: "OpenAI" },
+      { key: "gpt-6.3-astra", label: "GPT 6.3 Astra", company: "OpenAI" },
+      {
+        key: "gemini-4-neon-high",
+        label: "Gemini 4 Neon High",
+        company: "Google",
+      },
+      {
+        key: "claude-opus-5.5",
+        label: "Claude Opus 5.5",
+        company: "Anthropic",
+      },
       { key: "gemini-4-argon", label: "Gemini 4 Argon", company: "Google" },
       { key: "muse-wonder-1.0", label: "Muse Wonder 1.0", company: "Meta" },
     ],
