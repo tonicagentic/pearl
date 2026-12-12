@@ -50,6 +50,7 @@ export type BuiltinPluginId =
 /** Non-OAuth / dynamic-store / Apple-native account plugins. */
 export type CredentialPluginId =
   | "icloud-calendar"
+  | "apple-reminders"
   | "icloud-contacts"
   | "icloud-mail"
   | "typefully"
@@ -448,15 +449,23 @@ export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [
   {
     id: "icloud-calendar",
     kind: "credential",
-    label: "iCloud Calendar",
-    detail: "Sync Apple Calendar events from iOS or CalDAV",
+    label: "Apple Calendar",
+    detail: "Sync Apple Calendar events from iPhone or iCloud",
     description:
       "Connect your Apple Calendar via on-device iOS sync or an iCloud app-specific password so Pearl can check upcoming events and create new ones with your approval.",
   },
   {
+    id: "apple-reminders",
+    kind: "credential",
+    label: "Apple Reminders",
+    detail: "Sync Apple Reminders lists from your iPhone",
+    description:
+      "Sync Apple Reminders from the Pearl iOS app so Pearl can check due items and create or complete reminders with your approval.",
+  },
+  {
     id: "icloud-contacts",
     kind: "credential",
-    label: "iCloud Contacts",
+    label: "Apple Contacts",
     detail: "Sync Apple Contacts from your iPhone",
     description:
       "Sync Apple Contacts from the Pearl iOS app so Pearl can look up phone numbers, emails, and birthdays when helping you communicate.",
@@ -562,6 +571,7 @@ export const PLUGIN_SECTIONS: readonly PluginSection[] = [
     pluginIds: [
       "calendar",
       "icloud-calendar",
+      "apple-reminders",
       "google-contacts",
       "icloud-contacts",
       "luma",

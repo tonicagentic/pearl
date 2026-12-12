@@ -175,6 +175,20 @@ const BRAND_LOGOS: Partial<Record<PluginMarkId, BrandSpec>> = {
       </>
     ),
   },
+  "apple-reminders": {
+    background: "#FFF3E0",
+    foreground: "#FF9500",
+    render: () => (
+      <>
+        <Circle cx="6.5" cy="7.5" r="1.6" fill="#007AFF" />
+        <Rect x="10" y="6.6" width="8.5" height="1.8" rx="0.9" fill="#1C1C1E" opacity={0.8} />
+        <Circle cx="6.5" cy="12" r="1.6" fill="#FF3B30" />
+        <Rect x="10" y="11.1" width="8.5" height="1.8" rx="0.9" fill="#1C1C1E" opacity={0.8} />
+        <Circle cx="6.5" cy="16.5" r="1.6" fill="#FF9500" />
+        <Rect x="10" y="15.6" width="8.5" height="1.8" rx="0.9" fill="#1C1C1E" opacity={0.8} />
+      </>
+    ),
+  },
   "icloud-drive": {
     background: "#E8F0FE",
     foreground: "#007AFF",

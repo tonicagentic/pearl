@@ -253,6 +253,16 @@ const CREDENTIAL_CAPABILITIES: Partial<
     ],
     needsApproval: ["Create new Apple Calendar events"],
   },
+  "apple-reminders": {
+    canDo: [
+      "List synced Apple Reminders and due dates",
+      "Check overdue and upcoming reminder lists",
+    ],
+    needsApproval: [
+      "Create new Apple Reminders",
+      "Mark Apple Reminders as completed",
+    ],
+  },
   "icloud-contacts": {
     canDo: [
       "Search your synced Apple Contacts by name, email, or phone number",

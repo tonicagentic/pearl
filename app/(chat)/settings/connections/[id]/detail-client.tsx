@@ -67,11 +67,24 @@ export function PluginDetailClient({
         ) : (
           <ConnectionPanel connectionId={plugin.connectionId} />
         )
+      ) : isCredentialPlugin(plugin) && plugin.id === "apple-reminders" ? (
+        <>
+          <StatusCard
+            title="Apple Reminders Sync"
+            body="Enable Apple Reminders sync in the Pearl iOS app under Settings → Connections → Apple Reminders so Pearl can check and manage your lists."
+          />
+          {pluginCapabilities ? (
+            <CapabilitiesCard
+              capabilities={pluginCapabilities}
+              heading="What Pearl can do"
+            />
+          ) : null}
+        </>
       ) : isCredentialPlugin(plugin) && plugin.id === "icloud-contacts" ? (
         <>
           <StatusCard
             title="Apple Contacts Sync"
-            body="Enable Apple Contacts sync in the Pearl iOS app under Settings → Contacts to search your iCloud and on-device contacts."
+            body="Enable Apple Contacts sync in the Pearl iOS app under Settings → Connections → Apple Contacts to search your iCloud and on-device contacts."
           />
           {pluginCapabilities ? (
             <CapabilitiesCard

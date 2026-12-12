@@ -6,19 +6,16 @@ import {
   BellIcon,
   BotIcon,
   Building2Icon,
-  CalendarIcon,
   Code2Icon,
   CoinsIcon,
   LandmarkIcon,
   Link2Icon,
-  ListChecksIcon,
   ListTreeIcon,
   LogOutIcon,
   MoonIcon,
   NotebookPenIcon,
   ShieldCheckIcon,
   SparklesIcon,
-  UsersIcon,
   WalletIcon,
   WrenchIcon,
 } from "lucide-react-native";
@@ -36,6 +33,8 @@ import { getAppVersionDetail } from "@/src/app-version";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
 import { fetchBillingStatus } from "@/src/billing-client";
+import { getConnectionGrants } from "@/src/connections-client";
+import { getCredentialConnections } from "@/src/credentials-client";
 import {
   CAPABILITIES_ENABLED,
   CODER_SETTINGS_ENABLED,
@@ -117,6 +116,16 @@ export function SettingsScreen() {
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: isIos,
   });
+  const connectionGrantsQuery = useQuery({
+    queryKey: queryKeys.connectionGrants,
+    queryFn: getConnectionGrants,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const credentialConnectionsQuery = useQuery({
+    queryKey: queryKeys.credentialConnections,
+    queryFn: getCredentialConnections,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
   const usageQuery = useQuery({
     queryKey: queryKeys.usageSummary,
     queryFn: () => fetchUsageSummary(),
@@ -163,16 +172,27 @@ export function SettingsScreen() {
     usageQuery.data ?? null,
   );
 
-  const appleSources = appleSyncQuery.data?.sources ?? null;
-  const appleCalendarDetail = appleSources?.calendar.enabled
-    ? `Synced · ${appleSources.calendar.itemCount} event${appleSources.calendar.itemCount === 1 ? "" : "s"}`
-    : "Not connected";
-  const appleRemindersDetail = appleSources?.reminders.enabled
-    ? `Synced · ${appleSources.reminders.itemCount} reminder${appleSources.reminders.itemCount === 1 ? "" : "s"}`
-    : "Not connected";
-  const appleContactsDetail = appleSources?.contacts.enabled
-    ? `Synced · ${appleSources.contacts.itemCount} contact${appleSources.contacts.itemCount === 1 ? "" : "s"}`
-    : "Not connected";
+  const connectionsDetail = (() => {
+    const grantsLoaded = connectionGrantsQuery.data !== undefined;
+    const credsLoaded = credentialConnectionsQuery.data !== undefined;
+    const appleLoaded = !isIos || appleSyncQuery.data !== undefined;
+    if (!grantsLoaded && !credsLoaded && !appleLoaded) return "Manage accounts";
+
+    const oauthCount = (connectionGrantsQuery.data ?? []).filter(
+      (grant) => grant.status === "connected",
+    ).length;
+    const credCount = (credentialConnectionsQuery.data ?? []).filter(
+      (cred) => cred.status === "connected",
+    ).length;
+    const sources = appleSyncQuery.data?.sources;
+    const appleCount = sources
+      ? Number(Boolean(sources.calendar.enabled)) +
+        Number(Boolean(sources.reminders.enabled)) +
+        Number(Boolean(sources.contacts.enabled))
+      : 0;
+    const total = oauthCount + credCount + appleCount;
+    return total > 0 ? `${String(total)} connected` : "Add accounts";
+  })();
   const confirmSignOut = () => {
     const complete = () => {
       // Clear session first, then dismiss the settings page sheet so a
@@ -214,15 +234,6 @@ export function SettingsScreen() {
     "Dark",
     themeDetail,
   );
-  const showAppleCalendar =
-    isIos &&
-    search.matches("Apple Calendar", "iPhone Calendar", "Events", appleCalendarDetail);
-  const showAppleReminders =
-    isIos &&
-    search.matches("Apple Reminders", "iPhone Reminders", "Tasks", appleRemindersDetail);
-  const showAppleContacts =
-    isIos &&
-    search.matches("Apple Contacts", "iPhone Contacts", "Address book", appleContactsDetail);
   const showConnections = search.matches(
     "Connections",
     "Plugins",
@@ -233,6 +244,11 @@ export function SettingsScreen() {
     "Calendar",
     "GitHub",
     "Google",
+    "Apple Calendar",
+    "Apple Reminders",
+    "Apple Contacts",
+    "iCloud",
+    connectionsDetail,
   );
   const showBanking = search.matches(
     "Banking",
@@ -314,8 +330,6 @@ export function SettingsScreen() {
     showMemory ||
     showConnections ||
     showNotifications;
-  const showAppleSection =
-    isIos && (showAppleCalendar || showAppleReminders || showAppleContacts);
   const showMoneySection =
     FINANCES_ENABLED &&
     (showBanking || showBooks || showMoneyTax);
@@ -396,7 +410,7 @@ export function SettingsScreen() {
               <SettingsRow
                 icon={<Icon as={Link2Icon} className="size-5 text-foreground" />}
                 label="Connections"
-                detail="Email, calendar & plugins"
+                detail={connectionsDetail}
                 onPress={() => router.push("/settings/plugins")}
                 showSeparator={showNotifications}
               />
@@ -430,41 +444,6 @@ export function SettingsScreen() {
                     .then((next) => setPushStatus(next))
                     .finally(() => setPushPending(false));
                 }}
-              />
-            ) : null}
-          </Section>
-        ) : null}
-
-        {showAppleSection ? (
-          <Section title="Apple on this iPhone">
-            {showAppleCalendar ? (
-              <SettingsRow
-                icon={
-                  <Icon as={CalendarIcon} className="size-5 text-foreground" />
-                }
-                label="Apple Calendar"
-                detail={appleCalendarDetail}
-                onPress={() => router.push("/settings/calendar")}
-                showSeparator={showAppleReminders || showAppleContacts}
-              />
-            ) : null}
-            {showAppleReminders ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ListChecksIcon} className="size-5 text-foreground" />
-                }
-                label="Apple Reminders"
-                detail={appleRemindersDetail}
-                onPress={() => router.push("/settings/reminders")}
-                showSeparator={showAppleContacts}
-              />
-            ) : null}
-            {showAppleContacts ? (
-              <SettingsRow
-                icon={<Icon as={UsersIcon} className="size-5 text-foreground" />}
-                label="Apple Contacts"
-                detail={appleContactsDetail}
-                onPress={() => router.push("/settings/contacts")}
               />
             ) : null}
           </Section>

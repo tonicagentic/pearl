@@ -60,6 +60,7 @@ const BROWSER_GROUPS: readonly BrowserGroup[] = [
     ids: [
       "calendar",
       "icloud-calendar",
+      "apple-reminders",
       "google-contacts",
       "icloud-contacts",
       "luma",
@@ -124,6 +125,9 @@ function isPluginConnected(
     if (plugin.id === "icloud-calendar") {
       return Boolean(appleSync?.sources?.calendar?.enabled);
     }
+    if (plugin.id === "apple-reminders") {
+      return Boolean(appleSync?.sources?.reminders?.enabled);
+    }
     if (plugin.id === "icloud-contacts") {
       return Boolean(appleSync?.sources?.contacts?.enabled);
     }
@@ -187,6 +191,7 @@ export function ConnectionsBrowserSheet({
           if (
             plugin.kind === "credential" &&
             plugin.id !== "icloud-calendar" &&
+            plugin.id !== "apple-reminders" &&
             plugin.id !== "icloud-contacts"
           ) {
             const cred = credentialsById.get(plugin.id as VaultProviderId);

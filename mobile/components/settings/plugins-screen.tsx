@@ -205,12 +205,26 @@ export function PluginsScreen() {
       entries.push({
         id: "icloud-calendar",
         markId: "icloud-calendar",
-        label: "iCloud Calendar",
+        label: "Apple Calendar",
         subtitle:
           count > 0
-            ? `Apple Calendar · ${count} ${count === 1 ? "event" : "events"}`
-            : "Apple Calendar synced",
+            ? `Synced · ${count} ${count === 1 ? "event" : "events"}`
+            : "Synced on this iPhone",
         route: "/settings/plugins/icloud-calendar",
+      });
+    }
+
+    if (appleSync?.sources?.reminders?.enabled) {
+      const count = appleSync.sources.reminders.itemCount;
+      entries.push({
+        id: "apple-reminders",
+        markId: "apple-reminders",
+        label: "Apple Reminders",
+        subtitle:
+          count > 0
+            ? `Synced · ${count} ${count === 1 ? "reminder" : "reminders"}`
+            : "Synced on this iPhone",
+        route: "/settings/plugins/apple-reminders",
       });
     }
 
@@ -219,11 +233,11 @@ export function PluginsScreen() {
       entries.push({
         id: "icloud-contacts",
         markId: "icloud-contacts",
-        label: "iCloud Contacts",
+        label: "Apple Contacts",
         subtitle:
           count > 0
-            ? `Apple Contacts · ${count} ${count === 1 ? "contact" : "contacts"}`
-            : "Apple Contacts synced",
+            ? `Synced · ${count} ${count === 1 ? "contact" : "contacts"}`
+            : "Synced on this iPhone",
         route: "/settings/plugins/icloud-contacts",
       });
     }

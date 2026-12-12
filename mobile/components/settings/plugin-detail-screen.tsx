@@ -105,6 +105,24 @@ export function PluginDetailScreen({
           )
         ) : isCredentialPlugin(plugin) && plugin.id === "icloud-calendar" ? (
           <CalendarManagePanel />
+        ) : isCredentialPlugin(plugin) && plugin.id === "apple-reminders" ? (
+          <View className="gap-5">
+            <StatusCard
+              title="Apple Reminders Sync"
+              body="Sync your iPhone and iCloud Reminders lists so Pearl can track due items and create or complete reminders with your approval."
+            />
+            <Button
+              variant="primary"
+              label="Manage Apple Reminders"
+              onPress={() => router.push("/settings/reminders")}
+            />
+            {pluginCapabilities ? (
+              <CapabilitiesCard
+                capabilities={pluginCapabilities}
+                heading="What Pearl can do"
+              />
+            ) : null}
+          </View>
         ) : isCredentialPlugin(plugin) && plugin.id === "icloud-contacts" ? (
           <View className="gap-5">
             <StatusCard
