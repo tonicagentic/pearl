@@ -1,8 +1,10 @@
 import { View } from "react-native";
 import { router } from "expo-router";
+import { CalendarIcon } from "lucide-react-native";
 
-import { SettingsButton } from "@/components/ui/settings-form";
-import { Text } from "@/components/ui/text";
+import { Icon } from "@/components/ui/icon";
+import { Section } from "@/components/ui/section";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import { CapabilitiesCard } from "./plugin-status";
 
@@ -10,20 +12,21 @@ export function CalendarManagePanel() {
   const googleCapabilities = capabilitiesForConnection("calendar");
 
   return (
-    <View className="gap-4">
-      <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-        <Text variant="label">Calendar accounts</Text>
-        <Text variant="secondary">
-          Manage Google Calendar from Plugins or Settings.
-        </Text>
-        <SettingsButton label="Manage Calendar"
+    <View className="gap-5">
+      <Section title="Calendar accounts">
+        <SettingsRow
+          icon={
+            <Icon as={CalendarIcon} className="size-5 text-muted-foreground" />
+          }
+          label="Manage Calendar"
+          detail="Connect Google Calendar or Apple Calendar"
           onPress={() => router.push("/settings/calendar")}
         />
-      </View>
+      </Section>
       {googleCapabilities ? (
         <CapabilitiesCard
           capabilities={googleCapabilities}
-          heading="Google Calendar"
+          heading="What Pearl can do"
         />
       ) : null}
     </View>

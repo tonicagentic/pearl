@@ -10,6 +10,7 @@ import { View } from "react-native";
 import { router, usePathname } from "expo-router";
 import {
   ChevronLeftIcon,
+  PlusIcon,
   SearchIcon,
   XIcon,
 } from "lucide-react-native";
@@ -19,6 +20,7 @@ import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import { getPluginById } from "../../../lib/plugins/catalog";
 
 const TITLE_BY_SEGMENT: Record<string, string> = {
   index: "Settings",
@@ -28,7 +30,7 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   memory: "Memory",
   capabilities: "Capabilities",
   skills: "Skills",
-  plugins: "Plugins",
+  plugins: "Connections",
   email: "Email",
   calendar: "Calendar",
   reminders: "Apple Reminders",
@@ -53,11 +55,19 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   shop: "Shop",
 };
 
+export type SettingsHeaderAction = {
+  readonly icon: "plus";
+  readonly accessibilityLabel: string;
+  readonly testID?: string;
+  readonly onPress: () => void;
+};
+
 type SettingsModalChromeValue = {
   readonly searchOpen: boolean;
   readonly setSearchOpen: (open: boolean) => void;
   readonly isIndex: boolean;
   readonly title: string;
+  readonly setHeaderAction: (action: SettingsHeaderAction | null) => void;
 };
 
 const SettingsModalChromeContext =
@@ -85,6 +95,8 @@ export function SettingsModalChromeProvider({
 }) {
   const pathname = usePathname();
   const [searchOpen, setSearchOpenRaw] = useState(false);
+  const [headerAction, setHeaderActionRaw] =
+    useState<SettingsHeaderAction | null>(null);
 
   const { isIndex, title } = useMemo(() => {
     const parts = pathname.split("/").filter(Boolean);
@@ -93,8 +105,14 @@ export function SettingsModalChromeProvider({
     const after =
       settingsIdx >= 0 ? parts.slice(settingsIdx + 1) : parts;
     const segment = after[0] ?? "index";
+    const childSegment = after[1];
     const index = after.length === 0;
+    const pluginLabel =
+      segment === "plugins" && childSegment
+        ? getPluginById(childSegment)?.label
+        : undefined;
     const resolvedTitle =
+      pluginLabel ??
       TITLE_BY_SEGMENT[segment] ??
       (segment.length > 0
         ? segment.charAt(0).toUpperCase() + segment.slice(1)
@@ -113,6 +131,10 @@ export function SettingsModalChromeProvider({
     setSearchOpenRaw(open);
   }, []);
 
+  const setHeaderAction = useCallback((action: SettingsHeaderAction | null) => {
+    setHeaderActionRaw(action);
+  }, []);
+
   // Leaving the index closes search.
   const value = useMemo(
     () => ({
@@ -120,8 +142,9 @@ export function SettingsModalChromeProvider({
       setSearchOpen,
       isIndex,
       title,
+      setHeaderAction,
     }),
-    [isIndex, searchOpen, setSearchOpen, title],
+    [isIndex, searchOpen, setSearchOpen, title, setHeaderAction],
   );
 
   return (
@@ -133,6 +156,7 @@ export function SettingsModalChromeProvider({
           isIndex={isIndex}
           searchOpen={value.searchOpen}
           onToggleSearch={() => setSearchOpen(!value.searchOpen)}
+          headerAction={isIndex ? null : headerAction}
         />
         <View className="flex-1">{children}</View>
       </View>
@@ -146,12 +170,14 @@ function SettingsModalHeader({
   isIndex,
   searchOpen,
   onToggleSearch,
+  headerAction,
 }: {
   readonly title: string;
   readonly canGoBack: boolean;
   readonly isIndex: boolean;
   readonly searchOpen: boolean;
   readonly onToggleSearch: () => void;
+  readonly headerAction: SettingsHeaderAction | null;
 }) {
   // Page sheet already clears the status bar; keep a small pad under the grabber.
   const backgroundColor = usePearlScreenBackground();
@@ -218,6 +244,14 @@ function SettingsModalHeader({
               as={searchOpen ? XIcon : SearchIcon}
               className="size-4 text-foreground"
             />
+          </DrawerGlassButton>
+        ) : headerAction ? (
+          <DrawerGlassButton
+            testID={headerAction.testID}
+            accessibilityLabel={headerAction.accessibilityLabel}
+            onPress={headerAction.onPress}
+          >
+            <Icon as={PlusIcon} className="size-5 text-foreground" />
           </DrawerGlassButton>
         ) : (
           <View

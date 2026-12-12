@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as Linking from "expo-linking";
-import { useQuery } from "@tanstack/react-query";
-import { Pressable, View } from "react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertCircleIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+} from "lucide-react-native";
 
 import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { SettingsButton } from "@/components/ui/settings-form";
+import { Section } from "@/components/ui/section";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import {
@@ -26,6 +34,78 @@ import {
   VercelResourcesSections,
 } from "./plugin-vercel-panel";
 
+const GITHUB_NON_HEADER_SCOPES = new Set(["openid", "offline_access"]);
+
+/** Filter out GitHub OIDC meta-scopes that GitHub's X-OAuth-Scopes never echoes. */
+export function effectiveMissingScopes(
+  grant: ConnectionGrantSummary | null,
+): readonly string[] {
+  const raw = grant?.missingScopes ?? [];
+  if (!grant || raw.length === 0) return [];
+  if (grant.id !== "github") return raw;
+  return raw.filter((scope) => !GITHUB_NON_HEADER_SCOPES.has(scope.toLowerCase()));
+}
+
+function readableAccountName(
+  grant: ConnectionGrantSummary,
+  pluginLabel: string,
+): string {
+  if (grant.github?.login) return `@${grant.github.login}`;
+  if (grant.vercel?.username) {
+    const teams = grant.vercel.teams.length;
+    return teams > 0
+      ? `${grant.vercel.username} · ${teams} ${teams === 1 ? "team" : "teams"}`
+      : grant.vercel.username;
+  }
+  if (grant.accountLabel?.trim()) return grant.accountLabel.trim();
+  return `Your ${pluginLabel} account`;
+}
+
+function attentionMessageForGrant(
+  grant: ConnectionGrantSummary | null,
+  missing: readonly string[],
+): string | null {
+  if (!grant || grant.status !== "connected") return null;
+  if (grant.github) {
+    if (!grant.github.hasRepoScope) {
+      return "Repository access is missing. Update permissions so Pearl can push branches and open draft pull requests.";
+    }
+    const blocked = grant.github.repos.filter((repo) => !repo.canPush);
+    if (blocked.length > 0) {
+      const owners = [
+        ...new Set(
+          blocked.map((repo) => repo.fullName.split("/")[0]!).filter(Boolean),
+        ),
+      ];
+      return `Pearl cannot push in ${owners.join(", ")}. Approve organization access on GitHub, then tap Update permissions.`;
+    }
+  }
+  if (missing.length > 0) {
+    return `Missing permissions: ${missing.join(", ")}. Tap Update permissions to re-authorize.`;
+  }
+  return null;
+}
+
+function confirmDisconnectPrompt(pluginLabel: string): Promise<boolean> {
+  const title = `Disconnect ${pluginLabel}?`;
+  const body = `Pearl will stop accessing your ${pluginLabel} account until you connect it again.`;
+  if (Platform.OS === "web") {
+    return Promise.resolve(
+      typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`),
+    );
+  }
+  return new Promise((resolve) => {
+    Alert.alert(title, body, [
+      { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+      {
+        text: "Disconnect",
+        style: "destructive",
+        onPress: () => resolve(true),
+      },
+    ]);
+  });
+}
+
 export function ConnectionPanel({
   connectionId,
   pluginLabel,
@@ -33,6 +113,7 @@ export function ConnectionPanel({
   readonly connectionId: ConnectionId;
   readonly pluginLabel: string;
 }) {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: queryKeys.connectionGrants,
     queryFn: getConnectionGrants,
@@ -51,16 +132,22 @@ export function ConnectionPanel({
   const capabilities = capabilitiesForConnection(connectionId);
   const connected = grant?.status === "connected";
   const state = grant?.status;
-  // Once the grant is connected, the device code is no longer relevant.
   const userCode = connected ? null : rawUserCode;
+  const missing = effectiveMissingScopes(grant);
+  const attentionMessage = attentionMessageForGrant(grant, missing);
   const error =
     actionError ??
-    (query.error ? queryErrorMessage(query.error, "Could not load grant.") : null);
+    (query.error
+      ? queryErrorMessage(query.error, "Could not load connection.")
+      : null);
 
   const refetch = query.refetch;
   const load = async () => {
     setError(null);
-    await refetch();
+    await Promise.all([
+      refetch(),
+      queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
+    ]);
   };
 
   useEffect(() => {
@@ -109,6 +196,8 @@ export function ConnectionPanel({
 
   const disconnect = async () => {
     if (busy) return;
+    const confirmed = await confirmDisconnectPrompt(pluginLabel);
+    if (!confirmed) return;
     setDisconnecting(true);
     setError(null);
     setUserCode(null);
@@ -126,133 +215,203 @@ export function ConnectionPanel({
     }
   };
 
-  return (
-    <View className="gap-4">
-      <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-        <Text variant="label">Grant</Text>
-        {loading && !grant ? (
-          <LoadingCenter />
-        ) : null}
-        {grant ? (
-          <View className="gap-2">
-            <DetailRow label="Status" value={STATUS_LABEL[grant.status]} />
-            <DetailRow
-              label="Account"
-              value={
-                connected
-                  ? (grant.accountLabel ??
-                    grant.github?.login ??
-                    grant.vercel?.username ??
-                    `Your ${pluginLabel} account`)
-                  : state === "unavailable"
-                    ? "Not available on this deployment"
-                    : "None connected"
-              }
-            />
-            {grant.detail ? (
-              <Text variant="secondary">
-                {grant.detail}
-              </Text>
-            ) : null}
-            {grant.missingScopes && grant.missingScopes.length > 0 ? (
-              <Text variant="secondary" className="text-amber-600">
-                Missing: {grant.missingScopes.join(", ")}
-              </Text>
-            ) : null}
-            {grant.github ? (
-              <Text variant="secondary">
-                GitHub @{grant.github.login}
-                {grant.github.hasRepoScope ? " · repo ok" : " · needs repo"}
-                {grant.github.repos.some((repo) => !repo.canPush)
-                  ? " · some pinned repos blocked"
-                  : ""}
-              </Text>
-            ) : null}
-            {grant.vercel ? (
-              <>
-                <Text variant="secondary">
-                  Vercel {grant.vercel.username}
-                  {grant.vercel.teams.length > 0
-                    ? ` · ${grant.vercel.teams.length} team${grant.vercel.teams.length === 1 ? "" : "s"}`
-                    : " · personal"}
-                </Text>
-                <Text variant="secondary">
-                  Ask Pearl in chat to add another team — Update replaces the
-                  grant with one team.
-                </Text>
-              </>
-            ) : null}
-            {grant.github?.manageUrl ? (
-              <Pressable
-                accessibilityRole="link"
-                onPress={() => void Linking.openURL(grant.github!.manageUrl)}
-              >
-                <Text variant="secondary" tone="default" className="underline">
-                  Authorized OAuth Apps
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+  const statusToneDot = connected
+    ? attentionMessage
+      ? "bg-amber-500"
+      : "bg-emerald-500"
+    : "bg-muted-foreground/40";
 
-        {userCode ? (
-          <View className="gap-1">
+  const statusText = connected
+    ? attentionMessage
+      ? "Needs update"
+      : "Connected"
+    : state
+      ? STATUS_LABEL[state]
+      : "Checking…";
+
+  return (
+    <View className="gap-5">
+      {userCode ? (
+        <SettingsCard>
+          <View className="gap-1 px-4 py-3.5">
             <Text variant="label" weight="semibold" selectable>
               Code: {userCode}
             </Text>
-            <Text variant="secondary">
+            <Text variant="secondary" tone="muted">
               Enter this code on the authorization page if prompted.
             </Text>
           </View>
-        ) : null}
-
-        {error ? (
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
-            {error}
-          </Text>
-        ) : null}
-
-        <View className="gap-2 pt-1">
-          {connected ? (
-            <SettingsButton disabled={busy}
-              label={connecting ? "Opening…" : "Update"}
-              onPress={() => void authorize()}
-            />
-          ) : null}
-          {state !== "connected" && state !== "unavailable" ? (
-            <SettingsButton disabled={busy}
-              label={connecting ? "Opening…" : "Connect"}
-              onPress={() => void authorize()}
-            />
-          ) : null}
-          {state === "connected" || state === "unknown" ? (
-            <SettingsButton destructive
-              disabled={busy}
-              label={disconnecting ? "Disconnecting…" : "Disconnect"}
-              onPress={() => void disconnect()}
-            />
-          ) : null}
-          <SettingsButton disabled={busy || state === "unavailable"}
-            label={loading ? "Checking…" : "Refresh"}
-            onPress={() => void load()}
-          />
-        </View>
-
-        <Text variant="caption">
-          Authorization is stored by Vercel Connect for your signed-in account.
-          Update reopens consent without disconnecting first. Pearl never stores
-          provider tokens in this app.
-        </Text>
-      </View>
-
-      {grant?.github ? <GithubAccessSections github={grant.github} /> : null}
-      {grant?.vercel && connected ? (
-        <>
-          <VercelProjectsSection username={grant.vercel.username} />
-          <VercelResourcesSections username={grant.vercel.username} />
-        </>
+        </SettingsCard>
       ) : null}
-      {connectionId === "expo" && connected ? <ExpoProjectsSection /> : null}
+
+      {error ? (
+        <Text
+          variant="secondary"
+          tone="destructive"
+          accessibilityRole="alert"
+          className="px-1"
+        >
+          {error}
+        </Text>
+      ) : null}
+
+      {attentionMessage ? (
+        <SettingsCard>
+          <View className="flex-row items-start gap-3 px-4 py-3.5">
+            <View className="mt-0.5 size-7 items-center justify-center rounded-full bg-amber-500/15">
+              <Icon as={AlertCircleIcon} className="size-4 text-amber-600" />
+            </View>
+            <View className="min-w-0 flex-1 gap-2">
+              <Text variant="secondary" className="leading-5">
+                {attentionMessage}
+              </Text>
+              <View className="self-start">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  label="Update permissions"
+                  loading={connecting}
+                  loadingLabel="Opening…"
+                  disabled={busy}
+                  onPress={() => void authorize()}
+                />
+              </View>
+            </View>
+          </View>
+        </SettingsCard>
+      ) : null}
+
+      <Section
+        title="Connection"
+        footer={
+          grant?.vercel && connected
+            ? "Ask Pearl in chat to add another Vercel team — updating replaces the grant with one team."
+            : "Connected securely via OAuth. Pull down to refresh status."
+        }
+      >
+        {loading && !grant ? (
+          <View className="py-5">
+            <LoadingCenter />
+          </View>
+        ) : (
+          <View>
+            <View className="flex-row items-center justify-between gap-3 px-4 py-3.5">
+              <Text variant="secondary" tone="muted">
+                Status
+              </Text>
+              <View className="flex-row items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
+                <View className={`size-2 rounded-full ${statusToneDot}`} />
+                <Text variant="caption" weight="medium">
+                  {statusText}
+                </Text>
+              </View>
+            </View>
+
+            {grant && connected ? (
+              <>
+                <View
+                  className="ml-4 bg-border"
+                  style={{ height: StyleSheet.hairlineWidth }}
+                />
+                <DetailRow
+                  label="Account"
+                  value={readableAccountName(grant, pluginLabel)}
+                />
+              </>
+            ) : null}
+
+            {grant?.github?.manageUrl && connected ? (
+              <>
+                <View
+                  className="ml-4 bg-border"
+                  style={{ height: StyleSheet.hairlineWidth }}
+                />
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="Manage organization access on GitHub"
+                  onPress={() => void Linking.openURL(grant.github!.manageUrl)}
+                  className="flex-row items-center justify-between gap-3 px-4 py-3.5 active:bg-muted/50"
+                >
+                  <Text variant="secondary" tone="muted">
+                    Organization access
+                  </Text>
+                  <View className="flex-row items-center gap-1.5">
+                    <Text variant="body" weight="medium">
+                      GitHub OAuth Apps
+                    </Text>
+                    <Icon
+                      as={ExternalLinkIcon}
+                      className="size-3.5 text-muted-foreground"
+                    />
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        )}
+      </Section>
+
+      {state !== "unavailable" ? (
+        connected ? (
+          <View className="flex-row items-center gap-2.5">
+            <Button
+              size="inline"
+              variant="secondary"
+              icon={RefreshCwIcon}
+              label="Update permissions"
+              loading={connecting}
+              loadingLabel="Opening…"
+              disabled={busy}
+              onPress={() => void authorize()}
+              className="flex-1"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Disconnect ${pluginLabel}`}
+              disabled={busy}
+              onPress={() => void disconnect()}
+              className="min-h-11 items-center justify-center rounded-full bg-destructive/10 px-4 active:opacity-80 disabled:opacity-50"
+            >
+              <Text variant="body" weight="medium" tone="destructive">
+                {disconnecting ? "Disconnecting…" : "Disconnect"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : state === "unknown" ? (
+          <View className="flex-row items-center gap-2.5">
+            <Button
+              size="inline"
+              variant="primary"
+              label={`Connect ${pluginLabel}`}
+              loading={connecting}
+              loadingLabel="Opening…"
+              disabled={busy}
+              onPress={() => void authorize()}
+              className="flex-1"
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Disconnect ${pluginLabel}`}
+              disabled={busy}
+              onPress={() => void disconnect()}
+              className="min-h-11 items-center justify-center rounded-full bg-destructive/10 px-4 active:opacity-80 disabled:opacity-50"
+            >
+              <Text variant="body" weight="medium" tone="destructive">
+                {disconnecting ? "Disconnecting…" : "Disconnect"}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Button
+            variant="primary"
+            label={`Connect ${pluginLabel}`}
+            loading={connecting}
+            loadingLabel="Opening…"
+            disabled={busy}
+            onPress={() => void authorize()}
+          />
+        )
+      ) : null}
 
       {capabilities ? (
         <CapabilitiesCard
@@ -264,8 +423,17 @@ export function ConnectionPanel({
           }
         />
       ) : null}
+
+      {grant?.github && connected ? (
+        <GithubAccessSections github={grant.github} />
+      ) : null}
+      {grant?.vercel && connected ? (
+        <>
+          <VercelProjectsSection username={grant.vercel.username} />
+          <VercelResourcesSections username={grant.vercel.username} />
+        </>
+      ) : null}
+      {connectionId === "expo" && connected ? <ExpoProjectsSection /> : null}
     </View>
   );
 }
-
-

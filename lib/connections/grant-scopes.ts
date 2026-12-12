@@ -11,11 +11,33 @@ import {
   SLACK_OAUTH_SCOPES,
 } from "@/lib/connections/oauth-scopes";
 
+/**
+ * Scopes that providers never echo back on token introspection / headers.
+ * GitHub's `X-OAuth-Scopes` header only lists GitHub OAuth scopes (`repo`,
+ * `read:org`, `read:user`, `user:email`), never OIDC meta-scopes (`openid`,
+ * `offline_access`), so checking those produces a permanent false-positive
+ * "missing scopes" warning even right after re-authorizing.
+ */
+const NON_ECHOED_SCOPES: Partial<Record<ConnectionId, ReadonlySet<string>>> = {
+  github: new Set(["openid", "offline_access"]),
+};
+
 /** Scopes Pearl asks for, including empty for providers that use connector defaults. */
 export function requestedScopesFor(id: ConnectionId): readonly string[] {
   const fromParams = connectionTokenParams(id).scopes;
   if (fromParams) return fromParams;
   return [];
+}
+
+/**
+ * Subset of `requestedScopesFor(id)` that can reliably be verified against the
+ * provider's granted-scope header or introspection response.
+ */
+export function verifiableScopesFor(id: ConnectionId): readonly string[] {
+  const requested = requestedScopesFor(id);
+  const ignored = NON_ECHOED_SCOPES[id];
+  if (!ignored) return requested;
+  return requested.filter((scope) => !ignored.has(normalizeScope(scope)));
 }
 
 export function missingFromGranted(

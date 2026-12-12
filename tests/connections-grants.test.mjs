@@ -10,6 +10,7 @@ import {
   GRANT_SCOPE_CATALOGS,
   missingFromGranted,
   requestedScopesFor,
+  verifiableScopesFor,
 } from "../lib/connections/grant-scopes.ts";
 import {
   BETTERSTACK_OAUTH_SCOPES,
@@ -51,6 +52,26 @@ test("missingFromGranted finds compose and repo gaps", () => {
   );
   assert.equal(missingFromGranted(["repo"], undefined), undefined);
   assert.deepEqual(missingFromGranted(["repo"], ["repo", "gist"]), []);
+});
+
+test("verifiableScopesFor ignores GitHub OIDC meta-scopes not returned in X-OAuth-Scopes", () => {
+  const githubVerifiable = verifiableScopesFor("github");
+  assert.equal(githubVerifiable.includes("openid"), false);
+  assert.equal(githubVerifiable.includes("offline_access"), false);
+  assert.ok(githubVerifiable.includes("repo"));
+  assert.deepEqual(
+    missingFromGranted(githubVerifiable, [
+      "repo",
+      "read:org",
+      "read:user",
+      "user:email",
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    missingFromGranted(githubVerifiable, ["read:org", "read:user", "user:email"]),
+    ["repo"],
+  );
 });
 
 test("grant denial copy points at Settings, not the user account", () => {

@@ -1,8 +1,11 @@
 import { useCallback, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { MailIcon } from "lucide-react-native";
 
-import { SettingsButton } from "@/components/ui/settings-form";
+import { Icon } from "@/components/ui/icon";
+import { Section } from "@/components/ui/section";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import {
@@ -51,37 +54,84 @@ export function GmailMailboxSummaryPanel() {
   );
 
   return (
-    <View className="gap-4">
-      <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-        <Text variant="label">
-          Gmail accounts
-        </Text>
-        <Text variant="secondary">
-          {loading && mailboxes == null
-            ? "Loading…"
-            : connectedCount === 0
-              ? "None connected"
-              : `${connectedCount} connected`}
-        </Text>
-        {mailboxes?.map((mailbox) => (
-          <Text key={mailbox.id} variant="body" numberOfLines={1}>
-            {mailbox.nickname?.trim()
-              ? `${mailbox.nickname.trim()} · ${mailbox.emailLabel ?? "Gmail"}`
-              : (mailbox.emailLabel ?? "Gmail account")}
-            {mailbox.status === "connected" && !mailbox.canModify
-              ? " · needs reconnect"
-              : ""}
-          </Text>
-        ))}
+    <View className="gap-5">
+      <Section title="Gmail accounts">
+        {mailboxes && mailboxes.length > 0 ? (
+          mailboxes.map((mailbox) => (
+            <View key={mailbox.id}>
+              <View className="flex-row items-center justify-between gap-3 px-4 py-3">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text variant="body" weight="medium" numberOfLines={1}>
+                    {mailbox.nickname?.trim() ||
+                      mailbox.emailLabel ||
+                      "Gmail account"}
+                  </Text>
+                  {mailbox.nickname?.trim() && mailbox.emailLabel ? (
+                    <Text variant="secondary" tone="muted" numberOfLines={1}>
+                      {mailbox.emailLabel}
+                    </Text>
+                  ) : null}
+                  {mailbox.status === "connected" && !mailbox.canModify ? (
+                    <Text variant="caption" className="text-amber-600">
+                      Reconnect to enable archive and mark-read
+                    </Text>
+                  ) : null}
+                </View>
+                <View
+                  className={`size-2 rounded-full ${
+                    mailbox.status === "connected"
+                      ? mailbox.canModify
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
+                      : "bg-muted-foreground/40"
+                  }`}
+                />
+              </View>
+              <View
+                className="ml-4 bg-border"
+                style={{ height: StyleSheet.hairlineWidth }}
+              />
+            </View>
+          ))
+        ) : (
+          <View className="px-4 py-3.5">
+            <Text variant="secondary" tone="muted">
+              {loading && mailboxes == null
+                ? "Loading…"
+                : "No Gmail accounts connected yet."}
+            </Text>
+            <View
+              className="mt-3 bg-border"
+              style={{ height: StyleSheet.hairlineWidth }}
+            />
+          </View>
+        )}
+
         {error ? (
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
+          <Text
+            variant="secondary"
+            tone="destructive"
+            accessibilityRole="alert"
+            className="px-4 pb-2"
+          >
             {error}
           </Text>
         ) : null}
-        <SettingsButton label="Manage Email"
+
+        <SettingsRow
+          icon={<Icon as={MailIcon} className="size-5 text-muted-foreground" />}
+          label={
+            connectedCount > 0 ? "Manage Gmail accounts" : "Connect Gmail"
+          }
+          detail={
+            connectedCount > 0
+              ? `${connectedCount} ${connectedCount === 1 ? "account" : "accounts"} linked`
+              : "Add one or more Gmail addresses"
+          }
           onPress={() => router.push("/settings/email")}
         />
-      </View>
+      </Section>
+
       {capabilities ? (
         <CapabilitiesCard
           capabilities={capabilities}
@@ -95,4 +145,3 @@ export function GmailMailboxSummaryPanel() {
     </View>
   );
 }
-

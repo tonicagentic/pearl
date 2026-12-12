@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 
+import { Button } from "@/components/ui/button";
 import { LoadingCenter } from "@/components/ui/loading-center";
-import { SettingsButton } from "@/components/ui/settings-form";
+import { Section } from "@/components/ui/section";
 import { Text } from "@/components/ui/text";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
@@ -31,9 +32,8 @@ export function useCatalogLoad<T>(
 }
 
 /**
- * Shared card scaffold for catalog lists: title + count, blurb, optional
- * filter, loading, error + retry, and the "not connected" message.
- * Render `children` only once the catalog is connected.
+ * Shared Section scaffold for catalog lists: section heading + count, blurb,
+ * optional filter, loading, error + retry, and the "not connected" message.
  */
 export function PluginCatalogSection({
   title,
@@ -62,38 +62,54 @@ export function PluginCatalogSection({
   readonly disconnectedMessage?: string;
   readonly children?: ReactNode;
 }) {
+  const heading =
+    count !== undefined && count > 0 ? `${title} · ${count}` : title;
+
   return (
-    <View className="gap-3 rounded-[18px] bg-card px-4 py-4">
-      <Text variant="label">
-        {title}
-        {count !== undefined && count > 0 ? ` · ${count}` : ""}
-      </Text>
-      <Text variant="secondary">{description}</Text>
+    <Section title={heading}>
+      <View className="gap-3 px-4 py-3.5">
+        <Text variant="secondary" tone="muted">
+          {description}
+        </Text>
 
-      {filter?.show ? (
-        <CatalogFilter
-          value={filter.value}
-          onChange={filter.onChange}
-          placeholder={filter.placeholder}
-        />
-      ) : null}
+        {filter?.show ? (
+          <CatalogFilter
+            value={filter.value}
+            onChange={filter.onChange}
+            placeholder={filter.placeholder}
+          />
+        ) : null}
 
-      {loading ? <LoadingCenter /> : null}
+        {loading ? <LoadingCenter /> : null}
 
-      {error ? (
-        <View className="gap-2">
-          <Text variant="secondary" tone="destructive" accessibilityRole="alert">
-            {error}
+        {error ? (
+          <View className="gap-2">
+            <Text
+              variant="secondary"
+              tone="destructive"
+              accessibilityRole="alert"
+            >
+              {error}
+            </Text>
+            <View className="self-start">
+              <Button
+                size="sm"
+                variant="secondary"
+                label="Retry"
+                onPress={onRetry}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        {disconnectedMessage ? (
+          <Text variant="secondary" tone="muted">
+            {disconnectedMessage}
           </Text>
-          <SettingsButton label="Retry" onPress={onRetry} />
-        </View>
-      ) : null}
+        ) : null}
 
-      {disconnectedMessage ? (
-        <Text variant="secondary">{disconnectedMessage}</Text>
-      ) : null}
-
-      {children}
-    </View>
+        {children}
+      </View>
+    </Section>
   );
 }

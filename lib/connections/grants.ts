@@ -27,6 +27,7 @@ import type {
 import {
   missingFromGranted,
   requestedScopesFor,
+  verifiableScopesFor,
 } from "@/lib/connections/grant-scopes";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 import { checkConnectionStatus } from "@/lib/connections/status";
@@ -127,7 +128,10 @@ async function summarizeGrant(
     if (googleScopes.length > 0) grantedScopes = googleScopes;
   }
 
-  const missingScopes = missingFromGranted(requestedScopes, grantedScopes);
+  const missingScopes = missingFromGranted(
+    verifiableScopesFor(id),
+    grantedScopes,
+  );
   const detail = detailForMissing(id, status.detail, missingScopes, github);
 
   return {

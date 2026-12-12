@@ -19,6 +19,7 @@ export function PlatformSheet({
   onClose,
   title,
   headerRight,
+  headerBottom,
   snapPoints = ["half"],
   scrollable = true,
   children,
@@ -27,6 +28,7 @@ export function PlatformSheet({
   readonly onClose: () => void;
   readonly title?: string;
   readonly headerRight?: ReactNode;
+  readonly headerBottom?: ReactNode;
   readonly snapPoints?: SheetSnapPoints;
   readonly scrollable?: boolean;
   readonly children: ReactNode;
@@ -75,6 +77,7 @@ export function PlatformSheet({
           </View>
         </View>
       ) : null}
+      {headerBottom}
       {content}
     </View>
   );

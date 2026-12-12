@@ -1,11 +1,16 @@
+import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Stack } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { AnswersScreen } from "@/components/settings/answers-screen";
 import { ResearchScreen } from "@/components/settings/research-screen";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { CalendarManagePanel } from "@/components/settings/plugins/plugin-calendar-panel";
-import { CoderSandbox, CoderTools } from "@/components/settings/plugins/plugin-coder-panel";
+import {
+  CoderSandbox,
+  CoderTools,
+} from "@/components/settings/plugins/plugin-coder-panel";
 import { ConnectionPanel } from "@/components/settings/plugins/plugin-connection-panel";
 import { GmailMailboxSummaryPanel } from "@/components/settings/plugins/plugin-gmail-panel";
 import {
@@ -14,21 +19,36 @@ import {
 } from "@/components/settings/plugins/plugin-status";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Text } from "@/components/ui/text";
-import {
-  capabilitiesForPlugin,
-} from "../../../lib/plugins/capabilities";
+import { queryKeys } from "@/src/query-client";
+import { capabilitiesForPlugin } from "../../../lib/plugins/capabilities";
 import {
   isConnectablePlugin,
   type PluginMarkId,
   type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
 
-/** Plugin detail: capability copy plus connection actions when applicable. */
+/** Connection & plugin detail: centered hero, live status, and capabilities. */
 export function PluginDetailScreen({
   plugin,
 }: {
   readonly plugin: ResolvedPlugin;
 }) {
+  const queryClient = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.connectionGrants }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
+        queryClient.invalidateQueries({ queryKey: ["plugin-catalog"] }),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [queryClient]);
+
   if (plugin.id === "search") {
     return <AnswersScreen />;
   }
@@ -42,22 +62,28 @@ export function PluginDetailScreen({
   return (
     <>
       <Stack.Screen options={{ title: plugin.label }} />
-      <SheetScaffold>
-        <View className="flex-row items-start gap-4 px-1">
-          <PluginLogo id={plugin.id as PluginMarkId} size={56} />
-          <View className="min-w-0 flex-1 gap-1">
-            <Text variant="title">
+      <SheetScaffold
+        refreshing={refreshing}
+        onRefresh={() => void onRefresh()}
+      >
+        <View className="items-center gap-2.5 px-2 pb-1 pt-2">
+          <PluginLogo id={plugin.id as PluginMarkId} size={64} />
+          <View className="items-center gap-1">
+            <Text variant="title" weight="semibold" className="text-center">
               {plugin.label}
             </Text>
-            <Text variant="body" tone="muted">
+            <Text variant="secondary" tone="muted" className="text-center">
               {plugin.detail}
             </Text>
           </View>
+          <Text
+            variant="secondary"
+            tone="muted"
+            className="mt-0.5 text-center leading-5"
+          >
+            {plugin.description}
+          </Text>
         </View>
-
-        <Text variant="body" className="px-1">
-          {plugin.description}
-        </Text>
 
         {isConnectablePlugin(plugin) && plugin.connectionId === "calendar" ? (
           <CalendarManagePanel />
@@ -92,7 +118,7 @@ export function PluginDetailScreen({
         ) : (
           <StatusCard
             title="Coming soon"
-            body="This plugin is listed for the catalog preview. Connect will appear here when the connector ships."
+            body="This connection is not available yet. Connect will appear here when it ships."
           />
         )}
       </SheetScaffold>
