@@ -28,9 +28,18 @@ export async function POST(request: Request) {
 
       if (body.plaidItemId) {
         const sync = await markPlaidItemReconnected(body.plaidItemId);
-        const classify = await runClassifyAfterLedgerChange(sync, {
-          force: true,
-        });
+        let classify: Awaited<ReturnType<typeof runClassifyAfterLedgerChange>> =
+          null;
+        try {
+          classify = await runClassifyAfterLedgerChange(sync, {
+            force: true,
+          });
+        } catch (classifyErr) {
+          console.error(
+            "[plaid/exchange] post-reconnect classify failed:",
+            classifyErr,
+          );
+        }
         const payload = await buildAccountsPayload();
         return Response.json({
           itemId: body.plaidItemId,
@@ -53,11 +62,21 @@ export async function POST(request: Request) {
         entityId: body.entityId.trim(),
         institutionName: body.institutionName ?? null,
       });
-      // Always classify after link so Spend is not stuck in Uncategorized.
-      const classify = await runClassifyAfterLedgerChange(
-        { added: 1 },
-        { force: true },
-      );
+      // Always classify after link so Spend is not stuck in Uncategorized,
+      // without failing the already-saved bank link if classification errors.
+      let classify: Awaited<ReturnType<typeof runClassifyAfterLedgerChange>> =
+        null;
+      try {
+        classify = await runClassifyAfterLedgerChange(
+          { added: 1 },
+          { force: true },
+        );
+      } catch (classifyErr) {
+        console.error(
+          "[plaid/exchange] post-link classify failed:",
+          classifyErr,
+        );
+      }
       const payload = await buildAccountsPayload();
       return Response.json({ itemId, feeds: payload.feeds, classify });
     } catch (err) {

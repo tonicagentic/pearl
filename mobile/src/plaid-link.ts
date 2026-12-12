@@ -6,27 +6,47 @@ type OpenPlaidLinkInput = {
   onExit?: () => void;
 };
 
-/**
- * Open native Plaid Link when the SDK is linked into this binary.
- * Preview / production builds after adding react-native-plaid-link-sdk need a
- * new EAS build; until then, use sandbox one-click on Connections.
- */
-export async function openPlaidLink(input: OpenPlaidLinkInput): Promise<boolean> {
-  try {
-    // Native module — missing in Expo Go / older binaries.
-    const plaid = require("react-native-plaid-link-sdk") as {
-      create: (config: {
-        token: string;
-        onSuccess: (result: {
-          publicToken: string;
-          metadata?: { institution?: { name?: string } | null };
-        }) => void;
-        onExit: () => void;
-      }) => void;
-      open: () => void;
-    };
+type PlaidLinkSdkV13 = {
+  createPlaidLinkSession?: (config: {
+    token: string;
+    onSuccess: (result: {
+      publicToken: string;
+      metadata?: { institution?: { name?: string } | null };
+    }) => void;
+    onExit: () => void;
+    onEvent: () => void;
+  }) => Promise<{ open: (fullScreen?: boolean) => Promise<void> }>;
+};
 
-    plaid.create({
+const MISSING_NATIVE_MODULE_MESSAGE =
+  "Bank linking needs a Pearl build that includes Plaid. Use Add sandbox bank when PLAID_ENV=sandbox, or install a new preview build.";
+
+/**
+ * Open native Plaid Link via react-native-plaid-link-sdk v13 when the Expo
+ * module is linked into this binary.
+ */
+export async function openPlaidLink(
+  input: OpenPlaidLinkInput,
+): Promise<boolean> {
+  let plaid: PlaidLinkSdkV13;
+  try {
+    // Native Expo module — missing in Expo Go / older binaries.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    plaid = require("react-native-plaid-link-sdk") as PlaidLinkSdkV13;
+  } catch {
+    Alert.alert("Plaid Link", MISSING_NATIVE_MODULE_MESSAGE);
+    input.onExit?.();
+    return false;
+  }
+
+  if (typeof plaid.createPlaidLinkSession !== "function") {
+    Alert.alert("Plaid Link", MISSING_NATIVE_MODULE_MESSAGE);
+    input.onExit?.();
+    return false;
+  }
+
+  try {
+    const session = await plaid.createPlaidLinkSession({
       token: input.linkToken,
       onSuccess: (result) => {
         input.onSuccess(
@@ -35,14 +55,17 @@ export async function openPlaidLink(input: OpenPlaidLinkInput): Promise<boolean>
         );
       },
       onExit: () => input.onExit?.(),
+      onEvent: () => {},
     });
-    plaid.open();
+    await session.open(false);
     return true;
-  } catch {
-    Alert.alert(
-      "Plaid Link",
-      "Bank linking needs a Pearl build that includes Plaid. Use Add sandbox bank when PLAID_ENV=sandbox, or install a new preview build.",
-    );
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : "Could not open Plaid Link.";
+    Alert.alert("Plaid Link", message);
+    input.onExit?.();
     return false;
   }
 }

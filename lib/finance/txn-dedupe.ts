@@ -56,7 +56,7 @@ export async function collapseImportPlaidDuplicates(opts?: {
     where: {
       date: { gte: since },
       plaidTxnId: { not: null },
-      account: { archivedAt: null },
+      account: { isActive: true },
     },
     select: {
       id: true,
