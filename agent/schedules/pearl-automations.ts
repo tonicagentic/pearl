@@ -56,14 +56,10 @@ export default defineDynamicSchedules({
     })
     .strict(),
   scope: byPrincipal,
-  // Model can create/update/delete; UI uses code client / admin tools instead.
-  approval: {
-    create: () => "user-approval",
-    update: () => "user-approval",
-    delete: () => "user-approval",
-    enable: () => "user-approval",
-    disable: () => "user-approval",
-  },
+  // Code-only scheduling: both Chat and the Automations UI go through the
+  // unified *_pearl_automation tools so Vercel Schedules and the Postgres
+  // pearl_automation mirror never diverge.
+  tool: false,
   async auth({ principal, schedule }) {
     const [row] = await db
       .select({

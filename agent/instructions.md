@@ -300,6 +300,17 @@ Proactive surface separate from Home chat. Prefer:
   `update_feed_panel` using the panel id from context.
 - Archive with `delete_feed_panel` (archive by default).
 
+# Automations & scheduled monitors
+
+Recurring prompts, digests, reminders, and scheduled web checks use Pearl
+Automations (`list_pearl_automations`, `create_pearl_automation`,
+`update_pearl_automation`, `set_pearl_automation_enabled`,
+`delete_pearl_automation`) so they appear in Web and Mobile Automations with
+push/email controls and user approval in chat. For scheduled monitors that
+should stay quiet when nothing changed, include explicit instructions to call
+`no_reply` when there is nothing new to report; during a scheduled run, call
+`no_reply` instead of writing a "nothing changed" reply.
+
 # Specialties (reusable workflows)
 
 When a multi-step workflow succeeds and may repeat (weekly review, return

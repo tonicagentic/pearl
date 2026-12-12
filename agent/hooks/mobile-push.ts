@@ -8,6 +8,7 @@ import { listClientAttentionForUser } from "@/lib/db/attention";
 import {
   countWaitingChatsForUser,
   getChatLinkByEveSessionId,
+  markChatRead,
 } from "@/lib/db/queries";
 import {
   claimPushDelivery,
@@ -117,22 +118,68 @@ async function resolveOwnedChat(sessionId: string, principalId: string | null) {
   return chat;
 }
 
+/**
+ * True when a turn completed intentionally without a reply (e.g. via `no_reply`
+ * on a quiet monitor check). Quiet settlements must not send push, email, or
+ * Feed action cards.
+ */
+export function isSilentTurnSettlement(input: {
+  readonly outcome: string;
+  readonly reply?: readonly string[];
+}): boolean {
+  return input.outcome === "completed" && (input.reply?.length ?? 0) === 0;
+}
+
 async function notifyAutomationSettled(input: {
   readonly chatId: string;
   readonly userId: string;
   readonly sessionId: string;
   readonly turnId: string;
   readonly failed: boolean;
+  readonly silent: boolean;
 }): Promise<boolean> {
   const automation = await getAutomationByChatId(input.chatId);
   if (!automation) {
     return false;
   }
 
+  if (input.silent && !input.failed) {
+    try {
+      await markChatRead({ chatId: input.chatId, userId: input.userId });
+    } catch {
+      // Best-effort unread cleanup.
+    }
+    return true;
+  }
+
   const title = automation.name || "Automation";
   const body = input.failed
     ? "Pearl couldn't finish."
     : "Pearl finished.";
+
+  // Surface the run in Feed only when it actually replied or failed.
+  try {
+    const { upsertActionCard } = await import("@/lib/feed/action-cards");
+    await upsertActionCard(input.userId, {
+      source: "automation",
+      title,
+      summary: input.failed
+        ? "Automation run failed — open to review."
+        : "Automation ran — open to review the result.",
+      ctaLabel: "Review run",
+      prompt: `Open the automation run "${title}" (chat ${input.chatId}) and summarize what happened. Continue any follow-ups that still need me.`,
+      payloadJson: {
+        chatId: input.chatId,
+        eveScheduleName: automation.eveScheduleName || null,
+        automationName: title,
+      },
+      chatId: input.chatId,
+      dedupeKey: `automation-run:${input.chatId}`,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+  } catch {
+    // Feed card is best-effort; never fail settlement notifications.
+  }
 
   if (automation.notifyPush) {
     await deliverPush({
@@ -239,14 +286,28 @@ export default defineHook({
         }
 
         const failed = outcome === "failed";
+        const silent = isSilentTurnSettlement({
+          outcome,
+          reply: event.data.reply,
+        });
         const handled = await notifyAutomationSettled({
           chatId: chat.id,
           userId: chat.userId,
           sessionId: ctx.session.id,
           turnId,
           failed,
+          silent,
         });
         if (handled) {
+          return;
+        }
+
+        if (silent && !failed) {
+          try {
+            await markChatRead({ chatId: chat.id, userId: chat.userId });
+          } catch {
+            // Best-effort unread cleanup.
+          }
           return;
         }
 

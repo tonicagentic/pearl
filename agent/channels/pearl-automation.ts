@@ -15,6 +15,8 @@ import { createChat, saveChatSessionState, updateChatTitleForUser } from "@/lib/
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
 
+import { withTrustedAutomationUiAuth } from "../lib/automation-channel-token.ts";
+
 type AutomationTarget = {
   readonly userId: string;
   readonly automationName: string;
@@ -88,7 +90,7 @@ export default defineChannel({
             enabled: fields.enabled,
             expression,
           },
-          { auth },
+          { auth: withTrustedAutomationUiAuth(auth) },
         );
 
         if (result.outcome !== "completed") {
@@ -153,7 +155,7 @@ export default defineChannel({
             eveScheduleName: existing.eveScheduleName,
             enabled: body.enabled,
           },
-          { auth },
+          { auth: withTrustedAutomationUiAuth(auth) },
         );
         if (result.outcome !== "completed") {
           return badRequest("Failed to update automation.");
@@ -214,7 +216,7 @@ export default defineChannel({
             enabled: fields.enabled,
             expression,
           },
-          { auth },
+          { auth: withTrustedAutomationUiAuth(auth) },
         );
         if (result.outcome !== "completed") {
           return badRequest("Failed to update automation.");
@@ -257,7 +259,7 @@ export default defineChannel({
       const result = await invokeTool(
         "delete_pearl_automation",
         { id, eveScheduleName: existing.eveScheduleName },
-        { auth },
+        { auth: withTrustedAutomationUiAuth(auth) },
       );
       if (result.outcome !== "completed") {
         return badRequest("Failed to delete automation.");
@@ -298,6 +300,7 @@ export default defineChannel({
         ...(send.context ?? []),
         `Client context: ${clientContext}`,
         `This turn was started by a Pearl automation named "${automationName}".`,
+        "If this automation's instructions ask to stay silent or only notify when something changed and nothing material changed, call the no_reply tool instead of writing a message.",
       ],
     });
 
@@ -312,28 +315,8 @@ export default defineChannel({
       });
     }
 
-    // Surface the run in Feed so background work is discoverable.
-    try {
-      const { upsertActionCard } = await import("@/lib/feed/action-cards");
-      await upsertActionCard(userId, {
-        source: "automation",
-        title: automationName,
-        summary: "Automation ran — open to review the result.",
-        ctaLabel: "Review run",
-        prompt: `Open the automation run "${automationName}" (chat ${chat.id}) and summarize what happened. Continue any follow-ups that still need me.`,
-        payloadJson: {
-          chatId: chat.id,
-          eveScheduleName: eveScheduleName || null,
-          automationName,
-        },
-        chatId: chat.id,
-        dedupeKey: `automation-run:${chat.id}`,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      });
-    } catch {
-      // Feed card is best-effort; never fail the automation delivery.
-    }
-
+    // Feed action card + push/email notifications are emitted on turn.settled
+    // in agent/hooks/mobile-push.ts so quiet no_reply monitor checks stay silent.
     return delivery;
   },
 });
