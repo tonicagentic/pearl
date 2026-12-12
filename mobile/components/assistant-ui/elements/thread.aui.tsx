@@ -141,6 +141,7 @@ import {
   AccessibilityInfo,
   type FlatList,
   type FlatListProps,
+  Keyboard,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -1045,6 +1046,23 @@ const AndroidWelcome: FC = () => {
 const IosWelcome: FC = () => {
   const keyboardHeight = useContext(KeyboardHeightContext)!;
   const chrome = useComposerChrome();
+  const [keyboardOpen, setKeyboardOpen] = useState(() =>
+    KeyboardController.isVisible(),
+  );
+
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardWillShow", () =>
+      setKeyboardOpen(true),
+    );
+    const hide = Keyboard.addListener("keyboardWillHide", () =>
+      setKeyboardOpen(false),
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   const fadeStyle = useAnimatedStyle(() => ({
     // Fade any custom welcome content before the shrinking viewport moves it.
     opacity: interpolate(keyboardHeight.value, [0, 100], [1, 0], Extrapolation.CLAMP),
@@ -1054,19 +1072,24 @@ const IosWelcome: FC = () => {
     chrome?.collapseNow();
     void KeyboardController.dismiss();
   }, [chrome]);
-  // Flex shell. The welcome is the centered greeting; hubs are siblings.
-  // The greeting fades out while the keyboard is up and does not receive
-  // touches, so a tap on that black field dismisses the composer.
+  // Flex shell: welcome content is interactive & scrollable while the keyboard
+  // is closed; once the keyboard rises, it fades out and yields touches to the
+  // backdrop so tapping dismisses the composer.
   return (
     <View style={{ flex: 1 }}>
-      <Pressable
-        accessible={false}
-        onPress={dismissComposer}
-        style={StyleSheet.absoluteFill}
-      />
-      <Animated.View pointerEvents="none" style={[{ flex: 1 }, fadeStyle]}>
+      <Animated.View
+        pointerEvents={keyboardOpen ? "none" : "box-none"}
+        style={[{ flex: 1 }, fadeStyle]}
+      >
         <WelcomeSlot />
       </Animated.View>
+      {keyboardOpen ? (
+        <Pressable
+          accessible={false}
+          onPress={dismissComposer}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
     </View>
   );
 };

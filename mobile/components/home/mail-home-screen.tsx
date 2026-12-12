@@ -46,7 +46,6 @@ import {
   usePrefetchHomeWalkthroughCompleted,
 } from "@/components/home/home-walkthrough";
 import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
-import { FirstRunCard } from "@/components/home/first-run-card";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
@@ -566,9 +565,6 @@ export function MailHomeScreen() {
                       onJobsTab || onGoalsTab || onMoreTab ? "none" : "flex",
                   }}
                 >
-                  {signedIn && !isAnonymous && chats.length === 0 ? (
-                    <FirstRunCard enabled />
-                  ) : null}
                   <ChatScreen embedded lane="quick" />
                 </View>
                 {onJobsTab || onGoalsTab ? (

@@ -9,6 +9,7 @@ import React from "react";
 
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
+const mockStartNewChatWithMessage = jest.fn();
 
 jest.mock("expo-router", () => ({
   router: {
@@ -39,7 +40,11 @@ jest.mock("@/components/navigation/drawer-context", () => ({
 }));
 
 jest.mock("@/src/chat-context", () => ({
-  useActiveChat: () => ({ newChat: () => {} }),
+  useActiveChat: () => ({
+    newChat: () => {},
+    startNewChatWithMessage: (...args: unknown[]) =>
+      mockStartNewChatWithMessage(...args),
+  }),
 }));
 
 jest.mock("@/src/keyboard-controller", () => ({
@@ -111,6 +116,7 @@ describe("Overview screen UI", () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockNavigate.mockClear();
+    mockStartNewChatWithMessage.mockClear();
     resetHomeOverviewIndex();
     client = createClient();
   });
@@ -128,6 +134,10 @@ describe("Overview screen UI", () => {
     );
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
+    expect(screen.getByText("Connect your email")).toBeTruthy();
+    expect(screen.getByText("Create your first goal")).toBeTruthy();
+    expect(screen.getByText("Connect your bank accounts")).toBeTruthy();
+    expect(screen.getByText("Jobs (persistent threads)")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
@@ -136,6 +146,29 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Active goals")).toBeNull();
     // Unified Tasks view was removed from mobile.
     expect(screen.queryByText("Tasks")).toBeNull();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Connect your email" }),
+    );
+    expect(mockPush).toHaveBeenCalledWith("/settings/email");
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Connect your bank accounts" }),
+    );
+    expect(mockPush).toHaveBeenCalledWith("/settings/money/bank-feeds");
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Start job: I want to add a feature to the mobile app.",
+      }),
+    );
+    expect(mockStartNewChatWithMessage).toHaveBeenCalledWith(
+      "I want to add a feature to the mobile app.",
+    );
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/chat",
+      params: { mode: "job" },
+    });
   });
 
   it("hides the greeting on Jobs and switches to Goals and More", async () => {
