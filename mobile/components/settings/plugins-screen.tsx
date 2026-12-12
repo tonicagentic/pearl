@@ -23,18 +23,35 @@ import { LoadingCenter } from "@/components/ui/loading-center";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import {
   authorizeConnection,
   getConnectionGrants,
   type ConnectionGrantSummary,
   type ConnectionId,
 } from "@/src/connections-client";
+import { getCredentialConnections } from "@/src/credentials-client";
 import { authorizeMailbox } from "@/src/mailboxes-client";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import type {
+  VaultCredentialStatus,
+  VaultProviderId,
+} from "../../../lib/connections/credential-providers";
+import type {
   ConnectablePluginEntry,
   PluginMarkId,
+  ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
+
+type ConnectedEntry = {
+  readonly id: string;
+  readonly markId: PluginMarkId;
+  readonly label: string;
+  readonly subtitle: string;
+  readonly needsAttention?: boolean;
+  readonly attentionText?: string;
+  readonly route: string;
+};
 
 function accountSubtitleForGrant(grant: ConnectionGrantSummary): string {
   if (grant.github?.login) return `@${grant.github.login}`;
@@ -49,27 +66,46 @@ function accountSubtitleForGrant(grant: ConnectionGrantSummary): string {
 }
 
 /**
- * Connections screen: displays only connected accounts, with a header `+`
- * button that opens a searchable browser sheet to explore and add more.
+ * Connections screen: displays only connected accounts (OAuth/MCP, encrypted
+ * credentials, and Apple Sync), with a header `+` button that opens a
+ * searchable browser sheet to explore and add more.
  */
 export function PluginsScreen() {
   const chrome = useSettingsModalChromeOptional();
   const params = useLocalSearchParams<{ browse?: string }>();
   const queryClient = useQueryClient();
-  const query = useQuery({
+
+  const grantsQuery = useQuery({
     queryKey: queryKeys.connectionGrants,
     queryFn: getConnectionGrants,
   });
 
-  const grants = query.data ?? null;
-  const loading = query.isLoading;
-  const refreshing = query.isRefetching;
+  const credentialsQuery = useQuery({
+    queryKey: queryKeys.credentialConnections,
+    queryFn: getCredentialConnections,
+  });
+
+  const appleSyncQuery = useQuery({
+    queryKey: queryKeys.appleSyncStatus,
+    queryFn: fetchAppleSyncStatus,
+  });
+
+  const grants = grantsQuery.data ?? null;
+  const credentials = credentialsQuery.data ?? [];
+  const appleSync = appleSyncQuery.data ?? null;
+  const loading = grantsQuery.isLoading;
+  const refreshing =
+    grantsQuery.isRefetching ||
+    credentialsQuery.isRefetching ||
+    appleSyncQuery.isRefetching;
+
   const [browserOpen, setBrowserOpen] = useState(params.browse === "1");
   useEffect(() => {
     if (params.browse === "1") {
       setBrowserOpen(true);
     }
   }, [params.browse]);
+
   const [connectingId, setConnectingId] = useState<ConnectionId | null>(null);
   const [userCode, setUserCode] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -78,8 +114,8 @@ export function PluginsScreen() {
 
   const error =
     actionError ??
-    (query.error
-      ? queryErrorMessage(query.error, "Could not load connections.")
+    (grantsQuery.error
+      ? queryErrorMessage(grantsQuery.error, "Could not load connections.")
       : null);
 
   useEffect(() => {
@@ -111,10 +147,12 @@ export function PluginsScreen() {
   const refresh = useCallback(async () => {
     setActionError(null);
     await Promise.all([
-      query.refetch(),
+      grantsQuery.refetch(),
+      credentialsQuery.refetch(),
+      appleSyncQuery.refetch(),
       queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
     ]);
-  }, [query, queryClient]);
+  }, [grantsQuery, credentialsQuery, appleSyncQuery, queryClient]);
 
   useOAuthReturnRefresh(waitingForReturn, refresh);
 
@@ -126,10 +164,72 @@ export function PluginsScreen() {
     [grants],
   );
 
-  const connectedGrants = useMemo(
-    () => (grants ?? []).filter((grant) => grant.status === "connected"),
-    [grants],
+  const credentialsById = useMemo(
+    () =>
+      new Map<VaultProviderId, VaultCredentialStatus>(
+        credentials.map((item) => [item.providerId, item]),
+      ),
+    [credentials],
   );
+
+  const connectedEntries = useMemo<readonly ConnectedEntry[]>(() => {
+    const entries: ConnectedEntry[] = [];
+
+    for (const grant of grants ?? []) {
+      if (grant.status !== "connected") continue;
+      const needsScopes = effectiveMissingScopes(grant).length > 0;
+      entries.push({
+        id: grant.id,
+        markId: grant.id as PluginMarkId,
+        label: grant.label,
+        subtitle: accountSubtitleForGrant(grant),
+        needsAttention: needsScopes,
+        attentionText: needsScopes ? "Permissions update available" : undefined,
+        route: `/settings/plugins/${grant.id}`,
+      });
+    }
+
+    for (const cred of credentials) {
+      if (cred.status !== "connected") continue;
+      entries.push({
+        id: cred.providerId,
+        markId: cred.providerId as PluginMarkId,
+        label: cred.label,
+        subtitle: cred.accountLabel?.trim() || "Connected",
+        route: `/settings/plugins/${cred.providerId}`,
+      });
+    }
+
+    if (appleSync?.sources?.calendar?.enabled) {
+      const count = appleSync.sources.calendar.itemCount;
+      entries.push({
+        id: "icloud-calendar",
+        markId: "icloud-calendar",
+        label: "iCloud Calendar",
+        subtitle:
+          count > 0
+            ? `Apple Calendar · ${count} ${count === 1 ? "event" : "events"}`
+            : "Apple Calendar synced",
+        route: "/settings/plugins/icloud-calendar",
+      });
+    }
+
+    if (appleSync?.sources?.contacts?.enabled) {
+      const count = appleSync.sources.contacts.itemCount;
+      entries.push({
+        id: "icloud-contacts",
+        markId: "icloud-contacts",
+        label: "iCloud Contacts",
+        subtitle:
+          count > 0
+            ? `Apple Contacts · ${count} ${count === 1 ? "contact" : "contacts"}`
+            : "Apple Contacts synced",
+        route: "/settings/plugins/icloud-contacts",
+      });
+    }
+
+    return entries;
+  }, [grants, credentials, appleSync]);
 
   const connectPlugin = async (plugin: ConnectablePluginEntry) => {
     if (connectingId) return;
@@ -168,7 +268,7 @@ export function PluginsScreen() {
     }
   };
 
-  const inspectPlugin = (plugin: ConnectablePluginEntry) => {
+  const inspectPlugin = (plugin: ResolvedPlugin) => {
     setBrowserOpen(false);
     router.push(`/settings/plugins/${plugin.id}`);
   };
@@ -210,7 +310,7 @@ export function PluginsScreen() {
             onRetry={() => void refresh()}
             retrying={refreshing}
           />
-        ) : connectedGrants.length === 0 ? (
+        ) : connectedEntries.length === 0 ? (
           <SettingsCard>
             <View className="items-center gap-3 px-6 py-8">
               <View className="size-12 items-center justify-center rounded-full bg-muted">
@@ -228,8 +328,8 @@ export function PluginsScreen() {
                   tone="muted"
                   className="text-center"
                 >
-                  Connect Gmail, Calendar, Drive, GitHub, and more so Pearl can
-                  work with your accounts.
+                  Connect Gmail, Notion, Stripe, GitHub, Shopify, and more so
+                  Pearl can work with your accounts.
                 </Text>
               </View>
               <View className="pt-1">
@@ -246,12 +346,12 @@ export function PluginsScreen() {
         ) : (
           <>
             <Section title="Connected">
-              {connectedGrants.map((grant, index) => (
+              {connectedEntries.map((entry, index) => (
                 <ConnectedRow
-                  key={grant.id}
-                  grant={grant}
-                  showSeparator={index < connectedGrants.length - 1}
-                  onPress={() => router.push(`/settings/plugins/${grant.id}`)}
+                  key={entry.id}
+                  entry={entry}
+                  showSeparator={index < connectedEntries.length - 1}
+                  onPress={() => router.push(entry.route as never)}
                 />
               ))}
             </Section>
@@ -267,6 +367,8 @@ export function PluginsScreen() {
         open={browserOpen}
         onClose={() => setBrowserOpen(false)}
         grantsById={grantsById}
+        credentialsById={credentialsById}
+        appleSync={appleSync}
         connectingId={connectingId}
         userCode={userCode}
         error={actionError}
@@ -278,43 +380,40 @@ export function PluginsScreen() {
 }
 
 function ConnectedRow({
-  grant,
+  entry,
   showSeparator,
   onPress,
 }: {
-  readonly grant: ConnectionGrantSummary;
+  readonly entry: ConnectedEntry;
   readonly showSeparator: boolean;
   readonly onPress: () => void;
 }) {
-  const needsScopes = effectiveMissingScopes(grant).length > 0;
-  const subtitle = accountSubtitleForGrant(grant);
-
   return (
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${grant.label}. ${subtitle}`}
+        accessibilityLabel={`${entry.label}. ${entry.subtitle}`}
         onPress={onPress}
         className="flex-row items-center gap-3 px-4 py-3.5 active:bg-muted/50"
       >
-        <PluginLogo id={grant.id as PluginMarkId} size={38} />
+        <PluginLogo id={entry.markId} size={38} />
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-2">
             <Text variant="label" weight="medium" numberOfLines={1}>
-              {grant.label}
+              {entry.label}
             </Text>
             <View
               className={`size-2 rounded-full ${
-                needsScopes ? "bg-amber-500" : "bg-emerald-500"
+                entry.needsAttention ? "bg-amber-500" : "bg-emerald-500"
               }`}
             />
           </View>
           <Text variant="secondary" tone="muted" numberOfLines={1}>
-            {subtitle}
+            {entry.subtitle}
           </Text>
-          {needsScopes ? (
+          {entry.attentionText ? (
             <Text variant="caption" className="text-amber-600">
-              Permissions update available
+              {entry.attentionText}
             </Text>
           ) : null}
         </View>

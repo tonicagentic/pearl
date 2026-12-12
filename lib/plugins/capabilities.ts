@@ -7,6 +7,7 @@ import type { ConnectionId } from "../connections/catalog";
 import type {
   AccountPluginId,
   BuiltinPluginId,
+  CredentialPluginId,
   MarketplacePluginId,
   TonicPluginId,
 } from "./catalog";
@@ -42,15 +43,58 @@ const CONNECTION_CAPABILITIES: Record<
     ],
     needsApproval: [],
   },
+  docs: {
+    canDo: [
+      "Read Google Docs content and structure",
+      "Search your Google Docs through Drive",
+    ],
+    needsApproval: [
+      "Create a new Google Doc",
+      "Append or edit text inside a Google Doc",
+    ],
+  },
+  sheets: {
+    canDo: [
+      "Read spreadsheet metadata, tabs, and cell values",
+      "Inspect formulas and structured tracker sheets",
+    ],
+    needsApproval: [
+      "Update cell values, formulas, or formatting",
+      "Add, delete, or restructure rows, columns, and sheets",
+    ],
+  },
+  slides: {
+    canDo: [
+      "Read slide titles, text, and speaker notes from Google Slides",
+      "Summarize existing slide decks",
+    ],
+    needsApproval: [
+      "Create a new Google Slides presentation",
+      "Add or modify slides in a deck",
+    ],
+  },
   calendar: {
     canDo: [
       "List your calendars and upcoming events",
       "Search events and read event details",
       "Check open time slots for scheduling",
     ],
-    needsApproval: [
-      "Create calendar events (always asks before adding)",
+    needsApproval: ["Create calendar events (always asks before adding)"],
+  },
+  "google-contacts": {
+    canDo: [
+      "Search people by name, email, or phone number",
+      "Read contact details when drafting messages or planning meetings",
     ],
+    needsApproval: [],
+  },
+  "google-cloud": {
+    canDo: [
+      "List Google Cloud projects you can access",
+      "Inspect enabled GCP APIs and services",
+      "Read recent Cloud Logging entries",
+    ],
+    needsApproval: [],
   },
   github: {
     canDo: [
@@ -69,9 +113,7 @@ const CONNECTION_CAPABILITIES: Record<
       "Inspect deployments and project details",
       "Search Vercel documentation in context",
     ],
-    needsApproval: [
-      "Preview or production deploy with the Coder agent",
-    ],
+    needsApproval: ["Preview or production deploy with the Coder agent"],
   },
   expo: {
     canDo: [
@@ -125,15 +167,160 @@ const CONNECTION_CAPABILITIES: Record<
     ],
     needsApproval: ["Send Outlook mail"],
   },
+  notion: {
+    canDo: [
+      "Search pages, databases, and comments in your Notion workspace",
+      "Fetch full page contents and database records",
+    ],
+    needsApproval: [
+      "Create or update Notion pages and databases",
+      "Post comments or move pages",
+    ],
+  },
+  figma: {
+    canDo: [
+      "Inspect Figma files, frames, components, and variables",
+      "Read design comments and file version history",
+    ],
+    needsApproval: ["Post comments on a Figma file"],
+  },
+  sentry: {
+    canDo: [
+      "List Sentry organizations, projects, releases, and unresolved issues",
+      "Inspect error stack traces, events, and traces",
+    ],
+    needsApproval: [
+      "Resolve, ignore, or assign Sentry issues",
+      "Create or update alerts and projects",
+    ],
+  },
+  stripe: {
+    canDo: [
+      "Inspect customers, balances, invoices, products, and subscriptions",
+      "Search payment intents and Stripe documentation",
+    ],
+    needsApproval: [
+      "Create or modify customers, invoices, payment links, or refunds",
+      "Cancel or update subscriptions",
+    ],
+  },
+  posthog: {
+    canDo: [
+      "List PostHog projects, dashboards, insights, and feature flags",
+      "Inspect experiments, surveys, and error tracking issues",
+    ],
+    needsApproval: [
+      "Create or update feature flags, insights, or dashboards",
+      "Modify experiments or surveys",
+    ],
+  },
+  brex: {
+    canDo: [
+      "Inspect Brex cash accounts, cards, transactions, and budgets",
+      "Review spend summaries and vendor activity",
+    ],
+    needsApproval: [
+      "Initiate payments or transfers",
+      "Modify cards, spend limits, or budgets",
+    ],
+  },
+  resend: {
+    canDo: [
+      "List verified domains, audiences, contacts, and sent email logs",
+      "Inspect email delivery events and broadcasts",
+    ],
+    needsApproval: [
+      "Send transactional emails or broadcasts",
+      "Create or delete domains, audiences, or contacts",
+    ],
+  },
+  docusign: {
+    canDo: [
+      "List DocuSign envelopes and check signature status",
+      "Read envelope recipients and document metadata",
+    ],
+    needsApproval: ["Create or send DocuSign envelopes for signature"],
+  },
 };
 
 const CREDENTIAL_CAPABILITIES: Partial<
-  Record<string, PluginCapabilities>
-> = {};
+  Record<CredentialPluginId, PluginCapabilities>
+> = {
+  "icloud-calendar": {
+    canDo: [
+      "List synced Apple Calendar events and schedules",
+      "Check free/busy times across your Apple calendars",
+    ],
+    needsApproval: ["Create new Apple Calendar events"],
+  },
+  "icloud-contacts": {
+    canDo: [
+      "Search your synced Apple Contacts by name, email, or phone number",
+      "Look up birthdays and company info",
+    ],
+    needsApproval: [],
+  },
+  "icloud-mail": {
+    canDo: [
+      "Search and read messages in your iCloud Mail inbox via IMAP",
+      "Summarize recent iCloud Mail threads",
+    ],
+    needsApproval: ["Send email via iCloud SMTP"],
+  },
+  typefully: {
+    canDo: [
+      "List your Typefully social sets and drafts",
+      "Review scheduled and published posts",
+    ],
+    needsApproval: ["Create, edit, or schedule Typefully drafts"],
+  },
+  luma: {
+    canDo: [
+      "List your Luma events and inspect event details",
+      "Review guest lists and RSVP status",
+    ],
+    needsApproval: ["Create Luma events or send guest invites"],
+  },
+  "apple-developer": {
+    canDo: [
+      "List your App Store Connect apps and bundle IDs",
+      "Inspect TestFlight builds and App Store version review states",
+    ],
+    needsApproval: ["Submit builds or modify App Store metadata"],
+  },
+  shopify: {
+    canDo: [
+      "Inspect your Shopify store profile, products, and inventory",
+      "List and search recent customer orders",
+    ],
+    needsApproval: ["Create or modify products, orders, or refunds"],
+  },
+  ticketmaster: {
+    canDo: [
+      "Search upcoming concerts, sports, and theater events by city or artist",
+      "Inspect venue details, dates, and price ranges",
+    ],
+    needsApproval: [],
+  },
+  "apple-music": {
+    canDo: [
+      "Search the Apple Music catalog for songs, albums, and artists",
+      "List your personal Apple Music library playlists",
+    ],
+    needsApproval: ["Create or modify your Apple Music playlists"],
+  },
+};
 
 const BUILTIN_CAPABILITIES: Partial<
   Record<BuiltinPluginId, PluginCapabilities>
 > = {
+  openalex: {
+    canDo: [
+      "Search over 250M scholarly papers, preprints, and journals",
+      "Inspect citation counts, abstracts, open-access PDFs, and authors",
+    ],
+    needsApproval: [],
+  },
   designer: {
     canDo: [
       "Produce App Store icons and marketing stills",
@@ -173,7 +360,7 @@ export function capabilitiesForPlugin(
     return CONNECTION_CAPABILITIES[id as MarketplaceConnectionId];
   }
   if (id in CREDENTIAL_CAPABILITIES) {
-    return CREDENTIAL_CAPABILITIES[id] ?? null;
+    return CREDENTIAL_CAPABILITIES[id as CredentialPluginId] ?? null;
   }
   if (id in BUILTIN_CAPABILITIES) {
     return BUILTIN_CAPABILITIES[id as BuiltinPluginId] ?? null;

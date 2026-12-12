@@ -236,6 +236,248 @@ const BRAND_LOGOS: Partial<Record<PluginMarkId, BrandSpec>> = {
       />
     ),
   },
+  docs: {
+    background: "#E8F0FE",
+    foreground: "#4285F4",
+    render: (color) => (
+      <>
+        <Rect x="5" y="3.5" width="14" height="17" rx="2" fill={color} />
+        <Path
+          d="M8.5 9h7M8.5 12.5h7M8.5 16h4.5"
+          stroke="#fff"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  slides: {
+    background: "#FEF7E0",
+    foreground: "#F4B400",
+    render: (color) => (
+      <>
+        <Rect x="4" y="4.5" width="16" height="15" rx="2" fill={color} />
+        <Rect x="7.5" y="8" width="9" height="6" rx="1" fill="#fff" />
+        <Path
+          d="M9 16.5h6"
+          stroke="#fff"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  "google-contacts": {
+    background: "#E8F0FE",
+    foreground: "#1A73E8",
+    render: (color) => (
+      <>
+        <Circle cx="12" cy="8.5" r="3.5" fill={color} />
+        <Path
+          d="M5.5 19c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5"
+          fill={color}
+        />
+      </>
+    ),
+  },
+  "google-cloud": {
+    background: "#E8F0FE",
+    foreground: "#4285F4",
+    render: () => (
+      <>
+        <Path
+          d="M15.8 9.2A4.8 4.8 0 0 0 6.7 11a3.6 3.6 0 0 0 .5 7.2h9.2a3.8 3.8 0 0 0-.6-9Z"
+          fill="#4285F4"
+        />
+        <Path
+          d="M12 6.4a4.8 4.8 0 0 1 3.8 2.8A3.8 3.8 0 0 1 19 12.8"
+          stroke="#EA4335"
+          strokeWidth={2}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <Path
+          d="M7.2 18.2h9.2"
+          stroke="#34A853"
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+      </>
+    ),
+  },
+  notion: {
+    background: "#F4F4F5",
+    foreground: "#18181B",
+    render: (color) => (
+      <Path
+        d="M5.5 4.8 15.8 4c.9-.1 1.4.2 1.9.7l1.8 1.5c.3.2.5.6.5 1v11.6c0 .9-.4 1.4-1.4 1.5l-11.2.7c-.8 0-1.3-.2-1.7-.7L4.2 18.4c-.3-.4-.4-.7-.4-1.2V6.3c0-.8.6-1.4 1.7-1.5Zm3.3 4.3v8.4h1.9v-5.3l4.1 5.3h1.8V9.1h-1.8v5.1l-4-5.1H8.8Z"
+        fill={color}
+      />
+    ),
+  },
+  figma: {
+    background: "#F3E8FF",
+    foreground: "#A259FF",
+    render: () => (
+      <>
+        <Path d="M8.5 3.5h3.5v5.5H8.5a2.75 2.75 0 0 1 0-5.5Z" fill="#F24E1E" />
+        <Path d="M12 3.5h3.5a2.75 2.75 0 0 1 0 5.5H12V3.5Z" fill="#FF7262" />
+        <Circle cx="14.75" cy="11.75" r="2.75" fill="#1ABCFE" />
+        <Path d="M8.5 9h3.5v5.5H8.5a2.75 2.75 0 0 1 0-5.5Z" fill="#A259FF" />
+        <Path
+          d="M8.5 14.5H12v2.75a2.75 2.75 0 1 1-3.5-2.75Z"
+          fill="#0ACF83"
+        />
+      </>
+    ),
+  },
+  sentry: {
+    background: "#F3E8FF",
+    foreground: "#362D59",
+    render: (color) => (
+      <Path
+        d="M13.2 4.3c-.5-.9-1.9-.9-2.4 0L3.3 17.4c-.5.9.1 2 1.2 2h3.4c.1-2.5-.9-4.8-2.6-6.5l1.3-2.2c2.5 2.2 4 5.3 4 8.7h2.4c0-4.4-2-8.5-5.3-11.2l1.6-2.8 5.9 10.2h-2.5c0 .7-.1 1.4-.2 2h7c1.1 0 1.7-1.1 1.2-2L13.2 4.3Z"
+        fill={color}
+      />
+    ),
+  },
+  posthog: {
+    background: "#FEF3C7",
+    foreground: "#1D4AFF",
+    render: () => (
+      <>
+        <Rect x="4.5" y="13" width="3.5" height="6.5" rx="1" fill="#F54E00" />
+        <Rect x="10.25" y="9" width="3.5" height="10.5" rx="1" fill="#F9BD2B" />
+        <Rect x="16" y="5" width="3.5" height="14.5" rx="1" fill="#1D4AFF" />
+      </>
+    ),
+  },
+  resend: {
+    background: "#111111",
+    foreground: "#FFFFFF",
+    render: (color) => (
+      <Path
+        d="M6.5 6h6.4c2.6 0 4.3 1.4 4.3 3.7 0 1.8-1 3-2.6 3.5l3.1 4.8h-3.1l-2.7-4.4H9.3V18H6.5V6Zm2.8 2.3v3.2h3.3c1.2 0 1.8-.6 1.8-1.6s-.6-1.6-1.8-1.6H9.3Z"
+        fill={color}
+      />
+    ),
+  },
+  docusign: {
+    background: "#EEF2FF",
+    foreground: "#4C00FF",
+    render: (color) => (
+      <>
+        <Rect x="4" y="4.5" width="16" height="15" rx="2.5" fill={color} />
+        <Path
+          d="M8 12.2 10.8 15l5.4-5.6"
+          stroke="#fff"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </>
+    ),
+  },
+  openalex: {
+    background: "#FEF2F2",
+    foreground: "#DC2626",
+    render: (color) => (
+      <>
+        <Circle cx="12" cy="12" r="7.5" stroke={color} strokeWidth={1.8} fill="none" />
+        <Path
+          d="M8.5 14.5 12 7.5l3.5 7M9.6 12.5h4.8"
+          stroke={color}
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </>
+    ),
+  },
+  "icloud-contacts": {
+    background: "#E8F0FE",
+    foreground: "#007AFF",
+    render: (color) => (
+      <>
+        <Rect x="5" y="4" width="14" height="16" rx="2.5" fill={color} />
+        <Circle cx="12" cy="10" r="2.5" fill="#fff" />
+        <Path d="M8.2 16.5c.7-1.9 2.1-2.8 3.8-2.8s3.1.9 3.8 2.8" fill="#fff" />
+      </>
+    ),
+  },
+  "icloud-mail": {
+    background: "#E0F2FE",
+    foreground: "#0284C7",
+    render: (color) => (
+      <>
+        <Rect x="3.5" y="5.5" width="17" height="13" rx="2.2" fill={color} />
+        <Path
+          d="M5.5 8 12 12.6 18.5 8"
+          stroke="#fff"
+          strokeWidth={1.7}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </>
+    ),
+  },
+  typefully: {
+    background: "#EEF2FF",
+    foreground: "#4F46E5",
+    render: (color) => (
+      <Path
+        d="M18.8 5.2c-4.5.3-8.6 2.8-11 6.7L6 18l6.1-1.8c3.9-2.4 6.4-6.5 6.7-11Zm-9.9 9.7 5.7-5.7"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    ),
+  },
+  luma: {
+    background: "#FFF1F2",
+    foreground: "#E11D48",
+    render: (color) => (
+      <Path
+        d="M12 3.5c.8 4.4 4.1 7.7 8.5 8.5-4.4.8-7.7 4.1-8.5 8.5-.8-4.4-4.1-7.7-8.5-8.5 4.4-.8 7.7-4.1 8.5-8.5Z"
+        fill={color}
+      />
+    ),
+  },
+  "apple-developer": {
+    background: "#E0F2FE",
+    foreground: "#0071E3",
+    render: (color) => (
+      <Path
+        d="M12 4.5 5 18.5h2.6l1.5-3.2h5.8l1.5 3.2H19L12 4.5Zm0 5.1 1.9 4h-3.8l1.9-4Z"
+        fill={color}
+      />
+    ),
+  },
+  ticketmaster: {
+    background: "#E8F0FE",
+    foreground: "#026CDF",
+    render: (color) => (
+      <Path
+        d="M5.5 6.5h13v2.8h-4.9v8.2h-3.2V9.3H5.5V6.5Z"
+        fill={color}
+      />
+    ),
+  },
+  "apple-music": {
+    background: "#FFE4E6",
+    foreground: "#FA243C",
+    render: (color) => (
+      <Path
+        d="M17.5 4.5v10.7a2.6 2.6 0 1 1-1.6-2.4V8.2l-6.4 1.5v6.8a2.6 2.6 0 1 1-1.6-2.4V6.6l9.6-2.1Z"
+        fill={color}
+      />
+    ),
+  },
 };
 
 const BUILTIN_TILES: Partial<Record<PluginMarkId, BuiltinSpec>> = {

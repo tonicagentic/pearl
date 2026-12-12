@@ -11,24 +11,39 @@ import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import { SearchField } from "@/components/ui/text-field";
+import type { AppleSyncStatusResponse } from "@/src/apple-sync";
 import type {
   ConnectionGrantSummary,
   ConnectionId,
 } from "@/src/connections-client";
 import { GMAIL_ENABLED } from "@/src/feature-flags";
+import type {
+  VaultCredentialStatus,
+  VaultProviderId,
+} from "../../../lib/connections/credential-providers";
 import {
   ACCOUNT_PLUGINS,
+  BUILTIN_PLUGINS,
+  CREDENTIAL_PLUGINS,
   type ConnectablePluginEntry,
   type PluginMarkId,
+  type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
 
-type BrowserCategoryId = "all" | "email" | "calendar" | "storage" | "developer";
+type BrowserCategoryId =
+  | "all"
+  | "email"
+  | "calendar"
+  | "docs"
+  | "commerce"
+  | "developer"
+  | "media";
 
 type BrowserGroup = {
   readonly id: Exclude<BrowserCategoryId, "all">;
   readonly title: string;
   readonly chipLabel: string;
-  readonly ids: readonly ConnectionId[];
+  readonly ids: readonly string[];
 };
 
 const BROWSER_GROUPS: readonly BrowserGroup[] = [
@@ -36,39 +51,99 @@ const BROWSER_GROUPS: readonly BrowserGroup[] = [
     id: "email",
     title: "Email & chat",
     chipLabel: "Email & chat",
-    ids: ["gmail", "outlook", "slack"],
+    ids: ["gmail", "outlook", "icloud-mail", "slack", "resend"],
   },
   {
     id: "calendar",
-    title: "Calendar",
+    title: "Calendar & contacts",
     chipLabel: "Calendar",
-    ids: ["calendar"],
+    ids: [
+      "calendar",
+      "icloud-calendar",
+      "google-contacts",
+      "icloud-contacts",
+      "luma",
+    ],
   },
   {
-    id: "storage",
-    title: "Storage",
-    chipLabel: "Storage",
-    ids: ["drive"],
+    id: "docs",
+    title: "Docs & storage",
+    chipLabel: "Docs & storage",
+    ids: ["drive", "docs", "slides", "sheets", "notion", "figma", "docusign"],
+  },
+  {
+    id: "commerce",
+    title: "Finance & commerce",
+    chipLabel: "Finance",
+    ids: ["stripe", "brex", "shopify"],
   },
   {
     id: "developer",
     title: "Developer",
     chipLabel: "Developer",
-    ids: ["github", "vercel", "expo", "neon", "betterstack"],
+    ids: [
+      "github",
+      "vercel",
+      "expo",
+      "neon",
+      "betterstack",
+      "sentry",
+      "posthog",
+      "google-cloud",
+      "apple-developer",
+    ],
+  },
+  {
+    id: "media",
+    title: "Research & media",
+    chipLabel: "Research & media",
+    ids: ["openalex", "typefully", "ticketmaster", "apple-music"],
   },
 ];
 
-const PLUGIN_BY_ID = new Map<ConnectionId, ConnectablePluginEntry>(
-  ACCOUNT_PLUGINS.map((plugin) => [plugin.connectionId, plugin]),
+const ALL_BROWSEABLE_PLUGINS: readonly ResolvedPlugin[] = [
+  ...ACCOUNT_PLUGINS,
+  ...CREDENTIAL_PLUGINS,
+  ...BUILTIN_PLUGINS.filter((p) => p.id === "openalex"),
+];
+
+const PLUGIN_BY_ID = new Map<string, ResolvedPlugin>(
+  ALL_BROWSEABLE_PLUGINS.map((plugin) => [plugin.id, plugin]),
 );
 
+function isPluginConnected(
+  plugin: ResolvedPlugin,
+  grantsById: ReadonlyMap<ConnectionId, ConnectionGrantSummary>,
+  credentialsById: ReadonlyMap<VaultProviderId, VaultCredentialStatus>,
+  appleSync: AppleSyncStatusResponse | null,
+): boolean {
+  if (plugin.kind === "account") {
+    return grantsById.get(plugin.connectionId)?.status === "connected";
+  }
+  if (plugin.kind === "credential") {
+    if (plugin.id === "icloud-calendar") {
+      return Boolean(appleSync?.sources?.calendar?.enabled);
+    }
+    if (plugin.id === "icloud-contacts") {
+      return Boolean(appleSync?.sources?.contacts?.enabled);
+    }
+    return (
+      credentialsById.get(plugin.id as VaultProviderId)?.status === "connected"
+    );
+  }
+  return false;
+}
+
 /**
- * Searchable bottom-sheet drawer for browsing and adding account connections.
+ * Searchable bottom-sheet drawer for browsing and adding account, credential,
+ * and Apple sync connections.
  */
 export function ConnectionsBrowserSheet({
   open,
   onClose,
   grantsById,
+  credentialsById,
+  appleSync,
   connectingId,
   userCode,
   error,
@@ -78,11 +153,13 @@ export function ConnectionsBrowserSheet({
   readonly open: boolean;
   readonly onClose: () => void;
   readonly grantsById: ReadonlyMap<ConnectionId, ConnectionGrantSummary>;
+  readonly credentialsById: ReadonlyMap<VaultProviderId, VaultCredentialStatus>;
+  readonly appleSync: AppleSyncStatusResponse | null;
   readonly connectingId: ConnectionId | null;
   readonly userCode: string | null;
   readonly error: string | null;
   readonly onConnect: (plugin: ConnectablePluginEntry) => void;
-  readonly onInspect: (plugin: ConnectablePluginEntry) => void;
+  readonly onInspect: (plugin: ResolvedPlugin) => void;
 }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<BrowserCategoryId>("all");
@@ -97,20 +174,29 @@ export function ConnectionsBrowserSheet({
   const normalizedQuery = query.trim().toLowerCase();
 
   const visibleGroups = useMemo(() => {
-    return BROWSER_GROUPS.filter((group) => GMAIL_ENABLED || group.id !== "email")
-      .map((group) => {
-        const items = group.ids
-          .map((id) => PLUGIN_BY_ID.get(id))
-          .filter((plugin): plugin is ConnectablePluginEntry => {
-            if (!plugin) return false;
+    return BROWSER_GROUPS.map((group) => {
+      const items = group.ids
+        .map((id) => PLUGIN_BY_ID.get(id))
+        .filter((plugin): plugin is ResolvedPlugin => {
+          if (!plugin) return false;
+          if (!GMAIL_ENABLED && plugin.id === "gmail") return false;
+          if (plugin.kind === "account") {
             const grant = grantsById.get(plugin.connectionId);
             if (grant?.status === "unavailable") return false;
-            return true;
-          });
-        return { ...group, items };
-      })
-      .filter((group) => group.items.length > 0);
-  }, [grantsById]);
+          }
+          if (
+            plugin.kind === "credential" &&
+            plugin.id !== "icloud-calendar" &&
+            plugin.id !== "icloud-contacts"
+          ) {
+            const cred = credentialsById.get(plugin.id as VaultProviderId);
+            if (cred?.status === "unavailable") return false;
+          }
+          return true;
+        });
+      return { ...group, items };
+    }).filter((group) => group.items.length > 0);
+  }, [grantsById, credentialsById]);
 
   const filteredGroups = useMemo(() => {
     return visibleGroups
@@ -224,11 +310,25 @@ export function ConnectionsBrowserSheet({
                 <BrowserRow
                   key={plugin.id}
                   plugin={plugin}
-                  grant={grantsById.get(plugin.connectionId)}
-                  connecting={connectingId === plugin.connectionId}
+                  connected={isPluginConnected(
+                    plugin,
+                    grantsById,
+                    credentialsById,
+                    appleSync,
+                  )}
+                  connecting={
+                    plugin.kind === "account" &&
+                    connectingId === plugin.connectionId
+                  }
                   disabled={connectingId !== null}
                   showSeparator={index < group.items.length - 1}
-                  onConnect={() => onConnect(plugin)}
+                  onConnect={() => {
+                    if (plugin.kind === "account") {
+                      onConnect(plugin);
+                    } else {
+                      onInspect(plugin);
+                    }
+                  }}
                   onInspect={() => onInspect(plugin)}
                 />
               ))}
@@ -240,11 +340,25 @@ export function ConnectionsBrowserSheet({
               <BrowserRow
                 key={plugin.id}
                 plugin={plugin}
-                grant={grantsById.get(plugin.connectionId)}
-                connecting={connectingId === plugin.connectionId}
+                connected={isPluginConnected(
+                  plugin,
+                  grantsById,
+                  credentialsById,
+                  appleSync,
+                )}
+                connecting={
+                  plugin.kind === "account" &&
+                  connectingId === plugin.connectionId
+                }
                 disabled={connectingId !== null}
                 showSeparator={index < flatMatches.length - 1}
-                onConnect={() => onConnect(plugin)}
+                onConnect={() => {
+                  if (plugin.kind === "account") {
+                    onConnect(plugin);
+                  } else {
+                    onInspect(plugin);
+                  }
+                }}
                 onInspect={() => onInspect(plugin)}
               />
             ))}
@@ -257,22 +371,23 @@ export function ConnectionsBrowserSheet({
 
 function BrowserRow({
   plugin,
-  grant,
+  connected,
   connecting,
   disabled,
   showSeparator,
   onConnect,
   onInspect,
 }: {
-  readonly plugin: ConnectablePluginEntry;
-  readonly grant: ConnectionGrantSummary | undefined;
+  readonly plugin: ResolvedPlugin;
+  readonly connected: boolean;
   readonly connecting: boolean;
   readonly disabled: boolean;
   readonly showSeparator: boolean;
   readonly onConnect: () => void;
   readonly onInspect: () => void;
 }) {
-  const connected = grant?.status === "connected";
+  const isBuiltin = plugin.kind === "builtin";
+  const isCredential = plugin.kind === "credential";
 
   return (
     <View>
@@ -291,7 +406,14 @@ function BrowserRow({
             {plugin.detail}
           </Text>
         </View>
-        {connected ? (
+        {isBuiltin ? (
+          <View className="flex-row items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+            <Icon as={CheckIcon} className="size-3.5 text-emerald-600" />
+            <Text variant="caption" weight="medium" tone="muted">
+              Built-in
+            </Text>
+          </View>
+        ) : connected ? (
           <View className="flex-row items-center gap-1 rounded-full bg-muted px-2.5 py-1">
             <Icon as={CheckIcon} className="size-3.5 text-emerald-600" />
             <Text variant="caption" weight="medium" tone="muted">
@@ -302,7 +424,7 @@ function BrowserRow({
           <Button
             size="sm"
             variant="secondary"
-            label="Connect"
+            label={isCredential ? "Set up" : "Connect"}
             loading={connecting}
             loadingLabel="Opening…"
             disabled={disabled}

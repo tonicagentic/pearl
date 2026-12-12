@@ -5,6 +5,10 @@ import Link from "next/link";
 import { PluginLogo } from "@/components/connections/plugin-logo";
 import { GrantsList } from "@/components/connections/grants-list";
 import type { ConnectionStatus } from "@/lib/connections/catalog";
+import type {
+  VaultCredentialStatus,
+  VaultProviderId,
+} from "@/lib/connections/credential-providers";
 import {
   PLUGIN_SECTIONS,
   isConnectablePlugin,
@@ -18,28 +22,40 @@ export function ConnectionsSettings() {
   const [connections, setConnections] = useState<ConnectionStatus[] | null>(
     null,
   );
+  const [credentials, setCredentials] = useState<VaultCredentialStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const statusById = new Map(
     (connections ?? []).map((item) => [item.id, item] as const),
   );
+  const credById = new Map<VaultProviderId, VaultCredentialStatus>(
+    credentials.map((item) => [item.providerId, item] as const),
+  );
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/connections/status", {
-        cache: "no-store",
-        signal,
-      });
-      if (!response.ok) {
-        throw new Error(`Could not load plugins (${response.status}).`);
+      const [statusResponse, credResponse] = await Promise.all([
+        fetch("/api/connections/status", { cache: "no-store", signal }),
+        fetch("/api/connections/credentials", { cache: "no-store", signal }),
+      ]);
+      if (!statusResponse.ok) {
+        throw new Error(`Could not load plugins (${statusResponse.status}).`);
       }
-      const data = (await response.json()) as {
+      const data = (await statusResponse.json()) as {
         connections: ConnectionStatus[];
       };
-      if (!signal?.aborted) setConnections(data.connections);
+      const credData = credResponse.ok
+        ? ((await credResponse.json()) as {
+            credentials?: VaultCredentialStatus[];
+          })
+        : { credentials: [] };
+      if (!signal?.aborted) {
+        setConnections(data.connections);
+        setCredentials(credData.credentials ?? []);
+      }
     } catch (cause) {
       if (!signal?.aborted) {
         setError(
@@ -93,7 +109,7 @@ export function ConnectionsSettings() {
                 <CatalogLink
                   key={plugin.id}
                   plugin={plugin}
-                  trailing={trailingForPlugin(plugin, statusById)}
+                  trailing={trailingForPlugin(plugin, statusById, credById)}
                 />
               ))}
             </ul>
@@ -107,10 +123,18 @@ export function ConnectionsSettings() {
 function trailingForPlugin(
   plugin: ResolvedPlugin,
   statusById: Map<string, ConnectionStatus>,
+  credById: Map<VaultProviderId, VaultCredentialStatus>,
 ): string {
   if (plugin.kind === "coming_soon") return "Coming soon";
   if (plugin.kind === "builtin") return "Enabled";
-  if (plugin.kind === "credential") return "Connect";
+  if (plugin.kind === "credential") {
+    const cred = credById.get(plugin.id as VaultProviderId);
+    if (cred?.status === "connected") {
+      return cred.accountLabel?.trim() || "Connected";
+    }
+    if (cred?.status === "unavailable") return "Unavailable";
+    return "Set up";
+  }
   if (!isConnectablePlugin(plugin)) return "…";
   return trailingForStatus(statusById.get(plugin.connectionId));
 }

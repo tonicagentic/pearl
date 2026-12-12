@@ -9,14 +9,26 @@ export type ConnectionId =
   | "gmail"
   | "calendar"
   | "drive"
+  | "docs"
+  | "slides"
+  | "sheets"
+  | "google-contacts"
+  | "google-cloud"
   | "github"
   | "vercel"
   | "expo"
   | "neon"
   | "betterstack"
-  | "sheets"
   | "slack"
-  | "outlook";
+  | "outlook"
+  | "notion"
+  | "figma"
+  | "sentry"
+  | "stripe"
+  | "posthog"
+  | "brex"
+  | "resend"
+  | "docusign";
 
 export type ConnectionStatus = {
   id: ConnectionId;

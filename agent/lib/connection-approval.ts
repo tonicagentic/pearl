@@ -72,3 +72,90 @@ export function writeToolApproval(
       }),
   };
 }
+
+const SAFE_READ_PREFIXES = [
+  "get_",
+  "get-",
+  "list_",
+  "list-",
+  "search_",
+  "search-",
+  "fetch_",
+  "fetch-",
+  "read_",
+  "read-",
+  "find_",
+  "find-",
+  "inspect_",
+  "inspect-",
+  "describe_",
+  "describe-",
+  "retrieve_",
+  "retrieve-",
+  "show_",
+  "show-",
+  "check_",
+  "check-",
+  "view_",
+  "view-",
+  "count_",
+  "count-",
+  "lookup_",
+  "lookup-",
+  "query_",
+  "query-",
+  "summarize_",
+  "summarize-",
+  "notion-search",
+  "notion-fetch",
+  "notion-get",
+  "docs_",
+  "docs-",
+  "resolve_docs",
+] as const;
+
+export function isReadOnlyMcpToolName(
+  toolName: string,
+  extraWriteTools?: ReadonlySet<string>,
+): boolean {
+  const bare = bareConnectionToolName(toolName);
+  const lower = bare.toLowerCase();
+  if (extraWriteTools?.has(bare) || extraWriteTools?.has(lower)) {
+    return false;
+  }
+  return SAFE_READ_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+/**
+ * Fail-closed approval policy for hosted MCP servers whose tool lists evolve
+ * upstream: clearly read-only tools run freely, while every write/mutation/send
+ * tool requires user approval in Agent mode and is denied in Plan mode.
+ */
+export function writePrefixApproval(
+  extraWriteTools: readonly string[] = [],
+  deps: WriteApprovalDeps = {},
+): Approval {
+  const forcedWrites = new Set(extraWriteTools);
+  const planMode = deps.planMode ?? readPlanMode;
+
+  return {
+    request: ({ toolName }) => {
+      const bare = bareConnectionToolName(toolName);
+      if (isReadOnlyMcpToolName(bare, forcedWrites)) return "not-applicable";
+      if (planMode()) {
+        return {
+          type: "denied",
+          reason:
+            `Plan mode cannot call ${bare}. Write or update a plan with write_project_file, ` +
+            "or switch to Agent mode to carry the work out.",
+        };
+      }
+      return "user-approval";
+    },
+    prompt: ({ input, toolName }) =>
+      formatApprovalPrompt({
+        toolName,
+        input: asInputRecord(input),
+      }),
+  };
+}

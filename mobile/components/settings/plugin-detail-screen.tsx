@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { AnswersScreen } from "@/components/settings/answers-screen";
@@ -12,17 +12,21 @@ import {
   CoderTools,
 } from "@/components/settings/plugins/plugin-coder-panel";
 import { ConnectionPanel } from "@/components/settings/plugins/plugin-connection-panel";
+import { CredentialConnectionPanel } from "@/components/settings/plugins/plugin-credential-panel";
 import { GmailMailboxSummaryPanel } from "@/components/settings/plugins/plugin-gmail-panel";
 import {
   CapabilitiesCard,
   StatusCard,
 } from "@/components/settings/plugins/plugin-status";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { queryKeys } from "@/src/query-client";
+import { isVaultProviderId } from "../../../lib/connections/credential-providers";
 import { capabilitiesForPlugin } from "../../../lib/plugins/capabilities";
 import {
   isConnectablePlugin,
+  isCredentialPlugin,
   type PluginMarkId,
   type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
@@ -41,6 +45,10 @@ export function PluginDetailScreen({
     try {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.connectionGrants }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.credentialConnections,
+        }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.appleSyncStatus }),
         queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
         queryClient.invalidateQueries({ queryKey: ["plugin-catalog"] }),
       ]);
@@ -56,8 +64,7 @@ export function PluginDetailScreen({
     return <ResearchScreen />;
   }
 
-  const builtinCapabilities =
-    plugin.kind === "builtin" ? capabilitiesForPlugin(plugin.id) : null;
+  const pluginCapabilities = capabilitiesForPlugin(plugin.id);
 
   return (
     <>
@@ -96,15 +103,40 @@ export function PluginDetailScreen({
               pluginLabel={plugin.label}
             />
           )
+        ) : isCredentialPlugin(plugin) && plugin.id === "icloud-calendar" ? (
+          <CalendarManagePanel />
+        ) : isCredentialPlugin(plugin) && plugin.id === "icloud-contacts" ? (
+          <View className="gap-5">
+            <StatusCard
+              title="Apple Contacts Sync"
+              body="Sync your iCloud and on-device Contacts directly from iOS so Pearl can look up people and contact details."
+            />
+            <Button
+              variant="primary"
+              label="Manage Apple Contacts"
+              onPress={() => router.push("/settings/contacts")}
+            />
+            {pluginCapabilities ? (
+              <CapabilitiesCard
+                capabilities={pluginCapabilities}
+                heading="What Pearl can do"
+              />
+            ) : null}
+          </View>
+        ) : isCredentialPlugin(plugin) && isVaultProviderId(plugin.id) ? (
+          <CredentialConnectionPanel
+            providerId={plugin.id}
+            pluginLabel={plugin.label}
+          />
         ) : plugin.kind === "builtin" ? (
           <>
             <StatusCard
               title="Enabled"
               body="This capability ships with Pearl and does not need a separate account connection."
             />
-            {builtinCapabilities ? (
+            {pluginCapabilities ? (
               <CapabilitiesCard
-                capabilities={builtinCapabilities}
+                capabilities={pluginCapabilities}
                 heading="What Pearl can do"
               />
             ) : null}

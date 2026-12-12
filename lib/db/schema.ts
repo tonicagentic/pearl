@@ -2393,3 +2393,41 @@ export const appleDeviceAction = pgTable(
 );
 
 export type AppleDeviceActionRow = typeof appleDeviceAction.$inferSelect;
+
+/**
+ * Per-user AES-256-GCM encrypted credentials for non-OAuth / dynamic-store
+ * connectors (Typefully, Luma, Apple Developer, iCloud Mail, Shopify,
+ * Ticketmaster, Apple Music). Plaintext secrets never leave server runtime.
+ */
+export const userConnectorCredential = pgTable(
+  "user_connector_credential",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    providerId: text("provider_id").notNull(),
+    /** Safe display label (email, store domain, key ID, handle — never secret). */
+    accountLabel: text("account_label"),
+    /** base64(iv || authTag || ciphertext) of JSON-serialized credential fields. */
+    credentialCiphertext: text("credential_ciphertext").notNull(),
+    credentialKeyId: text("credential_key_id").notNull().default("v1"),
+    status: text("status").notNull().default("connected"),
+    lastVerifiedAt: timestamp("last_verified_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_user_connector_credential_user").on(table.userId),
+    uniqueIndex("idx_user_connector_credential_user_provider").on(
+      table.userId,
+      table.providerId,
+    ),
+  ],
+);
+
+export type UserConnectorCredentialRow =
+  typeof userConnectorCredential.$inferSelect;
+

@@ -44,9 +44,31 @@ export const DRIVE_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/drive.readonly",
 ] as const;
 
+/** Google Docs REST — read, create, and edit documents. */
+export const GOOGLE_DOCS_OAUTH_SCOPES = [
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/drive.readonly",
+] as const;
+
+/** Google Slides REST — read, create, and update presentations. */
+export const GOOGLE_SLIDES_OAUTH_SCOPES = [
+  "https://www.googleapis.com/auth/presentations",
+  "https://www.googleapis.com/auth/drive.readonly",
+] as const;
+
 /** Google Sheets MCP (developer preview) — read and edit spreadsheets. */
 export const SHEETS_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets",
+] as const;
+
+/** Google Contacts (People API) — read-only contact lookup. */
+export const GOOGLE_CONTACTS_OAUTH_SCOPES = [
+  "https://www.googleapis.com/auth/contacts.readonly",
+] as const;
+
+/** Google Cloud REST — read-only project, service, and log inspection. */
+export const GOOGLE_CLOUD_OAUTH_SCOPES = [
+  "https://www.googleapis.com/auth/cloud-platform.read-only",
 ] as const;
 
 /**
@@ -90,6 +112,16 @@ export const OUTLOOK_OAUTH_SCOPES = [
   "User.Read",
 ] as const;
 
+/** Figma REST API read scopes for inspecting files, styles, and comments. */
+export const FIGMA_OAUTH_SCOPES = [
+  "file_content:read",
+  "file_comments:read",
+  "current_user:read",
+] as const;
+
+/** DocuSign eSignature OAuth scopes. */
+export const DOCUSIGN_OAUTH_SCOPES = ["signature"] as const;
+
 /** Extra Connect token params for a catalog connection (scopes, etc.). */
 export function connectionTokenParams(id: ConnectionId): {
   readonly scopes?: string[];
@@ -103,8 +135,20 @@ export function connectionTokenParams(id: ConnectionId): {
   if (id === "drive") {
     return { scopes: [...DRIVE_OAUTH_SCOPES] };
   }
+  if (id === "docs") {
+    return { scopes: [...GOOGLE_DOCS_OAUTH_SCOPES] };
+  }
+  if (id === "slides") {
+    return { scopes: [...GOOGLE_SLIDES_OAUTH_SCOPES] };
+  }
   if (id === "sheets") {
     return { scopes: [...SHEETS_OAUTH_SCOPES] };
+  }
+  if (id === "google-contacts") {
+    return { scopes: [...GOOGLE_CONTACTS_OAUTH_SCOPES] };
+  }
+  if (id === "google-cloud") {
+    return { scopes: [...GOOGLE_CLOUD_OAUTH_SCOPES] };
   }
   if (id === "github") {
     return { scopes: [...GITHUB_OAUTH_SCOPES] };
@@ -124,5 +168,13 @@ export function connectionTokenParams(id: ConnectionId): {
   if (id === "outlook") {
     return { scopes: [...OUTLOOK_OAUTH_SCOPES] };
   }
+  if (id === "figma") {
+    return { scopes: [...FIGMA_OAUTH_SCOPES] };
+  }
+  if (id === "docusign") {
+    return { scopes: [...DOCUSIGN_OAUTH_SCOPES] };
+  }
+  // Hosted MCP connectors (notion, sentry, stripe, posthog, brex, resend, vercel)
+  // use the scopes registered on the connector itself.
   return {};
 }

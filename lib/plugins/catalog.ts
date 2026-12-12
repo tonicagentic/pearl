@@ -1,5 +1,5 @@
 /**
- * Display catalog for Plugins. OAuth account wiring stays in
+ * Display catalog for Connections & Plugins. OAuth account wiring stays in
  * lib/connections/catalog; this file is UI labels, copy, and sections only.
  */
 
@@ -9,19 +9,33 @@ export type AccountPluginId =
   | "gmail"
   | "drive"
   | "calendar"
+  | "docs"
+  | "slides"
+  | "sheets"
+  | "google-contacts"
+  | "google-cloud"
   | "github"
   | "vercel"
   | "expo"
   | "neon"
   | "betterstack"
   | "slack"
-  | "outlook";
+  | "outlook"
+  | "notion"
+  | "figma"
+  | "sentry"
+  | "stripe"
+  | "posthog"
+  | "brex"
+  | "resend"
+  | "docusign";
 
 export type TonicPluginId = never;
 
 export type BuiltinPluginId =
   | "browser"
   | "search"
+  | "openalex"
   | "coder"
   | "projects"
   | "researcher"
@@ -33,28 +47,28 @@ export type BuiltinPluginId =
   | "plan"
   | "tax";
 
-/** Reserved for non-OAuth credential plugins; none shipped for now. */
-export type CredentialPluginId = never;
-
-export type ComingSoonPluginId =
-  | "pearl-cloud"
-  | "postgres"
+/** Non-OAuth / dynamic-store / Apple-native account plugins. */
+export type CredentialPluginId =
+  | "icloud-calendar"
+  | "icloud-contacts"
+  | "icloud-mail"
+  | "typefully"
+  | "luma"
+  | "apple-developer"
   | "shopify"
-  | "stripe"
-  | "brex"
-  | "x";
+  | "ticketmaster"
+  | "apple-music";
+
+export type ComingSoonPluginId = "pearl-cloud" | "postgres" | "x";
 
 export type MarketplacePluginId =
   | AccountPluginId
   | TonicPluginId
   | BuiltinPluginId
+  | CredentialPluginId
   | ComingSoonPluginId;
 
-export type PluginMarkId =
-  | MarketplacePluginId
-  | "sheets"
-  | "icloud-calendar"
-  | "icloud-drive";
+export type PluginMarkId = MarketplacePluginId | "icloud-drive";
 
 export type PluginKind =
   | "account"
@@ -81,7 +95,7 @@ export type BuiltinPluginEntry = PluginCatalogEntry<BuiltinPluginId> & {
   readonly kind: "builtin";
 };
 
-export type CredentialPluginEntry = PluginCatalogEntry<string> & {
+export type CredentialPluginEntry = PluginCatalogEntry<CredentialPluginId> & {
   readonly kind: "credential";
 };
 
@@ -109,7 +123,7 @@ export type PluginSection = {
   readonly pluginIds: readonly MarketplacePluginId[];
 };
 
-/** Accounts shown in Plugins + Settings (Sheets stays wired, hidden here). */
+/** OAuth / hosted MCP accounts backed by Vercel Connect. */
 export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
   {
     id: "gmail",
@@ -118,25 +132,16 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
     label: "Gmail",
     detail: "Read and manage Gmail",
     description:
-      "Connect one or more Gmail accounts so Pearl can read inboxes, draft replies, and (with your approval) archive or mark threads read. Sending mail always asks for approval. Authorization is stored by Vercel Connect for your signed-in user only.",
+      "Connect one or more Gmail accounts so Pearl can read inboxes, draft replies, and (with your approval) archive or mark threads read. Sending mail always asks for approval.",
   },
   {
-    id: "drive",
-    connectionId: "drive",
+    id: "outlook",
+    connectionId: "outlook",
     kind: "account",
-    label: "Google Drive",
-    detail: "Drive, Docs, Sheets or Slides",
+    label: "Outlook",
+    detail: "Read Outlook mail and create drafts",
     description:
-      "Search and open files in Google Drive so Pearl can pull context from Docs, Sheets, Slides, and other Drive items you can access. Grants stay scoped to your account through Vercel Connect.",
-  },
-  {
-    id: "calendar",
-    connectionId: "calendar",
-    kind: "account",
-    label: "Google Calendar",
-    detail: "View and manage your calendar",
-    description:
-      "Check upcoming events, free/busy times, and schedule details from Google Calendar. Pearl uses this when you ask about meetings or planning around your day.",
+      "Connect Microsoft 365 / Outlook so Pearl can search mail and create drafts. Sending always asks for approval.",
   },
   {
     id: "slack",
@@ -148,13 +153,112 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
       "Connect Slack so Pearl can search channels and summarize threads you can access. Posting always asks for approval.",
   },
   {
-    id: "outlook",
-    connectionId: "outlook",
+    id: "resend",
+    connectionId: "resend",
     kind: "account",
-    label: "Outlook",
-    detail: "Read Outlook mail and create drafts",
+    label: "Resend",
+    detail: "Transactional email, domains, and logs",
     description:
-      "Connect Microsoft 365 / Outlook so Pearl can search mail and create drafts. Sending always asks for approval.",
+      "Connect Resend so Pearl can inspect domains, audiences, and email delivery status, and (with your approval) send emails or manage contacts.",
+  },
+  {
+    id: "calendar",
+    connectionId: "calendar",
+    kind: "account",
+    label: "Google Calendar",
+    detail: "View and manage your calendar",
+    description:
+      "Check upcoming events, free/busy times, and schedule details from Google Calendar. Creating events always asks for approval.",
+  },
+  {
+    id: "google-contacts",
+    connectionId: "google-contacts",
+    kind: "account",
+    label: "Google Contacts",
+    detail: "Search people, emails, and phone numbers",
+    description:
+      "Connect Google Contacts so Pearl can look up addresses, phone numbers, and contact details when drafting messages or planning meetings.",
+  },
+  {
+    id: "drive",
+    connectionId: "drive",
+    kind: "account",
+    label: "Google Drive",
+    detail: "Search and open Drive files",
+    description:
+      "Search and open files in Google Drive so Pearl can pull context from Docs, Sheets, Slides, and other Drive items you can access.",
+  },
+  {
+    id: "docs",
+    connectionId: "docs",
+    kind: "account",
+    label: "Google Docs",
+    detail: "Read, create, and update documents",
+    description:
+      "Connect Google Docs so Pearl can read document content, draft new documents, and append edits with your approval.",
+  },
+  {
+    id: "sheets",
+    connectionId: "sheets",
+    kind: "account",
+    label: "Google Sheets",
+    detail: "Read and update spreadsheets",
+    description:
+      "Connect Google Sheets so Pearl can inspect spreadsheet values and formulas, and update cells or rows with your approval.",
+  },
+  {
+    id: "slides",
+    connectionId: "slides",
+    kind: "account",
+    label: "Google Slides",
+    detail: "Read and create slide decks",
+    description:
+      "Connect Google Slides so Pearl can read presentation outlines and create new slide decks with your approval.",
+  },
+  {
+    id: "notion",
+    connectionId: "notion",
+    kind: "account",
+    label: "Notion",
+    detail: "Search pages, databases, and notes",
+    description:
+      "Connect your Notion workspace so Pearl can search pages and databases, pull notes into context, and create or update pages with your approval.",
+  },
+  {
+    id: "figma",
+    connectionId: "figma",
+    kind: "account",
+    label: "Figma",
+    detail: "Inspect files, components, and comments",
+    description:
+      "Connect Figma so Pearl can read design files, design tokens, and review comments when building UI or writing specs.",
+  },
+  {
+    id: "docusign",
+    connectionId: "docusign",
+    kind: "account",
+    label: "DocuSign",
+    detail: "Track envelopes and agreements",
+    description:
+      "Connect DocuSign so Pearl can inspect agreement envelopes and signature status, and prepare or send envelopes with your approval.",
+  },
+  {
+    id: "stripe",
+    connectionId: "stripe",
+    kind: "account",
+    label: "Stripe",
+    detail: "Customers, payments, and subscriptions",
+    description:
+      "Connect Stripe so Pearl can inspect customers, invoices, balances, and subscriptions. Mutating actions always ask for approval.",
+  },
+  {
+    id: "brex",
+    connectionId: "brex",
+    kind: "account",
+    label: "Brex",
+    detail: "Cards, expenses, and company spend",
+    description:
+      "Connect Brex so Pearl can inspect accounts, transactions, cards, and budgets. Transfers or card changes always ask for approval.",
   },
   {
     id: "github",
@@ -181,7 +285,7 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
     label: "Expo",
     detail: "Simulators, builds, and projects",
     description:
-      "Connect your Expo account so Pearl’s Coder can list your orgs and projects, start cloud iOS simulators, inspect EAS builds and workflows, and (with your approval) run builds or submissions. Authorization is stored by Vercel Connect for your signed-in user only.",
+      "Connect your Expo account so Pearl’s Coder can list your orgs and projects, start cloud iOS simulators, inspect EAS builds and workflows, and (with your approval) run builds or submissions.",
   },
   {
     id: "neon",
@@ -190,7 +294,7 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
     label: "Neon",
     detail: "Serverless Postgres projects and branches",
     description:
-      "Connect your Neon account so Pearl’s Coder can list orgs and projects, inspect schemas, run SQL, and manage branches. Writes and mutating SQL need your approval. Authorization is stored by Vercel Connect for your signed-in user only.",
+      "Connect your Neon account so Pearl’s Coder can list orgs and projects, inspect schemas, run SQL, and manage branches. Writes and mutating SQL need your approval.",
   },
   {
     id: "betterstack",
@@ -199,7 +303,34 @@ export const ACCOUNT_PLUGINS: readonly ConnectablePluginEntry[] = [
     label: "Better Stack",
     detail: "Uptime, incidents, logs, and metrics",
     description:
-      "Connect Better Stack so Pearl’s Coder can inspect monitors, incidents, on-call, status pages, and telemetry. Creating or changing monitors, incidents, and dashboards needs your approval. Authorization is stored by Vercel Connect for your signed-in user only.",
+      "Connect Better Stack so Pearl’s Coder can inspect monitors, incidents, on-call, status pages, and telemetry. Creating or changing monitors and incidents needs your approval.",
+  },
+  {
+    id: "sentry",
+    connectionId: "sentry",
+    kind: "account",
+    label: "Sentry",
+    detail: "Errors, issues, traces, and releases",
+    description:
+      "Connect Sentry so Pearl can inspect error issues, stack traces, releases, and performance regressions across your projects.",
+  },
+  {
+    id: "posthog",
+    connectionId: "posthog",
+    kind: "account",
+    label: "PostHog",
+    detail: "Product analytics, funnels, and feature flags",
+    description:
+      "Connect PostHog so Pearl can inspect insights, dashboards, experiments, error tracking, and feature flags. Creating or modifying flags needs your approval.",
+  },
+  {
+    id: "google-cloud",
+    connectionId: "google-cloud",
+    kind: "account",
+    label: "Google Cloud",
+    detail: "Projects, enabled APIs, and Cloud Logging",
+    description:
+      "Connect Google Cloud so Pearl can list your GCP projects, check enabled services, and read recent Cloud Logging entries.",
   },
 ] as const;
 
@@ -221,6 +352,14 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
     detail: "Look up facts and sources on the web",
     description:
       "Quick web lookups for facts, news, and citations. Pearl also has deeper research tools when a single search is not enough; this plugin is always available.",
+  },
+  {
+    id: "openalex",
+    kind: "builtin",
+    label: "OpenAlex",
+    detail: "Search academic papers, citations, and authors",
+    description:
+      "Built-in access to the open OpenAlex scholarly graph — search peer-reviewed papers, inspect citation counts, and explore authors and institutions without signing in.",
   },
   {
     id: "coder",
@@ -260,7 +399,7 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
     label: "Updates",
     detail: "News, mail, calendar, finance, and X briefs",
     description:
-      "A briefing specialist that summarizes news, important mail, calendar, Pearl Finances snapshots when banks are linked, and public X discussion. Pearl delegates catch-me-up and daily-brief asks here. Personal X timeline Connect is listed separately as coming soon. Ops health stays with Coder / Better Stack.",
+      "A briefing specialist that summarizes news, important mail, calendar, Pearl Finances snapshots when banks are linked, and public X discussion. Pearl delegates catch-me-up and daily-brief asks here.",
   },
   {
     id: "analyst",
@@ -276,7 +415,7 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
     label: "Designer",
     detail: "App Store, social, and visual assets",
     description:
-      "Finished visual deliverables via the Designer specialist — App Store icons and marketing stills, social posts at named sizes, product shots, vector marks, and print PDFs. Art direction and branding questions stay with Pearl; production asset packs delegate to Designer.",
+      "Finished visual deliverables via the Designer specialist — App Store icons and marketing stills, social posts at named sizes, product shots, vector marks, and print PDFs.",
   },
   {
     id: "schema-designer",
@@ -284,7 +423,7 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
     label: "Schema Designer",
     detail: "Precise concept definitions for unambiguous language",
     description:
-      "Save concept schemas on your account when a term must be unambiguous — software meaning, claims, policies, distinctions. Pearl looks them up when precision matters, and designs new ones through a short interview. Saving or changing a schema always asks for your approval first.",
+      "Save concept schemas on your account when a term must be unambiguous — software meaning, claims, policies, distinctions. Pearl looks them up when precision matters, and designs new ones through a short interview.",
   },
   {
     id: "plan",
@@ -304,8 +443,81 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
   },
 ] as const;
 
-/** Non-OAuth account plugins (Apple ID + app-specific password, etc.). */
-export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [];
+/** Non-OAuth / dynamic-store / Apple-native account plugins. */
+export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [
+  {
+    id: "icloud-calendar",
+    kind: "credential",
+    label: "iCloud Calendar",
+    detail: "Sync Apple Calendar events from iOS or CalDAV",
+    description:
+      "Connect your Apple Calendar via on-device iOS sync or an iCloud app-specific password so Pearl can check upcoming events and create new ones with your approval.",
+  },
+  {
+    id: "icloud-contacts",
+    kind: "credential",
+    label: "iCloud Contacts",
+    detail: "Sync Apple Contacts from your iPhone",
+    description:
+      "Sync Apple Contacts from the Pearl iOS app so Pearl can look up phone numbers, emails, and birthdays when helping you communicate.",
+  },
+  {
+    id: "icloud-mail",
+    kind: "credential",
+    label: "iCloud Mail",
+    detail: "Read and search iCloud Mail via IMAP",
+    description:
+      "Connect iCloud Mail using your Apple ID and an app-specific password (encrypted at rest). Pearl can search your inbox and send replies with your approval.",
+  },
+  {
+    id: "typefully",
+    kind: "credential",
+    label: "Typefully",
+    detail: "Drafts, social sets, and scheduled posts",
+    description:
+      "Connect your Typefully API key so Pearl can list drafts, create new post drafts, and schedule posts with your approval.",
+  },
+  {
+    id: "luma",
+    kind: "credential",
+    label: "Luma",
+    detail: "Events, guest lists, and RSVPs",
+    description:
+      "Connect your Luma API key so Pearl can list upcoming events, inspect guest lists, and create events or send invites with your approval.",
+  },
+  {
+    id: "apple-developer",
+    kind: "credential",
+    label: "Apple Developer",
+    detail: "App Store Connect apps, builds, and TestFlight",
+    description:
+      "Connect an App Store Connect API key (Issuer ID, Key ID, and .p8 private key) so Pearl can inspect apps, TestFlight builds, and App Store review status.",
+  },
+  {
+    id: "shopify",
+    kind: "credential",
+    label: "Shopify",
+    detail: "Store orders, products, and inventory",
+    description:
+      "Connect any Shopify store using your store domain and Admin API access token so Pearl can inspect orders, products, customers, and inventory.",
+  },
+  {
+    id: "ticketmaster",
+    kind: "credential",
+    label: "Ticketmaster",
+    detail: "Search live concerts, sports, and theater events",
+    description:
+      "Connect a Ticketmaster Discovery API key so Pearl can search upcoming concerts, sports, venues, and ticket availability.",
+  },
+  {
+    id: "apple-music",
+    kind: "credential",
+    label: "Apple Music",
+    detail: "Search catalog, library playlists, and recommendations",
+    description:
+      "Connect your Apple Music developer and user tokens so Pearl can search the Apple Music catalog, inspect your playlists, and add songs with your approval.",
+  },
+] as const;
 
 export const COMING_SOON_PLUGINS: readonly ComingSoonPluginEntry[] = [
   {
@@ -325,30 +537,6 @@ export const COMING_SOON_PLUGINS: readonly ComingSoonPluginEntry[] = [
       "A dedicated Postgres connection for schema and query work is coming soon. Pearl can still reason about SQL you paste or attach today.",
   },
   {
-    id: "shopify",
-    kind: "coming_soon",
-    label: "Shopify",
-    detail: "Store, products, and order workflows",
-    description:
-      "Shopify store, product, and order workflows will connect here later. This row is a preview of the catalog; Connect is not available yet.",
-  },
-  {
-    id: "stripe",
-    kind: "coming_soon",
-    label: "Stripe",
-    detail: "Payments, customers, and billing data",
-    description:
-      "Stripe payments and customer data will connect here later for account-scoped billing context. Pearl’s own app billing remains separate under Settings → Billing.",
-  },
-  {
-    id: "brex",
-    kind: "coming_soon",
-    label: "Brex",
-    detail: "Cards, spend, and company finances",
-    description:
-      "Brex cards and spend data will connect here later for small-business finance context. Connect is not available yet.",
-  },
-  {
     id: "x",
     kind: "coming_soon",
     label: "X",
@@ -363,38 +551,69 @@ export const COMING_SOON_PLUGINS: readonly ComingSoonPluginEntry[] = [
  * Built-ins that are not named in Email–Small Business stay under Also available.
  */
 export const PLUGIN_SECTIONS: readonly PluginSection[] = [
-  { id: "email", title: "Email", pluginIds: ["gmail", "outlook", "slack"] },
+  {
+    id: "email",
+    title: "Email & Chat",
+    pluginIds: ["gmail", "outlook", "icloud-mail", "slack", "resend"],
+  },
   {
     id: "calendar",
-    title: "Calendar",
-    pluginIds: ["calendar"],
+    title: "Calendar & Contacts",
+    pluginIds: [
+      "calendar",
+      "icloud-calendar",
+      "google-contacts",
+      "icloud-contacts",
+      "luma",
+    ],
   },
   {
     id: "storage",
-    title: "Storage",
-    pluginIds: ["drive", "pearl-cloud"],
+    title: "Docs & Storage",
+    pluginIds: [
+      "drive",
+      "docs",
+      "sheets",
+      "slides",
+      "notion",
+      "figma",
+      "docusign",
+      "pearl-cloud",
+    ],
   },
   {
     id: "build",
-    title: "Build",
+    title: "Developer",
     pluginIds: [
       "github",
       "vercel",
       "neon",
       "expo",
       "betterstack",
+      "sentry",
+      "posthog",
+      "google-cloud",
+      "apple-developer",
       "coder",
     ],
   },
   {
     id: "small-business",
-    title: "Small Business",
-    pluginIds: ["stripe", "shopify", "brex"],
+    title: "Finance, Commerce & Publishing",
+    pluginIds: [
+      "stripe",
+      "brex",
+      "shopify",
+      "typefully",
+      "ticketmaster",
+      "apple-music",
+    ],
   },
   {
     id: "also-available",
     title: "Also available",
     pluginIds: [
+      "openalex",
       "browser",
       "search",
       "projects",

@@ -253,6 +253,7 @@ export const queryKeys = {
   connections: ["connections"] as const,
   appleSyncStatus: ["apple-sync-status"] as const,
   connectionGrants: ["connection-grants"] as const,
+  credentialConnections: ["credential-connections"] as const,
   connectedAgents: ["connected-agents"] as const,
   skills: ["skills"] as const,
   pluginCatalog: (kind: string) => ["plugin-catalog", kind] as const,

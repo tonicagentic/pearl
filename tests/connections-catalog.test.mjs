@@ -19,6 +19,8 @@ import {
 } from "../agent/lib/connection-allowlists.ts";
 import {
   bareConnectionToolName,
+  isReadOnlyMcpToolName,
+  writePrefixApproval,
   writeToolApproval,
 } from "../agent/lib/connection-approval.ts";
 import {
@@ -27,6 +29,12 @@ import {
   connectionSubjectForUser,
   isConnectionId,
 } from "../lib/connections/catalog.ts";
+import {
+  VAULT_PROVIDER_IDS,
+  VAULT_PROVIDER_SPECS,
+  isVaultProviderId,
+} from "../lib/connections/credential-providers.ts";
+import { decryptSecret, encryptSecret } from "../lib/crypto/secrets.ts";
 import {
   BETTERSTACK_OAUTH_SCOPES,
   EXPO_OAUTH_SCOPES,
@@ -42,23 +50,45 @@ test("only fixed provider ids are accepted", () => {
     "gmail",
     "calendar",
     "drive",
+    "docs",
+    "slides",
+    "sheets",
+    "google-contacts",
+    "google-cloud",
     "github",
     "vercel",
     "expo",
     "neon",
     "betterstack",
-    "sheets",
     "slack",
     "outlook",
+    "notion",
+    "figma",
+    "sentry",
+    "stripe",
+    "posthog",
+    "brex",
+    "resend",
+    "docusign",
   ]);
   assert.equal(isConnectionId("github"), true);
   assert.equal(isConnectionId("gmail"), true);
   assert.equal(isConnectionId("expo"), true);
   assert.equal(isConnectionId("neon"), true);
   assert.equal(isConnectionId("betterstack"), true);
+  assert.equal(isConnectionId("notion"), true);
+  assert.equal(isConnectionId("stripe"), true);
+  assert.equal(isConnectionId("sentry"), true);
+  assert.equal(isConnectionId("posthog"), true);
+  assert.equal(isConnectionId("brex"), true);
+  assert.equal(isConnectionId("resend"), true);
+  assert.equal(isConnectionId("docs"), true);
+  assert.equal(isConnectionId("slides"), true);
+  assert.equal(isConnectionId("google-contacts"), true);
+  assert.equal(isConnectionId("google-cloud"), true);
   assert.equal(isConnectionId("xero"), false);
   assert.equal(isConnectionId("tempo"), false);
-  assert.equal(isConnectionId("notion"), false);
+  assert.equal(isConnectionId("stubhub"), false);
   assert.equal(isConnectionId("other"), false);
   assert.equal(isConnectionId({ id: "github" }), false);
 });
@@ -398,5 +428,63 @@ test("GitHub OAuth scopes stay read-oriented for Copilot MCP", () => {
   assert.ok(GITHUB_OAUTH_SCOPES.includes("repo"));
   assert.ok(GITHUB_OAUTH_SCOPES.includes("read:user"));
   assert.equal(GITHUB_OAUTH_SCOPES.includes("write:packages"), false);
+});
+
+test("fail-closed MCP prefix approval allows reads and gates writes", () => {
+  assert.equal(isReadOnlyMcpToolName("notion__search_pages"), true);
+  assert.equal(isReadOnlyMcpToolName("stripe__list_customers"), true);
+  assert.equal(isReadOnlyMcpToolName("sentry__get_issue_details"), true);
+  assert.equal(isReadOnlyMcpToolName("stripe__create_refund"), false);
+  assert.equal(isReadOnlyMcpToolName("resend__send_email"), false);
+  assert.equal(isReadOnlyMcpToolName("notion__update_page"), false);
+  assert.equal(isReadOnlyMcpToolName("unknown_mutating_op"), false);
+
+  const agentApproval = writePrefixApproval([], { planMode: () => false });
+  assert.equal(
+    agentApproval.request({ toolName: "stripe__list_invoices" }),
+    "not-applicable",
+  );
+  assert.equal(
+    agentApproval.request({ toolName: "stripe__create_refund" }),
+    "user-approval",
+  );
+
+  const planApproval = writePrefixApproval([], { planMode: () => true });
+  assert.equal(
+    planApproval.request({ toolName: "resend__send_email" }).type,
+    "denied",
+  );
+  assert.equal(
+    planApproval.request({ toolName: "posthog__query_insights" }),
+    "not-applicable",
+  );
+});
+
+test("vault credential providers cover all 7 non-OAuth real-API connectors and encrypt round-trip", () => {
+  assert.deepEqual(VAULT_PROVIDER_IDS, [
+    "typefully",
+    "luma",
+    "apple-developer",
+    "icloud-mail",
+    "shopify",
+    "ticketmaster",
+    "apple-music",
+  ]);
+  for (const id of VAULT_PROVIDER_IDS) {
+    assert.equal(isVaultProviderId(id), true);
+    assert.ok(VAULT_PROVIDER_SPECS[id].fields.length > 0, id);
+  }
+  assert.equal(isVaultProviderId("stubhub"), false);
+
+  const testEnv = {
+    USER_SECRETS_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  };
+  const payload = JSON.stringify({
+    shopDomain: "demo.myshopify.com",
+    accessToken: "shpat_test_secret_123",
+  });
+  const encrypted = encryptSecret(payload, "v1", testEnv);
+  assert.notEqual(encrypted.ciphertext, payload);
+  assert.equal(decryptSecret(encrypted.ciphertext, testEnv), payload);
 });
 

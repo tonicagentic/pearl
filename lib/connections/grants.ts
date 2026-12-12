@@ -123,7 +123,16 @@ async function summarizeGrant(
     github = probe.details;
   } else if (id === "vercel") {
     vercel = await probeVercel(tokenResponse.token);
-  } else if (id === "gmail" || id === "calendar" || id === "drive" || id === "sheets") {
+  } else if (
+    id === "gmail" ||
+    id === "calendar" ||
+    id === "drive" ||
+    id === "docs" ||
+    id === "slides" ||
+    id === "sheets" ||
+    id === "google-contacts" ||
+    id === "google-cloud"
+  ) {
     const googleScopes = await probeGoogleScopes(tokenResponse.token);
     if (googleScopes.length > 0) grantedScopes = googleScopes;
   }
