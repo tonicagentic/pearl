@@ -1,8 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Platform, Share, View } from "react-native";
+import {
+  ActionSheetIOS,
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  Share,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 import { File, Paths } from "expo-file-system";
+import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { router, useFocusEffect } from "expo-router";
+import { CameraIcon } from "lucide-react-native";
+import { useCSSVariable } from "uniwind";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press
 // Delete reliably.
@@ -15,10 +28,18 @@ import {
   SettingsSecureField,
 } from "@/components/ui/settings-form";
 import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
+import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { SettingsRow } from "@/components/ui/settings-row";
+import { Text, TEXT_METRICS } from "@/components/ui/text";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
+import { usePearlHairlineBorder } from "@/src/navigation-theme";
+import {
+  encodeProfilePhotoDataUrl,
+  updateAccountPhoto,
+} from "@/src/profile-photo";
 import { sessionInvalid } from "@/src/session-store";
 import {
   describeAppleSignInError,
@@ -54,17 +75,29 @@ export function AccountScreen() {
   const {
     viewerEmail,
     viewerName,
+    viewerImage,
     setViewerName,
+    setViewerImage,
     setViewerEmail,
     signOut,
   } = useAuth();
+  const foregroundColor = useCSSVariable("--color-foreground") as
+    | string
+    | undefined;
+  const mutedForegroundColor = useCSSVariable("--color-muted-foreground") as
+    | string
+    | undefined;
+  const hairlineBorder = usePearlHairlineBorder();
+
   const [name, setName] = useState(viewerName ?? "");
   const [nameDraft, setNameDraft] = useState(viewerName ?? "");
   const [nameReady, setNameReady] = useState(Boolean(viewerName));
-  const [nameSheetOpen, setNameSheetOpen] = useState(false);
   const [nameSaving, setNameSaving] = useState(false);
   const [nameHint, setNameHint] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
+
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [emailDraft, setEmailDraft] = useState(viewerEmail ?? "");
   const [emailSheetOpen, setEmailSheetOpen] = useState(false);
@@ -205,12 +238,133 @@ export function AccountScreen() {
     })();
   }, [exportBusy]);
 
-  const openNameSheet = useCallback(() => {
-    setNameDraft(name);
-    setNameError(null);
-    setNameHint(null);
-    setNameSheetOpen(true);
-  }, [name]);
+  const applyPickedPhoto = useCallback(
+    async (asset: ImagePicker.ImagePickerAsset) => {
+      setPhotoSaving(true);
+      setPhotoError(null);
+      try {
+        const dataUrl = await encodeProfilePhotoDataUrl(asset);
+        await updateAccountPhoto(dataUrl);
+        setViewerImage(dataUrl);
+      } catch (cause) {
+        setPhotoError(
+          cause instanceof Error ? cause.message : "Could not update photo.",
+        );
+      } finally {
+        setPhotoSaving(false);
+      }
+    },
+    [setViewerImage],
+  );
+
+  const pickPhotoFromLibrary = useCallback(async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.9,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      await applyPickedPhoto(asset);
+    } catch (cause) {
+      setPhotoError(
+        cause instanceof Error ? cause.message : "Could not open photo library.",
+      );
+    }
+  }, [applyPickedPhoto]);
+
+  const takeProfilePhoto = useCallback(async () => {
+    try {
+      if (Platform.OS !== "web") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setPhotoError("Allow camera access to take a profile photo.");
+          return;
+        }
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.9,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset) return;
+      await applyPickedPhoto(asset);
+    } catch (cause) {
+      setPhotoError(
+        cause instanceof Error ? cause.message : "Could not open camera.",
+      );
+    }
+  }, [applyPickedPhoto]);
+
+  const removeProfilePhoto = useCallback(async () => {
+    setPhotoSaving(true);
+    setPhotoError(null);
+    try {
+      await updateAccountPhoto(null);
+      setViewerImage(null);
+    } catch (cause) {
+      setPhotoError(
+        cause instanceof Error ? cause.message : "Could not remove photo.",
+      );
+    } finally {
+      setPhotoSaving(false);
+    }
+  }, [setViewerImage]);
+
+  const openPhotoMenu = useCallback(() => {
+    if (photoSaving) return;
+    setPhotoError(null);
+    if (Platform.OS === "web") {
+      void pickPhotoFromLibrary();
+      return;
+    }
+    if (Platform.OS === "ios") {
+      const options = viewerImage
+        ? ["Choose Photo", "Take Photo", "Remove Photo", "Cancel"]
+        : ["Choose Photo", "Take Photo", "Cancel"];
+      const cancelButtonIndex = options.length - 1;
+      const destructiveButtonIndex = viewerImage ? 2 : undefined;
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options,
+          cancelButtonIndex,
+          destructiveButtonIndex,
+        },
+        (index) => {
+          if (index === 0) void pickPhotoFromLibrary();
+          else if (index === 1) void takeProfilePhoto();
+          else if (viewerImage && index === 2) void removeProfilePhoto();
+        },
+      );
+      return;
+    }
+    Alert.alert("Profile photo", undefined, [
+      { text: "Choose Photo", onPress: () => void pickPhotoFromLibrary() },
+      { text: "Take Photo", onPress: () => void takeProfilePhoto() },
+      ...(viewerImage
+        ? [
+            {
+              text: "Remove Photo",
+              style: "destructive" as const,
+              onPress: () => void removeProfilePhoto(),
+            },
+          ]
+        : []),
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, [
+    photoSaving,
+    pickPhotoFromLibrary,
+    removeProfilePhoto,
+    takeProfilePhoto,
+    viewerImage,
+  ]);
 
   const openEmailSheet = useCallback(() => {
     setEmailDraft(viewerEmail ?? "");
@@ -230,7 +384,12 @@ export function AccountScreen() {
 
   const onSaveName = useCallback(() => {
     const trimmed = nameDraft.trim();
-    if (!trimmed || nameSaving) return;
+    if (!trimmed) {
+      setNameDraft(name);
+      setNameError(null);
+      return;
+    }
+    if (trimmed === name.trim() || nameSaving) return;
     setNameSaving(true);
     setNameError(null);
     setNameHint(null);
@@ -257,8 +416,7 @@ export function AccountScreen() {
         setViewerName(trimmed);
         setName(trimmed);
         setNameDraft(trimmed);
-        setNameHint("Saved.");
-        setNameSheetOpen(false);
+        setNameHint("Saved");
       } catch (cause) {
         setNameError(
           cause instanceof Error ? cause.message : "Could not save name.",
@@ -267,7 +425,7 @@ export function AccountScreen() {
         setNameSaving(false);
       }
     })();
-  }, [nameDraft, nameSaving, setViewerName]);
+  }, [name, nameDraft, nameSaving, setViewerName]);
 
   const onSaveEmail = useCallback(() => {
     const trimmed = emailDraft.trim().toLowerCase();
@@ -616,17 +774,129 @@ export function AccountScreen() {
     appleLink !== null ||
     (appleAvailable && (providersState?.configured.apple ?? true));
 
+  const nameDirty =
+    nameDraft.trim().length > 0 && nameDraft.trim() !== name.trim();
+
   return (
     <>
       <SettingsForm>
+        <View className="items-center gap-2.5 pt-1 pb-1">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              viewerImage ? "Edit profile photo" : "Add profile photo"
+            }
+            disabled={photoSaving}
+            onPress={openPhotoMenu}
+            className="relative active:opacity-80"
+          >
+            <UserAvatar
+              image={viewerImage}
+              name={name}
+              email={viewerEmail}
+              size={88}
+              shape="circle"
+            />
+            {photoSaving ? (
+              <View
+                className="absolute inset-0 items-center justify-center rounded-full bg-black/35"
+              >
+                <ActivityIndicator color="#ffffff" />
+              </View>
+            ) : (
+              <View
+                className="absolute right-0 bottom-0 size-7 items-center justify-center rounded-full bg-card"
+                style={{ borderWidth: 1, borderColor: hairlineBorder }}
+              >
+                <Icon as={CameraIcon} className="size-3.5 text-foreground" />
+              </View>
+            )}
+          </Pressable>
+          <View className="flex-row items-center gap-3">
+            <Pressable
+              accessibilityRole="button"
+              disabled={photoSaving}
+              onPress={openPhotoMenu}
+              className="rounded-full bg-muted px-3.5 py-1.5 active:opacity-75"
+            >
+              <Text variant="secondary" weight="medium" tone="default">
+                {photoSaving
+                  ? "Updating…"
+                  : viewerImage
+                    ? "Edit photo"
+                    : "Add photo"}
+              </Text>
+            </Pressable>
+            {Platform.OS === "web" && viewerImage && !photoSaving ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void removeProfilePhoto()}
+                className="px-2 py-1.5 active:opacity-75"
+              >
+                <Text variant="secondary" tone="destructive">
+                  Remove
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {photoError ? (
+            <SettingsFormText tone="destructive">{photoError}</SettingsFormText>
+          ) : null}
+        </View>
+
         <SettingsSection title="Profile">
-          <SettingsRow
-            label="Name"
-            detail={name || "—"}
-            onPress={openNameSheet}
-            showSeparator
-            accessibilityLabel={`Name, ${name || "not set"}`}
-          />
+          <View>
+            <View style={accountStyles.inlineRow}>
+              <Text variant="label">Name</Text>
+              <TextInput
+                accessibilityLabel="Name"
+                value={nameDraft}
+                onChangeText={(value) => {
+                  setNameDraft(value);
+                  setNameHint(null);
+                  setNameError(null);
+                }}
+                onSubmitEditing={onSaveName}
+                onBlur={onSaveName}
+                placeholder="Your name"
+                placeholderTextColor={mutedForegroundColor}
+                returnKeyType="done"
+                autoCapitalize="words"
+                autoCorrect={false}
+                editable={!nameSaving}
+                style={[
+                  accountStyles.inlineInput,
+                  { color: foregroundColor },
+                ]}
+              />
+              {nameSaving ? (
+                <ActivityIndicator size="small" />
+              ) : nameDirty ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Save name"
+                  onPress={onSaveName}
+                  className="rounded-full bg-foreground px-3 py-1 active:opacity-80"
+                >
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    className="text-background"
+                  >
+                    Save
+                  </Text>
+                </Pressable>
+              ) : nameHint ? (
+                <Text variant="caption" tone="muted">
+                  {nameHint}
+                </Text>
+              ) : null}
+            </View>
+            <View
+              className="ml-3.5 bg-border"
+              style={{ height: StyleSheet.hairlineWidth }}
+            />
+          </View>
           <SettingsRow
             label="Email"
             detail={viewerEmail ?? "—"}
@@ -634,6 +904,10 @@ export function AccountScreen() {
             accessibilityLabel={`Email, ${viewerEmail ?? "not set"}`}
           />
         </SettingsSection>
+
+        {nameError ? (
+          <SettingsFormText tone="destructive">{nameError}</SettingsFormText>
+        ) : null}
 
         <SettingsSection title="Security">
           <SettingsRow
@@ -686,9 +960,6 @@ export function AccountScreen() {
         ) : null}
         {providerHint ? (
           <SettingsFormText tone="secondary">{providerHint}</SettingsFormText>
-        ) : null}
-        {nameHint ? (
-          <SettingsFormText tone="secondary">{nameHint}</SettingsFormText>
         ) : null}
         {emailHint ? (
           <SettingsFormText tone="secondary">{emailHint}</SettingsFormText>
@@ -764,34 +1035,6 @@ export function AccountScreen() {
           </SettingsSection>
         )}
       </SettingsForm>
-
-      <SettingsEditSheet
-        open={nameSheetOpen}
-        onClose={() => setNameSheetOpen(false)}
-        title="Edit name"
-        footer={
-          <SettingsButton
-            disabled={nameSaving || !nameDraft.trim()}
-            label={nameSaving ? "Saving…" : "Save name"}
-            onPress={onSaveName}
-          />
-        }
-      >
-        <SettingsSection>
-          <SettingsField
-            label="Display name"
-            onChangeText={(value) => {
-              setNameDraft(value);
-              setNameHint(null);
-              setNameError(null);
-            }}
-            value={nameDraft}
-          />
-        </SettingsSection>
-        {nameError ? (
-          <SettingsFormText tone="destructive">{nameError}</SettingsFormText>
-        ) : null}
-      </SettingsEditSheet>
 
       <SettingsEditSheet
         open={emailSheetOpen}
@@ -915,3 +1158,22 @@ async function authErrorMessage(
   }
   return fallback;
 }
+
+const accountStyles = StyleSheet.create({
+  inlineRow: {
+    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  inlineInput: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: "right",
+    fontSize: TEXT_METRICS.body.fontSize,
+    lineHeight: 20,
+    paddingVertical: 4,
+  },
+});

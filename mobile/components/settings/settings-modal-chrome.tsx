@@ -10,7 +10,6 @@ import { View } from "react-native";
 import { router, usePathname } from "expo-router";
 import {
   ChevronLeftIcon,
-  InfoIcon,
   SearchIcon,
   XIcon,
 } from "lucide-react-native";
@@ -219,13 +218,6 @@ function SettingsModalHeader({
               as={searchOpen ? XIcon : SearchIcon}
               className="size-4 text-foreground"
             />
-          </DrawerGlassButton>
-        ) : title !== "About" ? (
-          <DrawerGlassButton
-            accessibilityLabel="About"
-            onPress={() => router.push("/settings/about")}
-          >
-            <Icon as={InfoIcon} className="size-4 text-foreground" />
           </DrawerGlassButton>
         ) : (
           <View

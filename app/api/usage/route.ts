@@ -59,9 +59,14 @@ export async function GET(request: Request) {
     periods: periodsWithEnds,
   });
 
+  const now = new Date();
+  const utcTodayStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
   const range = { from: window.from, to: window.to };
-  const [ledger, rows] = await Promise.all([
+  const [ledger, todayLedger, rows] = await Promise.all([
     usageSourceDetailsInRange(viewer.id, range),
+    usageSourceDetailsInRange(viewer.id, { from: utcTodayStart, to: null }),
     getUserUsageRows(viewer.id, range),
   ]);
   const models = aggregateUsage(rows);
@@ -126,6 +131,11 @@ export async function GET(request: Request) {
       ),
     totalUsd: ledger.totalUsd,
     totalCents: ledger.totalCents,
+    today: {
+      start: utcTodayStart.toISOString(),
+      totalUsd: todayLedger.totalUsd,
+      totalCents: todayLedger.totalCents,
+    },
     bySource,
     ledger: {
       totalUsd: ledger.totalUsd,

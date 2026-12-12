@@ -12,6 +12,7 @@ import { DRAWER_EDGE } from "@/components/navigation/drawer-rows";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/src/auth";
 import { initials as viewerInitials } from "@/src/initials";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
@@ -48,7 +49,7 @@ export function DrawerNavFooter({
 }) {
   const insets = useSafeAreaInsets();
   const drawerBackground = usePearlDrawerBackground();
-  const { isAnonymous, viewerEmail, viewerName } = useAuth();
+  const { isAnonymous, viewerEmail, viewerName, viewerImage } = useAuth();
   const profileInitials = isAnonymous
     ? null
     : viewerInitials(viewerName, viewerEmail);
@@ -169,6 +170,14 @@ export function DrawerNavFooter({
           >
             {isAnonymous ? (
               <Icon as={UserIcon} className="size-5 text-foreground" />
+            ) : viewerImage ? (
+              <UserAvatar
+                image={viewerImage}
+                name={viewerName}
+                email={viewerEmail}
+                size={40}
+                shape="circle"
+              />
             ) : (
               <Text variant="secondary" tone="default" weight="semibold">
                 {profileInitials ?? "·"}

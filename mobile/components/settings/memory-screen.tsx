@@ -1,18 +1,22 @@
 import { useCallback, useState } from "react";
-import { Alert, Platform, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-
 import {
-  SettingsButton,
-  SettingsField,
-  SettingsForm,
-  SettingsFormText,
-  SettingsLabeledValue,
-  SettingsSection,
-} from "@/components/ui/settings-form";
+  NotebookPenIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react-native";
+
+import { SheetScaffold } from "@/components/settings/sheet-scaffold";
+import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
+import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { Section } from "@/components/ui/section";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
+import { TextField } from "@/components/ui/text-field";
 import {
   addMemory,
   clearMemories,
@@ -28,7 +32,11 @@ import {
   queryKeys,
 } from "@/src/query-client";
 
-function confirm(title: string, body: string, confirmLabel: string): Promise<boolean> {
+function confirm(
+  title: string,
+  body: string,
+  confirmLabel: string,
+): Promise<boolean> {
   if (Platform.OS === "web") {
     return Promise.resolve(
       typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`),
@@ -64,7 +72,6 @@ export function MemoryScreen() {
     (memoriesQuery.error
       ? queryErrorMessage(memoriesQuery.error, "Could not load memory.")
       : null);
-  const setError = setMutationError;
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const retrying = memoriesQuery.isRefetching;
@@ -99,7 +106,7 @@ export function MemoryScreen() {
     const next = await run(() => addMemory(draft));
     if (!next) return;
     if (next.notice === "duplicate") {
-      setError("That memory is already saved.");
+      setMutationError("That memory is already saved.");
       return;
     }
     setDraft("");
@@ -142,82 +149,116 @@ export function MemoryScreen() {
   };
 
   const entries = snapshot?.entries ?? [];
-  const recallPercent =
-    snapshot?.summary?.recallPercent ??
-    (snapshot && snapshot.recallLimit > 0
-      ? Math.min(
-          100,
-          Math.round((snapshot.recallCharacters / snapshot.recallLimit) * 100),
-        )
-      : 0);
-  const summaryOverview =
-    snapshot?.summary?.overview ??
-    (entries.length === 0
-      ? "Pearl hasn’t saved any long-term memories yet. Tell Pearl your preferences in chat or add facts below."
-      : `Pearl recalls ${entries.length} saved ${entries.length === 1 ? "fact" : "facts"} before every chat (${recallPercent}% of your recall budget).`);
-  const summaryHighlights =
-    snapshot?.summary?.highlights ??
-    entries
-      .slice(-4)
-      .reverse()
-      .map((entry) => entry.text);
+  const recallLimit = snapshot?.recallLimit ?? 4000;
+  // Empty memory files still carry a boilerplate header on disk; display 0
+  // when there are no saved entries so the meter stays clean.
+  const displayChars =
+    entries.length === 0 ? 0 : (snapshot?.recallCharacters ?? 0);
+  const displayPercent =
+    entries.length === 0 || recallLimit <= 0
+      ? 0
+      : Math.min(100, Math.round((displayChars / recallLimit) * 100));
+  const barPercent =
+    entries.length === 0 ? 0 : Math.max(3, displayPercent);
+  const fillClass =
+    displayPercent >= 95
+      ? "bg-destructive"
+      : displayPercent >= 80
+        ? "bg-amber-500"
+        : "bg-foreground";
 
   return (
-    <SettingsForm
-      footer={
-        <SettingsFormText tone="secondary">
-          Facts Pearl keeps across chats. It reads these before every
-          conversation. Ask in chat to remember something, or add it here.
-        </SettingsFormText>
-      }
-    >
+    <SheetScaffold>
       {error && snapshot !== null ? (
-        <SettingsFormText tone="destructive">{error}</SettingsFormText>
+        <Text
+          accessibilityRole="alert"
+          variant="secondary"
+          tone="destructive"
+          className="px-1"
+        >
+          {error}
+        </Text>
       ) : null}
 
       {snapshot !== null ? (
-        <SettingsSection title="Memory summary">
-          <View className="gap-2.5 px-4 py-3">
-            <Text variant="body">{summaryOverview}</Text>
-            <View className="h-2 overflow-hidden rounded-full bg-muted">
-              <View
-                className="h-full rounded-full bg-foreground"
-                style={{ width: `${Math.max(entries.length > 0 ? 4 : 0, recallPercent)}%` }}
-              />
+        <SettingsCard>
+          <View className="gap-2.5 px-4 py-4">
+            <View className="flex-row items-baseline justify-between gap-3">
+              <Text variant="label" weight="semibold">
+                {entries.length === 1
+                  ? "1 memory"
+                  : `${entries.length} memories`}
+              </Text>
+              <Text
+                variant="secondary"
+                weight="semibold"
+                tone={displayPercent >= 95 ? "destructive" : "default"}
+                className="tabular-nums"
+              >
+                {`${displayPercent}% full`}
+              </Text>
             </View>
-            <Text variant="caption" tone="muted">
-              {`${entries.length} ${entries.length === 1 ? "memory" : "memories"} · ${snapshot.recallCharacters.toLocaleString("en-US")} / ${snapshot.recallLimit.toLocaleString("en-US")} chars (${recallPercent}%)`}
-            </Text>
-            {summaryHighlights.length > 0 ? (
-              <View className="gap-1 pt-1">
-                <Text variant="caption" weight="semibold" tone="muted">
-                  Recent highlights
-                </Text>
-                {summaryHighlights.map((line, idx) => (
-                  <Text key={`hl-${idx}`} variant="caption" tone="muted" numberOfLines={2}>
-                    {`• ${line}`}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
+            <View className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              {barPercent > 0 ? (
+                <View
+                  className={`h-full rounded-full ${fillClass}`}
+                  style={{ width: `${barPercent}%` }}
+                />
+              ) : null}
+            </View>
+            <View className="flex-row items-center justify-between gap-2">
+              <Text variant="caption" tone="muted" className="tabular-nums">
+                {`${displayChars.toLocaleString("en-US")} / ${recallLimit.toLocaleString("en-US")} chars`}
+              </Text>
+              <Text variant="caption" tone="muted">
+                Recalled before every chat
+              </Text>
+            </View>
           </View>
-        </SettingsSection>
+        </SettingsCard>
       ) : null}
 
-      <SettingsSection title="Add">
-        <SettingsField
-          label="Memory"
-          multiline
-          onChangeText={setDraft}
-          placeholder="A fact or preference to keep"
-          value={draft}
+      <Section title="Add memory">
+        <View className="px-4 pt-3.5 pb-3">
+          <TextField
+            variant="plain"
+            multiline
+            value={draft}
+            onChangeText={(value) => {
+              setDraft(value);
+              if (mutationError) setMutationError(null);
+            }}
+            placeholder="Add a fact or preference to remember…"
+            style={{
+              minHeight: 56,
+              paddingTop: 0,
+              paddingBottom: 0,
+              fontSize: 15,
+              lineHeight: 21,
+            }}
+          />
+        </View>
+        <View
+          className="bg-border"
+          style={{ height: StyleSheet.hairlineWidth }}
         />
-        <SettingsButton
-          disabled={busy || draft.trim().length === 0}
-          label={busy && editingIndex === null ? "Saving…" : "Remember"}
-          onPress={() => void remember()}
-        />
-      </SettingsSection>
+        <View className="flex-row items-center justify-between gap-3 px-4 py-2.5">
+          <Text variant="caption" tone="muted" className="min-w-0 flex-1">
+            {draft.trim().length > 0
+              ? `${draft.trim().length} chars`
+              : "Or ask Pearl to remember in chat"}
+          </Text>
+          <Button
+            size="sm"
+            variant="primary"
+            label="Remember"
+            loading={busy && editingIndex === null}
+            loadingLabel="Saving…"
+            disabled={busy || draft.trim().length === 0}
+            onPress={() => void remember()}
+          />
+        </View>
+      </Section>
 
       {snapshot === null && !error ? (
         <LoadingCenter />
@@ -230,75 +271,132 @@ export function MemoryScreen() {
           retrying={retrying}
         />
       ) : entries.length === 0 ? (
-        <SettingsFormText tone="secondary">
-          No memories yet. Add one above, or ask Pearl to remember a preference
-          in chat.
-        </SettingsFormText>
+        <SettingsCard>
+          <View className="items-center gap-2 px-6 py-7">
+            <View className="size-10 items-center justify-center rounded-full bg-muted">
+              <Icon
+                as={NotebookPenIcon}
+                className="size-5 text-muted-foreground"
+              />
+            </View>
+            <Text variant="body" weight="medium" className="text-center">
+              Nothing saved yet
+            </Text>
+            <Text
+              variant="secondary"
+              tone="muted"
+              className="text-center"
+            >
+              Tell Pearl your preferences in chat or add a fact above. Pearl
+              reads these before every conversation.
+            </Text>
+          </View>
+        </SettingsCard>
       ) : (
-        entries.map((entry) => {
-          const editing = editingIndex === entry.index;
-          return (
-            <SettingsSection key={entry.index} title={`Memory ${entry.index + 1}`}>
-              {editing ? (
-                <SettingsField
-                  label="Text"
-                  multiline
-                  onChangeText={setEditingText}
-                  value={editingText}
-                />
-              ) : (
-                <SettingsLabeledValue label="Text" value={entry.text} />
-              )}
-              {editing ? (
-                <>
-                  <SettingsButton
-                    disabled={busy || editingText.trim().length === 0}
-                    label={busy ? "Saving…" : "Save"}
-                    onPress={() => void saveEdit(entry.index)}
+        <Section title="Saved">
+          {entries.map((entry, idx) => {
+            const editing = editingIndex === entry.index;
+            return (
+              <View key={entry.index}>
+                {idx > 0 ? (
+                  <View
+                    className="ml-4 bg-border"
+                    style={{ height: StyleSheet.hairlineWidth }}
                   />
-                  <SettingsButton
-                    disabled={busy}
-                    label="Cancel"
-                    onPress={() => {
-                      setEditingIndex(null);
-                      setEditingText("");
-                    }}
-                  />
-                </>
-              ) : (
-                <>
-                  <SettingsButton
-                    disabled={busy}
-                    label="Edit"
-                    onPress={() => {
-                      setError(null);
-                      setEditingIndex(entry.index);
-                      setEditingText(entry.text);
-                    }}
-                  />
-                  <SettingsButton
-                    destructive
-                    disabled={busy}
-                    label="Forget"
-                    onPress={() => void forget(entry)}
-                  />
-                </>
-              )}
-            </SettingsSection>
-          );
-        })
+                ) : null}
+                {editing ? (
+                  <View className="gap-3 px-4 py-3.5">
+                    <TextField
+                      variant="plain"
+                      multiline
+                      autoFocus
+                      value={editingText}
+                      onChangeText={setEditingText}
+                      style={{
+                        minHeight: 52,
+                        paddingTop: 0,
+                        paddingBottom: 0,
+                        fontSize: 15,
+                        lineHeight: 21,
+                      }}
+                    />
+                    <View className="flex-row items-center justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        label="Cancel"
+                        disabled={busy}
+                        onPress={() => {
+                          setEditingIndex(null);
+                          setEditingText("");
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        label="Save"
+                        loading={busy}
+                        loadingLabel="Saving…"
+                        disabled={busy || editingText.trim().length === 0}
+                        onPress={() => void saveEdit(entry.index)}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <View className="flex-row items-start gap-3 px-4 py-3.5">
+                    <Text variant="body" className="min-w-0 flex-1">
+                      {entry.text}
+                    </Text>
+                    <View className="flex-row items-center gap-1 pt-0.5">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit memory"
+                        disabled={busy}
+                        hitSlop={6}
+                        onPress={() => {
+                          setMutationError(null);
+                          setEditingIndex(entry.index);
+                          setEditingText(entry.text);
+                        }}
+                        className="size-8 items-center justify-center rounded-full active:bg-muted"
+                      >
+                        <Icon
+                          as={PencilIcon}
+                          className="size-4 text-muted-foreground"
+                        />
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Forget memory"
+                        disabled={busy}
+                        hitSlop={6}
+                        onPress={() => void forget(entry)}
+                        className="size-8 items-center justify-center rounded-full active:bg-muted"
+                      >
+                        <Icon
+                          as={Trash2Icon}
+                          className="size-4 text-destructive"
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+              </View>
+            );
+          })}
+        </Section>
       )}
 
-      {entries.length > 0 ? (
-        <SettingsSection>
-          <SettingsButton
-            destructive
-            disabled={busy}
-            label="Forget all"
+      {entries.length > 1 ? (
+        <SettingsCard>
+          <SettingsRow
+            icon={<Icon as={Trash2Icon} className="size-5 text-destructive" />}
+            label="Forget all memories"
+            labelDestructive
             onPress={() => void forgetAll()}
           />
-        </SettingsSection>
+        </SettingsCard>
       ) : null}
-    </SettingsForm>
+    </SheetScaffold>
   );
 }

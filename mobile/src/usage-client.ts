@@ -62,6 +62,11 @@ export type MobileUsageSummary = {
   readonly periods: readonly UsagePeriodOption[];
   readonly totalUsd: number;
   readonly totalCents: number;
+  readonly today?: {
+    readonly start: string;
+    readonly totalUsd: number;
+    readonly totalCents: number;
+  };
   readonly bySource: readonly UsageSourceRow[];
   readonly ledger: {
     readonly totalUsd: number;

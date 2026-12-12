@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, Pressable, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -9,13 +9,11 @@ import {
   CalendarIcon,
   Code2Icon,
   CoinsIcon,
-  IdCardIcon,
   LandmarkIcon,
   Link2Icon,
   ListChecksIcon,
   ListTreeIcon,
   LogOutIcon,
-  MailIcon,
   MoonIcon,
   NotebookPenIcon,
   ShieldCheckIcon,
@@ -33,16 +31,15 @@ import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
+import { UserAvatar } from "@/components/ui/user-avatar";
 import { getAppVersionDetail } from "@/src/app-version";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
-import { initials } from "@/src/initials";
 import { fetchBillingStatus } from "@/src/billing-client";
 import {
   CAPABILITIES_ENABLED,
   CODER_SETTINGS_ENABLED,
   FINANCES_ENABLED,
-  GMAIL_ENABLED,
   MODELS_ENABLED,
 } from "@/src/feature-flags";
 import { openWebUrlExternally } from "@/src/open-web-url";
@@ -54,7 +51,6 @@ import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
-import { listMailboxes } from "@/src/mailboxes-client";
 import { fetchCapabilities } from "@/src/capabilities-client";
 import { fetchMemories } from "@/src/memory-client";
 import {
@@ -68,10 +64,14 @@ import {
   themePreferenceLabel,
 } from "@/src/theme-preference";
 import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
+import {
+  computeDailyUsageSummary,
+  type DailyUsageSummary,
+} from "@/src/daily-usage";
 import { useStackSearch } from "@/src/use-stack-search";
 
 export function SettingsScreen() {
-  const { viewerEmail, viewerName, signOut } = useAuth();
+  const { viewerEmail, viewerName, viewerImage, signOut } = useAuth();
   const search = useStackSearch();
   const chrome = useSettingsModalChromeOptional();
   const searchOpen = chrome?.searchOpen ?? false;
@@ -110,12 +110,6 @@ export function SettingsScreen() {
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: CAPABILITIES_ENABLED,
   });
-  const mailboxesQuery = useQuery({
-    queryKey: queryKeys.mailboxes,
-    queryFn: listMailboxes,
-    staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: GMAIL_ENABLED,
-  });
   const isIos = Platform.OS === "ios";
   const appleSyncQuery = useQuery({
     queryKey: queryKeys.appleSyncStatus,
@@ -126,6 +120,11 @@ export function SettingsScreen() {
   const usageQuery = useQuery({
     queryKey: queryKeys.usageSummary,
     queryFn: () => fetchUsageSummary(),
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
 
@@ -151,9 +150,6 @@ export function SettingsScreen() {
         ? "1 capability"
         : `${String(capabilitiesQuery.data.length)} capabilities`
     : "What you can sell";
-  const mailboxCount = mailboxesQuery.data
-    ? mailboxesQuery.data.filter((item) => item.status === "connected").length
-    : null;
   const usageDetail = (() => {
     const summary = usageQuery.data;
     if (!summary) return "Spend by period";
@@ -162,13 +158,10 @@ export function SettingsScreen() {
       ? `${formatSpendCents(latest.totalCents)} this period`
       : "No usage yet";
   })();
-
-  const emailDetail =
-    mailboxCount == null
-      ? "Gmail accounts"
-      : mailboxCount === 0
-        ? "None connected"
-        : `${mailboxCount} connected`;
+  const dailyUsage = computeDailyUsageSummary(
+    billingQuery.data ?? null,
+    usageQuery.data ?? null,
+  );
 
   const appleSources = appleSyncQuery.data?.sources ?? null;
   const appleCalendarDetail = appleSources?.calendar.enabled
@@ -180,9 +173,6 @@ export function SettingsScreen() {
   const appleContactsDetail = appleSources?.contacts.enabled
     ? `Synced · ${appleSources.contacts.itemCount} contact${appleSources.contacts.itemCount === 1 ? "" : "s"}`
     : "Not connected";
-  const calendarDetail = appleSources?.calendar.enabled
-    ? "Google & Apple Calendar"
-    : "Google & iPhone calendars";
   const confirmSignOut = () => {
     const complete = () => {
       // Clear session first, then dismiss the settings page sheet so a
@@ -211,15 +201,10 @@ export function SettingsScreen() {
   const accountHeading = accountTitle(viewerName, viewerEmail);
   const showAccount = search.matches(
     "Account",
+    "Profile",
     accountHeading,
     viewerName,
     viewerEmail,
-  );
-  const showIdentity = search.matches(
-    "Identity",
-    "Profile",
-    "Bio",
-    "Preferences",
   );
   const showAppearance = search.matches(
     "Appearance",
@@ -228,14 +213,6 @@ export function SettingsScreen() {
     "Light",
     "Dark",
     themeDetail,
-  );
-  const showEmail =
-    GMAIL_ENABLED && search.matches("Email", emailDetail);
-  const showCalendar = search.matches(
-    "Calendar",
-    "Google Calendar",
-    "Events",
-    calendarDetail,
   );
   const showAppleCalendar =
     isIos &&
@@ -251,6 +228,9 @@ export function SettingsScreen() {
     "Plugins",
     "Integrations",
     "OAuth",
+    "Email",
+    "Gmail",
+    "Calendar",
     "GitHub",
     "Google",
   );
@@ -298,7 +278,21 @@ export function SettingsScreen() {
     "CLI",
     "MCP",
   );
-  const showUsage = search.matches("Usage", usageDetail);
+  const showUsage = search.matches(
+    "Usage",
+    "Daily",
+    "Limit",
+    usageDetail,
+    dailyUsage.detailLeft,
+  );
+  const showPlan = search.matches(
+    "Plan",
+    "Billing",
+    "Daily",
+    "Limit",
+    dailyUsage.planName,
+    dailyUsage.planDetail,
+  );
   const showActivity = search.matches(
     "Activity",
     "Audit",
@@ -314,12 +308,10 @@ export function SettingsScreen() {
     "alerts",
   );
 
+  const showUsagePlanSection = showUsage || showPlan;
   const showAccountSection =
-    showAccount ||
-    showIdentity ||
     showAppearance ||
-    showEmail ||
-    showCalendar ||
+    showMemory ||
     showConnections ||
     showNotifications;
   const showAppleSection =
@@ -330,48 +322,54 @@ export function SettingsScreen() {
   const showMake = showCoder;
   const showAgent =
     showModels ||
-    showMemory ||
     showSkills ||
     showConnectedAgents ||
     showCapabilities;
-  const showUsageSection =
-    showUsage || showActivity || search.matches("Billing");
+  const showActivitySection = showActivity;
 
   return (
     <View style={{ flex: 1 }}>
       <SheetScaffold footer={searchOpen ? <View style={{ height: 72 }} /> : null}>
+        {showAccount ? (
+          <SettingsCard>
+            <AccountRow
+              name={viewerName}
+              email={viewerEmail}
+              image={viewerImage}
+              onPress={() => router.push("/settings/account")}
+              showSeparator={false}
+            />
+          </SettingsCard>
+        ) : null}
+
+        {showUsagePlanSection ? (
+          <Section title="Usage & plan">
+            <DailyLimitSummaryBlock
+              summary={dailyUsage}
+              onPress={() => router.push("/settings/usage")}
+            />
+            {showUsage ? (
+              <SettingsRow
+                icon={<Icon as={CoinsIcon} className="size-5 text-foreground" />}
+                label="Usage"
+                detail={usageDetail}
+                onPress={() => router.push("/settings/usage")}
+                showSeparator={showPlan}
+              />
+            ) : null}
+            {showPlan ? (
+              <SettingsRow
+                icon={<Icon as={WalletIcon} className="size-5 text-foreground" />}
+                label="Plan"
+                detail={dailyUsage.planDetail}
+                onPress={() => router.push("/settings/billing")}
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
         {showAccountSection ? (
           <Section title="Account">
-            {showAccount ? (
-              <AccountRow
-                name={viewerName}
-                email={viewerEmail}
-                onPress={() => router.push("/settings/account")}
-                showSeparator={
-                  showIdentity ||
-                  showAppearance ||
-                  showEmail ||
-                  showCalendar ||
-                  showConnections ||
-                  showNotifications
-                }
-              />
-            ) : null}
-            {showIdentity ? (
-              <SettingsRow
-                icon={<Icon as={IdCardIcon} className="size-5 text-foreground" />}
-                label="Identity"
-                detail="Display name and birthday"
-                onPress={() => router.push("/settings/identity")}
-                showSeparator={
-                  showAppearance ||
-                  showEmail ||
-                  showCalendar ||
-                  showConnections ||
-                  showNotifications
-                }
-              />
-            ) : null}
             {showAppearance ? (
               <SettingsRow
                 icon={<Icon as={MoonIcon} className="size-5 text-foreground" />}
@@ -379,25 +377,18 @@ export function SettingsScreen() {
                 detail={themeDetail}
                 onPress={() => router.push("/settings/appearance")}
                 showSeparator={
-                  showEmail || showCalendar || showConnections || showNotifications
+                  showMemory || showConnections || showNotifications
                 }
               />
             ) : null}
-            {showEmail ? (
+            {showMemory ? (
               <SettingsRow
-                icon={<Icon as={MailIcon} className="size-5 text-foreground" />}
-                label="Email"
-                detail={emailDetail}
-                onPress={() => router.push("/settings/email")}
-                showSeparator={showCalendar || showConnections || showNotifications}
-              />
-            ) : null}
-            {showCalendar ? (
-              <SettingsRow
-                icon={<Icon as={CalendarIcon} className="size-5 text-foreground" />}
-                label="Calendar"
-                detail={calendarDetail}
-                onPress={() => router.push("/settings/calendar")}
+                icon={
+                  <Icon as={NotebookPenIcon} className="size-5 text-foreground" />
+                }
+                label="Memory"
+                detail={memoryDetail}
+                onPress={() => router.push("/settings/memory")}
                 showSeparator={showConnections || showNotifications}
               />
             ) : null}
@@ -405,7 +396,7 @@ export function SettingsScreen() {
               <SettingsRow
                 icon={<Icon as={Link2Icon} className="size-5 text-foreground" />}
                 label="Connections"
-                detail="Plugins and linked accounts"
+                detail="Email, calendar & plugins"
                 onPress={() => router.push("/settings/plugins")}
                 showSeparator={showNotifications}
               />
@@ -542,23 +533,9 @@ export function SettingsScreen() {
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
                 showSeparator={
-                  showMemory ||
                   showSkills ||
                   showConnectedAgents ||
                   showCapabilities
-                }
-              />
-            ) : null}
-            {showMemory ? (
-              <SettingsRow
-                icon={
-                  <Icon as={NotebookPenIcon} className="size-5 text-foreground" />
-                }
-                label="Memory"
-                detail={memoryDetail}
-                onPress={() => router.push("/settings/memory")}
-                showSeparator={
-                  showSkills || showConnectedAgents || showCapabilities
                 }
               />
             ) : null}
@@ -593,29 +570,16 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {showUsageSection ? (
-          <Section title="Usage">
-            {showUsage ? (
-              <SettingsRow
-                icon={<Icon as={CoinsIcon} className="size-5 text-foreground" />}
-                label="Usage"
-                detail={usageDetail}
-                onPress={() => router.push("/settings/usage")}
-                showSeparator={showActivity || search.matches("Billing")}
-              />
-            ) : null}
-            {showActivity ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ShieldCheckIcon} className="size-5 text-foreground" />
-                }
-                label="Activity"
-                detail="Approvals, actions & edits"
-                onPress={() => router.push("/settings/activity")}
-                showSeparator={search.matches("Billing")}
-              />
-            ) : null}
-            <BillingRow matches={search.matches} />
+        {showActivitySection ? (
+          <Section title="Activity">
+            <SettingsRow
+              icon={
+                <Icon as={ShieldCheckIcon} className="size-5 text-foreground" />
+              }
+              label="Activity"
+              detail="Approvals, actions & edits"
+              onPress={() => router.push("/settings/activity")}
+            />
           </Section>
         ) : null}
 
@@ -688,31 +652,32 @@ function accountTitle(
   return "Account";
 }
 
-/** Taller Profile row: name, email, and the same destination as Account. */
+/** Taller Profile row: avatar, name, email, and the same destination as Account. */
 function AccountRow({
   name,
   email,
+  image,
   onPress,
   showSeparator = true,
 }: {
   readonly name: string | null;
   readonly email: string | null;
+  readonly image: string | null;
   readonly onPress: () => void;
   readonly showSeparator?: boolean;
 }) {
   const title = accountTitle(name, email);
-  const mark = initials(name, email);
   return (
     <SettingsRow
-      iconClassName="size-14 items-center justify-center rounded-[16px] bg-muted"
+      iconClassName="size-14 items-center justify-center"
       icon={
-        mark ? (
-          <Text variant="title" weight="semibold">
-            {mark}
-          </Text>
-        ) : (
-          <Icon as={IdCardIcon} className="size-7 text-foreground" />
-        )
+        <UserAvatar
+          image={image}
+          name={name}
+          email={email}
+          size={56}
+          shape="squircle"
+        />
       }
       label={title}
       detail={email ?? "Email and password"}
@@ -730,50 +695,82 @@ function memoryCountLabel(count: number): string {
   return `${count} saved`;
 }
 
-function formatCents(cents: number | null | undefined): string {
-  if (cents == null) return "—";
-  return `$${(cents / 100).toFixed(0)}`;
-}
-
-function BillingRow({
-  matches,
+function DailyLimitSummaryBlock({
+  summary,
+  onPress,
 }: {
-  readonly matches: (
-    ...parts: readonly (string | null | undefined)[]
-  ) => boolean;
+  readonly summary: DailyUsageSummary;
+  readonly onPress: () => void;
 }) {
-  const billingQuery = useQuery({
-    queryKey: queryKeys.billingStatus,
-    queryFn: fetchBillingStatus,
-    staleTime: DOMAIN_LIST_STALE_MS,
-  });
-  const status = billingQuery.data ?? null;
-
-  const detail = (() => {
-    if (!status || !status.enabled) return "Off";
-    if (status.exempt) return "Free pass";
-    if (status.trial) {
-      if (status.reason === "trial_cap_reached") return "Allowance used — upgrade";
-      if (status.remainingCents != null) {
-        return `${formatCents(status.remainingCents)} left · trial`;
-      }
-      return `${formatCents(status.spentCents)} of ${formatCents(status.usageCapCents)} trial`;
-    }
-    if (status.needsCheckout) return "Subscribe";
-    if (status.remainingCents != null) {
-      return `${formatCents(status.remainingCents)} left`;
-    }
-    return `${formatCents(status.spentCents)} of ${formatCents(status.usageCapCents)}`;
-  })();
-
-  if (!matches("Billing", detail)) return null;
+  const fillClass =
+    summary.tone === "limit"
+      ? "bg-destructive"
+      : summary.tone === "warning"
+        ? "bg-amber-500"
+        : "bg-foreground";
+  const rightTone =
+    summary.tone === "limit"
+      ? "destructive"
+      : summary.hasDailyLimit
+        ? "default"
+        : "muted";
 
   return (
-    <SettingsRow
-      icon={<Icon as={WalletIcon} className="size-5 text-foreground" />}
-      label="Billing"
-      detail={detail}
-      onPress={() => router.push("/settings/billing")}
-    />
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${summary.planName}, ${summary.headlineRight}, ${summary.detailLeft}`}
+        className="gap-2.5 px-4 pt-4 pb-3.5 active:bg-muted/80"
+        onPress={onPress}
+      >
+        <View className="flex-row items-baseline justify-between gap-3">
+          <Text
+            variant="label"
+            weight="semibold"
+            className="min-w-0 flex-1"
+            numberOfLines={1}
+          >
+            {summary.planName}
+          </Text>
+          <Text
+            variant="secondary"
+            weight="semibold"
+            tone={rightTone}
+            className="tabular-nums"
+          >
+            {summary.headlineRight}
+          </Text>
+        </View>
+
+        {summary.hasDailyLimit ? (
+          <View className="h-2 w-full overflow-hidden rounded-full bg-muted">
+            <View
+              className={`h-full rounded-full ${fillClass}`}
+              style={{ width: `${summary.barPercent}%` }}
+            />
+          </View>
+        ) : null}
+
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            variant="caption"
+            tone="muted"
+            className="min-w-0 flex-1 tabular-nums"
+            numberOfLines={1}
+          >
+            {summary.detailLeft}
+          </Text>
+          {summary.detailRight ? (
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {summary.detailRight}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      <View
+        className="ml-3.5 bg-border"
+        style={{ height: StyleSheet.hairlineWidth }}
+      />
+    </View>
   );
 }

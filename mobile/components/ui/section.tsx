@@ -26,7 +26,17 @@ export function Section({
         </Text>
       ) : null}
       <SettingsCard>{children}</SettingsCard>
-      {footer ? <View className="px-1 pt-1">{footer}</View> : null}
+      {footer ? (
+        <View className="px-1 pt-1">
+          {typeof footer === "string" ? (
+            <Text variant="secondary" tone="muted">
+              {footer}
+            </Text>
+          ) : (
+            footer
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }

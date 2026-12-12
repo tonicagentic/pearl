@@ -59,6 +59,8 @@ type AuthContextValue = {
   readonly viewerEmail: string | null;
   /** better-auth `user.name` for the Profile initials / Account screen. */
   readonly viewerName: string | null;
+  /** better-auth `user.image` (URL or data URL) for the user's avatar. */
+  readonly viewerImage: string | null;
   /** True while the Keychain session is being restored on cold start. */
   readonly restoring: boolean;
   /**
@@ -106,6 +108,8 @@ type AuthContextValue = {
   readonly markBillingReady: () => void;
   /** Updates the cached display name after Account saves. */
   readonly setViewerName: (name: string | null) => void;
+  /** Updates the cached profile photo after Account saves. */
+  readonly setViewerImage: (image: string | null) => void;
   /** Updates the cached email address after Account updates email. */
   readonly setViewerEmail: (email: string | null) => void;
   readonly signOut: () => void;
@@ -125,6 +129,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 type AuthTokenResult = {
   readonly credential: string | null;
   readonly name: string | null;
+  readonly image: string | null;
   readonly isAnonymous: boolean;
 };
 
@@ -132,6 +137,12 @@ function nameFromAuthUser(user: unknown): string | null {
   if (!user || typeof user !== "object") return null;
   const name = (user as { name?: unknown }).name;
   return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+function imageFromAuthUser(user: unknown): string | null {
+  if (!user || typeof user !== "object") return null;
+  const image = (user as { image?: unknown }).image;
+  return typeof image === "string" && image.trim() ? image.trim() : null;
 }
 
 function isAnonymousFromUser(user: unknown): boolean {
@@ -145,6 +156,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [needsSignup, setNeedsSignup] = useState(false);
   const [viewerEmail, setViewerEmail] = useState<string | null>(null);
   const [viewerName, setViewerName] = useState<string | null>(null);
+  const [viewerImage, setViewerImage] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [billingReady, setBillingReady] = useState(true);
   const [authHandOff, setAuthHandOff] = useState<AuthHandOff | null>(null);
@@ -241,7 +253,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       const user = await readSessionUser(credential);
       const name = nameFromAuthUser(user);
       if (name) setViewerName(name);
-      if (user) setIsAnonymous(isAnonymousFromUser(user));
+      if (user) {
+        setViewerImage(imageFromAuthUser(user));
+        setIsAnonymous(isAnonymousFromUser(user));
+      }
     },
     [readSessionUser],
   );
@@ -274,6 +289,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
             await clearSession();
             setViewerEmail(null);
             setViewerName(null);
+            setViewerImage(null);
             setIsAnonymous(false);
             setSignedIn(false);
             return;
@@ -281,6 +297,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           if (probe.status === "ok") {
             const name = nameFromAuthUser(probe.user);
             if (name) setViewerName(name);
+            setViewerImage(imageFromAuthUser(probe.user));
           }
           await refreshBillingGate();
           return;
@@ -306,15 +323,20 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       handOffFrom?: AuthCtaFrame | null,
       name?: string | null,
       anonymous = false,
+      image?: string | null,
     ) => {
       await saveSession(credential, email);
       setAuthCookie(credential);
       setViewerEmail(anonymous ? null : email);
       setIsAnonymous(anonymous);
       setNeedsSignup(false);
-      if (name) {
+      if (image !== undefined) {
+        setViewerImage(image);
+      }
+      if (name && image !== undefined) {
         setViewerName(name);
       } else {
+        if (name) setViewerName(name);
         void refreshViewerName(credential);
       }
       setSignInState("idle");
@@ -387,6 +409,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       return {
         credential,
         name: nameFromAuthUser(body?.user),
+        image: imageFromAuthUser(body?.user),
         isAnonymous: isAnonymousFromUser(body?.user),
       };
     },
@@ -445,6 +468,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       return {
         credential,
         name: nameFromAuthUser(user),
+        image: imageFromAuthUser(user),
         isAnonymous: isAnonymousFromUser(user),
         email: emailFromUser,
       };
@@ -472,6 +496,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           handOffFrom,
           result.name,
           false,
+          result.image,
         );
       } catch (cause) {
         setSignInState("error");
@@ -515,6 +540,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           handOffFrom,
           result.name,
           false,
+          result.image,
         );
       } catch (cause) {
         setSignInState("error");
@@ -549,6 +575,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           handOffFrom,
           result.name ?? id.name,
           false,
+          result.image,
         );
       } catch (cause) {
         setSignInState("error");
@@ -588,6 +615,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           handOffFrom,
           result.name ?? id.name,
           false,
+          result.image,
         );
         // Best-effort: store Apple refresh token for revoke-on-delete.
         if (id.authorizationCode) {
@@ -737,6 +765,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     void clearSession();
     setViewerEmail(null);
     setViewerName(null);
+    setViewerImage(null);
     setIsAnonymous(false);
     setNeedsSignup(false);
     setAuthHandOff(null);
@@ -755,6 +784,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       needsSignup,
       viewerEmail,
       viewerName,
+      viewerImage,
       restoring,
       billingReady,
       authHandOff,
@@ -771,6 +801,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       completeAuthHandOff,
       markBillingReady,
       setViewerName,
+      setViewerImage,
       setViewerEmail,
       signOut,
     }),
@@ -780,6 +811,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       needsSignup,
       viewerEmail,
       viewerName,
+      viewerImage,
       restoring,
       billingReady,
       authHandOff,
