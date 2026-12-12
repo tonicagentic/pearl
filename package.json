@@ -36,6 +36,10 @@
     "smoke:sandbox-app": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types scripts/smoke-sandbox-app.mjs",
     "evals:behavior": "pnpm exec eve eval behavior",
     "evals:smoke": "pnpm exec eve eval behavior --tag smoke",
+    "evals:quick": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/run.ts",
+    "evals:quick:smoke": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/run.ts --tag smoke",
+    "bench:quick:models": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/benchmark.ts",
+    "bench:quick:ttft": "node --env-file-if-exists=.env.local scripts/quick-path-ttft.mjs",
     "generate:logotypes": "node scripts/generate-logotypes.mjs"
   },
   "dependencies": {

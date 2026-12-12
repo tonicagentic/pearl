@@ -72,9 +72,21 @@ export function detectTrailingRepetition(text: string): RepeatGuardCheck {
   return { tripped: false };
 }
 
+export const QUICK_VOICE_ACTIVE_TOOLS = [
+  "web_search",
+  "list_memories",
+  "add_memory",
+  "update_memory",
+  "remove_memory",
+  "get_profile",
+  "escalate",
+] as const;
+
+export const MAX_QUICK_TOOL_ROUNDS = 4;
+
 export type QuickStepPolicy =
   | {
-      readonly activeTools: readonly ("web_search" | "escalate")[];
+      readonly activeTools: readonly (typeof QUICK_VOICE_ACTIVE_TOOLS)[number][];
       readonly toolChoice: "auto";
     }
   | { readonly toolChoice: "none" }
@@ -82,24 +94,33 @@ export type QuickStepPolicy =
 
 /**
  * Step tool policy for `/api/chat/quick`.
- * Keeps `web_search` available alongside `escalate` on `"voice"` / `"think"`
- * turns so the tool schema never contradicts the quick-path system prompt.
+ * - On fresh turn-1 `"voice"` / `"think"` prompts, keeps the lightweight
+ *   personal-context + web + escalate surface open (`web_search`, memory CRUD,
+ *   `get_profile`, `escalate`) so memory/reflection works without exposing all
+ *   42 tools on ordinary greetings.
+ * - On follow-up turns (`hasHistory: true`), leaves the full local tool surface
+ *   open so short follow-ups ("Read the first one", "Connected, go ahead")
+ *   never lose access to mail/calendar/drive/github/etc.
+ * - After `MAX_QUICK_TOOL_ROUNDS`, switches to `toolChoice: "none"` to force
+ *   final prose synthesis.
  */
 export function resolveQuickStepPolicy(input: {
   readonly lane: PearlLane | null;
   readonly stepNumber: number;
   readonly toolRounds: number;
+  readonly hasHistory?: boolean;
 }): QuickStepPolicy {
   if (
     input.stepNumber === 0 &&
+    !input.hasHistory &&
     (input.lane === "voice" || input.lane === "think")
   ) {
     return {
-      activeTools: ["web_search", "escalate"] as const,
+      activeTools: QUICK_VOICE_ACTIVE_TOOLS,
       toolChoice: "auto" as const,
     };
   }
-  if (input.stepNumber > 0 && input.toolRounds >= 2) {
+  if (input.stepNumber > 0 && input.toolRounds >= MAX_QUICK_TOOL_ROUNDS) {
     return { toolChoice: "none" as const };
   }
   return {};

@@ -1,29 +1,14 @@
 import { randomUUID } from "node:crypto";
-import {
-  gateway,
-  hasToolCall,
-  stepCountIs,
-  streamText,
-} from "ai";
 import { after, NextResponse } from "next/server";
 
-import {
-  gatewayPolicyForPinnedModel,
-  PEARL_QUICK_FALLBACK,
-  PEARL_QUICK_MODEL,
-  PEARL_ROUTINE_GATEWAY_OPTIONS,
-} from "@/agent/model-router";
+import { PEARL_QUICK_MODEL } from "@/agent/model-router";
 import { resolveClientModelKey } from "@/agent/model-selection";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
+import { createLocalChatTools } from "@/lib/chat/local-chat-tools";
 import {
-  createLocalChatTools,
-  LOCAL_CHAT_TOOL_LABELS,
-} from "@/lib/chat/local-chat-tools";
-import { QUICK_PATH_SYSTEM_PROMPT } from "@/lib/chat/quick-path-prompt";
-import {
-  detectTrailingRepetition,
-  resolveQuickStepPolicy,
-} from "@/lib/chat/stream-repeat-guard";
+  runQuickPathTurn,
+  type QuickHistoryMessage,
+} from "@/lib/chat/quick-path-runner";
 import { toQuickTurns, type QuickTurn } from "@/lib/chat/quick-turns";
 import { createFallbackTitle } from "@/lib/chat/title";
 import {
@@ -38,26 +23,36 @@ import {
 } from "@/lib/db/queries";
 import {
   canUseQuickPath,
-  classifyPearlHeuristic,
   QUICK_PATH_MODEL_HISTORY_TURNS,
 } from "@/lib/pearl-lane";
+import { listProfileMemory } from "@/lib/memory/profile-document";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
 export const maxDuration = 60;
 
-type HistoryMessage = {
-  readonly role: "user" | "assistant";
-  readonly content: string;
-};
+const MEMORY_PRELOAD_TIMEOUT_MS = 600;
+
+async function preloadQuickMemories(
+  authMode: string,
+  userId: string,
+): Promise<readonly string[]> {
+  try {
+    const snapshot = await Promise.race([
+      listProfileMemory(authMode, userId),
+      new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), MEMORY_PRELOAD_TIMEOUT_MS),
+      ),
+    ]);
+    return snapshot ? snapshot.entries.map((entry) => entry.text) : [];
+  } catch {
+    return [];
+  }
+}
 
 function encodeEvent(event: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(event)}\n`);
-}
-
-function toolLabel(toolName: string): string {
-  return LOCAL_CHAT_TOOL_LABELS[toolName] ?? "Working";
 }
 
 export async function POST(request: Request) {
@@ -124,7 +119,7 @@ export async function POST(request: Request) {
   let existingChat: Awaited<ReturnType<typeof getChatForUser>> | null = null;
   let createdChat: Awaited<ReturnType<typeof createChat>> | null = null;
 
-  const [rl, spendGate, chatRow] = await Promise.all([
+  const [rl, spendGate, chatRow, preloadedMemories] = await Promise.all([
     enforceRateLimit({
       prefix: "chat-quick",
       key: viewer.id,
@@ -145,6 +140,7 @@ export async function POST(request: Request) {
     requestedChatId
       ? getChatForUser(requestedChatId, viewer.id)
       : createChat(viewer.id),
+    preloadQuickMemories(setupStatus.authMode, viewer.id),
   ]);
   rateLimitResult = rl;
   gate = spendGate;
@@ -216,7 +212,7 @@ export async function POST(request: Request) {
 
   // Full quickTurns stay stored; only a trailing window goes to the mini model.
   const modelHistory = existingTurns.slice(-historyWindow);
-  const historyMessages: HistoryMessage[] = modelHistory.map((turn) => ({
+  const historyMessages: QuickHistoryMessage[] = modelHistory.map((turn) => ({
     role: turn.role,
     content: turn.text,
   }));
@@ -277,150 +273,71 @@ export async function POST(request: Request) {
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let text = "";
-      let escalated = false;
-      let repetitionTripped = false;
-      let needsStepSeparator = false;
       const runId = randomUUID();
-      const streamAbort = new AbortController();
-      const onRequestAbort = () => streamAbort.abort();
-      if (request.signal.aborted) {
-        streamAbort.abort();
-      } else {
-        request.signal.addEventListener("abort", onRequestAbort, {
-          once: true,
-        });
-      }
 
       try {
-        const lane = classifyPearlHeuristic(message);
-        const gatewayOptions = pinnedModel
-          ? {
-              ...gatewayPolicyForPinnedModel(pinnedModel.model),
-              tags: ["pinned", `model:${pinnedModel.key}`, "agent:pearl", "path:quick"],
-            }
-          : {
-              // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
-              // the primary is unavailable.
-              ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-              models: [PEARL_QUICK_FALLBACK],
-              tags: ["auto:mini", "agent:pearl", "path:quick"],
-            };
-        const result = streamText({
-          model: gateway(quickModelId),
-          ...(pinnedModel?.reasoning ? { reasoning: pinnedModel.reasoning } : {}),
-          system: QUICK_PATH_SYSTEM_PROMPT,
+        const turnResult = await runQuickPathTurn({
           messages: historyMessages,
-          maxOutputTokens:
-            pinnedModel?.reasoning === "high"
-              ? 8192
-              : pinnedModel
-                ? 4096
-                : 2048,
-          abortSignal: streamAbort.signal,
+          latestUserMessage: message,
+          modelKey: body?.model ?? null,
+          memories: preloadedMemories,
+          abortSignal: request.signal,
           tools: createLocalChatTools({
             userId: viewer.id,
             authMode: setupStatus.authMode,
             chatProjectId,
           }),
-          // Allow list → read (e.g. project files) then answer.
-          stopWhen: [hasToolCall("escalate"), stepCountIs(4)],
-          prepareStep: ({ stepNumber, steps }) => {
-            const toolRounds = steps.filter(
-              (step) => (step.toolCalls?.length ?? 0) > 0,
-            ).length;
-            return resolveQuickStepPolicy({ lane, stepNumber, toolRounds });
-          },
-          providerOptions: {
-            gateway: gatewayOptions,
+          callbacks: {
+            onTextDelta: (delta) => {
+              controller.enqueue(encodeEvent({ type: "text-delta", delta }));
+            },
+            onToolStart: (toolName, label) => {
+              controller.enqueue(
+                encodeEvent({ type: "tool-start", toolName, label }),
+              );
+            },
+            onToolEnd: (toolName, label) => {
+              controller.enqueue(
+                encodeEvent({ type: "tool-end", toolName, label }),
+              );
+            },
+            onConnectionRequired: (prompt) => {
+              controller.enqueue(
+                encodeEvent({ type: "connection-required", prompt }),
+              );
+            },
+            onEscalate: () => {
+              controller.enqueue(encodeEvent({ type: "escalate" }));
+            },
           },
         });
 
-        for await (const part of result.fullStream) {
-          if (part.type === "start-step") {
-            if (text.trim().length > 0) {
-              needsStepSeparator = true;
-            }
-          } else if (part.type === "text-delta") {
-            const rawDelta =
-              "text" in part && typeof part.text === "string"
-                ? part.text
-                : "delta" in part && typeof part.delta === "string"
-                  ? part.delta
-                  : "";
-            if (!rawDelta) continue;
-            let delta = rawDelta;
-            if (needsStepSeparator) {
-              needsStepSeparator = false;
-              if (!text.endsWith("\n\n") && !delta.startsWith("\n")) {
-                delta = `\n\n${delta}`;
-              }
-            }
-            const candidateText = text + delta;
-            const repeatCheck = detectTrailingRepetition(candidateText);
-            if (repeatCheck.tripped) {
-              repetitionTripped = true;
-              text = repeatCheck.cleanText;
-              streamAbort.abort();
-              break;
-            }
-            text = candidateText;
-            controller.enqueue(
-              encodeEvent({ type: "text-delta", delta }),
-            );
-          } else if (part.type === "tool-call") {
-            const toolName =
-              "toolName" in part && typeof part.toolName === "string"
-                ? part.toolName
-                : "tool";
-            if (toolName === "escalate") {
-              // Always honor escalate — the prompt says "write nothing else".
-              // Models sometimes stream a short monologue before the tool call;
-              // keeping that text as the answer leaks internal reasoning.
-              escalated = true;
-              controller.enqueue(encodeEvent({ type: "escalate" }));
-              continue;
-            }
-            controller.enqueue(
-              encodeEvent({
-                type: "tool-start",
-                toolName,
-                label: toolLabel(toolName),
-              }),
-            );
-          } else if (part.type === "tool-result") {
-            const toolName =
-              "toolName" in part && typeof part.toolName === "string"
-                ? part.toolName
-                : "tool";
-            if (toolName === "escalate") continue;
-            controller.enqueue(
-              encodeEvent({
-                type: "tool-end",
-                toolName,
-                label: toolLabel(toolName),
-              }),
-            );
-          }
-        }
-
-        if (escalated || request.signal.aborted) {
+        if (
+          turnResult.outcome === "escalate" ||
+          turnResult.outcome === "aborted" ||
+          request.signal.aborted
+        ) {
           await releaseGateIfNeeded();
           resolvePostStream(null);
-          controller.close();
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed by client abort.
+          }
           return;
         }
 
-        const reply = text.trim();
-        if (!reply) {
+        if (turnResult.outcome === "error" || !turnResult.reply) {
           await releaseGateIfNeeded();
           resolvePostStream(null);
           controller.enqueue(
             encodeEvent({
               type: "error",
-              message: repetitionTripped
-                ? "Quick path detected a repeated response."
-                : "Quick path returned an empty reply.",
+              message:
+                turnResult.errorMessage ??
+                (turnResult.repetitionTripped
+                  ? "Quick path detected a repeated response."
+                  : "Quick path returned an empty reply."),
             }),
           );
           controller.close();
@@ -431,7 +348,11 @@ export async function POST(request: Request) {
           chatId,
           [
             { role: "user", text: message },
-            { role: "assistant", text: reply },
+            {
+              role: "assistant",
+              text: turnResult.reply,
+              connectionPrompts: turnResult.connectionPrompts,
+            },
           ],
           existingTurns.length,
         );
@@ -459,7 +380,7 @@ export async function POST(request: Request) {
           chatId,
           firstUserText,
           runId,
-          usagePromise: result.usage,
+          usagePromise: turnResult.rawUsagePromise ?? Promise.resolve(null),
         });
         controller.close();
       } catch (error) {
@@ -482,8 +403,6 @@ export async function POST(request: Request) {
           }),
         );
         controller.close();
-      } finally {
-        request.signal.removeEventListener("abort", onRequestAbort);
       }
     },
     cancel() {

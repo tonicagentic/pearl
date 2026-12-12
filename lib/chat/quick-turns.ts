@@ -1,14 +1,22 @@
+import type { QuickConnectionPrompt } from "./connection-prompt.ts";
+
 /** One quick-path line stored on the chat until eve imports it. */
 export type QuickTurn = {
   readonly id: string;
   readonly role: "user" | "assistant";
   readonly text: string;
+  /** Optional inline connect prompts surfaced by `status: "not_connected"` tools. */
+  readonly connectionPrompts?: readonly QuickConnectionPrompt[];
 };
 
 /** Stable ids for eve `history` and for hiding the overlay once imported. */
 export function toQuickTurns(
   chatId: string,
-  drafts: readonly { readonly role: "user" | "assistant"; readonly text: string }[],
+  drafts: readonly {
+    readonly role: "user" | "assistant";
+    readonly text: string;
+    readonly connectionPrompts?: readonly QuickConnectionPrompt[];
+  }[],
   startIndex = 0,
 ): QuickTurn[] {
   const out: QuickTurn[] = [];
@@ -20,6 +28,9 @@ export function toQuickTurns(
       id: `quick:${chatId}:${index}`,
       role: draft.role,
       text,
+      ...(draft.connectionPrompts && draft.connectionPrompts.length > 0
+        ? { connectionPrompts: [...draft.connectionPrompts] }
+        : {}),
     });
     index += 1;
   }

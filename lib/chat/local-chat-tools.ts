@@ -48,6 +48,10 @@ import {
   listVercelTeams,
   resolveVercelToken,
 } from "@/lib/agent/vercel-api";
+import {
+  buildNotConnectedToolResult,
+  getQuickConnectionPrompt,
+} from "@/lib/chat/connection-prompt";
 import { getLocalWeather } from "@/lib/agent/weather-api";
 import { getProfileForPrincipal } from "@/agent/lib/user-profile";
 import { listCapabilitiesForPrincipal } from "@/agent/lib/capabilities";
@@ -224,13 +228,21 @@ export function createLocalChatTools(input: {
       execute: async () => {
         try {
           const rows = await listMailAccounts(userId);
+          const accounts = rows.map((row) => ({
+            id: row.id,
+            emailLabel: row.emailLabel,
+            nickname: row.nickname,
+          }));
+          if (accounts.length === 0) {
+            return {
+              ...buildNotConnectedToolResult("gmail"),
+              accounts: [],
+              connect: getQuickConnectionPrompt("gmail"),
+            };
+          }
           return {
             status: "ok" as const,
-            accounts: rows.map((row) => ({
-              id: row.id,
-              emailLabel: row.emailLabel,
-              nickname: row.nickname,
-            })),
+            accounts,
           };
         } catch (cause) {
           return {
@@ -255,7 +267,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const result = await searchGmailThreads(auth.token, {
             query: input.query ?? undefined,
@@ -285,7 +297,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const thread = await getGmailThread(auth.token, input.threadId);
           return {
@@ -312,7 +324,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const message = await getGmailMessage(auth.token, input.messageId);
           return {
@@ -338,7 +350,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const labels = await listGmailLabels(auth.token);
           return {
@@ -367,7 +379,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const drafts = await listGmailDrafts(
             auth.token,
@@ -407,7 +419,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveMailboxToken(userId, input.accountId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
         try {
           const draft = await createGmailDraft(auth.token, input);
           return {
@@ -433,7 +445,7 @@ export function createLocalChatTools(input: {
       inputSchema: z.object({}),
       execute: async () => {
         const auth = await resolveCalendarToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const calendars = await listCalendars(auth.token);
           return { status: "ok" as const, calendars };
@@ -462,7 +474,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveCalendarToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const events = await listCalendarEvents(auth.token, input);
           return { status: "ok" as const, events };
@@ -486,7 +498,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveCalendarToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const event = await getCalendarEvent(auth.token, input);
           return { status: "ok" as const, event };
@@ -511,7 +523,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveDriveToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
         try {
           const files = await listDriveFiles(auth.token, input);
           return { status: "ok" as const, files };
@@ -535,7 +547,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveDriveToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
         try {
           const result = await readDriveFileContent(auth.token, input.fileId);
           return { status: "ok" as const, ...result };
@@ -565,9 +577,10 @@ export function createLocalChatTools(input: {
         const state = await getAppleSyncSourceState(userId, "calendar");
         if (!state?.enabled) {
           return {
-            status: "not_connected" as const,
-            error:
-              "Apple Calendar is not enabled yet. Enable it in Pearl iOS Settings → Calendar.",
+            ...buildNotConnectedToolResult(
+              "apple_calendar",
+              "Apple Calendar is not enabled yet. Enable it in Pearl iOS Settings → Apple Calendar.",
+            ),
             events: [],
           };
         }
@@ -593,9 +606,10 @@ export function createLocalChatTools(input: {
         const state = await getAppleSyncSourceState(userId, "reminders");
         if (!state?.enabled) {
           return {
-            status: "not_connected" as const,
-            error:
+            ...buildNotConnectedToolResult(
+              "apple_reminders",
               "Apple Reminders is not enabled yet. Enable it in Pearl iOS Settings → Apple Reminders.",
+            ),
             reminders: [],
           };
         }
@@ -622,9 +636,10 @@ export function createLocalChatTools(input: {
         const state = await getAppleSyncSourceState(userId, "contacts");
         if (!state?.enabled) {
           return {
-            status: "not_connected" as const,
-            error:
+            ...buildNotConnectedToolResult(
+              "apple_contacts",
               "Apple Contacts is not enabled yet. Enable it in Pearl iOS Settings → Apple Contacts.",
+            ),
             contacts: [],
           };
         }
@@ -1213,7 +1228,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveGithubToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("github", auth.error);
         try {
           const result = await searchGithubRepositories(auth.token, input);
           return { status: "ok" as const, ...result };
@@ -1239,7 +1254,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveGithubToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("github", auth.error);
         try {
           const file = await getGithubFileContents(auth.token, input);
           return { status: "ok" as const, file };
@@ -1264,7 +1279,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveGithubToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("github", auth.error);
         try {
           const issue = await getGithubIssue(auth.token, input);
           return { status: "ok" as const, issue };
@@ -1289,7 +1304,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveGithubToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("github", auth.error);
         try {
           const pull = await getGithubPullRequest(auth.token, input);
           return { status: "ok" as const, pull };
@@ -1311,7 +1326,7 @@ export function createLocalChatTools(input: {
       inputSchema: z.object({}),
       execute: async () => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const result = await listVercelTeams(auth.token);
           return { status: "ok" as const, ...result };
@@ -1337,7 +1352,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const result = await listVercelProjects(auth.token, input);
           return { status: "ok" as const, ...result };
@@ -1361,7 +1376,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const project = await getVercelProject(auth.token, input);
           return { status: "ok" as const, project };
@@ -1386,7 +1401,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const deployments = await listVercelDeployments(auth.token, input);
           return { status: "ok" as const, deployments };
@@ -1410,7 +1425,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const deployment = await getVercelDeployment(auth.token, input);
           return { status: "ok" as const, deployment };
@@ -1434,7 +1449,7 @@ export function createLocalChatTools(input: {
       }),
       execute: async (input) => {
         const auth = await resolveVercelToken(userId);
-        if (!auth.ok) return { status: "error" as const, error: auth.error };
+        if (!auth.ok) return buildNotConnectedToolResult("vercel", auth.error);
         try {
           const domains = await listVercelProjectDomains(auth.token, input);
           return { status: "ok" as const, domains };

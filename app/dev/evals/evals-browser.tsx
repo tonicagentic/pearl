@@ -11,11 +11,12 @@ import {
   type EvalRunSummary,
   type EvalVerdict } from "@/lib/dev/eval-types";
 import { suiteFromEvalRelPath } from "@/lib/dev/eval-agents";
+import { BenchmarksView } from "./benchmarks-view";
 import { CatalogView } from "./catalog-view";
 import { ToolsView } from "./tools-view";
 
 type RunsResponse = { runs: EvalRunSummary[] };
-type BrowserTab = "runs" | "catalog" | "tools";
+type BrowserTab = "runs" | "benchmarks" | "catalog" | "tools";
 
 async function readApiError(res: Response): Promise<string> {
   const text = await res.text();
@@ -100,6 +101,7 @@ export function EvalsBrowser() {
     const view = params.get("tab");
     if (view === "catalog" || view === "spec") setTab("catalog");
     else if (view === "tools") setTab("tools");
+    else if (view === "benchmarks") setTab("benchmarks");
     const run = params.get("run");
     const id = params.get("id");
     const tool = params.get("tool");
@@ -125,6 +127,8 @@ export function EvalsBrowser() {
       params.set("tab", "tools");
       if (agentId && agentId !== "pearl") params.set("agent", agentId);
       if (toolId) params.set("tool", toolId);
+    } else if (tab === "benchmarks") {
+      params.set("tab", "benchmarks");
     } else if (runId) {
       params.set("run", runId);
       if (evalId) params.set("id", evalId);
@@ -237,6 +241,18 @@ export function EvalsBrowser() {
               </button>
               <button
                 type="button"
+                onClick={() => setTab("benchmarks")}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  tab === "benchmarks"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Benchmarks
+              </button>
+              <button
+                type="button"
                 onClick={() => setTab("catalog")}
                 className={cn(
                   "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -266,8 +282,10 @@ export function EvalsBrowser() {
               ? "Documentation of suites, evals, and assertions from source"
               : tab === "tools"
                 ? "Tool surface per agent and which Specs gate on each tool"
-                : "Local run artifacts from"}{" "}
-            {tab === "runs" ? (
+                : tab === "benchmarks"
+                  ? "Quick-chat model matrix and HTTP TTFT scorecards from"
+                  : "Local run artifacts from"}{" "}
+            {tab === "runs" || tab === "benchmarks" ? (
               <code className="text-[11px]">.eve/evals</code>
             ) : tab === "tools" ? (
               <code className="text-[11px]">agent/**/tools · connections · evals</code>
@@ -293,7 +311,15 @@ export function EvalsBrowser() {
         </div>
       ) : null}
 
-      {tab === "catalog" ? (
+      {tab === "benchmarks" ? (
+        <BenchmarksView
+          onOpenRun={(id) => {
+            setRunId(id);
+            setEvalId(null);
+            setTab("runs");
+          }}
+        />
+      ) : tab === "catalog" ? (
         <CatalogView
           selectedId={catalogId}
           onSelect={setCatalogId}

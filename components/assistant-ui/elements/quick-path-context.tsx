@@ -16,6 +16,7 @@ import {
   getModelSelection,
 } from "@/app/_components/model-selection";
 import { getRemoteAgentSelection } from "@/app/_components/remote-agent-selection";
+import type { QuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 import { readQuickPathStream } from "@/lib/chat/quick-path-stream";
 import {
   QUICK_CONNECTING_LABEL,
@@ -40,6 +41,8 @@ export type QuickPathSendContext = {
 type QuickPathContextValue = {
   readonly turns: readonly QuickTurn[];
   readonly streamingText: string;
+  /** Inline connect cards surfaced during the currently streaming turn. */
+  readonly streamingConnectionPrompts: readonly QuickConnectionPrompt[];
   /** One-line local tool wait label while a tool runs (before text arrives). */
   readonly toolStatus: string | null;
   /** Thinking… until late; then Still connecting… */
@@ -71,6 +74,9 @@ export function QuickPathProvider({
 }) {
   const [turns, setTurnsState] = useState<readonly QuickTurn[]>(initialTurns);
   const [streamingText, setStreamingText] = useState("");
+  const [streamingConnectionPrompts, setStreamingConnectionPrompts] = useState<
+    readonly QuickConnectionPrompt[]
+  >([]);
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [connectingLate, setConnectingLate] = useState(false);
@@ -104,6 +110,7 @@ export function QuickPathProvider({
     clearConnectingLate();
     setTurnsState([]);
     setStreamingText("");
+    setStreamingConnectionPrompts([]);
     setToolStatus(null);
   }, [clearConnectingLate]);
 
@@ -133,6 +140,7 @@ export function QuickPathProvider({
 
       setIsStreaming(true);
       setStreamingText("");
+      setStreamingConnectionPrompts([]);
       setToolStatus(null);
       clearConnectingLate();
       cancelConnectingLateRef.current = scheduleConnectingLateLabel(() => {
@@ -175,6 +183,13 @@ export function QuickPathProvider({
             clearConnectingLate();
             setToolStatus(label);
           },
+          onConnectionRequired: (prompt) => {
+            setStreamingConnectionPrompts((current) =>
+              current.some((item) => item.provider === prompt.provider)
+                ? current
+                : [...current, prompt],
+            );
+          },
         });
         textCoalescerRef.current?.flushNow();
 
@@ -204,6 +219,7 @@ export function QuickPathProvider({
         send.onTurns(result.turns, result.title);
         clearConnectingLate();
         setStreamingText("");
+        setStreamingConnectionPrompts([]);
         setToolStatus(null);
         return "answered";
       } catch {
@@ -213,6 +229,7 @@ export function QuickPathProvider({
           current.filter((turn) => turn.id !== optimisticUser.id),
         );
         setStreamingText("");
+        setStreamingConnectionPrompts([]);
         setToolStatus(null);
         return "error";
       } finally {
@@ -231,6 +248,7 @@ export function QuickPathProvider({
     () => ({
       turns,
       streamingText,
+      streamingConnectionPrompts,
       toolStatus,
       connectingLabel,
       isStreaming,
@@ -241,6 +259,7 @@ export function QuickPathProvider({
     [
       turns,
       streamingText,
+      streamingConnectionPrompts,
       toolStatus,
       connectingLabel,
       isStreaming,

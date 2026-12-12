@@ -1,0 +1,586 @@
+import {
+  gateway,
+  hasToolCall,
+  stepCountIs,
+  streamText,
+  type ToolSet,
+} from "ai";
+
+import {
+  gatewayPolicyForPinnedModel,
+  PEARL_QUICK_FALLBACK,
+  PEARL_QUICK_MODEL,
+  PEARL_ROUTINE_GATEWAY_OPTIONS,
+} from "@/agent/model-router";
+import {
+  AUTO_MODEL_KEY,
+  resolveClientModelKey,
+} from "@/agent/model-selection";
+import { resolveRecordedModelCost } from "@/lib/billing/provider-pricing";
+import {
+  extractConnectionPromptFromToolOutput,
+  type QuickConnectionPrompt,
+} from "@/lib/chat/connection-prompt";
+import { LOCAL_CHAT_TOOL_LABELS } from "@/lib/chat/local-chat-tools";
+import {
+  buildQuickPathSystemPrompt,
+  QUICK_PATH_SYSTEM_PROMPT,
+} from "@/lib/chat/quick-path-prompt";
+import {
+  detectTrailingRepetition,
+  resolveQuickStepPolicy,
+} from "@/lib/chat/stream-repeat-guard";
+import {
+  classifyPearlHeuristic,
+  type PearlLane,
+} from "@/lib/pearl-lane";
+
+export type QuickHistoryMessage = {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+};
+
+export type QuickPathToolCallRecord = {
+  readonly toolCallId?: string;
+  readonly name: string;
+  readonly stepIndex: number;
+  readonly input?: unknown;
+  readonly output?: unknown;
+  readonly status: "completed" | "called";
+};
+
+export type QuickPathUsage = {
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cacheReadTokens: number | null;
+  readonly cacheWriteTokens: number | null;
+  readonly reportedCostUsd: number | null;
+  readonly costUsd: number | null;
+};
+
+export type QuickPathTiming = {
+  readonly ttftTextMs: number | null;
+  readonly ttftToolMs: number | null;
+  readonly ttftFirstSignalMs: number | null;
+  readonly totalMs: number;
+};
+
+export type QuickPathTurnCallbacks = {
+  readonly onTextDelta?: (delta: string) => void;
+  readonly onToolStart?: (toolName: string, label: string) => void;
+  readonly onToolEnd?: (toolName: string, label: string) => void;
+  readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
+  readonly onEscalate?: () => void;
+};
+
+export type RunQuickPathTurnInput = {
+  readonly messages: readonly QuickHistoryMessage[];
+  readonly latestUserMessage: string;
+  readonly tools: ToolSet;
+  readonly modelKey?: string | null;
+  readonly modelIdOverride?: string | null;
+  readonly systemPrompt?: string;
+  /** Optional compact user memories from MEMORY.md preloaded into the prompt. */
+  readonly memories?: readonly string[] | null;
+  readonly abortSignal?: AbortSignal;
+  readonly callbacks?: QuickPathTurnCallbacks;
+  /** Resolve usage before returning (evals/benchmarks). Production defers to `after()`. */
+  readonly resolveUsage?: boolean;
+};
+
+export type QuickPathTurnResult = {
+  readonly outcome: "answered" | "escalate" | "aborted" | "error";
+  readonly reply: string;
+  readonly errorMessage?: string;
+  readonly escalated: boolean;
+  readonly repetitionTripped: boolean;
+  readonly repeatedPhrase?: string;
+  /** Non-empty when the model emitted prose before its first tool call. */
+  readonly preToolText: string;
+  readonly lane: PearlLane | null;
+  readonly modelKey: string;
+  readonly modelId: string;
+  readonly stepsCount: number;
+  readonly toolRounds: number;
+  readonly toolCalls: readonly QuickPathToolCallRecord[];
+  /** Deduplicated external sources that returned `status: "not_connected"`. */
+  readonly connectionPrompts: readonly QuickConnectionPrompt[];
+  readonly timing: QuickPathTiming;
+  readonly usage: QuickPathUsage | null;
+  readonly rawUsagePromise: PromiseLike<unknown> | null;
+};
+
+export function quickToolLabel(toolName: string): string {
+  return LOCAL_CHAT_TOOL_LABELS[toolName] ?? "Working";
+}
+
+export function extractQuickUsage(
+  rawUsage: unknown,
+  modelId: string,
+): QuickPathUsage {
+  const rec = (rawUsage ?? {}) as Record<string, unknown>;
+  const inputTokens =
+    typeof rec.inputTokens === "number" && Number.isFinite(rec.inputTokens)
+      ? rec.inputTokens
+      : typeof rec.promptTokens === "number" && Number.isFinite(rec.promptTokens)
+        ? rec.promptTokens
+        : null;
+  const outputTokens =
+    typeof rec.outputTokens === "number" && Number.isFinite(rec.outputTokens)
+      ? rec.outputTokens
+      : typeof rec.completionTokens === "number" &&
+          Number.isFinite(rec.completionTokens)
+        ? rec.completionTokens
+        : null;
+  const inputTokenDetails = (rec.inputTokenDetails ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const cacheReadTokens =
+    typeof rec.cachedInputTokens === "number"
+      ? rec.cachedInputTokens
+      : typeof inputTokenDetails.cacheReadTokens === "number"
+        ? inputTokenDetails.cacheReadTokens
+        : null;
+  const cacheWriteTokens =
+    typeof inputTokenDetails.cacheWriteTokens === "number"
+      ? inputTokenDetails.cacheWriteTokens
+      : null;
+  const reportedCostUsd =
+    typeof rec.costUsd === "number" && Number.isFinite(rec.costUsd)
+      ? rec.costUsd
+      : null;
+
+  const resolved = resolveRecordedModelCost({
+    modelId,
+    costUsd: reportedCostUsd,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+  });
+
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    reportedCostUsd,
+    costUsd: resolved.costUsd ?? 0,
+  };
+}
+
+/**
+ * Core session-free quick-path turn execution loop.
+ * Shared between `/api/chat/quick` (production) and the Tier 1 eval/benchmark harness.
+ */
+export async function runQuickPathTurn(
+  input: RunQuickPathTurnInput,
+): Promise<QuickPathTurnResult> {
+  const t0 = performance.now();
+  const pinnedModel = resolveClientModelKey(input.modelKey);
+  const overrideId = input.modelIdOverride?.trim() || null;
+  const quickModelId = overrideId ?? pinnedModel?.model ?? PEARL_QUICK_MODEL;
+  const modelKey =
+    overrideId ?? pinnedModel?.key ?? input.modelKey ?? AUTO_MODEL_KEY;
+
+  const lane = classifyPearlHeuristic(input.latestUserMessage);
+
+  const gatewayOptions = pinnedModel
+    ? {
+        ...gatewayPolicyForPinnedModel(pinnedModel.model),
+        tags: [
+          "pinned",
+          `model:${pinnedModel.key}`,
+          "agent:pearl",
+          "path:quick",
+        ],
+      }
+    : overrideId
+      ? {
+          ...gatewayPolicyForPinnedModel(overrideId),
+          tags: ["override", `model:${overrideId}`, "agent:pearl", "path:quick"],
+        }
+      : {
+          // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
+          // the primary is unavailable.
+          ...PEARL_ROUTINE_GATEWAY_OPTIONS,
+          models: [PEARL_QUICK_FALLBACK],
+          tags: ["auto:mini", "agent:pearl", "path:quick"],
+        };
+
+  const maxOutputTokens =
+    pinnedModel?.reasoning === "high"
+      ? 8192
+      : pinnedModel || overrideId
+        ? 4096
+        : 2048;
+
+  const streamAbort = new AbortController();
+  const onExternalAbort = () => streamAbort.abort();
+  if (input.abortSignal) {
+    if (input.abortSignal.aborted) {
+      streamAbort.abort();
+    } else {
+      input.abortSignal.addEventListener("abort", onExternalAbort, {
+        once: true,
+      });
+    }
+  }
+
+  let text = "";
+  let preToolText = "";
+  let sawAnyToolCall = false;
+  let escalated = false;
+  let repetitionTripped = false;
+  let repeatedPhrase: string | undefined;
+  let streamErrorMessage: string | undefined;
+  let needsStepSeparator = false;
+  let stepIndex = -1;
+  const toolRoundSteps = new Set<number>();
+  const toolCalls: QuickPathToolCallRecord[] = [];
+  const toolCallIndexById = new Map<string, number>();
+  const connectionPrompts: QuickConnectionPrompt[] = [];
+  const seenConnectionProviders = new Set<string>();
+  const hasHistory = input.messages.length > 1;
+  const resolvedSystemPrompt = buildQuickPathSystemPrompt(
+    input.memories,
+    input.systemPrompt ?? QUICK_PATH_SYSTEM_PROMPT,
+  );
+
+  let ttftTextMs: number | null = null;
+  let ttftToolMs: number | null = null;
+  let ttftFirstSignalMs: number | null = null;
+
+  const markFirstSignal = (elapsed: number) => {
+    if (ttftFirstSignalMs === null) ttftFirstSignalMs = elapsed;
+  };
+
+  let rawUsagePromise: PromiseLike<unknown> | null = null;
+
+  try {
+    const result = streamText({
+      model: gateway(quickModelId),
+      ...(pinnedModel?.reasoning ? { reasoning: pinnedModel.reasoning } : {}),
+      system: resolvedSystemPrompt,
+      messages: [...input.messages],
+      maxOutputTokens,
+      abortSignal: streamAbort.signal,
+      tools: input.tools,
+      // Allow up to 4 tool rounds (e.g. list accounts -> search -> read) + final answer.
+      stopWhen: [hasToolCall("escalate"), stepCountIs(6)],
+      prepareStep: ({ stepNumber, steps }) => {
+        const toolRounds = steps.filter(
+          (step) => (step.toolCalls?.length ?? 0) > 0,
+        ).length;
+        const policy = resolveQuickStepPolicy({
+          lane,
+          stepNumber,
+          toolRounds,
+          hasHistory,
+        });
+        if ("toolChoice" in policy && policy.toolChoice === "none") {
+          return {
+            toolChoice: "none" as const,
+            system: `${resolvedSystemPrompt}\n\nYou have already gathered the tool results you need. Answer the user directly in plain prose using those results — never output raw JSON or tool call syntax.`,
+          };
+        }
+        return policy;
+      },
+      providerOptions: {
+        gateway: gatewayOptions,
+      },
+      onError: ({ error }) => {
+        streamErrorMessage =
+          error instanceof Error ? error.message : String(error);
+      },
+    });
+    rawUsagePromise = result.usage;
+
+    for await (const part of result.fullStream) {
+      if (part.type === "error") {
+        const err = "error" in part ? part.error : undefined;
+        streamErrorMessage =
+          err instanceof Error ? err.message : String(err ?? "Stream error");
+        break;
+      } else if (part.type === "start-step") {
+        stepIndex += 1;
+        if (text.trim().length > 0) {
+          needsStepSeparator = true;
+        }
+      } else if (part.type === "text-delta") {
+        const rawDelta =
+          "text" in part && typeof part.text === "string"
+            ? part.text
+            : "delta" in part && typeof part.delta === "string"
+              ? part.delta
+              : "";
+        if (!rawDelta) continue;
+        let delta = rawDelta;
+        if (needsStepSeparator) {
+          needsStepSeparator = false;
+          if (!text.endsWith("\n\n") && !delta.startsWith("\n")) {
+            delta = `\n\n${delta}`;
+          }
+        }
+        const candidateText = text + delta;
+        const repeatCheck = detectTrailingRepetition(candidateText);
+        if (repeatCheck.tripped) {
+          repetitionTripped = true;
+          repeatedPhrase = repeatCheck.repeatedPhrase;
+          text = repeatCheck.cleanText;
+          streamAbort.abort();
+          break;
+        }
+        if (ttftTextMs === null) {
+          const elapsed = performance.now() - t0;
+          ttftTextMs = elapsed;
+          markFirstSignal(elapsed);
+        }
+        text = candidateText;
+        if (!sawAnyToolCall) {
+          preToolText = text;
+        }
+        input.callbacks?.onTextDelta?.(delta);
+      } else if (part.type === "tool-call") {
+        const toolName =
+          "toolName" in part && typeof part.toolName === "string"
+            ? part.toolName
+            : "tool";
+        const toolCallId =
+          "toolCallId" in part && typeof part.toolCallId === "string"
+            ? part.toolCallId
+            : undefined;
+        const toolInput = "input" in part ? part.input : undefined;
+        const currentStep = Math.max(0, stepIndex);
+        sawAnyToolCall = true;
+        toolRoundSteps.add(currentStep);
+
+        const elapsed = performance.now() - t0;
+        markFirstSignal(elapsed);
+
+        const recordIndex = toolCalls.length;
+        toolCalls.push({
+          toolCallId,
+          name: toolName,
+          stepIndex: currentStep,
+          input: toolInput,
+          status: "called",
+        });
+        if (toolCallId) {
+          toolCallIndexById.set(toolCallId, recordIndex);
+        }
+
+        if (toolName === "escalate") {
+          // Always honor escalate — the prompt says "write nothing else".
+          // Models sometimes stream a short monologue before the tool call;
+          // keeping that text as the answer leaks internal reasoning.
+          escalated = true;
+          input.callbacks?.onEscalate?.();
+          continue;
+        }
+        if (ttftToolMs === null) {
+          ttftToolMs = elapsed;
+        }
+        input.callbacks?.onToolStart?.(toolName, quickToolLabel(toolName));
+      } else if (part.type === "tool-result") {
+        const toolName =
+          "toolName" in part && typeof part.toolName === "string"
+            ? part.toolName
+            : "tool";
+        const toolCallId =
+          "toolCallId" in part && typeof part.toolCallId === "string"
+            ? part.toolCallId
+            : undefined;
+        const toolOutput = "output" in part ? part.output : undefined;
+
+        const existingIndex =
+          toolCallId !== undefined
+            ? toolCallIndexById.get(toolCallId)
+            : undefined;
+        if (existingIndex !== undefined && toolCalls[existingIndex]) {
+          toolCalls[existingIndex] = {
+            ...toolCalls[existingIndex],
+            output: toolOutput,
+            status: "completed",
+          };
+        }
+
+        if (toolName === "escalate") continue;
+        const connectionPrompt =
+          extractConnectionPromptFromToolOutput(toolOutput);
+        if (
+          connectionPrompt &&
+          !seenConnectionProviders.has(connectionPrompt.provider)
+        ) {
+          seenConnectionProviders.add(connectionPrompt.provider);
+          connectionPrompts.push(connectionPrompt);
+          input.callbacks?.onConnectionRequired?.(connectionPrompt);
+        }
+        input.callbacks?.onToolEnd?.(toolName, quickToolLabel(toolName));
+      }
+    }
+
+    const totalMs = performance.now() - t0;
+    const stepsCount = Math.max(0, stepIndex + 1);
+    const usage = input.resolveUsage
+      ? await Promise.resolve(rawUsagePromise)
+          .then((raw) => extractQuickUsage(raw, quickModelId))
+          .catch(() => null)
+      : null;
+
+    if (escalated) {
+      return {
+        outcome: "escalate",
+        reply: "",
+        escalated: true,
+        repetitionTripped,
+        repeatedPhrase,
+        preToolText: preToolText.trim(),
+        lane,
+        modelKey,
+        modelId: quickModelId,
+        stepsCount,
+        toolRounds: toolRoundSteps.size,
+        toolCalls,
+        connectionPrompts,
+        timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+        usage,
+        rawUsagePromise,
+      };
+    }
+
+    if (input.abortSignal?.aborted) {
+      return {
+        outcome: "aborted",
+        reply: text.trim(),
+        escalated: false,
+        repetitionTripped,
+        repeatedPhrase,
+        preToolText: sawAnyToolCall ? preToolText.trim() : "",
+        lane,
+        modelKey,
+        modelId: quickModelId,
+        stepsCount,
+        toolRounds: toolRoundSteps.size,
+        toolCalls,
+        connectionPrompts,
+        timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+        usage,
+        rawUsagePromise,
+      };
+    }
+
+    if (streamErrorMessage) {
+      return {
+        outcome: "error",
+        reply: text.trim(),
+        errorMessage: streamErrorMessage,
+        escalated: false,
+        repetitionTripped,
+        repeatedPhrase,
+        preToolText: sawAnyToolCall ? preToolText.trim() : "",
+        lane,
+        modelKey,
+        modelId: quickModelId,
+        stepsCount,
+        toolRounds: toolRoundSteps.size,
+        toolCalls,
+        connectionPrompts,
+        timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+        usage,
+        rawUsagePromise,
+      };
+    }
+
+    const reply = text.trim();
+    if (!reply) {
+      return {
+        outcome: "error",
+        reply: "",
+        errorMessage: repetitionTripped
+          ? "Quick path detected a repeated response."
+          : "Quick path returned an empty reply.",
+        escalated: false,
+        repetitionTripped,
+        repeatedPhrase,
+        preToolText: sawAnyToolCall ? preToolText.trim() : "",
+        lane,
+        modelKey,
+        modelId: quickModelId,
+        stepsCount,
+        toolRounds: toolRoundSteps.size,
+        toolCalls,
+        connectionPrompts,
+        timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+        usage,
+        rawUsagePromise,
+      };
+    }
+
+    return {
+      outcome: "answered",
+      reply,
+      escalated: false,
+      repetitionTripped,
+      repeatedPhrase,
+      preToolText: sawAnyToolCall ? preToolText.trim() : "",
+      lane,
+      modelKey,
+      modelId: quickModelId,
+      stepsCount,
+      toolRounds: toolRoundSteps.size,
+      toolCalls,
+      connectionPrompts,
+      timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+      usage,
+      rawUsagePromise,
+    };
+  } catch (error) {
+    const totalMs = performance.now() - t0;
+    if (input.abortSignal?.aborted) {
+      return {
+        outcome: "aborted",
+        reply: text.trim(),
+        escalated: false,
+        repetitionTripped,
+        repeatedPhrase,
+        preToolText: sawAnyToolCall ? preToolText.trim() : "",
+        lane,
+        modelKey,
+        modelId: quickModelId,
+        stepsCount: Math.max(0, stepIndex + 1),
+        toolRounds: toolRoundSteps.size,
+        toolCalls,
+        connectionPrompts,
+        timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+        usage: null,
+        rawUsagePromise,
+      };
+    }
+    return {
+      outcome: "error",
+      reply: text.trim(),
+      errorMessage:
+        error instanceof Error ? error.message : "Quick path failed.",
+      escalated: false,
+      repetitionTripped,
+      repeatedPhrase,
+      preToolText: sawAnyToolCall ? preToolText.trim() : "",
+      lane,
+      modelKey,
+      modelId: quickModelId,
+      stepsCount: Math.max(0, stepIndex + 1),
+      toolRounds: toolRoundSteps.size,
+      toolCalls,
+      connectionPrompts,
+      timing: { ttftTextMs, ttftToolMs, ttftFirstSignalMs, totalMs },
+      usage: null,
+      rawUsagePromise,
+    };
+  } finally {
+    if (input.abortSignal) {
+      input.abortSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}

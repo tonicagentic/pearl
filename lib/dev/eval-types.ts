@@ -66,6 +66,74 @@ export type EvalDetail = {
   models?: unknown;
 };
 
+export type QuickBenchmarkModelRow = {
+  modelKey: string;
+  modelId: string;
+  runId: string;
+  scenarios: number;
+  runsPerScenario: number;
+  totalRuns: number;
+  passed: number;
+  failed: number;
+  scored: number;
+  errored: number;
+  gatePassRate: number;
+  judgePassRate: number | null;
+  passAtKRate: number;
+  escalationPrecision: number | null;
+  escalationRecall: number | null;
+  escalationF1: number | null;
+  falseToolRateOnChat: number | null;
+  toolAccuracy: number | null;
+  ttftTextP50Ms: number | null;
+  ttftTextP90Ms: number | null;
+  ttftToolP50Ms: number | null;
+  ttftFirstSignalP50Ms: number | null;
+  ttftFirstSignalP90Ms: number | null;
+  totalMsP50: number | null;
+  totalMsP90: number | null;
+  avgInputTokens: number | null;
+  avgOutputTokens: number | null;
+  avgCostUsd: number;
+  costPer1kTurnsUsd: number;
+  emptyReplyRate: number;
+  repeatGuardTripRate: number;
+  errorRate: number;
+  suiteBreakdown?: Record<string, { passed: number; total: number }>;
+};
+
+export type QuickBenchmarkHttpArmRow = {
+  model: string;
+  arm: string;
+  n: number;
+  answered: number;
+  escalated: number;
+  p50TtftTextMs: number | null;
+  p90TtftTextMs: number | null;
+  p50TtftToolMs: number | null;
+  p50FirstSignalMs: number | null;
+  p90FirstSignalMs: number | null;
+  p50TotalMs: number | null;
+  p90TotalMs: number | null;
+  p50TtfbMs: number | null;
+  toolRate: number;
+  escalateRate: number;
+  gate: string;
+};
+
+export type QuickBenchmarkRun = {
+  kind: "quick-model-matrix" | "quick-http-ttft";
+  id: string;
+  createdAt: string;
+  suiteFilter?: string | null;
+  tagFilter?: string | null;
+  judgeModel?: string | null;
+  profile?: string;
+  networkBudgetMs?: number;
+  models?: QuickBenchmarkModelRow[];
+  httpArms?: QuickBenchmarkHttpArmRow[];
+};
+
 /** Best-effort parse of eve soft-judge assertion messages. */
 export function parseJudgeMessage(message: string | undefined): {
   input?: string;

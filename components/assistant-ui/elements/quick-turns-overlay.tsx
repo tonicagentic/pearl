@@ -1,9 +1,133 @@
 "use client";
 
+import Link from "next/link";
+import { useState } from "react";
+
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
 import { useOptionalQuickPath } from "@/components/assistant-ui/elements/quick-path-context";
 import { messageEnter } from "@/components/assistant-ui/elements/surfaces";
+import type { QuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 import { cn } from "@/lib/utils";
+
+function QuickConnectionCard({
+  prompt,
+  disabled,
+  onContinue,
+}: {
+  readonly prompt: QuickConnectionPrompt;
+  readonly disabled: boolean;
+  readonly onContinue: (resumeText: string) => void;
+}) {
+  const [connecting, setConnecting] = useState(false);
+  const [openedAuth, setOpenedAuth] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleConnect = async () => {
+    if (!prompt.authorizeEndpoint || connecting) return;
+    setConnecting(true);
+    setError(null);
+    try {
+      const response = await fetch(prompt.authorizeEndpoint, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(
+          prompt.connectionId ? { id: prompt.connectionId } : {},
+        ),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(
+          body?.error ?? `Could not start authorization (${response.status}).`,
+        );
+      }
+      const data = (await response.json()) as { url?: string };
+      if (!data.url) throw new Error("Authorization URL missing.");
+      const url = new URL(data.url);
+      if (url.protocol !== "https:" || url.username || url.password) {
+        throw new Error("Unsafe authorization URL.");
+      }
+      const popup = window.open(url.href, "_blank", "noopener,noreferrer");
+      if (!popup) {
+        window.location.assign(url.href);
+        return;
+      }
+      setOpenedAuth(true);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not start authorization.",
+      );
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  return (
+    <div
+      data-slot="aui_quick-connection-card"
+      className="bg-card border-border/80 mt-3 flex flex-col gap-2.5 rounded-xl border px-3.5 py-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-foreground font-medium">
+            Connect {prompt.label}
+          </div>
+          <div className="text-muted-foreground text-xs">
+            {prompt.authorizeEndpoint
+              ? openedAuth
+                ? `Finish signing in to ${prompt.label} in the new tab, then continue below.`
+                : `Authorize ${prompt.label} to continue without repeating your request.`
+              : `Enable in ${prompt.settingsLabel}, then check again below.`}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {prompt.authorizeEndpoint ? (
+            <button
+              type="button"
+              onClick={() => void handleConnect()}
+              disabled={connecting || disabled}
+              className="bg-foreground text-background hover:opacity-90 disabled:opacity-50 inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-xs font-medium transition-opacity"
+            >
+              {connecting
+                ? "Opening…"
+                : openedAuth
+                  ? `Reconnect ${prompt.label}`
+                  : `Connect ${prompt.label}`}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onContinue(prompt.resumePrompt)}
+            disabled={disabled}
+            className={cn(
+              "inline-flex h-8 cursor-pointer items-center rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-50",
+              openedAuth || !prompt.authorizeEndpoint
+                ? "bg-foreground text-background hover:opacity-90"
+                : "border-border text-foreground hover:bg-muted border",
+            )}
+          >
+            {prompt.authorizeEndpoint
+              ? "I’ve connected — continue"
+              : "Check again"}
+          </button>
+          <Link
+            href={prompt.settingsPath}
+            className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
+          >
+            Settings
+          </Link>
+        </div>
+      </div>
+      {error ? (
+        <div className="text-destructive text-xs">{error}</div>
+      ) : null}
+    </div>
+  );
+}
 
 /** Renders session-free quick-path turns as normal chat bubbles. */
 export function QuickTurnsOverlay() {
@@ -12,21 +136,29 @@ export function QuickTurnsOverlay() {
   const {
     turns,
     streamingText,
+    streamingConnectionPrompts,
     toolStatus,
     connectingLabel,
     isStreaming,
+    tryQuickSend,
   } = quick;
   if (turns.length === 0 && !streamingText && !toolStatus && !isStreaming) {
     return null;
   }
+
+  const handleContinue = (resumeText: string) => {
+    void tryQuickSend({ text: resumeText, hasAttachments: false });
+  };
 
   return (
     <div
       data-slot="aui_quick-turns"
       className="mb-6 flex flex-col gap-y-6"
     >
-      {turns.map((turn) =>
-        turn.role === "user" ? (
+      {turns.map((turn, index) => {
+        const isLatestAssistant =
+          turn.role === "assistant" && index === turns.length - 1;
+        return turn.role === "user" ? (
           <div
             key={turn.id}
             data-role="user"
@@ -46,15 +178,41 @@ export function QuickTurnsOverlay() {
             className={cn(messageEnter, "px-2 text-[15px] leading-6")}
           >
             <MarkdownContent text={turn.text} />
+            {isLatestAssistant &&
+            turn.connectionPrompts &&
+            turn.connectionPrompts.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {turn.connectionPrompts.map((prompt) => (
+                  <QuickConnectionCard
+                    key={prompt.provider}
+                    prompt={prompt}
+                    disabled={isStreaming}
+                    onContinue={handleContinue}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
-        ),
-      )}
+        );
+      })}
       {isStreaming && streamingText ? (
         <div
           data-role="assistant"
           className={cn(messageEnter, "px-2 text-[15px] leading-6")}
         >
           <MarkdownContent text={streamingText} />
+          {streamingConnectionPrompts.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {streamingConnectionPrompts.map((prompt) => (
+                <QuickConnectionCard
+                  key={prompt.provider}
+                  prompt={prompt}
+                  disabled
+                  onContinue={handleContinue}
+                />
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {isStreaming && !streamingText ? (

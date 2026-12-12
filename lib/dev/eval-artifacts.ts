@@ -7,6 +7,7 @@ import type {
   EvalRunSummary,
   EvalTurn,
   EvalVerdict,
+  QuickBenchmarkRun,
 } from "@/lib/dev/eval-types";
 
 export type {
@@ -15,6 +16,7 @@ export type {
   EvalRunSummary,
   EvalTurn,
   EvalVerdict,
+  QuickBenchmarkRun,
 } from "@/lib/dev/eval-types";
 export { parseJudgeMessage } from "@/lib/dev/eval-types";
 
@@ -48,9 +50,12 @@ export function listEvalRuns(limit = 40): EvalRunSummary[] {
       const id = entry.name;
       const dir = path.join(EVALS_ROOT, id);
       const summaryPath = path.join(dir, "summary.json");
+      const evalsDir = path.join(dir, "evals");
       const mtime = statSync(dir).mtimeMs;
-      return { id, dir, summaryPath, mtime };
+      return { id, dir, summaryPath, evalsDir, mtime };
     })
+    // Skip benchmark-only folders that have benchmark.json without summary.json or evals/.
+    .filter((item) => existsSync(item.summaryPath) || existsSync(item.evalsDir))
     .sort((a, b) => b.mtime - a.mtime)
     .slice(0, limit);
 
@@ -301,4 +306,36 @@ export function loadEvalDetail(runId: string, evalId: string): EvalDetail | null
     usage: raw.result?.derived?.usage,
     models: raw.result?.derived?.models,
   };
+}
+
+export function listBenchmarkRuns(limit = 40): QuickBenchmarkRun[] {
+  assertDevEvalsAccess();
+  if (!existsSync(EVALS_ROOT)) return [];
+
+  const entries = readdirSync(EVALS_ROOT, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const dir = path.join(EVALS_ROOT, entry.name);
+      const filePath = path.join(dir, "benchmark.json");
+      return {
+        id: entry.name,
+        filePath,
+        exists: existsSync(filePath),
+        mtime: existsSync(filePath) ? statSync(filePath).mtimeMs : 0,
+      };
+    })
+    .filter((item) => item.exists)
+    .sort((a, b) => b.mtime - a.mtime)
+    .slice(0, limit);
+
+  const out: QuickBenchmarkRun[] = [];
+  for (const item of entries) {
+    const parsed = safeReadJson<QuickBenchmarkRun>(item.filePath);
+    if (!parsed || !parsed.kind) continue;
+    out.push({
+      ...parsed,
+      id: parsed.id ?? item.id,
+    });
+  }
+  return out;
 }

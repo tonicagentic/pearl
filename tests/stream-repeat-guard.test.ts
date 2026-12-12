@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 
 import {
   detectTrailingRepetition,
+  MAX_QUICK_TOOL_ROUNDS,
+  QUICK_VOICE_ACTIVE_TOOLS,
   resolveQuickStepPolicy,
 } from "../lib/chat/stream-repeat-guard.ts";
 import {
@@ -53,21 +55,41 @@ describe("detectTrailingRepetition", () => {
 });
 
 describe("resolveQuickStepPolicy", () => {
-  it("keeps web_search alongside escalate on voice and think turns", () => {
+  it("keeps web_search, memory/profile, and escalate on fresh voice and think turns", () => {
     assert.deepEqual(
       resolveQuickStepPolicy({ lane: "voice", stepNumber: 0, toolRounds: 0 }),
-      { activeTools: ["web_search", "escalate"], toolChoice: "auto" },
+      { activeTools: QUICK_VOICE_ACTIVE_TOOLS, toolChoice: "auto" },
     );
     assert.deepEqual(
       resolveQuickStepPolicy({ lane: "think", stepNumber: 0, toolRounds: 0 }),
-      { activeTools: ["web_search", "escalate"], toolChoice: "auto" },
+      { activeTools: QUICK_VOICE_ACTIVE_TOOLS, toolChoice: "auto" },
     );
   });
 
-  it("stops tool calls after two tool rounds", () => {
+  it("leaves full tool surface open on follow-up turns with history", () => {
+    assert.deepEqual(
+      resolveQuickStepPolicy({
+        lane: "voice",
+        stepNumber: 0,
+        toolRounds: 0,
+        hasHistory: true,
+      }),
+      {},
+    );
+  });
+
+  it("stops tool calls after MAX_QUICK_TOOL_ROUNDS tool rounds", () => {
+    assert.deepEqual(
+      resolveQuickStepPolicy({
+        lane: "tools",
+        stepNumber: MAX_QUICK_TOOL_ROUNDS,
+        toolRounds: MAX_QUICK_TOOL_ROUNDS,
+      }),
+      { toolChoice: "none" },
+    );
     assert.deepEqual(
       resolveQuickStepPolicy({ lane: "tools", stepNumber: 2, toolRounds: 2 }),
-      { toolChoice: "none" },
+      {},
     );
   });
 

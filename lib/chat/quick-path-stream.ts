@@ -1,3 +1,4 @@
+import type { QuickConnectionPrompt } from "./connection-prompt.ts";
 import type { QuickTurn } from "./quick-turns.ts";
 
 export type QuickPathStreamEvent =
@@ -11,6 +12,10 @@ export type QuickPathStreamEvent =
       readonly type: "tool-end";
       readonly toolName: string;
       readonly label: string;
+    }
+  | {
+      readonly type: "connection-required";
+      readonly prompt: QuickConnectionPrompt;
     }
   | { readonly type: "escalate" }
   | {
@@ -44,6 +49,7 @@ function handleEvent(
   handlers: {
     readonly onTextDelta?: (delta: string) => void;
     readonly onToolStatus?: (label: string | null) => void;
+    readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
     readonly onEscalate?: () => void;
     readonly onDone?: (payload: {
       readonly turns: readonly QuickTurn[];
@@ -68,6 +74,8 @@ function handleEvent(
     handlers.onToolStatus?.(event.label);
   } else if (event.type === "tool-end") {
     handlers.onToolStatus?.(null);
+  } else if (event.type === "connection-required") {
+    handlers.onConnectionRequired?.(event.prompt);
   } else if (event.type === "escalate") {
     state.escalated = true;
     handlers.onEscalate?.();
@@ -92,6 +100,7 @@ export async function readQuickPathStream(
   handlers: {
     readonly onTextDelta?: (delta: string) => void;
     readonly onToolStatus?: (label: string | null) => void;
+    readonly onConnectionRequired?: (prompt: QuickConnectionPrompt) => void;
     readonly onEscalate?: () => void;
     readonly onDone?: (payload: {
       readonly turns: readonly QuickTurn[];

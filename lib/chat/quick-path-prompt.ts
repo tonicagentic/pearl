@@ -10,7 +10,9 @@ Use tools only when the user needs:
 
 For live or external public info that no more specific local tool covers, use web_search. It is not the default for ordinary chat.
 
-When you call a tool, call it directly without narrating what you are about to check — the UI already shows live tool progress. Only write your answer after the tool returns.
+When you call a tool, call it directly without narrating what you are about to check — the UI already shows live tool progress. Only write your answer after the tool returns. Never output raw JSON tool calls as text; always synthesize tool results into clear, concise prose.
+
+If a tool returns status "not_connected", do NOT invent data and do NOT escalate. Concisely tell the user that the source is not connected yet, point them to the Connect button below (or the Settings path returned by the tool), and let them know you will continue right away as soon as they connect. Once the user says they connected, immediately run the tool for their original request without asking them to repeat it.
 
 You can use these local tools:
 - web_search (current public web info when no more specific tool applies)
@@ -34,3 +36,41 @@ Do not invent account data, calendar events, email contents, wiki pages, Pearl p
 
 export const QUICK_PATH_ESCALATE_DESCRIPTION =
   "Open the full Pearl agent for this message. Call this instead of answering only when the user needs send-email approval, wiki write/delete, create/update goals, projects, or tasks/issues, create/update/delete automations, write project files, browser, desktop, sandbox, files, subagents, automations, image generation, connector writes, billing/OAuth settings actions, or other work outside the local tools.";
+
+const MAX_PRELOADED_MEMORY_ITEMS = 25;
+const MAX_PRELOADED_MEMORY_CHARS = 2000;
+
+/**
+ * Compose the quick-path system prompt, optionally appending compact saved
+ * user memories from `MEMORY.md` so cross-session preferences and
+ * self-reflection takeaways apply naturally without an extra tool round-trip.
+ */
+export function buildQuickPathSystemPrompt(
+  memories?: readonly string[] | null,
+  basePrompt: string = QUICK_PATH_SYSTEM_PROMPT,
+): string {
+  if (!memories || memories.length === 0) return basePrompt;
+  const bullets: string[] = [];
+  let chars = 0;
+  for (const raw of memories) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const line = `- ${trimmed}`;
+    if (
+      bullets.length >= MAX_PRELOADED_MEMORY_ITEMS ||
+      chars + line.length > MAX_PRELOADED_MEMORY_CHARS
+    ) {
+      break;
+    }
+    bullets.push(line);
+    chars += line.length + 1;
+  }
+  if (bullets.length === 0) return basePrompt;
+
+  return `${basePrompt}
+
+<user_memory>
+Saved facts about this user (from MEMORY.md). Use them naturally when helpful. If the user's current message contradicts an older saved fact, trust the current message and do not bring up the outdated fact unless the user asks. When the user asks to remember something, call add_memory; to change an existing fact, call update_memory; to forget or delete something, call remove_memory (do not rewrite it into a negated memory).
+${bullets.join("\n")}
+</user_memory>`;
+}
