@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 
 import { verifyParallelWebhookSignature } from "@/lib/agent/parallel-api";
 
-export const runtime = "nodejs";
-
 /**
  * Signed webhook receiver for Parallel Web Monitor events
  * (`monitor.event.detected`).
