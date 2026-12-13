@@ -6,12 +6,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Alert, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
 import {
   AudioLinesIcon,
-  ClockIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -41,14 +40,6 @@ import {
 } from "@/components/home/home-overview-context";
 import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
-import {
-  armHomeWalkthrough,
-  HomeWalkthroughOverlay,
-  startHomeWalkthrough,
-  useHomeWalkthrough,
-  usePrefetchHomeWalkthroughCompleted,
-} from "@/components/home/home-walkthrough";
-import { isHomeWalkthroughForced } from "@/src/home-walkthrough";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
@@ -71,6 +62,7 @@ import {
 } from "@/src/ephemeral-mode";
 import { VOICE_MODE_ENABLED } from "@/src/feature-flags";
 import { fetchProjects } from "@/src/projects-client";
+import { usePinnedChats } from "@/src/pinned-chats";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
@@ -91,14 +83,12 @@ export function MailHomeScreen() {
     completeAuthHandOff,
     isAnonymous,
     markBillingReady,
-    signedIn,
   } = useAuth();
-  usePrefetchHomeWalkthroughCompleted();
-  const walkthrough = useHomeWalkthrough();
   const { page: overviewPage } = useHomeOverview();
   const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
   const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
+  const { isPinned, togglePin } = usePinnedChats();
   const {
     activeChatId,
     activeProjectId,
@@ -156,40 +146,11 @@ export function MailHomeScreen() {
     return () => setHomeChatHandler(null);
   }, [setHomeChatHandler]);
 
-  // Interactive sign-in arms the empty-home walkthrough (not cold restore).
+  // Morph only mounts on `/chat`; clear handoff when landing directly on home.
   useEffect(() => {
     if (!authHandOff) return;
-    void armHomeWalkthrough();
-    // Morph only mounts on `/chat`; clear handoff when landing on home.
     completeAuthHandOff();
   }, [authHandOff, completeAuthHandOff]);
-
-  // Start once empty home is ready and the tour is pending.
-  useEffect(() => {
-    if (!walkthrough.pending) return;
-    if (!signedIn || isAnonymous || !billingReady) return;
-    if (activeChatId != null) {
-      newChat();
-      return;
-    }
-    dismissKeyboard();
-    setHomeOverviewPage("chat", "tap");
-    startHomeWalkthrough();
-  }, [
-    activeChatId,
-    billingReady,
-    isAnonymous,
-    newChat,
-    signedIn,
-    walkthrough.pending,
-  ]);
-
-  // Step 2: keyboard dismissed so title strip stays measurable.
-  useEffect(() => {
-    if (walkthrough.step !== "carousel") return;
-    dismissKeyboard();
-    setHomeOverviewPage("chat", "tap");
-  }, [walkthrough.step]);
 
   useFocusEffect(
     useCallback(() => {
@@ -199,10 +160,6 @@ export function MailHomeScreen() {
       if (billingReadyRef.current && activeChatIdRef.current == null) {
         pearlComposeArmedRef.current = false;
         armPearlCompose();
-        // Testing: re-arm on every empty-home focus while FORCE is on.
-        if (isHomeWalkthroughForced()) {
-          void armHomeWalkthrough();
-        }
       }
       return () => {
         homeFocusedRef.current = false;
@@ -349,9 +306,22 @@ export function MailHomeScreen() {
     startNewChatWithMessage,
   ]);
 
+  const activeChatPinned = activeChatId ? isPinned(activeChatId) : false;
+
+  const toggleActiveChatPin = useCallback(() => {
+    if (!activeChatId) return;
+    void Haptics.selectionAsync().catch(() => {});
+    togglePin(activeChatId);
+  }, [activeChatId, togglePin]);
+
   const threadMenuItems = useMemo(
     () =>
       [
+        {
+          label: activeChatPinned ? "Unpin thread" : "Pin thread",
+          systemImage: activeChatPinned ? "pin.slash" : "pin",
+          onPress: toggleActiveChatPin,
+        },
         {
           label: projectLabel ? "Change project" : "Add to project",
           systemImage: "folder",
@@ -376,26 +346,47 @@ export function MailHomeScreen() {
         },
       ] as const,
     [
+      activeChatPinned,
       activeProjectId,
       clearProject,
       confirmDelete,
       openCost,
       openProjectPicker,
       projectLabel,
+      toggleActiveChatPin,
     ],
   );
 
   const openThreadDetails = useCallback(() => {
-    Alert.alert("Thread", undefined, [
-      ...threadMenuItems
-        .filter((item) => !("hidden" in item && item.hidden))
-        .map((item) => ({
-          text: item.label,
-          onPress: item.onPress,
-          ...("destructive" in item && item.destructive
-            ? { style: "destructive" as const }
-            : {}),
-        })),
+    const visible = threadMenuItems.filter(
+      (item) => !("hidden" in item && item.hidden),
+    );
+    if (Platform.OS === "ios") {
+      const options = [...visible.map((item) => item.label), "Cancel"];
+      const destructiveButtonIndex = visible.findIndex(
+        (item) => "destructive" in item && item.destructive,
+      );
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options,
+          cancelButtonIndex: options.length - 1,
+          destructiveButtonIndex:
+            destructiveButtonIndex >= 0 ? destructiveButtonIndex : undefined,
+        },
+        (buttonIndex) => {
+          visible[buttonIndex]?.onPress();
+        },
+      );
+      return;
+    }
+    Alert.alert("Thread actions", undefined, [
+      ...visible.map((item) => ({
+        text: item.label,
+        onPress: item.onPress,
+        ...("destructive" in item && item.destructive
+          ? { style: "destructive" as const }
+          : {}),
+      })),
       { text: "Cancel", style: "cancel" as const },
     ]);
   }, [threadMenuItems]);
@@ -467,11 +458,6 @@ export function MailHomeScreen() {
     toggleEphemeralMode();
   }, []);
 
-  const openScheduledJobs = useCallback(() => {
-    void Haptics.selectionAsync().catch(() => {});
-    router.push("/scheduled-jobs" as never);
-  }, []);
-
   const openNewJob = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (isAnonymous) {
@@ -505,18 +491,6 @@ export function MailHomeScreen() {
         onPress: toggleTemporaryChat,
         selected: ephemeral,
         hidden: !showTemporaryChatAction,
-      },
-      {
-        label: "Scheduled Jobs",
-        systemImage: "clock",
-        icon: ClockIcon,
-        onPress: openScheduledJobs,
-        hidden: !onJobsTab || isAnonymous,
-      },
-      {
-        type: "spacer",
-        width: 8,
-        hidden: !onJobsTab || isAnonymous,
       },
       {
         label: "New job",
@@ -571,7 +545,6 @@ export function MailHomeScreen() {
     openLiveVoice,
     openNewChat,
     openNewJob,
-    openScheduledJobs,
     openSettings,
     openThreadDetails,
     projectAsTitle,
@@ -588,7 +561,7 @@ export function MailHomeScreen() {
     : onGoalsTab
       ? "Goals"
       : onMoreTab
-        ? "More"
+        ? "Workspace"
         : ephemeral
           ? "Temporary chat"
           : "";
@@ -685,7 +658,6 @@ export function MailHomeScreen() {
         {liveOpen ? (
           <LiveSession onClose={() => setLiveOpen(false)} />
         ) : null}
-        {walkthrough.overlayVisible ? <HomeWalkthroughOverlay /> : null}
       </View>
     </HomeOverviewProvider>
   );

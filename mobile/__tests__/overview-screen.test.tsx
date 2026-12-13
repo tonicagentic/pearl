@@ -127,6 +127,7 @@ jest.mock("@/components/jobs/jobs-hub-body", () => {
 });
 
 import {
+  JOB_EXAMPLE_PROMPTS,
   JobExamplesWelcome,
   NewChatWelcome,
 } from "@/components/home/home-new-chat-welcome";
@@ -155,6 +156,7 @@ describe("Overview screen UI", () => {
     mockListMailboxes.mockReset();
     mockFetchAllGoals.mockReset();
     mockFetchFinanceAccounts.mockReset();
+    mockFetchFinanceAccounts.mockResolvedValue({ accounts: [], feeds: [] });
     mockAuthState.viewerName = "Alex Tester";
     mockAuthState.viewerProfileReady = true;
     mockAuthState.signedIn = undefined;
@@ -186,7 +188,7 @@ describe("Overview screen UI", () => {
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "More" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Workspace" })).toBeTruthy();
     expect(screen.queryByText("Jobs body")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Unified Tasks view was removed from mobile.
@@ -204,6 +206,9 @@ describe("Overview screen UI", () => {
     );
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start a background job" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Research a topic" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Draft or edit" })).toBeTruthy();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("Connect your email")).toBeNull();
     expect(screen.queryByText("Create your first goal")).toBeNull();
@@ -257,18 +262,17 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("See what you can do")).toBeNull();
     expect(screen.queryByText("Temporary chat")).toBeNull();
 
+    const firstPrompt = JOB_EXAMPLE_PROMPTS[0];
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Start job: I want to add a feature to the mobile app.",
+        name: `Start job: ${firstPrompt}`,
       }),
     );
-    expect(onSendPrompt).toHaveBeenCalledWith(
-      "I want to add a feature to the mobile app.",
-    );
+    expect(onSendPrompt).toHaveBeenCalledWith(firstPrompt);
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("hides the greeting on Jobs and switches to Goals and More", async () => {
+  it("hides the greeting on Jobs and switches to Goals and Workspace", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -286,19 +290,19 @@ describe("Overview screen UI", () => {
       expect(screen.getByText("Active goals")).toBeTruthy();
     });
 
-    fireEvent.press(screen.getByRole("button", { name: "More" }));
+    fireEvent.press(screen.getByRole("button", { name: "Workspace" }));
     await waitFor(() => {
       expect(screen.getByText("Projects")).toBeTruthy();
     });
     expect(screen.queryByText("Automations")).toBeNull();
     expect(screen.queryByText("Scheduled Jobs")).toBeNull();
     expect(screen.getByText("Library")).toBeTruthy();
-    // Unified Tasks and custom agents were removed from mobile More.
+    // Unified Tasks and custom agents were removed from mobile Workspace.
     expect(screen.queryByText("Tasks")).toBeNull();
     expect(screen.queryByText("Agents")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
 
-    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
+    fireEvent.press(screen.getByRole("button", { name: /^Projects/ }));
     expect(mockPush).toHaveBeenCalledWith("/more/projects");
   });
 });

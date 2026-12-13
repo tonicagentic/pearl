@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   View,
@@ -10,6 +11,7 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import {
   useInfiniteQuery,
+  useQuery,
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
@@ -21,6 +23,7 @@ import {
   ZapIcon,
 } from "lucide-react-native";
 
+import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { JobsList } from "@/components/jobs/jobs-list";
 import type { JobsListActionHandlers } from "@/components/jobs/jobs-list-types";
@@ -29,6 +32,7 @@ import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Text } from "@/components/ui/text";
 import { SearchField } from "@/components/ui/text-field";
 import { useAuth } from "@/src/auth";
+import { fetchAutomations } from "@/src/automations-client";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   listChats,
@@ -69,6 +73,17 @@ export function JobsHubBody({
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectTargetId, setProjectTargetId] = useState<string | null>(null);
   const [emptyRefreshing, setEmptyRefreshing] = useState(false);
+  const [segment, setSegment] = useState<"active" | "scheduled">("active");
+
+  const automationsCountQuery = useQuery({
+    queryKey: queryKeys.automations,
+    queryFn: fetchAutomations,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: signedIn && !isAnonymous,
+  });
+  const scheduledCount = (automationsCountQuery.data ?? []).filter(
+    (item) => item.enabled,
+  ).length;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [remoteSearchHits, setRemoteSearchHits] = useState<
@@ -468,102 +483,154 @@ export function JobsHubBody({
     ],
   );
 
-  if (jobsQuery.isPending && jobs.length === 0) {
-    return (
-      <View className="flex-1 items-center justify-center px-6">
-        <ActivityIndicator />
-      </View>
-    );
-  }
-
-  const showSearchBar = jobs.length > 0 || searchActive;
+  const showSearchBar = segment === "active" && (jobs.length > 0 || searchActive);
 
   return (
     <View style={{ flex: 1 }}>
-      {showSearchBar ? (
-        <SearchField
-          accessibilityLabel="Search jobs"
-          placeholder="Search jobs"
-          returnKeyType="search"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          containerStyle={{
-            marginHorizontal: 16,
-            marginBottom: 8,
-          }}
-        />
-      ) : null}
-
-      {jobs.length === 0 && !searchActive ? (
-        <ScrollView
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingBottom: contentBottom,
-          }}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={emptyRefreshing}
-              onRefresh={handleEmptyRefresh}
-            />
-          }
+      <View className="px-4 pb-2">
+        <View
+          accessibilityRole="tablist"
+          className="flex-row rounded-[14px] bg-muted/85 p-1"
         >
-          <HubEmptyState
-            graphic={<JobsIllustration />}
-            title="No jobs yet"
-            description="Durable threads where Pearl works in the background on longer multi-step requests."
-            points={[
-              {
-                icon: FileSearchIcon,
-                text: "Tackle deep research, files, and multi-step work without waiting on screen.",
-              },
-              {
-                icon: ZapIcon,
-                text: "Pearl pauses for your approval when an action needs a quick confirmation.",
-              },
-              {
-                icon: RepeatIcon,
-                text: "Run recurring tasks automatically on a schedule with Scheduled Jobs.",
-              },
-            ]}
-            action={{ label: "New job", onPress: handleNewJob }}
-            secondaryAction={{
-              label: "Scheduled Jobs",
-              icon: ClockIcon,
-              onPress: handleScheduledJobs,
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: segment === "active" }}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => {});
+              setSegment("active");
             }}
-          />
-        </ScrollView>
-      ) : displayedJobs.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-8 pb-24">
-          {searchLoading ? (
-            <ActivityIndicator />
-          ) : (
-            <Text variant="secondary" tone="muted" className="text-center">
-              No matching jobs
-            </Text>
-          )}
-        </View>
-      ) : (
-        <JobsList
-          jobs={displayedJobs}
-          projectNames={projectNames}
-          contentBottom={contentBottom}
-          hasNextPage={!searchActive && Boolean(jobsQuery.hasNextPage)}
-          isFetchingNextPage={!searchActive && jobsQuery.isFetchingNextPage}
-          onLoadMore={() => {
-            if (
-              !searchActive &&
-              jobsQuery.hasNextPage &&
-              !jobsQuery.isFetchingNextPage
-            ) {
-              void jobsQuery.fetchNextPage();
+            className={
+              segment === "active"
+                ? "flex-1 items-center justify-center rounded-[10px] bg-card py-1.5"
+                : "flex-1 items-center justify-center rounded-[10px] py-1.5"
             }
-          }}
-          onRefresh={handleRefresh}
-          onOpenJob={handleOpenJob}
-          actions={actions}
-        />
+          >
+            <Text
+              variant="secondary"
+              weight={segment === "active" ? "semibold" : "medium"}
+              tone={segment === "active" ? "default" : "muted"}
+            >
+              Active{jobs.length > 0 ? ` (${jobs.length})` : ""}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="tab"
+            accessibilityState={{ selected: segment === "scheduled" }}
+            onPress={() => {
+              void Haptics.selectionAsync().catch(() => {});
+              setSegment("scheduled");
+            }}
+            className={
+              segment === "scheduled"
+                ? "flex-1 items-center justify-center rounded-[10px] bg-card py-1.5"
+                : "flex-1 items-center justify-center rounded-[10px] py-1.5"
+            }
+          >
+            <Text
+              variant="secondary"
+              weight={segment === "scheduled" ? "semibold" : "medium"}
+              tone={segment === "scheduled" ? "default" : "muted"}
+            >
+              Scheduled{scheduledCount > 0 ? ` (${scheduledCount})` : ""}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {segment === "scheduled" ? (
+        <AutomationsHubBody scrollable basePath="/scheduled-jobs" />
+      ) : (
+        <>
+          {showSearchBar ? (
+            <SearchField
+              accessibilityLabel="Search jobs"
+              placeholder="Search jobs"
+              returnKeyType="search"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              containerStyle={{
+                marginHorizontal: 16,
+                marginBottom: 8,
+              }}
+            />
+          ) : null}
+
+          {jobsQuery.isPending && jobs.length === 0 ? (
+            <View className="flex-1 items-center justify-center px-6">
+              <ActivityIndicator />
+            </View>
+          ) : jobs.length === 0 && !searchActive ? (
+            <ScrollView
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingBottom: contentBottom,
+              }}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={emptyRefreshing}
+                  onRefresh={handleEmptyRefresh}
+                />
+              }
+            >
+              <HubEmptyState
+                graphic={<JobsIllustration />}
+                title="No jobs yet"
+                description="Durable threads where Pearl works in the background on longer multi-step requests."
+                points={[
+                  {
+                    icon: FileSearchIcon,
+                    text: "Tackle deep research, files, and multi-step work without waiting on screen.",
+                  },
+                  {
+                    icon: ZapIcon,
+                    text: "Pearl pauses for your approval when an action needs a quick confirmation.",
+                  },
+                  {
+                    icon: RepeatIcon,
+                    text: "Run recurring tasks automatically on a schedule with Scheduled Jobs.",
+                  },
+                ]}
+                action={{ label: "New job", onPress: handleNewJob }}
+                secondaryAction={{
+                  label: "Scheduled Jobs",
+                  icon: ClockIcon,
+                  onPress: () => setSegment("scheduled"),
+                }}
+              />
+            </ScrollView>
+          ) : displayedJobs.length === 0 ? (
+            <View className="flex-1 items-center justify-center px-8 pb-24">
+              {searchLoading ? (
+                <ActivityIndicator />
+              ) : (
+                <Text variant="secondary" tone="muted" className="text-center">
+                  No matching jobs
+                </Text>
+              )}
+            </View>
+          ) : (
+            <JobsList
+              jobs={displayedJobs}
+              projectNames={projectNames}
+              contentBottom={contentBottom}
+              hasNextPage={!searchActive && Boolean(jobsQuery.hasNextPage)}
+              isFetchingNextPage={!searchActive && jobsQuery.isFetchingNextPage}
+              onLoadMore={() => {
+                if (
+                  !searchActive &&
+                  jobsQuery.hasNextPage &&
+                  !jobsQuery.isFetchingNextPage
+                ) {
+                  void jobsQuery.fetchNextPage();
+                }
+              }}
+              onRefresh={handleRefresh}
+              onOpenJob={handleOpenJob}
+              actions={actions}
+            />
+          )}
+        </>
       )}
 
       <ProjectPickerModal

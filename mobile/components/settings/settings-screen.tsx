@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  View,
+} from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
+import * as Haptics from "expo-haptics";
 import {
   BellIcon,
   Code2Icon,
@@ -30,43 +39,46 @@ import { getAppVersionDetail } from "@/src/app-version";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
 import { fetchBillingStatus } from "@/src/billing-client";
+import { fetchCapabilities } from "@/src/capabilities-client";
 import { getConnectionGrants } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
+import {
+  computeDailyUsageSummary,
+  type DailyUsageSummary,
+} from "@/src/daily-usage";
 import {
   CAPABILITIES_ENABLED,
   CODER_SETTINGS_ENABLED,
   FINANCES_ENABLED,
   MODELS_ENABLED,
 } from "@/src/feature-flags";
+import { fetchFinanceAccounts } from "@/src/finances-client";
+import { fetchMemories } from "@/src/memory-client";
+import {
+  COMPOSER_MODELS,
+  getModelSelection,
+  subscribeModelSelection,
+} from "@/src/model-selection";
 import { openWebUrlExternally } from "@/src/open-web-url";
 import {
   getPushPermissionStatus,
   requestPushNotificationPermission,
 } from "@/src/push-notifications";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
+import { fetchSkills } from "@/src/skills-client";
+import {
+  getThemePreference,
+  setThemePreference,
+  subscribeThemePreference,
+  THEME_PREFERENCE_OPTIONS,
+  themePreferenceLabel,
+  type ThemePreference,
+} from "@/src/theme-preference";
+import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
+import { useStackSearch } from "@/src/use-stack-search";
 
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
-import { fetchCapabilities } from "@/src/capabilities-client";
-import { fetchFinanceAccounts } from "@/src/finances-client";
-import { fetchMemories } from "@/src/memory-client";
-import { fetchSkills } from "@/src/skills-client";
-import {
-  COMPOSER_MODELS,
-  getModelSelection,
-  subscribeModelSelection,
-} from "@/src/model-selection";
-import {
-  getThemePreference,
-  subscribeThemePreference,
-  themePreferenceLabel,
-} from "@/src/theme-preference";
-import { fetchUsageSummary, formatSpendCents } from "@/src/usage-client";
-import {
-  computeDailyUsageSummary,
-  type DailyUsageSummary,
-} from "@/src/daily-usage";
-import { useStackSearch } from "@/src/use-stack-search";
 
 export function SettingsScreen() {
   const { viewerEmail, viewerName, viewerImage, signOut } = useAuth();
@@ -78,6 +90,7 @@ export function SettingsScreen() {
     // Only react to chrome open/close — not search identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
   }, [searchOpen]);
+
   const selectedKey = useSyncExternalStore(
     subscribeModelSelection,
     getModelSelection,
@@ -206,10 +219,43 @@ export function SettingsScreen() {
     const total = oauthCount + credCount + appleCount;
     return total > 0 ? `${String(total)} connected` : "Add accounts";
   })();
+
+  const financesDetail = (() => {
+    const data = financesAccountsQuery.data;
+    if (!data) return "Banks, rules & tax";
+    const feedCount = data.feeds.length;
+    if (feedCount === 0) return "Set up";
+    return feedCount === 1 ? "1 bank" : `${String(feedCount)} banks`;
+  })();
+
+  const handleToggleNotifications = useCallback(() => {
+    if (pushPending) return;
+    if (pushStatus === "granted" || pushStatus === "denied") {
+      Alert.alert(
+        pushStatus === "granted"
+          ? "Manage notifications"
+          : "Notifications are off",
+        "Update Pearl notification permissions in iOS Settings.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Open Settings",
+            onPress: () => {
+              void Linking.openSettings().catch(() => {});
+            },
+          },
+        ],
+      );
+      return;
+    }
+    setPushPending(true);
+    void requestPushNotificationPermission()
+      .then((next) => setPushStatus(next))
+      .finally(() => setPushPending(false));
+  }, [pushPending, pushStatus]);
+
   const confirmSignOut = () => {
     const complete = () => {
-      // Clear session first, then dismiss the settings page sheet so a
-      // later Open Settings isn't a no-op push onto a stuck modal route.
       signOut();
       try {
         if (router.canDismiss()) {
@@ -225,16 +271,21 @@ export function SettingsScreen() {
       }
       return;
     }
-    Alert.alert("Sign out of Pearl?", "You can sign in again to access your chats.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Sign out", style: "destructive", onPress: complete },
-    ]);
+    Alert.alert(
+      "Sign out of Pearl?",
+      "You can sign in again to access your chats.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Sign out", style: "destructive", onPress: complete },
+      ],
+    );
   };
 
   const accountHeading = accountTitle(viewerName, viewerEmail);
   const showAccount = search.matches(
     "Account",
     "Profile",
+    "Edit profile",
     accountHeading,
     viewerName,
     viewerEmail,
@@ -246,6 +297,12 @@ export function SettingsScreen() {
     "Light",
     "Dark",
     themeDetail,
+  );
+  const showNotifications = search.matches(
+    "Notifications",
+    "Enable",
+    "push",
+    "alerts",
   );
   const showConnections = search.matches(
     "Connections",
@@ -263,13 +320,6 @@ export function SettingsScreen() {
     "iCloud",
     connectionsDetail,
   );
-  const financesDetail = (() => {
-    const data = financesAccountsQuery.data;
-    if (!data) return "Banks, rules & tax";
-    const feedCount = data.feeds.length;
-    if (feedCount === 0) return "Set up";
-    return feedCount === 1 ? "1 bank" : `${String(feedCount)} banks`;
-  })();
   const showFinances =
     FINANCES_ENABLED &&
     search.matches(
@@ -291,8 +341,7 @@ export function SettingsScreen() {
   const showCoder =
     CODER_SETTINGS_ENABLED &&
     search.matches("Coder", "Build, PR, deploy", "Sandboxes", "Repos", "GitHub");
-  const showModels =
-    MODELS_ENABLED && search.matches("Models", selectedLabel);
+  const showModels = MODELS_ENABLED && search.matches("Models", selectedLabel);
   const showMemory = search.matches("Memory", memoryDetail);
   const showCapabilities =
     CAPABILITIES_ENABLED &&
@@ -316,7 +365,8 @@ export function SettingsScreen() {
     usageDetail,
     dailyUsage.detailLeft,
   );
-  const showPlan = search.matches(
+  const showSubscription = search.matches(
+    "Subscription",
     "Plan",
     "Billing",
     "Daily",
@@ -332,44 +382,28 @@ export function SettingsScreen() {
     "Log",
   );
   const showSignOut = search.matches("Sign out");
-  const showNotifications = search.matches(
-    "Notifications",
-    "Enable",
-    "push",
-    "alerts",
-  );
 
-  const showUsagePlanSection = showUsage || showPlan;
-  const showAccountSection =
-    showAppearance ||
-    showMemory ||
-    showConnections ||
-    showNotifications;
-  const showFinancesSection = showFinances;
-  const showAgent =
-    showModels ||
-    showCoder ||
-    showSkills ||
-    showCapabilities;
-  const showActivitySection = showActivity;
+  const showUsageSubscriptionSection = showUsage || showSubscription;
+  const showPreferencesSection = showAppearance || showNotifications;
+  const showPersonalizationAgentSection =
+    showMemory || showSkills || showModels || showCoder || showCapabilities;
+  const showConnectedMoneySection = showConnections || showFinances;
+  const showSecurityActivitySection = showActivity || showSignOut;
 
   return (
     <View style={{ flex: 1 }}>
       <SheetScaffold footer={searchOpen ? <View style={{ height: 72 }} /> : null}>
         {showAccount ? (
-          <SettingsCard>
-            <AccountRow
-              name={viewerName}
-              email={viewerEmail}
-              image={viewerImage}
-              onPress={() => router.push("/settings/account")}
-              showSeparator={false}
-            />
-          </SettingsCard>
+          <ProfileHeaderCard
+            name={viewerName}
+            email={viewerEmail}
+            image={viewerImage}
+            onPress={() => router.push("/settings/account")}
+          />
         ) : null}
 
-        {showUsagePlanSection ? (
-          <Section title="Usage & plan">
+        {showUsageSubscriptionSection ? (
+          <Section title="Subscription & usage">
             <DailyLimitSummaryBlock
               summary={dailyUsage}
               onPress={() => router.push("/settings/usage")}
@@ -380,102 +414,93 @@ export function SettingsScreen() {
                 label="Usage"
                 detail={usageDetail}
                 onPress={() => router.push("/settings/usage")}
-                showSeparator={showPlan}
+                showSeparator={showSubscription}
               />
             ) : null}
-            {showPlan ? (
+            {showSubscription ? (
               <SettingsRow
-                icon={<Icon as={WalletIcon} className="size-5 text-foreground" />}
-                label="Plan"
-                detail={dailyUsage.planDetail}
+                icon={
+                  <Icon as={WalletIcon} className="size-5 text-foreground" />
+                }
+                label="Subscription"
+                detail={dailyUsage.planName}
                 onPress={() => router.push("/settings/billing")}
               />
             ) : null}
           </Section>
         ) : null}
 
-        {showAccountSection ? (
-          <Section title="Account">
+        {showPreferencesSection ? (
+          <Section title="Preferences">
             {showAppearance ? (
-              <SettingsRow
-                icon={<Icon as={MoonIcon} className="size-5 text-foreground" />}
-                label="Appearance"
-                detail={themeDetail}
-                onPress={() => router.push("/settings/appearance")}
-                showSeparator={
-                  showMemory || showConnections || showNotifications
-                }
-              />
-            ) : null}
-            {showMemory ? (
-              <SettingsRow
-                icon={
-                  <Icon as={NotebookPenIcon} className="size-5 text-foreground" />
-                }
-                label="Memory"
-                detail={memoryDetail}
-                onPress={() => router.push("/settings/memory")}
-                showSeparator={showConnections || showNotifications}
-              />
-            ) : null}
-            {showConnections ? (
-              <SettingsRow
-                icon={<Icon as={Link2Icon} className="size-5 text-foreground" />}
-                label="Connections"
-                detail={connectionsDetail}
-                onPress={() => router.push("/settings/plugins")}
+              <AppearanceInlineRow
+                value={themePreference}
+                onChange={(next) => {
+                  void Haptics.selectionAsync().catch(() => {});
+                  void setThemePreference(next);
+                }}
                 showSeparator={showNotifications}
               />
             ) : null}
             {showNotifications ? (
-              <SettingsRow
-                icon={
+              <View className="flex-row items-center gap-3 px-4 py-3">
+                <View className="size-7 items-center justify-center">
                   <Icon as={BellIcon} className="size-5 text-foreground" />
-                }
-                label="Notifications"
-                detail={
-                  pushStatus === "granted"
-                    ? "On"
-                    : pushStatus === "denied"
-                      ? "Off — enable in Settings"
-                      : pushPending
-                        ? "Enabling…"
-                        : "Enable"
-                }
-                onPress={() => {
-                  if (pushStatus === "granted" || pushPending) return;
-                  if (pushStatus === "denied") {
-                    Alert.alert(
-                      "Notifications are off",
-                      "Enable Pearl notifications in iOS Settings → Pearl.",
-                    );
-                    return;
-                  }
-                  setPushPending(true);
-                  void requestPushNotificationPermission()
-                    .then((next) => setPushStatus(next))
-                    .finally(() => setPushPending(false));
-                }}
-              />
+                </View>
+                <View className="min-w-0 flex-1">
+                  <Text variant="label" weight="medium">
+                    Notifications
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {pushStatus === "granted"
+                      ? "Alerts enabled"
+                      : pushStatus === "denied"
+                        ? "Disabled in iOS Settings"
+                        : pushPending
+                          ? "Requesting permission…"
+                          : "Job updates & approvals"}
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Notifications"
+                  value={pushStatus === "granted"}
+                  disabled={pushPending}
+                  onValueChange={handleToggleNotifications}
+                />
+              </View>
             ) : null}
           </Section>
         ) : null}
 
-        {showFinancesSection ? (
-          <Section title="Finances">
-            <SettingsRow
-              icon={
-                <Icon as={LandmarkIcon} className="size-5 text-foreground" />
-              }
-              label="Finances"
-              detail={financesDetail}
-              onPress={() => router.push("/settings/money")}
-            />
-          </Section>
-        ) : null}
-
-        {showAgent ? (
-          <Section title="Agent">
+        {showPersonalizationAgentSection ? (
+          <Section title="Personalization & agent">
+            {showMemory ? (
+              <SettingsRow
+                icon={
+                  <Icon
+                    as={NotebookPenIcon}
+                    className="size-5 text-foreground"
+                  />
+                }
+                label="Memory"
+                detail={memoryDetail}
+                onPress={() => router.push("/settings/memory")}
+                showSeparator={
+                  showSkills || showModels || showCoder || showCapabilities
+                }
+              />
+            ) : null}
+            {showSkills ? (
+              <SettingsRow
+                icon={
+                  <Icon as={WrenchIcon} className="size-5 text-foreground" />
+                }
+                label="Skills"
+                detail={skillsDetail}
+                onPress={() => router.push("/settings/skills")}
+                showSeparator={showModels || showCoder || showCapabilities}
+              />
+            ) : null}
             {showModels ? (
               <SettingsRow
                 icon={
@@ -484,30 +509,15 @@ export function SettingsScreen() {
                 label="Models"
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
-                showSeparator={
-                  showCoder ||
-                  showSkills ||
-                  showCapabilities
-                }
+                showSeparator={showCoder || showCapabilities}
               />
             ) : null}
             {showCoder ? (
               <SettingsRow
-                icon={
-                  <Icon as={Code2Icon} className="size-5 text-foreground" />
-                }
+                icon={<Icon as={Code2Icon} className="size-5 text-foreground" />}
                 label="Coder"
                 detail="Sandboxes & repos"
                 onPress={() => router.push("/settings/plugins/coder")}
-                showSeparator={showSkills || showCapabilities}
-              />
-            ) : null}
-            {showSkills ? (
-              <SettingsRow
-                icon={<Icon as={WrenchIcon} className="size-5 text-foreground" />}
-                label="Skills"
-                detail={skillsDetail}
-                onPress={() => router.push("/settings/skills")}
                 showSeparator={showCapabilities}
               />
             ) : null}
@@ -524,28 +534,57 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {showActivitySection ? (
-          <Section title="Activity">
-            <SettingsRow
-              icon={
-                <Icon as={ShieldCheckIcon} className="size-5 text-foreground" />
-              }
-              label="Activity"
-              detail="Approvals, actions & edits"
-              onPress={() => router.push("/settings/activity")}
-            />
+        {showConnectedMoneySection ? (
+          <Section title="Connected & money">
+            {showConnections ? (
+              <SettingsRow
+                icon={<Icon as={Link2Icon} className="size-5 text-foreground" />}
+                label="Connections"
+                detail={connectionsDetail}
+                onPress={() => router.push("/settings/plugins")}
+                showSeparator={showFinances}
+              />
+            ) : null}
+            {showFinances ? (
+              <SettingsRow
+                icon={
+                  <Icon as={LandmarkIcon} className="size-5 text-foreground" />
+                }
+                label="Finances"
+                detail={financesDetail}
+                onPress={() => router.push("/settings/money")}
+              />
+            ) : null}
           </Section>
         ) : null}
 
-        {showSignOut ? (
-          <SettingsCard>
-            <SettingsRow
-              icon={<Icon as={LogOutIcon} className="size-5 text-destructive" />}
-              label="Sign out"
-              labelDestructive
-              onPress={confirmSignOut}
-            />
-          </SettingsCard>
+        {showSecurityActivitySection ? (
+          <Section title="Security & activity">
+            {showActivity ? (
+              <SettingsRow
+                icon={
+                  <Icon
+                    as={ShieldCheckIcon}
+                    className="size-5 text-foreground"
+                  />
+                }
+                label="Activity"
+                detail="Approvals, actions & edits"
+                onPress={() => router.push("/settings/activity")}
+                showSeparator={showSignOut}
+              />
+            ) : null}
+            {showSignOut ? (
+              <SettingsRow
+                icon={
+                  <Icon as={LogOutIcon} className="size-5 text-destructive" />
+                }
+                label="Sign out"
+                labelDestructive
+                onPress={confirmSignOut}
+              />
+            ) : null}
+          </Section>
         ) : null}
 
         {search.active || searchOpen ? null : (
@@ -595,10 +634,7 @@ export function SettingsScreen() {
   );
 }
 
-function accountTitle(
-  name: string | null,
-  email: string | null,
-): string {
+function accountTitle(name: string | null, email: string | null): string {
   const trimmed = name?.trim();
   if (trimmed) return trimmed;
   const local = email?.split("@")[0]?.trim();
@@ -606,40 +642,112 @@ function accountTitle(
   return "Account";
 }
 
-/** Taller Profile row: avatar, name, email, and the same destination as Account. */
-function AccountRow({
+/** Centered profile card matching ChatGPT Settings root pattern. */
+function ProfileHeaderCard({
   name,
   email,
   image,
   onPress,
-  showSeparator = true,
 }: {
   readonly name: string | null;
   readonly email: string | null;
   readonly image: string | null;
   readonly onPress: () => void;
-  readonly showSeparator?: boolean;
 }) {
   const title = accountTitle(name, email);
   return (
-    <SettingsRow
-      iconClassName="size-14 items-center justify-center"
-      icon={
+    <SettingsCard>
+      <View className="items-center gap-2.5 px-5 py-5">
         <UserAvatar
           image={image}
           name={name}
           email={email}
-          size={56}
+          size={68}
           shape="squircle"
         />
-      }
-      label={title}
-      detail={email ?? "Email and password"}
-      onPress={onPress}
-      showSeparator={showSeparator}
-      testID="e2e-open-account"
-      accessibilityLabel={email ? `${title}, ${email}` : title}
-    />
+        <View className="items-center gap-0.5">
+          <Text variant="title" weight="semibold" numberOfLines={1}>
+            {title}
+          </Text>
+          {email ? (
+            <Text variant="secondary" tone="muted" numberOfLines={1}>
+              {email}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          testID="e2e-open-account"
+          accessibilityRole="button"
+          accessibilityLabel={
+            email ? `Edit profile, ${title}, ${email}` : `Edit profile, ${title}`
+          }
+          onPress={onPress}
+          className="mt-1 rounded-full bg-muted px-4 py-1.5 active:opacity-70"
+        >
+          <Text variant="secondary" weight="medium">
+            Edit profile
+          </Text>
+        </Pressable>
+      </View>
+    </SettingsCard>
+  );
+}
+
+function AppearanceInlineRow({
+  value,
+  onChange,
+  showSeparator,
+}: {
+  readonly value: ThemePreference;
+  readonly onChange: (next: ThemePreference) => void;
+  readonly showSeparator: boolean;
+}) {
+  return (
+    <View>
+      <View className="flex-row items-center gap-3 px-4 py-3">
+        <View className="size-7 items-center justify-center">
+          <Icon as={MoonIcon} className="size-5 text-foreground" />
+        </View>
+        <Text variant="label" weight="medium" className="min-w-0 flex-1">
+          Appearance
+        </Text>
+        <View
+          accessibilityRole="radiogroup"
+          className="flex-row rounded-full bg-muted p-0.5"
+        >
+          {THEME_PREFERENCE_OPTIONS.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <Pressable
+                key={opt.value}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                onPress={() => onChange(opt.value)}
+                className={
+                  active
+                    ? "rounded-full bg-card px-2.5 py-1"
+                    : "rounded-full px-2.5 py-1"
+                }
+              >
+                <Text
+                  variant="caption"
+                  weight={active ? "semibold" : "medium"}
+                  tone={active ? "default" : "muted"}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      {showSeparator ? (
+        <View
+          className="ml-14 bg-border"
+          style={{ height: StyleSheet.hairlineWidth }}
+        />
+      ) : null}
+    </View>
   );
 }
 

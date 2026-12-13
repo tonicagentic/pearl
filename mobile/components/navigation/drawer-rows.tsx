@@ -49,18 +49,20 @@ export function DrawerLinkRow({
   icon: RowIcon,
   onPress,
   selected = false,
+  badge,
 }: {
   readonly label: string;
   readonly icon: LucideIcon;
   readonly onPress: (event: GestureResponderEvent) => void;
   readonly selected?: boolean;
+  readonly badge?: string;
 }) {
   const pressWash = usePearlPressWash();
   const selectedBg = usePearlDrawerSelectedBackground();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={badge ? `${label}, ${badge}` : label}
       accessibilityState={{ selected }}
       onPress={onPress}
       className="min-h-11 flex-row items-center gap-3 rounded-xl px-3 py-2.5"
@@ -78,11 +80,22 @@ export function DrawerLinkRow({
       <Text
         variant="label"
         weight="medium"
-        className="shrink"
+        className="min-w-0 flex-1 shrink"
         numberOfLines={1}
       >
         {label}
       </Text>
+      {badge ? (
+        <Text
+          variant="caption"
+          tone="muted"
+          weight="medium"
+          className="shrink-0 tabular-nums"
+          numberOfLines={1}
+        >
+          {badge}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

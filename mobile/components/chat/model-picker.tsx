@@ -11,7 +11,7 @@ import {
   BottomSheetModal,
   type BottomSheetModal as BottomSheetModalRef,
 } from "@expo/ui/community/bottom-sheet";
-import { CheckIcon, CpuIcon, XIcon } from "lucide-react-native";
+import { CheckIcon, ChevronDownIcon, CpuIcon, XIcon } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -139,16 +139,19 @@ export function ComposerModelPicker({
         onPress={openMenu}
         style={({ pressed }) => ({
           height: COMPOSER_CHIP,
-          maxWidth: isIos ? 184 : 200,
+          maxWidth: isIos ? 196 : 210,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
-          paddingHorizontal: 6,
-          opacity: disabled ? 0.5 : pressed ? 0.55 : 1,
+          gap: 4,
+          paddingHorizontal: 10,
+          borderRadius: 999,
+          opacity: disabled ? 0.5 : pressed ? 0.65 : 1,
         })}
+        className="bg-muted/70"
       >
         <Text
-          variant="body"
+          variant="secondary"
           weight="medium"
           tone={isPinned ? "default" : "muted"}
           numberOfLines={1}
@@ -158,6 +161,11 @@ export function ComposerModelPicker({
         >
           {selectedModel.label}
         </Text>
+        <Icon
+          as={ChevronDownIcon}
+          size={13}
+          className={isPinned ? "text-foreground/75" : "text-muted-foreground"}
+        />
       </Trigger>
 
       <BottomSheetModal

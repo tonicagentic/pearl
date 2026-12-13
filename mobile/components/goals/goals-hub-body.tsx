@@ -1,5 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
   LayoutAnimation,
@@ -11,8 +12,10 @@ import {
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
+import * as Haptics from "expo-haptics";
 import {
   CalendarCheck2Icon,
+  CheckIcon,
   LayersIcon,
   MoreVerticalIcon,
   SparklesIcon,
@@ -279,9 +282,25 @@ export function GoalsHubBody({
   const openGoalMenu = useCallback(
     (goal: GoalDto) => {
       const done = goal.status === "done";
+      const toggleLabel = done ? "Reopen goal" : "Complete goal";
+      if (Platform.OS === "ios") {
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            title: goal.title,
+            options: [toggleLabel, "Delete", "Cancel"],
+            destructiveButtonIndex: 1,
+            cancelButtonIndex: 2,
+          },
+          (index) => {
+            if (index === 0) void toggleDone(goal);
+            else if (index === 1) confirmDelete(goal);
+          },
+        );
+        return;
+      }
       Alert.alert(goal.title, undefined, [
         {
-          text: done ? "Reopen goal" : "Complete goal",
+          text: toggleLabel,
           onPress: () => {
             void toggleDone(goal);
           },
@@ -389,6 +408,12 @@ export function GoalsHubBody({
                 goal={item.goal}
                 busy={busyId === item.goal.id}
                 onOpen={handleOpenGoal}
+                onToggleDone={(g) => {
+                  void Haptics.impactAsync(
+                    Haptics.ImpactFeedbackStyle.Light,
+                  ).catch(() => {});
+                  void toggleDone(g);
+                }}
                 onMore={openGoalMenu}
               />
             </View>
@@ -401,7 +426,7 @@ export function GoalsHubBody({
           return null;
       }
     },
-    [busyId, goalsQuery, handleOpenGoal, openGoalMenu],
+    [busyId, goalsQuery, handleOpenGoal, openGoalMenu, toggleDone],
   );
 
   const showOfflineEmpty = offline && goals === null && !goalsQuery.isFetching;
@@ -544,15 +569,34 @@ export function GoalsHubBody({
   );
 }
 
+const PROGRESS_LABELS: Readonly<Record<string, string>> = {
+  on_track: "On track",
+  ahead: "Ahead",
+  behind: "Behind",
+  at_risk: "At risk",
+};
+
+function formatGoalTargetDate(ymd: string | null): string | null {
+  if (!ymd) return null;
+  const parsed = new Date(`${ymd}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return `Target ${parsed.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  })}`;
+}
+
 const GoalRow = memo(function GoalRow({
   goal,
   busy,
   onOpen,
+  onToggleDone,
   onMore,
 }: {
   readonly goal: GoalDto;
   readonly busy: boolean;
   readonly onOpen: (goalId: string) => void;
+  readonly onToggleDone: (goal: GoalDto) => void;
   readonly onMore: (goal: GoalDto) => void;
 }) {
   const done = goal.status === "done";
@@ -560,22 +604,60 @@ const GoalRow = memo(function GoalRow({
     | string
     | undefined;
 
+  const metaParts: string[] = [];
+  if (!done && goal.progressStatus && PROGRESS_LABELS[goal.progressStatus]) {
+    metaParts.push(PROGRESS_LABELS[goal.progressStatus]);
+  }
+  const targetLabel = formatGoalTargetDate(goal.targetDate);
+  if (targetLabel) metaParts.push(targetLabel);
+  if (goal.projectName) metaParts.push(goal.projectName);
+  const subtitle = metaParts.join(" · ");
+
   return (
-    <View className="flex-row items-center px-3 py-2.5">
+    <View className="flex-row items-center gap-2.5 px-3 py-3">
+      <Pressable
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: done }}
+        accessibilityLabel={
+          done ? `Reopen ${goal.title}` : `Complete ${goal.title}`
+        }
+        disabled={busy}
+        hitSlop={8}
+        onPress={() => onToggleDone(goal)}
+        className={
+          done
+            ? "size-5 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-75"
+            : "size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground/50 active:bg-muted"
+        }
+      >
+        {done ? (
+          <Icon as={CheckIcon} size={12} className="text-background" />
+        ) : null}
+      </Pressable>
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${goal.title}`}
-        className="min-w-0 flex-1 active:opacity-80"
+        className="min-w-0 flex-1 gap-0.5 active:opacity-80"
         onPress={() => onOpen(goal.id)}
+        onLongPress={() => onMore(goal)}
       >
         <Text
           variant="body"
+          weight="medium"
           tone={done ? "muted" : "default"}
           className={done ? "line-through" : undefined}
+          numberOfLines={2}
         >
           {goal.title}
         </Text>
+        {subtitle ? (
+          <Text variant="caption" tone="muted" numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
       </Pressable>
+
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Goal options"

@@ -446,7 +446,9 @@ export function ChatScreen({
       : null);
 
   const pathname = usePathname();
-  const composerBottomExtra = tabBarInsetForPath(pathname);
+  const composerBottomExtra = tabBarInsetForPath(pathname, {
+    hasActiveThread: activeChatId != null || quickTurns.length > 0,
+  });
 
   const body = (
     <ChatScreenBody

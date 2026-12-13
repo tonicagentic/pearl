@@ -68,7 +68,7 @@ const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
   { key: "jobs", label: "Jobs", Icon: JobsLoopIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
-  { key: "more", label: "More", Icon: LayoutGridIcon },
+  { key: "more", label: "Workspace", Icon: LayoutGridIcon },
 ];
 
 const EDITOR_EXACT = new Set([
@@ -94,10 +94,15 @@ export function isEditorPath(pathname: string): boolean {
   return false;
 }
 
-/** Closed-composer lift so the dock clears the tab row. Zero off the bar. */
-export function tabBarInsetForPath(pathname: string): number {
+/** Closed-composer lift so the dock clears the tab row. Zero off the bar or in active threads. */
+export function tabBarInsetForPath(
+  pathname: string,
+  options?: { readonly hasActiveThread?: boolean },
+): number {
   const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
   if (path.startsWith("/settings") || path.startsWith("/sign-in")) return 0;
+  if (path === "/chat" || path.startsWith("/chat/")) return 0;
+  if (path === "/" && options?.hasActiveThread) return 0;
   if (isEditorPath(path)) return 0;
   return HOME_TAB_BAR_ROW;
 }
@@ -145,6 +150,16 @@ function composerCoversTabBar(
   return path === "/" && page === "chat";
 }
 
+function isHiddenInActiveThread(
+  pathname: string,
+  page: HomeOverviewPage,
+  hasActiveThread: boolean,
+): boolean {
+  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
+  if (path === "/chat" || path.startsWith("/chat/")) return true;
+  return path === "/" && page === "chat" && hasActiveThread;
+}
+
 /**
  * Bottom scrim for the floating tab bar. Lists dissolve above the icons;
  * chat keeps the fade inside the bar so it does not cover the composer.
@@ -157,11 +172,15 @@ export function HomeTabBarScrim({
 }) {
   const pathname = usePathname();
   const { page } = useHomeOverview();
+  const { activeChatId, quickTurns } = useActiveChat();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
   const keyboardProgress = useKeyboardProgress();
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
-  const editorHidden = isEditorPath(pathname);
+  const hasActiveThread = activeChatId != null || quickTurns.length > 0;
+  const editorHidden =
+    isEditorPath(pathname) ||
+    isHiddenInActiveThread(pathname, page, hasActiveThread);
 
   const onChatComposer = composerCoversTabBar(pathname, page);
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
@@ -469,11 +488,14 @@ export function HomeTabBar({
  */
 export function PersistentTabBar() {
   const pathname = usePathname();
-  const hidden = isEditorPath(pathname);
   const { page } = useHomeOverview();
   const { newChat } = useActiveChatActions();
-  const { activeChatId } = useActiveChat();
+  const { activeChatId, quickTurns } = useActiveChat();
   const drawer = usePearlDrawerOptional();
+  const hasActiveThread = activeChatId != null || quickTurns.length > 0;
+  const hidden =
+    isEditorPath(pathname) ||
+    isHiddenInActiveThread(pathname, page, hasActiveThread);
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {

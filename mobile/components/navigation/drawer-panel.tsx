@@ -1,6 +1,14 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { View } from "react-native";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
+import {
+  BookOpenIcon,
+  ClockIcon,
+  FolderKanbanIcon,
+  LibraryIcon,
+  WalletIcon,
+} from "lucide-react-native";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
@@ -19,13 +27,24 @@ import {
 } from "@/components/navigation/drawer-nav-header";
 import {
   DRAWER_EDGE,
+  DrawerChatRow,
+  DrawerLinkRow,
   DrawerSectionLabel,
+  isDrawerHrefActive,
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
-import { useActiveChat } from "@/src/chat-context";
+import { fetchAutomations } from "@/src/automations-client";
+import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
+import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
+import { fetchAllNotes } from "@/src/notes-client";
+import { usePinnedChats } from "@/src/pinned-chats";
+import { fetchProjects } from "@/src/projects-client";
+import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
+import { fetchWikiBootstrap } from "@/src/wiki-client";
+import { useCSSVariable } from "uniwind";
 
 type DrawerPanelNav = {
   closeDrawer?: () => void;
@@ -65,11 +84,42 @@ export function DrawerPanel({
     },
     [closeDrawer, onSelectChatFromDrawer],
   );
-  const { isAnonymous } = useAuth();
-  const { newChat } = useActiveChat();
+  const { isAnonymous, signedIn } = useAuth();
+  const pathname = usePathname();
+  const { activeChatId, newChat, selectChat } = useActiveChat();
+  const { chats } = useChatList();
+  const { pinnedIds, togglePin } = usePinnedChats();
+  const borderColor = useCSSVariable("--color-border") as string | undefined;
+  const mutedDot = borderColor ?? "#3A3A3C";
   const drawerBackground = usePearlDrawerBackground();
   const headerInset = useDrawerNavHeaderInset();
   const footerInset = useDrawerNavFooterInset();
+  const workspaceEnabled = signedIn && !isAnonymous;
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects,
+    queryFn: fetchProjects,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
+  const notesQuery = useQuery({
+    queryKey: queryKeys.notes,
+    queryFn: fetchAllNotes,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
+  const wikiQuery = useQuery({
+    queryKey: queryKeys.wiki,
+    queryFn: fetchWikiBootstrap,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
+  const automationsQuery = useQuery({
+    queryKey: queryKeys.automations,
+    queryFn: fetchAutomations,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
 
   const go = useCallback(
     (href: string, options?: { readonly withAnchor?: boolean }) => {
@@ -107,8 +157,104 @@ export function DrawerPanel({
     go("/history");
   }, [go]);
 
+  const workspaceLinks = useMemo(() => {
+    const activeProjects = (projectsQuery.data ?? []).filter(
+      (p) => p.status !== "completed" && p.status !== "canceled",
+    ).length;
+    const noteCount = notesQuery.data?.length ?? 0;
+    const wikiCount = wikiQuery.data?.pages.length ?? 0;
+    const activeSchedules = (automationsQuery.data ?? []).filter(
+      (a) => a.enabled,
+    ).length;
+    return [
+      {
+        label: "Projects",
+        href: "/projects",
+        icon: FolderKanbanIcon,
+        badge: activeProjects > 0 ? String(activeProjects) : undefined,
+      },
+      {
+        label: "Library",
+        href: "/library",
+        icon: LibraryIcon,
+        badge: noteCount > 0 ? String(noteCount) : undefined,
+      },
+      {
+        label: "Wiki",
+        href: "/wiki",
+        icon: BookOpenIcon,
+        badge: wikiCount > 0 ? String(wikiCount) : undefined,
+      },
+      ...(FINANCES_ENABLED
+        ? [
+            {
+              label: "Finances",
+              href: "/finances",
+              icon: WalletIcon,
+              badge: undefined,
+            },
+          ]
+        : []),
+      {
+        label: "Scheduled Jobs",
+        href: "/automations",
+        icon: ClockIcon,
+        badge: activeSchedules > 0 ? String(activeSchedules) : undefined,
+      },
+    ];
+  }, [
+    automationsQuery.data,
+    notesQuery.data,
+    projectsQuery.data,
+    wikiQuery.data,
+  ]);
+
+  const pinnedChats = useMemo(() => {
+    if (pinnedIds.length === 0 || chats.length === 0) return [];
+    const byId = new Map(chats.map((c) => [c.id, c]));
+    const out: ChatListItem[] = [];
+    for (const id of pinnedIds) {
+      const chat = byId.get(id);
+      if (chat) out.push(chat);
+    }
+    return out;
+  }, [chats, pinnedIds]);
+
   const scrollingHeader = (
     <View className="pb-1" style={{ paddingHorizontal: DRAWER_EDGE }}>
+      {workspaceEnabled ? (
+        <View className="mb-2 gap-0.5">
+          {workspaceLinks.map((item) => (
+            <DrawerLinkRow
+              key={item.href}
+              label={item.label}
+              icon={item.icon}
+              badge={item.badge}
+              selected={isDrawerHrefActive(pathname, item.href)}
+              onPress={() => go(item.href)}
+            />
+          ))}
+        </View>
+      ) : null}
+      {pinnedChats.length > 0 ? (
+        <View className="mb-2">
+          <DrawerSectionLabel>Pinned</DrawerSectionLabel>
+          {pinnedChats.map((chat) => (
+            <DrawerChatRow
+              key={chat.id}
+              chat={chat}
+              selected={activeChatId === chat.id}
+              mutedDot={mutedDot}
+              onPress={() => {
+                void selectChat(chat.id).then((selected) => {
+                  if (selected) void openChatFromDrawer(chat.id, chat);
+                });
+              }}
+              onLongPress={() => togglePin(chat.id)}
+            />
+          ))}
+        </View>
+      ) : null}
       <DrawerSectionLabel>Recents</DrawerSectionLabel>
     </View>
   );

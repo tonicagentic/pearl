@@ -9,6 +9,7 @@ import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import {
   FinancesBentoGrid,
   FinancesOverviewSkeleton,
+  FinancesSyncBar,
   NeedsAttentionCard,
   RecentTransactionsCard,
 } from "@/components/finances/finances-overview-cards";
@@ -84,6 +85,7 @@ export function FinancesHubBody({
   const [tab, setTab] = useState<FinancesTab>(initialTab);
   const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
   const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const appliedDeepLink = useRef(false);
   const openSyncAtRef = useRef(0);
   const backgroundColor = useCSSVariable("--color-background") as
@@ -197,6 +199,26 @@ export function FinancesHubBody({
     [accountsQuery, recentTxnsQuery, summaryQuery],
   );
 
+  const handleManualSync = useCallback(() => {
+    if (syncing || feeds.length === 0) return;
+    setSyncing(true);
+    void syncAllPlaidFeeds({ allowRefresh: true })
+      .then((result) => {
+        setFreshness(result.freshness);
+        return Promise.all([
+          accountsQuery.refetch(),
+          summaryQuery.refetch(),
+          recentTxnsQuery.refetch(),
+        ]);
+      })
+      .catch(() => {
+        // Keep cached figures visible on transient refresh error.
+      })
+      .finally(() => {
+        setSyncing(false);
+      });
+  }, [accountsQuery, feeds.length, recentTxnsQuery, summaryQuery, syncing]);
+
   useEffect(() => {
     if (effectiveHasFeeds !== true) return;
     if (feeds.length === 0) return;
@@ -299,7 +321,15 @@ export function FinancesHubBody({
       {subnav}
 
       {tab === "overview" ? (
-        <View style={{ gap: 20 }}>
+        <View style={{ gap: 16 }}>
+          {effectiveHasFeeds ? (
+            <FinancesSyncBar
+              freshness={freshness}
+              syncing={syncing}
+              onSyncNow={handleManualSync}
+              onManageBanks={() => router.push("/settings/money" as never)}
+            />
+          ) : null}
           {summary ? (
             <>
               <FinancesBentoGrid

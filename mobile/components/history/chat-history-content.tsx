@@ -65,6 +65,7 @@ import {
 import { useNetworkStatus } from "@/src/network-status";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { usePinnedChats } from "@/src/pinned-chats";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 import { useStackSearch } from "@/src/use-stack-search";
@@ -421,7 +422,12 @@ export function ChatHistoryListAndroid({
   } = useChatList();
   const { activeChatId, selectChat, selectionError } = useActiveChat();
   const { offline } = useNetworkStatus();
-  const rows = search.active ? (search.hits ?? []) : chats;
+  const { isPinned, togglePin } = usePinnedChats();
+  const rows = useMemo(() => {
+    if (search.active) return search.hits ?? [];
+    if (isDrawer) return chats.filter((c) => !isPinned(c.id));
+    return chats;
+  }, [chats, isDrawer, isPinned, search.active, search.hits]);
   const queryClient = useQueryClient();
   const [projects, setProjects] = useState<readonly ProjectDto[] | null>(null);
   const projectNames = useMemo(
@@ -463,7 +469,12 @@ export function ChatHistoryListAndroid({
   const openChatActions = useCallback(
     (chat: ChatListItem) => {
       const projectId = chat.projectId ?? null;
+      const pinned = isPinned(chat.id);
       Alert.alert(chat.title, undefined, [
+        {
+          text: pinned ? "Unpin" : "Pin to top",
+          onPress: () => togglePin(chat.id),
+        },
         { text: "Rename", onPress: () => actions.onRename(chat) },
         { text: "View cost", onPress: () => actions.onViewCost(chat) },
         {
@@ -486,7 +497,7 @@ export function ChatHistoryListAndroid({
         { text: "Cancel", style: "cancel" as const },
       ]);
     },
-    [actions],
+    [actions, isPinned, togglePin],
   );
 
   const renderChatItem = useCallback(

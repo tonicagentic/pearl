@@ -1,10 +1,11 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
   ChevronRightIcon,
   InboxIcon,
+  RefreshCwIcon,
 } from "lucide-react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
@@ -14,6 +15,7 @@ import type {
   FinanceAccount,
   FinancesTransaction,
   MonthSpendSummary,
+  PlaidFeedsFreshness,
 } from "@/src/finances-client";
 import { financesGroupHref } from "@/src/spend-sankey";
 
@@ -75,6 +77,98 @@ function shortDateLabel(iso: string): string {
   });
 }
 
+function formatRelativeSync(iso: string | null | undefined): string {
+  if (!iso) return "Banks linked";
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "Banks linked";
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60_000));
+  if (diffMin < 1) return "Synced just now";
+  if (diffMin < 60) return `Synced ${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `Synced ${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `Synced ${diffDays}d ago`;
+}
+
+/** Quiet Rocket Money–style sync freshness strip with direct Settings/Money bridge. */
+export function FinancesSyncBar({
+  freshness,
+  syncing,
+  onSyncNow,
+  onManageBanks,
+}: {
+  readonly freshness: PlaidFeedsFreshness | null;
+  readonly syncing: boolean;
+  readonly onSyncNow: () => void;
+  readonly onManageBanks: () => void;
+}) {
+  const needsAttention = (freshness?.needsReconnectCount ?? 0) > 0;
+  const stale = (freshness?.staleItemCount ?? 0) > 0;
+  const dotClass = needsAttention
+    ? "bg-amber-500"
+    : stale
+      ? "bg-amber-400"
+      : "bg-emerald-500";
+  const statusLabel = syncing
+    ? "Syncing banks…"
+    : needsAttention
+      ? `${freshness?.needsReconnectCount} bank needs login`
+      : formatRelativeSync(freshness?.lastRefreshedAt ?? freshness?.asOf);
+
+  return (
+    <View className="flex-row items-center justify-between gap-2 rounded-2xl border border-border/50 bg-card/90 px-3.5 py-2.5">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Sync banks now"
+        disabled={syncing}
+        onPress={onSyncNow}
+        className="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+      >
+        <View className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+        <Text
+          variant="caption"
+          tone="muted"
+          weight="medium"
+          numberOfLines={1}
+          className="shrink"
+        >
+          {statusLabel}
+        </Text>
+        {syncing ? (
+          <ActivityIndicator size="small" />
+        ) : (
+          <View className="flex-row items-center gap-1 rounded-full bg-muted px-2 py-0.5">
+            <Icon
+              as={RefreshCwIcon}
+              size={11}
+              className="text-muted-foreground"
+            />
+            <Text variant="caption" tone="default" weight="medium">
+              Sync
+            </Text>
+          </View>
+        )}
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Banks and rules settings"
+        onPress={onManageBanks}
+        className="shrink-0 flex-row items-center gap-0.5 active:opacity-70"
+      >
+        <Text variant="caption" weight="medium" tone="default">
+          Banks &amp; rules
+        </Text>
+        <Icon
+          as={ChevronRightIcon}
+          size={14}
+          className="text-muted-foreground"
+        />
+      </Pressable>
+    </View>
+  );
+}
+
 /** 2×2 Finance bento jump-off cards (Bills, Spending, Net worth, Paid/Review). */
 export function FinancesBentoGrid({
   summary,
@@ -111,6 +205,18 @@ export function FinancesBentoGrid({
       : sortedGroups.length > 0
         ? 1
         : 0;
+
+  const today = new Date();
+  const isCurrentMonth =
+    today.getFullYear() === summary.year &&
+    today.getMonth() + 1 === summary.month;
+  const daysInMonth = new Date(summary.year, summary.month, 0).getDate();
+  const monthProgressPct = isCurrentMonth
+    ? Math.max(4, Math.min(100, Math.round((today.getDate() / daysInMonth) * 100)))
+    : 100;
+  const paceLabel = isCurrentMonth
+    ? `Day ${today.getDate()} of ${daysInMonth} · ${monthProgressPct}%`
+    : summary.label;
 
   return (
     <View className="gap-3">
@@ -201,9 +307,19 @@ export function FinancesBentoGrid({
           style={{ minHeight: 172 }}
         >
           <View className="gap-0.5">
-            <Text variant="secondary" tone="muted" className="text-[14px]">
-              Spending
-            </Text>
+            <View className="flex-row items-center justify-between gap-1">
+              <Text variant="secondary" tone="muted" className="text-[14px]">
+                Spending
+              </Text>
+              <Text
+                variant="caption"
+                tone="muted"
+                numberOfLines={1}
+                className="text-[11px] tabular-nums"
+              >
+                {paceLabel}
+              </Text>
+            </View>
             <Text
               variant="title"
               weight="semibold"
@@ -216,7 +332,7 @@ export function FinancesBentoGrid({
           </View>
 
           <View className="bg-muted/70 mt-3 gap-2 rounded-2xl p-2.5">
-            <View className="h-2.5 flex-row overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+            <View className="relative h-2.5 flex-row overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
               {sortedGroups.length > 0 && totalGroupSpend > 0 ? (
                 sortedGroups.slice(0, 5).map((group, idx) => (
                   <View
@@ -233,6 +349,13 @@ export function FinancesBentoGrid({
               ) : (
                 <View className="bg-border flex-1" />
               )}
+              {isCurrentMonth ? (
+                <View
+                  pointerEvents="none"
+                  className="bg-foreground/75 absolute top-0 bottom-0 w-[1.5px]"
+                  style={{ left: `${monthProgressPct}%` }}
+                />
+              ) : null}
             </View>
 
             <View className="gap-1">
@@ -296,7 +419,11 @@ export function FinancesBentoGrid({
               weight="semibold"
               numberOfLines={1}
               adjustsFontSizeToFit
-              className="text-[24px] leading-[30px]"
+              className={
+                netBalance !== null && netBalance < 0
+                  ? "text-[24px] leading-[30px] text-rose-600 dark:text-rose-400"
+                  : "text-[24px] leading-[30px]"
+              }
             >
               {netBalance !== null
                 ? moneyCompact(netBalance)

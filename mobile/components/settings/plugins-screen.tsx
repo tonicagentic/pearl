@@ -3,11 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import * as Linking from "expo-linking";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronRightIcon,
-  PlugIcon,
-  PlusIcon,
-} from "lucide-react-native";
+import { ChevronRightIcon } from "lucide-react-native";
 
 import { ConnectionsBrowserSheet } from "@/components/settings/connections-browser-sheet";
 import { PluginLogo } from "@/components/settings/plugin-logo";
@@ -16,13 +12,13 @@ import { validatedHttpsUrl } from "@/components/settings/plugins/plugin-helpers"
 import { useSettingsModalChromeOptional } from "@/components/settings/settings-modal-chrome";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
-import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { SearchField } from "@/components/ui/text-field";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import {
   authorizeConnection,
@@ -31,16 +27,20 @@ import {
   type ConnectionId,
 } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
+import { GMAIL_ENABLED } from "@/src/feature-flags";
 import { authorizeMailbox } from "@/src/mailboxes-client";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import type {
   VaultCredentialStatus,
   VaultProviderId,
 } from "../../../lib/connections/credential-providers";
-import type {
-  ConnectablePluginEntry,
-  PluginMarkId,
-  ResolvedPlugin,
+import {
+  ACCOUNT_PLUGINS,
+  BUILTIN_PLUGINS,
+  CREDENTIAL_PLUGINS,
+  type ConnectablePluginEntry,
+  type PluginMarkId,
+  type ResolvedPlugin,
 } from "../../../lib/plugins/catalog";
 
 type ConnectedEntry = {
@@ -52,6 +52,12 @@ type ConnectedEntry = {
   readonly attentionText?: string;
   readonly route: string;
 };
+
+const ALL_AVAILABLE_PLUGINS: readonly ResolvedPlugin[] = [
+  ...ACCOUNT_PLUGINS,
+  ...CREDENTIAL_PLUGINS,
+  ...BUILTIN_PLUGINS.filter((p) => p.id === "openalex"),
+];
 
 function accountSubtitleForGrant(grant: ConnectionGrantSummary): string {
   if (grant.github?.login) return `@${grant.github.login}`;
@@ -66,9 +72,9 @@ function accountSubtitleForGrant(grant: ConnectionGrantSummary): string {
 }
 
 /**
- * Connections screen: displays only connected accounts (OAuth/MCP, encrypted
- * credentials, and Apple Sync), with a header `+` button that opens a
- * searchable browser sheet to explore and add more.
+ * Connections screen (Superlist / v0 pattern): inline search, Connected
+ * accounts on top, and Available integrations directly below with 1-line
+ * capability descriptions and direct Connect / Manage pills.
  */
 export function PluginsScreen() {
   const chrome = useSettingsModalChromeOptional();
@@ -99,6 +105,7 @@ export function PluginsScreen() {
     credentialsQuery.isRefetching ||
     appleSyncQuery.isRefetching;
 
+  const [searchQuery, setSearchQuery] = useState("");
   const [browserOpen, setBrowserOpen] = useState(params.browse === "1");
   useEffect(() => {
     if (params.browse === "1") {
@@ -134,7 +141,7 @@ export function PluginsScreen() {
     useCallback(() => {
       chrome?.setHeaderAction({
         icon: "plus",
-        accessibilityLabel: "Add connection",
+        accessibilityLabel: "Browse by category",
         testID: "e2e-add-connection",
         onPress: openBrowser,
       });
@@ -245,6 +252,41 @@ export function PluginsScreen() {
     return entries;
   }, [grants, credentials, appleSync]);
 
+  const connectedIdSet = useMemo(
+    () => new Set(connectedEntries.map((entry) => entry.id)),
+    [connectedEntries],
+  );
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredConnected = useMemo(() => {
+    if (!normalizedQuery) return connectedEntries;
+    return connectedEntries.filter(
+      (entry) =>
+        entry.label.toLowerCase().includes(normalizedQuery) ||
+        entry.subtitle.toLowerCase().includes(normalizedQuery),
+    );
+  }, [connectedEntries, normalizedQuery]);
+
+  const availablePlugins = useMemo(() => {
+    return ALL_AVAILABLE_PLUGINS.filter((plugin) => {
+      if (!GMAIL_ENABLED && plugin.id === "gmail") return false;
+      if (connectedIdSet.has(plugin.id)) return false;
+      if (
+        plugin.kind === "account" &&
+        connectedIdSet.has(plugin.connectionId)
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return (
+        plugin.label.toLowerCase().includes(normalizedQuery) ||
+        plugin.detail.toLowerCase().includes(normalizedQuery) ||
+        plugin.description.toLowerCase().includes(normalizedQuery)
+      );
+    });
+  }, [connectedIdSet, normalizedQuery]);
+
   const connectPlugin = async (plugin: ConnectablePluginEntry) => {
     if (connectingId) return;
     setConnectingId(plugin.connectionId);
@@ -290,6 +332,14 @@ export function PluginsScreen() {
   return (
     <>
       <SheetScaffold refreshing={refreshing} onRefresh={() => void refresh()}>
+        <SearchField
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search integrations"
+          accessibilityLabel="Search integrations"
+          returnKeyType="search"
+        />
+
         {error && grants !== null ? (
           <Text
             accessibilityRole="alert"
@@ -324,55 +374,52 @@ export function PluginsScreen() {
             onRetry={() => void refresh()}
             retrying={refreshing}
           />
-        ) : connectedEntries.length === 0 ? (
-          <SettingsCard>
-            <View className="items-center gap-3 px-6 py-8">
-              <View className="size-12 items-center justify-center rounded-full bg-muted">
-                <Icon
-                  as={PlugIcon}
-                  className="size-5 text-muted-foreground"
-                />
-              </View>
-              <View className="items-center gap-1">
-                <Text variant="label" weight="semibold" className="text-center">
-                  No connections yet
-                </Text>
-                <Text
-                  variant="secondary"
-                  tone="muted"
-                  className="text-center"
-                >
-                  Connect Gmail, Notion, Stripe, GitHub, Shopify, and more so
-                  Pearl can work with your accounts.
-                </Text>
-              </View>
-              <View className="pt-1">
-                <Button
-                  size="inline"
-                  variant="primary"
-                  icon={PlusIcon}
-                  label="Browse connections"
-                  onPress={openBrowser}
-                />
-              </View>
-            </View>
-          </SettingsCard>
         ) : (
           <>
-            <Section title="Connected">
-              {connectedEntries.map((entry, index) => (
-                <ConnectedRow
-                  key={entry.id}
-                  entry={entry}
-                  showSeparator={index < connectedEntries.length - 1}
-                  onPress={() => router.push(entry.route as never)}
-                />
-              ))}
-            </Section>
-            <Text variant="caption" tone="muted" className="px-1">
-              Tap a connection to manage permissions or disconnect. Tap + to add
-              more.
-            </Text>
+            {filteredConnected.length > 0 ? (
+              <Section title="Connected">
+                {filteredConnected.map((entry, index) => (
+                  <ConnectedRow
+                    key={entry.id}
+                    entry={entry}
+                    showSeparator={index < filteredConnected.length - 1}
+                    onPress={() => router.push(entry.route as never)}
+                  />
+                ))}
+              </Section>
+            ) : null}
+
+            {availablePlugins.length > 0 ? (
+              <Section title="Available integrations">
+                {availablePlugins.map((plugin, index) => {
+                  const isOAuth = plugin.kind === "account";
+                  const busy =
+                    isOAuth && connectingId === plugin.connectionId;
+                  return (
+                    <AvailableIntegrationRow
+                      key={plugin.id}
+                      plugin={plugin}
+                      busy={busy}
+                      showSeparator={index < availablePlugins.length - 1}
+                      onInspect={() => inspectPlugin(plugin)}
+                      onConnect={() => {
+                        if (isOAuth) {
+                          void connectPlugin(plugin);
+                        } else {
+                          inspectPlugin(plugin);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </Section>
+            ) : filteredConnected.length === 0 ? (
+              <View className="items-center px-6 py-10">
+                <Text variant="secondary" tone="muted" className="text-center">
+                  No integrations match “{searchQuery.trim()}”
+                </Text>
+              </View>
+            ) : null}
           </>
         )}
       </SheetScaffold>
@@ -431,8 +478,72 @@ function ConnectedRow({
             </Text>
           ) : null}
         </View>
-        <Icon as={ChevronRightIcon} className="size-4 text-muted-foreground" />
+        <View className="flex-row items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+          <Text variant="caption" weight="medium">
+            Manage
+          </Text>
+          <Icon as={ChevronRightIcon} className="size-3.5 text-muted-foreground" />
+        </View>
       </Pressable>
+      {showSeparator ? (
+        <View
+          className="ml-16 bg-border"
+          style={{ height: StyleSheet.hairlineWidth }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function AvailableIntegrationRow({
+  plugin,
+  busy,
+  showSeparator,
+  onInspect,
+  onConnect,
+}: {
+  readonly plugin: ResolvedPlugin;
+  readonly busy: boolean;
+  readonly showSeparator: boolean;
+  readonly onInspect: () => void;
+  readonly onConnect: () => void;
+}) {
+  return (
+    <View>
+      <View className="flex-row items-center gap-3 px-4 py-3.5">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Learn about ${plugin.label}`}
+          onPress={onInspect}
+          className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-75"
+        >
+          <PluginLogo id={plugin.id as PluginMarkId} size={38} />
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text variant="label" weight="medium" numberOfLines={1}>
+              {plugin.label}
+            </Text>
+            <Text variant="caption" tone="muted" numberOfLines={1}>
+              {plugin.detail}
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Connect ${plugin.label}`}
+          disabled={busy}
+          onPress={onConnect}
+          className="shrink-0 rounded-full bg-foreground px-3 py-1.5 active:opacity-75"
+          style={{ opacity: busy ? 0.5 : 1 }}
+        >
+          <Text
+            variant="caption"
+            weight="semibold"
+            className="text-background"
+          >
+            {busy ? "Opening…" : "Connect"}
+          </Text>
+        </Pressable>
+      </View>
       {showSeparator ? (
         <View
           className="ml-16 bg-border"

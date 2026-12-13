@@ -3,7 +3,12 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import { ArrowUpRightIcon } from "lucide-react-native";
+import {
+  ArrowUpRightIcon,
+  PenLineIcon,
+  SearchIcon,
+  type LucideIcon,
+} from "lucide-react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -14,27 +19,72 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
+import { focusComposerInput } from "@/src/composer-input-focus";
 import { firstNameFrom, overviewGreeting } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 export const JOB_EXAMPLE_PROMPTS: readonly string[] = [
-  "Can you review this repo, and help me plan out a clean up based on usage logs.",
-  "I want to add a feature to the mobile app.",
-  "Can you test this app and find any awkward points",
-  "Can you find instagram accounts and X profiles of young/college aged/Gen Z entrepreneur influencer types that I can DM to see if they’d be open to testing Pearl",
-  "Can you let me know when the Backseat Lovers tickets are going to come on sale in San Francisco or Colorado.",
-  "Can you let me know if I get a response from Vercel on my application to Vercel X",
+  "Research the top 5 options for a quiet mechanical keyboard under $200 and save a comparison table to Library.",
+  "Every Monday at 8am, review my active goals and send me a short weekly focus plan.",
+  "Summarize my recent unread emails, highlight anything needing a reply, and draft brief responses.",
+  "Compare flights and boutique hotels for a 4-day weekend trip next month and track price drops.",
+  "Review my monthly spending breakdown and flag any recurring subscriptions I haven’t used recently.",
 ];
 
-/** Quick chat empty state: only the time-of-day greeting. */
+type StarterAction = {
+  readonly id: string;
+  readonly label: string;
+  readonly subtitle: string;
+  readonly icon: LucideIcon | typeof JobsLoopIcon;
+  readonly kind: "job" | "prefill";
+  readonly prefill?: string;
+};
+
+export const HOME_STARTER_ACTIONS: readonly StarterAction[] = [
+  {
+    id: "job",
+    label: "Start a background job",
+    subtitle: "Run multi-step research or recurring tasks",
+    icon: JobsLoopIcon,
+    kind: "job",
+  },
+  {
+    id: "research",
+    label: "Research a topic",
+    subtitle: "Compare options with sources & notes",
+    icon: SearchIcon,
+    kind: "prefill",
+    prefill: "Research ",
+  },
+  {
+    id: "draft",
+    label: "Draft or edit",
+    subtitle: "Write an email, plan, or summary",
+    icon: PenLineIcon,
+    kind: "prefill",
+    prefill: "Help me draft ",
+  },
+];
+
+/** Quick chat empty state: serene greeting + thumb-reachable quick starters. */
 export function NewChatWelcome({
   bottomInset = 0,
+  composerHasText = false,
+  onPrefillPrompt,
+  onStartJob,
 }: {
   /** Clearance so scrolled content clears the composer and bottom tab bar. */
   readonly bottomInset?: number;
+  /** Hide quick starter rows once the user starts typing. */
+  readonly composerHasText?: boolean;
+  /** Prefill the active quick-chat composer and focus the keyboard. */
+  readonly onPrefillPrompt?: (text: string) => void;
+  /** Start a durable background job thread. */
+  readonly onStartJob?: () => void;
 } = {}) {
-  const { viewerName, viewerProfileReady = true } = useAuth();
+  const { isAnonymous, viewerName, viewerProfileReady = true } = useAuth();
+  const { newChat } = useActiveChat();
   const motion = useMotion();
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -44,6 +94,32 @@ export function NewChatWelcome({
   const greetingReady = viewerProfileReady || Boolean(firstName);
   const greeting = overviewGreeting(clock, firstName);
 
+  const handleStarterPress = useCallback(
+    (action: StarterAction) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => {},
+      );
+      if (action.kind === "job") {
+        if (onStartJob) {
+          onStartJob();
+          return;
+        }
+        if (isAnonymous) {
+          router.push("/sign-in");
+          return;
+        }
+        newChat();
+        router.push({ pathname: "/chat", params: { mode: "job" } });
+        return;
+      }
+      if (action.prefill) {
+        onPrefillPrompt?.(action.prefill);
+        requestAnimationFrame(() => focusComposerInput());
+      }
+    },
+    [isAnonymous, newChat, onPrefillPrompt, onStartJob],
+  );
+
   return (
     <ScrollView
       className="flex-1"
@@ -52,20 +128,67 @@ export function NewChatWelcome({
       keyboardDismissMode="interactive"
       contentContainerStyle={{
         flexGrow: 1,
-        justifyContent: "center",
+        justifyContent: "space-between",
         paddingTop: headerHeight + 16,
-        paddingBottom: bottomInset + insets.bottom + 24,
+        paddingBottom: bottomInset + insets.bottom + 16,
         paddingHorizontal: 20,
       }}
     >
-      {greetingReady ? (
+      <View className="flex-1 items-center justify-center py-6">
+        {greetingReady ? (
+          <Animated.View
+            entering={motion ? FadeIn.duration(240) : undefined}
+            className="items-center"
+          >
+            <Text variant="title" weight="regular" className="text-center">
+              {greeting}
+            </Text>
+          </Animated.View>
+        ) : null}
+      </View>
+
+      {!composerHasText ? (
         <Animated.View
-          entering={motion ? FadeIn.duration(240) : undefined}
-          className="items-center"
+          entering={motion ? FadeIn.duration(220) : undefined}
+          className="mb-2 overflow-hidden rounded-[20px] border border-border/60 bg-card/85"
         >
-          <Text variant="title" weight="regular" className="text-center">
-            {greeting}
-          </Text>
+          {HOME_STARTER_ACTIONS.map((action, index) => (
+            <View key={action.id}>
+              {index > 0 ? (
+                <View
+                  className="ml-12 bg-border/60"
+                  style={{ height: StyleSheet.hairlineWidth }}
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={action.label}
+                onPress={() => handleStarterPress(action)}
+                className="flex-row items-center gap-3 px-3.5 py-2.5 active:bg-muted/50"
+              >
+                <View className="size-8 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <Icon
+                    as={action.icon}
+                    size={15}
+                    className="text-foreground"
+                  />
+                </View>
+                <View className="min-w-0 flex-1">
+                  <Text variant="secondary" weight="medium" numberOfLines={1}>
+                    {action.label}
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {action.subtitle}
+                  </Text>
+                </View>
+                <Icon
+                  as={ArrowUpRightIcon}
+                  size={15}
+                  className="shrink-0 text-muted-foreground/70"
+                />
+              </Pressable>
+            </View>
+          ))}
         </Animated.View>
       ) : null}
     </ScrollView>
@@ -137,7 +260,6 @@ export function JobExamplesWelcome({
               </Text>
             </View>
           </View>
-
           {JOB_EXAMPLE_PROMPTS.map((prompt) => (
             <View key={prompt}>
               <View

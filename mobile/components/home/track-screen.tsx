@@ -1,12 +1,15 @@
 import { useCallback } from "react";
 import { View } from "react-native";
 import { usePathname } from "expo-router";
-import { useAui } from "@assistant-ui/react-native";
+import { useAui, useAuiState } from "@assistant-ui/react-native";
 import { useCSSVariable } from "uniwind";
 
 import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
-import { HomeOverviewProvider, useHomeOverview } from "@/components/home/home-overview-context";
+import {
+  HomeOverviewProvider,
+  useHomeOverview,
+} from "@/components/home/home-overview-context";
 import {
   HOME_TAB_BAR_ROW,
   HomeTabBar,
@@ -28,11 +31,29 @@ function useSendEmptyStatePrompt(): (prompt: string) => void {
   );
 }
 
+function usePrefillEmptyStatePrompt(): (prompt: string) => void {
+  const aui = useAui();
+  return useCallback(
+    (prompt: string) => {
+      aui.composer.setText(prompt);
+    },
+    [aui],
+  );
+}
+
 /** Quick chat empty state inside the thread. Hubs live beside the thread. */
 export function ChatEmptyOverview() {
   const pathname = usePathname();
+  const prefillPrompt = usePrefillEmptyStatePrompt();
+  const composerText = useAuiState((s) => s.composer.text);
   // Composer (~72–88) plus the tab row when on Home.
-  return <NewChatWelcome bottomInset={tabBarInsetForPath(pathname) + 88} />;
+  return (
+    <NewChatWelcome
+      bottomInset={tabBarInsetForPath(pathname) + 88}
+      composerHasText={composerText.trim().length > 0}
+      onPrefillPrompt={prefillPrompt}
+    />
+  );
 }
 
 /** Durable job chat empty state: only persistent Job prompt examples. */
