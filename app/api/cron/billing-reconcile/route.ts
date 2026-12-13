@@ -1,3 +1,4 @@
+import { safeEqualString } from "@/lib/crypto/secrets";
 import { replayPendingMetronomeIngest } from "@/lib/billing/pending-ingest";
 import { reconcileAgedOpenSandboxes } from "@/lib/billing/sandbox-meter";
 
@@ -8,9 +9,7 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false;
 
   const auth = request.headers.get("authorization");
-  if (auth === `Bearer ${secret}`) return true;
-
-  return false;
+  return typeof auth === "string" && safeEqualString(auth, `Bearer ${secret}`);
 }
 
 async function handle(request: Request) {

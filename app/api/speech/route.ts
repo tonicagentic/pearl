@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getBillingAccess } from "@/lib/billing/accounts";
 import {
   generatePronunciationSpeech,
   SPEECH_MAX_CHARS,
@@ -23,12 +24,29 @@ export async function POST(request: Request) {
     );
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in required." },
       { status: 401, ...NO_STORE },
     );
+  }
+
+  if (viewer.isAnonymous) {
+    return NextResponse.json(
+      { error: "Sign in to generate speech." },
+      { status: 403, ...NO_STORE },
+    );
+  }
+
+  if (setupStatus.storageMode === "database") {
+    const access = await getBillingAccess(viewer.id);
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: "Billing required.", reason: access.reason },
+        { status: 402, ...NO_STORE },
+      );
+    }
   }
 
   try {

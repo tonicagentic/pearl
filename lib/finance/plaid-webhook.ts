@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { importJWK, jwtVerify } from "jose";
 import { getEffectiveAppUrl } from "@/lib/auth-url";
+import { safeEqualString } from "@/lib/crypto/secrets";
 import { getPlaidClient, plaidConfigured } from "@/lib/finance/plaid";
 
 const PLAID_WEBHOOK_PATH = "/api/v1/plaid/webhook";
@@ -85,7 +86,7 @@ export async function verifyPlaidWebhookRequest(input: {
     if (!claimed) return false;
 
     const actual = createHash("sha256").update(input.bodyText).digest("hex");
-    return claimed === actual;
+    return safeEqualString(claimed, actual);
   } catch (err) {
     console.warn(
       "[plaid/webhook] verification failed",

@@ -1,3 +1,4 @@
+import { safeEqualString } from "@/lib/crypto/secrets";
 import { pruneAppendOnlyChatData } from "@/lib/db/retention";
 
 export const maxDuration = 300;
@@ -7,9 +8,7 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false;
 
   const auth = request.headers.get("authorization");
-  if (auth === `Bearer ${secret}`) return true;
-
-  return false;
+  return typeof auth === "string" && safeEqualString(auth, `Bearer ${secret}`);
 }
 
 async function handle(request: Request) {

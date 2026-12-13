@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { putPrivateBlob } from "@/lib/blob/private";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -37,6 +38,28 @@ function mediaTypeAllowed(mediaType: string) {
   });
 }
 
+const SIGNED_IMAGE_MEDIA_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/heic",
+  "image/heif",
+]);
+
+function sanitizeAttachmentFilename(raw: string): string {
+  const leaf = raw.replace(/\\/g, "/").split("/").pop() ?? "attachment";
+  const cleaned = leaf
+    .replace(/\0/g, "")
+    .replace(/\.\.+/g, ".")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/^\.+/, "")
+    .slice(0, 120);
+  return cleaned || "attachment";
+}
+
 export async function POST(request: Request) {
   const setupStatus = await getSetupStatus();
 
@@ -47,10 +70,34 @@ export async function POST(request: Request) {
     );
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+  }
+
+  if (viewer.isAnonymous) {
+    return NextResponse.json(
+      { error: "Sign in to upload attachments." },
+      { status: 403 },
+    );
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "attachments-upload",
+      key: viewer.id,
+      limit: 30,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+      );
+    }
+    throw error;
   }
 
   const form = await request.formData().catch(() => null);
@@ -91,26 +138,29 @@ export async function POST(request: Request) {
   let blobUrl: string | null = null;
   let clientBlobUrl: string | null = null;
   let blobError: string | null = null;
-  const isImage = mediaType.toLowerCase().startsWith("image/");
+  const isSignedRasterImage = SIGNED_IMAGE_MEDIA_TYPES.has(
+    mediaType.toLowerCase(),
+  );
+  const safeFileName = sanitizeAttachmentFilename(file.name);
 
   if (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN) {
     try {
       // Always private — the connected store rejects public puts.
-      // Images: mint a signed GET URL so the model/gateway can fetch them
-      // (mobile sends that URL instead of a multi-MB data URL).
-      // PDFs/text: agent uses extracted text / read_attachment.
+      // Raster images: mint a signed GET URL so the model/gateway can fetch
+      // them (mobile sends that URL instead of a multi-MB data URL).
+      // PDFs/text/SVG: never mint direct inline signed URLs.
       const blob = await putPrivateBlob(
-        `attachments/${viewer.id}/${Date.now()}-${file.name}`,
+        `attachments/${viewer.id}/${Date.now()}-${safeFileName}`,
         bytes,
         {
           contentType: mediaType,
           addRandomSuffix: false,
-          signGet: isImage,
+          signGet: isSignedRasterImage,
           signedGetTtlMs: IMAGE_SIGNED_URL_TTL_MS,
         },
       );
       blobUrl = blob.canonicalUrl;
-      clientBlobUrl = isImage ? blob.url : blob.canonicalUrl;
+      clientBlobUrl = isSignedRasterImage ? blob.url : blob.canonicalUrl;
     } catch (error) {
       blobError =
         error instanceof Error ? error.message : "Blob upload failed.";

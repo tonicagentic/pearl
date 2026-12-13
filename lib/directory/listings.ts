@@ -111,6 +111,30 @@ async function uniqueSlug(base: string): Promise<string> {
   return `${base}-${Date.now().toString(36)}`;
 }
 
+function normalizeSafeHttpUrl(
+  value: string | null | undefined,
+  max: number,
+  label: string,
+): string | null {
+  const trimmed = trimOrNull(value, max);
+  if (!trimmed) return null;
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    throw new DirectoryListingValidationError(`Enter a valid ${label} URL.`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new DirectoryListingValidationError(
+      `${label} must use an http:// or https:// URL.`,
+    );
+  }
+  return parsed.href.slice(0, max);
+}
+
 export async function createDirectoryListing(
   input: CreateDirectoryListingInput,
 ): Promise<{ id: string; slug: string }> {
@@ -135,8 +159,12 @@ export async function createDirectoryListing(
     throw new DirectoryListingValidationError("Enter a valid email.");
   }
 
-  const website = trimOrNull(input.website, MAX_URL);
-  const instagram = trimOrNull(input.instagram, MAX_URL);
+  const website = normalizeSafeHttpUrl(input.website, MAX_URL, "website");
+  const rawInstagram = trimOrNull(input.instagram, MAX_URL);
+  const instagram =
+    rawInstagram && /^[a-z][a-z0-9+.-]*:/i.test(rawInstagram)
+      ? normalizeSafeHttpUrl(rawInstagram, MAX_URL, "Instagram")
+      : rawInstagram;
   const region = trimOrNull(input.region, MAX_REGION);
   const country = requireTrimmed(input.country ?? "US", MAX_COUNTRY, "Country");
   const slug = await uniqueSlug(slugifyDirectoryName(name));

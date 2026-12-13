@@ -45,7 +45,11 @@ import {
 import { Column } from "drizzle-orm";
 import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import { getDb, getPool, getUserId, serial } from "@/lib/finance/db";
-import { encryptSecret, maskSecretLast4 } from "@/lib/finance/crypto";
+import {
+  encryptSecret,
+  isEncryptedSecretPayload,
+  maskSecretLast4,
+} from "@/lib/finance/crypto";
 import {
   FIELD_ALIASES,
   MODEL_TABLES,
@@ -688,10 +692,9 @@ function buildValues(
           }
           if (typeof setVal === "string") {
             if (setVal.length <= 4) continue;
-            setVal =
-              setVal.split(":").length === 3
-                ? setVal
-                : encryptSecret(setVal);
+            setVal = isEncryptedSecretPayload(setVal)
+              ? setVal
+              : encryptSecret(setVal);
           }
         }
         out[field] = toDriverValue(col, setVal);
@@ -715,9 +718,10 @@ function buildValues(
       if (typeof value === "string") {
         // Edit forms show last-4; re-submitting that must not overwrite ciphertext.
         if (opts.forUpdate && value.length <= 4) continue;
-        // Skip double-encrypt when already ciphertext (iv:tag:data)
-        value =
-          value.split(":").length === 3 ? value : encryptSecret(value);
+        // Skip double-encrypt only when already valid AES-GCM ciphertext
+        value = isEncryptedSecretPayload(value)
+          ? value
+          : encryptSecret(value);
       }
     }
     out[field] = toDriverValue(col, value);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { getBillingAccess } from "@/lib/billing/accounts";
 import { callBrowserAction } from "@/lib/browser/client";
 import {
   ensureBrowserSession,
@@ -7,6 +8,7 @@ import {
 } from "@/lib/browser/session";
 import type { BrowserControlMode } from "@/lib/browser/types";
 import { getChatForUser } from "@/lib/db/queries";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -26,6 +28,44 @@ async function requireChatOwner(chatId: string, requestHeaders?: Headers) {
   if (!viewer) {
     return {
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    } as const;
+  }
+
+  if (viewer.isAnonymous) {
+    return {
+      error: NextResponse.json(
+        { error: "Sign in to use Browser collaboration." },
+        { status: 403 },
+      ),
+    } as const;
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "chat-browser",
+      key: viewer.id,
+      limit: 60,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return {
+        error: NextResponse.json(
+          { error: error.message },
+          { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+        ),
+      } as const;
+    }
+    throw error;
+  }
+
+  const access = await getBillingAccess(viewer.id);
+  if (!access.allowed) {
+    return {
+      error: NextResponse.json(
+        { error: "Billing required.", reason: access.reason },
+        { status: 402 },
+      ),
     } as const;
   }
 

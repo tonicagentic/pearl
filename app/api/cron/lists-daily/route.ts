@@ -1,3 +1,4 @@
+import { safeEqualString } from "@/lib/crypto/secrets";
 import {
   listUserIdsWithScheduledLists,
   spawnDueListsForUser,
@@ -10,7 +11,7 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false;
 
   const auth = request.headers.get("authorization");
-  return auth === `Bearer ${secret}`;
+  return typeof auth === "string" && safeEqualString(auth, `Bearer ${secret}`);
 }
 
 async function handle(request: Request) {

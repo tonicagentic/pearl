@@ -21,6 +21,10 @@ import {
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
+const MAX_CHAT_FILE_BYTES = 2 * 1024 * 1024;
+const ACTIVE_WEB_CONTENT_TYPE =
+  /\b(html|xhtml|svg|javascript|ecmascript|xml)\b/i;
+
 function fileResponseHeaders(args: {
   readonly path: string;
   readonly download: boolean;
@@ -30,14 +34,32 @@ function fileResponseHeaders(args: {
   const disposition = args.download
     ? `attachment; filename="${filename}"`
     : `inline; filename="${filename}"`;
-  return {
+  const headers: Record<string, string> = {
     "content-type": type,
     "content-disposition": disposition,
+    "x-content-type-options": "nosniff",
+    "cache-control": "private, no-store",
   };
+  if (ACTIVE_WEB_CONTENT_TYPE.test(type)) {
+    headers["content-security-policy"] = "sandbox; default-src 'none'";
+  }
+  return headers;
 }
 
-function isRemoteContentUrl(content: string): boolean {
-  return isContentUrl(content) && /^https?:\/\//i.test(content.trim());
+function isTrustedBlobRedirectUrl(content: string): boolean {
+  const trimmed = content.trim();
+  if (!isContentUrl(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "blob.vercel-storage.com" ||
+      host.endsWith(".blob.vercel-storage.com")
+    );
+  } catch {
+    return false;
+  }
 }
 
 async function resolveFileByPath(
@@ -61,7 +83,7 @@ export async function GET(
     return NextResponse.json({ files: [] }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ files: [] }, { status: 401 });
@@ -88,7 +110,7 @@ export async function GET(
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
 
-    if (download && isRemoteContentUrl(file.content)) {
+    if (download && isTrustedBlobRedirectUrl(file.content)) {
       return NextResponse.redirect(file.content.trim(), 302);
     }
 
@@ -98,6 +120,8 @@ export async function GET(
         : {
             "content-type": "text/plain; charset=utf-8",
             "content-disposition": `inline; filename="${dispositionFilename(file.path)}"`,
+            "x-content-type-options": "nosniff",
+            "cache-control": "private, no-store",
           },
     });
   }
@@ -113,7 +137,7 @@ export async function GET(
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
 
-    if (isRemoteContentUrl(file.content)) {
+    if (isTrustedBlobRedirectUrl(file.content)) {
       return NextResponse.redirect(file.content.trim(), 302);
     }
 
@@ -145,7 +169,7 @@ export async function PUT(
     return NextResponse.json({ error: "Unavailable" }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -182,6 +206,13 @@ export async function PUT(
     return NextResponse.json(
       { error: "path and content are required" },
       { status: 400 },
+    );
+  }
+
+  if (Buffer.byteLength(content, "utf8") > MAX_CHAT_FILE_BYTES) {
+    return NextResponse.json(
+      { error: `File content exceeds ${MAX_CHAT_FILE_BYTES} byte limit.` },
+      { status: 413 },
     );
   }
 

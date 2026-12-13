@@ -7,6 +7,7 @@ import {
   searchStays,
 } from "@/lib/finance/duffel";
 import { ensureTripLegs } from "@/lib/finance/trip-legs-db";
+import { ForbiddenError, UnauthorizedError } from "@/lib/finance/session";
 import { withOwnerDb } from "@/lib/finance/with-owner";
 
 export const maxDuration = 60;
@@ -15,7 +16,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  return withOwnerDb(request, async () => {
+  try {
+    return await withOwnerDb(request, async () => {
     const { id } = await params;
     if (!duffelConfigured()) {
       return NextResponse.json(
@@ -128,5 +130,14 @@ export async function POST(
       const message = e instanceof Error ? e.message : "Stay search failed";
       return NextResponse.json({ error: message }, { status: 502 });
     }
-  });
+    });
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (err instanceof ForbiddenError) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    throw err;
+  }
 }

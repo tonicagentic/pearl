@@ -1,3 +1,4 @@
+import { safeEqualString } from "@/lib/crypto/secrets";
 import { runDailyBooksPass } from "@/lib/finance/agent-coach";
 import { withUserDb } from "@/lib/finance/db";
 import { listPlaidFinanceUserIds } from "@/lib/finance/plaid-item-index";
@@ -9,7 +10,7 @@ function authorizeCron(request: Request): boolean {
   if (!secret) return false;
 
   const auth = request.headers.get("authorization");
-  return auth === `Bearer ${secret}`;
+  return typeof auth === "string" && safeEqualString(auth, `Bearer ${secret}`);
 }
 
 async function handle(request: Request) {

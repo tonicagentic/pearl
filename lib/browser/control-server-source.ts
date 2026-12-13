@@ -8,6 +8,7 @@ export const BROWSER_CONTROL_PORT = 3456;
 export const BROWSER_CONTROL_SERVER_SOURCE = `#!/usr/bin/env node
 "use strict";
 
+const crypto = require("crypto");
 const http = require("http");
 const { WebSocketServer } = require("ws");
 const { chromium } = require("playwright-core");
@@ -19,6 +20,13 @@ const FRAME_ANCESTORS = process.env.BROWSER_FRAME_ANCESTORS || "'self'";
 if (!SECRET) {
   console.error("BROWSER_CONTROL_SECRET is required");
   process.exit(1);
+}
+
+const SECRET_DIGEST = crypto.createHash("sha256").update(SECRET).digest();
+function secretMatches(candidate) {
+  if (typeof candidate !== "string" || !candidate) return false;
+  const digest = crypto.createHash("sha256").update(candidate).digest();
+  return crypto.timingSafeEqual(digest, SECRET_DIGEST);
 }
 
 /** @type {import('playwright-core').Browser | null} */
@@ -65,9 +73,9 @@ function readBody(req) {
 
 function authOk(req, url) {
   const header = req.headers["x-browser-secret"];
-  if (typeof header === "string" && header === SECRET) return true;
+  if (typeof header === "string" && secretMatches(header)) return true;
   const q = url.searchParams.get("secret");
-  return q === SECRET;
+  return secretMatches(q);
 }
 
 async function ensureBrowser() {
@@ -513,6 +521,11 @@ const server = http.createServer(async (req, res) => {
   );
 
   if (url.pathname.startsWith("/view/")) {
+    const token = decodeURIComponent(url.pathname.slice("/view/".length));
+    if (!secretMatches(token)) {
+      unauthorized(res);
+      return;
+    }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(VIEWER_HTML);
     return;
@@ -550,7 +563,7 @@ const wss = new WebSocketServer({ noServer: true });
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url || "/", "http://127.0.0.1");
-  if (url.pathname !== "/ws" || url.searchParams.get("secret") !== SECRET) {
+  if (url.pathname !== "/ws" || !secretMatches(url.searchParams.get("secret"))) {
     socket.destroy();
     return;
   }

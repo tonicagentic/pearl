@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { del, list } from "@vercel/blob";
-import { artifactsPrefix } from "@/agent/lib/artifacts";
+import {
+  artifactsPrefix,
+  isSafeScopedArtifactPathname,
+} from "@/agent/lib/artifacts";
 import {
   deleteProjectArtifactLinksByPathname,
   listUserProjectArtifactLinks,
@@ -102,7 +105,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  if (!pathname || !prefix || !pathname.startsWith(prefix)) {
+  if (!isSafeScopedArtifactPathname(pathname, prefix)) {
     return NextResponse.json(
       { error: "pathname is required and must be one of your artifacts." },
       { status: 400 },

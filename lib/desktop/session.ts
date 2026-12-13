@@ -1,6 +1,7 @@
 import { Sandbox } from "@vercel/sandbox";
 
 import { noteSandboxOpened } from "@/lib/billing/sandbox-meter";
+import { BROWSER_SUBNET_DENY } from "@/lib/browser/session";
 import {
   getChatDesktopSession,
   setChatDesktopSession,
@@ -14,6 +15,8 @@ import { getSandboxSettings } from "@/lib/sandbox/store";
 
 /** screen-relay serves the viewer and stream on this port. */
 export const DESKTOP_RELAY_PORT = 8080;
+/** Pinned npm version to prevent unreviewed supply-chain upgrades in sandboxes. */
+export const SCREEN_RELAY_VERSION = "0.2.0";
 
 export type DesktopSessionHandle = {
   readonly sandboxName: string;
@@ -27,6 +30,10 @@ export type DesktopSandbox = {
   update(params: {
     readonly ports?: number[];
     readonly timeout?: number;
+    readonly networkPolicy?: {
+      readonly allow?: readonly string[];
+      readonly subnets?: { readonly deny?: readonly string[] };
+    };
   }): Promise<void>;
   stop?(): Promise<void>;
   runCommand(params: {
@@ -55,6 +62,10 @@ async function defaultGetOrCreateSandbox(
     ports: [DESKTOP_RELAY_PORT],
     timeout: browserTimeoutMs(settings),
     resources: { vcpus: settings.browserVcpus },
+    networkPolicy: {
+      allow: ["*"],
+      subnets: { deny: [...BROWSER_SUBNET_DENY] },
+    },
   })) as unknown as DesktopSandbox;
 }
 
@@ -103,7 +114,7 @@ async function startScreenRelay(
     cmd: "sh",
     args: [
       "-c",
-      `npm install -g screen-relay >&2 && screen-relay up -d --yes --public "$1"`,
+      `npm install -g --no-fund --no-audit screen-relay@${SCREEN_RELAY_VERSION} >&2 && screen-relay up -d --yes --public "$1"`,
       "sh",
       publicUrl,
     ],
@@ -166,6 +177,10 @@ export async function ensureDesktopSession(
   await sandbox.update({
     ports: [DESKTOP_RELAY_PORT],
     timeout: timeoutMs,
+    networkPolicy: {
+      allow: ["*"],
+      subnets: { deny: [...BROWSER_SUBNET_DENY] },
+    },
   });
   await sandbox.extendTimeout(timeoutMs).catch(() => {});
 

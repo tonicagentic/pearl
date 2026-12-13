@@ -80,8 +80,17 @@ function unsignedJwsPayload(jws: string): Record<string, unknown> | null {
   }
 }
 
+function isSandboxAllowedInCurrentEnv(): boolean {
+  const isProd =
+    process.env.VERCEL_ENV === "production" ||
+    process.env.NODE_ENV === "production";
+  if (!isProd) return true;
+  return process.env.APPLE_IAP_ALLOW_SANDBOX?.trim() === "1";
+}
+
 /** Prefer the environment named in the JWS, then the other signed environment. */
 function verifierEnvironments(jws: string): Environment[] {
+  const allowSandbox = isSandboxAllowedInCurrentEnv();
   const payload = unsignedJwsPayload(jws);
   const data =
     payload?.data && typeof payload.data === "object"
@@ -96,10 +105,12 @@ function verifierEnvironments(jws: string): Environment[] {
       : raw === Environment.PRODUCTION
         ? Environment.PRODUCTION
         : null;
-  const fallback = [Environment.PRODUCTION, Environment.SANDBOX];
-  return hinted
-    ? [hinted, ...fallback.filter((environment) => environment !== hinted)]
-    : fallback;
+  const allowed = allowSandbox
+    ? [Environment.PRODUCTION, Environment.SANDBOX]
+    : [Environment.PRODUCTION];
+  return hinted && allowed.includes(hinted)
+    ? [hinted, ...allowed.filter((environment) => environment !== hinted)]
+    : allowed;
 }
 
 /**
@@ -205,6 +216,12 @@ export async function applyAppleSubscription(input: {
   if (!isSubscriptionProduct(productId)) {
     throw new Error(`Unknown Apple subscription product: ${productId}`);
   }
+  if (
+    transaction.environment === Environment.SANDBOX &&
+    !isSandboxAllowedInCurrentEnv()
+  ) {
+    throw new Error("Sandbox Apple subscriptions are not accepted in production.");
+  }
 
   const flags = await getUserBillingFlags(userId);
   if (!flags || flags.exempt) {
@@ -269,6 +286,17 @@ export async function applyAppleConsumable(input: {
   const transactionId = transaction.transactionId;
   if (!productId || !transactionId) {
     throw new Error("Apple consumable transaction is incomplete.");
+  }
+
+  if (
+    transaction.environment === Environment.SANDBOX &&
+    !isSandboxAllowedInCurrentEnv()
+  ) {
+    throw new Error("Sandbox Apple usage packs are not accepted in production.");
+  }
+
+  if (transaction.revocationDate != null) {
+    throw new Error("This Apple purchase has been revoked.");
   }
 
   const creditCents = creditCentsForProduct(productId);

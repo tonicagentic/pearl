@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { get } from "@vercel/blob";
-import { artifactsPrefix } from "@/agent/lib/artifacts";
+import {
+  artifactsPrefix,
+  isSafeScopedArtifactPathname,
+} from "@/agent/lib/artifacts";
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
 import { putPrivateBlob } from "@/lib/blob/private";
 import { isEditableCanvasPath } from "@/lib/design/file-preview";
@@ -13,6 +16,8 @@ import { getSetupStatus } from "@/lib/setup";
 // PUT overwrites text/markdown bodies for the Library editor.
 
 const MAX_TEXT_BYTES = 202_000;
+const ACTIVE_WEB_CONTENT_TYPE =
+  /\b(html|xhtml|svg|javascript|ecmascript|xml)\b/i;
 
 export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
@@ -38,7 +43,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const pathname = searchParams.get("pathname");
 
-  if (!pathname || !prefix || !pathname.startsWith(prefix)) {
+  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix)) {
     return NextResponse.json(
       { error: "pathname is required and must be one of your artifacts." },
       { status: 400 },
@@ -60,7 +65,13 @@ export async function GET(request: Request) {
     const basename = pathname.slice(prefix.length);
     const headers = new Headers({
       "content-type": contentType,
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, no-store",
     });
+
+    if (ACTIVE_WEB_CONTENT_TYPE.test(contentType)) {
+      headers.set("content-security-policy", "sandbox; default-src 'none'");
+    }
 
     if (searchParams.get("download")) {
       headers.set(
@@ -116,7 +127,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  if (!pathname || !prefix || !pathname.startsWith(prefix)) {
+  if (!prefix || !isSafeScopedArtifactPathname(pathname, prefix)) {
     return NextResponse.json(
       { error: "pathname is required and must be one of your artifacts." },
       { status: 400 },

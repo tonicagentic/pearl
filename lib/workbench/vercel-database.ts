@@ -54,10 +54,20 @@ function makeExecutor(connectionString: string) {
     readonly rowCap: number;
     readonly timeoutMs: number;
   }) => {
-    // neon serverless does not expose statement_timeout per query easily;
-    // we still enforce the row cap in JS after fetch.
-    void args.timeoutMs;
-    const rows = (await sql.query(args.sql, [])) as Record<string, unknown>[];
+    const safeTimeoutMs = Math.max(
+      100,
+      Math.min(30_000, Math.floor(args.timeoutMs)),
+    );
+    // Enforce Postgres READ ONLY transaction mode and server-side statement
+    // timeout inside a single non-interactive transaction.
+    const results = await sql.transaction(
+      [
+        sql.query(`SET LOCAL statement_timeout = ${safeTimeoutMs}`, []),
+        sql.query(args.sql, []),
+      ],
+      { readOnly: true },
+    );
+    const rows = (results[1] ?? []) as Record<string, unknown>[];
     const capped = rows.slice(0, args.rowCap);
     const fields =
       capped[0] != null ? Object.keys(capped[0]) : ([] as string[]);

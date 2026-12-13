@@ -56,6 +56,9 @@ export const getServerViewer = cache(
         email: session.user.email,
         id: session.user.id,
         image: session.user.image ?? null,
+        isAnonymous: Boolean(
+          (session.user as { readonly isAnonymous?: boolean }).isAnonymous,
+        ),
         name: session.user.name,
       };
     } catch {

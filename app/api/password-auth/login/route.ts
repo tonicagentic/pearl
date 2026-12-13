@@ -12,6 +12,11 @@ import {
   AUTH_HINT_COOKIE_VALUE,
   isSecureAuthHintCookie,
 } from "@/lib/auth-hint";
+import {
+  enforceRateLimit,
+  getClientIp,
+  RateLimitError,
+} from "@/lib/rate-limit";
 import { getSetupStatus } from "@/lib/setup";
 
 export async function POST(request: Request) {
@@ -23,6 +28,23 @@ export async function POST(request: Request) {
 
   if (!hasSameOriginRequest(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "password-auth-login",
+      key: getClientIp(request),
+      limit: 10,
+      windowSeconds: 15 * 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+      );
+    }
+    throw error;
   }
 
   const body = (await request.json().catch(() => null)) as { password?: unknown } | null;

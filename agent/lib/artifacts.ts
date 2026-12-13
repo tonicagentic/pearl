@@ -31,6 +31,9 @@ const LEADING_SLASHES = /^\/+/;
 /** Path segments that must never appear in an artifact slug. */
 const FORBIDDEN_SEGMENTS = /(^|\/)\.\.?(\/|$)/;
 
+/** Disallowed control/backslash/encoded-traversal patterns in artifact slugs. */
+const UNSAFE_SLUG_CHARS = /[\0\\]|%2e|%2f|%5c/i;
+
 /** `/workspace/` prefix stripped from sandbox paths before keying. */
 const SANDBOX_WORKSPACE = /^\/workspace\//;
 
@@ -59,20 +62,48 @@ export const normalizeArtifactSlug = (slug: string): string | null => {
   const trimmed = slug.trim();
   const scoped = SCOPED_KEY.exec(trimmed);
 
-  if (scoped) {
-    return scoped[1];
-  }
+  const relative = scoped
+    ? scoped[1]
+    : trimmed
+        .replace(SANDBOX_WORKSPACE, "")
+        .replace(LEADING_SLASHES, "")
+        .replace(ARTIFACTS_PREFIX, "");
 
-  const relative = trimmed
-    .replace(SANDBOX_WORKSPACE, "")
-    .replace(LEADING_SLASHES, "")
-    .replace(ARTIFACTS_PREFIX, "");
-
-  if (!relative || FORBIDDEN_SEGMENTS.test(relative)) {
+  if (
+    !relative ||
+    relative.startsWith("/") ||
+    relative.includes("//") ||
+    FORBIDDEN_SEGMENTS.test(relative) ||
+    UNSAFE_SLUG_CHARS.test(relative)
+  ) {
     return null;
   }
 
   return relative;
+};
+
+/**
+ * Verify that a caller-supplied Blob pathname stays strictly within the
+ * caller's principal-scoped prefix with no traversal segments or unsafe chars.
+ */
+export const isSafeScopedArtifactPathname = (
+  pathname: string | null | undefined,
+  prefix: string | null | undefined,
+): pathname is string => {
+  if (!pathname || !prefix || !pathname.startsWith(prefix)) {
+    return false;
+  }
+  const relative = pathname.slice(prefix.length);
+  if (
+    !relative ||
+    relative.startsWith("/") ||
+    relative.includes("//") ||
+    FORBIDDEN_SEGMENTS.test(relative) ||
+    UNSAFE_SLUG_CHARS.test(relative)
+  ) {
+    return false;
+  }
+  return true;
 };
 
 /**

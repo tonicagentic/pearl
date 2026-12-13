@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 
+import { getBillingAccess } from "@/lib/billing/accounts";
 import {
   ensureDesktopSession,
   publicDesktopView,
 } from "@/lib/desktop/session";
 import { getChatForUser } from "@/lib/db/queries";
+import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -24,6 +26,44 @@ async function requireChatOwner(chatId: string, requestHeaders?: Headers) {
   if (!viewer) {
     return {
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    } as const;
+  }
+
+  if (viewer.isAnonymous) {
+    return {
+      error: NextResponse.json(
+        { error: "Sign in to use Desktop streaming." },
+        { status: 403 },
+      ),
+    } as const;
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "chat-desktop",
+      key: viewer.id,
+      limit: 12,
+      windowSeconds: 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return {
+        error: NextResponse.json(
+          { error: error.message },
+          { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+        ),
+      } as const;
+    }
+    throw error;
+  }
+
+  const access = await getBillingAccess(viewer.id);
+  if (!access.allowed) {
+    return {
+      error: NextResponse.json(
+        { error: "Billing required.", reason: access.reason },
+        { status: 402 },
+      ),
     } as const;
   }
 

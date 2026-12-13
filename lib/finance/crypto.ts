@@ -19,6 +19,33 @@ function keyBytes() {
   return createHash("sha256").update(raw).digest();
 }
 
+const BASE64_SEGMENT = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * True when `value` matches the exact `iv:tag:ciphertext` base64 layout
+ * emitted by `encryptSecret` (12-byte IV, 16-byte GCM tag, non-empty data).
+ */
+export function isEncryptedSecretPayload(value: string): boolean {
+  const parts = value.split(":");
+  if (parts.length !== 3) return false;
+  const [ivB64, tagB64, dataB64] = parts as [string, string, string];
+  if (
+    !ivB64 ||
+    !tagB64 ||
+    !dataB64 ||
+    !BASE64_SEGMENT.test(ivB64) ||
+    !BASE64_SEGMENT.test(tagB64) ||
+    !BASE64_SEGMENT.test(dataB64)
+  ) {
+    return false;
+  }
+  return (
+    Buffer.from(ivB64, "base64").length === 12 &&
+    Buffer.from(tagB64, "base64").length === 16 &&
+    Buffer.from(dataB64, "base64").length > 0
+  );
+}
+
 /** Encrypt a secret (e.g. Plaid access token, SSN, document number) for storage. */
 export function encryptSecret(plain: string): string {
   const iv = randomBytes(12);

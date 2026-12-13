@@ -1367,29 +1367,41 @@ function CanvasFilePreview({
       );
     case "svg":
       return (
-        <div
-          className="flex min-h-[12rem] items-center justify-center overflow-auto p-4 [&_svg]:max-h-full [&_svg]:max-w-full"
-          // SVG authored into the workspace by the agent / user; treated as
-          // a design artifact (no script execution in the host page beyond
-          // the inline markup the browser draws as an image tree).
-          dangerouslySetInnerHTML={{ __html: content }}
-        />
+        <div className="flex min-h-[12rem] items-center justify-center overflow-auto p-4">
+          {/* Render SVG via <img> data URI so embedded <script>/event handlers
+              never execute in the Pearl origin. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`}
+            alt={basename(path)}
+            className="max-h-full max-w-full object-contain"
+          />
+        </div>
       );
     case "pdf":
     case "image": {
       // Content may be a URL the agent wrote, or raw bytes are not expected
-      // in text tabs — prefer an http(s), data, blob, or app-relative URL.
+      // in text tabs — prefer an http(s), blob, app-relative, or typed data URL.
       const src = content.trim();
-      if (/^(https?:|data:|blob:|\/)/i.test(src)) {
-        if (kind === "pdf") {
-          return (
-            <iframe
-              title={basename(path)}
-              src={src}
-              className="h-full min-h-[20rem] w-full flex-1 border-0"
-            />
-          );
-        }
+      const safePdfSrc =
+        /^(https?:|blob:|\/)/i.test(src) ||
+        /^data:application\/pdf(?:;base64)?,/i.test(src);
+      const safeImageSrc =
+        /^(https?:|blob:|\/)/i.test(src) ||
+        /^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml)(?:;charset=[^;,]+)?(?:;base64)?,/i.test(
+          src,
+        );
+      if (kind === "pdf" && safePdfSrc) {
+        return (
+          <iframe
+            title={basename(path)}
+            src={src}
+            referrerPolicy="no-referrer"
+            className="h-full min-h-[20rem] w-full flex-1 border-0"
+          />
+        );
+      }
+      if (kind === "image" && safeImageSrc) {
         return (
           // eslint-disable-next-line @next/next/no-img-element
           <img

@@ -7,6 +7,11 @@ import {
   type DirectoryCategory,
 } from "@/lib/directory/listings";
 import { isDatabaseConfigured } from "@/lib/db/client";
+import {
+  enforceRateLimit,
+  getClientIp,
+  RateLimitError,
+} from "@/lib/rate-limit";
 
 type JoinBody = {
   readonly name?: unknown;
@@ -55,6 +60,23 @@ export async function POST(request: Request) {
       { error: "Directory is not available right now." },
       { status: 503 },
     );
+  }
+
+  try {
+    await enforceRateLimit({
+      prefix: "directory-listing-submit",
+      key: getClientIp(request),
+      limit: 5,
+      windowSeconds: 60 * 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 429, headers: { "Retry-After": String(error.retryAfter) } },
+      );
+    }
+    throw error;
   }
 
   let body: JoinBody;
