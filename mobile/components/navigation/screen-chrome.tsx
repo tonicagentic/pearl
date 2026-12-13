@@ -157,18 +157,46 @@ function AndroidActionButton({
   label,
   icon,
   onPress,
+  selected,
   disabled,
 }: {
   readonly label: string;
   readonly icon?: LucideIcon;
   readonly onPress: () => void;
+  readonly selected?: boolean;
   readonly disabled?: boolean;
 }) {
   if (!icon) return null;
   return (
-    <AndroidHeaderControl label={label} onPress={onPress} disabled={disabled}>
-      <Icon as={icon} className="size-5 text-foreground" />
-    </AndroidHeaderControl>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={selected !== undefined ? { selected } : undefined}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        width: HIT,
+        height: HIT,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      <View
+        className={
+          selected
+            ? "size-9 items-center justify-center rounded-full bg-foreground"
+            : "items-center justify-center"
+        }
+      >
+        <Icon
+          as={icon}
+          className={
+            selected ? "size-5 text-background" : "size-5 text-foreground"
+          }
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -210,6 +238,7 @@ function renderAndroidActions(actions: readonly ScreenChromeAction[]) {
             label={action.label}
             icon={action.icon}
             onPress={action.onPress}
+            selected={action.selected}
             disabled={action.disabled}
           />
         );

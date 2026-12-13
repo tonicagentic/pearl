@@ -31,14 +31,8 @@ function useSendEmptyStatePrompt(): (prompt: string) => void {
 /** Quick chat empty state inside the thread. Hubs live beside the thread. */
 export function ChatEmptyOverview() {
   const pathname = usePathname();
-  const sendPrompt = useSendEmptyStatePrompt();
   // Composer (~72–88) plus the tab row when on Home.
-  return (
-    <NewChatWelcome
-      bottomInset={tabBarInsetForPath(pathname) + 88}
-      onSendPrompt={sendPrompt}
-    />
-  );
+  return <NewChatWelcome bottomInset={tabBarInsetForPath(pathname) + 88} />;
 }
 
 /** Durable job chat empty state: only persistent Job prompt examples. */

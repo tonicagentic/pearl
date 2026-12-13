@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Alert, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
@@ -11,6 +12,7 @@ import Animated, { FadeIn } from "react-native-reanimated";
 import {
   AudioLinesIcon,
   ClockIcon,
+  EyeOffIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SquarePenIcon,
@@ -61,6 +63,12 @@ import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
+import {
+  getEphemeralMode,
+  subscribeEphemeralMode,
+  toggleEphemeralMode,
+} from "@/src/ephemeral-mode";
+import { VOICE_MODE_ENABLED } from "@/src/feature-flags";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
@@ -122,8 +130,8 @@ export function MailHomeScreen() {
   const pearlComposeArmedRef = useRef(false);
 
   // Thread chrome on the chat tab. Jobs / Goals / More replace it.
-  // Hide Voice and show New chat immediately once a quick turn starts, even
-  // before the first response returns a persisted chatId.
+  // Hide Temporary chat / Voice and show New chat immediately once a quick turn
+  // starts, even before the first response returns a persisted chatId.
   const hasVisibleChat =
     overviewPage === "chat" && (activeChatId != null || quickTurns.length > 0);
   const showPearlThreadChrome = hasVisibleChat;
@@ -432,7 +440,17 @@ export function MailHomeScreen() {
   const onChatTab = overviewPage === "chat";
   const motion = useMotion();
   const hubEntering = motion ? FadeIn.duration(140) : undefined;
+  const ephemeral = useSyncExternalStore(
+    subscribeEphemeralMode,
+    getEphemeralMode,
+    getEphemeralMode,
+  );
   const showVoiceAction =
+    VOICE_MODE_ENABLED &&
+    onChatTab &&
+    !hasVisibleChat &&
+    billingReady;
+  const showTemporaryChatAction =
     onChatTab &&
     !hasVisibleChat &&
     billingReady;
@@ -441,6 +459,11 @@ export function MailHomeScreen() {
     dismissKeyboard();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setLiveOpen(true);
+  }, []);
+
+  const toggleTemporaryChat = useCallback(() => {
+    void Haptics.selectionAsync().catch(() => {});
+    toggleEphemeralMode();
   }, []);
 
   const openSchedules = useCallback(() => {
@@ -469,6 +492,14 @@ export function MailHomeScreen() {
         icon: AudioLinesIcon,
         onPress: openLiveVoice,
         hidden: !showVoiceAction,
+      },
+      {
+        label: "Temporary chat",
+        systemImage: ephemeral ? "eye.slash.fill" : "eye.slash",
+        icon: EyeOffIcon,
+        onPress: toggleTemporaryChat,
+        selected: ephemeral,
+        hidden: !showTemporaryChatAction,
       },
       {
         label: "Schedules",
@@ -519,6 +550,7 @@ export function MailHomeScreen() {
       },
     ];
   }, [
+    ephemeral,
     isAnonymous,
     onGoalsTab,
     onJobsTab,
@@ -531,8 +563,10 @@ export function MailHomeScreen() {
     projectAsTitle,
     showPearlThreadChrome,
     showPersistedThreadMenu,
+    showTemporaryChatAction,
     showVoiceAction,
     threadMenuItems,
+    toggleTemporaryChat,
   ]);
 
   const overviewTitle = onJobsTab
@@ -541,7 +575,9 @@ export function MailHomeScreen() {
       ? "Goals"
       : onMoreTab
         ? "More"
-        : "";
+        : ephemeral
+          ? "Temporary chat"
+          : "";
 
   return (
     <HomeOverviewProvider>

@@ -128,7 +128,6 @@ jest.mock("@/components/jobs/jobs-hub-body", () => {
 import {
   JobExamplesWelcome,
   NewChatWelcome,
-  SEE_WHAT_YOU_CAN_DO_PROMPT,
 } from "@/components/home/home-new-chat-welcome";
 import { resetHomeOverviewIndex } from "@/components/home/home-overview-context";
 import {
@@ -167,7 +166,7 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders quick chat empty state with setup cards, See what you can do, and no job examples", async () => {
+  it("renders quick chat empty state with only the time-of-day greeting", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -175,13 +174,12 @@ describe("Overview screen UI", () => {
     );
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
-    expect(screen.getByText("Get set up")).toBeTruthy();
-    expect(screen.getByText("Connect your email")).toBeTruthy();
-    expect(screen.getByText("Create your first goal")).toBeTruthy();
-    expect(screen.getByText("Connect your bank accounts")).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "See what you can do" }),
-    ).toBeTruthy();
+    expect(screen.queryByText("Get set up")).toBeNull();
+    expect(screen.queryByText("Connect your email")).toBeNull();
+    expect(screen.queryByText("Create your first goal")).toBeNull();
+    expect(screen.queryByText("Connect your bank accounts")).toBeNull();
+    expect(screen.queryByText("See what you can do")).toBeNull();
+    expect(screen.queryByText("Temporary chat")).toBeNull();
     expect(screen.queryByText("Jobs (persistent threads)")).toBeNull();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
@@ -191,59 +189,11 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Active goals")).toBeNull();
     // Unified Tasks view was removed from mobile.
     expect(screen.queryByText("Tasks")).toBeNull();
-
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Connect your email" }),
-    );
-    expect(mockPush).toHaveBeenCalledWith("/settings/email");
-
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Connect your bank accounts" }),
-    );
-    expect(mockPush).toHaveBeenCalledWith("/settings/money/bank-feeds");
-
-    await fireEvent.press(
-      screen.getByRole("button", { name: "See what you can do" }),
-    );
-    expect(mockStartNewChatWithMessage).toHaveBeenCalledWith(
-      SEE_WHAT_YOU_CAN_DO_PROMPT,
-    );
   });
 
-  it("shows only remaining incomplete setup cards when setup is partially done", async () => {
+  it("renders only the greeting in NewChatWelcome regardless of setup completion", async () => {
     mockAuthState.signedIn = true;
     mockAuthState.isAnonymous = false;
-    mockListMailboxes.mockResolvedValue([{ id: "m1", status: "connected" }]);
-    mockFetchAllGoals.mockResolvedValue([{ id: "g1", title: "Ship v1" }]);
-    mockFetchFinanceAccounts.mockResolvedValue({ feeds: [] });
-
-    const onSendPrompt = jest.fn();
-    await render(
-      <QueryClientProvider client={client}>
-        <NewChatWelcome onSendPrompt={onSendPrompt} />
-      </QueryClientProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Connect your bank accounts")).toBeTruthy();
-    });
-    expect(screen.getByText("Get set up")).toBeTruthy();
-    expect(screen.queryByText("Connect your email")).toBeNull();
-    expect(screen.queryByText("Create your first goal")).toBeNull();
-    expect(screen.queryByText("Jobs (persistent threads)")).toBeNull();
-
-    await fireEvent.press(
-      screen.getByRole("button", { name: "See what you can do" }),
-    );
-    expect(onSendPrompt).toHaveBeenCalledWith(SEE_WHAT_YOU_CAN_DO_PROMPT);
-  });
-
-  it("hides Get set up completely when all setup steps are complete", async () => {
-    mockAuthState.signedIn = true;
-    mockAuthState.isAnonymous = false;
-    mockListMailboxes.mockResolvedValue([{ id: "m1", status: "connected" }]);
-    mockFetchAllGoals.mockResolvedValue([{ id: "g1", title: "Ship v1" }]);
-    mockFetchFinanceAccounts.mockResolvedValue({ feeds: [{ id: "f1" }] });
 
     await render(
       <QueryClientProvider client={client}>
@@ -251,16 +201,16 @@ describe("Overview screen UI", () => {
       </QueryClientProvider>,
     );
 
-    await waitFor(() => {
-      expect(mockFetchFinanceAccounts).toHaveBeenCalled();
-    });
+    expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("Connect your email")).toBeNull();
     expect(screen.queryByText("Create your first goal")).toBeNull();
     expect(screen.queryByText("Connect your bank accounts")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "See what you can do" }),
-    ).toBeTruthy();
+    expect(screen.queryByText("See what you can do")).toBeNull();
+    expect(screen.queryByText("Temporary chat")).toBeNull();
+    expect(mockListMailboxes).not.toHaveBeenCalled();
+    expect(mockFetchAllGoals).not.toHaveBeenCalled();
+    expect(mockFetchFinanceAccounts).not.toHaveBeenCalled();
   });
 
   it("renders only job examples on the durable job chat empty state", async () => {

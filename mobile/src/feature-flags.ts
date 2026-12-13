@@ -20,3 +20,6 @@ export const CODER_SETTINGS_ENABLED = true;
  * Connect routes stay for later.
  */
 export const GMAIL_ENABLED = true;
+
+/** Live voice mode button on Home empty chat. Keep wired for later. */
+export const VOICE_MODE_ENABLED = false;
