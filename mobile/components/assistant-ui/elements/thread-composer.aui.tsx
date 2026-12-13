@@ -591,6 +591,7 @@ const Composer: FC<{
       preparingAttachment={preparingAttachment}
       textReplyPending={textReplyPending}
       hitlPending={hitlPending}
+      onSend={dismissComposerKeyboard}
     />
   );
 

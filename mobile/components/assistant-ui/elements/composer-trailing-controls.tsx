@@ -102,10 +102,12 @@ export const ComposerTrailingControls: FC<{
   preparingAttachment: boolean;
   textReplyPending?: boolean;
   hitlPending?: boolean;
+  onSend?: () => void;
 }> = ({
   preparingAttachment,
   textReplyPending = false,
   hitlPending,
+  onSend,
 }) => {
   // The stop control only cancels the send while no run it could stop is going.
   const isSending = useAuiState(
@@ -165,7 +167,9 @@ export const ComposerTrailingControls: FC<{
           disabled={sendDisabled}
           sendActiveOpacity={sendOpacity}
           onPress={() => {
+            const shouldDismiss = canSend;
             aui.composer.send();
+            if (shouldDismiss) onSend?.();
           }}
           className={cn(
             "aui-composer-send items-center justify-center",

@@ -318,6 +318,7 @@ export function FileCanvas() {
     aui.composer.setText(text);
     setAskText("");
     aui.composer.send();
+    void KeyboardController.dismiss();
   }, [askText, threadRunning, dirty, activeFile?.dirty, flushCanvasSave, aui]);
 
   const kind = useMemo(

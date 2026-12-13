@@ -4,7 +4,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { View, type ViewProps } from "react-native";
+import { Keyboard, View, type ViewProps } from "react-native";
 
 /**
  * `react-native-keyboard-controller` throws while loading in Expo Go (its
@@ -84,7 +84,9 @@ function FallbackKeyboardStickyView({
 const fallbackController: KeyboardControllerApi = {
   isVisible: () => false,
   state: () => ({ height: 0 }),
-  dismiss: async () => {},
+  dismiss: async () => {
+    Keyboard.dismiss();
+  },
 };
 
 export const KeyboardProvider =
