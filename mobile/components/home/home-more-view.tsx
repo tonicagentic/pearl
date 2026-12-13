@@ -82,7 +82,7 @@ export function HomeMoreView() {
 
   const wikiQuery = useQuery({
     queryKey: queryKeys.wiki,
-    queryFn: fetchWikiBootstrap,
+    queryFn: async () => (await fetchWikiBootstrap()).pages,
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: authed,
   });
@@ -120,7 +120,7 @@ export function HomeMoreView() {
       (p) => p.status !== "completed" && p.status !== "canceled",
     );
     const notes = notesQuery.data ?? [];
-    const wikiPages = wikiQuery.data?.pages ?? [];
+    const wikiPages = Array.isArray(wikiQuery.data) ? wikiQuery.data : [];
     const feeds = financesAccountsQuery.data?.feeds ?? [];
 
     const latestProject = activeProjects[0] ?? projects[0];

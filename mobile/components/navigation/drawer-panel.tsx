@@ -110,7 +110,7 @@ export function DrawerPanel({
   });
   const wikiQuery = useQuery({
     queryKey: queryKeys.wiki,
-    queryFn: fetchWikiBootstrap,
+    queryFn: async () => (await fetchWikiBootstrap()).pages,
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
@@ -162,7 +162,9 @@ export function DrawerPanel({
       (p) => p.status !== "completed" && p.status !== "canceled",
     ).length;
     const noteCount = notesQuery.data?.length ?? 0;
-    const wikiCount = wikiQuery.data?.pages.length ?? 0;
+    const wikiCount = Array.isArray(wikiQuery.data)
+      ? wikiQuery.data.length
+      : 0;
     const activeSchedules = (automationsQuery.data ?? []).filter(
       (a) => a.enabled,
     ).length;

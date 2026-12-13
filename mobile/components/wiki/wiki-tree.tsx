@@ -19,6 +19,7 @@ type TreeNode = WikiPageMetaDto & {
 };
 
 function buildTree(pages: readonly WikiPageMetaDto[]): TreeNode[] {
+  if (!Array.isArray(pages)) return [];
   const byParent = new Map<string | null, WikiPageMetaDto[]>();
   for (const page of pages) {
     const list = byParent.get(page.parentId) ?? [];
