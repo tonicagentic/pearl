@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 import {
   DEFAULT_MODEL,
+  DEFAULT_CLIENT_MODEL_KEY,
+  DEFAULT_MODEL_REASONING,
   CLIENT_MODEL_KEYS,
   CLIENT_MODEL_REASONING,
   CLIENT_IMAGE_MODEL_KEYS,
@@ -12,6 +14,7 @@ import {
   IMAGE_MODEL_SELECTION_MARKER,
   MODEL_SELECTION_MARKER,
   VECTOR_MODEL_SELECTION_MARKER,
+  isExplicitAutoSelection,
   readClientImageModelSelection,
   readClientModelPreference,
   readClientModelSelection,
@@ -156,14 +159,23 @@ describe("resolvePinnedModelForStep", () => {
     };
   }
 
-  it("keeps DEFAULT_MODEL as Muse Spark Open for subagents", () => {
+  it("defaults DEFAULT_MODEL to GPT 6.2 Sol with medium thinking effort", () => {
     clearOverride();
-    assert.equal(DEFAULT_MODEL, "meta/muse-spark-open");
+    assert.equal(DEFAULT_MODEL, "openai/gpt-6.2-sol");
+    assert.equal(DEFAULT_MODEL_REASONING, "medium");
+    assert.equal(CLIENT_MODEL_REASONING["gpt-6.2-sol"], "medium");
     const selection = resolvePinnedModelForStep([]);
     assert.equal(selection.model, DEFAULT_MODEL);
+    assert.equal(selection.reasoning, "medium");
     assert.equal(gatewayOf(selection).zeroDataRetention, true);
     assert.equal(gatewayOf(selection).disallowPromptTraining, true);
     assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+  });
+
+  it("distinguishes explicit auto marker from missing marker", () => {
+    assert.equal(isExplicitAutoSelection([]), false);
+    assert.equal(isExplicitAutoSelection([markerMessage("gpt-6.2-sol")]), false);
+    assert.equal(isExplicitAutoSelection([markerMessage(AUTO_MODEL_KEY)]), true);
   });
 
   it("applies ZDR to every client choice; US zone except Inkling", () => {
@@ -212,7 +224,7 @@ describe("resolvePinnedModelForStep", () => {
 
 describe("composer model lists", () => {
   it("uses the same default and allowlisted options on web and mobile", () => {
-    assert.equal(WEB_DEFAULT_KEY, AUTO_MODEL_KEY);
+    assert.equal(WEB_DEFAULT_KEY, DEFAULT_CLIENT_MODEL_KEY);
     assert.equal(MOBILE_DEFAULT_KEY, WEB_DEFAULT_KEY);
     assert.deepEqual(MOBILE_MODELS, WEB_MODELS);
     assert.deepEqual(MOBILE_SECTIONS, WEB_SECTIONS);

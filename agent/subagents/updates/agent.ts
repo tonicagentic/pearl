@@ -1,6 +1,10 @@
 import { defineAgent } from "eve";
 
-import { DEFAULT_MODEL, WORKFLOW_BATCHING } from "../../agent.ts";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_MODEL_REASONING,
+  WORKFLOW_BATCHING,
+} from "../../agent.ts";
 
 /**
  * Briefing / catch-me-up specialist.
@@ -27,4 +31,5 @@ export default defineAgent({
     "ops health (coder / Better Stack). Pass which surfaces matter, time " +
     "window, and topics in message; the child does not see this thread.",
   model: process.env.AGENT_MODEL_OVERRIDE?.trim() || DEFAULT_MODEL,
+  reasoning: DEFAULT_MODEL_REASONING,
 });

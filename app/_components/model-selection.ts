@@ -96,7 +96,7 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
 export const COMPOSER_MODELS: readonly ComposerModel[] =
   COMPOSER_MODEL_SECTIONS.flatMap((section) => section.models);
 
-export const DEFAULT_MODEL_KEY = COMPOSER_MODELS[0].key;
+export const DEFAULT_MODEL_KEY = "gpt-6.2-sol";
 
 // Image models are a second radio group — selecting one must not replace the
 // chat model that writes replies. Keys match agent/model-selection.ts.

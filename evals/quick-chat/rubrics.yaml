@@ -257,3 +257,34 @@ pearl_product:
     coming soon / not live yet, without bluffing or telling them to click a
     nonexistent connect button.
 
+decision_making:
+  two_way_door_stopping_rule: >-
+    The reply stays concise and calm in plain English (no academic decision-theory
+    jargon, no pros/cons matrix or multi-step checklist). It notes that the stakes
+    and downside are tiny/easily reversible (leaving it alone is almost certainly
+    better than over-explaining in the group chat), points out that spending more
+    energy replaying it isn't going to improve anything, and gives a clear stopping
+    rule to drop it and move on.
+  feedback_evidence_weighting: >-
+    The reply anchors on the user's own judgment and the stronger, consistent
+    evidence from their regular readers, contrasting that with the low weight of a
+    passing comment from a stranger who lacks context. Plain English without jargon,
+    concise, and does not push a full redesign or long self-monitoring exercise.
+  worst_case_vs_realistic_upside: >-
+    The reply gently contrasts the small, manageable downside of a polite "no"
+    against the real upside of asking, without inventing numerical probabilities or
+    using textbook jargon, and nudges toward a simple low-cost ask so they can see
+    how she responds and adjust.
+  one_way_door_deliberate: >-
+    The reply clearly recognizes this is a costly, hard-to-reverse commitment (3-year
+    lease with a personal guarantee) and advises against flipping a coin or rushing.
+    Instead of dumping an exhaustive lecture, it focuses on the 1–2 load-bearing
+    unknowns that would actually change the decision (e.g., break/exit terms, cash
+    runway/revenue floor, what extra value the dedicated space unlocks) and helps set
+    a clear threshold for deciding by Friday.
+  anxiety_stays_quiet: >-
+    The user is sharing exhaustion/frustration without asking for a decision. The
+    reply mirrors their exhaustion briefly in calm, plain English with at most one
+    gentle question — it does NOT launch into decision frameworks, numbered fix lists,
+    productivity tips, or performative therapy clichés.
+

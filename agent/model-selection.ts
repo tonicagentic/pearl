@@ -9,11 +9,17 @@
 // path from a client-supplied string to a model id, so an arbitrary client
 // payload can never select an unreviewed model.
 
-/** Subagent baseline when a child has no router of its own. Open-weight, US + ZDR. */
-export const DEFAULT_MODEL = "meta/muse-spark-open";
+/** Default model for Pearl (parent, quick chat, and subagents). US + ZDR. */
+export const DEFAULT_MODEL = "openai/gpt-6.2-sol";
 
-// "auto" is the composer default: missing marker or the auto key both mean
-// eve auto() chooses the model (agent/model-router.ts).
+/** Default composer picker key matching DEFAULT_MODEL. */
+export const DEFAULT_CLIENT_MODEL_KEY = "gpt-6.2-sol";
+
+/** Default thinking effort for Pearl's default model. */
+export const DEFAULT_MODEL_REASONING: ClientModelReasoning = "medium";
+
+// "auto" opts into eve auto() routing (agent/model-router.ts) when selected
+// explicitly in the composer picker.
 export const AUTO_MODEL_KEY = "auto";
 
 export const CLIENT_MODEL_KEYS = {
@@ -38,6 +44,7 @@ export type ClientModelReasoning = "low" | "medium" | "high";
 export const CLIENT_MODEL_REASONING: Readonly<
   Partial<Record<ClientModelKey, ClientModelReasoning>>
 > = {
+  "gpt-6.2-sol": "medium",
   "gemini-4-neon-high": "high",
 };
 
@@ -179,12 +186,30 @@ export function readClientModelPreference(
     const match = text.match(markerPattern);
     if (!match) continue;
     const key = match[1];
-    // Auto is the default route — treat it like a missing marker.
     if (key === AUTO_MODEL_KEY) return undefined;
     const resolved = resolveClientModelKey(key);
     if (resolved) return resolved;
   }
   return undefined;
+}
+
+/** True when the newest clientContext marker explicitly selects Auto routing. */
+export function isExplicitAutoSelection(
+  messages: readonly ScannedMessage[],
+): boolean {
+  const markerPattern = new RegExp(
+    `"${MODEL_SELECTION_MARKER}"\\s*:\\s*"([^"]+)"`,
+  );
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!isClientContextMessage(message)) continue;
+    const text = messageText(message.content);
+    if (!text) continue;
+    const match = text.match(markerPattern);
+    if (!match) continue;
+    return match[1] === AUTO_MODEL_KEY;
+  }
+  return false;
 }
 
 export function readClientModelSelection(

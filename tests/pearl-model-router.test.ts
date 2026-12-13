@@ -17,6 +17,7 @@ import {
   PEARL_CONVERSATION_MODEL,
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
+  PEARL_QUICK_REASONING,
   PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
@@ -325,9 +326,10 @@ describe("laneNeedsImageSurface", () => {
 });
 
 describe("pearl auto options", () => {
-  it("defaults routine and quick path to inkling-2-mini", () => {
+  it("defaults quick path to GPT 6.2 Sol with medium thinking effort and keeps routine Auto on inkling-2-mini", () => {
     assert.equal(PEARL_ROUTINE_MODEL, "thinkingmachines/inkling-2-mini");
-    assert.equal(PEARL_QUICK_MODEL, PEARL_ROUTINE_MODEL);
+    assert.equal(PEARL_QUICK_MODEL, "openai/gpt-6.2-sol");
+    assert.equal(PEARL_QUICK_REASONING, "medium");
     assert.equal(PEARL_QUICK_FALLBACK, PEARL_CONVERSATION_MODEL);
   });
 

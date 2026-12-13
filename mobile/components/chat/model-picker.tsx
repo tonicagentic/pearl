@@ -40,7 +40,7 @@ const SHEET_SNAP_POINTS = ["85%"] as const;
 
 /**
  * Composer model switcher pill + bottom sheet.
- * Rendered in the composer open state; defaults to Auto.
+ * Rendered in the composer open state; defaults to GPT 6.2 Sol.
  */
 export function ComposerModelPicker({
   disabled = false,

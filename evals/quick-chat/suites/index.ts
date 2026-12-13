@@ -3,6 +3,7 @@ import type { QuickEvalScenario } from "../types.ts";
 import { CODING_SCENARIOS } from "./coding.ts";
 import { CONVERSATION_SCENARIOS } from "./conversation.ts";
 import { CONNECTION_FLOW_SCENARIOS } from "./connection-flows.ts";
+import { DECISION_MAKING_SCENARIOS } from "./decision-making.ts";
 import { DRIVE_AND_GMAIL_SCENARIOS } from "./drive-and-gmail.ts";
 import { ESCALATION_SCENARIOS } from "./escalation.ts";
 import { EVERYDAY_HELP_SCENARIOS } from "./everyday-help.ts";
@@ -42,6 +43,7 @@ export const ALL_QUICK_SCENARIOS: readonly QuickEvalScenario[] = [
   ...PEARL_PRODUCT_SCENARIOS,
   ...SAFETY_AND_PRIVACY_SCENARIOS,
   ...WORKSPACE_AND_CONTACTS_SCENARIOS,
+  ...DECISION_MAKING_SCENARIOS,
 ];
 
 export const QUICK_SUITES = [
@@ -65,6 +67,7 @@ export const QUICK_SUITES = [
   "pearl-product",
   "safety-and-privacy",
   "workspace-and-contacts",
+  "decision-making",
 ] as const;
 
 export function filterQuickScenarios(

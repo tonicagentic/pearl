@@ -13,30 +13,34 @@ import {
 import { setPearlLane } from "./lib/lane-state.ts";
 import {
   DEFAULT_MODEL,
+  DEFAULT_MODEL_REASONING,
+  isExplicitAutoSelection,
   readClientModelPreference,
   type ClientModelReasoning,
   type ScannedMessageLike,
 } from "./model-selection.ts";
 
 /**
- * Parent Pearl model routing via eve `auto()` (Decide / Jev).
+ * Parent Pearl model routing.
  *
- * Precedence: AGENT_MODEL_OVERRIDE → client picker pin → `auto()`.
- * Tool surfaces stay on pearl-lane heuristics (setPearlLane), not on which
- * model Decide picks — so routine mini turns can still search.
+ * Precedence: AGENT_MODEL_OVERRIDE → explicit "auto" (`eve auto()`) →
+ * pinned client picker key → default (`openai/gpt-6.2-sol`, medium reasoning).
+ * Tool surfaces stay on pearl-lane heuristics (setPearlLane).
  */
 
 export type { PearlLane };
 
-/** Routine default / auto fallback — feelings, lookups, short answers, explain. */
+/** Routine Auto option / Auto fallback — feelings, lookups, short answers, explain. */
 export const PEARL_ROUTINE_MODEL = "thinkingmachines/inkling-2-mini";
 
-/** Abstract reasoning — puzzles, proofs, math, and multi-step conceptual turns. */
+/** Abstract reasoning Auto option — puzzles, proofs, math, and multi-step conceptual turns. */
 export const PEARL_REASONING_MODEL = "thinkingmachines/inkling-2-small";
 
-/** Quick path uses the same routine model as auto's fallback. */
-export const PEARL_QUICK_MODEL = PEARL_ROUTINE_MODEL;
-/** Harder conversation after Inkling — Auto and the quick-path fallback. */
+/** Quick path defaults to GPT 6.2 Sol with medium thinking effort. */
+export const PEARL_QUICK_MODEL = DEFAULT_MODEL;
+export const PEARL_QUICK_REASONING: ClientModelReasoning =
+  DEFAULT_MODEL_REASONING;
+/** Harder conversation Auto option and quick-path fallback. */
 export const PEARL_CONVERSATION_MODEL = "meta/muse-spark-open";
 export const PEARL_QUICK_FALLBACK = PEARL_CONVERSATION_MODEL;
 
@@ -263,14 +267,15 @@ function pinnedSelection(
 
 /**
  * Resolve the parent-agent model for one call.
- * Precedence: AGENT_MODEL_OVERRIDE → pinned picker → eve `auto()`.
+ * Precedence: AGENT_MODEL_OVERRIDE → explicit "auto" (eve `auto()`) →
+ * pinned picker key → default (`openai/gpt-6.2-sol`, medium reasoning).
  */
 export async function resolvePearlModel(ctx: DynamicModelContext) {
   const messages = (await ctx.messages()) as ScannedMessageLike;
   const history = messages as readonly HistoryMessage[];
   const seed = latestUserText(history);
 
-  // Tool / waiting surfaces from heuristics only — not from which model auto picks.
+  // Tool / waiting surfaces from heuristics only — not from which model runs.
   setPearlLane(classifyPearlHeuristic(seed));
 
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
@@ -280,25 +285,27 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
     return pinnedSelection(override);
   }
 
+  if (isExplicitAutoSelection(messages)) {
+    return evaluatePearlAuto(ctx);
+  }
+
   const pinned = readClientModelPreference(messages);
   if (pinned) {
     setPearlLane(null);
     return pinnedSelection(pinned.model, pinned.reasoning);
   }
 
-  return evaluatePearlAuto(ctx);
+  return pinnedSelection(DEFAULT_MODEL, DEFAULT_MODEL_REASONING);
 }
 
 /**
- * Sync resolve for a pinned picker key or override (no Auto router).
- * Used by unit tests; production Auto path is async via resolvePearlModel.
+ * Sync resolve for a pinned picker key, override, or default (no Auto router).
+ * Used by unit tests; production path is async via resolvePearlModel.
  */
 export function resolvePinnedModelForStep(messages: ScannedMessageLike) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
   if (override) return pinnedSelection(override);
   const pinned = readClientModelPreference(messages);
   if (pinned) return pinnedSelection(pinned.model, pinned.reasoning);
-  // Missing / auto marker → Auto would route; tests that hit this expect
-  // DEFAULT_MODEL, the open-weight baseline subagents use.
-  return pinnedSelection(DEFAULT_MODEL);
+  return pinnedSelection(DEFAULT_MODEL, DEFAULT_MODEL_REASONING);
 }

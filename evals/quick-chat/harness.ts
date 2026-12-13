@@ -4,9 +4,11 @@ import { z } from "zod";
 
 import {
   PEARL_QUICK_MODEL,
+  PEARL_ROUTINE_MODEL,
 } from "@/agent/model-router";
 import {
   AUTO_MODEL_KEY,
+  DEFAULT_CLIENT_MODEL_KEY,
   resolveClientModelKey,
 } from "@/agent/model-selection";
 import {
@@ -197,14 +199,16 @@ export async function runQuickScenario(
   options: RunQuickScenarioOptions = {},
 ): Promise<QuickEvalRunResult> {
   const startedAt = new Date().toISOString();
+  const explicitAuto = options.modelKey === AUTO_MODEL_KEY;
   const pinned = resolveClientModelKey(options.modelKey);
   const resolvedModelId =
-    options.modelIdOverride?.trim() || pinned?.model || PEARL_QUICK_MODEL;
+    options.modelIdOverride?.trim() ||
+    pinned?.model ||
+    (explicitAuto ? PEARL_ROUTINE_MODEL : PEARL_QUICK_MODEL);
   const resolvedModelKey =
     options.modelIdOverride?.trim() ||
     pinned?.key ||
-    options.modelKey ||
-    AUTO_MODEL_KEY;
+    (explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY);
 
   const fixture = createQuickEvalTools(scenario.fixtures);
   const historyWindow = Math.min(

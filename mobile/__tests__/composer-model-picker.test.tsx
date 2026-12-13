@@ -76,28 +76,21 @@ beforeEach(async () => {
 });
 
 describe("ComposerModelPicker", () => {
-  it("defaults to Auto and switches between GPT 6.2 Sol, GPT 6.3 Astra, and Gemini 4 Neon High", async () => {
+  it("defaults to GPT 6.2 Sol and switches between Auto, GPT 6.2 Sol, GPT 6.3 Astra, and Gemini 4 Neon High", async () => {
     await render(<ComposerModelPicker />);
 
-    const trigger = screen.getByRole("button", { name: "Model: Auto" });
+    const trigger = screen.getByRole("button", { name: "Model: GPT 6.2 Sol" });
     await fireEvent.press(trigger);
     expect(mockPresent).toHaveBeenCalledTimes(1);
 
-    expect(screen.getByText("GPT 6.2 Sol")).toBeTruthy();
     expect(screen.getByText("GPT 6.3 Astra")).toBeTruthy();
     expect(screen.getByText("Gemini 4 Neon High")).toBeTruthy();
     expect(screen.getByText("Claude Sonnet 5.5")).toBeTruthy();
     expect(screen.getByText("Claude Opus 5.5")).toBeTruthy();
 
-    await fireEvent.press(screen.getByText("GPT 6.2 Sol"));
-    expect(getModelSelection()).toBe("gpt-6.2-sol");
-    expect(mockDismiss).toHaveBeenCalledTimes(1);
-    expect(
-      screen.getByRole("button", { name: "Model: GPT 6.2 Sol" }),
-    ).toBeTruthy();
-
     await fireEvent.press(screen.getByText("Gemini 4 Neon High"));
     expect(getModelSelection()).toBe("gemini-4-neon-high");
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
     expect(
       screen.getByRole("button", { name: "Model: Gemini 4 Neon High" }),
     ).toBeTruthy();
@@ -105,5 +98,11 @@ describe("ComposerModelPicker", () => {
     await fireEvent.press(screen.getByRole("menuitem", { name: /^Auto\b/ }));
     expect(getModelSelection()).toBe("auto");
     expect(screen.getByRole("button", { name: "Model: Auto" })).toBeTruthy();
+
+    await fireEvent.press(screen.getByText("GPT 6.2 Sol"));
+    expect(getModelSelection()).toBe("gpt-6.2-sol");
+    expect(
+      screen.getByRole("button", { name: "Model: GPT 6.2 Sol" }),
+    ).toBeTruthy();
   });
 });

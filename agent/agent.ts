@@ -3,7 +3,7 @@ import { defineDynamic } from "eve/models";
 
 import { resolvePearlModel } from "./model-router.ts";
 
-export { DEFAULT_MODEL } from "./model-selection.ts";
+export { DEFAULT_MODEL, DEFAULT_MODEL_REASONING } from "./model-selection.ts";
 export {
   GATEWAY_PROVIDER_OPTIONS,
   GATEWAY_ZDR_PROVIDER_OPTIONS,
@@ -27,10 +27,10 @@ export const WORKFLOW_BATCHING = {
 } as const;
 
 export default defineAgent({
-  // Resolution runs before every model call. Auto (missing/auto marker) uses
-  // eve auto() with inkling-2-mini as the routine default; a pinned picker key
-  // or AGENT_MODEL_OVERRIDE skips Decide. Tool surfaces still come from
-  // pearl-lane heuristics inside resolvePearlModel.
+  // Resolution runs before every model call. Default (missing marker) uses
+  // openai/gpt-6.2-sol with medium thinking effort; selecting "auto" uses
+  // eve auto(); a pinned picker key or AGENT_MODEL_OVERRIDE uses that model.
+  // Tool surfaces still come from pearl-lane heuristics inside resolvePearlModel.
   // Tradeoff: prompt caches are per model, so switching mid-session
   // re-ingests the conversation at uncached prices.
   model: defineDynamic(async (ctx) => resolvePearlModel(ctx)),

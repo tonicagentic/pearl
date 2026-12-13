@@ -10,10 +10,13 @@ import {
   gatewayPolicyForPinnedModel,
   PEARL_QUICK_FALLBACK,
   PEARL_QUICK_MODEL,
+  PEARL_QUICK_REASONING,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
+  PEARL_ROUTINE_MODEL,
 } from "@/agent/model-router";
 import {
   AUTO_MODEL_KEY,
+  DEFAULT_CLIENT_MODEL_KEY,
   resolveClientModelKey,
 } from "@/agent/model-selection";
 import { resolveRecordedModelCost } from "@/lib/billing/provider-pricing";
@@ -190,11 +193,24 @@ export async function runQuickPathTurn(
   input: RunQuickPathTurnInput,
 ): Promise<QuickPathTurnResult> {
   const t0 = performance.now();
+  const explicitAuto = input.modelKey === AUTO_MODEL_KEY;
   const pinnedModel = resolveClientModelKey(input.modelKey);
   const overrideId = input.modelIdOverride?.trim() || null;
-  const quickModelId = overrideId ?? pinnedModel?.model ?? PEARL_QUICK_MODEL;
+  const quickModelId =
+    overrideId ??
+    pinnedModel?.model ??
+    (explicitAuto ? PEARL_ROUTINE_MODEL : PEARL_QUICK_MODEL);
+  const quickReasoning = overrideId
+    ? undefined
+    : pinnedModel
+      ? pinnedModel.reasoning
+      : explicitAuto
+        ? undefined
+        : PEARL_QUICK_REASONING;
   const modelKey =
-    overrideId ?? pinnedModel?.key ?? input.modelKey ?? AUTO_MODEL_KEY;
+    overrideId ??
+    pinnedModel?.key ??
+    (explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY);
 
   const lane = classifyPearlHeuristic(input.latestUserMessage);
 
@@ -213,18 +229,28 @@ export async function runQuickPathTurn(
           ...gatewayPolicyForPinnedModel(overrideId),
           tags: ["override", `model:${overrideId}`, "agent:pearl", "path:quick"],
         }
-      : {
-          // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
-          // the primary is unavailable.
-          ...PEARL_ROUTINE_GATEWAY_OPTIONS,
-          models: [PEARL_QUICK_FALLBACK],
-          tags: ["auto:mini", "agent:pearl", "path:quick"],
-        };
+      : explicitAuto
+        ? {
+            // Mini has no US zone pin; ZDR only. Muse Spark is the fallback if
+            // the primary is unavailable.
+            ...PEARL_ROUTINE_GATEWAY_OPTIONS,
+            models: [PEARL_QUICK_FALLBACK],
+            tags: ["auto:mini", "agent:pearl", "path:quick"],
+          }
+        : {
+            ...gatewayPolicyForPinnedModel(PEARL_QUICK_MODEL),
+            models: [PEARL_QUICK_FALLBACK],
+            tags: [
+              `default:${DEFAULT_CLIENT_MODEL_KEY}`,
+              "agent:pearl",
+              "path:quick",
+            ],
+          };
 
   const maxOutputTokens =
-    pinnedModel?.reasoning === "high"
+    quickReasoning === "high"
       ? 8192
-      : pinnedModel || overrideId
+      : quickReasoning === "medium" || pinnedModel || overrideId
         ? 4096
         : 2048;
 
@@ -275,7 +301,7 @@ export async function runQuickPathTurn(
   try {
     const result = streamText({
       model: gateway(quickModelId),
-      ...(pinnedModel?.reasoning ? { reasoning: pinnedModel.reasoning } : {}),
+      ...(quickReasoning ? { reasoning: quickReasoning } : {}),
       system: resolvedSystemPrompt,
       messages: [...input.messages],
       maxOutputTokens,

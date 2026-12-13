@@ -1,6 +1,10 @@
 import { defineAgent } from "eve";
 
-import { DEFAULT_MODEL, WORKFLOW_BATCHING } from "../../agent.ts";
+import {
+  DEFAULT_MODEL,
+  DEFAULT_MODEL_REASONING,
+  WORKFLOW_BATCHING,
+} from "../../agent.ts";
 
 /**
  * Fresh-context reviewer subagent.
@@ -38,4 +42,5 @@ export default defineAgent({
   // agent/agent.ts applies to subagents too, and compliance for other providers is an
   // explicit decision, not a port default.
   model: process.env.AGENT_MODEL_OVERRIDE?.trim() || DEFAULT_MODEL,
+  reasoning: DEFAULT_MODEL_REASONING,
 });

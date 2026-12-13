@@ -9,6 +9,7 @@
  *     [--concurrency 4] [--strict] [--no-judge] [--no-save]
  */
 
+import { DEFAULT_CLIENT_MODEL_KEY } from "@/agent/model-selection";
 import {
   makeQuickRunId,
   writeQuickEvalRunArtifacts,
@@ -88,11 +89,13 @@ if (selected.length === 0) {
 
 const startedAt = new Date().toISOString();
 const runId = makeQuickRunId(
-  args.model && args.model !== "auto" ? `quick-${args.model}` : "quick",
+  args.model && args.model !== DEFAULT_CLIENT_MODEL_KEY
+    ? `quick-${args.model}`
+    : "quick",
 );
 
 console.log(
-  `Running ${selected.length} quick-chat eval(s) × ${args.runs} run(s) [model=${args.model ?? "auto"}, concurrency=${args.concurrency}, judge=${args.skipJudge ? "off" : "on"}, strict=${args.strict}]`,
+  `Running ${selected.length} quick-chat eval(s) × ${args.runs} run(s) [model=${args.model ?? DEFAULT_CLIENT_MODEL_KEY}, concurrency=${args.concurrency}, judge=${args.skipJudge ? "off" : "on"}, strict=${args.strict}]`,
 );
 
 const results = await runQuickSuite({
