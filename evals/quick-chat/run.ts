@@ -14,6 +14,7 @@ import {
   makeQuickRunId,
   writeQuickEvalRunArtifacts,
 } from "./artifacts.ts";
+import { loadExternalQuickScenarios } from "./external-pack.ts";
 import { runQuickSuite } from "./harness.ts";
 import { ALL_QUICK_SCENARIOS, filterQuickScenarios } from "./suites/index.ts";
 
@@ -29,6 +30,8 @@ function parseArgs(argv: string[]) {
     skipJudge: false,
     save: true,
     verbose: false,
+    pack: process.env.PEARL_BENCHMARKS_DIR?.trim() || null,
+    outDir: null as string | null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -70,13 +73,24 @@ function parseArgs(argv: string[]) {
       out.save = false;
     } else if (arg === "--verbose" || arg === "-v") {
       out.verbose = true;
+    } else if (arg === "--pack" && argv[i + 1]) {
+      out.pack = argv[++i]!.trim();
+    } else if (arg.startsWith("--pack=")) {
+      out.pack = arg.slice("--pack=".length).trim();
+    } else if (arg === "--out-dir" && argv[i + 1]) {
+      out.outDir = argv[++i]!.trim();
+    } else if (arg.startsWith("--out-dir=")) {
+      out.outDir = arg.slice("--out-dir=".length).trim();
     }
   }
   return out;
 }
 
 const args = parseArgs(process.argv.slice(2));
-const selected = filterQuickScenarios(ALL_QUICK_SCENARIOS, {
+if (args.outDir) process.env.QUICK_EVAL_OUT_DIR = args.outDir;
+const externalScenarios = await loadExternalQuickScenarios(args.pack);
+const available = [...ALL_QUICK_SCENARIOS, ...externalScenarios];
+const selected = filterQuickScenarios(available, {
   suites: args.suites,
   tags: args.tags,
   ids: args.ids,
@@ -141,6 +155,13 @@ if (args.save) {
     startedAt,
     completedAt,
     results,
+    judgeEnabled: !args.skipJudge,
+    strict: args.strict,
+    filters: {
+      suites: args.suites,
+      tags: args.tags,
+      ids: args.ids,
+    },
   });
   console.log(`\nSaved artifacts: ${dir}`);
 }

@@ -598,8 +598,18 @@ export async function runQuickScenario(
       for (const jSpec of turnSpec.judge ?? []) {
         const threshold = jSpec.threshold ?? 0.8;
         const severity = jSpec.severity ?? "soft";
+        const rubricId = jSpec.rubricKey ?? `inline:${jSpec.name}`;
         try {
-          const rubricText = await resolveQuickRubric(jSpec.rubricKey);
+          const rubricText =
+            jSpec.rubric?.trim() ||
+            (jSpec.rubricKey
+              ? await resolveQuickRubric(jSpec.rubricKey)
+              : "");
+          if (!rubricText) {
+            throw new Error(
+              `Judge "${jSpec.name}" requires rubricKey or inline rubric text`,
+            );
+          }
           const judgeRes = await runJudge({
             judgeModelId,
             rubric: rubricText,
@@ -620,9 +630,9 @@ export async function runQuickScenario(
             severity,
             threshold,
             passed,
-            key: jSpec.rubricKey,
+            key: rubricId,
             message: `[${judgeModelId}] ${judgeRes.reasoning}`,
-            metadata: { judgeModel: judgeModelId, rubricKey: jSpec.rubricKey },
+            metadata: { judgeModel: judgeModelId, rubricKey: rubricId },
           });
         } catch (err) {
           assertions.push({
@@ -632,7 +642,7 @@ export async function runQuickScenario(
             threshold,
             passed: false,
             errored: true,
-            key: jSpec.rubricKey,
+            key: rubricId,
             message: `Judge error: ${err instanceof Error ? err.message : String(err)}`,
           });
         }

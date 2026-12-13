@@ -11,7 +11,12 @@ import type {
   QuickEvalRunResult,
 } from "./types.ts";
 
-const EVALS_ROOT = path.join(process.cwd(), ".eve", "evals");
+function evalsRoot(): string {
+  const external = process.env.QUICK_EVAL_OUT_DIR?.trim();
+  return external
+    ? path.resolve(external)
+    : path.join(process.cwd(), ".eve", "evals");
+}
 
 export function makeQuickRunId(prefix = "quick"): string {
   const iso = new Date().toISOString().replace(/[:.]/g, "-");
@@ -80,8 +85,15 @@ export function writeQuickEvalRunArtifacts(input: {
   readonly completedAt: string;
   readonly results: readonly QuickEvalRunResult[];
   readonly benchmark?: QuickBenchmarkArtifact;
+  readonly judgeEnabled?: boolean;
+  readonly strict?: boolean;
+  readonly filters?: {
+    readonly suites?: readonly string[];
+    readonly tags?: readonly string[];
+    readonly ids?: readonly string[];
+  };
 }): string {
-  const runDir = path.join(EVALS_ROOT, input.runId);
+  const runDir = path.join(evalsRoot(), input.runId);
   const evalsDir = path.join(runDir, "evals");
   mkdirSync(evalsDir, { recursive: true });
 
@@ -159,6 +171,9 @@ export function writeQuickEvalRunArtifacts(input: {
     skipped: 0,
     errored,
     totalEvals: input.results.length,
+    judgeEnabled: input.judgeEnabled ?? null,
+    strict: input.strict ?? null,
+    filters: input.filters ?? null,
     evals: summaryEvals,
   };
   writeFileSync(
@@ -179,7 +194,7 @@ export function writeQuickEvalRunArtifacts(input: {
 export function writeBenchmarkOnlyArtifact(
   benchmark: QuickBenchmarkArtifact,
 ): string {
-  const runDir = path.join(EVALS_ROOT, benchmark.id);
+  const runDir = path.join(evalsRoot(), benchmark.id);
   mkdirSync(runDir, { recursive: true });
   writeFileSync(
     path.join(runDir, "benchmark.json"),

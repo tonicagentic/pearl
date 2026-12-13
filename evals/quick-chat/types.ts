@@ -32,7 +32,10 @@ export type QuickCustomCheck = {
 
 export type QuickJudgeCheck = {
   readonly name: string;
-  readonly rubricKey: string;
+  /** Key in the built-in rubric catalog. External packs may provide `rubric` instead. */
+  readonly rubricKey?: string;
+  /** Inline rubric text supplied by an external benchmark pack. */
+  readonly rubric?: string;
   readonly severity?: "gate" | "soft";
   readonly threshold?: number;
   readonly on?: "reply" | "transcript";
