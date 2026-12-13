@@ -1,13 +1,15 @@
 /**
- * Per-account disk snapshots for Projects/Goals lists so hubs paint after
+ * Per-account disk snapshots for Projects/Goals/etc. lists so hubs paint after
  * relaunch without waiting on the first network round-trip.
+ *
+ * Stored in `Paths.cache/pearl-domain/<sha256>` (excluded from iCloud Backup
+ * on iOS, and raw email addresses are never written as directory names).
  */
 
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File } from "expo-file-system";
 import { Platform } from "react-native";
 
 import {
-  DOMAIN_SNAPSHOT_VERSION,
   parseDomainSnapshot,
   parseDomainValueSnapshot,
   serializeDomainSnapshot,
@@ -16,6 +18,11 @@ import {
   type DomainSnapshotKind,
   type DomainValueSnapshot,
 } from "../../lib/chat/domain-snapshot-codec";
+import {
+  accountStorageSlug,
+  domainCacheRootDirectory,
+  removeLegacyDocumentDomainDir,
+} from "./local-data-wipe";
 
 export {
   DOMAIN_SNAPSHOT_VERSION,
@@ -32,27 +39,22 @@ export {
 /** Prefer this staleTime for projects/goals list queries when disk-backed. */
 export const DOMAIN_LIST_STALE_MS = 60_000;
 
-function sanitizeAccountKey(accountKey: string): string {
-  const cleaned = accountKey
-    .replace(/[^a-zA-Z0-9._:@-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return (cleaned || "account").slice(0, 180);
-}
-
-function accountDirectory(accountKey: string): Directory {
-  const root = new Directory(Paths.document, "pearl-domain");
-  if (!root.exists) {
-    root.create({ intermediates: true, idempotent: true });
-  }
-  const dir = new Directory(root, sanitizeAccountKey(accountKey));
+async function accountDirectory(accountKey: string): Promise<Directory> {
+  removeLegacyDocumentDomainDir();
+  const root = domainCacheRootDirectory();
+  const slug = await accountStorageSlug(accountKey);
+  const dir = new Directory(root, slug);
   if (!dir.exists) {
     dir.create({ intermediates: true, idempotent: true });
   }
   return dir;
 }
 
-function snapshotFile(accountKey: string, kind: DomainSnapshotKind): File {
-  return new File(accountDirectory(accountKey), `${kind}.json`);
+async function snapshotFile(
+  accountKey: string,
+  kind: DomainSnapshotKind,
+): Promise<File> {
+  return new File(await accountDirectory(accountKey), `${kind}.json`);
 }
 
 function diskEnabled(): boolean {
@@ -67,7 +69,7 @@ export async function readDomainSnapshot<T>(
     return null;
   }
   try {
-    const file = snapshotFile(accountKey, kind);
+    const file = await snapshotFile(accountKey, kind);
     if (!file.exists) return null;
     const raw = await file.text();
     return parseDomainSnapshot<T>(raw);
@@ -83,7 +85,7 @@ export async function writeDomainSnapshot<T>(
 ): Promise<void> {
   if (!diskEnabled() || !accountKey || accountKey === "signed-out") return;
   try {
-    const file = snapshotFile(accountKey, kind);
+    const file = await snapshotFile(accountKey, kind);
     const body = serializeDomainSnapshot(items);
     if (file.exists) {
       file.create({ overwrite: true });
@@ -104,7 +106,7 @@ export async function readDomainValueSnapshot<T>(
     return null;
   }
   try {
-    const file = snapshotFile(accountKey, kind);
+    const file = await snapshotFile(accountKey, kind);
     if (!file.exists) return null;
     const raw = await file.text();
     return parseDomainValueSnapshot<T>(raw);
@@ -120,7 +122,7 @@ export async function writeDomainValueSnapshot<T>(
 ): Promise<void> {
   if (!diskEnabled() || !accountKey || accountKey === "signed-out") return;
   try {
-    const file = snapshotFile(accountKey, kind);
+    const file = await snapshotFile(accountKey, kind);
     const body = Array.isArray(data)
       ? serializeDomainSnapshot(data)
       : serializeDomainValueSnapshot(data);
@@ -138,7 +140,7 @@ export async function writeDomainValueSnapshot<T>(
 export async function clearDomainSnapshots(accountKey: string): Promise<void> {
   if (!diskEnabled() || !accountKey) return;
   try {
-    const dir = accountDirectory(accountKey);
+    const dir = await accountDirectory(accountKey);
     if (dir.exists) {
       dir.delete();
     }

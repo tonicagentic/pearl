@@ -19,7 +19,11 @@ export async function fetchLiveToken(): Promise<LiveTokenResponse> {
       redirect: "manual",
     });
   } catch {
-    throw new Error("Could not reach the agent. Check that Next is running and the phone can reach it.");
+    throw new Error(
+      __DEV__
+        ? "Could not reach the agent. Check that Next is running and the phone can reach it."
+        : "Could not connect to Pearl. Check your connection and try again.",
+    );
   }
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
     throw new Error("Could not start the live session.");

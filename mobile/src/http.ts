@@ -56,6 +56,16 @@ export type AuthedFetchOptions = RequestInit & {
   readonly json?: unknown;
 };
 
+function isAllowedAgentOrigin(targetUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl);
+    const agent = new URL(AGENT_URL);
+    return target.origin === agent.origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Shared bearer fetch for mobile API clients.
  * SessionStore keeps its own headers path — do not route eve through here.
@@ -65,7 +75,11 @@ export async function authedFetch(
   options: AuthedFetchOptions = {},
 ): Promise<Response> {
   const { json, headers, body, ...rest } = options;
-  const url = path.startsWith("http") ? path : `${AGENT_URL}${path}`;
+  const isAbsolute = /^https?:\/\//i.test(path);
+  const url = isAbsolute ? path : `${AGENT_URL}${path}`;
+  if (isAbsolute && !isAllowedAgentOrigin(url)) {
+    throw new Error("Refused to send authenticated request to an untrusted origin.");
+  }
   const response = await fetch(url, {
     ...rest,
     headers: authHeaders(

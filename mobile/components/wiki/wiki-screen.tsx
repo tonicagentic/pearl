@@ -34,6 +34,7 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
+import { deleteTempFileSafe } from "@/src/local-data-wipe";
 import { useNetworkStatus } from "@/src/network-status";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import {
@@ -175,8 +176,10 @@ export function WikiScreen({
     if (busy) return;
     setBusy(true);
     setActionError(null);
+    let tempUri: string | null = null;
     try {
       const { uri, name } = await downloadWikiExportZip();
+      tempUri = uri;
       if (Platform.OS === "ios") {
         await Share.share({ url: uri, title: name });
       } else if (await Sharing.isAvailableAsync()) {
@@ -193,6 +196,9 @@ export function WikiScreen({
         cause instanceof Error ? cause.message : "Could not export wiki.",
       );
     } finally {
+      if (tempUri) {
+        deleteTempFileSafe(tempUri);
+      }
       setBusy(false);
     }
   }, [busy]);

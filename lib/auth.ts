@@ -34,6 +34,11 @@ function localLanAgentHosts(): string[] {
 const vercelClientId = process.env.NEXT_PUBLIC_VERCEL_APP_CLIENT_ID?.trim() ?? "";
 const vercelClientSecret = process.env.VERCEL_APP_CLIENT_SECRET?.trim() ?? "";
 const betterAuthSecret = process.env.BETTER_AUTH_SECRET?.trim();
+if (process.env.NODE_ENV === "production" && !betterAuthSecret) {
+  throw new Error(
+    "BETTER_AUTH_SECRET must be configured in production.",
+  );
+}
 const vercelProviderConfigured = Boolean(
   betterAuthSecret && vercelClientId && vercelClientSecret,
 );
@@ -150,7 +155,6 @@ const allowedHosts = [
   "pearl.localhost",
   "*.localhost",
   ...localLanAgentHosts(),
-  "*.vercel.app",
   "pearl.diy",
   "pearl.tonicagentic.com",
   "my-agent-pi-eight.vercel.app",
@@ -188,15 +192,12 @@ export const auth = betterAuth({
       enabled: true,
       trustedProviders: trustedSocialProviders,
       allowDifferentEmails: true,
-      // Implicitly linking an Apple/Google sign-in to an existing local
-      // user with the same email must not require that user's email to
-      // be verified first; otherwise better-auth rejects the sign-in
-      // with "account not linked". Pearl shares one account per email,
-      // so allow the link even if the local user hasn't verified yet.
-      requireLocalEmailVerified: false,
+      // Require local email verification before implicitly linking a social
+      // identity to an existing email+password account (blocks pre-hijacking).
+      requireLocalEmailVerified: true,
     },
   },
-  secret: betterAuthSecret ?? "eve-chat-template-unconfigured-secret",
+  secret: betterAuthSecret ?? "eve-chat-template-dev-only-secret",
   trustedOrigins,
   // Native clients (iOS URLSession via expo/fetch) send Origin: null, which
   // better-auth rejects with MISSING_OR_NULL_ORIGIN. Disabled outside
@@ -230,7 +231,7 @@ export const auth = betterAuth({
   user: {
     changeEmail: {
       enabled: true,
-      updateEmailWithoutVerification: true,
+      updateEmailWithoutVerification: false,
       sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
         void sendVerificationLinkEmail({
           to: user.email,

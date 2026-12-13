@@ -33,6 +33,7 @@ type WebViewComponent = ComponentType<
     startInLoadingState?: boolean;
     allowsBackForwardNavigationGestures?: boolean;
     sharedCookiesEnabled?: boolean;
+    incognito?: boolean;
     onLoadStart?: () => void;
     onLoadEnd?: () => void;
     onError?: (event: WebViewErrorEvent) => void;
@@ -174,7 +175,8 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
               source={{ uri: url }}
               startInLoadingState
               allowsBackForwardNavigationGestures
-              sharedCookiesEnabled
+              sharedCookiesEnabled={false}
+              incognito
               onLoadStart={() => {
                 setLoading(true);
                 setError(null);

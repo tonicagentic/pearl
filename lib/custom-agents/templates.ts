@@ -25,6 +25,10 @@ import type {
   AgentTemplateSummary,
 } from "@/lib/custom-agents/template-types";
 import type { CustomAgentSummary } from "@/lib/custom-agents/types";
+import {
+  encryptUserField,
+  getOrCreateUserDataKey,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import { getProject } from "@/lib/db/projects";
 import {
@@ -270,13 +274,14 @@ export async function addAgentFromTemplate(
       });
 
       const agentId = summary.id;
+      const dataKey = await getOrCreateUserDataKey(userId);
 
       for (const memory of raw.memories ?? []) {
         if (!memory.text?.trim()) continue;
         await tx.insert(customAgentMemory).values({
           id: randomUUID(),
           agentId,
-          text: memory.text.trim().slice(0, 2000),
+          text: encryptUserField(memory.text.trim().slice(0, 2000), dataKey),
         });
       }
       for (const skill of raw.skills ?? []) {

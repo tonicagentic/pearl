@@ -219,15 +219,24 @@ async function ackAction(
   actionId: string,
   status: "applied" | "failed",
   error?: string,
-): Promise<void> {
-  await fetch(
-    `${AGENT_URL}/api/apple-sync/actions/${encodeURIComponent(actionId)}/ack`,
-    {
-      method: "POST",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ status, ...(error ? { error } : {}) }),
-    },
-  ).catch(() => {});
+): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `${AGENT_URL}/api/apple-sync/actions/${encodeURIComponent(actionId)}/ack`,
+      {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ status, ...(error ? { error } : {}) }),
+      },
+    );
+    if (res.status === 401) {
+      sessionInvalid();
+      return false;
+    }
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function executePendingAppleActions(
@@ -237,7 +246,7 @@ export async function executePendingAppleActions(
   const cal = loadExpoCalendar();
   if (!cal) return 0;
 
-  let appliedCount = 0;
+  let ackedAppliedCount = 0;
 
   for (const action of actions) {
     try {
@@ -275,8 +284,10 @@ export async function executePendingAppleActions(
               ? action.payload.notes
               : undefined,
         });
-        await ackAction(action.id, "applied");
-        appliedCount += 1;
+        const acked = await ackAction(action.id, "applied");
+        if (acked) {
+          ackedAppliedCount += 1;
+        }
       } else if (action.kind === "create_reminder") {
         const perm = await cal.getRemindersPermissions();
         if (perm.status !== "granted") continue;
@@ -314,8 +325,10 @@ export async function executePendingAppleActions(
               : undefined,
           dueDate: dueStr ? new Date(dueStr) : undefined,
         });
-        await ackAction(action.id, "applied");
-        appliedCount += 1;
+        const acked = await ackAction(action.id, "applied");
+        if (acked) {
+          ackedAppliedCount += 1;
+        }
       } else if (action.kind === "complete_reminder") {
         const perm = await cal.getRemindersPermissions();
         if (perm.status !== "granted") continue;
@@ -330,8 +343,10 @@ export async function executePendingAppleActions(
           completed,
           completionDate: completed ? new Date() : undefined,
         });
-        await ackAction(action.id, "applied");
-        appliedCount += 1;
+        const acked = await ackAction(action.id, "applied");
+        if (acked) {
+          ackedAppliedCount += 1;
+        }
       }
     } catch (cause) {
       await ackAction(
@@ -342,7 +357,7 @@ export async function executePendingAppleActions(
     }
   }
 
-  return appliedCount;
+  return ackedAppliedCount;
 }
 
 function toIsoString(value: unknown): string | null {
@@ -359,6 +374,7 @@ function toIsoString(value: unknown): string | null {
 
 export async function syncAppleCalendar(
   selectedSourceIds?: readonly string[],
+  allowFollowUp = true,
 ): Promise<{ readonly synced: number; readonly lastSyncedAt: string }> {
   const cal = loadExpoCalendar();
   if (!cal) {
@@ -423,11 +439,11 @@ export async function syncAppleCalendar(
     pendingActions?: AppleDeviceActionDto[];
   }>(res);
 
-  if (result.pendingActions && result.pendingActions.length > 0) {
-    const applied = await executePendingAppleActions(result.pendingActions);
-    if (applied > 0) {
-      // Re-sync once after applying writes so Pearl immediately sees the new event.
-      return syncAppleCalendar(chosenIds);
+  if (allowFollowUp && result.pendingActions && result.pendingActions.length > 0) {
+    const ackedApplied = await executePendingAppleActions(result.pendingActions);
+    if (ackedApplied > 0) {
+      // Single non-recursive follow-up sync after acknowledged writes so Pearl sees the new event.
+      return syncAppleCalendar(chosenIds, false);
     }
   }
 
@@ -436,6 +452,7 @@ export async function syncAppleCalendar(
 
 export async function syncAppleReminders(
   selectedSourceIds?: readonly string[],
+  allowFollowUp = true,
 ): Promise<{ readonly synced: number; readonly lastSyncedAt: string }> {
   const cal = loadExpoCalendar();
   if (!cal) {
@@ -499,10 +516,13 @@ export async function syncAppleReminders(
     pendingActions?: AppleDeviceActionDto[];
   }>(res);
 
-  if (result.pendingActions && result.pendingActions.length > 0) {
-    const applied = await executePendingAppleActions(result.pendingActions);
-    if (applied > 0) {
-      return syncAppleReminders(chosenLists.map((l) => l.id));
+  if (allowFollowUp && result.pendingActions && result.pendingActions.length > 0) {
+    const ackedApplied = await executePendingAppleActions(result.pendingActions);
+    if (ackedApplied > 0) {
+      return syncAppleReminders(
+        chosenLists.map((l) => l.id),
+        false,
+      );
     }
   }
 

@@ -23,7 +23,20 @@ export function openWebUrl(url: string): void {
   });
 }
 
-/** Hand the URL to Safari / Chrome / the OS. */
+const ALLOWED_EXTERNAL_SCHEMES = new Set(["https:", "http:", "mailto:"]);
+
+/** True when the URL uses an allowlisted external scheme (blocks tel:, sms:, javascript:, etc.). */
+export function isAllowedExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    return ALLOWED_EXTERNAL_SCHEMES.has(parsed.protocol.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/** Hand the URL to Safari / Chrome / the OS (allowlisted schemes only). */
 export function openWebUrlExternally(url: string): void {
+  if (!isAllowedExternalUrl(url)) return;
   void Linking.openURL(url).catch(() => {});
 }

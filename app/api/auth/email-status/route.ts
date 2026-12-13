@@ -5,14 +5,42 @@ import {
   isPlausibleAuthEmail,
   normalizeAuthEmail,
 } from "@/lib/auth-email-status";
+import { enforceRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { getSetupStatus } from "@/lib/setup";
+
+function clientIpFromRequest(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return forwarded || realIp || "unknown";
+}
 
 /**
  * Public probe used by the native email-first auth gate: known addresses
  * continue into sign-in (“Welcome back”); unknown ones into sign-up.
+ * Rate-limited per IP to prevent bulk account enumeration.
  * Returns only `{ exists }` — no other account fields.
  */
 export async function POST(request: Request) {
+  try {
+    await enforceRateLimit({
+      prefix: "auth-email-status",
+      key: clientIpFromRequest(request),
+      limit: 20,
+      windowSeconds: 15 * 60,
+    });
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        {
+          status: 429,
+          headers: { "Retry-After": String(error.retryAfter) },
+        },
+      );
+    }
+    throw error;
+  }
+
   const setupStatus = await getSetupStatus();
   if (
     !setupStatus.databaseConfigured ||

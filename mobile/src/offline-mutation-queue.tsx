@@ -9,9 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { AppState, Platform, type AppStateStatus } from "react-native";
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  accountStorageSlug,
+  domainCacheRootDirectory,
+  removeLegacyDocumentDomainDir,
+} from "./local-data-wipe";
 
 import {
   deleteAutomationRequest,
@@ -441,19 +446,10 @@ export function isRetryableMutationError(error: unknown): boolean {
   return false;
 }
 
-function sanitizeAccountKey(accountKey: string): string {
-  const cleaned = accountKey
-    .replace(/[^a-zA-Z0-9._:@-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return (cleaned || "account").slice(0, 180);
-}
-
-function outboxFile(accountKey: string): File {
-  const root = new Directory(Paths.document, "pearl-domain");
-  if (!root.exists) {
-    root.create({ intermediates: true, idempotent: true });
-  }
-  const dir = new Directory(root, sanitizeAccountKey(accountKey));
+async function outboxFile(accountKey: string): Promise<File> {
+  removeLegacyDocumentDomainDir();
+  const root = domainCacheRootDirectory();
+  const dir = new Directory(root, await accountStorageSlug(accountKey));
   if (!dir.exists) {
     dir.create({ intermediates: true, idempotent: true });
   }
@@ -467,7 +463,7 @@ async function readOutbox(
     return [];
   }
   try {
-    const file = outboxFile(accountKey);
+    const file = await outboxFile(accountKey);
     if (!file.exists) return [];
     const parsed = JSON.parse(await file.text()) as unknown;
     return Array.isArray(parsed) ? (parsed as QueuedOfflineMutation[]) : [];
@@ -484,7 +480,7 @@ async function writeOutbox(
     return;
   }
   try {
-    const file = outboxFile(accountKey);
+    const file = await outboxFile(accountKey);
     if (file.exists) {
       file.create({ overwrite: true });
     } else {

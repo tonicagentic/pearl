@@ -2,6 +2,16 @@ import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
+import {
+  decryptNullableUserField,
+  decryptUserField,
+  decryptUserStringArray,
+  encryptNullableUserField,
+  encryptUserField,
+  encryptUserStringArray,
+  getOrCreateUserDataKey,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import {
   appleCalendarEvent,
@@ -125,6 +135,8 @@ export async function getAppleSyncStatus(userId: string): Promise<{
   };
 }
 
+type DbOrTx = Pick<typeof db, "insert" | "delete" | "select" | "update">;
+
 async function upsertSyncState(
   userId: string,
   kind: AppleSyncKind,
@@ -134,9 +146,10 @@ async function upsertSyncState(
     readonly itemCount: number;
     readonly lastSyncedAt: Date | null;
   },
+  executor: DbOrTx = db,
 ) {
   const now = new Date();
-  await db
+  await executor
     .insert(appleDeviceSyncState)
     .values({
       id: randomUUID(),
@@ -170,6 +183,7 @@ export async function replaceAppleCalendarSnapshot(
   readonly pendingActions: readonly AppleDeviceActionDto[];
 }> {
   const now = new Date();
+  const dataKey = await getOrCreateUserDataKey(userId);
   const deduped = new Map<string, z.infer<typeof appleCalendarEventInputSchema>>();
   for (const ev of payload.events) {
     deduped.set(ev.externalId, ev);
@@ -186,9 +200,9 @@ export async function replaceAppleCalendarSnapshot(
       externalId: ev.externalId,
       calendarId: ev.calendarId,
       calendarTitle: ev.calendarTitle ?? null,
-      title: ev.title.trim() || "Untitled",
-      notes: ev.notes?.trim() || null,
-      location: ev.location?.trim() || null,
+      title: encryptUserField(ev.title.trim() || "Untitled", dataKey),
+      notes: encryptNullableUserField(ev.notes?.trim() || null, dataKey),
+      location: encryptNullableUserField(ev.location?.trim() || null, dataKey),
       startAt,
       endAt,
       allDay: Boolean(ev.allDay),
@@ -197,16 +211,23 @@ export async function replaceAppleCalendarSnapshot(
     });
   }
 
-  await db.delete(appleCalendarEvent).where(eq(appleCalendarEvent.userId, userId));
-  for (let i = 0; i < rows.length; i += 200) {
-    await db.insert(appleCalendarEvent).values(rows.slice(i, i + 200));
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(appleCalendarEvent).where(eq(appleCalendarEvent.userId, userId));
+    for (let i = 0; i < rows.length; i += 200) {
+      await tx.insert(appleCalendarEvent).values(rows.slice(i, i + 200));
+    }
 
-  await upsertSyncState(userId, "calendar", {
-    enabled: true,
-    selectedSourceIds: payload.selectedSourceIds,
-    itemCount: rows.length,
-    lastSyncedAt: now,
+    await upsertSyncState(
+      userId,
+      "calendar",
+      {
+        enabled: true,
+        selectedSourceIds: payload.selectedSourceIds,
+        itemCount: rows.length,
+        lastSyncedAt: now,
+      },
+      tx,
+    );
   });
 
   const pendingActions = await listPendingAppleDeviceActions(userId, [
@@ -228,6 +249,7 @@ export async function replaceAppleRemindersSnapshot(
   readonly pendingActions: readonly AppleDeviceActionDto[];
 }> {
   const now = new Date();
+  const dataKey = await getOrCreateUserDataKey(userId);
   const deduped = new Map<string, z.infer<typeof appleReminderInputSchema>>();
   for (const item of payload.reminders) {
     deduped.set(item.externalId, item);
@@ -241,8 +263,8 @@ export async function replaceAppleRemindersSnapshot(
       externalId: item.externalId,
       listId: item.listId,
       listTitle: item.listTitle ?? null,
-      title: item.title.trim() || "Untitled reminder",
-      notes: item.notes?.trim() || null,
+      title: encryptUserField(item.title.trim() || "Untitled reminder", dataKey),
+      notes: encryptNullableUserField(item.notes?.trim() || null, dataKey),
       dueAt: parseDateOrNull(item.dueAt),
       completed: Boolean(item.completed),
       priority: item.priority ?? 0,
@@ -250,16 +272,23 @@ export async function replaceAppleRemindersSnapshot(
     });
   }
 
-  await db.delete(appleReminderItem).where(eq(appleReminderItem.userId, userId));
-  for (let i = 0; i < rows.length; i += 200) {
-    await db.insert(appleReminderItem).values(rows.slice(i, i + 200));
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(appleReminderItem).where(eq(appleReminderItem.userId, userId));
+    for (let i = 0; i < rows.length; i += 200) {
+      await tx.insert(appleReminderItem).values(rows.slice(i, i + 200));
+    }
 
-  await upsertSyncState(userId, "reminders", {
-    enabled: true,
-    selectedSourceIds: payload.selectedSourceIds,
-    itemCount: rows.length,
-    lastSyncedAt: now,
+    await upsertSyncState(
+      userId,
+      "reminders",
+      {
+        enabled: true,
+        selectedSourceIds: payload.selectedSourceIds,
+        itemCount: rows.length,
+        lastSyncedAt: now,
+      },
+      tx,
+    );
   });
 
   const pendingActions = await listPendingAppleDeviceActions(userId, [
@@ -281,6 +310,7 @@ export async function replaceAppleContactsSnapshot(
   readonly lastSyncedAt: string;
 }> {
   const now = new Date();
+  const dataKey = await getOrCreateUserDataKey(userId);
   const deduped = new Map<string, z.infer<typeof appleContactInputSchema>>();
   for (const c of payload.contacts) {
     deduped.set(c.externalId, c);
@@ -292,27 +322,40 @@ export async function replaceAppleContactsSnapshot(
       id: randomUUID(),
       userId,
       externalId: c.externalId,
-      fullName: c.fullName.trim(),
-      givenName: c.givenName?.trim() || null,
-      familyName: c.familyName?.trim() || null,
-      company: c.company?.trim() || null,
-      emails: c.emails.map((e) => e.trim()).filter(Boolean),
-      phones: c.phones.map((p) => p.trim()).filter(Boolean),
-      birthday: c.birthday?.trim() || null,
+      fullName: encryptUserField(c.fullName.trim(), dataKey),
+      givenName: encryptNullableUserField(c.givenName?.trim() || null, dataKey),
+      familyName: encryptNullableUserField(c.familyName?.trim() || null, dataKey),
+      company: encryptNullableUserField(c.company?.trim() || null, dataKey),
+      emails: encryptUserStringArray(
+        c.emails.map((e) => e.trim()).filter(Boolean),
+        dataKey,
+      ),
+      phones: encryptUserStringArray(
+        c.phones.map((p) => p.trim()).filter(Boolean),
+        dataKey,
+      ),
+      birthday: encryptNullableUserField(c.birthday?.trim() || null, dataKey),
       updatedAt: now,
     });
   }
 
-  await db.delete(appleContactRecord).where(eq(appleContactRecord.userId, userId));
-  for (let i = 0; i < rows.length; i += 200) {
-    await db.insert(appleContactRecord).values(rows.slice(i, i + 200));
-  }
+  await db.transaction(async (tx) => {
+    await tx.delete(appleContactRecord).where(eq(appleContactRecord.userId, userId));
+    for (let i = 0; i < rows.length; i += 200) {
+      await tx.insert(appleContactRecord).values(rows.slice(i, i + 200));
+    }
 
-  await upsertSyncState(userId, "contacts", {
-    enabled: true,
-    selectedSourceIds: [],
-    itemCount: rows.length,
-    lastSyncedAt: now,
+    await upsertSyncState(
+      userId,
+      "contacts",
+      {
+        enabled: true,
+        selectedSourceIds: [],
+        itemCount: rows.length,
+        lastSyncedAt: now,
+      },
+      tx,
+    );
   });
 
   return {
@@ -385,17 +428,27 @@ export async function listSyncedAppleCalendarEvents(
   if (maxDate) conditions.push(lte(appleCalendarEvent.startAt, maxDate));
 
   const maxRows = Math.min(Math.max(input.limit ?? 40, 1), 100);
-  const rows = await db
-    .select()
-    .from(appleCalendarEvent)
-    .where(and(...conditions))
-    .orderBy(asc(appleCalendarEvent.startAt))
-    .limit(200);
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select()
+      .from(appleCalendarEvent)
+      .where(and(...conditions))
+      .orderBy(asc(appleCalendarEvent.startAt))
+      .limit(200),
+    getUserDataKeyIfPresent(userId),
+  ]);
+
+  const decrypted = rows.map((row) => ({
+    ...row,
+    title: decryptUserField(row.title, dataKey),
+    notes: decryptNullableUserField(row.notes, dataKey),
+    location: decryptNullableUserField(row.location, dataKey),
+  }));
 
   const q = input.query?.trim().toLowerCase() ?? "";
   const cal = input.calendarTitle?.trim().toLowerCase() ?? "";
 
-  const filtered = rows.filter((row) => {
+  const filtered = decrypted.filter((row) => {
     if (cal && !(row.calendarTitle ?? "").toLowerCase().includes(cal)) {
       return false;
     }
@@ -437,17 +490,26 @@ export async function listSyncedAppleReminders(
   }
 
   const maxRows = Math.min(Math.max(input.limit ?? 50, 1), 150);
-  const rows = await db
-    .select()
-    .from(appleReminderItem)
-    .where(and(...conditions))
-    .orderBy(asc(appleReminderItem.completed), asc(appleReminderItem.dueAt))
-    .limit(300);
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select()
+      .from(appleReminderItem)
+      .where(and(...conditions))
+      .orderBy(asc(appleReminderItem.completed), asc(appleReminderItem.dueAt))
+      .limit(300),
+    getUserDataKeyIfPresent(userId),
+  ]);
+
+  const decrypted = rows.map((row) => ({
+    ...row,
+    title: decryptUserField(row.title, dataKey),
+    notes: decryptNullableUserField(row.notes, dataKey),
+  }));
 
   const q = input.query?.trim().toLowerCase() ?? "";
   const list = input.listTitle?.trim().toLowerCase() ?? "";
 
-  const filtered = rows.filter((row) => {
+  const filtered = decrypted.filter((row) => {
     if (list && !(row.listTitle ?? "").toLowerCase().includes(list)) {
       return false;
     }
@@ -480,15 +542,30 @@ export async function searchSyncedAppleContacts(
 ) {
   const q = input.query.trim().toLowerCase();
   const maxRows = Math.min(Math.max(input.limit ?? 20, 1), 50);
-  const rows = await db
-    .select()
-    .from(appleContactRecord)
-    .where(eq(appleContactRecord.userId, userId))
-    .orderBy(asc(appleContactRecord.fullName))
-    .limit(2000);
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select()
+      .from(appleContactRecord)
+      .where(eq(appleContactRecord.userId, userId))
+      .limit(2000),
+    getUserDataKeyIfPresent(userId),
+  ]);
+
+  const decrypted = rows
+    .map((row) => ({
+      ...row,
+      fullName: decryptUserField(row.fullName, dataKey),
+      givenName: decryptNullableUserField(row.givenName, dataKey),
+      familyName: decryptNullableUserField(row.familyName, dataKey),
+      company: decryptNullableUserField(row.company, dataKey),
+      emails: decryptUserStringArray(row.emails, dataKey),
+      phones: decryptUserStringArray(row.phones, dataKey),
+      birthday: decryptNullableUserField(row.birthday, dataKey),
+    }))
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
   const matched = q
-    ? rows.filter((row) => {
+    ? decrypted.filter((row) => {
         if (row.fullName.toLowerCase().includes(q)) return true;
         if ((row.company ?? "").toLowerCase().includes(q)) return true;
         if (row.emails.some((email) => email.toLowerCase().includes(q))) {
@@ -499,7 +576,7 @@ export async function searchSyncedAppleContacts(
         }
         return false;
       })
-    : rows;
+    : decrypted;
 
   return matched.slice(0, maxRows).map((row) => ({
     id: row.externalId,

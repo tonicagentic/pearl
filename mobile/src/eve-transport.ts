@@ -159,6 +159,9 @@ async function clearAuthForHostSwitch() {
  * cross hosts, persists the URL, and rebuilds the SessionStore on next use.
  */
 export async function applyAgentUrl(url: string): Promise<string> {
+  if (isHostedLocked()) {
+    throw new Error("Custom server URLs are disabled in this build.");
+  }
   await saveAgentUrl(url);
   const next = resolveAgentUrl(url);
   AGENT_URL = next;
@@ -169,6 +172,12 @@ export async function applyAgentUrl(url: string): Promise<string> {
 
 /** Restore the hosted / env default agent and clear any custom override. */
 export async function resetAgentUrl(): Promise<string> {
+  if (isHostedLocked()) {
+    AGENT_URL = resolveAgentUrl(envOrDefaultAgentUrl());
+    dropSessionStore();
+    notifyAgentUrlListeners();
+    return AGENT_URL;
+  }
   await clearSavedAgentUrl();
   AGENT_URL = resolveAgentUrl(envOrDefaultAgentUrl());
   await clearAuthForHostSwitch();
@@ -181,6 +190,12 @@ export async function resetAgentUrl(): Promise<string> {
  * Does not clear auth — pair with session restore in AuthProvider.
  */
 export async function restoreAgentUrl(): Promise<string> {
+  if (isHostedLocked()) {
+    AGENT_URL = resolveAgentUrl(envOrDefaultAgentUrl());
+    dropSessionStore();
+    notifyAgentUrlListeners();
+    return AGENT_URL;
+  }
   const saved = await loadSavedAgentUrl();
   AGENT_URL = resolveAgentUrl(saved ?? envOrDefaultAgentUrl());
   dropSessionStore();

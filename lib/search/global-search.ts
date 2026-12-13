@@ -1,5 +1,9 @@
 import { and, desc, eq, ilike, or } from "drizzle-orm";
 
+import {
+  decryptUserField,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import {
   chat,
@@ -169,25 +173,40 @@ export async function searchUserWorkspace(
         )
         .orderBy(desc(issue.createdAt))
         .limit(perKind),
-      db
-        .select({
-          id: projectNote.id,
-          title: projectNote.title,
-          markdown: projectNote.markdown,
-          updatedAt: projectNote.updatedAt,
-        })
-        .from(projectNote)
-        .where(
-          and(
-            eq(projectNote.userId, userId),
-            or(
-              ilike(projectNote.title, pattern),
-              ilike(projectNote.markdown, pattern),
-            ),
-          ),
-        )
-        .orderBy(desc(projectNote.updatedAt))
-        .limit(perKind),
+      (async () => {
+        const [rows, dataKey] = await Promise.all([
+          db
+            .select({
+              id: projectNote.id,
+              title: projectNote.title,
+              markdown: projectNote.markdown,
+              updatedAt: projectNote.updatedAt,
+            })
+            .from(projectNote)
+            .where(eq(projectNote.userId, userId))
+            .orderBy(desc(projectNote.updatedAt))
+            .limit(300),
+          getUserDataKeyIfPresent(userId),
+        ]);
+        const needle = query.toLowerCase();
+        const matches: Array<{
+          id: string;
+          title: string;
+          markdown: string;
+          updatedAt: Date;
+        }> = [];
+        for (const row of rows) {
+          const markdown = decryptUserField(row.markdown, dataKey);
+          if (
+            row.title.toLowerCase().includes(needle) ||
+            markdown.toLowerCase().includes(needle)
+          ) {
+            matches.push({ ...row, markdown });
+            if (matches.length >= perKind) break;
+          }
+        }
+        return matches;
+      })(),
       searchWiki(userId, query, perKind),
       db
         .select({

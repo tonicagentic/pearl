@@ -26,6 +26,8 @@ type WebViewComponent = ComponentType<{
   source: { html?: string; uri?: string };
   style?: object;
   originWhitelist?: string[];
+  sharedCookiesEnabled?: boolean;
+  incognito?: boolean;
   scrollEnabled?: boolean;
   onLoadEnd?: () => void;
   onError?: () => void;
@@ -75,6 +77,28 @@ function asTraitArray(value: unknown): (string | false)[] {
   });
 }
 
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isSafeHttpsUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const parsed = new URL(value);
+    return (
+      parsed.protocol === "https:" ||
+      (__DEV__ && parsed.protocol === "http:")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function ModelViewerFrame({
   src,
   poster,
@@ -88,30 +112,37 @@ function ModelViewerFrame({
 }) {
   const WebView = useMemo(() => loadWebView(), []);
   const [failed, setFailed] = useState(false);
+  const safeSrc = isSafeHttpsUrl(src) ? src : null;
+  const safePoster = isSafeHttpsUrl(poster) ? poster : null;
   const html = useMemo(() => {
-    const posterAttr = poster
-      ? ` poster="${poster.replace(/"/g, "&quot;")}"`
+    if (!safeSrc) return "";
+    const posterAttr = safePoster
+      ? ` poster="${escapeHtmlAttr(safePoster)}"`
       : "";
     const rotateAttr = autoRotate ? " auto-rotate" : "";
-    return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/><script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script><style>html,body{margin:0;height:100%;background:#111318}model-viewer{width:100%;height:100%;--poster-color:transparent}</style></head><body><model-viewer src="${src.replace(/"/g, "&quot;")}"${posterAttr}${rotateAttr} camera-controls touch-action="pan-y" exposure="1" shadow-intensity="0.6" alt="${(title ?? "3D model").replace(/"/g, "&quot;")}"></model-viewer></body></html>`;
-  }, [src, poster, autoRotate, title]);
+    const csp =
+      "default-src 'none'; script-src https://ajax.googleapis.com; style-src 'unsafe-inline'; img-src https: data: blob:; connect-src https: blob: data:; worker-src blob:;";
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta http-equiv="Content-Security-Policy" content="${csp}"/><meta name="viewport" content="width=device-width,initial-scale=1"/><script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script><style>html,body{margin:0;height:100%;background:#111318}model-viewer{width:100%;height:100%;--poster-color:transparent}</style></head><body><model-viewer src="${escapeHtmlAttr(safeSrc)}"${posterAttr}${rotateAttr} camera-controls touch-action="pan-y" exposure="1" shadow-intensity="0.6" alt="${escapeHtmlAttr(title ?? "3D model")}"></model-viewer></body></html>`;
+  }, [safeSrc, safePoster, autoRotate, title]);
 
-  if (!WebView || failed) {
+  if (!WebView || failed || !safeSrc) {
     return (
       <View className="h-56 items-center justify-center gap-2 px-4">
-        {poster ? (
+        {safePoster ? (
           <RNImage
-            source={{ uri: poster }}
+            source={{ uri: safePoster }}
             accessibilityLabel={title ?? "3D model"}
             className="h-28 w-full"
             contentFit="contain"
           />
         ) : null}
-        <Pressable onPress={() => void Linking.openURL(src)}>
-          <Text variant="caption" className="underline">
-            Open model
-          </Text>
-        </Pressable>
+        {safeSrc ? (
+          <Pressable onPress={() => void Linking.openURL(safeSrc)}>
+            <Text variant="caption" className="underline">
+              Open model
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   }
@@ -120,7 +151,9 @@ function ModelViewerFrame({
     <WebView
       source={{ html }}
       style={{ height: 224, width: "100%", backgroundColor: "#111318" }}
-      originWhitelist={["*"]}
+      originWhitelist={["about:blank", "https://ajax.googleapis.com"]}
+      sharedCookiesEnabled={false}
+      incognito
       scrollEnabled={false}
       onError={() => setFailed(true)}
     />

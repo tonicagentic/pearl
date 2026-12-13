@@ -2,6 +2,11 @@ import { desc, eq } from "drizzle-orm";
 import JSZip from "jszip";
 
 import { listUserActivity, type ActivityItem } from "../activity/log.ts";
+import {
+  decryptNullableUserField,
+  decryptUserField,
+  getUserDataKeyIfPresent,
+} from "../crypto/user-envelope.ts";
 import { db } from "../db/client.ts";
 import {
   area,
@@ -208,6 +213,15 @@ export async function exportUserAccountZip(
     listUserActivity(userId, { limit: 150 }),
   ]);
 
+  const dataKey = await getUserDataKeyIfPresent(userId);
+  const rawProfile = profileRows[0] ?? null;
+  const decryptedProfile = rawProfile
+    ? {
+        ...rawProfile,
+        healthNotes: decryptNullableUserField(rawProfile.healthNotes, dataKey),
+      }
+    : null;
+
   const entries = buildExportArchiveEntries({
     exportedAt: new Date().toISOString(),
     viewer: {
@@ -215,7 +229,7 @@ export async function exportUserAccountZip(
       name: viewer.name,
       email: viewer.email,
     },
-    profile: profileRows[0] ?? null,
+    profile: decryptedProfile,
     memoryMarkdown: memoryResult.state === "ok" ? memoryResult.content : null,
     areas,
     issues,
@@ -227,7 +241,7 @@ export async function exportUserAccountZip(
     notes: notes.map((note) => ({
       id: note.id,
       title: note.title,
-      markdown: note.markdown,
+      markdown: decryptUserField(note.markdown, dataKey),
       projectId: note.projectId,
       updatedAt: note.updatedAt.toISOString(),
     })),

@@ -61,6 +61,12 @@ extension UITextView {
     // After exchange this calls the original implementation.
     let original = pearl_editMenu(for: textRange, suggestedActions: suggestedActions)
 
+    // Only inject Bookmark on read-only, non-secure UITextViews (selectable chat
+    // bubbles). Never appear inside note editors, credential inputs, or passwords.
+    if self.isEditable || self.isSecureTextEntry {
+      return original
+    }
+
     let bookmark = UIAction(
       title: "Bookmark",
       image: UIImage(systemName: "bookmark")

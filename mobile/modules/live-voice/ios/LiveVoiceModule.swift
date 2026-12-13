@@ -31,9 +31,78 @@ final class LiveVoice: SharedObject {
   private var pending = 0
   private var generation = 0
   private var status = LiveVoiceStatus()
+  private var interruptionObserver: NSObjectProtocol?
+  private var routeChangeObserver: NSObjectProtocol?
+
+  private func installAudioSessionObservers() {
+    removeAudioSessionObservers()
+    let center = NotificationCenter.default
+    interruptionObserver = center.addObserver(
+      forName: AVAudioSession.interruptionNotification,
+      object: AVAudioSession.sharedInstance(),
+      queue: .main
+    ) { [weak self] notification in
+      guard let self else { return }
+      guard
+        let userInfo = notification.userInfo,
+        let rawType = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+        let type = AVAudioSession.InterruptionType(rawValue: rawType)
+      else {
+        return
+      }
+      if type == .began {
+        self.handleSessionInterrupted(reason: "interruption")
+      }
+    }
+
+    routeChangeObserver = center.addObserver(
+      forName: AVAudioSession.routeChangeNotification,
+      object: AVAudioSession.sharedInstance(),
+      queue: .main
+    ) { [weak self] notification in
+      guard let self else { return }
+      guard
+        let userInfo = notification.userInfo,
+        let rawReason = userInfo[AVAudioSessionRouteChangeReasonKey] as? UInt,
+        let reason = AVAudioSession.RouteChangeReason(rawValue: rawReason)
+      else {
+        return
+      }
+      if reason == .oldDeviceUnavailable {
+        self.handleSessionInterrupted(reason: "routeChange")
+      }
+    }
+  }
+
+  private func removeAudioSessionObservers() {
+    let center = NotificationCenter.default
+    if let interruptionObserver {
+      center.removeObserver(interruptionObserver)
+      self.interruptionObserver = nil
+    }
+    if let routeChangeObserver {
+      center.removeObserver(routeChangeObserver)
+      self.routeChangeObserver = nil
+    }
+  }
+
+  private func handleSessionInterrupted(reason: String) {
+    lock.lock()
+    let wasStarted = started
+    lock.unlock()
+    guard wasStarted else { return }
+    stop()
+    emit(event: "interrupted", payload: ["reason": reason])
+  }
 
   func start() throws -> LiveVoiceStatus {
-    if started { return status }
+    lock.lock()
+    if started {
+      let existingStatus = status
+      lock.unlock()
+      return existingStatus
+    }
+    lock.unlock()
 
     let session = AVAudioSession.sharedInstance()
     guard session.recordPermission == .granted else {
@@ -137,14 +206,12 @@ final class LiveVoice: SharedObject {
         self?.emitMic(copy)
       }
     }
-    tapInstalled = true
 
     engine.prepare()
     do {
       try engine.start()
     } catch {
       input.removeTap(onBus: 0)
-      tapInstalled = false
       try? input.setVoiceProcessingEnabled(false)
       engine.detach(player)
       throw LiveVoiceException("Audio engine failed: \(error.localizedDescription)")
@@ -153,59 +220,86 @@ final class LiveVoice: SharedObject {
 
     guard input.isVoiceProcessingEnabled else {
       input.removeTap(onBus: 0)
-      tapInstalled = false
       player.stop()
       try? input.setVoiceProcessingEnabled(false)
       engine.stop()
       throw LiveVoiceException("Voice processing did not stay enabled.")
     }
 
+    let nextConverter = AVAudioConverter(from: wire, to: monoHardware)
+    lock.lock()
     self.engine = engine
     self.player = player
     self.hardwareFormat = monoHardware
     self.wireFormat = wire
-    self.converter = AVAudioConverter(from: wire, to: monoHardware)
-    started = true
-    status.sampleRate = format.sampleRate
-    status.voiceProcessing = true
-    return status
+    self.converter = nextConverter
+    self.tapInstalled = true
+    self.started = true
+    self.status.sampleRate = format.sampleRate
+    self.status.voiceProcessing = true
+    let outStatus = self.status
+    lock.unlock()
+
+    installAudioSessionObservers()
+    return outStatus
   }
 
   func stop() {
+    removeAudioSessionObservers()
+
     lock.lock()
     generation += 1
     pending = 0
-    lock.unlock()
-
-    if tapInstalled, let engine {
-      engine.inputNode.removeTap(onBus: 0)
-      tapInstalled = false
-    }
-    player?.stop()
-    // Disable voice processing before stopping the engine — reverse order
-    // can crash AURemoteIO teardown on iOS 18+.
-    if let engine {
-      try? engine.inputNode.setVoiceProcessingEnabled(false)
-    }
-    engine?.stop()
+    started = false
+    let localEngine = engine
+    let localPlayer = player
+    let hadTap = tapInstalled
+    tapInstalled = false
     engine = nil
     player = nil
     hardwareFormat = nil
     wireFormat = nil
     converter = nil
-    started = false
+    lock.unlock()
+
+    if hadTap, let localEngine {
+      localEngine.inputNode.removeTap(onBus: 0)
+    }
+    localPlayer?.stop()
+    // Disable voice processing before stopping the engine — reverse order
+    // can crash AURemoteIO teardown on iOS 18+.
+    if let localEngine {
+      try? localEngine.inputNode.setVoiceProcessingEnabled(false)
+    }
+    localEngine?.stop()
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
   func enqueue(base64: String) {
-    guard started else { return }
+    lock.lock()
+    let isRunning = started
+    lock.unlock()
+    guard isRunning else { return }
     audioQueue.async { [weak self] in
       self?.scheduleDecoded(base64: base64)
     }
   }
 
   private func scheduleDecoded(base64: String) {
-    guard started, let player, let hardwareFormat, let wireFormat else { return }
+    lock.lock()
+    guard
+      started,
+      let player,
+      let hardwareFormat,
+      let wireFormat
+    else {
+      lock.unlock()
+      return
+    }
+    let converter = self.converter
+    let token = generation
+    lock.unlock()
+
     guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else { return }
     let frames = data.count / 2
     guard frames > 0 else { return }
@@ -250,7 +344,10 @@ final class LiveVoice: SharedObject {
     }
 
     lock.lock()
-    let token = generation
+    guard started, generation == token else {
+      lock.unlock()
+      return
+    }
     pending += 1
     lock.unlock()
 
@@ -268,18 +365,28 @@ final class LiveVoice: SharedObject {
   }
 
   func stopPlayback() {
-    guard started, let player else { return }
     lock.lock()
+    guard started, let player else {
+      lock.unlock()
+      return
+    }
+    let localEngine = engine
     generation += 1
     pending = 0
     lock.unlock()
+
     player.stop()
-    if engine?.isRunning == true {
+    if localEngine?.isRunning == true {
       player.play()
     }
   }
 
   private func emitMic(_ buffer: AVAudioPCMBuffer) {
+    lock.lock()
+    let isRunning = started
+    lock.unlock()
+    guard isRunning else { return }
+
     let frames = Int(buffer.frameLength)
     guard frames > 0 else { return }
     let channels = Int(buffer.format.channelCount)
@@ -337,6 +444,7 @@ final class LiveVoice: SharedObject {
   }
 
   deinit {
+    removeAudioSessionObservers()
     if tapInstalled {
       engine?.inputNode.removeTap(onBus: 0)
     }

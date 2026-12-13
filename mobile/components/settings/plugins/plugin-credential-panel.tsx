@@ -16,6 +16,7 @@ import {
   getCredentialConnections,
   saveCredentialConnection,
 } from "@/src/credentials-client";
+import { requireStepUpAuth } from "@/src/biometric-lock";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import {
   VAULT_PROVIDER_SPECS,
@@ -93,6 +94,13 @@ export function CredentialConnectionPanel({
     setSaving(true);
     setActionError(null);
     try {
+      const auth = await requireStepUpAuth(
+        `Confirm saving ${pluginLabel} credentials`,
+      );
+      if (!auth.ok) {
+        if (auth.error) setActionError(auth.error);
+        return;
+      }
       await saveCredentialConnection(providerId, values);
       setValues({});
       setEditing(false);
@@ -110,6 +118,13 @@ export function CredentialConnectionPanel({
     if (busy) return;
     const confirmed = await confirmDisconnect(pluginLabel);
     if (!confirmed) return;
+    const auth = await requireStepUpAuth(
+      `Confirm disconnecting ${pluginLabel}`,
+    );
+    if (!auth.ok) {
+      if (auth.error) setActionError(auth.error);
+      return;
+    }
     setDisconnecting(true);
     setActionError(null);
     try {
@@ -246,6 +261,8 @@ export function CredentialConnectionPanel({
                 numberOfLines={field.multiline ? 4 : 1}
                 autoCapitalize={field.autoCapitalize ?? "none"}
                 autoCorrect={false}
+                spellCheck={field.secret ? false : undefined}
+                textContentType={field.secret ? "none" : undefined}
                 keyboardType={field.keyboardType ?? "default"}
                 editable={!busy}
               />

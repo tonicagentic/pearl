@@ -296,8 +296,11 @@ export const agentAttachment = pgTable(
     blobUrl: text("blob_url"),
     pdfType: text("pdf_type"),
     pageCount: integer("page_count"),
-    /** Per-page extracted markdown: [{ page, markdown }]. */
-    pages: jsonb("pages").$type<Array<{ page: number; markdown: string }>>(),
+    /** Per-page extracted markdown: [{ page, markdown }] or AES-256-GCM envelope. */
+    pages: jsonb("pages").$type<
+      | Array<{ page: number; markdown: string }>
+      | { readonly __enc: "v1"; readonly ct: string }
+    >(),
     extractionNote: text("extraction_note"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },

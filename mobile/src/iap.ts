@@ -17,8 +17,11 @@ import {
   APPLE_IAP_SUBSCRIPTION_ID,
   APPLE_USAGE_PRODUCT_IDS,
 } from "./iap-products";
+import { sessionInvalid } from "./session-store";
 
 let connectionReady = false;
+const activeInFlightSkus = new Set<string>();
+const processingTransactionIds = new Set<string>();
 
 function authHeaders(): HeadersInit {
   const token = getAuthCookie();
@@ -62,6 +65,10 @@ async function verifyOnServer(signedTransaction: string): Promise<void> {
     headers: authHeaders(),
     body: JSON.stringify({ signedTransaction }),
   });
+  if (response.status === 401) {
+    sessionInvalid();
+    throw new Error("Signed out. Sign in again to finish your purchase.");
+  }
   const body = (await response.json().catch(() => null)) as {
     error?: string;
   } | null;
@@ -151,18 +158,28 @@ function isMissingSkuError(error: unknown): boolean {
   );
 }
 
+function missingSkuMessage(productId: string): string {
+  if (__DEV__) {
+    return `App Store did not return product “${productId}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`;
+  }
+  return "This purchase option is temporarily unavailable from the App Store. Please try again shortly.";
+}
+
 function describeIapPurchaseError(error: unknown, productId: string): Error {
   if (!(error instanceof Error)) {
     return new Error("Purchase failed.");
   }
   if (isMissingSkuError(error)) {
-    return new Error(
-      `App Store did not return product “${productId}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
-    );
+    return new Error(missingSkuMessage(productId));
   }
-  if (/sandbox/i.test(error.message) && /account|sign.?in|login/i.test(error.message)) {
+  if (
+    /sandbox/i.test(error.message) &&
+    /account|sign.?in|login/i.test(error.message)
+  ) {
     return new Error(
-      "Sign into a Sandbox Apple ID (Settings → App Store → Sandbox Account), then retry the purchase.",
+      __DEV__
+        ? "Sign into a Sandbox Apple ID (Settings → App Store → Sandbox Account), then retry the purchase."
+        : "Sign into your Apple ID in Settings → App Store, then try again.",
     );
   }
   return error;
@@ -171,8 +188,12 @@ function describeIapPurchaseError(error: unknown, productId: string): Error {
 /**
  * When Xcode StoreKit Testing is not attached, Maestro gets "SKU not found".
  * Local agents with PEARL_E2E_HELPERS=1 expose /api/e2e/apple-iap as a stand-in.
+ * Strictly gated out of production builds.
  */
 async function tryE2eAppleIapGrant(productId: string): Promise<boolean> {
+  if (!__DEV__ && process.env.EXPO_PUBLIC_E2E !== "1") {
+    return false;
+  }
   try {
     const response = await fetch(`${AGENT_URL}/api/e2e/apple-iap`, {
       method: "POST",
@@ -191,15 +212,20 @@ async function requestAndWaitForPurchase(input: {
   readonly sku: string;
   readonly type: "subs" | "in-app";
 }): Promise<Purchase> {
-  const pending = waitForPurchase(input.sku);
-  // Attach immediately so purchaseErrorListener rejections during
-  // requestPurchase do not log as "Uncaught (in promise)".
-  void pending.catch(() => {});
-  await requestPurchase({
-    request: { apple: { sku: input.sku } },
-    type: input.type,
-  });
-  return pending;
+  activeInFlightSkus.add(input.sku);
+  try {
+    const pending = waitForPurchase(input.sku);
+    // Attach immediately so purchaseErrorListener rejections during
+    // requestPurchase do not log as "Uncaught (in promise)".
+    void pending.catch(() => {});
+    await requestPurchase({
+      request: { apple: { sku: input.sku } },
+      type: input.type,
+    });
+    return await pending;
+  } finally {
+    activeInFlightSkus.delete(input.sku);
+  }
 }
 
 export async function purchaseAppleSubscription(): Promise<void> {
@@ -209,9 +235,7 @@ export async function purchaseAppleSubscription(): Promise<void> {
   try {
     const catalog = await fetchIapCatalog();
     if (!catalog.subscription) {
-      throw new Error(
-        `App Store did not return product “${APPLE_IAP_SUBSCRIPTION_ID}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
-      );
+      throw new Error(missingSkuMessage(APPLE_IAP_SUBSCRIPTION_ID));
     }
     const purchase = await requestAndWaitForPurchase({
       sku: APPLE_IAP_SUBSCRIPTION_ID,
@@ -239,9 +263,7 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
   try {
     const catalog = await fetchIapCatalog();
     if (!catalog.packs.some((pack) => pack.id === productId)) {
-      throw new Error(
-        `App Store did not return product “${productId}”. Sign into a Sandbox Apple ID under Settings → App Store, confirm the product exists in App Store Connect, then try again.`,
-      );
+      throw new Error(missingSkuMessage(productId));
     }
     const purchase = await requestAndWaitForPurchase({
       sku: productId,
@@ -254,6 +276,54 @@ export async function purchaseAppleUsagePack(productId: string): Promise<void> {
     }
     throw describeIapPurchaseError(error, productId);
   }
+}
+
+/**
+ * Startup transaction listener for interrupted purchases, Ask-to-Buy approvals,
+ * and background subscription renewals delivered by StoreKit outside an active
+ * checkout sheet.
+ */
+export function startBackgroundIapTransactionListener(
+  onFinalized?: () => void,
+): () => void {
+  if (Platform.OS !== "ios") return () => {};
+  let disposed = false;
+  let subscription: { remove: () => void } | null = null;
+
+  void ensureIapConnection().then((ok) => {
+    if (!ok || disposed) return;
+    subscription = purchaseUpdatedListener((purchase) => {
+      if (!getAuthCookie()) return;
+      if (activeInFlightSkus.has(purchase.productId)) return;
+      const txId =
+        purchase.transactionId ||
+        purchase.purchaseToken ||
+        `${purchase.productId}:${purchase.transactionDate ?? ""}`;
+      if (processingTransactionIds.has(txId)) return;
+      const isConsumable = APPLE_USAGE_PRODUCT_IDS.includes(
+        purchase.productId as (typeof APPLE_USAGE_PRODUCT_IDS)[number],
+      );
+      const isKnownSub = purchase.productId === APPLE_IAP_SUBSCRIPTION_ID;
+      if (!isConsumable && !isKnownSub) return;
+
+      processingTransactionIds.add(txId);
+      void finalizePurchase(purchase, isConsumable)
+        .then(() => {
+          onFinalized?.();
+        })
+        .catch(() => {
+          // Leave unfinished so StoreKit retries on next launch.
+        })
+        .finally(() => {
+          processingTransactionIds.delete(txId);
+        });
+    });
+  });
+
+  return () => {
+    disposed = true;
+    subscription?.remove();
+  };
 }
 
 /**

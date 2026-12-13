@@ -1,7 +1,11 @@
 import { Platform } from "react-native";
 import { requireOptionalNativeModule } from "expo";
 import * as AppleAuthentication from "expo-apple-authentication";
-import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
+import {
+  CryptoDigestAlgorithm,
+  digestStringAsync,
+  getRandomBytes,
+} from "expo-crypto";
 
 type GoogleSigninModule = typeof import("@react-native-google-signin/google-signin");
 
@@ -135,9 +139,10 @@ export function describeGoogleSignInError(cause: unknown): string {
 function randomNonce(length = 32): string {
   const alphabet =
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  const bytes = getRandomBytes(length);
   let out = "";
-  for (let i = 0; i < length; i += 1) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)]!;
+  for (let i = 0; i < bytes.length; i += 1) {
+    out += alphabet[bytes[i]! % alphabet.length]!;
   }
   return out;
 }

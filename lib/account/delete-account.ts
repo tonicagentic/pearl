@@ -1,16 +1,79 @@
 import { deleteTokenCacheEntry, revokeToken } from "@vercel/connect";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { revokeAppleTokensForUser } from "@/lib/auth/apple-tokens";
 import { getBillingAccount } from "@/lib/billing/accounts";
 import { getStripe } from "@/lib/billing/stripe";
+import { deletePrivateBlobs } from "@/lib/blob/private";
 import {
   CONNECTION_IDS,
   connectionConfiguration,
   connectionSubjectForUser,
 } from "@/lib/connections/catalog";
 import { db } from "@/lib/db/client";
-import { user } from "@/lib/db/schema";
+import {
+  agentAttachment,
+  agentFile,
+  chat,
+  plaidItemIndex,
+  projectArtifact,
+  user,
+} from "@/lib/db/schema";
+import { decryptSecret } from "@/lib/finance/crypto";
+import {
+  financeAccounts,
+  financeAgentCategoryMemory,
+  financeAgentInsights,
+  financeAppointments,
+  financeAssetInterests,
+  financeAssets,
+  financeBankRules,
+  financeBillSuggestions,
+  financeBills,
+  financeBudgetLines,
+  financeBudgets,
+  financeCategories,
+  financeCategoryGroups,
+  financeContacts,
+  financeEntities,
+  financeFuturePlans,
+  financeHealthPlanBenefits,
+  financeHealthPlans,
+  financeHomeLines,
+  financeHomes,
+  financeIncomeSources,
+  financeLiabilities,
+  financeMerchantKeys,
+  financeMerchants,
+  financeMoneyGoals,
+  financePersonalDocuments,
+  financePlaidItems,
+  financePrescriptions,
+  financeRecurringSeries,
+  financeStakes,
+  financeTaxActivities,
+  financeTaxBusinessExpenses,
+  financeTaxCapitalGains,
+  financeTaxDocumentLines,
+  financeTaxDocuments,
+  financeTaxEvents,
+  financeTaxProfiles,
+  financeTaxYearParams,
+  financeTaxYearProfiles,
+  financeTransactions,
+  financeTripDayItems,
+  financeTripLegs,
+  financeTripLines,
+  financeTripNightStays,
+  financeTripOptions,
+  financeTrips,
+  financeVehicleLines,
+  financeVehicles,
+  financeVisionSupplies,
+  withUserDb,
+} from "@/lib/finance/db";
+import { getPlaidClient, plaidConfigured } from "@/lib/finance/plaid";
+import { deletePlaidItemIndex } from "@/lib/finance/plaid-item-index";
 
 const CANCELABLE_STRIPE_STATUSES = new Set([
   "active",
@@ -89,9 +152,167 @@ async function cancelStripeSubscriptionsForUser(userId: string): Promise<void> {
 }
 
 /**
- * Cancel active Stripe subscriptions, revoke Connect grants and Sign in with
- * Apple tokens, then delete the better-auth user row. Cascades clear chats,
- * issues, projects, skills, billing rows, and related data.
+ * Revoke Plaid items, remove all `finance.*` rows for the user (they have no FK
+ * to `public.user`), and return any tax document blob URLs for Blob GC.
+ */
+async function deleteFinanceDataForUser(userId: string): Promise<string[]> {
+  if (!process.env.FINANCE_DATABASE_URL?.trim()) {
+    return [];
+  }
+
+  const taxBlobUrls: string[] = [];
+  const plaidItemIds: string[] = [];
+
+  await withUserDb(userId, async (tx) => {
+    const items = await tx
+      .select({
+        itemId: financePlaidItems.itemId,
+        accessTokenEnc: financePlaidItems.accessTokenEnc,
+      })
+      .from(financePlaidItems)
+      .where(eq(financePlaidItems.userId, userId));
+
+    if (plaidConfigured()) {
+      const client = getPlaidClient();
+      for (const item of items) {
+        plaidItemIds.push(item.itemId);
+        try {
+          await client.item.remove({
+            access_token: decryptSecret(item.accessTokenEnc),
+          });
+        } catch {
+          // Best-effort: Plaid outage must not block account deletion.
+        }
+      }
+    } else {
+      for (const item of items) {
+        plaidItemIds.push(item.itemId);
+      }
+    }
+
+    const taxDocs = await tx
+      .select({ blobUrl: financeTaxDocuments.blobUrl })
+      .from(financeTaxDocuments)
+      .where(eq(financeTaxDocuments.userId, userId));
+    for (const doc of taxDocs) {
+      if (doc.blobUrl) taxBlobUrls.push(doc.blobUrl);
+    }
+
+    // Delete in FK-safe child -> parent order across all finance.* tables.
+    const orderedTables = [
+      financeTransactions,
+      financeBudgetLines,
+      financeBudgets,
+      financeTaxDocumentLines,
+      financeTaxDocuments,
+      financeTaxBusinessExpenses,
+      financeTaxActivities,
+      financeTaxEvents,
+      financeTaxCapitalGains,
+      financeTaxYearProfiles,
+      financeTaxYearParams,
+      financeTaxProfiles,
+      financePersonalDocuments,
+      financeTripOptions,
+      financeTripLines,
+      financeTripLegs,
+      financeTripNightStays,
+      financeTripDayItems,
+      financeTrips,
+      financeVehicleLines,
+      financeHomeLines,
+      financeAssetInterests,
+      financeAssets,
+      financeLiabilities,
+      financeAppointments,
+      financePrescriptions,
+      financeRecurringSeries,
+      financeVisionSupplies,
+      financeHealthPlanBenefits,
+      financeHealthPlans,
+      financeBillSuggestions,
+      financeBills,
+      financeMoneyGoals,
+      financeBankRules,
+      financeMerchantKeys,
+      financeMerchants,
+      financeContacts,
+      financeAccounts,
+      financePlaidItems,
+      financeHomes,
+      financeVehicles,
+      financeIncomeSources,
+      financeFuturePlans,
+      financeAgentCategoryMemory,
+      financeAgentInsights,
+      financeCategories,
+      financeCategoryGroups,
+      financeStakes,
+      financeEntities,
+    ] as const;
+
+    for (const table of orderedTables) {
+      await tx.delete(table).where(eq(table.userId, userId));
+    }
+  });
+
+  for (const itemId of plaidItemIds) {
+    try {
+      await deletePlaidItemIndex(itemId);
+    } catch {
+      // Best-effort cleanup; user row delete also removes index below.
+    }
+  }
+  await db.delete(plaidItemIndex).where(eq(plaidItemIndex.userId, userId));
+
+  return taxBlobUrls;
+}
+
+/** Collect all user-owned Vercel Blob URLs/pathnames before cascading DB delete. */
+async function collectUserBlobTargets(userId: string): Promise<string[]> {
+  const targets: string[] = [];
+
+  const [attachments, artifacts, userChats] = await Promise.all([
+    db
+      .select({ blobUrl: agentAttachment.blobUrl })
+      .from(agentAttachment)
+      .where(eq(agentAttachment.userId, userId)),
+    db
+      .select({ pathname: projectArtifact.pathname })
+      .from(projectArtifact)
+      .where(eq(projectArtifact.userId, userId)),
+    db
+      .select({ id: chat.id })
+      .from(chat)
+      .where(eq(chat.userId, userId)),
+  ]);
+
+  for (const row of attachments) {
+    if (row.blobUrl) targets.push(row.blobUrl);
+  }
+  for (const row of artifacts) {
+    if (row.pathname) targets.push(row.pathname);
+  }
+
+  const chatIds = userChats.map((c) => c.id);
+  if (chatIds.length > 0) {
+    const files = await db
+      .select({ blobPathname: agentFile.blobPathname })
+      .from(agentFile)
+      .where(inArray(agentFile.chatId, chatIds));
+    for (const file of files) {
+      if (file.blobPathname) targets.push(file.blobPathname);
+    }
+  }
+
+  return targets;
+}
+
+/**
+ * Cancel active Stripe subscriptions, revoke Plaid items and wipe `finance.*`
+ * tables, delete user-owned Vercel Blobs, revoke Connect grants and Sign in
+ * with Apple tokens, then delete the better-auth user row. Cascades clear
+ * chats, issues, projects, skills, billing rows, and related data.
  */
 export async function deleteUserAccount(userId: string): Promise<void> {
   const subject = connectionSubjectForUser(userId);
@@ -100,6 +321,26 @@ export async function deleteUserAccount(userId: string): Promise<void> {
     await cancelStripeSubscriptionsForUser(userId);
   } catch (error) {
     console.error("[account] Stripe subscription cleanup error", error);
+  }
+
+  let financeBlobUrls: string[] = [];
+  try {
+    financeBlobUrls = await deleteFinanceDataForUser(userId);
+  } catch (error) {
+    console.error("[account] finance schema cleanup error", error);
+  }
+
+  let mainBlobTargets: string[] = [];
+  try {
+    mainBlobTargets = await collectUserBlobTargets(userId);
+  } catch (error) {
+    console.error("[account] blob target collection error", error);
+  }
+
+  try {
+    await deletePrivateBlobs([...mainBlobTargets, ...financeBlobUrls]);
+  } catch (error) {
+    console.error("[account] blob deletion error", error);
   }
 
   try {

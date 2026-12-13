@@ -1,5 +1,11 @@
 import { and, desc, eq } from "drizzle-orm";
 
+import {
+  decryptUserField,
+  encryptUserField,
+  getOrCreateUserDataKey,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import { getGoal } from "@/lib/db/project-goals";
 import { getProject } from "@/lib/db/projects";
@@ -42,6 +48,7 @@ function notePreview(markdown: string): string | null {
 function toDto(
   row: ProjectNote,
   projectName: string | null = null,
+  dataKey: Buffer | null = null,
 ): ProjectNoteDto {
   return {
     id: row.id,
@@ -49,7 +56,7 @@ function toDto(
     projectName,
     goalId: row.goalId,
     title: row.title,
-    markdown: row.markdown,
+    markdown: decryptUserField(row.markdown, dataKey),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -58,6 +65,7 @@ function toDto(
 function toSummary(
   row: ProjectNote,
   projectName: string | null = null,
+  dataKey: Buffer | null = null,
 ): ProjectNoteSummaryDto {
   return {
     id: row.id,
@@ -65,7 +73,7 @@ function toSummary(
     projectName,
     goalId: row.goalId,
     title: row.title,
-    preview: notePreview(row.markdown),
+    preview: notePreview(decryptUserField(row.markdown, dataKey)),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -114,17 +122,20 @@ async function resolveOptionalGoalId(
 export async function listAllNotes(
   userId: string,
 ): Promise<readonly ProjectNoteSummaryDto[]> {
-  const rows = await db
-    .select({
-      note: projectNote,
-      projectName: project.name,
-    })
-    .from(projectNote)
-    .leftJoin(project, eq(projectNote.projectId, project.id))
-    .where(eq(projectNote.userId, userId))
-    .orderBy(desc(projectNote.updatedAt));
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select({
+        note: projectNote,
+        projectName: project.name,
+      })
+      .from(projectNote)
+      .leftJoin(project, eq(projectNote.projectId, project.id))
+      .where(eq(projectNote.userId, userId))
+      .orderBy(desc(projectNote.updatedAt)),
+    getUserDataKeyIfPresent(userId),
+  ]);
 
-  return rows.map((row) => toSummary(row.note, row.projectName ?? null));
+  return rows.map((row) => toSummary(row.note, row.projectName ?? null, dataKey));
 }
 
 export async function listProjectNotes(
@@ -134,18 +145,21 @@ export async function listProjectNotes(
   const owned = await getProject(userId, projectId);
   if (!owned) return [];
 
-  const rows = await db
-    .select()
-    .from(projectNote)
-    .where(
-      and(
-        eq(projectNote.projectId, projectId),
-        eq(projectNote.userId, userId),
-      ),
-    )
-    .orderBy(desc(projectNote.updatedAt));
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select()
+      .from(projectNote)
+      .where(
+        and(
+          eq(projectNote.projectId, projectId),
+          eq(projectNote.userId, userId),
+        ),
+      )
+      .orderBy(desc(projectNote.updatedAt)),
+    getUserDataKeyIfPresent(userId),
+  ]);
 
-  return rows.map((row) => toSummary(row, owned.name));
+  return rows.map((row) => toSummary(row, owned.name, dataKey));
 }
 
 export async function listGoalNotes(
@@ -155,35 +169,41 @@ export async function listGoalNotes(
   const owned = await getGoal(userId, goalId);
   if (!owned) return [];
 
-  const rows = await db
-    .select({
-      note: projectNote,
-      projectName: project.name,
-    })
-    .from(projectNote)
-    .leftJoin(project, eq(projectNote.projectId, project.id))
-    .where(
-      and(eq(projectNote.goalId, goalId), eq(projectNote.userId, userId)),
-    )
-    .orderBy(desc(projectNote.updatedAt));
+  const [rows, dataKey] = await Promise.all([
+    db
+      .select({
+        note: projectNote,
+        projectName: project.name,
+      })
+      .from(projectNote)
+      .leftJoin(project, eq(projectNote.projectId, project.id))
+      .where(
+        and(eq(projectNote.goalId, goalId), eq(projectNote.userId, userId)),
+      )
+      .orderBy(desc(projectNote.updatedAt)),
+    getUserDataKeyIfPresent(userId),
+  ]);
 
-  return rows.map((row) => toSummary(row.note, row.projectName ?? null));
+  return rows.map((row) => toSummary(row.note, row.projectName ?? null, dataKey));
 }
 
 export async function getNote(
   userId: string,
   noteId: string,
 ): Promise<ProjectNoteDto | null> {
-  const [row] = await db
-    .select({
-      note: projectNote,
-      projectName: project.name,
-    })
-    .from(projectNote)
-    .leftJoin(project, eq(projectNote.projectId, project.id))
-    .where(and(eq(projectNote.id, noteId), eq(projectNote.userId, userId)))
-    .limit(1);
-  return row ? toDto(row.note, row.projectName ?? null) : null;
+  const [[row], dataKey] = await Promise.all([
+    db
+      .select({
+        note: projectNote,
+        projectName: project.name,
+      })
+      .from(projectNote)
+      .leftJoin(project, eq(projectNote.projectId, project.id))
+      .where(and(eq(projectNote.id, noteId), eq(projectNote.userId, userId)))
+      .limit(1),
+    getUserDataKeyIfPresent(userId),
+  ]);
+  return row ? toDto(row.note, row.projectName ?? null, dataKey) : null;
 }
 
 export async function getProjectNote(
@@ -209,6 +229,8 @@ export async function createNote(
   const goalId = await resolveOptionalGoalId(userId, input.goalId);
   const title = requireTitle(input.title ?? "");
   const markdown = (input.markdown ?? "").slice(0, MAX_MARKDOWN);
+  const dataKey = await getOrCreateUserDataKey(userId);
+  const storedMarkdown = encryptUserField(markdown, dataKey);
 
   const [row] = await db
     .insert(projectNote)
@@ -217,7 +239,7 @@ export async function createNote(
       projectId,
       goalId,
       title,
-      markdown,
+      markdown: storedMarkdown,
     })
     .returning();
   if (!row) throw new Error("Failed to create note.");
@@ -227,7 +249,7 @@ export async function createNote(
     const owned = await getProject(userId, projectId);
     projectName = owned?.name ?? null;
   }
-  return toDto(row, projectName);
+  return toDto(row, projectName, dataKey);
 }
 
 export async function createProjectNote(
@@ -271,11 +293,14 @@ export async function updateNote(
       ? await resolveOptionalGoalId(userId, input.goalId)
       : existing.goalId;
 
+  const dataKey = await getOrCreateUserDataKey(userId);
+  const storedMarkdown = encryptUserField(markdown, dataKey);
+
   const [row] = await db
     .update(projectNote)
     .set({
       title,
-      markdown,
+      markdown: storedMarkdown,
       projectId,
       goalId,
       updatedAt: new Date(),
@@ -289,7 +314,7 @@ export async function updateNote(
     const owned = await getProject(userId, row.projectId);
     projectName = owned?.name ?? null;
   }
-  return toDto(row, projectName);
+  return toDto(row, projectName, dataKey);
 }
 
 export async function updateProjectNote(

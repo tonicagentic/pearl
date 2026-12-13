@@ -13,8 +13,15 @@ import type {
   CustomAgentRoutineView,
   CustomAgentSkillView,
 } from "@/lib/custom-agents/template-types";
+import {
+  decryptUserField,
+  encryptUserField,
+  getOrCreateUserDataKey,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import {
+  customAgent,
   customAgentIntegration,
   customAgentMemory,
   customAgentRoutine,
@@ -25,10 +32,13 @@ const MAX_MEMORY = 2000;
 const MAX_SKILL_MARKDOWN = 50_000;
 const MAX_ROUTINE_PROMPT = 20_000;
 
-function memoryView(row: typeof customAgentMemory.$inferSelect): CustomAgentMemoryView {
+function memoryView(
+  row: typeof customAgentMemory.$inferSelect,
+  dataKey: Buffer | null = null,
+): CustomAgentMemoryView {
   return {
     id: row.id,
-    text: row.text,
+    text: decryptUserField(row.text, dataKey),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -89,7 +99,7 @@ export async function getCustomAgentConfig(
   const agent = await getCustomAgent(userId, agentId);
   if (!agent) return null;
 
-  const [memories, skills, routines, integrations] = await Promise.all([
+  const [memories, skills, routines, integrations, dataKey] = await Promise.all([
     db
       .select()
       .from(customAgentMemory)
@@ -110,10 +120,11 @@ export async function getCustomAgentConfig(
       .from(customAgentIntegration)
       .where(eq(customAgentIntegration.agentId, agentId))
       .orderBy(asc(customAgentIntegration.connectionId)),
+    getUserDataKeyIfPresent(userId),
   ]);
 
   return {
-    memories: memories.map(memoryView),
+    memories: memories.map((row) => memoryView(row, dataKey)),
     skills: skills.map(skillView),
     routines: routines.map(routineView),
     integrations: integrations
@@ -125,12 +136,20 @@ export async function getCustomAgentConfig(
 export async function listCustomAgentMemories(
   agentId: string,
 ): Promise<readonly CustomAgentMemoryView[]> {
-  const rows = await db
-    .select()
-    .from(customAgentMemory)
-    .where(eq(customAgentMemory.agentId, agentId))
-    .orderBy(asc(customAgentMemory.createdAt));
-  return rows.map(memoryView);
+  const [rows, [agentRow]] = await Promise.all([
+    db
+      .select()
+      .from(customAgentMemory)
+      .where(eq(customAgentMemory.agentId, agentId))
+      .orderBy(asc(customAgentMemory.createdAt)),
+    db
+      .select({ userId: customAgent.userId })
+      .from(customAgent)
+      .where(eq(customAgent.id, agentId))
+      .limit(1),
+  ]);
+  const dataKey = agentRow ? await getUserDataKeyIfPresent(agentRow.userId) : null;
+  return rows.map((row) => memoryView(row, dataKey));
 }
 
 export async function listEnabledCustomAgentSkills(
@@ -171,16 +190,17 @@ export async function addCustomAgentMemory(
   await requireOwnedAgent(userId, agentId);
   const trimmed = text.replace(/\s+/g, " ").trim();
   if (!trimmed) throw new CustomAgentError("Memory text is required.");
+  const dataKey = await getOrCreateUserDataKey(userId);
   const [row] = await db
     .insert(customAgentMemory)
     .values({
       id: randomUUID(),
       agentId,
-      text: trimmed.slice(0, MAX_MEMORY),
+      text: encryptUserField(trimmed.slice(0, MAX_MEMORY), dataKey),
     })
     .returning();
   if (!row) throw new CustomAgentError("Failed to save memory.");
-  return memoryView(row);
+  return memoryView(row, dataKey);
 }
 
 export async function updateCustomAgentMemory(
@@ -192,9 +212,13 @@ export async function updateCustomAgentMemory(
   await requireOwnedAgent(userId, agentId);
   const trimmed = text.replace(/\s+/g, " ").trim();
   if (!trimmed) throw new CustomAgentError("Memory text is required.");
+  const dataKey = await getOrCreateUserDataKey(userId);
   const [row] = await db
     .update(customAgentMemory)
-    .set({ text: trimmed.slice(0, MAX_MEMORY), updatedAt: new Date() })
+    .set({
+      text: encryptUserField(trimmed.slice(0, MAX_MEMORY), dataKey),
+      updatedAt: new Date(),
+    })
     .where(
       and(
         eq(customAgentMemory.id, memoryId),
@@ -202,7 +226,7 @@ export async function updateCustomAgentMemory(
       ),
     )
     .returning();
-  return row ? memoryView(row) : null;
+  return row ? memoryView(row, dataKey) : null;
 }
 
 export async function deleteCustomAgentMemory(

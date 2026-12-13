@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -41,6 +41,17 @@ import {
   updateAccountPhoto,
 } from "@/src/profile-photo";
 import { sessionInvalid } from "@/src/session-store";
+import { deleteTempFileSafe } from "@/src/local-data-wipe";
+import {
+  appLockPreferenceLabel,
+  getAppLockPreference,
+  isDeviceAuthEnrolled,
+  requireStepUpAuth,
+  restoreAppLockPreference,
+  setAppLockPreference,
+  subscribeAppLockPreference,
+  type AppLockPreference,
+} from "@/src/biometric-lock";
 import {
   describeAppleSignInError,
   describeGoogleSignInError,
@@ -196,6 +207,11 @@ export function AccountScreen() {
     setExportError(null);
     void (async () => {
       try {
+        const auth = await requireStepUpAuth("Confirm exporting your Pearl data");
+        if (!auth.ok) {
+          if (auth.error) setExportError(auth.error);
+          return;
+        }
         const credential = getAuthCookie();
         const response = await fetch(`${AGENT_URL}/api/account/export`, {
           headers: credential
@@ -217,16 +233,20 @@ export function AccountScreen() {
         const file = new File(Paths.cache, filename);
         file.create({ overwrite: true });
         file.write(new Uint8Array(buffer));
-        if (Platform.OS === "ios") {
-          await Share.share({ url: file.uri, title: filename });
-        } else if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(file.uri, {
-            dialogTitle: filename,
-            mimeType: "application/zip",
-            UTI: "public.zip-archive",
-          });
-        } else {
-          await Share.share({ url: file.uri, title: filename });
+        try {
+          if (Platform.OS === "ios") {
+            await Share.share({ url: file.uri, title: filename });
+          } else if (await Sharing.isAvailableAsync()) {
+            await Sharing.shareAsync(file.uri, {
+              dialogTitle: filename,
+              mimeType: "application/zip",
+              UTI: "public.zip-archive",
+            });
+          } else {
+            await Share.share({ url: file.uri, title: filename });
+          }
+        } finally {
+          deleteTempFileSafe(file);
         }
       } catch (cause) {
         setExportError(
@@ -443,6 +463,11 @@ export function AccountScreen() {
     setEmailHint(null);
     void (async () => {
       try {
+        const auth = await requireStepUpAuth("Confirm changing your account email");
+        if (!auth.ok) {
+          if (auth.error) setEmailError(auth.error);
+          return;
+        }
         const credential = getAuthCookie();
         const response = await fetch(`${AGENT_URL}/api/auth/change-email`, {
           method: "POST",
@@ -461,9 +486,22 @@ export function AccountScreen() {
             await authErrorMessage(response, "Could not update email."),
           );
         }
-        setViewerEmail(trimmed);
-        setEmailDraft(trimmed);
-        setEmailHint("Email updated.");
+        const data = (await response.json().catch(() => null)) as {
+          status?: boolean;
+          message?: string;
+          user?: { email?: string };
+        } | null;
+        const updatedImmediately =
+          data?.user?.email?.trim().toLowerCase() === trimmed;
+        if (updatedImmediately) {
+          setViewerEmail(trimmed);
+          setEmailDraft(trimmed);
+          setEmailHint("Email updated.");
+        } else {
+          setEmailHint(
+            "Check your current email inbox to confirm the change.",
+          );
+        }
         setEmailSheetOpen(false);
       } catch (cause) {
         setEmailError(
@@ -494,6 +532,15 @@ export function AccountScreen() {
     setPasswordSaving(true);
     void (async () => {
       try {
+        const auth = await requireStepUpAuth(
+          hasPassword
+            ? "Confirm changing your password"
+            : "Confirm setting your password",
+        );
+        if (!auth.ok) {
+          if (auth.error) setPasswordError(auth.error);
+          return;
+        }
         const credential = getAuthCookie();
         const response = hasPassword
           ? await fetch(`${AGENT_URL}/api/auth/change-password`, {
@@ -605,7 +652,9 @@ export function AccountScreen() {
               "content-type": "application/json",
               ...(credential ? { authorization: `Bearer ${credential}` } : {}),
             },
-            body: JSON.stringify({ code: idToken.authorizationCode }),
+            body: JSON.stringify({
+              authorizationCode: idToken.authorizationCode,
+            }),
           }).catch(() => {});
         }
         await loadProviders();
@@ -706,6 +755,14 @@ export function AccountScreen() {
     if (deleteBusy) return;
     setDeleteBusy(true);
     try {
+      const auth = await requireStepUpAuth("Confirm deleting your Pearl account");
+      if (!auth.ok) {
+        setDeleteBusy(false);
+        if (auth.error) {
+          Alert.alert("Authentication required", auth.error);
+        }
+        return;
+      }
       const credential = getAuthCookie();
       // Native fetch has no browser Origin. Do not forge one — the account
       // DELETE route rejects Origin headers that don't match request.url
@@ -762,6 +819,63 @@ export function AccountScreen() {
     // under Maestro / Host, and the a11y tree often never sees the system sheet.
     setDeleteConfirmOpen(true);
   }, [runDeleteAccount]);
+
+  const appLockPref = useSyncExternalStore(
+    subscribeAppLockPreference,
+    getAppLockPreference,
+    getAppLockPreference,
+  );
+  useEffect(() => {
+    void restoreAppLockPreference();
+  }, []);
+
+  const chooseAppLock = useCallback(() => {
+    const options: readonly { pref: AppLockPreference; label: string }[] = [
+      { pref: "off", label: "Off" },
+      { pref: "immediate", label: "Immediately" },
+      { pref: "1m", label: "After 1 minute" },
+      { pref: "5m", label: "After 5 minutes" },
+    ];
+    const apply = async (next: AppLockPreference) => {
+      if (next !== "off") {
+        const enrolled = await isDeviceAuthEnrolled();
+        if (!enrolled) {
+          Alert.alert(
+            "Passcode or Face ID required",
+            "Set up Face ID, Touch ID, or a device passcode in iOS Settings before enabling App Lock.",
+          );
+          return;
+        }
+        const auth = await requireStepUpAuth("Enable Pearl App Lock");
+        if (!auth.ok) return;
+      } else if (appLockPref !== "off") {
+        const auth = await requireStepUpAuth("Disable Pearl App Lock");
+        if (!auth.ok) return;
+      }
+      await setAppLockPreference(next);
+    };
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: "Require Face ID / Passcode",
+          options: [...options.map((o) => o.label), "Cancel"],
+          cancelButtonIndex: options.length,
+        },
+        (index) => {
+          const picked = options[index];
+          if (picked) void apply(picked.pref);
+        },
+      );
+      return;
+    }
+    Alert.alert("App Lock", "Require Face ID or Passcode when returning to Pearl", [
+      ...options.map((o) => ({
+        text: o.label,
+        onPress: () => void apply(o.pref),
+      })),
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, [appLockPref]);
 
   if (!nameReady) {
     return <LoadingCenter />;
@@ -918,6 +1032,14 @@ export function AccountScreen() {
               hasPassword ? "Change password" : "Set password"
             }
           />
+          {Platform.OS !== "web" ? (
+            <SettingsRow
+              label="App Lock (Face ID / Passcode)"
+              detail={appLockPreferenceLabel(appLockPref)}
+              onPress={chooseAppLock}
+              accessibilityLabel={`App Lock, ${appLockPreferenceLabel(appLockPref)}`}
+            />
+          ) : null}
         </SettingsSection>
 
         {showGoogleRow || showAppleRow ? (

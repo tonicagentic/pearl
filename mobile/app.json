@@ -34,6 +34,7 @@
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "Pearl uses Face ID to lock the app and confirm sensitive account and financial actions.",
         "NSMicrophoneUsageDescription": "Pearl uses the microphone so you can talk during a live conversation.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true,

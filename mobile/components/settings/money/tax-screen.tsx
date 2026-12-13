@@ -18,6 +18,7 @@ import {
   putTaxProfile,
   type TaxProfile,
 } from "@/src/finances-client";
+import { requireStepUpAuth } from "@/src/biometric-lock";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const FILING_OPTIONS = [
@@ -53,6 +54,18 @@ export function MoneyTaxScreen() {
     setActionError(null);
     setHint(null);
     try {
+      const updatingSsn =
+        ssn.replace(/\D/g, "").length === 9 ||
+        spouseSsn.replace(/\D/g, "").length === 9;
+      if (updatingSsn) {
+        const auth = await requireStepUpAuth(
+          "Confirm saving Social Security Number",
+        );
+        if (!auth.ok) {
+          if (auth.error) setActionError(auth.error);
+          return;
+        }
+      }
       await putTaxProfile({
         filingStatus: profile.filingStatus,
         residentState: profile.residentState,

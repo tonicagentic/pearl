@@ -44,3 +44,6 @@ yarn-error.*
 e2e-report/
 .maestro/.fixture.json
 .maestro/.maestro/
+
+# Simulator debug screenshots
+.sim-*.png

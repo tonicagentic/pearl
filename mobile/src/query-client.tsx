@@ -48,7 +48,7 @@ const PERSISTED_SNAPSHOT_ENTRIES: ReadonlyArray<{
   { kind: "library", queryKey: ["library"] },
   { kind: "automations", queryKey: ["automations"] },
   { kind: "wiki", queryKey: ["wiki"] },
-  { kind: "financesAccounts", queryKey: ["finances-accounts"] },
+  // Do not persist `financesAccounts` to disk so bank balances/accounts never sit in plaintext cache.
   { kind: "feed", queryKey: ["feed"] },
 ];
 

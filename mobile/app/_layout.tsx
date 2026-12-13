@@ -11,6 +11,8 @@ import { BootReveal } from "@/components/shell/boot-fade-overlay";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
 import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
 import { AppleSyncBridge } from "@/components/shell/apple-sync-bridge";
+import { IapTransactionBridge } from "@/components/shell/iap-transaction-bridge";
+import { PrivacyShieldOverlay } from "@/components/shell/privacy-shield-overlay";
 import { PushNotificationsBridge } from "@/components/shell/push-notifications-bridge";
 import { applyUpdatesOnLaunch } from "@/src/apply-updates";
 import { AuthProvider, useAuth } from "@/src/auth";
@@ -150,6 +152,7 @@ function AuthenticatedLayout() {
             <PearlDrawerProvider>
             <PushNotificationsBridge />
             <AppleSyncBridge />
+            <IapTransactionBridge />
             <GestureHandlerRootView
               className="flex-1"
               style={{ backgroundColor }}
@@ -312,6 +315,7 @@ function AuthenticatedLayout() {
               )}
             </KeyboardProvider>
           </SafeAreaProvider>
+          <PrivacyShieldOverlay enabled={hasAccount} />
         </GestureHandlerRootView>
             </PearlDrawerProvider>
           </WorkspaceProvider>

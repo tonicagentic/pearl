@@ -1,11 +1,24 @@
 import { eq } from "drizzle-orm";
 
+import {
+  decryptNullableUserField,
+  encryptNullableUserField,
+  getOrCreateUserDataKey,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import { userProfile, type UserProfile } from "@/lib/db/schema";
 import {
   normalizeProfileInput,
   type ProfileFormInput,
 } from "@/lib/profile/validation";
+
+function decryptProfileRow(row: UserProfile, dataKey: Buffer | null): UserProfile {
+  return {
+    ...row,
+    healthNotes: decryptNullableUserField(row.healthNotes, dataKey),
+  };
+}
 
 export async function getUserProfile(
   userId: string,
@@ -15,7 +28,9 @@ export async function getUserProfile(
     .from(userProfile)
     .where(eq(userProfile.userId, userId))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const dataKey = await getUserDataKeyIfPresent(userId);
+  return decryptProfileRow(row, dataKey);
 }
 
 const PROFILE_INPUT_KEYS = [
@@ -80,20 +95,25 @@ export async function upsertUserProfile(
   const normalized = normalizeProfileInput(
     mergeProfileInput(existing ? rowToInput(existing) : {}, input),
   );
+  const dataKey = await getOrCreateUserDataKey(userId);
+  const stored = {
+    ...normalized,
+    healthNotes: encryptNullableUserField(normalized.healthNotes, dataKey),
+  };
   const now = new Date();
 
   const [row] = await db
     .insert(userProfile)
     .values({
       userId,
-      ...normalized,
+      ...stored,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: userProfile.userId,
       set: {
-        ...normalized,
+        ...stored,
         updatedAt: now,
       },
     })
@@ -102,5 +122,5 @@ export async function upsertUserProfile(
   if (!row) {
     throw new Error("Could not save profile.");
   }
-  return row;
+  return decryptProfileRow(row, dataKey);
 }

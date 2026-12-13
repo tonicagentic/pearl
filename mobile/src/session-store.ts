@@ -19,14 +19,18 @@ import {
 const COOKIE_KEY = "pearl.session_cookie";
 const EMAIL_KEY = "pearl.viewer_email";
 
+const KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
+
 export type StoredSession = {
   readonly cookie: string;
   readonly email: string;
 };
 
 export async function saveSession(cookie: string, email: string) {
-  await SecureStore.setItemAsync(COOKIE_KEY, cookie);
-  await SecureStore.setItemAsync(EMAIL_KEY, email);
+  await SecureStore.setItemAsync(COOKIE_KEY, cookie, KEYCHAIN_OPTIONS);
+  await SecureStore.setItemAsync(EMAIL_KEY, email, KEYCHAIN_OPTIONS);
   await writeSharedSessionToken(cookie);
 }
 
@@ -46,14 +50,16 @@ export async function loadSession(): Promise<StoredSession | null> {
     return null;
   }
 
-  await SecureStore.setItemAsync(COOKIE_KEY, shared);
+  await SecureStore.setItemAsync(COOKIE_KEY, shared, KEYCHAIN_OPTIONS);
   return { cookie: shared, email: email ?? "" };
 }
 
 export async function clearSession() {
-  await SecureStore.deleteItemAsync(COOKIE_KEY);
-  await SecureStore.deleteItemAsync(EMAIL_KEY);
-  await clearSharedSessionToken();
+  await Promise.allSettled([
+    SecureStore.deleteItemAsync(COOKIE_KEY),
+    SecureStore.deleteItemAsync(EMAIL_KEY),
+    clearSharedSessionToken(),
+  ]);
 }
 
 // 401 handling: API clients call sessionInvalid() when a request that carried

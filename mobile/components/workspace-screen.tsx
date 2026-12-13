@@ -32,6 +32,7 @@ type WebViewComponent = ComponentType<{
   readonly style?: object;
   readonly allowsBackForwardNavigationGestures?: boolean;
   readonly sharedCookiesEnabled?: boolean;
+  readonly incognito?: boolean;
   readonly startInLoadingState?: boolean;
   readonly originWhitelist?: readonly string[];
   readonly javaScriptEnabled?: boolean;
@@ -49,6 +50,29 @@ function loadWebView(): WebViewComponent | null {
 
 function basename(path: string): string {
   return path.split("/").pop() || path;
+}
+
+const PREVIEW_CSP_META =
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"/>`;
+
+function isSafeWorkspaceWebViewUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" ||
+      (__DEV__ && parsed.protocol === "http:")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function injectPreviewCsp(html: string): string {
+  if (/<head[\s>]/i.test(html)) {
+    return html.replace(/<head([^>]*)>/i, `<head$1>${PREVIEW_CSP_META}`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"/>${PREVIEW_CSP_META}</head><body>${html}</body></html>`;
 }
 
 function HtmlFilePreview({
@@ -69,10 +93,12 @@ function HtmlFilePreview({
   }
   return (
     <WebView
-      source={{ html: content }}
+      source={{ html: injectPreviewCsp(content) }}
       style={{ flex: 1, backgroundColor: "#fff" }}
-      originWhitelist={["*"]}
+      originWhitelist={["about:blank"]}
       javaScriptEnabled={false}
+      sharedCookiesEnabled={false}
+      incognito
       scalesPageToFit
     />
   );
@@ -98,13 +124,15 @@ function SvgFilePreview({
       </ScrollView>
     );
   }
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><style>html,body{margin:0;padding:24px;background:#fff;min-height:100%;display:flex;align-items:center;justify-content:center;}svg{max-width:100%;height:auto;}</style></head><body>${content}</body></html>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/>${PREVIEW_CSP_META}<meta name="viewport" content="width=device-width, initial-scale=1"/><style>html,body{margin:0;padding:24px;background:#fff;min-height:100%;display:flex;align-items:center;justify-content:center;}svg{max-width:100%;height:auto;}</style></head><body>${content}</body></html>`;
   return (
     <WebView
       source={{ html }}
       style={{ flex: 1, backgroundColor: "#fff" }}
-      originWhitelist={["*"]}
+      originWhitelist={["about:blank"]}
       javaScriptEnabled={false}
+      sharedCookiesEnabled={false}
+      incognito
       scalesPageToFit
     />
   );
@@ -457,12 +485,14 @@ export function WorkspacePanel({
             </Text>
           </View>
         ) : active?.kind === "page" ? (
-          viewUrl && WebView ? (
+          viewUrl && isSafeWorkspaceWebViewUrl(viewUrl) && WebView ? (
             <WebView
               source={{ uri: viewUrl }}
               style={{ flex: 1 }}
               startInLoadingState
               allowsBackForwardNavigationGestures
+              sharedCookiesEnabled={false}
+              incognito
             />
           ) : (
             <View className="flex-1 items-center justify-center px-6">
@@ -472,12 +502,14 @@ export function WorkspacePanel({
             </View>
           )
         ) : active?.kind === "desktop" ? (
-          desktopViewUrl && WebView ? (
+          desktopViewUrl && isSafeWorkspaceWebViewUrl(desktopViewUrl) && WebView ? (
             <WebView
               source={{ uri: desktopViewUrl }}
               style={{ flex: 1 }}
               startInLoadingState
               allowsBackForwardNavigationGestures
+              sharedCookiesEnabled={false}
+              incognito
               mediaPlaybackRequiresUserAction={false}
             />
           ) : (

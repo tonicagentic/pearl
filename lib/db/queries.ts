@@ -40,6 +40,12 @@ import {
   pearlAutomation,
 } from "@/lib/db/schema";
 import { resolveRecordedModelCost } from "@/lib/billing/provider-pricing";
+import {
+  decryptUserJson,
+  encryptUserJson,
+  getOrCreateUserDataKey,
+  getUserDataKeyIfPresent,
+} from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
 import {
   isAgentMarkBrows,
@@ -1795,6 +1801,13 @@ export async function saveAgentAttachment({
   extractionNote,
 }: SaveAgentAttachmentInput): Promise<string> {
   const id = randomUUID();
+  const dataKey = pages ? await getOrCreateUserDataKey(userId) : null;
+  const storedPages = pages
+    ? encryptUserJson(
+        pages.map((page) => ({ ...page })),
+        dataKey,
+      )
+    : null;
 
   await db.insert(agentAttachment).values({
     id,
@@ -1805,7 +1818,7 @@ export async function saveAgentAttachment({
     blobUrl,
     pdfType,
     pageCount,
-    pages: pages ? pages.map((page) => ({ ...page })) : null,
+    pages: storedPages,
     extractionNote,
   });
 
@@ -1831,26 +1844,33 @@ export async function getAgentAttachmentPage(
     return null;
   }
 
-  const [row] = await db
-    .select({
-      name: agentAttachment.name,
-      pageCount: agentAttachment.pageCount,
-      pages: agentAttachment.pages,
-    })
-    .from(agentAttachment)
-    .where(
-      and(
-        eq(agentAttachment.id, attachmentId),
-        eq(agentAttachment.userId, chatRow.userId),
-      ),
-    )
-    .limit(1);
+  const [[row], dataKey] = await Promise.all([
+    db
+      .select({
+        name: agentAttachment.name,
+        pageCount: agentAttachment.pageCount,
+        pages: agentAttachment.pages,
+      })
+      .from(agentAttachment)
+      .where(
+        and(
+          eq(agentAttachment.id, attachmentId),
+          eq(agentAttachment.userId, chatRow.userId),
+        ),
+      )
+      .limit(1),
+    getUserDataKeyIfPresent(chatRow.userId),
+  ]);
 
   if (!row) {
     return null;
   }
 
-  const pages = row.pages ?? [];
+  const pages =
+    decryptUserJson<Array<{ page: number; markdown: string }>>(
+      row.pages,
+      dataKey,
+    ) ?? [];
 
   if (page > 0) {
     const found = pages.find((entry) => entry.page === page);

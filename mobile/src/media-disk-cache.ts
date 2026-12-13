@@ -4,11 +4,39 @@ import { Platform } from "react-native";
 
 /**
  * Local disk cache for remote media (generated images, attachment HTTPS
- * URLs). Keys by Blob pathname (or URL path) so signed query tokens that
- * rotate do not bust the cache.
+ * URLs). Keys are scoped per active account (hashed) and by Blob pathname
+ * so signed query tokens that rotate do not bust the cache, and evicted
+ * once file count or total disk usage exceeds the cap.
  */
 
+const MAX_CACHE_FILES = 250;
+const MAX_CACHE_BYTES = 100 * 1024 * 1024; // 100 MB
+
 const memory = new Map<string, string>();
+let activeAccountPrefix = "anon";
+
+function shortAccountHash(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+/** Scope media disk cache entries to the currently signed-in account. */
+export function setMediaCacheAccountScope(accountKey: string | null): void {
+  const normalized = accountKey?.trim().toLowerCase() ?? "";
+  const next = normalized ? `u_${shortAccountHash(normalized)}` : "anon";
+  if (next !== activeAccountPrefix) {
+    activeAccountPrefix = next;
+    memory.clear();
+  }
+}
 
 function cacheDirectory(): Directory {
   const dir = new Directory(Paths.cache, "pearl-media");
@@ -18,9 +46,70 @@ function cacheDirectory(): Directory {
   return dir;
 }
 
+function scopedKey(key: string): string {
+  return `${activeAccountPrefix}__${key}`;
+}
+
 function sanitizeKey(key: string): string {
-  const cleaned = key.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+  const cleaned = scopedKey(key)
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
   return (cleaned || "media").slice(0, 180);
+}
+
+/** Wipe in-memory index and all cached remote media files on disk. */
+export function clearMediaDiskCache(): void {
+  memory.clear();
+  if (Platform.OS === "web") return;
+  try {
+    const dir = new Directory(Paths.cache, "pearl-media");
+    if (dir.exists) {
+      dir.delete();
+    }
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+function evictMediaCacheIfNeeded(): void {
+  if (Platform.OS === "web") return;
+  try {
+    const dir = new Directory(Paths.cache, "pearl-media");
+    if (!dir.exists) return;
+    const files = dir.list().filter((entry): entry is File => entry instanceof File);
+    if (files.length <= MAX_CACHE_FILES) {
+      let totalBytes = 0;
+      for (const file of files) {
+        totalBytes += file.size ?? 0;
+      }
+      if (totalBytes <= MAX_CACHE_BYTES) return;
+    }
+
+    const withStats = files.map((file) => ({
+      file,
+      size: file.size ?? 0,
+      mtime: file.modificationTime ?? 0,
+    }));
+    // Oldest modified files first.
+    withStats.sort((a, b) => a.mtime - b.mtime);
+
+    let remainingCount = withStats.length;
+    let remainingBytes = withStats.reduce((sum, entry) => sum + entry.size, 0);
+    for (const entry of withStats) {
+      if (remainingCount <= MAX_CACHE_FILES && remainingBytes <= MAX_CACHE_BYTES) {
+        break;
+      }
+      try {
+        entry.file.delete();
+        remainingCount -= 1;
+        remainingBytes -= entry.size;
+      } catch {
+        // ignore individual delete errors
+      }
+    }
+  } catch {
+    // Best-effort eviction.
+  }
 }
 
 /** Stable cache key for a remote media URL (drops signed query params). */
@@ -87,6 +176,7 @@ export async function seedMediaCache(args: {
     dest.create({ overwrite: true });
     dest.writeSync(args.bytes);
     memory.set(key, dest.uri);
+    evictMediaCacheIfNeeded();
     return dest.uri;
   } catch {
     return undefined;
@@ -119,6 +209,7 @@ export async function ensureMediaCached(args: {
       idempotent: true,
     });
     memory.set(key, file.uri);
+    evictMediaCacheIfNeeded();
     return file.uri;
   } catch {
     return args.url;

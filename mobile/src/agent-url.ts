@@ -31,8 +31,13 @@ async function writeStored(url: string | null): Promise<void> {
     else window.localStorage.removeItem(AGENT_URL_KEY);
     return;
   }
-  if (url) await SecureStore.setItemAsync(AGENT_URL_KEY, url);
-  else await SecureStore.deleteItemAsync(AGENT_URL_KEY);
+  if (url) {
+    await SecureStore.setItemAsync(AGENT_URL_KEY, url, {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+    });
+  } else {
+    await SecureStore.deleteItemAsync(AGENT_URL_KEY);
+  }
 }
 
 /** Normalize and validate a user-entered agent base URL. */

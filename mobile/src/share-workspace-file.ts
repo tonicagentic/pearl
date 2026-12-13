@@ -39,6 +39,12 @@ export async function shareWorkspaceFile(args: {
     await Share.share({ message: args.content, title: name });
   } catch {
     // User cancelled or share is unavailable.
+  } finally {
+    try {
+      if (file.exists) file.delete();
+    } catch {
+      // Best-effort temp cleanup.
+    }
   }
 }
 

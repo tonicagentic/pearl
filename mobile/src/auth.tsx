@@ -22,6 +22,15 @@ import {
   saveSession,
 } from "./session-store";
 import {
+  removeLegacyDocumentDomainDir,
+  sweepTempCacheFiles,
+  wipeLocalAccountData,
+} from "./local-data-wipe";
+import {
+  clearMediaDiskCache,
+  setMediaCacheAccountScope,
+} from "./media-disk-cache";
+import {
   clearAppIconBadge,
   unregisterForPushNotifications,
 } from "./push-notifications";
@@ -271,12 +280,18 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     [readSessionUser],
   );
 
+  useEffect(() => {
+    setMediaCacheAccountScope(signedIn ? viewerEmail : null);
+  }, [signedIn, viewerEmail]);
+
   // Cold-start restore: agent URL first (so API calls hit the right host),
   // then the stored session. If Keychain has a credential, enter the app
   // immediately — don’t block on the intro while get-session round-trips.
   // Only clear the session when the server proves it’s dead (401 / anonymous).
   useEffect(() => {
     let cancelled = false;
+    removeLegacyDocumentDomainDir();
+    sweepTempCacheFiles();
 
     void (async () => {
       try {
@@ -779,10 +794,23 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
 
   const signOut = useCallback(() => {
     const credential = getAuthCookie();
+    if (credential) {
+      // Best-effort server-side session revocation before clearing local tokens.
+      void fetch(`${AGENT_URL}/api/auth/sign-out`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${credential}`,
+        },
+        body: "{}",
+      }).catch(() => {});
+    }
     void unregisterForPushNotifications(credential);
     void clearAppIconBadge();
     setAuthCookie(null);
+    setMediaCacheAccountScope(null);
     void clearSession();
+    void wipeLocalAccountData(clearMediaDiskCache);
     setViewerEmail(null);
     setViewerName(null);
     setViewerImage(null);

@@ -97,5 +97,11 @@ export async function previewWorkspaceFile(args: {
     return true;
   } catch {
     return false;
+  } finally {
+    try {
+      if (file.exists) file.delete();
+    } catch {
+      // Best-effort temp cleanup.
+    }
   }
 }
