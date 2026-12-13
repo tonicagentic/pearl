@@ -55,6 +55,7 @@ import { MessageFileToolClaims } from "@/components/assistant-ui/elements/file-t
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback";
 import { TypingIndicator } from "@/components/assistant-ui/elements/typing-indicator";
 import { ThreadEdgeFades } from "@/components/assistant-ui/elements/thread-edge-fades";
+import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
 import { ProjectMentionChip } from "@/components/assistant-ui/elements/composer-project-mention";
 import { ComposerDock } from "@/components/assistant-ui/elements/thread-composer.aui";
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
@@ -956,6 +957,11 @@ export const Thread: FC<ThreadProps> = ({
             <ThreadEdgeFades
               topHeight={48}
               bottomHeight={Math.max(48, Math.min(composerOverlayHeight, 140))}
+              bottomSolidHeight={
+                composerBottomExtra > 0
+                  ? composerBottomExtra + homeTabBarBottomPadding(insets.bottom)
+                  : 0
+              }
             />
           ) : null}
         </View>

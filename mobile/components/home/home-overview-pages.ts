@@ -20,6 +20,11 @@ export function homeOverviewIndexForKey(key: HomeOverviewPage): number {
   return index >= 0 ? index : 0;
 }
 
+/** Bottom pad above the home indicator — tucks closer on Face ID phones. */
+export function homeTabBarBottomPadding(bottomInset: number): number {
+  return Math.max(bottomInset - 10, 8);
+}
+
 /** Horizontal offset for the docked tab bar’s sliding active pill. */
 export function tabPillOffset(input: {
   readonly rowWidth: number;

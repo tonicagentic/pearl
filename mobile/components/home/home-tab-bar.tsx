@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import Animated, {
   Extrapolation,
@@ -36,6 +36,7 @@ import {
 import {
   HOME_OVERVIEW_PAGE_COUNT,
   homeOverviewIndexForKey,
+  homeTabBarBottomPadding,
   tabPillOffset,
   type HomeOverviewPage,
 } from "@/components/home/home-overview-pages";
@@ -44,7 +45,7 @@ import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /** Icon row above the home indicator. Composer closed-padding adds this. */
-export const HOME_TAB_BAR_ROW = 48;
+export const HOME_TAB_BAR_ROW = 44;
 
 /**
  * How far list content dissolves above the icon row. Chat keeps this at
@@ -54,7 +55,7 @@ export const HOME_TAB_BAR_ROW = 48;
 export const HOME_TAB_BAR_FADE = 40;
 
 export function homeTabBarHeight(bottomInset: number): number {
-  return HOME_TAB_BAR_ROW + Math.max(bottomInset, 8);
+  return HOME_TAB_BAR_ROW + homeTabBarBottomPadding(bottomInset);
 }
 
 type TabDef = {
@@ -160,13 +161,14 @@ export function HomeTabBarScrim({
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
   const editorHidden = isEditorPath(pathname);
 
-  const paddingBottom = Math.max(insets.bottom, 8);
-  const lead = composerCoversTabBar(pathname, page) ? 0 : HOME_TAB_BAR_FADE;
+  const onChatComposer = composerCoversTabBar(pathname, page);
+  const paddingBottom = homeTabBarBottomPadding(insets.bottom);
+  const lead = onChatComposer ? 0 : HOME_TAB_BAR_FADE;
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
   const height = lead + solidHeight;
 
   const style = useAnimatedStyle(() => {
-    if (suppressed || editorHidden) {
+    if (suppressed || editorHidden || onChatComposer) {
       return { opacity: 0, transform: [{ translateY: 10 }] };
     }
     return {
@@ -188,6 +190,8 @@ export function HomeTabBarScrim({
       ],
     };
   });
+
+  if (onChatComposer) return null;
 
   return (
     <Animated.View
@@ -311,7 +315,7 @@ export function HomeTabBar({
   const { page, index } = useHomeOverview();
   const motion = useMotion();
   const pathname = usePathname();
-  const paddingBottom = Math.max(insets.bottom, 8);
+  const paddingBottom = homeTabBarBottomPadding(insets.bottom);
   const keyboardProgress = useKeyboardProgress();
   const [rowWidth, setRowWidth] = useState(0);
   const pillX = useSharedValue(0);
@@ -350,7 +354,7 @@ export function HomeTabBar({
     [onSelectTab],
   );
 
-  const showHairline = !composerCoversTabBar(pathname, page);
+  const onChatComposer = composerCoversTabBar(pathname, page);
 
   const barStyle = useAnimatedStyle(() => {
     if (!keyboardDriven) {
@@ -399,9 +403,7 @@ export function HomeTabBar({
       style={[
         {
           paddingBottom,
-          backgroundColor: background,
-          borderTopWidth: showHairline ? StyleSheet.hairlineWidth : 0,
-          borderTopColor: "rgba(127,127,127,0.25)",
+          backgroundColor: onChatComposer ? "transparent" : background,
         },
         barStyle,
       ]}
@@ -504,4 +506,8 @@ export function PersistentTabBar() {
 }
 
 /** Re-export pure geometry helpers for callers / tests. */
-export { homeOverviewIndexForKey, tabPillOffset };
+export {
+  homeOverviewIndexForKey,
+  homeTabBarBottomPadding,
+  tabPillOffset,
+};

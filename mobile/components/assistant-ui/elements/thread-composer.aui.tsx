@@ -46,6 +46,7 @@ import {
 } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
+import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
@@ -133,6 +134,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   const keyboardSpan = useContext(KeyboardSpanContext);
   const chromeApi = useComposerChrome();
   const safeBottom = insets.bottom;
+  const tabBarBottom = homeTabBarBottomPadding(safeBottom);
   const minimizedBottom = Math.max(COMPOSER_MINIMIZED_BOTTOM_GAP, safeBottom - 8);
   const hitlActive = waitingAction != null;
   const scheme = useColorScheme();
@@ -168,9 +170,12 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   // bottom pad still tracks the real keyboard so the dock sits correctly.
   const dockStyle = useAnimatedStyle(() => {
     const closedBottom =
-      bottomExtra > 0 ? safeBottom + bottomExtra + 8 : minimizedBottom;
+      bottomExtra > 0 ? tabBarBottom + bottomExtra + 4 : minimizedBottom;
     if (!floats) {
-      return { paddingBottom: safeBottom + 8 + bottomExtra };
+      return {
+        paddingBottom:
+          bottomExtra > 0 ? tabBarBottom + bottomExtra + 4 : safeBottom + 8,
+      };
     }
     // HITL keeps the expanded floating inset (no mini-player tuck).
     if (hitlActive) {
