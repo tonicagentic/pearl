@@ -40,6 +40,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     id?: unknown;
     deviceCode?: unknown;
+    returnToApp?: unknown;
   } | null;
   if (!isConnectionId(body?.id)) {
     return NextResponse.json(
@@ -63,6 +64,10 @@ export async function POST(request: Request) {
     });
     // Fail before prompting if the connector is not attached in this environment.
     await getConnectorMetadata(config.connector);
+    const returnToApp = body.returnToApp === true || body.deviceCode === true;
+    const callbackUrl = returnToApp
+      ? `${origin}/connections/mobile-return?id=${encodeURIComponent(body.id)}`
+      : `${origin}/settings/connections/return`;
     const challenge = await startAuthorization(
       config.connector,
       {
@@ -70,9 +75,7 @@ export async function POST(request: Request) {
         ...connectionTokenParams(body.id),
       },
       {
-        callbackUrl: `${origin}/settings/connections/return`,
-        // Browser redirects need no code; native may request a device code while
-        // opening an external browser without a registered app callback scheme.
+        callbackUrl,
         deviceCode: body.deviceCode === true,
       },
     );

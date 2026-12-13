@@ -34,6 +34,14 @@ export function GET() {
                   "/": "/plaid-oauth/*",
                   comment: "Plaid Link OAuth return paths",
                 },
+                {
+                  "/": "/connections/mobile-return",
+                  comment: "Vercel Connect OAuth return for iOS universal links",
+                },
+                {
+                  "/": "/connections/mobile-return/*",
+                  comment: "Vercel Connect OAuth return paths",
+                },
               ],
             },
           ]

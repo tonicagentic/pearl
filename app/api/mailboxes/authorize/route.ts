@@ -51,6 +51,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     mailboxId?: unknown;
     deviceCode?: unknown;
+    returnToApp?: unknown;
   } | null;
 
   const config = connectionConfiguration("gmail");
@@ -106,6 +107,10 @@ export async function POST(request: Request) {
       );
     }
 
+    const returnToApp = body?.returnToApp === true || body?.deviceCode === true;
+    const callbackUrl = returnToApp
+      ? `${origin}/connections/mobile-return?id=gmail`
+      : `${origin}/settings/connections/return`;
     const challenge = await startAuthorization(
       config.connector,
       {
@@ -113,7 +118,7 @@ export async function POST(request: Request) {
         ...connectionTokenParams("gmail"),
       },
       {
-        callbackUrl: `${origin}/settings/connections/return`,
+        callbackUrl,
         deviceCode: body?.deviceCode === true,
         ...(selectAccount ? { prompt: "select_account" } : {}),
       },

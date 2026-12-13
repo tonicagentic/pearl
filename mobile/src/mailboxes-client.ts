@@ -44,6 +44,7 @@ export async function authorizeMailbox(
     headers: authHeaders(),
     body: JSON.stringify({
       deviceCode: true,
+      returnToApp: true,
       ...(mailboxId ? { mailboxId } : {}),
     }),
   });
