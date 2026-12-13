@@ -15,6 +15,7 @@ import {
   EyeOffIcon,
   MoreHorizontalIcon,
   PlusIcon,
+  SettingsIcon,
   SquarePenIcon,
 } from "lucide-react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -484,6 +485,10 @@ export function MailHomeScreen() {
     });
   }, [isAnonymous, newChat]);
 
+  const openSettings = useCallback(() => {
+    router.push((isAnonymous ? "/sign-in" : "/settings") as never);
+  }, [isAnonymous]);
+
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     return [
       {
@@ -528,6 +533,13 @@ export function MailHomeScreen() {
         hidden: !onGoalsTab || isAnonymous,
       },
       {
+        label: "Settings",
+        systemImage: "gearshape",
+        icon: SettingsIcon,
+        onPress: openSettings,
+        hidden: !onMoreTab,
+      },
+      {
         label: "New chat",
         systemImage: "square.and.pencil",
         icon: SquarePenIcon,
@@ -554,11 +566,13 @@ export function MailHomeScreen() {
     isAnonymous,
     onGoalsTab,
     onJobsTab,
+    onMoreTab,
     openCreateGoal,
     openLiveVoice,
     openNewChat,
     openNewJob,
     openScheduledJobs,
+    openSettings,
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,

@@ -1,10 +1,18 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  ChevronRightIcon,
+  InboxIcon,
+} from "lucide-react-native";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import type {
   FinanceAccount,
+  FinancesTransaction,
   MonthSpendSummary,
 } from "@/src/finances-client";
 import { financesGroupHref } from "@/src/spend-sankey";
@@ -19,7 +27,7 @@ export const SPEND_PALETTE = [
   "#F59E0B",
 ] as const;
 
-function moneyCompact(amount: number): string {
+export function moneyCompact(amount: number): string {
   const sign = amount < 0 ? "-" : "";
   const formatted = new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -29,7 +37,7 @@ function moneyCompact(amount: number): string {
   return `${sign}${formatted}`;
 }
 
-function moneyWhole(amount: number): string {
+export function moneyWhole(amount: number): string {
   const sign = amount < 0 ? "-" : "";
   const formatted = new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -39,7 +47,9 @@ function moneyWhole(amount: number): string {
   return `${sign}${formatted}`;
 }
 
-function computeNetBalance(accounts: readonly FinanceAccount[]): number | null {
+export function computeNetBalance(
+  accounts: readonly FinanceAccount[],
+): number | null {
   let hasNumeric = false;
   let assets = 0;
   let liabilities = 0;
@@ -55,7 +65,17 @@ function computeNetBalance(accounts: readonly FinanceAccount[]): number | null {
   return hasNumeric ? assets - liabilities : null;
 }
 
-/** 2×2 Finance bento cards (Spending, Bills, Net worth, Paid/Review). */
+function shortDateLabel(iso: string): string {
+  const datePart = iso.slice(0, 10);
+  const [y, m, d] = datePart.split("-").map(Number);
+  if (!y || !m || !d) return datePart;
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/** 2×2 Finance bento jump-off cards (Bills, Spending, Net worth, Paid/Review). */
 export function FinancesBentoGrid({
   summary,
   accounts,
@@ -98,7 +118,7 @@ export function FinancesBentoGrid({
       <View className="flex-row gap-3">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Subscriptions and bills"
+          accessibilityLabel="Bills and cash plan"
           onPress={onOpenPlan}
           className="border-border/50 bg-card flex-1 justify-between rounded-[24px] border p-4 active:opacity-80"
           style={{ minHeight: 172 }}
@@ -205,7 +225,8 @@ export function FinancesBentoGrid({
                       flex: Math.max(group.amount / totalGroupSpend, 0.06),
                       backgroundColor:
                         SPEND_PALETTE[idx % SPEND_PALETTE.length],
-                      marginRight: idx < Math.min(sortedGroups.length, 5) - 1 ? 1.5 : 0,
+                      marginRight:
+                        idx < Math.min(sortedGroups.length, 5) - 1 ? 1.5 : 0,
                     }}
                   />
                 ))
@@ -257,11 +278,11 @@ export function FinancesBentoGrid({
         </Pressable>
       </View>
 
-      {/* Row 2: Net worth / Balances + Bills paid or Needs review */}
+      {/* Row 2: Net worth / Accounts + Bills paid or Needs review */}
       <View className="flex-row gap-3">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Account balances"
+          accessibilityLabel="Net worth and accounts"
           onPress={onOpenAccounts}
           className="border-border/50 bg-card flex-1 justify-between rounded-[24px] border p-4 active:opacity-80"
           style={{ minHeight: 158 }}
@@ -277,7 +298,9 @@ export function FinancesBentoGrid({
               adjustsFontSizeToFit
               className="text-[24px] leading-[30px]"
             >
-              {netBalance !== null ? moneyCompact(netBalance) : `${accounts.length}`}
+              {netBalance !== null
+                ? moneyCompact(netBalance)
+                : `${accounts.length}`}
             </Text>
           </View>
 
@@ -289,7 +312,7 @@ export function FinancesBentoGrid({
                 {accounts.length === 1 ? "account" : "accounts"}
               </Text>
               <Text variant="caption" tone="muted" className="text-[11px]">
-                Live
+                View all
               </Text>
             </View>
           </View>
@@ -322,9 +345,7 @@ export function FinancesBentoGrid({
           </View>
 
           <View className="bg-muted/70 mt-3 gap-2 rounded-2xl p-2.5">
-            <GradientGaugeBar
-              progress={hasInbox ? 0.35 : paidRatio}
-            />
+            <GradientGaugeBar progress={hasInbox ? 0.35 : paidRatio} />
             <View className="flex-row items-center justify-between">
               <Text
                 variant="caption"
@@ -343,7 +364,8 @@ export function FinancesBentoGrid({
                 {hasInbox
                   ? "Inbox"
                   : billsExpected > 0
-                    ? summary.billsMonthlyBurnLabel ?? moneyWhole(billsExpected)
+                    ? (summary.billsMonthlyBurnLabel ??
+                      moneyWhole(billsExpected))
                     : "All clear"}
               </Text>
             </View>
@@ -354,7 +376,231 @@ export function FinancesBentoGrid({
   );
 }
 
-/** Clean proportion-bar category breakdown card (replaces clipped Sankey). */
+/** Conditional contextual card for reconnects, uncategorized inbox, and reconcile. */
+export function NeedsAttentionCard({
+  needsReconnectCount,
+  inboxSpentLabel,
+  inboxSpent,
+  reconcileAccountCount,
+  onOpenBanks,
+  onOpenInbox,
+  onOpenReconcile,
+}: {
+  readonly needsReconnectCount: number;
+  readonly inboxSpent: number;
+  readonly inboxSpentLabel?: string;
+  readonly reconcileAccountCount: number;
+  readonly onOpenBanks: () => void;
+  readonly onOpenInbox: () => void;
+  readonly onOpenReconcile: () => void;
+}) {
+  const rows: Array<{
+    key: string;
+    label: string;
+    detail: string;
+    icon: typeof AlertCircleIcon;
+    toneClass: string;
+    onPress: () => void;
+  }> = [];
+
+  if (needsReconnectCount > 0) {
+    rows.push({
+      key: "reconnect",
+      label: "Reconnect bank",
+      detail: `${needsReconnectCount} ${needsReconnectCount === 1 ? "connection needs" : "connections need"} login`,
+      icon: AlertCircleIcon,
+      toneClass: "text-amber-600 dark:text-amber-400",
+      onPress: onOpenBanks,
+    });
+  }
+  if (inboxSpent > 0.0001) {
+    rows.push({
+      key: "inbox",
+      label: "Categorize inbox",
+      detail: `${inboxSpentLabel ?? moneyWhole(inboxSpent)} needs a category`,
+      icon: InboxIcon,
+      toneClass: "text-blue-600 dark:text-blue-400",
+      onPress: onOpenInbox,
+    });
+  }
+  if (reconcileAccountCount > 0) {
+    rows.push({
+      key: "reconcile",
+      label: "Reconcile accounts",
+      detail: `${reconcileAccountCount} ${reconcileAccountCount === 1 ? "account has" : "accounts have"} uncleared items`,
+      icon: CheckCircle2Icon,
+      toneClass: "text-emerald-600 dark:text-emerald-400",
+      onPress: onOpenReconcile,
+    });
+  }
+
+  if (rows.length === 0) return null;
+
+  return (
+    <View className="gap-2">
+      <Text variant="secondary" weight="semibold" tone="muted" className="px-1">
+        Needs attention
+      </Text>
+      <View className="border-border/50 bg-card overflow-hidden rounded-[20px] border">
+        {rows.map((row, idx) => (
+          <View key={row.key}>
+            {idx > 0 ? (
+              <View
+                className="bg-border/60 mx-4"
+                style={{ height: StyleSheet.hairlineWidth }}
+              />
+            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={row.label}
+              onPress={row.onPress}
+              className="flex-row items-center justify-between gap-3 px-4 py-3.5 active:bg-muted/50"
+            >
+              <View className="min-w-0 flex-1 flex-row items-center gap-3">
+                <Icon as={row.icon} className={`size-4.5 shrink-0 ${row.toneClass}`} />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text
+                    variant="body"
+                    weight="medium"
+                    numberOfLines={1}
+                    className="text-[15px] leading-[20px]"
+                  >
+                    {row.label}
+                  </Text>
+                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                    {row.detail}
+                  </Text>
+                </View>
+              </View>
+              <Icon
+                as={ChevronRightIcon}
+                className="text-muted-foreground/60 size-4 shrink-0"
+              />
+            </Pressable>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Recent transactions preview card on Overview with See all → Transactions. */
+export function RecentTransactionsCard({
+  transactions,
+  loading,
+  onSeeAll,
+}: {
+  readonly transactions: readonly FinancesTransaction[];
+  readonly loading?: boolean;
+  readonly onSeeAll: () => void;
+}) {
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-baseline justify-between px-1">
+        <Text variant="secondary" weight="semibold" tone="muted">
+          Recent transactions
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="See all transactions"
+          onPress={onSeeAll}
+          hitSlop={8}
+          className="active:opacity-70"
+        >
+          <Text variant="secondary" weight="medium" tone="default">
+            See all
+          </Text>
+        </Pressable>
+      </View>
+
+      <View className="border-border/50 bg-card overflow-hidden rounded-[20px] border">
+        {loading && transactions.length === 0 ? (
+          <View className="gap-3 p-4">
+            {[0, 1, 2].map((i) => (
+              <View key={i} className="flex-row items-center justify-between gap-3">
+                <View className="flex-1 gap-1.5">
+                  <View className="bg-muted h-3.5 w-36 rounded-full" />
+                  <View className="bg-muted/70 h-3 w-24 rounded-full" />
+                </View>
+                <View className="bg-muted h-3.5 w-14 rounded-full" />
+              </View>
+            ))}
+          </View>
+        ) : transactions.length === 0 ? (
+          <Pressable
+            onPress={onSeeAll}
+            className="px-4 py-5 active:bg-muted/50"
+          >
+            <Text variant="secondary" tone="muted">
+              No recent transactions yet.
+            </Text>
+          </Pressable>
+        ) : (
+          transactions.map((txn, idx) => {
+            const title =
+              txn.merchant?.name?.trim() ||
+              txn.memo?.trim() ||
+              txn.category?.name ||
+              "Transaction";
+            const subParts = [
+              shortDateLabel(txn.date),
+              txn.category?.name ?? (txn.status === "inbox" ? "Inbox" : null),
+              txn.account?.name ?? null,
+            ].filter(Boolean);
+            const isCredit = txn.amount > 0;
+            const amountText =
+              txn.amountLabel ??
+              `${isCredit ? "+" : ""}${moneyCompact(txn.amount)}`;
+
+            return (
+              <View key={txn.id}>
+                {idx > 0 ? (
+                  <View
+                    className="bg-border/60 mx-4"
+                    style={{ height: StyleSheet.hairlineWidth }}
+                  />
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${title}, ${amountText}`}
+                  onPress={onSeeAll}
+                  className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
+                >
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text
+                      variant="body"
+                      weight="medium"
+                      numberOfLines={1}
+                      className="text-[15px] leading-[20px]"
+                    >
+                      {title}
+                    </Text>
+                    <Text variant="caption" tone="muted" numberOfLines={1}>
+                      {subParts.join(" · ")}
+                    </Text>
+                  </View>
+                  <Text
+                    variant="body"
+                    weight="semibold"
+                    className={`shrink-0 text-[15px] ${
+                      isCredit
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {amountText}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })
+        )}
+      </View>
+    </View>
+  );
+}
+
+/** Clean proportion-bar category breakdown card (used in Spending detail). */
 export function SpendBreakdownCard({
   summary,
 }: {
@@ -384,7 +630,10 @@ export function SpendBreakdownCard({
       <View className="gap-3">
         {groups.map((group, idx) => {
           const pct = total > 0 ? Math.round((group.amount / total) * 100) : 0;
-          const widthPct = Math.max(8, Math.round((group.amount / maxAmount) * 100));
+          const widthPct = Math.max(
+            8,
+            Math.round((group.amount / maxAmount) * 100),
+          );
           const color = SPEND_PALETTE[idx % SPEND_PALETTE.length];
 
           return (
@@ -423,7 +672,11 @@ export function SpendBreakdownCard({
                   <Text variant="caption" tone="muted">
                     {pct}%
                   </Text>
-                  <Text variant="body" weight="semibold" className="text-[15px]">
+                  <Text
+                    variant="body"
+                    weight="semibold"
+                    className="text-[15px]"
+                  >
                     {moneyWhole(group.amount)}
                   </Text>
                 </View>

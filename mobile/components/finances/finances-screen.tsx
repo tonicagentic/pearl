@@ -11,9 +11,9 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 
-/** Finances: one view with in-place tabs (project / goal style). */
+/** Finances hub: Overview | Taxes with contextual drill-downs and ... menu. */
 export function FinancesScreen({
-  initialTab = "spend",
+  initialTab = "overview",
   leading = "drawer",
 }: {
   readonly initialTab?: FinancesTab;
@@ -32,6 +32,11 @@ export function FinancesScreen({
         icon: EllipsisIcon,
         items: [
           {
+            label: "Reconcile",
+            systemImage: "checkmark.circle",
+            onPress: () => router.push("/more/finances/reconcile" as never),
+          },
+          {
             label: "Connected banks",
             systemImage: "building.columns",
             onPress: () =>
@@ -40,7 +45,13 @@ export function FinancesScreen({
           {
             label: "Categories",
             systemImage: "tag",
-            onPress: () => router.push("/finances/accounts" as never),
+            onPress: () =>
+              router.push("/settings/money/chart-of-accounts" as never),
+          },
+          {
+            label: "Finances settings",
+            systemImage: "gearshape",
+            onPress: () => router.push("/settings/money" as never),
           },
         ],
       },

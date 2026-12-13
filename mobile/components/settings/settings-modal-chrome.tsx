@@ -55,6 +55,21 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   shop: "Shop",
 };
 
+const MONEY_CHILD_TITLES: Record<string, string> = {
+  "bank-feeds": "Connected banks",
+  books: "Categorization",
+  taxes: "Taxes",
+  "chart-of-accounts": "Categories",
+  merchants: "Merchants",
+  "bank-rules": "Bank rules",
+  tax: "Tax profile",
+  entities: "Entities",
+  homes: "Homes",
+  vehicles: "Vehicles",
+  insurance: "Insurance",
+  lifestyle: "Lifestyle",
+};
+
 export type SettingsHeaderAction = {
   readonly icon: "plus";
   readonly accessibilityLabel: string;
@@ -111,8 +126,13 @@ export function SettingsModalChromeProvider({
       segment === "plugins" && childSegment
         ? getPluginById(childSegment)?.label
         : undefined;
+    const moneyChildLabel =
+      segment === "money" && childSegment
+        ? MONEY_CHILD_TITLES[childSegment]
+        : undefined;
     const resolvedTitle =
       pluginLabel ??
+      moneyChildLabel ??
       TITLE_BY_SEGMENT[segment] ??
       (segment.length > 0
         ? segment.charAt(0).toUpperCase() + segment.slice(1)

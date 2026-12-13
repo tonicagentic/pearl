@@ -57,7 +57,30 @@ export default function HomeStackLayout() {
         <Stack.Screen name="more/projects" options={{ title: "Projects" }} />
         <Stack.Screen name="more/library" options={{ title: "Library" }} />
         <Stack.Screen name="more/wiki" options={{ title: "Wiki" }} />
-        <Stack.Screen name="more/finances" options={{ title: "Finances" }} />
+        <Stack.Screen
+          name="more/finances/index"
+          options={{ title: "Finances" }}
+        />
+        <Stack.Screen
+          name="more/finances/spend"
+          options={{ title: "Spending" }}
+        />
+        <Stack.Screen
+          name="more/finances/bills"
+          options={{ title: "Bills & Plan" }}
+        />
+        <Stack.Screen
+          name="more/finances/accounts"
+          options={{ title: "Accounts" }}
+        />
+        <Stack.Screen
+          name="more/finances/transactions"
+          options={{ title: "Transactions" }}
+        />
+        <Stack.Screen
+          name="more/finances/reconcile"
+          options={{ title: "Reconcile" }}
+        />
       </Stack>
     </DrawerScene>
   );

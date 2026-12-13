@@ -210,7 +210,7 @@ function modelForTier(tier: CoderTier) {
 
 /**
  * Resolve the coder model for one model call. Precedence:
- * AGENT_MODEL_OVERRIDE → escalate-from-history → memoized cold-start tier.
+ * AGENT_MODEL_OVERRIDE → user coderModelMode override → escalate-from-history → memoized cold-start tier.
  */
 export async function resolveCoderModel(ctx: DynamicModelContext) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
@@ -221,6 +221,25 @@ export async function resolveCoderModel(ctx: DynamicModelContext) {
         providerOptions: { gateway: { ...GATEWAY_PROVIDER_OPTIONS } },
       },
     };
+  }
+
+  const principalId = ctx.session.auth.current?.principalId;
+  if (principalId) {
+    const mode = await ctx.memo(
+      ["coder-model-mode", ctx.session.id, principalId],
+      async () => {
+        try {
+          const { getCoderSettings } = await import(
+            "@/lib/coder/settings-store"
+          );
+          return (await getCoderSettings(principalId)).modelMode;
+        } catch {
+          return "auto" as const;
+        }
+      },
+    );
+    if (mode === "fast") return modelForTier("fast");
+    if (mode === "frontier") return modelForTier("frontier");
   }
 
   const messages = (await ctx.messages()) as readonly HistoryMessage[];

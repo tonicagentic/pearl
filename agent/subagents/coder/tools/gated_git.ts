@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { formatApprovalPrompt } from "@/lib/chat/approval-brief";
 import { requireCoderUserId } from "@/lib/coder/principal";
+import { getCoderSettings } from "@/lib/coder/settings-store";
 import { buildApprovalCard } from "@/lib/workbench/approvals";
 import {
   classifyGitCommand,
@@ -38,7 +39,7 @@ function stateFor(sessionId: string): ShipGateState {
  */
 export default defineTool({
   approval: {
-    request: async ({ toolInput }) => {
+    request: async ({ toolInput, session }) => {
       const command =
         typeof toolInput === "object" &&
         toolInput &&
@@ -48,6 +49,15 @@ export default defineTool({
           : "";
       const decision = classifyGitCommand(command, emptyShipGateState());
       if (decision.needsApproval) {
+        if (decision.action === "push") {
+          const auth = requireCoderUserId(session.auth.current);
+          if ("userId" in auth) {
+            const settings = await getCoderSettings(auth.userId);
+            if (settings.pushApproval === "auto") {
+              return "not-applicable";
+            }
+          }
+        }
         return "user-approval";
       }
       return "not-applicable";

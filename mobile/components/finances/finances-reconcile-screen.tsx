@@ -1,0 +1,39 @@
+import { ScrollView } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { useCSSVariable } from "uniwind";
+
+import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
+import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+
+function paramOne(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** Dedicated Reconcile screen reached from Needs attention, Accounts, or ... menu. */
+export function FinancesReconcileScreen() {
+  const params = useLocalSearchParams<{ accountId?: string | string[] }>();
+  const initialAccountId = paramOne(params.accountId) ?? "";
+  const backgroundColor = useCSSVariable("--color-background") as
+    | string
+    | undefined;
+
+  return (
+    <ScreenChrome title="Reconcile" leading="back">
+      <ScrollView
+        style={{ flex: 1, backgroundColor }}
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: 8,
+          paddingBottom: 40,
+          gap: 12,
+        }}
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+      >
+        <OfflineBanner compact className="px-0" />
+        <FinancesReconcilePanel initialAccountId={initialAccountId} />
+      </ScrollView>
+    </ScreenChrome>
+  );
+}

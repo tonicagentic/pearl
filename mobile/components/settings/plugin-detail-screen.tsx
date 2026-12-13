@@ -8,7 +8,8 @@ import { ResearchScreen } from "@/components/settings/research-screen";
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { CalendarManagePanel } from "@/components/settings/plugins/plugin-calendar-panel";
 import {
-  CoderSandbox,
+  CoderAdvanced,
+  CoderBehavior,
   CoderTools,
 } from "@/components/settings/plugins/plugin-coder-panel";
 import { ConnectionPanel } from "@/components/settings/plugins/plugin-connection-panel";
@@ -65,6 +66,37 @@ export function PluginDetailScreen({
   }
 
   const pluginCapabilities = capabilitiesForPlugin(plugin.id);
+
+  if (plugin.id === "coder") {
+    return (
+      <>
+        <Stack.Screen options={{ title: plugin.label }} />
+        <SheetScaffold
+          refreshing={refreshing}
+          onRefresh={() => void onRefresh()}
+        >
+          <View className="items-center gap-2 px-4 pb-1 pt-2">
+            <PluginLogo id="coder" size={56} />
+            <Text variant="title" weight="semibold" className="text-center">
+              Coder
+            </Text>
+            <Text
+              variant="secondary"
+              tone="muted"
+              className="text-center leading-5"
+            >
+              Builds in a cloud sandbox, opens GitHub PRs, and ships previews on
+              Vercel and EAS.
+            </Text>
+          </View>
+
+          <CoderBehavior />
+          <CoderTools />
+          <CoderAdvanced />
+        </SheetScaffold>
+      </>
+    );
+  }
 
   return (
     <>
@@ -157,12 +189,6 @@ export function PluginDetailScreen({
                 capabilities={pluginCapabilities}
                 heading="What Pearl can do"
               />
-            ) : null}
-            {plugin.id === "coder" ? (
-              <>
-                <CoderSandbox />
-                <CoderTools />
-              </>
             ) : null}
           </>
         ) : (

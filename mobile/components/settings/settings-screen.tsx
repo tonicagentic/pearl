@@ -4,13 +4,10 @@ import { router, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   BellIcon,
-  BotIcon,
-  Building2Icon,
   Code2Icon,
   CoinsIcon,
   LandmarkIcon,
   Link2Icon,
-  ListTreeIcon,
   LogOutIcon,
   MoonIcon,
   NotebookPenIcon,
@@ -51,7 +48,9 @@ import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
 import { fetchCapabilities } from "@/src/capabilities-client";
+import { fetchFinanceAccounts } from "@/src/finances-client";
 import { fetchMemories } from "@/src/memory-client";
+import { fetchSkills } from "@/src/skills-client";
 import {
   COMPOSER_MODELS,
   getModelSelection,
@@ -103,6 +102,11 @@ export function SettingsScreen() {
     queryFn: fetchMemories,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
+  const skillsQuery = useQuery({
+    queryKey: queryKeys.skills,
+    queryFn: fetchSkills,
+    staleTime: DOMAIN_LIST_STALE_MS,
+  });
   const capabilitiesQuery = useQuery({
     queryKey: queryKeys.capabilities,
     queryFn: () => fetchCapabilities(false),
@@ -136,6 +140,12 @@ export function SettingsScreen() {
     queryFn: fetchBillingStatus,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
+  const financesAccountsQuery = useQuery({
+    queryKey: queryKeys.financesAccounts,
+    queryFn: fetchFinanceAccounts,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: FINANCES_ENABLED,
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -152,6 +162,9 @@ export function SettingsScreen() {
   const memoryDetail = memoriesQuery.data
     ? memoryCountLabel(memoriesQuery.data.entries.length)
     : "Facts Pearl keeps";
+  const skillsDetail = skillsQuery.data
+    ? skillCountLabel(skillsQuery.data.skills.length)
+    : "Instructions";
   const capabilitiesDetail = capabilitiesQuery.data
     ? capabilitiesQuery.data.length === 0
       ? "What you can sell"
@@ -250,31 +263,34 @@ export function SettingsScreen() {
     "iCloud",
     connectionsDetail,
   );
-  const showBanking = search.matches(
-    "Banking",
-    "Bank feeds",
-    "Plaid",
-    "Money",
-    "Finances",
-  );
-  const showBooks = search.matches(
-    "Books",
-    "Chart of accounts",
-    "Merchants",
-    "Bank rules",
-    "Money",
-    "Finances",
-  );
-  const showMoneyTax = search.matches(
-    "Tax",
-    "Tax profile",
-    "Entities",
-    "Money",
-    "Finances",
-  );
+  const financesDetail = (() => {
+    const data = financesAccountsQuery.data;
+    if (!data) return "Banks, rules & tax";
+    const feedCount = data.feeds.length;
+    if (feedCount === 0) return "Set up";
+    return feedCount === 1 ? "1 bank" : `${String(feedCount)} banks`;
+  })();
+  const showFinances =
+    FINANCES_ENABLED &&
+    search.matches(
+      "Finances",
+      "Money",
+      "Banking",
+      "Bank feeds",
+      "Plaid",
+      "Books",
+      "Categories",
+      "Chart of accounts",
+      "Merchants",
+      "Bank rules",
+      "Tax",
+      "Tax profile",
+      "Entities",
+      financesDetail,
+    );
   const showCoder =
     CODER_SETTINGS_ENABLED &&
-    search.matches("Coder", "Build, PR, deploy");
+    search.matches("Coder", "Build, PR, deploy", "Sandboxes", "Repos", "GitHub");
   const showModels =
     MODELS_ENABLED && search.matches("Models", selectedLabel);
   const showMemory = search.matches("Memory", memoryDetail);
@@ -287,12 +303,11 @@ export function SettingsScreen() {
       "product",
       "service",
     );
-  const showSkills = search.matches("Skills", "Instructions", "Workflows");
-  const showConnectedAgents = search.matches(
-    "Connected agents",
-    "Remote",
-    "CLI",
-    "MCP",
+  const showSkills = search.matches(
+    "Skills",
+    "Instructions",
+    "Workflows",
+    skillsDetail,
   );
   const showUsage = search.matches(
     "Usage",
@@ -330,14 +345,11 @@ export function SettingsScreen() {
     showMemory ||
     showConnections ||
     showNotifications;
-  const showMoneySection =
-    FINANCES_ENABLED &&
-    (showBanking || showBooks || showMoneyTax);
-  const showMake = showCoder;
+  const showFinancesSection = showFinances;
   const showAgent =
     showModels ||
+    showCoder ||
     showSkills ||
-    showConnectedAgents ||
     showCapabilities;
   const showActivitySection = showActivity;
 
@@ -449,55 +461,16 @@ export function SettingsScreen() {
           </Section>
         ) : null}
 
-        {showMoneySection ? (
-          <Section title="Money">
-            {showBanking ? (
-              <SettingsRow
-                icon={
-                  <Icon as={LandmarkIcon} className="size-5 text-foreground" />
-                }
-                label="Banking"
-                detail="Plaid and linked accounts"
-                onPress={() => router.push("/settings/money/bank-feeds")}
-                showSeparator={showBooks || showMoneyTax}
-              />
-            ) : null}
-            {showBooks ? (
-              <SettingsRow
-                icon={
-                  <Icon as={ListTreeIcon} className="size-5 text-foreground" />
-                }
-                label="Books"
-                detail="Chart of accounts, merchants, rules"
-                onPress={() => router.push("/settings/money/books")}
-                showSeparator={showMoneyTax}
-              />
-            ) : null}
-            {showMoneyTax ? (
-              <SettingsRow
-                icon={
-                  <Icon as={Building2Icon} className="size-5 text-foreground" />
-                }
-                label="Tax"
-                detail="Filing profile and entities"
-                onPress={() => router.push("/settings/money/taxes")}
-              />
-            ) : null}
-          </Section>
-        ) : null}
-
-        {showMake ? (
-          <Section title="Make">
-            {showCoder ? (
-              <SettingsRow
-                icon={
-                  <Icon as={Code2Icon} className="size-5 text-foreground" />
-                }
-                label="Coder"
-                detail="Build, PR, deploy"
-                onPress={() => router.push("/settings/plugins/coder")}
-              />
-            ) : null}
+        {showFinancesSection ? (
+          <Section title="Finances">
+            <SettingsRow
+              icon={
+                <Icon as={LandmarkIcon} className="size-5 text-foreground" />
+              }
+              label="Finances"
+              detail={financesDetail}
+              onPress={() => router.push("/settings/money")}
+            />
           </Section>
         ) : null}
 
@@ -512,27 +485,29 @@ export function SettingsScreen() {
                 detail={selectedLabel}
                 onPress={() => router.push("/settings/models")}
                 showSeparator={
+                  showCoder ||
                   showSkills ||
-                  showConnectedAgents ||
                   showCapabilities
                 }
+              />
+            ) : null}
+            {showCoder ? (
+              <SettingsRow
+                icon={
+                  <Icon as={Code2Icon} className="size-5 text-foreground" />
+                }
+                label="Coder"
+                detail="Sandboxes & repos"
+                onPress={() => router.push("/settings/plugins/coder")}
+                showSeparator={showSkills || showCapabilities}
               />
             ) : null}
             {showSkills ? (
               <SettingsRow
                 icon={<Icon as={WrenchIcon} className="size-5 text-foreground" />}
                 label="Skills"
-                detail="Reusable instructions"
+                detail={skillsDetail}
                 onPress={() => router.push("/settings/skills")}
-                showSeparator={showConnectedAgents || showCapabilities}
-              />
-            ) : null}
-            {showConnectedAgents ? (
-              <SettingsRow
-                icon={<Icon as={BotIcon} className="size-5 text-foreground" />}
-                label="Connected agents"
-                detail="Remote machines and CLI"
-                onPress={() => router.push("/settings/connected-agents")}
                 showSeparator={showCapabilities}
               />
             ) : null}
@@ -672,6 +647,12 @@ function memoryCountLabel(count: number): string {
   if (count === 0) return "None yet";
   if (count === 1) return "1 saved";
   return `${count} saved`;
+}
+
+function skillCountLabel(count: number): string {
+  if (count === 0) return "None yet";
+  if (count === 1) return "1 skill";
+  return `${count} skills`;
 }
 
 function DailyLimitSummaryBlock({

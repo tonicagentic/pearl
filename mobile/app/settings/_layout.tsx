@@ -44,9 +44,10 @@ export default function SettingsStackLayout() {
           options={{ title: "Connected agents" }}
         />
         <Stack.Screen name="self-host" options={{ title: "Self-host" }} />
+        <Stack.Screen name="money/index" options={{ title: "Finances" }} />
         <Stack.Screen
           name="money/bank-feeds"
-          options={{ title: "Banking" }}
+          options={{ title: "Connected banks" }}
         />
         <Stack.Screen name="money/books" options={{ title: "Books" }} />
         <Stack.Screen name="money/taxes" options={{ title: "Tax" }} />
@@ -56,7 +57,7 @@ export default function SettingsStackLayout() {
         />
         <Stack.Screen
           name="money/chart-of-accounts"
-          options={{ title: "Chart of accounts" }}
+          options={{ title: "Categories" }}
         />
         <Stack.Screen name="money/merchants" options={{ title: "Merchants" }} />
         <Stack.Screen

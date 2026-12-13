@@ -537,6 +537,22 @@ export const userProfile = pgTable("user_profile", {
 
 export type UserProfile = typeof userProfile.$inferSelect;
 
+// Per-user Coder agent behavior settings (kept off Better Auth's user table so
+// un-migrated deploys never break session reads).
+export const userCoderSettings = pgTable("user_coder_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  modelMode: text("model_mode").notNull().default("auto"),
+  prMode: text("pr_mode").notNull().default("draft"),
+  pushApproval: text("push_approval").notNull().default("ask"),
+  defaultRepo: text("default_repo"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type UserCoderSettings = typeof userCoderSettings.$inferSelect;
+
 export type ProjectStatus =
   | "backlog"
   | "planned"

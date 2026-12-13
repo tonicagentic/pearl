@@ -21,6 +21,7 @@ import { useAuth } from "@/src/auth";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
 import {
   fetchFinanceAccounts,
+  fetchFinancesTransactions,
   fetchMonthSpendSummary,
 } from "@/src/finances-client";
 import { queryKeys } from "@/src/query-client";
@@ -93,6 +94,12 @@ export function HomeMoreView() {
     void queryClient.prefetchQuery({
       queryKey: queryKeys.financesMonth(year, month),
       queryFn: () => fetchMonthSpendSummary({ year, month }),
+      staleTime: FINANCES_PREFETCH_STALE_MS,
+    });
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.financesTransactions("limit=5"),
+      queryFn: () =>
+        fetchFinancesTransactions(new URLSearchParams("limit=5")),
       staleTime: FINANCES_PREFETCH_STALE_MS,
     });
   }, [isAnonymous, queryClient, signedIn]);

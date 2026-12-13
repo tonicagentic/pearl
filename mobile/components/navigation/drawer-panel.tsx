@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { router } from "expo-router";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
+import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import {
   navigateAfterDrawerClose,
   useDrawerSettleHaptic,
@@ -16,13 +17,10 @@ import {
   DrawerNavHeader,
   useDrawerNavHeaderInset,
 } from "@/components/navigation/drawer-nav-header";
-import { DrawerPrimaryLinks } from "@/components/navigation/drawer-primary-links";
 import {
   DRAWER_EDGE,
   DrawerSectionLabel,
 } from "@/components/navigation/drawer-rows";
-import { setHomeOverviewPage } from "@/components/home/home-overview-context";
-import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
@@ -34,7 +32,7 @@ type DrawerPanelNav = {
 };
 
 /**
- * ChatGPT-style drawer: frosted header over scrolling nav + recent quick chats.
+ * ChatGPT-style drawer: frosted header over recent chats and footer actions.
  */
 export function DrawerPanel({
   navigation,
@@ -80,17 +78,6 @@ export function DrawerPanel({
     [closeDrawer],
   );
 
-  const openOverviewPage = useCallback(
-    (page: HomeOverviewPage) => {
-      notifyChatSelectedFromDrawer({ tab: "pearl" });
-      // Clear any open thread so the tab (New chat / Jobs / Goals) shows.
-      newChat();
-      setHomeOverviewPage(page, "tap");
-      navigateAfterDrawerClose(closeDrawer, "/");
-    },
-    [closeDrawer, newChat, notifyChatSelectedFromDrawer],
-  );
-
   // Footer Chat pill: empty-home compose (New Chat title + keyboard).
   const openNewChat = useCallback(() => {
     if (isAnonymous) {
@@ -121,12 +108,8 @@ export function DrawerPanel({
   }, [go]);
 
   const scrollingHeader = (
-    <View className="gap-px pb-1" style={{ paddingHorizontal: DRAWER_EDGE }}>
-      <DrawerPrimaryLinks
-        onOpenOverviewPage={openOverviewPage}
-        onOpenRoute={go}
-      />
-      <DrawerSectionLabel>Recent chats</DrawerSectionLabel>
+    <View className="pb-1" style={{ paddingHorizontal: DRAWER_EDGE }}>
+      <DrawerSectionLabel>Recents</DrawerSectionLabel>
     </View>
   );
 

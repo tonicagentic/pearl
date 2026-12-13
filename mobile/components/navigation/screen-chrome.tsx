@@ -35,6 +35,7 @@ export type ScreenChromeMenuItem = {
   readonly systemImage?: ToolbarSymbol;
   readonly onPress: () => void;
   readonly destructive?: boolean;
+  readonly isOn?: boolean;
   readonly hidden?: boolean;
 };
 
@@ -441,6 +442,7 @@ export function ScreenChrome({
                         key={item.label}
                         icon={item.systemImage}
                         destructive={item.destructive}
+                        isOn={item.isOn}
                         onPress={item.onPress}
                       >
                         {item.label}
