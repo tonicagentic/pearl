@@ -108,8 +108,10 @@ function useStickyActivity(
   live: boolean,
 ): string | undefined {
   const [last, setLast] = useState<string | undefined>(undefined);
-  if (live && activity && activity.length > 0) {
+  if (live && activity && activity.length > 0 && activity !== last) {
     setLast(activity);
+  } else if (!live && last !== undefined) {
+    setLast(undefined);
   }
   if (!live) return undefined;
   return activity && activity.length > 0 ? activity : last;
