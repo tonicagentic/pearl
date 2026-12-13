@@ -257,7 +257,7 @@ function StepRow({
           expandable ? { top: 8, bottom: 8, left: 4, right: 4 } : undefined
         }
       >
-        {elapsed !== undefined ? (
+        {elapsed !== undefined && !isReasoningVerb(verb) ? (
           <Text
             variant="body"
             className={cn(threadMetaCall, "shrink-0 tabular-nums")}
@@ -278,11 +278,15 @@ function StepRow({
             active={false}
             variant="body"
             className={cn(
-              elapsed !== undefined ? threadMetaDetail : threadMetaCall,
+              elapsed !== undefined && !isReasoningVerb(verb)
+                ? threadMetaDetail
+                : threadMetaCall,
               "shrink-0",
             )}
           >
-            {verb}
+            {elapsed !== undefined && isReasoningVerb(verb)
+              ? `Thought for ${elapsed}`
+              : verb}
           </ShimmerLabel>
         )}
         {showChip ? (
@@ -414,12 +418,12 @@ export function ToolTimeline({
       className="w-full"
     >
       <Pressable
-        className="min-h-6 flex-row items-center gap-1.5 py-0.5"
+        className="min-h-6 w-full flex-row items-center gap-1.5 py-0.5"
         accessibilityState={{ expanded: open }}
         onPress={() => onOpenChange(!open)}
         hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       >
-        <View className="min-w-0 flex-row flex-nowrap items-center gap-x-1.5">
+        <View className="min-w-0 flex-1 flex-row flex-nowrap items-center gap-x-1.5">
           {elapsed ? (
             <Text
               variant="body"

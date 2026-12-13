@@ -29,10 +29,10 @@ const { QUICK_PATH_MODEL_HISTORY_TURNS_SLOW } = await import(
   "../lib/pearl-lane.ts"
 );
 
-test("quick-path-ui exports connecting labels and 2s late constant", () => {
+test("quick-path-ui exports connecting labels and 7s late constant", () => {
   assert.equal(QUICK_CONNECTING_LABEL, "Thinking…");
   assert.equal(QUICK_STILL_CONNECTING_LABEL, "Still connecting…");
-  assert.equal(QUICK_CONNECTING_LATE_MS, 2000);
+  assert.equal(QUICK_CONNECTING_LATE_MS, 7000);
   assert.equal(QUICK_PATH_MODEL_HISTORY_TURNS_SLOW, 12);
 });
 
@@ -119,4 +119,25 @@ test("connecting-late watch does not override concrete mail/calendar labels", as
   await new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal(getWaitingLabel(), "Checking your mail");
   cancelConnectingLateWatch();
+});
+
+test("noteConnectingFirstSignal clears Still connecting… even after late timer fired", async () => {
+  const sessionA = { id: "chat-a" };
+  const sessionB = { id: "chat-b" };
+  setWaitingLabel(PLANNING_NEXT_MOVES_LABEL, sessionA);
+  setWaitingLabel(PLANNING_NEXT_MOVES_LABEL, sessionB);
+
+  beginConnectingLateWatch(undefined, 15, sessionA);
+  beginConnectingLateWatch(undefined, 15, sessionB);
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(getWaitingLabel(sessionA), QUICK_STILL_CONNECTING_LABEL);
+  assert.equal(getWaitingLabel(sessionB), QUICK_STILL_CONNECTING_LABEL);
+
+  // First signal on A clears A without affecting B.
+  noteConnectingFirstSignal(sessionA);
+  assert.equal(getWaitingLabel(sessionA), PLANNING_NEXT_MOVES_LABEL);
+  assert.equal(getWaitingLabel(sessionB), QUICK_STILL_CONNECTING_LABEL);
+
+  cancelConnectingLateWatch(sessionA);
+  cancelConnectingLateWatch(sessionB);
 });

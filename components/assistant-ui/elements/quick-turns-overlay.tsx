@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
+import { InlineSpecMarkdown } from "@/components/json-render/chat-json-render";
 import { useOptionalQuickPath } from "@/components/assistant-ui/elements/quick-path-context";
 import { messageEnter } from "@/components/assistant-ui/elements/surfaces";
+import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
 import type { QuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 import type {
   QuickJobHandoffProposal,
@@ -297,9 +298,15 @@ export function QuickTurnsOverlay() {
           <div
             key={turn.id}
             data-role="assistant"
-            className={cn(messageEnter, "px-2 text-[15px] leading-6")}
+            className="px-2 text-[15px] leading-6"
           >
-            <MarkdownContent text={turn.text} />
+            <InlineSpecMarkdown
+              text={turn.text}
+              streaming={false}
+              running={false}
+              revealKey={`quick:${turn.id}`}
+              onReply={handleContinue}
+            />
             {isLatestAssistant &&
             turn.connectionPrompts &&
             turn.connectionPrompts.length > 0 ? (
@@ -328,9 +335,15 @@ export function QuickTurnsOverlay() {
       {isStreaming && streamingText ? (
         <div
           data-role="assistant"
-          className={cn(messageEnter, "px-2 text-[15px] leading-6")}
+          className="px-2 text-[15px] leading-6"
         >
-          <MarkdownContent text={streamingText} />
+          <InlineSpecMarkdown
+            text={streamingText}
+            streaming
+            running
+            revealKey={`quick:live:${turns.length}`}
+            onReply={handleContinue}
+          />
           {streamingConnectionPrompts.length > 0 ? (
             <div className="flex flex-col gap-2">
               {streamingConnectionPrompts.map((prompt) => (
@@ -351,8 +364,8 @@ export function QuickTurnsOverlay() {
         </div>
       ) : null}
       {isStreaming && !streamingText ? (
-        <div className="text-muted-foreground px-2 text-sm">
-          {toolStatus ?? connectingLabel}
+        <div className="px-2">
+          <ThinkingIndicator label={toolStatus ?? connectingLabel} />
         </div>
       ) : null}
     </div>

@@ -2,8 +2,8 @@
 
 export const QUICK_CONNECTING_LABEL = "Thinking…";
 export const QUICK_STILL_CONNECTING_LABEL = "Still connecting…";
-/** Wall-clock wait before upgrading Thinking… → Still connecting… */
-export const QUICK_CONNECTING_LATE_MS = 2000;
+/** Wall-clock wait before upgrading Thinking… → Still connecting… on stalled transport. */
+export const QUICK_CONNECTING_LATE_MS = 7000;
 
 /**
  * Schedule a late connecting label. Call `cancel` on first delta/tool/settle.

@@ -59,6 +59,7 @@ type QuickPathContextValue = {
   readonly isStreaming: boolean;
   readonly setTurns: (turns: readonly QuickTurn[]) => void;
   readonly clearTurns: () => void;
+  readonly cancelQuickStream: () => void;
   /**
    * Attempt the session-free quick path. Returns:
    * - answered: reply saved; do not send to eve
@@ -94,12 +95,28 @@ export function QuickPathProvider({
   const [toolStatus, setToolStatus] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [connectingLate, setConnectingLate] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const cancelConnectingLateRef = useRef<(() => void) | null>(null);
   const clearConnectingLate = useCallback(() => {
     cancelConnectingLateRef.current?.();
     cancelConnectingLateRef.current = null;
     setConnectingLate(false);
   }, []);
+  const cancelQuickStream = useCallback(() => {
+    const controller = abortControllerRef.current;
+    if (controller && !controller.signal.aborted) {
+      controller.abort();
+    }
+    abortControllerRef.current = null;
+    textCoalescerRef.current?.flushNow();
+    clearConnectingLate();
+    setIsStreaming(false);
+    setStreamingText("");
+    setStreamingConnectionPrompts([]);
+    setStreamingJobHandoff(null);
+    setStreamingStartedSession(null);
+    setToolStatus(null);
+  }, [clearConnectingLate]);
   const textCoalescerRef = useRef<TextDeltaCoalescer | null>(null);
   if (!textCoalescerRef.current) {
     textCoalescerRef.current = new TextDeltaCoalescer((delta) => {
@@ -171,10 +188,13 @@ export function QuickPathProvider({
         text,
       };
       setTurnsState((current) => [...current, optimisticUser]);
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
       try {
         const response = await fetch("/api/chat/quick", {
           method: "POST",
           credentials: "include",
+          signal: controller.signal,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             chatId: send.chatId || null,
@@ -182,6 +202,7 @@ export function QuickPathProvider({
             ...(pinned ? { model: selectedModel } : {}),
           }),
         });
+        clearConnectingLate();
 
         if (response.status === 409) {
           textCoalescerRef.current?.flushNow();
@@ -255,19 +276,27 @@ export function QuickPathProvider({
           router.push(sessionToOpen.href);
         }
         return "answered";
-      } catch {
+      } catch (cause) {
         textCoalescerRef.current?.flushNow();
         clearConnectingLate();
-        setTurnsState((current) =>
-          current.filter((turn) => turn.id !== optimisticUser.id),
-        );
+        const aborted =
+          controller.signal.aborted ||
+          (cause instanceof DOMException && cause.name === "AbortError");
+        if (!aborted) {
+          setTurnsState((current) =>
+            current.filter((turn) => turn.id !== optimisticUser.id),
+          );
+        }
         setStreamingText("");
         setStreamingConnectionPrompts([]);
         setStreamingJobHandoff(null);
         setStreamingStartedSession(null);
         setToolStatus(null);
-        return "error";
+        return aborted ? "answered" : "error";
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         clearConnectingLate();
         setIsStreaming(false);
       }
@@ -291,6 +320,7 @@ export function QuickPathProvider({
       isStreaming,
       setTurns,
       clearTurns,
+      cancelQuickStream,
       tryQuickSend,
     }),
     [
@@ -304,6 +334,7 @@ export function QuickPathProvider({
       isStreaming,
       setTurns,
       clearTurns,
+      cancelQuickStream,
       tryQuickSend,
     ],
   );

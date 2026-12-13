@@ -14,8 +14,8 @@ import {
 
 export { extractPartialArgString };
 
-/** Minimum visible hold before the next swap — matches `--think-hold`. */
-export const THINKING_STATE_DWELL_MS = 2000;
+/** Minimum visible hold before the next swap — responsive multi-tool cadence. */
+export const THINKING_STATE_DWELL_MS = 900;
 /** Live reasoning status (no ellipsis). */
 export const DEFAULT_THINKING_LABEL = "Thinking";
 /**
@@ -23,6 +23,7 @@ export const DEFAULT_THINKING_LABEL = "Thinking";
  * Cursor's "Planning next moves" (pre-content and inter-tool gaps).
  */
 export const PLANNING_NEXT_MOVES_LABEL = "Planning next moves";
+const STILL_CONNECTING_LABEL = "Still connecting…";
 
 export type ThinkingStatusType =
   | "running"
@@ -89,6 +90,15 @@ export type DeriveLiveThinkingStateInput = {
    * call.progress do not flash during a return to a long thread.
    */
   readonly catchingUp?: boolean;
+  /**
+   * Transport phase from `waiting-label.ts` (`idle | sending | stalled | connected`).
+   * Keeps "Still connecting…" strictly scoped to unacknowledged pre-content waits.
+   */
+  readonly transportPhase?: "idle" | "sending" | "stalled" | "connected";
+  /**
+   * When true, show calm "Thinking" during pre-content instead of an empty void.
+   */
+  readonly showPreContentFallback?: boolean;
 };
 
 export type LiveThinkingState = {
@@ -388,14 +398,51 @@ function latestTaskLabel(events: readonly ThinkingStreamEvent[]): string | undef
 }
 
 /**
+ * Slice only events after the latest `turn.settled` / `session.ended` boundary
+ * so live status derivation is O(current turn) instead of scanning full history.
+ */
+function currentTurnEvents(
+  events: readonly ThinkingStreamEvent[],
+): readonly ThinkingStreamEvent[] {
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const type = events[i]?.type;
+    if (type === "turn.settled" || type === "session.ended") {
+      return i === events.length - 1 ? [] : events.slice(i + 1);
+    }
+  }
+  return events;
+}
+
+/**
  * Opaque pre-content waits stay quiet — no "Planning next moves" line.
  * Concrete send labels (mail/calendar/weather/…) still surface.
+ * "Still connecting…" is only permitted when transport has not yet connected
+ * and no visible work has arrived for this turn.
  */
-function resolvePreContentLabel(waitingLabel: string): string | undefined {
+function resolvePreContentLabel(
+  waitingLabel: string,
+  options: {
+    readonly allowStillConnecting: boolean;
+    readonly fallbackThinking: boolean;
+  },
+): string | undefined {
   const trimmed = waitingLabel.trim();
-  if (!trimmed) return undefined;
-  if (trimmed === DEFAULT_THINKING_LABEL) return undefined;
-  if (trimmed === PLANNING_NEXT_MOVES_LABEL) return undefined;
+  if (trimmed === STILL_CONNECTING_LABEL) {
+    return options.allowStillConnecting
+      ? STILL_CONNECTING_LABEL
+      : options.fallbackThinking
+        ? DEFAULT_THINKING_LABEL
+        : undefined;
+  }
+  if (!trimmed) {
+    return options.fallbackThinking ? DEFAULT_THINKING_LABEL : undefined;
+  }
+  if (trimmed === DEFAULT_THINKING_LABEL) {
+    return options.fallbackThinking ? DEFAULT_THINKING_LABEL : undefined;
+  }
+  if (trimmed === PLANNING_NEXT_MOVES_LABEL) {
+    return options.fallbackThinking ? DEFAULT_THINKING_LABEL : undefined;
+  }
   return trimmed;
 }
 
@@ -415,6 +462,8 @@ export function deriveLiveThinkingState(
     personWaitLabel,
     answerPhase = false,
     catchingUp = false,
+    transportPhase,
+    showPreContentFallback = false,
   } = input;
 
   if (statusType === "requires-action") {
@@ -437,7 +486,9 @@ export function deriveLiveThinkingState(
     return { phase: "idle", label: undefined };
   }
 
-  const open = latestOpenInteraction(events);
+  const turnEvents = currentTurnEvents(events);
+
+  const open = latestOpenInteraction(turnEvents);
   if (open || personWaitLabel) {
     if (open?.request?.kind === "sign-in") {
       return { phase: "person-wait", label: personWaitLabel ?? "Sign in to continue" };
@@ -451,22 +502,25 @@ export function deriveLiveThinkingState(
     };
   }
 
-  if (hasOpenCompaction(events)) {
+  if (hasOpenCompaction(turnEvents)) {
     return { phase: "compaction", label: "Summarizing earlier context" };
   }
 
-  if (hasPendingModelRetry(events)) {
+  if (hasPendingModelRetry(turnEvents)) {
     return { phase: "retry", label: "Retrying model" };
   }
 
   // Subagent chrome lives on the in-transcript task row ("Waiting for
   // subagent" + live activity). Keep the bottom/top status line quiet so the
   // child's tool labels are not repeated here.
-  if (activeChildLabel(agents) !== undefined || latestTaskLabel(events) !== undefined) {
+  if (
+    activeChildLabel(agents) !== undefined ||
+    latestTaskLabel(turnEvents) !== undefined
+  ) {
     return { phase: "subagent", label: undefined };
   }
 
-  const progress = latestCallProgressLabel(events);
+  const progress = latestCallProgressLabel(turnEvents);
   if (progress) {
     return { phase: "tool", label: progress };
   }
@@ -481,20 +535,36 @@ export function deriveLiveThinkingState(
     return { phase: "reasoning", label: reasoning };
   }
 
-  // Pre-content / inter-tool gap: stay quiet unless the send set a concrete
-  // waiting label (mail, calendar, …). Never show opaque Planning over an
-  // empty bubble, and never over trailing answer text.
+  // Pre-content / inter-tool gap: "Still connecting…" is only allowed when
+  // nothing has arrived yet AND transport is not already connected.
   if (!hasVisibleWork(parts)) {
+    const connected =
+      transportPhase === "connected" ||
+      turnEvents.some(
+        (event) =>
+          event.type === "delivery.consumed" ||
+          event.type === "turn.started" ||
+          event.type === "model.started",
+      );
+    if (transportPhase === "stalled" && !connected) {
+      return { phase: "pre-content", label: STILL_CONNECTING_LABEL };
+    }
     return {
       phase: "pre-content",
-      label: resolvePreContentLabel(waitingLabel),
+      label: resolvePreContentLabel(waitingLabel, {
+        allowStillConnecting: !connected,
+        fallbackThinking: showPreContentFallback,
+      }),
     };
   }
 
   if (!hasActiveLiveWork(parts) && !hasTrailingAnswerContent(parts)) {
     return {
       phase: "pre-content",
-      label: resolvePreContentLabel(waitingLabel),
+      label: resolvePreContentLabel(waitingLabel, {
+        allowStillConnecting: false,
+        fallbackThinking: false,
+      }),
     };
   }
 
@@ -508,6 +578,9 @@ export function deriveLiveThinkingState(
  * While holding, only the latest incoming label is kept in a single `pending`
  * slot — intermediates that arrive while we are behind the stream are
  * skipped. Clearing (`undefined`) is immediate so answer handoff does not wait.
+ *
+ * Call `nextFlushInMs()` after `next()` to schedule a single exact `setTimeout`
+ * instead of polling with `setInterval`.
  */
 export function createThinkingStateDweller({
   dwellMs = THINKING_STATE_DWELL_MS,
@@ -557,6 +630,11 @@ export function createThinkingStateDweller({
       heldAt = t;
       pending = undefined;
       return held;
+    },
+    /** Remaining ms until a queued `pending` label can flush, or `null` if idle. */
+    nextFlushInMs(t = now()): number | null {
+      if (pending === undefined) return null;
+      return Math.max(0, dwellMs - (t - heldAt));
     },
     peek(): string | undefined {
       return held;

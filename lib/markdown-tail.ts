@@ -66,9 +66,16 @@ export function stabilizeStreamingMarkdown(src: string): string {
   if (fenceCount % 2 === 1) {
     s += `\n${fence}`;
   }
-  const ticks = (s.match(/`/g) || []).length;
-  if (ticks % 2 === 1) s += "`";
-  const bolds = (s.match(/\*\*/g) || []).length;
-  if (bolds % 2 === 1) s += "**";
+  // Only balance inline backticks / bold outside fenced code blocks so code
+  // containing odd backticks (e.g. template literals) does not append stray
+  // ticks after the closing fence.
+  const segments = s.split(fence);
+  const trailingText = segments[segments.length - 1] ?? "";
+  if (segments.length % 2 === 1 && trailingText.length > 0) {
+    const ticks = (trailingText.match(/`/g) || []).length;
+    if (ticks % 2 === 1) s += "`";
+    const bolds = (trailingText.match(/\*\*/g) || []).length;
+    if (bolds % 2 === 1) s += "**";
+  }
   return s;
 }

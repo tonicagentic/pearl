@@ -1,4 +1,4 @@
-import { memo, useMemo, type FC } from "react";
+import { Component, memo, useMemo, type FC, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   ActionProvider,
@@ -9,8 +9,48 @@ import {
 import type { Spec } from "@json-render/core";
 import { useAui, useAuiState } from "@assistant-ui/react-native";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
+import { Text } from "@/components/ui/text";
 import { parseInlineSpec } from "../../../lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
+
+class SpecErrorBoundary extends Component<
+  { readonly children: ReactNode },
+  { readonly failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <View
+          accessibilityRole="text"
+          className="border-border/60 bg-muted/20 my-1 rounded-xl border px-3.5 py-2.5"
+        >
+          <Text variant="secondary" tone="muted">
+            Couldn&apos;t display this card.
+          </Text>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const SpecSkeleton: FC = () => (
+  <View
+    accessibilityRole="progressbar"
+    accessibilityLabel="Loading card"
+    className="border-border/50 bg-muted/20 my-1 gap-2.5 rounded-xl border px-3.5 py-3"
+  >
+    <View className="bg-muted-foreground/15 h-4 w-1/3 rounded" />
+    <View className="bg-muted-foreground/10 h-3 w-3/4 rounded" />
+    <View className="bg-muted-foreground/10 h-3 w-1/2 rounded" />
+  </View>
+);
 
 const SpecBlock: FC<{
   readonly spec: Spec;
@@ -20,36 +60,48 @@ const SpecBlock: FC<{
   const handlers = useMemo(
     () => ({
       reply: async (params: Record<string, unknown>) => {
+        if (loading) return;
         const message =
           typeof params.message === "string" ? params.message.trim() : "";
         if (message) onReply(message);
       },
     }),
-    [onReply],
+    [loading, onReply],
   );
 
+  const hasRootElement = Boolean(spec.root && spec.elements[spec.root]);
+  if (!hasRootElement) {
+    return loading ? <SpecSkeleton /> : null;
+  }
+
   return (
-    <View className="my-1 max-w-full">
-      <StateProvider initialState={spec.state ?? {}}>
-        <VisibilityProvider>
-          <ActionProvider handlers={handlers}>
-            <Renderer
-              spec={spec}
-              registry={chatRegistry}
-              includeStandard={false}
-              loading={loading}
-              fallback={() => null}
-            />
-          </ActionProvider>
-        </VisibilityProvider>
-      </StateProvider>
+    <View
+      className="my-1 max-w-full"
+      accessibilityState={{ busy: loading }}
+    >
+      <SpecErrorBoundary>
+        <StateProvider initialState={spec.state ?? {}}>
+          <VisibilityProvider>
+            <ActionProvider handlers={handlers}>
+              <Renderer
+                spec={spec}
+                registry={chatRegistry}
+                includeStandard={false}
+                loading={loading}
+                fallback={() => null}
+              />
+            </ActionProvider>
+          </VisibilityProvider>
+        </StateProvider>
+      </SpecErrorBoundary>
     </View>
   );
 };
 
 /**
- * Assistant text part that may embed an inline json-render spec.
- * Falls back to MarkdownText when there is no UI.
+ * Assistant text part that may embed one or more inline json-render specs.
+ * Falls back to MarkdownText when there is no UI, and renders a calm card
+ * skeleton while a ```spec fence streams before `/root` resolves.
  */
 export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   const aui = useAui();
@@ -94,7 +146,7 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
     [text, messageRunning],
   );
 
-  if (!parsed.hasSpec || !parsed.spec) {
+  if (!parsed.hasSpec && !parsed.specPending) {
     return (
       <MarkdownText
         type="text"
@@ -115,15 +167,22 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
               key={`text-${index}`}
               type="text"
               text={segment.text}
-              status={textStatus}
+              status={
+                index === parsed.segments.length - 1
+                  ? textStatus
+                  : ({ type: "complete" } as const)
+              }
               revealKey={`${revealKey}:${index}`}
             />
           );
         }
+        if (segment.type === "spec-pending") {
+          return <SpecSkeleton key={`spec-pending-${index}`} />;
+        }
         return (
           <SpecBlock
-            key="spec"
-            spec={parsed.spec!}
+            key={`spec-${index}`}
+            spec={segment.spec}
             loading={messageRunning}
             onReply={(message) => {
               aui.thread.append(message);

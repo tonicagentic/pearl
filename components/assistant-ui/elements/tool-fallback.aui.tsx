@@ -24,6 +24,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { statusLabelForTool } from "@/lib/thread-activity";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -141,11 +142,15 @@ function ToolFallbackTrigger({
     status?.type === "incomplete" && status.reason === "cancelled";
 
   const Icon = statusIconMap[statusType];
-  const label = isCancelled
-    ? `Cancelled ${toolName}`
-    : isRunning
-      ? `Running ${toolName}`
-      : toolName;
+  const friendlyName = statusLabelForTool(
+    {
+      type: "tool-call",
+      toolName,
+      status,
+    },
+    { live: isRunning },
+  );
+  const label = isCancelled ? `Cancelled ${friendlyName}` : friendlyName;
 
   return (
     <CollapsibleTrigger

@@ -391,23 +391,26 @@ export const ShimmerLabel: FC<TextProps & { active?: boolean }> = ({
     );
   }
 
-  const w = Math.max(size.width, 1);
+  const w = Math.max(size.width + 4, 1);
   const h = Math.max(size.height, 1);
 
   // CSS recipe: base glyphs always paint; ::before is only the clipped highlight.
   // Keep the Text in-flow so thinking never collapses to an empty MaskedView.
+  // Add a +4px width cushion on MaskedView so iOS CoreText sub-pixel glyph
+  // overhang never ellipsizes the final character inside the mask layer.
   return (
     <View
       accessibilityRole="text"
       accessible
       accessibilityLabel={label}
-      className="shrink-0"
+      className="min-w-0 flex-shrink"
       collapsable={false}
     >
       <Text
         className={cn("aui-shimmer-label", className)}
         style={[{ color: base }, style]}
         numberOfLines={numberOfLines}
+        ellipsizeMode="tail"
         onLayout={onMaskLayout}
         {...props}
       >
@@ -420,15 +423,16 @@ export const ShimmerLabel: FC<TextProps & { active?: boolean }> = ({
             position: "absolute",
             left: 0,
             top: 0,
-            width: size.width,
-            height: size.height,
+            width: w,
+            height: h,
           }}
           maskElement={
-            <View style={{ backgroundColor: "transparent" }}>
+            <View style={{ backgroundColor: "transparent", width: w }}>
               <Text
                 className={cn("aui-shimmer-label", className)}
                 style={[style, { color: "#000" }]}
                 numberOfLines={numberOfLines}
+                ellipsizeMode="tail"
                 {...props}
               >
                 {label}
@@ -602,15 +606,13 @@ export function ThinkingStatesLabel({
   const activeRef = useRef<0 | 1>(0);
   const [slots, setSlots] = useState<[string, string]>([label, label]);
   const currentRef = useRef(label);
-  const widthTargetRef = useRef(0);
 
   // First paint starts planted below (same as a swap enter) so the initial
-  // Planning next moves / Thinking status rises in instead of popping.
+  // Thinking status rises in instead of popping.
   const opacity0 = useSharedValue(motion ? 0 : 1);
   const y0 = useSharedValue(motion ? THINK_SWAP_Y : 0);
   const opacity1 = useSharedValue(0);
   const y1 = useSharedValue(THINK_SWAP_Y);
-  const widthSv = useSharedValue(0);
 
   const runEnter = useCallback(
     (slot: 0 | 1) => {
@@ -699,24 +701,6 @@ export function ThinkingStatesLabel({
     return () => clearTimeout(timer);
   }, [label, motion, opacity0, opacity1, runSwap, y0, y1]);
 
-  const onMeasure = useCallback(
-    (event: LayoutChangeEvent) => {
-      const nextWidth = Math.ceil(event.nativeEvent.layout.width);
-      if (nextWidth <= 0 || nextWidth === widthTargetRef.current) return;
-      const prevWidth = widthTargetRef.current;
-      // Snap wider so streaming tool chips never clip mid-word; ease shrinks.
-      const animate = prevWidth > 0 && motion && nextWidth < prevWidth;
-      widthTargetRef.current = nextWidth;
-      cancelAnimation(widthSv);
-      if (!animate) {
-        widthSv.value = nextWidth;
-        return;
-      }
-      widthSv.value = withTiming(nextWidth, thinkSwapTiming);
-    },
-    [motion, widthSv],
-  );
-
   const layer0Style = useAnimatedStyle(() => ({
     opacity: opacity0.value,
     transform: [{ translateY: y0.value }],
@@ -725,9 +709,6 @@ export function ThinkingStatesLabel({
     opacity: opacity1.value,
     transform: [{ translateY: y1.value }],
   }));
-  const boxStyle = useAnimatedStyle(() =>
-    widthSv.value > 0 ? { width: widthSv.value } : ({} as { width?: number }),
-  );
 
   if (!motion) {
     return (
@@ -747,76 +728,63 @@ export function ThinkingStatesLabel({
   const layerPos = {
     position: "absolute" as const,
     left: 0,
+    right: 0,
     top: 0,
   };
 
   return (
     <View className={cn("relative min-w-0 flex-shrink", className)}>
-      {/* Intrinsic sizer lives OUTSIDE the clipped width box — measuring
-          inside overflow+fixed width locked streaming chips at the first
-          short width ("Searching p"). */}
+      {/* In-flow invisible sizer sizes naturally to the live label (up to the
+          parent row width) without locking a stale pixel width box that traps
+          longer swapped labels behind an ellipsis. */}
       <View
+        style={{ opacity: 0 }}
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={{ position: "absolute", opacity: 0, left: 0, top: 0 }}
-        onLayout={onMeasure}
+      >
+        <Text
+          variant="body"
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          className={textClassName}
+        >
+          {label}
+        </Text>
+      </View>
+      <Reanimated.View
+        pointerEvents={active === 0 ? "auto" : "none"}
+        style={[layer0Style, layerPos]}
+        accessibilityElementsHidden={active !== 0}
+        importantForAccessibility={
+          active === 0 ? "yes" : "no-hide-descendants"
+        }
       >
         <ShimmerLabel
-          active={false}
+          active={shimmer && active === 0}
           variant="body"
           numberOfLines={1}
           className={textClassName}
         >
-          {label}
+          {slots[0]}
         </ShimmerLabel>
-      </View>
-      <Reanimated.View className="overflow-hidden" style={boxStyle}>
-        {/* In-flow height spacer (opacity 0); width comes from boxStyle. */}
-        <View style={{ opacity: 0 }} pointerEvents="none">
-          <ShimmerLabel
-            active={false}
-            variant="body"
-            numberOfLines={1}
-            className={textClassName}
-          >
-            {slots[active]}
-          </ShimmerLabel>
-        </View>
-        <Reanimated.View
-          pointerEvents={active === 0 ? "auto" : "none"}
-          style={[layer0Style, layerPos]}
-          accessibilityElementsHidden={active !== 0}
-          importantForAccessibility={
-            active === 0 ? "yes" : "no-hide-descendants"
-          }
+      </Reanimated.View>
+      <Reanimated.View
+        pointerEvents={active === 1 ? "auto" : "none"}
+        style={[layer1Style, layerPos]}
+        accessibilityElementsHidden={active !== 1}
+        importantForAccessibility={
+          active === 1 ? "yes" : "no-hide-descendants"
+        }
+      >
+        <ShimmerLabel
+          active={shimmer && active === 1}
+          variant="body"
+          numberOfLines={1}
+          className={textClassName}
         >
-          <ShimmerLabel
-            active={shimmer && active === 0}
-            variant="body"
-            numberOfLines={1}
-            className={textClassName}
-          >
-            {slots[0]}
-          </ShimmerLabel>
-        </Reanimated.View>
-        <Reanimated.View
-          pointerEvents={active === 1 ? "auto" : "none"}
-          style={[layer1Style, layerPos]}
-          accessibilityElementsHidden={active !== 1}
-          importantForAccessibility={
-            active === 1 ? "yes" : "no-hide-descendants"
-          }
-        >
-          <ShimmerLabel
-            active={shimmer && active === 1}
-            variant="body"
-            numberOfLines={1}
-            className={textClassName}
-          >
-            {slots[1]}
-          </ShimmerLabel>
-        </Reanimated.View>
+          {slots[1]}
+        </ShimmerLabel>
       </Reanimated.View>
     </View>
   );

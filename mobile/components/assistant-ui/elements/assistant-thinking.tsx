@@ -1,5 +1,12 @@
 import { useAuiState } from "@assistant-ui/react-native";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
 import {
@@ -14,6 +21,7 @@ import { useActiveChat } from "@/src/chat-context";
 import { useEveEvents } from "@/src/chat/eve-events";
 import { pendingWaitLabel } from "@/src/message-projection";
 import {
+  getTransportPhase,
   getWaitingLabel,
   subscribeWaitingLabel,
 } from "../../../../lib/waiting-label";
@@ -38,14 +46,36 @@ export function AssistantThinking() {
   const { store } = useActiveChat();
   const events = useEveEvents();
   const agents = conversation.agents;
+  const subscribeWaiting = useCallback(
+    (listener: () => void) => subscribeWaitingLabel(listener, store),
+    [store],
+  );
+  const readWaitingLabel = useCallback(() => getWaitingLabel(store), [store]);
+  const readTransportPhase = useCallback(
+    () => getTransportPhase(store),
+    [store],
+  );
   const waitingLabel = useSyncExternalStore(
-    subscribeWaitingLabel,
-    getWaitingLabel,
-    getWaitingLabel,
+    subscribeWaiting,
+    readWaitingLabel,
+    readWaitingLabel,
+  );
+  const transportPhase = useSyncExternalStore(
+    subscribeWaiting,
+    readTransportPhase,
+    readTransportPhase,
+  );
+  const subscribeStore = useCallback(
+    (listener: () => void) => store.subscribe(listener),
+    [store],
+  );
+  const readCatchingUp = useCallback(
+    () => store.snapshot.status === "resuming",
+    [store],
   );
   const catchingUp = useSyncExternalStore(
-    (listener) => store.subscribe(listener),
-    () => store.snapshot.status === "resuming",
+    subscribeStore,
+    readCatchingUp,
     () => false,
   );
 
@@ -96,6 +126,8 @@ export function AssistantThinking() {
         >[0]["agents"],
         statusType,
         waitingLabel,
+        transportPhase,
+        showPreContentFallback: true,
         personWaitLabel: askingQuestions
           ? ASKING_QUESTIONS_LABEL
           : personWaitLabel,
@@ -111,6 +143,7 @@ export function AssistantThinking() {
       parts,
       personWaitLabel,
       statusType,
+      transportPhase,
       waitingLabel,
     ],
   );
@@ -125,12 +158,14 @@ export function AssistantThinking() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- store switch only
   }, [store]);
   useEffect(() => {
-    setLabel(dwellerRef.current.next(derived.label));
-    if (derived.label === undefined) return undefined;
-    const timer = setInterval(() => {
-      setLabel(dwellerRef.current.flush());
-    }, 100);
-    return () => clearInterval(timer);
+    const dweller = dwellerRef.current;
+    setLabel(dweller.next(derived.label));
+    const flushInMs = dweller.nextFlushInMs();
+    if (flushInMs === null) return undefined;
+    const timer = setTimeout(() => {
+      setLabel(dweller.flush());
+    }, flushInMs);
+    return () => clearTimeout(timer);
   }, [derived.label]);
 
   const parkedOnPerson = personWaitLabel != null || askingQuestions;

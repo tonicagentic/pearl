@@ -128,7 +128,7 @@ function StepRow({
           }
         : {})}
     >
-      {elapsed !== undefined ? (
+      {elapsed !== undefined && !isReasoningVerb(verb) ? (
         <span className="text-muted-foreground shrink-0 tabular-nums">
           {formatWorkedFor(elapsed)}
         </span>
@@ -148,12 +148,14 @@ function StepRow({
           active={false}
           className={cn(
             "relative inline-block shrink-0",
-            elapsed !== undefined
+            elapsed !== undefined && !isReasoningVerb(verb)
               ? "text-muted-foreground/55"
               : "text-muted-foreground",
           )}
         >
-          {verb}
+          {elapsed !== undefined && isReasoningVerb(verb)
+            ? `Thought for ${elapsed}`
+            : verb}
         </ShimmerLabel>
       )}
       {/* File chips open the canvas; long commands/patterns truncate. */}

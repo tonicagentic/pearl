@@ -949,7 +949,12 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
  <div className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
             {props.value}
           </div>
- <svg viewBox="0 0 240 72" className="text-foreground h-16 w-full" aria-hidden>
+          <svg
+            viewBox="0 0 240 72"
+            className="text-foreground h-16 w-full"
+            role="img"
+            aria-label={`${props.label}: ${props.value}${props.delta ? ` (${props.delta})` : ""}`}
+          >
             {variant === "bars"
               ? layout.bars.map((bar, index) => (
                   <rect
@@ -1843,13 +1848,14 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
  <div className="text-muted-foreground text-[12px]">{props.date}</div>
           ) : null}
         </div>
- <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           {props.stories.map((story, index) => {
             const image = httpsSrc(story.image);
+            const href = httpsSrc(story.url);
             return (
               <div
                 key={`${story.headline}-${index}`}
- className={cn(
+                className={cn(
                   "gap-2.5",
                   image ? "flex flex-row items-start" : "flex flex-col",
                 )}
@@ -1859,20 +1865,33 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                   <img
                     src={image}
                     alt=""
- className="border-border/50 h-14 w-14 shrink-0 rounded-lg border object-cover"
+                    className="border-border/50 h-14 w-14 shrink-0 rounded-lg border object-cover"
                   />
                 ) : null}
- <div className="flex min-w-0 flex-1 flex-col gap-0.5">
- <div className="text-foreground text-[13.5px] font-medium leading-snug">
-                    {story.headline}
-                  </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  {href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-foreground hover:underline text-[13.5px] font-medium leading-snug"
+                    >
+                      {story.headline}
+                    </a>
+                  ) : (
+                    <div className="text-foreground text-[13.5px] font-medium leading-snug">
+                      {story.headline}
+                    </div>
+                  )}
                   {story.dek ? (
- <div className="text-muted-foreground text-[12.5px] leading-relaxed">
+                    <div className="text-muted-foreground text-[12.5px] leading-relaxed">
                       {story.dek}
                     </div>
                   ) : null}
                   {story.source ? (
- <div className="text-muted-foreground text-[11px]">{story.source}</div>
+                    <div className="text-muted-foreground text-[11px]">
+                      {story.source}
+                    </div>
                   ) : null}
                 </div>
               </div>

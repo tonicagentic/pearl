@@ -177,11 +177,14 @@ export function SessionTimeline() {
       setActiveLabel(header.text);
       return undefined;
     }
-    setActiveLabel(dwellerRef.current.next(derivedLiveHeader) ?? header.text);
-    const timer = window.setInterval(() => {
-      setActiveLabel(dwellerRef.current.flush() ?? header.text);
-    }, 100);
-    return () => window.clearInterval(timer);
+    const dweller = dwellerRef.current;
+    setActiveLabel(dweller.next(derivedLiveHeader) ?? header.text);
+    const flushInMs = dweller.nextFlushInMs();
+    if (flushInMs === null) return undefined;
+    const timer = window.setTimeout(() => {
+      setActiveLabel(dweller.flush() ?? header.text);
+    }, flushInMs);
+    return () => window.clearTimeout(timer);
   }, [derivedLiveHeader, header.text, streaming]);
 
   if (steps.length === 0) return null;

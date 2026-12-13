@@ -23,7 +23,7 @@ import {
 } from "@/components/assistant-ui/elements/ios-keyboard-layout.aui";
 import { AssistantInlineText } from "@/components/json-render/chat-json-render";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
-import { proseFromMessageText } from "../../../../lib/json-render/inline-spec";
+import { copyableTextFromMessageText } from "../../../../lib/json-render/inline-spec";
 import {
   SessionTimelineSegment,
   isTimelineToolCall,
@@ -35,7 +35,6 @@ import { SessionTodoList } from "@/components/assistant-ui/elements/todo-list";
 import { TaskGroup, DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
 import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
-import { TurnElapsedProvider } from "@/components/assistant-ui/elements/turn-elapsed";
 import { MessageSources } from "@/components/assistant-ui/elements/citation";
 import {
   QuoteSelectionProvider,
@@ -1559,43 +1558,41 @@ const AssistantMessage: FC = () => {
         <MessageFileToolClaims />
         {/* 8px stack: timeline meta → answer; sources join the footer with actions. */}
         <View className="aui-assistant-message-content gap-2">
-          <TurnElapsedProvider>
-            {/* Todos sit above interleaved content so the checklist stays
-                visible while the agent works (parity with web placement). */}
-            <SessionTodoList />
-            {blocks.map((block, blockIndex) => {
-              if (block.kind === "timeline") {
-                return (
-                  <SessionTimelineSegment
-                    key={`timeline-${block.indices[0] ?? blockIndex}`}
-                    indices={block.indices}
-                    isLast={blockIndex === lastTimeline}
-                    live={
-                      blockIndex === lastTimeline &&
-                      (lastTimeline === blocks.length - 1 || !answerHasPaintedWord)
-                    }
-                  />
-                );
-              }
+          {/* Todos sit above interleaved content so the checklist stays
+              visible while the agent works (parity with web placement). */}
+          <SessionTodoList />
+          {blocks.map((block, blockIndex) => {
+            if (block.kind === "timeline") {
               return (
-                // No cluster enter here — messageEnter FadeInDown was painting the
-                // whole answer as one rising block and masking streaming-text.
-                <View
-                  key={`content-${block.indices[0] ?? blockIndex}`}
-                  className="gap-2"
-                >
-                  {block.indices.map((index) => (
-                    <MessagePrimitive.PartByIndex
-                      key={index}
-                      index={index}
-                      components={componentsByIndex.get(index)}
-                    />
-                  ))}
-                </View>
+                <SessionTimelineSegment
+                  key={`timeline-${block.indices[0] ?? blockIndex}`}
+                  indices={block.indices}
+                  isLast={blockIndex === lastTimeline}
+                  live={
+                    blockIndex === lastTimeline &&
+                    (lastTimeline === blocks.length - 1 || !answerHasPaintedWord)
+                  }
+                />
               );
-            })}
-            <AssistantThinking />
-          </TurnElapsedProvider>
+            }
+            return (
+              // No cluster enter here — messageEnter FadeInDown was painting the
+              // whole answer as one rising block and masking streaming-text.
+              <View
+                key={`content-${block.indices[0] ?? blockIndex}`}
+                className="gap-2"
+              >
+                {block.indices.map((index) => (
+                  <MessagePrimitive.PartByIndex
+                    key={index}
+                    index={index}
+                    components={componentsByIndex.get(index)}
+                  />
+                ))}
+              </View>
+            );
+          })}
+          <AssistantThinking />
         </View>
         <AssistantMessageFooter />
       </QuoteSelectionProvider>
@@ -1641,7 +1638,7 @@ const assistantActionHitSlop = { top: 8, bottom: 8, left: 8, right: 8 };
 
 const AssistantActionBar: FC = () => {
   const markdown = useAuiState((s) =>
-    proseFromMessageText(
+    copyableTextFromMessageText(
       s.message.parts
         .filter((part) => part.type === "text")
         .map((part) => part.text)

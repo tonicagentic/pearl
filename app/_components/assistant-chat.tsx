@@ -72,7 +72,7 @@ import {
 } from "@/app/_components/remote-agent-selection";
 import { postWebAttention } from "@/lib/attention/web-client";
 import { waitingLabelForText } from "@/lib/pearl-lane";
-import { setWaitingLabel } from "@/lib/waiting-label";
+import { resetWaitingLabel, setWaitingLabel } from "@/lib/waiting-label";
 import {
   QuickPathProvider,
   type QuickPathSendContext,
@@ -493,8 +493,9 @@ function AssistantChatSurfaceInner({
 
   useEffect(() => {
     activeChatIdRef.current = chatId;
-    // Mid-line live overlay belongs to one chat — drop it on switch.
+    // Mid-line live overlay and waiting state belong to one chat — drop on switch.
     clearWebLiveReply();
+    resetWaitingLabel();
   }, [chatId]);
 
   useEffect(() => {
@@ -570,6 +571,7 @@ function AssistantChatSurfaceInner({
       ) {
         flushWebLiveReply();
         clearWebLiveReply();
+        resetWaitingLabel();
       }
 
       const id = activeChatIdRef.current;

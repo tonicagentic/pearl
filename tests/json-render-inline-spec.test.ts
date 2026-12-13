@@ -7,6 +7,7 @@ import {
   isNumericTableColumn,
 } from "../lib/json-render/table.ts";
 import {
+  copyableTextFromMessageText,
   parseInlineSpec,
   proseFromMessageText,
 } from "../lib/json-render/inline-spec.ts";
@@ -117,16 +118,77 @@ describe("parseInlineSpec", () => {
     assert.equal(settled.spec?.elements.main?.type, "Card");
     assert.match(settled.prose, /Done/);
   });
+
+  it("flags specPending while a spec fence streams before /root arrives", () => {
+    const partial = [
+      "Here is your weather:",
+      "```spec",
+      '{"op":"add","path":"/elements/main","value":{"type":"Card"',
+    ].join("\n");
+
+    const streaming = parseInlineSpec(partial, { complete: false });
+    assert.equal(streaming.hasSpec, false);
+    assert.equal(streaming.specPending, true);
+    assert.deepEqual(
+      streaming.segments.map((s) => s.type),
+      ["text", "spec-pending"],
+    );
+    assert.equal(streaming.prose, "Here is your weather:");
+  });
+
+  it("flushes normal trailing prose lines eagerly when streaming", () => {
+    const streaming = parseInlineSpec("First line.\nTrailing sentence in progress", {
+      complete: false,
+    });
+    assert.equal(streaming.hasSpec, false);
+    assert.equal(streaming.specPending, false);
+    assert.match(streaming.prose, /Trailing sentence in progress/);
+  });
+
+  it("compiles multiple fenced specs independently with interleaved prose", () => {
+    const text = [
+      "Intro",
+      "```spec",
+      ROOT_PATCH,
+      CARD_PATCH,
+      "```",
+      "Middle note",
+      "```spec",
+      ROOT_PATCH,
+      CARD_WITH_BAR_PATCH,
+      BAR_PATCH,
+      "```",
+      "Outro",
+    ].join("\n");
+
+    const parsed = parseInlineSpec(text);
+    assert.equal(parsed.hasSpec, true);
+    assert.deepEqual(
+      parsed.segments.map((s) => s.type),
+      ["text", "spec", "text", "spec", "text"],
+    );
+    const specs = parsed.segments.filter((s) => s.type === "spec");
+    assert.equal(specs.length, 2);
+    assert.equal(specs[0]?.spec.elements.main?.props?.title, "Revenue");
+    assert.equal(specs[1]?.spec.elements.main?.props?.title, "Prop 40");
+  });
 });
 
-describe("proseFromMessageText", () => {
-  it("strips fences for clipboard copy", () => {
+describe("proseFromMessageText & copyableTextFromMessageText", () => {
+  it("strips fences for clipboard prose-only copy", () => {
     const prose = proseFromMessageText(
       `Intro\n\`\`\`spec\n${ROOT_PATCH}\n${CARD_PATCH}\n\`\`\`\nOutro`,
     );
     assert.equal(prose.includes("spec"), false);
     assert.match(prose, /Intro/);
     assert.match(prose, /Outro/);
+  });
+
+  it("serializes card content for copyableTextFromMessageText", () => {
+    const copied = copyableTextFromMessageText(
+      `\`\`\`spec\n${ROOT_PATCH}\n${CARD_PATCH}\n\`\`\``,
+    );
+    assert.equal(copied, "Revenue");
   });
 });
 

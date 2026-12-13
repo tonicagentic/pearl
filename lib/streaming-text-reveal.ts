@@ -142,6 +142,16 @@ export function advanceStreamingReveal(
   const ready = tokens.length;
   const previousShown = Math.floor(progress.shown);
 
+  // Idempotent when called repeatedly with the same token count (e.g. React 19
+  // StrictMode double-render or unrelated parent re-render) unless snapped.
+  if (ready === previousShown && progress.tickAt !== 0) {
+    return {
+      shown: ready,
+      fadeFromWord: progress.fadeFromWord,
+      fadeFromChar: progress.fadeFromChar,
+    };
+  }
+
   // Always show the full received buffer — never lag behind the wire.
   progress.shown = ready;
 
@@ -162,6 +172,9 @@ export function advanceStreamingReveal(
       progress.fadeFromWord = ready;
       progress.fadeFromChar = ready > 0 ? (tokens[ready - 1]?.end ?? 0) : 0;
     }
+  } else if (ready < previousShown) {
+    progress.fadeFromWord = ready;
+    progress.fadeFromChar = ready > 0 ? (tokens[ready - 1]?.end ?? 0) : 0;
   }
 
   progress.tickAt = now;

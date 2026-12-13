@@ -337,4 +337,71 @@ describe("createThinkingStateDweller", () => {
     dwell.next("Thinking");
     assert.equal(dwell.next(undefined), undefined);
   });
+
+  it("reports exact nextFlushInMs for single-timeout scheduling", () => {
+    let t = 1_000;
+    const dwell = createThinkingStateDweller({ dwellMs: 900, now: () => t });
+    assert.equal(dwell.next("Thinking"), "Thinking");
+    assert.equal(dwell.nextFlushInMs(), null);
+    t += 200;
+    assert.equal(dwell.next("Searching notes"), "Thinking");
+    assert.equal(dwell.nextFlushInMs(), 700);
+    t += 700;
+    assert.equal(dwell.flush(), "Searching notes");
+    assert.equal(dwell.nextFlushInMs(), null);
+  });
+});
+
+describe("transport phase & turn-bounded event scans", () => {
+  it("never leaks Still connecting… after connected or between settled tools", () => {
+    assert.equal(
+      deriveLiveThinkingState({
+        statusType: "running",
+        waitingLabel: "Still connecting…",
+        transportPhase: "connected",
+        parts: [],
+      }).label,
+      undefined,
+    );
+
+    assert.equal(
+      deriveLiveThinkingState({
+        statusType: "running",
+        waitingLabel: "Still connecting…",
+        parts: [
+          {
+            type: "tool-call",
+            toolName: "web_search",
+            status: { type: "complete" },
+          },
+        ],
+      }).label,
+      undefined,
+    );
+  });
+
+  it("shows Thinking pre-content when showPreContentFallback is enabled", () => {
+    assert.equal(
+      deriveLiveThinkingState({
+        statusType: "running",
+        showPreContentFallback: true,
+        parts: [],
+      }).label,
+      "Thinking",
+    );
+  });
+
+  it("ignores stale call.progress events from prior settled turns", () => {
+    const state = deriveLiveThinkingState({
+      statusType: "running",
+      events: [
+        { type: "call.progress", data: { callId: "old", label: "Old turn" } },
+        { type: "turn.settled" },
+        { type: "turn.started" },
+      ],
+      parts: [],
+    });
+    assert.equal(state.phase, "pre-content");
+    assert.equal(state.label, undefined);
+  });
 });

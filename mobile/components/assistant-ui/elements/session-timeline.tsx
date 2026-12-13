@@ -228,11 +228,14 @@ export const SessionTimelineSegment: FC<{
       setActiveLabel(header.text);
       return undefined;
     }
-    setActiveLabel(dwellerRef.current.next(derivedLiveHeader) ?? header.text);
-    const timer = setInterval(() => {
-      setActiveLabel(dwellerRef.current.flush() ?? header.text);
-    }, 100);
-    return () => clearInterval(timer);
+    const dweller = dwellerRef.current;
+    setActiveLabel(dweller.next(derivedLiveHeader) ?? header.text);
+    const flushInMs = dweller.nextFlushInMs();
+    if (flushInMs === null) return undefined;
+    const timer = setTimeout(() => {
+      setActiveLabel(dweller.flush() ?? header.text);
+    }, flushInMs);
+    return () => clearTimeout(timer);
   }, [derivedLiveHeader, header.text, showLive]);
 
   const motion = useMotion();

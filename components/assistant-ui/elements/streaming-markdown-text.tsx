@@ -1,13 +1,9 @@
 "use client";
 
-import { memo, useMemo, useSyncExternalStore } from "react";
+import { memo, useId, useMemo, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/react";
 
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
-import {
-  STREAMING_TEXT_STYLES,
-  StreamingTextCursorMark,
-} from "@/components/StreamingText";
 import {
   getWebLiveReplyParts,
   getWebLiveReplyVersion,
@@ -20,7 +16,7 @@ import {
 import { useStreamingReveal } from "@/lib/streaming-text-reveal";
 import { cn } from "@/lib/utils";
 
-function useLivePartText(partId: string | undefined): string {
+export function useLivePartText(partId: string | undefined): string {
   const version = useSyncExternalStore(
     subscribeWebLiveReply,
     getWebLiveReplyVersion,
@@ -38,9 +34,9 @@ function useLivePartText(partId: string | undefined): string {
 
 /**
  * Assistant reply with Pearl's full markdown renderer. Shows the full
- * received buffer immediately (optional tip fade). History that mounts
- * complete shows at once — no replay. Mid-line live deltas paint via the
- * web live-reply buffer ahead of eve's endOfLine snapshot.
+ * received buffer immediately. History that mounts complete shows at once —
+ * no replay. Mid-line live deltas paint via the web live-reply buffer ahead
+ * of eve's endOfLine snapshot.
  */
 export const StreamingMarkdownText = memo(function StreamingMarkdownText({
   className,
@@ -79,92 +75,60 @@ export const StreamingMarkdownText = memo(function StreamingMarkdownText({
 
   const liveText = useLivePartText(partId);
   // Prefer the longer of snapshot text vs mid-line live buffer.
-  const text =
-    liveText.length > partText.length ? liveText : partText;
-
-  const { visibleText, writing, fadeFromWord, tokens, visibleCount } =
-    useStreamingReveal(text, streaming, undefined, revealKey);
-
-  const settledSource =
-    streaming &&
-    visibleCount > 0 &&
-    fadeFromWord < visibleCount &&
-    tokens[visibleCount - 1]
-      ? visibleText.slice(0, tokens[visibleCount - 1]!.start)
-      : visibleText;
-  const tip =
-    streaming &&
-    visibleCount > 0 &&
-    fadeFromWord < visibleCount &&
-    tokens[visibleCount - 1]
-      ? tokens[visibleCount - 1]!.text.trim()
-      : "";
-
-  const { closed, open } = useMemo(
-    () => splitClosedAndOpen(settledSource),
-    [settledSource],
-  );
-  const openSource =
-    open.length === 0 && tip.length === 0 && visibleText.length > 0
-      ? visibleText
-      : open;
-  const openDisplay = stabilizeStreamingMarkdown(openSource);
+  const text = liveText.length > partText.length ? liveText : partText;
 
   return (
-    <div
-      className={cn("aui-streaming-md", className)}
-      aria-busy={writing}
-      data-slot="streaming-markdown-text"
-    >
-      <style>{STREAMING_TEXT_STYLES}</style>
-      {closed ? <MarkdownContent text={closed} /> : null}
-      {openDisplay ? <MarkdownContent text={openDisplay} /> : null}
-      {tip ? (
-        <span className="st-word text-foreground/80">{tip}</span>
-      ) : null}
-      {writing ? (
-        <p className="text-foreground/80 mt-0 mb-0">
-          <StreamingTextCursorMark cursor="dot" />
-        </p>
-      ) : null}
-    </div>
+    <StreamingMarkdownBody
+      text={text}
+      streaming={streaming}
+      revealKey={revealKey}
+      className={className}
+    />
   );
 });
 
 /**
  * Props-driven variant for places that already hold `text` / `streaming`
- * (json-render segments, inspectors).
+ * (json-render segments, quick-path overlay, inspectors).
  */
 export const StreamingMarkdownBody = memo(function StreamingMarkdownBody({
   text,
   streaming,
+  revealKey,
   className,
 }: {
   readonly text: string;
   readonly streaming: boolean;
+  readonly revealKey?: string;
   readonly className?: string;
 }) {
-  const { visibleText, writing } = useStreamingReveal(text, streaming);
+  const fallbackId = useId();
+  const { visibleText, writing } = useStreamingReveal(
+    text,
+    streaming,
+    undefined,
+    revealKey ?? fallbackId,
+  );
   const { closed, open } = useMemo(
     () => splitClosedAndOpen(visibleText),
     [visibleText],
   );
-  const openDisplay = stabilizeStreamingMarkdown(open);
+  // Guard with `!closed` so trailing blank lines never duplicate `closed`
+  // alongside `visibleText`.
+  const openSource =
+    open.length === 0 && visibleText.length > 0 && !closed ? visibleText : open;
+  const openDisplay = stabilizeStreamingMarkdown(openSource);
+  const hasVisibleContent = Boolean(closed || openDisplay);
 
   return (
     <div
       className={cn("aui-streaming-md", className)}
       aria-busy={writing}
+      data-writing={writing && hasVisibleContent ? "true" : undefined}
       data-slot="streaming-markdown-body"
     >
-      <style>{STREAMING_TEXT_STYLES}</style>
       {closed ? <MarkdownContent text={closed} /> : null}
       {openDisplay ? <MarkdownContent text={openDisplay} /> : null}
-      {writing ? (
-        <p className="text-foreground/80 mt-0 mb-0">
-          <StreamingTextCursorMark cursor="dot" />
-        </p>
-      ) : null}
     </div>
   );
 });

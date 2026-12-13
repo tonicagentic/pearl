@@ -20,6 +20,13 @@ const toneClass: Record<StatusTone, string> = {
   warning: "bg-amber-500/15",
 };
 
+const toneTextClass: Record<StatusTone, string> = {
+  neutral: "text-muted-foreground",
+  positive: "text-emerald-700 dark:text-emerald-400",
+  negative: "text-red-700 dark:text-red-400",
+  warning: "text-amber-700 dark:text-amber-400",
+};
+
 function asString(value: unknown): string {
   return value == null ? "" : String(value);
 }
@@ -50,7 +57,7 @@ function Chip({
 }) {
   return (
     <View className={cn("rounded-full px-2 py-0.5", toneClass[tone])}>
-      <Text variant="caption" className="capitalize">
+      <Text variant="caption" className={cn("capitalize", toneTextClass[tone])}>
         {label}
       </Text>
     </View>

@@ -1394,7 +1394,11 @@ export const chatRegistry: ComponentRegistry = {
         </Text>
       ) : null}
       {element.props.streaming ? (
-        <Text variant="caption">Rendering diagram…</Text>
+        <View className="border-border/60 bg-muted/20 items-center justify-center rounded-lg border border-dashed px-3 py-6">
+          <Text variant="caption" tone="muted">
+            Rendering diagram…
+          </Text>
+        </View>
       ) : (
         <MermaidPreview code={asString(element.props.code)} />
       )}

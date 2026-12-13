@@ -173,11 +173,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         const delta = data.delta;
         if (typeof delta === "string") {
           traceStream("delta", delta.length);
-          if (
-            (typeof data.kind !== "string" || data.kind === "text") &&
-            delta.length > 0
-          ) {
-            noteConnectingFirstSignal();
+          if (delta.length > 0) {
+            noteConnectingFirstSignal(store);
           }
           if (typeof data.partId === "string") {
             const kind =
@@ -210,12 +207,15 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         event.type === "content.completed" ||
         event.type.startsWith("call.") ||
         event.type === "interaction.opened" ||
-        event.type === "turn.started"
+        event.type === "turn.started" ||
+        event.type === "model.started" ||
+        event.type === "context.started" ||
+        event.type === "delivery.consumed"
       ) {
+        // Any server ack or stream event proves transport is live — clear
+        // the stalled-connection watch immediately.
+        noteConnectingFirstSignal(store);
         // Structural — flush coalesced text so tools / new parts paint now.
-        if (event.type.startsWith("call.")) {
-          noteConnectingFirstSignal();
-        }
         flushLiveReplyPublish(store);
       } else if (event.type === "turn.settled") {
         const outcome =
@@ -223,8 +223,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             ? (event.data as { outcome: string }).outcome
             : undefined;
         flushLiveReplyPublish(store);
-        cancelConnectingLateWatch();
-        resetWaitingLabel();
+        cancelConnectingLateWatch(store);
+        resetWaitingLabel(store);
         if (shouldClearCatchUpOnEvent({ type: event.type, outcome })) {
           binding.catchUpHold = [];
           clearLiveReplyText(store);
@@ -233,8 +233,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         traceStream("settled");
       } else if (event.type === "session.ended") {
         flushLiveReplyPublish(store);
-        cancelConnectingLateWatch();
-        resetWaitingLabel();
+        cancelConnectingLateWatch(store);
+        resetWaitingLabel(store);
         binding.catchUpHold = [];
         clearLiveReplyText(store);
         syncObs();
@@ -368,11 +368,10 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       binding.sendPrepared = false;
       binding.sendStartedAt = performance.now();
       beginStreamTrace("send");
-      beginConnectingLateWatch();
       ensureObservation(binding, () => store.observe());
       const message = pendingMessageLabel(input.message);
       if (message && activeStoreRef.current === store) {
-        setWaitingLabel(waitingLabelForText(message));
+        setWaitingLabel(waitingLabelForText(message), store);
       }
       const projectId = projectIdFromSendMessage({
         chatProjectId: binding.projectId ?? activeProjectIdRef.current ?? null,
@@ -395,7 +394,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       if (!binding.id && getEphemeralMode()) {
         const limit = await limitPromise;
         if (!limit.allowed) {
-          cancelConnectingLateWatch();
+          cancelConnectingLateWatch(store);
           throw new Error(
             `${limit.message} Retry in ${limit.retryAfter}s.`,
           );
@@ -411,7 +410,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           limitPromise,
         ]);
         if (!limit.allowed) {
-          cancelConnectingLateWatch();
+          cancelConnectingLateWatch(store);
           throw new Error(
             `${limit.message} Retry in ${limit.retryAfter}s.`,
           );
@@ -453,7 +452,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       } else {
         const limit = await limitPromise;
         if (!limit.allowed) {
-          cancelConnectingLateWatch();
+          cancelConnectingLateWatch(store);
           throw new Error(
             `${limit.message} Retry in ${limit.retryAfter}s.`,
           );
@@ -497,9 +496,12 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           builtinSpecialistKey: binding.builtinSpecialistKey ?? null,
         });
         binding.sendPrepared = true;
+        // Start the stalled-connection watch right as we hand off to eve's
+        // network transport (not before local createChat/limit/enrichment).
+        beginConnectingLateWatch(undefined, undefined, store);
         return payload;
       } catch (cause) {
-        cancelConnectingLateWatch();
+        cancelConnectingLateWatch(store);
         throw cause;
       }
     },

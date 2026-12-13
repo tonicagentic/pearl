@@ -222,6 +222,7 @@ export function useQuickPathStream({
         });
         if (response.ok) {
           ctx.reportNetworkSuccess();
+          clearQuickConnectingLate();
         } else if (response.status >= 500) {
           ctx.reportNetworkFailure();
         }

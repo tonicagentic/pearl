@@ -839,7 +839,17 @@ const SettledPlainMarkdownText: FC<
             readOnly
             scrollEnabled={false}
             selectionColor={SELECTION_COLOR}
-            style={typeStyle}
+            style={[
+              typeStyle,
+              {
+                paddingTop: 0,
+                paddingBottom: 0,
+                paddingLeft: 0,
+                paddingRight: 0,
+                margin: 0,
+                textAlignVertical: "top",
+              },
+            ]}
             className={fallbackClass}
             onSelectionChange={onSelectionChange}
           >

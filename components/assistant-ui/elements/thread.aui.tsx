@@ -23,7 +23,7 @@ import { splitPasteBlocks } from "@/lib/chat/large-paste";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
 import { AssistantInlineText } from "@/components/json-render/chat-json-render";
-import { proseFromMessageText } from "@/lib/json-render/inline-spec";
+import { copyableTextFromMessageText } from "@/lib/json-render/inline-spec";
 import {
   CitationInteractionProvider,
   MessageSources,
@@ -719,6 +719,7 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             sendBlocked={sendBlocked}
             quickBusy={quickBusy}
             onQuickSend={quick ? () => void sendViaQuickOrEve() : undefined}
+            onQuickCancel={quick ? quick.cancelQuickStream : undefined}
           />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
@@ -730,7 +731,13 @@ const ComposerAction: FC<{
   sendBlocked?: boolean;
   quickBusy?: boolean;
   onQuickSend?: () => void;
-}> = ({ sendBlocked = false, quickBusy = false, onQuickSend }) => {
+  onQuickCancel?: () => void;
+}> = ({
+  sendBlocked = false,
+  quickBusy = false,
+  onQuickSend,
+  onQuickCancel,
+}) => {
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       <div className="flex items-center gap-1">
@@ -774,7 +781,20 @@ const ComposerAction: FC<{
           </AuiIf>
         </AuiIf>
         <AuiIf condition={(s) => !s.thread.isRunning}>
-          {sendBlocked || quickBusy ? (
+          {quickBusy && onQuickCancel ? (
+            <TooltipIconButton
+              tooltip="Stop generating"
+              side="bottom"
+              type="button"
+              variant="default"
+              size="icon"
+              className="aui-composer-cancel size-7 rounded-full"
+              aria-label="Stop generating"
+              onClick={onQuickCancel}
+            >
+              <SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
+            </TooltipIconButton>
+          ) : sendBlocked || quickBusy ? (
             <TooltipIconButton
               tooltip={
                 quickBusy
@@ -924,7 +944,6 @@ const AssistantMessage: FC = () => {
           <AssistantThinking />
           <SessionTimeline />
           <SessionTodoList />
-          <MessageError />
           <SaveQuoteSelection>
             <MessagePrimitive.GroupedParts
               groupBy={groupPartByType({
@@ -1029,7 +1048,7 @@ const AssistantMessage: FC = () => {
 };
 
 const messageProse = (parts: readonly { type: string; text?: string }[]) =>
-  proseFromMessageText(
+  copyableTextFromMessageText(
     parts
       .filter((part) => part.type === "text" && typeof part.text === "string")
       .map((part) => part.text ?? "")
@@ -1090,7 +1109,7 @@ const AssistantActionBar: FC = () => {
         >
           <ActionBarPrimitive.ExportMarkdown
             onExport={async (content) => {
-              const prose = proseFromMessageText(content);
+              const prose = copyableTextFromMessageText(content);
               if (!prose) return;
               const blob = new Blob([prose], { type: "text/markdown" });
               const url = URL.createObjectURL(blob);
@@ -1261,8 +1280,6 @@ const UserMessage: FC = () => {
       data-role="user"
     >
       <MessageTime className="!col-start-1 row-start-1 self-end justify-self-end pe-2" />
-
-      <UserMessageAttachments />
 
       <UserMessageAttachments />
 

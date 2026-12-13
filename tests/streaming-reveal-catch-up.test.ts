@@ -6,6 +6,7 @@ import {
   snapStreamingReveal,
   tokenize,
 } from "../lib/streaming-text-reveal.ts";
+import { stabilizeStreamingMarkdown } from "../lib/markdown-tail.ts";
 
 test("snapStreamingReveal shows the buffered catch-up text immediately with no fade", () => {
   __resetStreamingRevealForTests();
@@ -56,4 +57,18 @@ test("keyed reveal progress keeps concurrent parts isolated", () => {
   const bAgain = advanceStreamingReveal(tokensB, 20, 1_050, "msgB:p1");
   assert.equal(bAgain.shown, 4);
   assert.equal(bAgain.fadeFromWord, 4);
+});
+
+test("advanceStreamingReveal is idempotent across StrictMode double-renders", () => {
+  __resetStreamingRevealForTests();
+  const tokens = tokenize("hello world");
+  const first = advanceStreamingReveal(tokens, 20, 1_000, "strict:1");
+  const second = advanceStreamingReveal(tokens, 20, 1_001, "strict:1");
+  assert.equal(first.fadeFromWord, 0);
+  assert.equal(second.fadeFromWord, 0);
+});
+
+test("stabilizeStreamingMarkdown ignores backticks inside closed code fences", () => {
+  const src = "```js\nconst s = `template\n```\nAfter fence";
+  assert.equal(stabilizeStreamingMarkdown(src), src);
 });
