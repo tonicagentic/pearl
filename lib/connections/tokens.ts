@@ -45,10 +45,16 @@ export async function getCalendarUserToken(userId: string): Promise<string> {
       "Calendar is not configured. Attach CALENDAR_CONNECTOR, then connect Google Calendar in Settings.",
     );
   }
-  return getToken(connector, {
-    subject: connectionSubjectForUser(userId),
-    ...connectionTokenParams("calendar"),
-  });
+  // Bypass the per-container @vercel/connect in-memory cache so reconnecting
+  // in Settings immediately takes effect across warm serverless instances.
+  return getToken(
+    connector,
+    {
+      subject: connectionSubjectForUser(userId),
+      ...connectionTokenParams("calendar"),
+    },
+    { forceRefresh: true },
+  );
 }
 
 /**
@@ -62,10 +68,14 @@ export async function getDriveUserToken(userId: string): Promise<string> {
       "Google Drive is not configured. Attach DRIVE_CONNECTOR, then connect Google Drive in Settings.",
     );
   }
-  return getToken(connector, {
-    subject: connectionSubjectForUser(userId),
-    ...connectionTokenParams("drive"),
-  });
+  return getToken(
+    connector,
+    {
+      subject: connectionSubjectForUser(userId),
+      ...connectionTokenParams("drive"),
+    },
+    { forceRefresh: true },
+  );
 }
 
 /** Resolve the signed-in user's Vercel OAuth bearer via Vercel Connect. */

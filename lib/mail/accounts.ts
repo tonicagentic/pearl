@@ -384,10 +384,14 @@ export async function getGmailTokenForMailbox(
   }
 
   const token = (
-    await getTokenResponse(connector, {
-      subject: connectionSubjectForMailbox(userId, mailbox.subjectId),
-      ...connectionTokenParams("gmail"),
-    })
+    await getTokenResponse(
+      connector,
+      {
+        subject: connectionSubjectForMailbox(userId, mailbox.subjectId),
+        ...connectionTokenParams("gmail"),
+      },
+      { forceRefresh: true },
+    )
   ).token;
 
   return { token, mailbox };

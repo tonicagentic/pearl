@@ -8,6 +8,7 @@ import {
   connectionSubjectForUser,
   isConnectionId,
 } from "@/lib/connections/catalog";
+import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 import { checkConnectionStatus } from "@/lib/connections/status";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
@@ -64,7 +65,10 @@ export async function POST(request: Request) {
       windowSeconds: 300,
     });
     await revokeToken(config.connector, { subject });
-    deleteTokenCacheEntry(config.connector, { subject });
+    deleteTokenCacheEntry(config.connector, {
+      subject,
+      ...connectionTokenParams(body.id),
+    });
     return NextResponse.json(
       {
         connection: await checkConnectionStatus(body.id, viewer.id, true),
