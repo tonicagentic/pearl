@@ -85,7 +85,7 @@ const STEP_COPY: Record<
   },
   carousel: {
     title: "New chat, agents, and goals",
-    body: "Home starts a new chat. Agents and Goals are one tap away, and More has projects, tasks, automations, and the rest.",
+    body: "Home starts a new chat. Jobs and Goals are one tap away, and More has projects, library, wiki, and the rest.",
   },
 };
 

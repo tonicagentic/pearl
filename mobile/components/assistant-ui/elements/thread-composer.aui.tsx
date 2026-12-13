@@ -12,6 +12,7 @@ import {
 } from "@/components/assistant-ui/elements/composer-input";
 import { ComposerTrailingControls } from "@/components/assistant-ui/elements/composer-trailing-controls";
 import {
+  COMPOSER_CHIP,
   COMPOSER_EDGE,
   COMPOSER_EXPANDED_INPUT_MIN,
   COMPOSER_HOLD_SPRING,
@@ -497,15 +498,21 @@ const Composer: FC<{
     return {
       opacity: interpolate(progress, [0.5, 1], [0, 1], Extrapolation.CLAMP),
       maxWidth: interpolate(progress, [0.45, 1], [0, 184], Extrapolation.CLAMP),
-      marginLeft: interpolate(
-        progress,
-        [0.45, 1],
-        [0, COMPOSER_ROW_GAP],
-        Extrapolation.CLAMP,
-      ),
+      height: COMPOSER_CHIP,
+      justifyContent: "center" as const,
       overflow: "hidden" as const,
     };
   });
+
+  const actionClusterStyle = useMemo(
+    () => ({
+      flexDirection: "row" as const,
+      alignItems: "center" as const,
+      gap: COMPOSER_ROW_GAP,
+      height: COMPOSER_CHIP,
+    }),
+    [],
+  );
 
   const inputFrameStyle = useAnimatedStyle(() => {
     const progress = composerChromeProgress(
@@ -631,17 +638,22 @@ const Composer: FC<{
                 autoFocus={autoFocus}
                 defaultPlaceholder={composerPlaceholder}
               />
-              <View className="aui-composer-action-wrapper flex-row items-center justify-between">
-                <View className="flex-row items-center gap-1">
+              <View
+                className="aui-composer-action-wrapper flex-row items-center justify-between"
+                style={{ minHeight: COMPOSER_CHIP }}
+              >
+                <View style={actionClusterStyle}>
                   <ComposerAddAttachment
                     preparing={preparingAttachment}
                     onPreparingChange={setPreparingAttachment}
                     conversationId={conversationId}
                   />
-                  <ComposerModelPicker disabled={preparingAttachment} />
                   <ComposerRemoteAgentPicker disabled={preparingAttachment} />
                 </View>
-                {trailing}
+                <View style={actionClusterStyle}>
+                  <ComposerModelPicker disabled={preparingAttachment} />
+                  {trailing}
+                </View>
               </View>
             </Animated.View>
           </View>
@@ -727,29 +739,35 @@ const Composer: FC<{
                       className="aui-composer-action-wrapper flex-row items-center"
                       style={actionRowStyle}
                     >
-                      <ComposerAddAttachment
-                        preparing={preparingAttachment}
-                        onPreparingChange={setPreparingAttachment}
-                        conversationId={conversationId}
-                      />
-                      <Animated.View
-                        style={modelPickerStyle}
-                        pointerEvents={composerOpen ? "box-none" : "none"}
-                        accessibilityElementsHidden={!composerOpen}
-                        importantForAccessibility={
-                          composerOpen ? "auto" : "no-hide-descendants"
-                        }
-                      >
-                        <ComposerModelPicker disabled={preparingAttachment} />
-                      </Animated.View>
-                      <ComposerRemoteAgentPicker
-                        disabled={preparingAttachment}
-                      />
+                      <View style={actionClusterStyle}>
+                        <ComposerAddAttachment
+                          preparing={preparingAttachment}
+                          onPreparingChange={setPreparingAttachment}
+                          conversationId={conversationId}
+                        />
+                        <ComposerRemoteAgentPicker
+                          disabled={preparingAttachment}
+                        />
+                      </View>
                       <View
                         pointerEvents="none"
                         style={{ flexGrow: 1, flexBasis: 0, minWidth: 8 }}
                       />
-                      {trailing}
+                      <View style={actionClusterStyle}>
+                        <Animated.View
+                          style={modelPickerStyle}
+                          pointerEvents={composerOpen ? "box-none" : "none"}
+                          accessibilityElementsHidden={!composerOpen}
+                          importantForAccessibility={
+                            composerOpen ? "auto" : "no-hide-descendants"
+                          }
+                        >
+                          <ComposerModelPicker
+                            disabled={preparingAttachment}
+                          />
+                        </Animated.View>
+                        {trailing}
+                      </View>
                     </Animated.View>
                     <Animated.View style={inputFrameStyle}>
                       <ComposerInput

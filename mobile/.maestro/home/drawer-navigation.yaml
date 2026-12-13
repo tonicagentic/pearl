@@ -11,7 +11,7 @@ tags:
 - assertVisible: "Goals"
 - assertVisible: "Projects"
 - assertVisible: "Tasks"
-- assertVisible: "Automations"
+- assertVisible: "Scheduled Jobs"
 - assertVisible: "Library"
 # Finances is enabled (FINANCES_ENABLED) — drawer may include Money/Finances.
 - runFlow:
@@ -39,9 +39,9 @@ tags:
     visible: 'Tasks|Inbox|What needs doing\?'
     timeout: 15000
 - runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Automations"
+- tapOn: "Scheduled Jobs"
 - extendedWaitUntil:
-    visible: 'Automations|New'
+    visible: 'Scheduled Jobs|New'
     timeout: 15000
 - runFlow: ../subflows/open-drawer.yaml
 - tapOn: "Library"

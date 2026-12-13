@@ -38,13 +38,15 @@ import {
 } from "@/src/query-client";
 
 /**
- * Automations list body (drawer screen + home overview carousel).
+ * Scheduled Jobs list body (drawer screen + home-stack push from Jobs).
  * Pass `scrollable` when this body owns the screen scroll (LegendList).
  */
 export function AutomationsHubBody({
   scrollable = false,
+  basePath = "/automations",
 }: {
   readonly scrollable?: boolean;
+  readonly basePath?: "/automations" | "/scheduled-jobs";
 } = {}) {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -129,7 +131,7 @@ export function AutomationsHubBody({
   const handleDelete = useCallback(
     (row: AutomationDto) => {
       Alert.alert(
-        "Delete automation?",
+        "Delete scheduled job?",
         `Remove “${row.name}”? This cannot be undone.`,
         [
           { text: "Cancel", style: "cancel" },
@@ -170,11 +172,14 @@ export function AutomationsHubBody({
     [deleteMutation, enqueueMutation, offline, queryClient],
   );
 
-  const openNew = useCallback(() => router.push("/automations/new"), []);
+  const openNew = useCallback(
+    () => router.push(`${basePath}/new` as never),
+    [basePath],
+  );
   const openEdit = useCallback(
     (id: string) =>
-      router.push(`/automations/edit?id=${encodeURIComponent(id)}`),
-    [],
+      router.push(`${basePath}/edit?id=${encodeURIComponent(id)}` as never),
+    [basePath],
   );
 
   const renderAutomationItem = useCallback(
@@ -219,7 +224,7 @@ export function AutomationsHubBody({
           className={scrollable ? "mx-5 mt-2" : "mt-2"}
           message={queryErrorMessage(
             listQuery.error,
-            "Failed to load automations.",
+            "Failed to load scheduled jobs.",
           )}
           onPress={() => void listQuery.refetch()}
         />
@@ -233,9 +238,9 @@ export function AutomationsHubBody({
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         <EmptyState
           icon={ZapIcon}
-          title="Start by adding an automation"
-          description="Schedule an automation to run any prompt and get reminded when it completes"
-          action={{ label: "New Automation", onPress: openNew }}
+          title="Start by adding a scheduled job"
+          description="Schedule a job to run any prompt automatically and get reminded when it completes"
+          action={{ label: "New Scheduled Job", onPress: openNew }}
           variant="hub"
         />
       </View>

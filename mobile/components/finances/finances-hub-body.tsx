@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { Pressable, ScrollView, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
 import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
+import {
+  FinancesBentoGrid,
+  FinancesOverviewSkeleton,
+  SpendBreakdownCard,
+} from "@/components/finances/finances-overview-cards";
 import { FinancesPlanPanel } from "@/components/finances/finances-plan-panel";
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
 import {
@@ -24,7 +24,6 @@ import {
 } from "@/components/finances/finances-transaction-list";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
-import { SpendSankey } from "@/components/finances/spend-sankey";
 import {
   HOME_TAB_BAR_FADE,
   HOME_TAB_BAR_ROW,
@@ -48,12 +47,12 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
-import { buildSpendSankeyGraph } from "@/src/spend-sankey";
 import {
   PLAID_OPEN_SYNC_DEBOUNCE_MS,
   buildPlaidFeedsFreshness,
-  formatPlaidFreshnessLabel,
 } from "../../../lib/finance/plaid-freshness";
+
+const FINANCES_STALE_MS = 5 * 60_000;
 
 const FINANCES_TAB_KEYS = new Set<FinancesTab>([
   "spend",
@@ -97,17 +96,6 @@ function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
   return buildPlaidFeedsFreshness(feeds);
 }
 
-function formatDistanceSimple(date: Date): string {
-  const ms = Date.now() - date.getTime();
-  const mins = Math.round(ms / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
-}
-
 /**
  * Finances tabs and panels (drawer screen + home overview carousel).
  * Pass `scrollable` when this body owns vertical scroll on the screen.
@@ -136,21 +124,12 @@ export function FinancesHubBody({
   const [spendAccountId, setSpendAccountId] = useState("");
   const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
   const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
-  const [updatingFeeds, setUpdatingFeeds] = useState(false);
   const [classifyingInbox, setClassifyingInbox] = useState(false);
   const appliedDeepLink = useRef(false);
   const openSyncAtRef = useRef(0);
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
-  const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
-  const mutedBg = useCSSVariable("--color-muted") as string | undefined;
 
   useEffect(() => {
     if (appliedDeepLink.current) return;
@@ -189,7 +168,7 @@ export function FinancesHubBody({
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
-    staleTime: 60_000,
+    staleTime: FINANCES_STALE_MS,
   });
   const spendAccounts = accountsQuery.data?.accounts ?? [];
   const feeds = accountsQuery.data?.feeds ?? [];
@@ -205,32 +184,8 @@ export function FinancesHubBody({
     }
   }, [accountsQuery.isSuccess, feeds]);
 
-  const scheduleOpenSync = useCallback((currentFeeds: BankFeed[]) => {
-    if (currentFeeds.length === 0) return;
-    const nowMs = Date.now();
-    if (nowMs - openSyncAtRef.current < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
-    openSyncAtRef.current = nowMs;
-    setUpdatingFeeds(true);
-    void syncAllPlaidFeeds({ allowRefresh: false })
-      .then((result) => {
-        setFreshness(result.freshness);
-        void accountsQuery.refetch();
-      })
-      .catch(() => {
-        // Soft catch-up — keep existing freshness.
-      })
-      .finally(() => setUpdatingFeeds(false));
-  }, [accountsQuery]);
-
-  useEffect(() => {
-    if (effectiveHasFeeds !== true) return;
-    if (feeds.length === 0) return;
-    const timeoutId = setTimeout(() => scheduleOpenSync(feeds), 400);
-    return () => clearTimeout(timeoutId);
-    // Mount / first linked: deferred soft sync-all.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveHasFeeds]);
-
+  // Run spend summary in parallel with accounts on open so there is no
+  // sequential network waterfall blocking initial render.
   const summaryQuery = useQuery({
     queryKey: queryKeys.financesMonth(year, month, spendAccountId || undefined),
     queryFn: () =>
@@ -240,9 +195,37 @@ export function FinancesHubBody({
         accountId: spendAccountId || undefined,
       }),
     placeholderData: keepPreviousData,
-    staleTime: 60_000,
-    enabled: tab === "spend" && effectiveHasFeeds === true,
+    staleTime: FINANCES_STALE_MS,
+    enabled: tab === "spend" && effectiveHasFeeds !== false,
   });
+
+  const scheduleOpenSync = useCallback(
+    (currentFeeds: BankFeed[]) => {
+      if (currentFeeds.length === 0) return;
+      const nowMs = Date.now();
+      if (nowMs - openSyncAtRef.current < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
+      openSyncAtRef.current = nowMs;
+      void syncAllPlaidFeeds({ allowRefresh: false })
+        .then((result) => {
+          setFreshness(result.freshness);
+          void accountsQuery.refetch();
+          void summaryQuery.refetch();
+        })
+        .catch(() => {
+          // Silent catch-up — keep cached figures visible.
+        });
+    },
+    [accountsQuery, summaryQuery],
+  );
+
+  useEffect(() => {
+    if (effectiveHasFeeds !== true) return;
+    if (feeds.length === 0) return;
+    const timeoutId = setTimeout(() => scheduleOpenSync(feeds), 600);
+    return () => clearTimeout(timeoutId);
+    // Mount / first linked: deferred silent background sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveHasFeeds]);
 
   const summary = summaryQuery.data;
   const showSummaryOfflineEmpty =
@@ -251,33 +234,7 @@ export function FinancesHubBody({
   const showError =
     showQueryErrorBanner(offline, summaryQuery.error) && !summary;
 
-  const graph = useMemo(
-    () =>
-      summary
-        ? buildSpendSankeyGraph(summary, {
-            accountId: spendAccountId || null,
-          })
-        : null,
-    [summary, spendAccountId],
-  );
-
-  const freshnessLabel = useMemo(
-    () =>
-      formatPlaidFreshnessLabel(
-        freshness ?? {
-          itemCount: 0,
-          asOf: null,
-          lastRefreshedAt: null,
-          staleItemCount: 0,
-          needsReconnectCount: 0,
-        },
-        {
-          updating: updatingFeeds,
-          formatDistance: formatDistanceSimple,
-        },
-      ),
-    [freshness, updatingFeeds],
-  );
+  const needsReconnect = (freshness?.needsReconnectCount ?? 0) > 0;
 
   const prev = shiftMonth(year, month, -1);
   const next = shiftMonth(year, month, 1);
@@ -339,6 +296,7 @@ export function FinancesHubBody({
   const accountsOfflineEmpty =
     offline &&
     !accountsQuery.data &&
+    !summary &&
     effectiveHasFeeds === null &&
     !accountsQuery.isFetching;
 
@@ -364,32 +322,6 @@ export function FinancesHubBody({
       );
     }
     return offlineBody;
-  }
-
-  if (accountsQuery.isPending && !accountsQuery.data && effectiveHasFeeds === null) {
-    const loadingBody = (
-      <View style={{ paddingVertical: 40, alignItems: "center" }}>
-        <ActivityIndicator />
-        <Text variant="secondary" tone="muted" style={{ marginTop: 12 }}>
-          Loading finances…
-        </Text>
-      </View>
-    );
-    if (scrollable) {
-      return (
-        <ScrollView
-          style={{ flex: 1, backgroundColor }}
-          contentContainerStyle={{
-            paddingHorizontal: horizontalPad,
-            paddingBottom: bottomPad,
-          }}
-          contentInsetAdjustmentBehavior="automatic"
-        >
-          {loadingBody}
-        </ScrollView>
-      );
-    }
-    return loadingBody;
   }
 
   if (effectiveHasFeeds === false) {
@@ -418,6 +350,7 @@ export function FinancesHubBody({
             paddingTop: 8,
           }}
           contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
         >
           {onboard}
         </ScrollView>
@@ -452,190 +385,144 @@ export function FinancesHubBody({
       {subnav}
 
       {tab === "spend" ? (
-        <View style={{ gap: 20 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-end",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 140, gap: 2 }}>
-              <Text variant="title" weight="semibold">
-                Spend
-              </Text>
-              <Text variant="secondary" tone="muted">
-                {monthLabel(year, month)}
-                {summary ? ` · spent ${summary.totalSpentLabel}` : null}
-              </Text>
-              {freshnessLabel ? (
-                <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>
-                  {freshnessLabel}
-                  {classifyingInbox ? " · categorizing inbox…" : null}
-                </Text>
-              ) : classifyingInbox ? (
-                <Text variant="caption" tone="muted" style={{ marginTop: 2 }}>
-                  Categorizing inbox…
-                </Text>
-              ) : null}
-            </View>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 4,
+        <View style={{ gap: 16 }}>
+          {/* Compact month switcher */}
+          <View className="flex-row items-center justify-between gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous month"
+              onPress={() => {
+                setYear(prev.year);
+                setMonth(prev.month);
               }}
+              hitSlop={8}
+              className="border-border/50 bg-card size-9 items-center justify-center rounded-full border active:opacity-70"
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Previous month"
-                onPress={() => {
-                  setYear(prev.year);
-                  setMonth(prev.month);
-                }}
-                hitSlop={8}
-                style={{
-                  width: 36,
-                  height: 36,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor,
-                }}
-              >
-                <Icon as={ChevronLeftIcon} className="size-4 text-foreground" />
-              </Pressable>
-              <Text
-                variant="caption"
-                weight="medium"
-                style={{ minWidth: 110, textAlign: "center" }}
-              >
-                {monthLabel(year, month)}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Next month"
-                disabled={nextDisabled}
-                onPress={() => {
-                  if (nextDisabled) return;
-                  setYear(next.year);
-                  setMonth(next.month);
-                }}
-                hitSlop={8}
-                style={{
-                  width: 36,
-                  height: 36,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 8,
-                  borderWidth: 1,
-                  borderColor,
-                  opacity: nextDisabled ? 0.35 : 1,
-                }}
-              >
-                <Icon
-                  as={ChevronRightIcon}
-                  className="size-4 text-foreground"
-                />
-              </Pressable>
-            </View>
+              <Icon as={ChevronLeftIcon} className="text-foreground size-4" />
+            </Pressable>
+
+            <Text variant="label" weight="semibold" className="text-[16px]">
+              {monthLabel(year, month)}
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next month"
+              disabled={nextDisabled}
+              onPress={() => {
+                if (nextDisabled) return;
+                setYear(next.year);
+                setMonth(next.month);
+              }}
+              hitSlop={8}
+              className="border-border/50 bg-card size-9 items-center justify-center rounded-full border active:opacity-70"
+              style={{ opacity: nextDisabled ? 0.35 : 1 }}
+            >
+              <Icon as={ChevronRightIcon} className="text-foreground size-4" />
+            </Pressable>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8, paddingRight: 8 }}
-          >
+          {needsReconnect ? (
             <Pressable
-              onPress={() => setSpendAccountId("")}
-              style={{
-                borderWidth: 1,
-                borderColor,
-                borderRadius: 999,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                opacity: spendAccountId ? 0.7 : 1,
-                backgroundColor: spendAccountId ? undefined : mutedBg,
-              }}
+              accessibilityRole="button"
+              onPress={() => router.push("/settings/money/bank-feeds" as never)}
+              className="flex-row items-center justify-between rounded-2xl bg-amber-500/12 px-3.5 py-2.5 active:opacity-80"
             >
               <Text
                 variant="caption"
                 weight="medium"
-                style={{ color: foregroundColor }}
+                className="text-amber-700 dark:text-amber-300"
               >
-                All accounts
+                A bank connection needs reconnection
               </Text>
+              <Icon
+                as={ChevronRightIcon}
+                className="size-3.5 text-amber-700 dark:text-amber-300"
+              />
             </Pressable>
-            {spendAccounts.map((a) => (
+          ) : null}
+
+          {spendAccounts.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+            >
               <Pressable
-                key={a.id}
-                onPress={() => setSpendAccountId(a.id)}
-                style={{
-                  borderWidth: 1,
-                  borderColor,
-                  borderRadius: 999,
-                  paddingHorizontal: 12,
-                  paddingVertical: 8,
-                  opacity: spendAccountId === a.id ? 1 : 0.7,
-                  backgroundColor:
-                    spendAccountId === a.id ? mutedBg : undefined,
-                }}
+                onPress={() => setSpendAccountId("")}
+                className={`rounded-full px-3.5 py-2 active:opacity-80 ${
+                  !spendAccountId
+                    ? "bg-foreground"
+                    : "border-border/50 bg-card border"
+                }`}
               >
                 <Text
                   variant="caption"
                   weight="medium"
-                  style={{ color: foregroundColor }}
+                  className={
+                    !spendAccountId ? "text-background" : "text-foreground"
+                  }
                 >
-                  {a.name}
+                  All accounts
                 </Text>
               </Pressable>
-            ))}
-          </ScrollView>
+              {spendAccounts.map((a) => {
+                const selected = spendAccountId === a.id;
+                return (
+                  <Pressable
+                    key={a.id}
+                    onPress={() => setSpendAccountId(a.id)}
+                    className={`rounded-full px-3.5 py-2 active:opacity-80 ${
+                      selected
+                        ? "bg-foreground"
+                        : "border-border/50 bg-card border"
+                    }`}
+                  >
+                    <Text
+                      variant="caption"
+                      weight="medium"
+                      className={
+                        selected ? "text-background" : "text-foreground"
+                      }
+                    >
+                      {a.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
 
           {summary ? (
-            <View style={{ gap: 20 }}>
+            <View style={{ gap: 16 }}>
+              <FinancesBentoGrid
+                summary={summary}
+                accounts={spendAccounts}
+                onOpenSpending={() => openTransactions({})}
+                onOpenAccounts={() => onTabChange("accounts")}
+                onOpenInbox={openInboxReview}
+                onOpenPlan={() => setTab("plan")}
+              />
+
               {(summary.inboxSpent ?? 0) > 0.0001 ? (
-                <View
-                  style={{
-                    borderWidth: 1,
-                    borderColor,
-                    borderRadius: 12,
-                    padding: 14,
-                    gap: 10,
-                    backgroundColor: mutedBg,
-                    opacity: 1,
-                  }}
-                >
+                <View className="border-border/50 bg-card gap-3 rounded-[20px] border p-4">
                   <Text variant="secondary" tone="muted">
-                    <Text weight="medium" style={{ color: foregroundColor }}>
+                    <Text weight="semibold" tone="default">
                       {summary.inboxSpentLabel ?? "Inbox"}
                     </Text>{" "}
                     still needs a category and is not in the spend total above.
                   </Text>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      gap: 12,
-                      alignItems: "center",
-                    }}
-                  >
+                  <View className="flex-row flex-wrap items-center gap-3">
                     <Pressable
                       onPress={openInboxReview}
                       accessibilityRole="button"
-                      style={{
-                        borderWidth: 1,
-                        borderColor,
-                        borderRadius: 8,
-                        paddingHorizontal: 12,
-                        paddingVertical: 8,
-                        backgroundColor,
-                      }}
+                      className="bg-foreground rounded-full px-3.5 py-2 active:opacity-80"
                     >
-                      <Text variant="caption" weight="medium">
+                      <Text
+                        variant="caption"
+                        weight="semibold"
+                        className="text-background"
+                      >
                         Review inbox
                       </Text>
                     </Pressable>
@@ -644,63 +531,18 @@ export function FinancesHubBody({
                       disabled={classifyingInbox}
                       accessibilityRole="button"
                       hitSlop={4}
+                      style={{ opacity: classifyingInbox ? 0.5 : 1 }}
                     >
-                      <Text
-                        variant="caption"
-                        weight="medium"
-                        style={{
-                          color: mutedColor,
-                          opacity: classifyingInbox ? 0.5 : 1,
-                        }}
-                      >
-                        {classifyingInbox ? "Classifying…" : "Run classify"}
+                      <Text variant="caption" weight="medium" tone="muted">
+                        {classifyingInbox ? "Classifying…" : "Auto-categorize"}
                       </Text>
                     </Pressable>
                   </View>
                 </View>
               ) : null}
-              {graph && graph.nodes.length > 0 ? (
-                <>
-                  <View
-                    style={{
-                      borderWidth: 1,
-                      borderColor,
-                      borderRadius: 12,
-                      padding: 14,
-                      gap: 12,
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "baseline",
-                        justifyContent: "space-between",
-                        gap: 12,
-                      }}
-                    >
-                      <Text variant="secondary" tone="muted">
-                        Spend by category
-                      </Text>
-                      <Text variant="title" weight="semibold">
-                        {summary.totalSpentLabel}
-                      </Text>
-                    </View>
-                    <SpendSankey
-                      graph={graph}
-                      onOpenTransactions={(filters) =>
-                        openTransactions(filters)
-                      }
-                    />
-                  </View>
-                  <SpendCategoryList summary={summary} />
-                </>
-              ) : (
-                <Text variant="body" tone="muted" className="py-4 text-center">
-                  {(summary.inboxSpent ?? 0) > 0.0001
-                    ? "No categorized spending this month yet."
-                    : "No spending this month."}
-                </Text>
-              )}
+
+              <SpendBreakdownCard summary={summary} />
+              <SpendCategoryList summary={summary} />
               <SpendBillsSection
                 summary={summary}
                 onChanged={() => void summaryQuery.refetch()}
@@ -709,9 +551,7 @@ export function FinancesHubBody({
           ) : showSummaryOfflineEmpty ? (
             <ErrorState variant="offline" compact />
           ) : loading ? (
-            <View style={{ paddingVertical: 40, alignItems: "center" }}>
-              <ActivityIndicator />
-            </View>
+            <FinancesOverviewSkeleton />
           ) : showError ? (
             <RetryBanner
               message={queryErrorMessage(
@@ -720,11 +560,9 @@ export function FinancesHubBody({
               )}
               onPress={() => void summaryQuery.refetch()}
             />
-          ) : summaryQuery.isFetching ? (
-            <View style={{ paddingVertical: 40, alignItems: "center" }}>
-              <ActivityIndicator />
-            </View>
-          ) : null}
+          ) : (
+            <FinancesOverviewSkeleton />
+          )}
         </View>
       ) : null}
 
@@ -738,11 +576,12 @@ export function FinancesHubBody({
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor }}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: horizontalPad,
           paddingBottom: bottomPad,
           gap: 16,
-          paddingTop: 8,
+          paddingTop: 4,
         }}
         contentInsetAdjustmentBehavior="automatic"
       >

@@ -36,7 +36,7 @@ const FILTERS: ReadonlyArray<{
 }> = [
   { id: "all", label: "All" },
   { id: "action", label: "Actions" },
-  { id: "automation", label: "Automations" },
+  { id: "automation", label: "Scheduled Jobs" },
   { id: "file", label: "Files" },
   { id: "wiki", label: "Wiki" },
   { id: "notification", label: "Alerts" },
@@ -128,7 +128,7 @@ export function ActivityScreen() {
         <EmptyState
           icon={ShieldCheckIcon}
           title="No activity yet"
-          description="Approvals, outbound actions, automations, file revisions, and wiki edits will show up here."
+          description="Approvals, outbound actions, scheduled jobs, file revisions, and wiki edits will show up here."
         />
       ) : (
         <Card className="overflow-hidden">

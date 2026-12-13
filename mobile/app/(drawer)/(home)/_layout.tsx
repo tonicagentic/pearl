@@ -34,6 +34,30 @@ export default function HomeStackLayout() {
           name="specialist/[slug]"
           options={{ title: "Specialist" }}
         />
+        <Stack.Screen
+          name="scheduled-jobs/index"
+          options={{ title: "Scheduled Jobs" }}
+        />
+        <Stack.Screen
+          name="scheduled-jobs/new"
+          options={{
+            title: "New Scheduled Job",
+            headerShown: false,
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen
+          name="scheduled-jobs/edit"
+          options={{
+            title: "Edit Scheduled Job",
+            headerShown: false,
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen name="more/projects" options={{ title: "Projects" }} />
+        <Stack.Screen name="more/library" options={{ title: "Library" }} />
+        <Stack.Screen name="more/wiki" options={{ title: "Wiki" }} />
+        <Stack.Screen name="more/finances" options={{ title: "Finances" }} />
       </Stack>
     </DrawerScene>
   );

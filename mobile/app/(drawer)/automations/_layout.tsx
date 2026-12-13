@@ -13,11 +13,11 @@ export default function AutomationsStackLayout() {
   return (
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
-        <Stack.Screen name="index" options={{ title: "Automations" }} />
+        <Stack.Screen name="index" options={{ title: "Scheduled Jobs" }} />
         <Stack.Screen
           name="new"
           options={{
-            title: "New Automation",
+            title: "New Scheduled Job",
             headerShown: false,
             presentation: "modal",
           }}
@@ -25,7 +25,7 @@ export default function AutomationsStackLayout() {
         <Stack.Screen
           name="edit"
           options={{
-            title: "Edit Automation",
+            title: "Edit Scheduled Job",
             headerShown: false,
             presentation: "modal",
           }}

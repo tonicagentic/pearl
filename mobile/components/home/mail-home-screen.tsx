@@ -466,9 +466,9 @@ export function MailHomeScreen() {
     toggleEphemeralMode();
   }, []);
 
-  const openSchedules = useCallback(() => {
+  const openScheduledJobs = useCallback(() => {
     void Haptics.selectionAsync().catch(() => {});
-    router.push("/automations");
+    router.push("/scheduled-jobs" as never);
   }, []);
 
   const openNewJob = useCallback(() => {
@@ -502,10 +502,10 @@ export function MailHomeScreen() {
         hidden: !showTemporaryChatAction,
       },
       {
-        label: "Schedules",
+        label: "Scheduled Jobs",
         systemImage: "clock",
         icon: ClockIcon,
-        onPress: openSchedules,
+        onPress: openScheduledJobs,
         hidden: !onJobsTab || isAnonymous,
       },
       {
@@ -558,7 +558,7 @@ export function MailHomeScreen() {
     openLiveVoice,
     openNewChat,
     openNewJob,
-    openSchedules,
+    openScheduledJobs,
     openThreadDetails,
     projectAsTitle,
     showPearlThreadChrome,

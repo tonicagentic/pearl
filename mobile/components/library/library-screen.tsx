@@ -10,7 +10,11 @@ import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { useStackSearch } from "@/src/use-stack-search";
 
 /** Principal Library: documents, durable files/images, quotes, and templates. */
-export function LibraryScreen() {
+export function LibraryScreen({
+  leading = "drawer",
+}: {
+  readonly leading?: "drawer" | "back";
+} = {}) {
   const params = useLocalSearchParams<{ kind?: string | string[] }>();
   const search = useStackSearch();
   const backgroundColor = usePearlScreenBackground();
@@ -25,7 +29,7 @@ export function LibraryScreen() {
   return (
     <ScreenChrome
       title="Library"
-      leading="drawer"
+      leading={leading}
       actions={[
         {
           label: "New document",

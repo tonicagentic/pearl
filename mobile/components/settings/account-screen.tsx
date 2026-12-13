@@ -967,7 +967,7 @@ export function AccountScreen() {
 
         <SettingsSection
           title="Data & privacy"
-          footer="Downloads a ZIP archive containing your profile, memory, projects, goals, tasks, documents, decrypted wiki, automations, and activity log."
+          footer="Downloads a ZIP archive containing your profile, memory, projects, goals, tasks, documents, decrypted wiki, scheduled jobs, and activity log."
         >
           <SettingsRow
             label={exportBusy ? "Exporting data…" : "Export all data"}

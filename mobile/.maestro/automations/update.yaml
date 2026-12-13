@@ -7,12 +7,12 @@ tags:
 - runFlow: ../subflows/create-automation.yaml
 - tapOn: "${E2E_AUTOMATION}"
 - extendedWaitUntil:
-    visible: "Automation Name"
+    visible: "Scheduled Job Name"
     timeout: 20000
 - extendedWaitUntil:
     visible: "Save"
     timeout: 15000
-- tapOn: "Automation Name"
+- tapOn: "Scheduled Job Name"
 - eraseText
 - inputText: "${E2E_AUTOMATION} edited"
 - tapOn: "Save"

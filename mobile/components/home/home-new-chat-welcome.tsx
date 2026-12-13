@@ -4,8 +4,10 @@ import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { ArrowUpRightIcon } from "lucide-react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import { Icon } from "@/components/ui/icon";
 import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -32,12 +34,15 @@ export function NewChatWelcome({
   /** Clearance so scrolled content clears the composer and bottom tab bar. */
   readonly bottomInset?: number;
 } = {}) {
-  const { viewerName } = useAuth();
+  const { viewerName, viewerProfileReady = true } = useAuth();
+  const motion = useMotion();
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
 
   const clock = useMemo(() => new Date(), []);
-  const greeting = overviewGreeting(clock, firstNameFrom(viewerName));
+  const firstName = firstNameFrom(viewerName);
+  const greetingReady = viewerProfileReady || Boolean(firstName);
+  const greeting = overviewGreeting(clock, firstName);
 
   return (
     <ScrollView
@@ -53,11 +58,16 @@ export function NewChatWelcome({
         paddingHorizontal: 20,
       }}
     >
-      <View className="items-center">
-        <Text variant="title" weight="regular" className="text-center">
-          {greeting}
-        </Text>
-      </View>
+      {greetingReady ? (
+        <Animated.View
+          entering={motion ? FadeIn.duration(240) : undefined}
+          className="items-center"
+        >
+          <Text variant="title" weight="regular" className="text-center">
+            {greeting}
+          </Text>
+        </Animated.View>
+      ) : null}
     </ScrollView>
   );
 }

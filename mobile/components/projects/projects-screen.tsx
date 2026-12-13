@@ -15,8 +15,14 @@ import { queryKeys } from "@/src/query-client";
 import { drawerProjectHref } from "@/src/overview-ui";
 import { useStackSearch } from "@/src/use-stack-search";
 
-/** Drawer Projects screen — chrome + shared hub body. */
-export function ProjectsScreen() {
+/** Projects screen — chrome + shared hub body. */
+export function ProjectsScreen({
+  leading = "drawer",
+  projectHref = drawerProjectHref,
+}: {
+  readonly leading?: "drawer" | "back";
+  readonly projectHref?: (id: string) => string;
+} = {}) {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const search = useStackSearch();
@@ -29,7 +35,7 @@ export function ProjectsScreen() {
   return (
     <ScreenChrome
       title="Projects"
-      leading="drawer"
+      leading={leading}
       actions={[
         {
           label: "New project",
@@ -51,7 +57,7 @@ export function ProjectsScreen() {
           scrollable
           searchActive={search.active}
           searchQuery={search.query}
-          projectHref={drawerProjectHref}
+          projectHref={projectHref}
           onCreatePress={openComposer}
           contentBottom={hubListContentBottom({ withFab: false })}
         />
@@ -72,7 +78,7 @@ export function ProjectsScreen() {
           if (!isTempId(project.id)) {
             void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
           }
-          router.push(drawerProjectHref(project.id) as never);
+          router.push(projectHref(project.id) as never);
         }}
       />
     </ScreenChrome>

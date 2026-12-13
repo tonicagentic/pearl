@@ -184,12 +184,12 @@ export function TodayHubBody() {
           subtitle={
             dailyBrief
               ? `${dailyBrief.scheduleSummary} · Edit`
-              : "Set up a weekday news summary automation"
+              : "Set up a weekday news summary scheduled job"
           }
           accessibilityLabel={
             dailyBrief
-              ? "Edit Daily Brief automation"
-              : "Set up Daily Brief automation"
+              ? "Edit Daily Brief scheduled job"
+              : "Set up Daily Brief scheduled job"
           }
           onPress={() => {
             if (dailyBrief) {

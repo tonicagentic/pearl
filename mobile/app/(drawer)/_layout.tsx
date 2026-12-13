@@ -81,7 +81,7 @@ function PearlDrawerNavigator() {
       <Drawer.Screen
         name="automations"
         options={{
-          title: "Automations",
+          title: "Scheduled Jobs",
           headerShown: false,
           drawerItemStyle: { display: "none" },
         }}

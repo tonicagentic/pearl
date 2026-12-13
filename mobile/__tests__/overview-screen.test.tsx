@@ -11,10 +11,11 @@ const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 const mockStartNewChatWithMessage = jest.fn();
 const mockAuthState: {
-  viewerName: string;
+  viewerName: string | null;
+  viewerProfileReady?: boolean;
   signedIn?: boolean;
   isAnonymous?: boolean;
-} = { viewerName: "Alex Tester" };
+} = { viewerName: "Alex Tester", viewerProfileReady: true };
 const mockListMailboxes = jest.fn();
 const mockFetchAllGoals = jest.fn();
 const mockFetchFinanceAccounts = jest.fn();
@@ -155,6 +156,7 @@ describe("Overview screen UI", () => {
     mockFetchAllGoals.mockReset();
     mockFetchFinanceAccounts.mockReset();
     mockAuthState.viewerName = "Alex Tester";
+    mockAuthState.viewerProfileReady = true;
     mockAuthState.signedIn = undefined;
     mockAuthState.isAnonymous = undefined;
     resetHomeOverviewIndex();
@@ -213,6 +215,31 @@ describe("Overview screen UI", () => {
     expect(mockFetchFinanceAccounts).not.toHaveBeenCalled();
   });
 
+  it("waits to render the greeting until the viewer name profile probe settles", async () => {
+    mockAuthState.viewerName = null;
+    mockAuthState.viewerProfileReady = false;
+
+    const rendered = await render(
+      <QueryClientProvider client={client}>
+        <NewChatWelcome />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText(/Good (morning|afternoon|evening)/)).toBeNull();
+
+    mockAuthState.viewerName = "Alex Tester";
+    mockAuthState.viewerProfileReady = true;
+    await rendered.rerender(
+      <QueryClientProvider client={client}>
+        <NewChatWelcome />
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByText(/Good (morning|afternoon|evening), Alex/),
+    ).toBeTruthy();
+  });
+
   it("renders only job examples on the durable job chat empty state", async () => {
     mockAuthState.signedIn = true;
     mockAuthState.isAnonymous = false;
@@ -263,7 +290,8 @@ describe("Overview screen UI", () => {
     await waitFor(() => {
       expect(screen.getByText("Projects")).toBeTruthy();
     });
-    expect(screen.getByText("Automations")).toBeTruthy();
+    expect(screen.queryByText("Automations")).toBeNull();
+    expect(screen.queryByText("Scheduled Jobs")).toBeNull();
     expect(screen.getByText("Library")).toBeTruthy();
     // Unified Tasks and custom agents were removed from mobile More.
     expect(screen.queryByText("Tasks")).toBeNull();
@@ -271,7 +299,7 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Active goals")).toBeNull();
 
     fireEvent.press(screen.getByRole("button", { name: "Projects" }));
-    expect(mockNavigate).toHaveBeenCalledWith("/projects");
+    expect(mockPush).toHaveBeenCalledWith("/more/projects");
   });
 });
 

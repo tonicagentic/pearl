@@ -187,7 +187,9 @@ export function AutomationEditorScreen() {
     },
     onError: (cause) => {
       setError(
-        cause instanceof Error ? cause.message : "Could not save automation.",
+        cause instanceof Error
+          ? cause.message
+          : "Could not save scheduled job.",
       );
     },
   });
@@ -215,7 +217,7 @@ export function AutomationEditorScreen() {
           onPress={close}
         />
         <Text variant="title" className="text-[17px]">
-          {isEdit ? "Edit Automation" : "New Automation"}
+          {isEdit ? "Edit Scheduled Job" : "New Scheduled Job"}
         </Text>
         <Button
           accessibilityLabel={isEdit ? "Save" : "Create"}
@@ -245,7 +247,7 @@ export function AutomationEditorScreen() {
                 message={
                   listQuery.error instanceof Error
                     ? listQuery.error.message
-                    : "Failed to load automation."
+                    : "Failed to load scheduled job."
                 }
                 onPress={() => void listQuery.refetch()}
               />
@@ -253,7 +255,7 @@ export function AutomationEditorScreen() {
           ) : (
             <View className="flex-1 items-center justify-center gap-3 px-6">
               <Text variant="body" tone="muted" className="text-center">
-                Automation not found.
+                Scheduled job not found.
               </Text>
               <Button
                 label="Close"
@@ -287,7 +289,7 @@ export function AutomationEditorScreen() {
           <TextField
             value={name}
             onChangeText={setName}
-            placeholder="Automation Name"
+            placeholder="Scheduled Job Name"
             className="mb-5"
             style={{
               backgroundColor: card ?? muted,
@@ -412,7 +414,7 @@ export function AutomationEditorScreen() {
             <View className="min-w-0 flex-1">
               <Text className="font-semibold">Enable Notifications</Text>
               <Text variant="caption" className="text-muted-foreground">
-                Get reminded when this automation finishes
+                Get reminded when this scheduled job finishes
               </Text>
             </View>
           </Pressable>

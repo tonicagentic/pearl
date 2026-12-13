@@ -10,7 +10,7 @@ tags:
     text: "Delete"
     optional: true
 - tapOn:
-    text: "Delete automation"
+    text: "Delete scheduled job"
     optional: true
 - runFlow:
     when:

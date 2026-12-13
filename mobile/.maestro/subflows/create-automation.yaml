@@ -3,23 +3,23 @@
 appId: com.tonicagentic.pearl
 ---
 - runFlow: open-drawer.yaml
-- tapOn: "Automations"
+- tapOn: "Scheduled Jobs"
 - waitForAnimationToEnd:
     timeout: 3000
 - runFlow:
     when:
-      visible: "New Automation"
+      visible: "New Scheduled Job"
     commands:
-      - tapOn: "New Automation"
+      - tapOn: "New Scheduled Job"
 - runFlow:
     when:
-      notVisible: "Automation Name"
+      notVisible: "Scheduled Job Name"
     commands:
       - openLink: pearl:///automations/new
 - extendedWaitUntil:
-    visible: "Automation Name"
+    visible: "Scheduled Job Name"
     timeout: 15000
-- tapOn: "Automation Name"
+- tapOn: "Scheduled Job Name"
 - inputText: "${E2E_AUTOMATION}"
 - tapOn: "Add trigger"
 - waitForAnimationToEnd:

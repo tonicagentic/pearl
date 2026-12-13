@@ -151,7 +151,14 @@ export const ComposerTrailingControls: FC<{
   const sendDisabled = preparingAttachment || (isIos && !canSend);
 
   return (
-    <View className="flex-row items-center">
+    <View
+      className="flex-row items-center justify-center"
+      style={
+        isIos
+          ? { width: COMPOSER_CHIP, height: COMPOSER_CHIP }
+          : undefined
+      }
+    >
       {showSendOrLive ? (
         <ComposerCircleButton
           accessibilityLabel="Send message"

@@ -61,6 +61,11 @@ type AuthContextValue = {
   readonly viewerName: string | null;
   /** better-auth `user.image` (URL or data URL) for the user's avatar. */
   readonly viewerImage: string | null;
+  /**
+   * True once the initial session profile probe has settled (or no session is
+   * pending), so greeting copy can animate in with the final display name.
+   */
+  readonly viewerProfileReady: boolean;
   /** True while the Keychain session is being restored on cold start. */
   readonly restoring: boolean;
   /**
@@ -157,6 +162,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [viewerEmail, setViewerEmail] = useState<string | null>(null);
   const [viewerName, setViewerName] = useState<string | null>(null);
   const [viewerImage, setViewerImage] = useState<string | null>(null);
+  const [viewerProfileReady, setViewerProfileReady] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [billingReady, setBillingReady] = useState(true);
   const [authHandOff, setAuthHandOff] = useState<AuthHandOff | null>(null);
@@ -250,12 +256,16 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
 
   const refreshViewerName = useCallback(
     async (credential: string) => {
-      const user = await readSessionUser(credential);
-      const name = nameFromAuthUser(user);
-      if (name) setViewerName(name);
-      if (user) {
-        setViewerImage(imageFromAuthUser(user));
-        setIsAnonymous(isAnonymousFromUser(user));
+      try {
+        const user = await readSessionUser(credential);
+        const name = nameFromAuthUser(user);
+        if (name) setViewerName(name);
+        if (user) {
+          setViewerImage(imageFromAuthUser(user));
+          setIsAnonymous(isAnonymousFromUser(user));
+        }
+      } finally {
+        setViewerProfileReady(true);
       }
     },
     [readSessionUser],
@@ -299,6 +309,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
             if (name) setViewerName(name);
             setViewerImage(imageFromAuthUser(probe.user));
           }
+          setViewerProfileReady(true);
           await refreshBillingGate();
           return;
         }
@@ -307,6 +318,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       } finally {
         if (!cancelled) {
           setRestoring(false);
+          setViewerProfileReady(true);
         }
       }
     })();
@@ -335,8 +347,16 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
       if (name && image !== undefined) {
         setViewerName(name);
+        setViewerProfileReady(true);
       } else {
-        if (name) setViewerName(name);
+        if (name) {
+          setViewerName(name);
+          setViewerProfileReady(true);
+        } else if (anonymous) {
+          setViewerProfileReady(true);
+        } else {
+          setViewerProfileReady(false);
+        }
         void refreshViewerName(credential);
       }
       setSignInState("idle");
@@ -766,6 +786,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setViewerEmail(null);
     setViewerName(null);
     setViewerImage(null);
+    setViewerProfileReady(true);
     setIsAnonymous(false);
     setNeedsSignup(false);
     setAuthHandOff(null);
@@ -785,6 +806,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       viewerEmail,
       viewerName,
       viewerImage,
+      viewerProfileReady,
       restoring,
       billingReady,
       authHandOff,
@@ -812,6 +834,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       viewerEmail,
       viewerName,
       viewerImage,
+      viewerProfileReady,
       restoring,
       billingReady,
       authHandOff,

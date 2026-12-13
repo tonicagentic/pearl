@@ -140,7 +140,9 @@ export type FinanceAccount = {
   name: string;
   type: string;
   sourceLabel: string;
+  balance?: number;
   balanceLabel: string;
+  booksBalance?: number;
   booksBalanceLabel: string;
   entityName: string;
   inboxCount: number;

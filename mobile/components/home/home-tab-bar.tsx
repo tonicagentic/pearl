@@ -74,6 +74,8 @@ const TABS: readonly TabDef[] = [
 const EDITOR_EXACT = new Set([
   "/automations/new",
   "/automations/edit",
+  "/scheduled-jobs/new",
+  "/scheduled-jobs/edit",
   "/library/file",
 ]);
 

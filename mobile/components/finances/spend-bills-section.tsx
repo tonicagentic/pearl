@@ -89,24 +89,9 @@ export function SpendBillsSection({
   };
 
   return (
-    <View
-      style={{
-        borderWidth: 1,
-        borderColor,
-        borderRadius: 12,
-        padding: 14,
-        gap: 12,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          gap: 12,
-        }}
-      >
-        <Text variant="secondary" tone="muted">
+    <View className="border-border/50 bg-card gap-3 rounded-[24px] border p-4">
+      <View className="flex-row items-baseline justify-between gap-3">
+        <Text variant="label" weight="semibold" className="text-[16px]">
           Bills
         </Text>
         <Text variant="caption" style={{ color: mutedColor }}>

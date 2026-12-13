@@ -48,7 +48,11 @@ import {
 import { WikiTree } from "@/components/wiki/wiki-tree";
 
 /** Wiki hub: nested pages, trash, create, and export. */
-export function WikiScreen() {
+export function WikiScreen({
+  leading = "drawer",
+}: {
+  readonly leading?: "drawer" | "back";
+} = {}) {
   const queryClient = useQueryClient();
   const backgroundColor = usePearlScreenBackground();
   const { offline } = useNetworkStatus();
@@ -203,7 +207,7 @@ export function WikiScreen() {
   return (
     <ScreenChrome
       title={trashMode ? "Wiki trash" : "Wiki"}
-      leading="drawer"
+      leading={leading}
       actions={[
         {
           label: trashMode ? "Back to wiki" : "Trash",

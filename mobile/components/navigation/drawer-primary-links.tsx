@@ -42,7 +42,7 @@ const ROWS: readonly DrawerRow[] = [
   { kind: "tab", label: "Jobs", page: "jobs", Icon: JobsLoopIcon },
   { kind: "tab", label: "Goals", page: "goals", Icon: TargetIcon },
   { kind: "route", label: "Projects", href: "/projects", Icon: FolderKanbanIcon },
-  { kind: "route", label: "Automations", href: "/automations", Icon: ZapIcon },
+  { kind: "route", label: "Scheduled Jobs", href: "/automations", Icon: ZapIcon },
   { kind: "route", label: "Library", href: "/library", Icon: LibraryIcon },
   { kind: "route", label: "Wiki", href: "/wiki", Icon: BookOpenIcon },
   ...(FINANCES_ENABLED
