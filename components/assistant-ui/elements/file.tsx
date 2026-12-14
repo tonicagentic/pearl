@@ -10,7 +10,7 @@ import {
   VideoIcon,
   BracesIcon,
   DownloadIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import type { FileMessagePartComponent } from "@assistant-ui/react";
 import { cn } from "@/lib/utils";
 

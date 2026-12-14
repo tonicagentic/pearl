@@ -5,7 +5,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   PlusIcon,
-  Trash2Icon } from "lucide-react";
+  Trash2Icon } from "@/components/ui/icons";
 import { useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";

@@ -2,15 +2,13 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import { useCSSVariable } from "uniwind";
+import { BarChart3Icon, PaletteIcon, ShapesIcon } from "@/components/ui/icon-artwork";
 import {
-  BarChart3Icon,
   Code2Icon,
   FolderKanbanIcon,
   GlobeIcon,
   ListTodoIcon,
-  PaletteIcon,
   SearchIcon,
-  ShapesIcon,
   WalletIcon,
   type LucideIcon,
 } from "@/components/ui/icons";

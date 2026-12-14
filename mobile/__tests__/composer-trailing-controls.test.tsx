@@ -57,7 +57,8 @@ jest.mock("expo-haptics", () => ({
 }));
 
 jest.mock("@/components/ui/icons", () => ({
-  ArrowUpIcon: () => null,
+  SendIcon: () => null,
+  StopIcon: () => null,
 }));
 
 jest.mock("@/components/ui/icon", () => ({

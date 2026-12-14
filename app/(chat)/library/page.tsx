@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { list } from "@vercel/blob";
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon } from "@/components/ui/icons";
 
 import { artifactsPrefix } from "@/agent/lib/artifacts";
 import { listAgentTemplates } from "@/lib/custom-agents/templates";

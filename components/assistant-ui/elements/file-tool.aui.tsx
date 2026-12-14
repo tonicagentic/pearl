@@ -8,7 +8,7 @@ import {
   DownloadIcon,
   FileIcon,
   LoaderIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import {
   Collapsible,
   CollapsibleContent,

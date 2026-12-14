@@ -8,6 +8,7 @@ import {
   InboxIcon,
   BookOpenIcon,
   LibraryIcon,
+  NewChatIcon,
   NewspaperIcon,
   PanelLeftIcon,
   PlusIcon,
@@ -15,7 +16,7 @@ import {
   TargetIcon,
   Trash2Icon,
   WalletIcon,
-  ZapIcon } from "lucide-react";
+  ZapIcon } from "@/components/ui/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -156,7 +157,7 @@ export function ChatSidebar({
           }}
           type="button"
         >
- <PlusIcon className="size-4" />
+ <NewChatIcon className="size-4" />
           New chat
         </button>
         <button

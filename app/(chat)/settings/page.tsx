@@ -6,7 +6,7 @@ import {
   CoinsIcon,
   GaugeIcon,
   Loader2Icon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import { BillingPanel } from "@/components/billing/billing-panel";
 import { UsageFilterBar } from "@/components/billing/usage-filter-bar";

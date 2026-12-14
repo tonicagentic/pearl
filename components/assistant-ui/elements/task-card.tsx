@@ -14,7 +14,7 @@ import {
   ChevronRightIcon,
   Loader2Icon,
   XIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import {
   elapsedMsForRun,
   formatElapsed,

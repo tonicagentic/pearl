@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon } from "@/components/ui/icons";
 import { useState, type FormEvent } from "react";
 import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { Button } from "@/components/ui/button";

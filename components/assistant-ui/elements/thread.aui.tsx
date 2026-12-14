@@ -65,11 +65,10 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowDownIcon,
-  ArrowUpIcon,
+  SendIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  BrainIcon,
   ChevronDownIcon,
   CircleAlertIcon,
   CopyIcon,
@@ -78,9 +77,9 @@ import {
   MicIcon,
   MoreHorizontalIcon,
   RefreshCwIcon,
-  SquareIcon,
+  StopIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useEveEvents } from "@assistant-ui/eve";
 import { chatNeedsAuthorization } from "@/lib/chat/events";
@@ -775,7 +774,7 @@ const ComposerAction: FC<{
                 className="aui-composer-stop-dictation text-destructive size-7 rounded-full"
                 aria-label="Stop voice input"
               >
-                <SquareIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" />
+                <StopIcon className="aui-composer-stop-dictation-icon size-3.5 animate-pulse fill-current" />
               </TooltipIconButton>
             </ComposerPrimitive.StopDictation>
           </AuiIf>
@@ -792,7 +791,7 @@ const ComposerAction: FC<{
               aria-label="Stop generating"
               onClick={onQuickCancel}
             >
-              <SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
+              <StopIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
             </TooltipIconButton>
           ) : sendBlocked || quickBusy ? (
             <TooltipIconButton
@@ -809,7 +808,7 @@ const ComposerAction: FC<{
               aria-label="Send message"
               disabled
             >
-              <ArrowUpIcon className="aui-composer-send-icon size-4" />
+              <SendIcon className="aui-composer-send-icon size-4" />
             </TooltipIconButton>
           ) : onQuickSend ? (
             <TooltipIconButton
@@ -822,7 +821,7 @@ const ComposerAction: FC<{
               aria-label="Send message"
               onClick={onQuickSend}
             >
-              <ArrowUpIcon className="aui-composer-send-icon size-4" />
+              <SendIcon className="aui-composer-send-icon size-4" />
             </TooltipIconButton>
           ) : (
             <ComposerPrimitive.Send asChild>
@@ -835,7 +834,7 @@ const ComposerAction: FC<{
                 className="aui-composer-send size-7 rounded-full"
                 aria-label="Send message"
               >
-                <ArrowUpIcon className="aui-composer-send-icon size-4" />
+                <SendIcon className="aui-composer-send-icon size-4" />
               </TooltipIconButton>
             </ComposerPrimitive.Send>
           )}
@@ -849,7 +848,7 @@ const ComposerAction: FC<{
               className="aui-composer-cancel size-7 rounded-full"
               aria-label="Stop generating"
             >
-              <SquareIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
+              <StopIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
             </Button>
           </ComposerPrimitive.Cancel>
         </AuiIf>

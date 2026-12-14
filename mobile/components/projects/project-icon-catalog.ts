@@ -50,7 +50,7 @@ import {
   WrenchIcon,
   ZapIcon,
   type LucideIcon,
-} from "@/components/ui/icons";
+} from "@/components/ui/icon-artwork";
 
 export type ProjectIconEntry = {
   readonly key: string;

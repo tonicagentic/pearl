@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronsUpDownIcon, Loader2Icon, LogOutIcon } from "lucide-react";
+import { ChevronsUpDownIcon, Loader2Icon, LogOutIcon } from "@/components/ui/icons";
 import { useRouter } from "next/navigation";
 import { PearlIcon } from "@/components/icons";
 import {

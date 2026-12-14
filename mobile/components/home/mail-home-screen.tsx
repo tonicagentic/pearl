@@ -15,7 +15,8 @@ import {
   MoreHorizontalIcon,
   PlusIcon,
   SettingsIcon,
-  SquarePenIcon,
+  JobsIcon,
+  NewChatIcon,
 } from "@/components/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -495,7 +496,7 @@ export function MailHomeScreen() {
       {
         label: "New job",
         systemImage: "square.and.pencil",
-        icon: SquarePenIcon,
+        icon: JobsIcon,
         onPress: openNewJob,
         hidden: !onJobsTab || isAnonymous,
       },
@@ -516,7 +517,7 @@ export function MailHomeScreen() {
       {
         label: "New chat",
         systemImage: "square.and.pencil",
-        icon: SquarePenIcon,
+        icon: NewChatIcon,
         onPress: openNewChat,
         hidden: !showPearlThreadChrome,
       },

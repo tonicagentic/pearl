@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { ArrowUpRightIcon, FileTextIcon } from "lucide-react";
+import { ArrowUpRightIcon, FileTextIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { mono, paper, ShimmerLabel } from "@/lib/surfaces";
 import { stepEnter } from "@/components/assistant-ui/elements/surfaces";

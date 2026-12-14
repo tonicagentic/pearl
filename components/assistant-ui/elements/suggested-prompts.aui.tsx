@@ -11,7 +11,7 @@ import {
   MessageCircleIcon,
   SparklesIcon,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { useEffect, useState, type FC } from "react";
 
 let cachedPrompts: readonly SuggestedPrompt[] = [];

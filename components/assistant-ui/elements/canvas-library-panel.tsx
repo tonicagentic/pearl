@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FilePlusIcon, FolderOpenIcon, LoaderIcon } from "lucide-react";
+import { FilePlusIcon, FolderOpenIcon, LoaderIcon } from "@/components/ui/icons";
 
 import {
   pathVersion,

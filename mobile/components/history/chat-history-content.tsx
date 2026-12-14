@@ -18,6 +18,7 @@ import {
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
 import {
+  JobsIcon,
   EllipsisIcon,
   FolderIcon,
   ListIcon,
@@ -37,7 +38,6 @@ import {
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { Icon } from "@/components/ui/icon";
-import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
@@ -665,7 +665,7 @@ function HistoryChatRowAndroid({
           </View>
         ) : durable ? (
           <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
-            <Icon as={JobsLoopIcon} size={13} className="text-foreground" />
+            <Icon as={JobsIcon} size={13} className="text-foreground" />
           </View>
         ) : (
           <Icon

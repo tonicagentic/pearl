@@ -111,7 +111,7 @@ import {
   PanelRightCloseIcon,
   RefreshCwIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { ActiveCustomAgentProvider } from "@/components/custom-agents/active-custom-agent-context";
 import { AgentThreadChrome } from "@/components/custom-agents/agent-thread-chrome";
 import { ThreadActionsMenu } from "@/components/chat/thread-actions-menu";

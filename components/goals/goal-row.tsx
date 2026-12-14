@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon } from "@/components/ui/icons";
 
 import { updateGoalAction } from "@/app/actions/goals";
 import { cn } from "@/lib/utils";

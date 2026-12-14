@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarIcon } from "lucide-react";
+import { CalendarIcon } from "@/components/ui/icons";
 
 import type { TaxSummaryPayload } from "@/components/finances/api";
 import { ExpectedTaxChart } from "@/components/finances/expected-tax-chart";

@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, CopyIcon, DownloadIcon, PrinterIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, PrinterIcon } from "@/components/ui/icons";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 

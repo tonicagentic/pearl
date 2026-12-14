@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { makeAssistantToolUI } from "@assistant-ui/react";
-import { GlobeIcon, LoaderIcon } from "lucide-react";
+import { GlobeIcon, LoaderIcon } from "@/components/ui/icons";
 
 import { useCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { cn } from "@/lib/utils";

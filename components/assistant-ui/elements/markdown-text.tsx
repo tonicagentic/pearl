@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import type { TextMessagePartProps } from "@assistant-ui/react";
-import { CheckIcon, CopyIcon, FileIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, FileIcon } from "@/components/ui/icons";
 
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";

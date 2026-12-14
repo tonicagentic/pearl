@@ -7,7 +7,7 @@ import {
   PlusIcon,
   Trash2Icon,
   ZapIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import {
   formatQuietCheck,

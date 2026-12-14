@@ -6,7 +6,7 @@ import {
   PlusIcon,
   SearchIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import {
   createSkillAction,

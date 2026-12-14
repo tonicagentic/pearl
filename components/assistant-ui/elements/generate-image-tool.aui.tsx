@@ -1,7 +1,7 @@
 "use client";
 
 import { makeAssistantToolUI } from "@assistant-ui/react";
-import { ImageIcon, ImageOffIcon } from "lucide-react";
+import { ImageIcon, ImageOffIcon } from "@/components/ui/icons";
 
 import {
   ImageActions,

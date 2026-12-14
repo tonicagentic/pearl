@@ -8,7 +8,7 @@ import {
   MoreHorizontalIcon,
   NewspaperIcon,
   ReplyIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import { FeedPanelCard } from "@/components/feed/feed-panel-card";
 import { Button } from "@/components/ui/button";

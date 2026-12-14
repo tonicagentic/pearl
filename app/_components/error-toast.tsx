@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircleIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 
 export function ErrorToast({

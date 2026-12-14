@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CheckIcon, ChevronDownIcon, ListTodoIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ListTodoIcon, SparklesIcon } from "@/components/ui/icons";
 
 import {
   getAgentMode,

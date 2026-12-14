@@ -5,12 +5,12 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 import {
+  JobsIcon,
   MessageCircleIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
-import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
@@ -170,7 +170,7 @@ export function DrawerChatRow({
           </View>
         ) : durable ? (
           <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
-            <Icon as={JobsLoopIcon} size={13} className="text-foreground" />
+            <Icon as={JobsIcon} size={13} className="text-foreground" />
           </View>
         ) : (
           <Icon

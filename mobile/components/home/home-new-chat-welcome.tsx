@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import {
+  JobsIcon,
   ArrowUpRightIcon,
   PenLineIcon,
   SearchIcon,
@@ -14,7 +15,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import { Icon } from "@/components/ui/icon";
-import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
@@ -36,7 +36,7 @@ type StarterAction = {
   readonly id: string;
   readonly label: string;
   readonly subtitle: string;
-  readonly icon: LucideIcon | typeof JobsLoopIcon;
+  readonly icon: LucideIcon;
   readonly kind: "job" | "prefill";
   readonly prefill?: string;
 };
@@ -46,7 +46,7 @@ export const HOME_STARTER_ACTIONS: readonly StarterAction[] = [
     id: "job",
     label: "Start a background job",
     subtitle: "Run multi-step research or recurring tasks",
-    icon: JobsLoopIcon,
+    icon: JobsIcon,
     kind: "job",
   },
   {
@@ -245,7 +245,7 @@ export function JobExamplesWelcome({
           <View className="flex-row items-center gap-2.5 px-4 pt-3.5 pb-3">
             <View className="size-8 shrink-0 items-center justify-center rounded-full bg-muted">
               <Icon
-                as={JobsLoopIcon}
+                as={JobsIcon}
                 size={16}
                 className="text-foreground"
               />

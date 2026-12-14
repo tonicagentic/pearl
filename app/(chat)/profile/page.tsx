@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
-import { DownloadIcon, Loader2Icon } from "lucide-react";
+import { DownloadIcon, Loader2Icon } from "@/components/ui/icons";
 
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
 import { readProfileMemory } from "@/lib/memory/profile-document";

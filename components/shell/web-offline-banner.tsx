@@ -1,6 +1,6 @@
 "use client";
 
-import { WifiIcon, WifiOffIcon } from "lucide-react";
+import { WifiIcon, WifiOffIcon } from "@/components/ui/icons";
 import { useEffect, useRef, useState } from "react";
 
 /**

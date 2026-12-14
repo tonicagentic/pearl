@@ -14,7 +14,7 @@ import {
   ShieldCheckIcon,
   XCircleIcon,
   ZapIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import type { ActivityCategory, ActivityItem } from "@/lib/activity/log";
 

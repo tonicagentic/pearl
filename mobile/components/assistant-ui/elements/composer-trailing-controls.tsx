@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { resolveComposerTrailingMode } from "@/src/composer-hitl";
 import { useAui, useAuiState } from "@assistant-ui/react-native";
 import * as Haptics from "expo-haptics";
-import { ArrowUpIcon } from "@/components/ui/icons";
+import { SendIcon, StopIcon } from "@/components/ui/icons";
 import { useEffect, useRef, type FC } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { Platform, Pressable, View } from "react-native";
@@ -160,20 +160,17 @@ export const ComposerTrailingControls: FC<{
           style={feedback}
         >
           {showCancel ? (
-            <View
-              className={cn(
-                "aui-composer-cancel-icon size-3 bg-primary-foreground",
-                isIos ? "rounded-[2.5px]" : "rounded-[2px]",
-              )}
+            <Icon
+              as={StopIcon}
+              className="aui-composer-cancel-icon size-4 text-primary-foreground"
             />
           ) : (
             <Icon
-              as={ArrowUpIcon}
+              as={SendIcon}
               className={cn(
                 "aui-composer-send-icon text-primary-foreground",
                 isIos ? "size-5" : "size-4",
               )}
-              strokeWidth={isIos ? 2.2 : undefined}
             />
           )}
         </Animated.View>

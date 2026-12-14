@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useEveEvents } from "@assistant-ui/eve";
-import { CoinsIcon, EllipsisIcon, Trash2Icon } from "lucide-react";
+import { CoinsIcon, EllipsisIcon, Trash2Icon } from "@/components/ui/icons";
 
 import { useChatShell } from "@/app/_components/chat-shell-context";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";

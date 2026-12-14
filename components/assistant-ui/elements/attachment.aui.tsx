@@ -16,7 +16,7 @@ import {
   FileText,
   Loader2Icon,
   AlertCircleIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import {
   AttachmentPrimitive,
   ComposerPrimitive,

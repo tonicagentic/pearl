@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { SettingsIcon } from "lucide-react";
+import { SettingsIcon } from "@/components/ui/icons";
 
 import {
   deleteCustomAgentAction,

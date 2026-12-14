@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams } from "next/navigation";
-import { BotIcon, CheckIcon, ChevronDownIcon } from "lucide-react";
+import { BotIcon, CheckIcon, ChevronDownIcon } from "@/components/ui/icons";
 
 import {
   getConnectedAgentsCache,

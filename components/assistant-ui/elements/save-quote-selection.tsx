@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { BookmarkIcon, CheckIcon, Loader2Icon } from "lucide-react";
+import { BookmarkIcon, CheckIcon, Loader2Icon } from "@/components/ui/icons";
 import { useAuiState } from "@assistant-ui/react";
 
 import { useCanvas } from "@/components/assistant-ui/elements/canvas-context";

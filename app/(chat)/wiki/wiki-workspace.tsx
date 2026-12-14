@@ -4,7 +4,7 @@ import {
   DownloadIcon,
   HistoryIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";

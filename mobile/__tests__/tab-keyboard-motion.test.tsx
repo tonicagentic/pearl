@@ -26,7 +26,6 @@ jest.mock("@/components/navigation/drawer-context", () => ({}));
 jest.mock("@/components/shell/dismiss-keyboard", () => ({ dismissKeyboard: jest.fn() }));
 jest.mock("@/components/ui/icon", () => ({ Icon: () => null }));
 jest.mock("@/components/ui/icons", () => ({}));
-jest.mock("@/components/ui/jobs-loop-icon", () => ({}));
 jest.mock("@/src/chat-context", () => ({}));
 jest.mock("@/src/navigation-theme", () => ({ usePearlScreenBackground: () => "#000" }));
 

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps, ReactNode, RefObject } from "react";
-import { KeyRoundIcon } from "lucide-react";
+import { KeyRoundIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { field, inkButton, mono, paper } from "./surfaces";
 import { useReceiptFocus } from "./receipt-focus";

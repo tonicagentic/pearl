@@ -18,7 +18,7 @@ import { type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community
 import {
   AlignJustifyIcon,
   MonitorIcon,
-  SquarePenIcon,
+  NewChatIcon,
 } from "@/components/ui/icons";
 
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
@@ -439,7 +439,7 @@ export function useChatScreenChrome({
       {
         label: "New chat",
         systemImage: "square.and.pencil",
-        icon: SquarePenIcon,
+        icon: NewChatIcon,
         onPress: openCompose,
         separateBackground: true,
         hidden: hideNewChat,

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BotIcon, SparklesIcon } from "lucide-react";
+import { BotIcon, SparklesIcon } from "@/components/ui/icons";
 import { Suspense } from "react";
 
 import { AddTemplateButton } from "@/components/custom-agents/add-template-button";

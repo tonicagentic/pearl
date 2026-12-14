@@ -20,7 +20,7 @@ const IconImpl = ({
   ...props
 }: IconImplProps) => <Component {...props} className={iconClassName} />;
 
-// Lucide spreads the remaining props onto every child shape as well as the svg, so the mapping stops at size and color, and a layout utility has to sit on a wrapping View to apply on native.
+// Resolve classes once on native. Web also needs the classes on the SVG for SSR.
 const StyledIcon = withUniwind(IconImpl, {
   size: { fromClassName: "className", styleProperty: "width" },
   color: { fromClassName: "className", styleProperty: "color" },
@@ -50,7 +50,7 @@ export const Icon = ({ className, ...props }: IconProps) => {
   return (
     <StyledIcon
       className={hydrated ? iconClassName : undefined}
-      iconClassName={Platform.OS === "ios" ? undefined : iconClassName}
+      iconClassName={Platform.OS === "web" ? iconClassName : undefined}
       {...props}
     />
   );

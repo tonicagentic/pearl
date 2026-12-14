@@ -7,7 +7,7 @@ import {
   Loader2Icon,
   TriangleAlertIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { ghostButton, mono, paper } from "./surfaces";
 

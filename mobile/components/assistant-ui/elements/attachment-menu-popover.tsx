@@ -413,7 +413,6 @@ export function AttachmentMenu({
             as={PlusIcon}
             size={Platform.OS === "ios" ? 26 : 28}
             className="text-foreground"
-            strokeWidth={1.85}
           />
         </GHPressable>
       </View>

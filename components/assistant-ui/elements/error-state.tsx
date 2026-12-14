@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { CircleAlertIcon, RefreshCwIcon } from "lucide-react";
+import { CircleAlertIcon, RefreshCwIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { ShimmerLabel } from "./surfaces";
 

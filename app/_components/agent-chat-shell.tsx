@@ -1,6 +1,6 @@
 "use client";
 
-import { MenuIcon, PanelLeftIcon } from "lucide-react";
+import { DrawerMenuIcon, PanelLeftIcon } from "@/components/ui/icons";
 import { useRouter, useServerInsertedHTML } from "next/navigation";
 import {
   useCallback,
@@ -402,7 +402,7 @@ export function AgentChatShell({
                   type="button"
                   variant="ghost"
                 >
-                  <MenuIcon className="size-4" />
+                  <DrawerMenuIcon className="size-4" />
                 </Button>
                 {/* Nav sidebar toggle stays on the left; canvas panel toggle
                     lives in the chat chrome on the right. */}

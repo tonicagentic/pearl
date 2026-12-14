@@ -10,7 +10,7 @@ import {
   MonitorIcon,
   PlusIcon,
   XIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { WorkspaceFileLink } from "@/components/assistant-ui/elements/workspace-file-link";
 import {
   DropdownMenu,

@@ -9,7 +9,7 @@ import {
   InboxIcon,
   LayersIcon,
   StarIcon,
-  type LucideIcon } from "lucide-react";
+  type LucideIcon } from "@/components/ui/icons";
 
 import { TaskQuickAdd } from "@/components/tasks/task-quick-add";
 import { TaskRow } from "@/components/tasks/task-row";

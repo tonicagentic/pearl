@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { BotIcon } from "lucide-react";
+import { BotIcon } from "@/components/ui/icons";
 
 import { AddTemplateButton } from "@/components/custom-agents/add-template-button";
 import {

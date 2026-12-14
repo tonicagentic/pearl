@@ -6,7 +6,7 @@ import {
   ImageIcon,
   BracesIcon,
   FileIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { useCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { WorkspaceFileLink } from "@/components/assistant-ui/elements/workspace-file-link";
 import { chatFileUrl } from "@/lib/design/chat-file-url";

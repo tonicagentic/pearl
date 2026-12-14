@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "@/components/ui/icons";
 
 import { deleteChatAction } from "@/app/actions/chat";
 

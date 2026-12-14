@@ -15,7 +15,7 @@ import {
   CopyIcon,
   FileSpreadsheetIcon,
   MinusIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { useEffect, useState, type ReactNode } from "react";
 
 function MetaLine({ children }: { readonly children: ReactNode }) {

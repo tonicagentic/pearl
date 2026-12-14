@@ -1,4 +1,4 @@
-import { AlertCircleIcon, ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/icons";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";

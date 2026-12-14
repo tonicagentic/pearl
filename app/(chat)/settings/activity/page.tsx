@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
-import { DownloadIcon, Loader2Icon } from "lucide-react";
+import { DownloadIcon, Loader2Icon } from "@/components/ui/icons";
 
 import { ActivityLogClient } from "@/components/settings/activity-log-client";
 import { listUserActivity } from "@/lib/activity/log";

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAui, useAuiState } from "@assistant-ui/react";
 import { useEveEvents } from "@assistant-ui/eve";
-import { Loader2, X } from "lucide-react";
+import { Loader2, X } from "@/components/ui/icons";
 
 // Session status banner: makes the eve session's state visible at a glance
 // (docs: guides/frontend/overview — status: ready | resuming | submitted |

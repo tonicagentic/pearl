@@ -7,7 +7,7 @@ import {
   ChevronDownIcon,
   LoaderIcon,
   XCircleIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import {
   toolApprovalAcceptsText,
   useScrollLock,

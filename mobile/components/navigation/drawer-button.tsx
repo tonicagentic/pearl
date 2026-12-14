@@ -1,5 +1,6 @@
-import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { Pressable, type StyleProp, type ViewStyle } from "react-native";
 
+import { DrawerMenuIcon } from "@/components/ui/icons";
 import {
   usePearlCardBackground,
   usePearlForeground,
@@ -53,46 +54,12 @@ export function DrawerButton({
         style,
       ]}
     >
-      <TwoLinesIcon color={lineColor} />
+      <DrawerMenuIcon
+        color={lineColor}
+        size={18}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      />
     </Pressable>
-  );
-}
-
-/** Two centered bars — top a bit longer than bottom. */
-export function TwoLinesIcon({
-  color,
-  size = 18,
-}: {
-  readonly color: string;
-  readonly size?: number;
-}) {
-  const gap = Math.max(4, Math.round(size * 0.28));
-  const thickness = Math.max(2, size * 0.14);
-  const widths = [size, size * 0.72];
-
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        width: size,
-        height: thickness * 2 + gap,
-        alignItems: "center",
-        justifyContent: "center",
-        gap,
-      }}
-    >
-      {widths.map((width, index) => (
-        <View
-          key={index}
-          style={{
-            width,
-            height: thickness,
-            borderRadius: thickness,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </View>
   );
 }

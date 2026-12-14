@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps, ReactNode } from "react";
-import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { ExternalLinkIcon, RefreshCwIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { field, ghostButton, mono, paper, ShimmerLabel } from "./surfaces";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ArchiveIcon, Loader2Icon, PlusIcon } from "lucide-react";
+import { ArchiveIcon, Loader2Icon, PlusIcon } from "@/components/ui/icons";
 
 import {
   archiveCapabilityAction,

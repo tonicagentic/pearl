@@ -22,7 +22,7 @@ import {
   UtensilsIcon,
   WalletIcon,
   type LucideIcon,
-} from "@/components/ui/icons";
+} from "@/components/ui/icon-artwork";
 import { useCSSVariable } from "uniwind";
 
 import {

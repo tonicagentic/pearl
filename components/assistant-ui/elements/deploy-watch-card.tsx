@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ExternalLink, ListTree } from "lucide-react";
+import { ExternalLink, ListTree } from "@/components/ui/icons";
 
 import { cn } from "@/lib/utils";
 import {

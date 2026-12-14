@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { EyeOffIcon } from "lucide-react";
+import { EyeOffIcon } from "@/components/ui/icons";
 
 import {
   getEphemeralMode,

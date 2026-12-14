@@ -5,17 +5,20 @@ import {
   BotIcon,
   FileTextIcon,
   FolderKanbanIcon,
+  LibraryIcon,
   ListTodoIcon,
   Loader2Icon,
   MessageSquareIcon,
+  NewChatIcon,
   QuoteIcon,
   SearchIcon,
   ShieldCheckIcon,
   TargetIcon,
+  TasksIcon,
   WalletIcon,
   XIcon,
   ZapIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -42,11 +45,11 @@ type QuickJump = {
 };
 
 const QUICK_JUMPS: readonly QuickJump[] = [
-  { id: "new-chat", label: "New chat", detail: "Start a fresh thread", href: "/", Icon: MessageSquareIcon },
+  { id: "new-chat", label: "New chat", detail: "Start a fresh thread", href: "/", Icon: NewChatIcon },
   { id: "projects", label: "Projects", detail: "Workspaces and plans", href: "/projects", Icon: FolderKanbanIcon },
   { id: "goals", label: "Goals", detail: "Targets and progress", href: "/goals", Icon: TargetIcon },
-  { id: "tasks", label: "Tasks", detail: "Open loops and reviews", href: "/tasks", Icon: ListTodoIcon },
-  { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: FileTextIcon },
+  { id: "tasks", label: "Tasks", detail: "Open loops and reviews", href: "/tasks", Icon: TasksIcon },
+  { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: LibraryIcon },
   { id: "wiki", label: "Wiki", detail: "Encrypted procedures", href: "/wiki", Icon: BookOpenIcon },
   { id: "agents", label: "Agents", detail: "Specialists and custom agents", href: "/agents", Icon: BotIcon },
   { id: "automations", label: "Automations", detail: "Scheduled runs", href: "/automations", Icon: ZapIcon },

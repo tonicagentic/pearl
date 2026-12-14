@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/collapsible";
 import { useOptionalCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { cn } from "@/lib/utils";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "@/components/ui/icons";
 import { collapsePanel, stepEnter, threadMeta, threadText } from "./surfaces";
 
 function useOpenInCanvasBrowser() {

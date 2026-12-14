@@ -1,6 +1,6 @@
 "use client";
 
-import { BotIcon } from "lucide-react";
+import { BotIcon } from "@/components/ui/icons";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 

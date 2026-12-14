@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon } from "@/components/ui/icons";
 import type { ReactNode } from "react";
 
 /** Scroll frame for Finances — tabs live in FinancesHub (in-view, not routes). */

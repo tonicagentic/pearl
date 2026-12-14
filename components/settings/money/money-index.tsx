@@ -10,7 +10,7 @@ import {
   ListTreeIcon,
   ReceiptIcon,
   ShieldIcon,
-  StoreIcon } from "lucide-react";
+  StoreIcon } from "@/components/ui/icons";
 
 const SECTIONS: readonly {
   readonly title: string;

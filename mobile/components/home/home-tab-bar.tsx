@@ -10,12 +10,12 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
+  JobsIcon,
   HomeIcon,
   LayoutGridIcon,
   TargetIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
-import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -63,7 +63,7 @@ type TabDef = {
 
 const TABS: readonly TabDef[] = [
   { key: "chat", label: "New chat", Icon: HomeIcon },
-  { key: "jobs", label: "Jobs", Icon: JobsLoopIcon },
+  { key: "jobs", label: "Jobs", Icon: JobsIcon },
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "Workspace", Icon: LayoutGridIcon },
 ];

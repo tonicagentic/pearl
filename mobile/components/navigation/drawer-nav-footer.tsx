@@ -1,7 +1,7 @@
 import type { FC, ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
-import { ChevronRightIcon, SquarePenIcon, UserIcon } from "@/components/ui/icons";
+import { ChevronRightIcon, NewChatIcon, UserIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 // React 19 typings for this package are incomplete; cast for JSX.
@@ -222,7 +222,7 @@ export function DrawerNavFooter({
           <Button
             variant="primary"
             size="inline"
-            icon={SquarePenIcon}
+            icon={NewChatIcon}
             label="Chat"
             accessibilityLabel="New chat"
             onPress={onNewChatPress}

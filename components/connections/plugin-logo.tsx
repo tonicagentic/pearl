@@ -1,17 +1,15 @@
 import type { ReactNode } from "react";
+import { BarChart3Icon, PaletteIcon, ShapesIcon } from "lucide-react";
 import {
-  BarChart3Icon,
   Code2Icon,
   FolderKanbanIcon,
   GlobeIcon,
   ListTodoIcon,
   NewspaperIcon,
-  PaletteIcon,
   SearchIcon,
-  ShapesIcon,
   WalletIcon,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/ui/icons";
 
 import type { PluginMarkId } from "@/lib/plugins/catalog";
 import { cn } from "@/lib/utils";

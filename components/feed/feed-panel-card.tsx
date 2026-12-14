@@ -8,7 +8,7 @@ import {
   VisibilityProvider,
 } from "@json-render/react";
 import type { Spec } from "@json-render/core";
-import { ArchiveIcon, ReplyIcon } from "lucide-react";
+import { ArchiveIcon, ReplyIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { chatRegistry } from "@/components/json-render/registry";

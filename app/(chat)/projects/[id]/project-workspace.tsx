@@ -18,7 +18,7 @@ import {
 import { createGoalAction } from "@/app/actions/goals";
 import { createNoteAction } from "@/app/actions/notes";
 import { CreateAgentForm } from "@/app/(chat)/agents/create-agent-form";
-import { BotIcon } from "lucide-react";
+import { BotIcon } from "@/components/ui/icons";
 import { AgentDirectory } from "@/components/custom-agents/agent-directory";
 import { GoalRow, type GoalRowData } from "@/components/goals/goal-row";
 import { ProjectMark } from "@/components/projects/project-mark";

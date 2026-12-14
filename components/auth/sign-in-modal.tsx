@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKeyholeIcon, MailIcon } from "lucide-react";
+import { LockKeyholeIcon, MailIcon } from "@/components/ui/icons";
 import { EmailSignInForm } from "@/components/auth/email-sign-in-form";
 import { PasswordSignInForm } from "@/components/auth/password-sign-in-form";
 import { SignInButton } from "@/components/auth/sign-in-button";
