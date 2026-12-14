@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import * as Linking from "expo-linking";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLinkIcon, LockIcon } from "lucide-react-native";
+import { ExternalLinkIcon, LockIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";

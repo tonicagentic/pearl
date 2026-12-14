@@ -4,6 +4,7 @@ import { useCSSVariable } from "uniwind";
 
 import { FinancesReconcilePanel } from "@/components/finances/finances-reconcile-panel";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 
 function paramOne(value: string | string[] | undefined): string | undefined {
@@ -25,7 +26,7 @@ export function FinancesReconcileScreen() {
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 8,
-          paddingBottom: 40,
+          paddingBottom: hubListContentBottom({ withFab: false }),
           gap: 12,
         }}
         contentInsetAdjustmentBehavior="automatic"

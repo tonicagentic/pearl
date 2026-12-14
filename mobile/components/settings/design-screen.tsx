@@ -1,4 +1,4 @@
-import { LayoutTemplateIcon } from "lucide-react-native";
+import { LayoutTemplateIcon } from "@/components/ui/icons";
 
 import {
   CapabilityDetail,

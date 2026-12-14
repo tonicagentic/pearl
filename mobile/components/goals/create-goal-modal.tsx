@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SparklesIcon } from "lucide-react-native";
+import { SparklesIcon } from "@/components/ui/icons";
 
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { AddComposer } from "@/components/ui/add-composer";

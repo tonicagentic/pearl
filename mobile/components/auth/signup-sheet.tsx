@@ -1,6 +1,6 @@
 import { Modal, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { XIcon } from "lucide-react-native";
+import { XIcon } from "@/components/ui/icons";
 
 import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { IconButton } from "@/components/ui/icon-button";

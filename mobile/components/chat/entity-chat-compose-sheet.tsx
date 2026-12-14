@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { FolderIcon, TargetIcon, type LucideIcon } from "lucide-react-native";
+import { FolderIcon, TargetIcon, type LucideIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";

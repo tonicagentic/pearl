@@ -10,6 +10,7 @@ export function ChatHistoryListIOS(_props: {
   readonly actions: HistoryChatActionHandlers;
   readonly search: ChatHistorySearchFeed;
   readonly chrome?: "page" | "drawer";
+  readonly contentBottomInset?: number;
   readonly onSeeAll?: () => void;
 }) {
   return null;

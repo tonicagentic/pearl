@@ -14,7 +14,7 @@ import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { router, useFocusEffect } from "expo-router";
-import { CameraIcon } from "lucide-react-native";
+import { CameraIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 // RN form (not SwiftUI Host): Maestro can type into secure fields and press

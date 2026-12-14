@@ -16,7 +16,7 @@ import {
   PlusIcon,
   SettingsIcon,
   SquarePenIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import * as Haptics from "expo-haptics";

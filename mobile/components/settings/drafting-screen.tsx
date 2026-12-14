@@ -1,4 +1,4 @@
-import { PenLineIcon } from "lucide-react-native";
+import { PenLineIcon } from "@/components/ui/icons";
 
 import {
   CapabilityDetail,

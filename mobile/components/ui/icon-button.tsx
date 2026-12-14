@@ -1,6 +1,6 @@
 import type { FC, ReactNode } from "react";
 import { Pressable, type PressableProps } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -70,9 +70,10 @@ export const IconButton: FC<IconButtonProps> = ({
   <Pressable
     accessibilityRole="button"
     accessibilityLabel={label}
-    hitSlop={iconButtonHitSlop}
+    hitSlop={size === "sm" ? 4 : size === "md" ? 2 : 0}
+    accessibilityState={{ disabled: !!props.disabled }}
     className={cn(
-      "aui-icon-button items-center justify-center",
+      "aui-icon-button items-center justify-center disabled:opacity-40",
       SIZE_CLASS[size],
       SHAPE_CLASS[shape],
       VARIANT_CLASS[variant],

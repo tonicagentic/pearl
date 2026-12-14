@@ -12,7 +12,7 @@ jest.mock("@/src/navigation-theme", () => ({
   usePearlScreenBackground: () => "#F7F7F8",
 }));
 
-jest.mock("lucide-react-native", () => {
+jest.mock("@/components/ui/icons", () => {
   const React = require("react");
   const StubIcon = React.forwardRef(() => null);
   StubIcon.displayName = "StubIcon";

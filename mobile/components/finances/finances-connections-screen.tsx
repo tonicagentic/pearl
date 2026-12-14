@@ -16,7 +16,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";

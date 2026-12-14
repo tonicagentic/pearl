@@ -1,4 +1,4 @@
-import { TargetIcon } from "lucide-react-native";
+import { TargetIcon } from "@/components/ui/icons";
 
 import { EntityChatComposeSheet } from "@/components/chat/entity-chat-compose-sheet";
 

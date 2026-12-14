@@ -6,7 +6,7 @@ import {
   ChevronRightIcon,
   Loader2Icon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { Platform, Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 

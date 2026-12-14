@@ -4,7 +4,7 @@ import {
   CheckCircle2Icon,
   RefreshCwIcon,
   WifiOffIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";

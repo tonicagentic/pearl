@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { LegendList } from "@legendapp/list/react-native";
-import { ZapIcon } from "lucide-react-native";
+import { ZapIcon } from "@/components/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -53,11 +53,9 @@ export function AutomationsHubBody({
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const muted = useCSSVariable("--color-muted") as string | undefined;
   const mutedFg = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
-  const card = useCSSVariable("--color-card") as string | undefined;
   const primary = useCSSVariable("--color-primary") as string | undefined;
 
   const listQuery = useQuery({
@@ -66,12 +64,13 @@ export function AutomationsHubBody({
     staleTime: DOMAIN_LIST_STALE_MS,
   });
 
+  const { isStale, refetch } = listQuery;
   useFocusEffect(
     useCallback(() => {
-      if (listQuery.isStale && !listQuery.isFetching) {
-        void listQuery.refetch();
+      if (isStale && !offline) {
+        void refetch({ cancelRefetch: false });
       }
-    }, [listQuery.isFetching, listQuery.isStale, listQuery.refetch]),
+    }, [isStale, offline, refetch]),
   );
 
   const rows = listQuery.data ?? [];
@@ -186,7 +185,6 @@ export function AutomationsHubBody({
     ({ item: row }: { item: AutomationDto }) => (
       <AutomationRow
         row={row}
-        cardColor={card ?? muted}
         trackColor={primary}
         busy={busyId === row.id}
         onPress={() => openEdit(row.id)}
@@ -194,7 +192,7 @@ export function AutomationsHubBody({
         onDelete={() => handleDelete(row)}
       />
     ),
-    [busyId, card, handleDelete, handleToggle, muted, openEdit, primary],
+    [busyId, handleDelete, handleToggle, openEdit, primary],
   );
 
   const showOfflineEmpty = offline && !listQuery.data && !listQuery.isFetching;
@@ -202,7 +200,6 @@ export function AutomationsHubBody({
   if (showOfflineEmpty) {
     return (
       <View className={scrollable ? "flex-1" : undefined}>
-        <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         <ErrorState variant="offline" />
       </View>
     );
@@ -216,7 +213,7 @@ export function AutomationsHubBody({
     );
   }
 
-  if (showError) {
+  if (showError && rows.length === 0) {
     return (
       <View className={scrollable ? "flex-1" : undefined}>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
@@ -238,9 +235,9 @@ export function AutomationsHubBody({
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         <EmptyState
           icon={ZapIcon}
-          title="Start by adding a scheduled job"
-          description="Schedule a job to run any prompt automatically and get reminded when it completes"
-          action={{ label: "New Scheduled Job", onPress: openNew }}
+          title="No scheduled jobs"
+          description="Choose a prompt and when Pearl should run it."
+          action={offline ? undefined : { label: "New scheduled job", onPress: openNew }}
           variant="hub"
         />
       </View>
@@ -252,10 +249,16 @@ export function AutomationsHubBody({
       className={scrollable ? "flex-1" : undefined}
       data={rows}
       keyExtractor={(row) => row.id}
-      estimatedItemSize={88}
+      estimatedItemSize={64}
       recycleItems
       scrollEnabled={scrollable}
-      ListHeaderComponent={<OfflineBanner compact className="px-0 pb-3" />}
+      ListHeaderComponent={
+        showError ? (
+          <RetryBanner message="Couldn’t refresh scheduled jobs." onPress={() => void refetch()} />
+        ) : (
+          <OfflineBanner compact className="px-0 pb-3" />
+        )
+      }
       contentContainerStyle={{
         paddingHorizontal: scrollable ? 20 : 0,
         paddingBottom: scrollable
@@ -278,7 +281,6 @@ export function AutomationsHubBody({
 
 const AutomationRow = memo(function AutomationRow({
   row,
-  cardColor,
   trackColor,
   busy,
   onPress,
@@ -286,44 +288,35 @@ const AutomationRow = memo(function AutomationRow({
   onDelete,
 }: {
   readonly row: AutomationDto;
-  readonly cardColor?: string;
   readonly trackColor?: string;
   readonly busy: boolean;
   readonly onPress: () => void;
   readonly onToggle: (enabled: boolean) => void;
   readonly onDelete: () => void;
 }) {
-  const [localEnabled, setLocalEnabled] = useState(row.enabled);
-  useEffect(() => {
-    setLocalEnabled(row.enabled);
-  }, [row.enabled]);
-
   return (
-    <Pressable
-      accessibilityRole="button"
-      onLongPress={onDelete}
-      onPress={onPress}
-      className="mb-3 flex-row items-center gap-3 rounded-2xl px-4 py-3.5"
-      style={{ backgroundColor: cardColor }}
-    >
-      <View className="min-w-0 flex-1 gap-0.5">
+    <View className="min-h-16 flex-row items-center gap-3 border-b border-border/50">
+      <Pressable
+        accessibilityRole="button"
+        onLongPress={busy ? undefined : onDelete}
+        onPress={onPress}
+        className="min-h-11 min-w-0 flex-1 justify-center gap-0.5 py-3 active:opacity-70"
+      >
         <Text variant="body" weight="medium" numberOfLines={1}>
           {row.name}
         </Text>
-        <Text variant="caption" tone="muted" numberOfLines={1}>
+        <Text variant="caption" tone="muted" numberOfLines={2}>
           {row.scheduleSummary}
         </Text>
-      </View>
+      </Pressable>
       <Switch
-        accessibilityLabel={localEnabled ? "Disable" : "Enable"}
+        accessibilityLabel={row.name}
+        hitSlop={7}
         disabled={busy}
-        onValueChange={(enabled) => {
-          setLocalEnabled(enabled);
-          onToggle(enabled);
-        }}
+        onValueChange={onToggle}
         trackColor={{ true: trackColor }}
-        value={localEnabled}
+        value={row.enabled}
       />
-    </Pressable>
+    </View>
   );
 });

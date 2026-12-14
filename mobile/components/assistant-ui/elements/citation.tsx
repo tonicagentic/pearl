@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useAuiState } from "@assistant-ui/react-native";
 import * as Haptics from "expo-haptics";
-import { ChevronDownIcon } from "lucide-react-native";
+import { ChevronDownIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { ChevronDownIcon } from "lucide-react-native";
+import { ChevronDownIcon } from "@/components/ui/icons";
 import { SymbolView } from "expo-symbols";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {

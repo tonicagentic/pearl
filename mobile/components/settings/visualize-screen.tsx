@@ -1,4 +1,4 @@
-import { ImageIcon } from "lucide-react-native";
+import { ImageIcon } from "@/components/ui/icons";
 
 import {
   CapabilityDetail,

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentType } from "react";
+import { useState, type ComponentType } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -8,11 +8,12 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ExternalLinkIcon, XIcon } from "lucide-react-native";
+import { ExternalLinkIcon, XIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { useNetworkStatus } from "@/src/network-status";
 import { openWebUrlExternally } from "@/src/open-web-url";
 
 type WebViewNavigationEvent = {
@@ -63,9 +64,10 @@ function hostnameOf(url: string): string {
 
 /** Full-screen in-app browser for chat links, with an escape hatch to Safari. */
 export function InAppBrowserScreen({ url }: { readonly url: string }) {
-  const WebView = useMemo(() => loadWebView(), []);
+  const [WebView] = useState<WebViewComponent | null>(loadWebView);
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { offline } = useNetworkStatus();
   const [currentUrl, setCurrentUrl] = useState(url);
   const [title, setTitle] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,19 +75,19 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
-  const heading = title?.trim() || hostnameOf(currentUrl);
+  const hostname = hostnameOf(currentUrl);
+  const heading = title?.trim() || hostname;
   // Modal + flex alone often leaves WKWebView with a zero frame; pin a real height.
-  const webHeight = Math.max(320, windowHeight - insets.top - 56);
+  const webHeight = Math.max(1, windowHeight - insets.top - insets.bottom - 53);
 
   return (
-    <View className="flex-1" style={{ backgroundColor, paddingTop: insets.top }}>
-      <View className="border-border/60 flex-row items-center gap-2 border-b px-3 pb-2.5 pt-1">
+    <View className="flex-1" style={{ backgroundColor, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      <View className="border-border/60 flex-row items-center gap-2 border-b px-2 py-1">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
-          hitSlop={8}
-          onPress={() => router.back()}
-          className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+          onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+          className="size-11 items-center justify-center rounded-full active:opacity-70"
         >
           <Icon as={XIcon} className="text-foreground size-5" />
         </Pressable>
@@ -98,16 +100,17 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
           >
             {heading}
           </Text>
-          <Text variant="caption" className="text-center" numberOfLines={1}>
-            {hostnameOf(currentUrl)}
-          </Text>
+          {heading !== hostname ? (
+            <Text variant="caption" tone="muted" className="text-center" numberOfLines={1}>
+              {hostname}
+            </Text>
+          ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Open in browser"
-          hitSlop={8}
           onPress={() => openWebUrlExternally(currentUrl || url)}
-          className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+          className="size-11 items-center justify-center rounded-full active:opacity-70"
         >
           <Icon as={ExternalLinkIcon} className="text-muted-foreground size-5" />
         </Pressable>
@@ -133,7 +136,7 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
           </Pressable>
         </View>
       ) : (
-        <View style={{ flex: 1, minHeight: webHeight, height: webHeight }}>
+        <View style={{ flex: 1, height: webHeight }}>
           {loading && !error ? (
             <View
               pointerEvents="none"
@@ -154,9 +157,9 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
           {error ? (
             <View className="gap-3 px-4 py-6">
               <Text variant="body" weight="medium">
-                Couldn’t load page
+                {offline ? "You’re offline" : "Couldn’t load page"}
               </Text>
-              <Text variant="secondary">{error}</Text>
+              <Text variant="secondary" tone="muted">{offline ? "Reconnect to open this link." : error}</Text>
               <Pressable
                 accessibilityRole="button"
                 className="mt-1 min-h-11 justify-center self-start active:opacity-70"
@@ -173,11 +176,11 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
               originWhitelist={["http://*", "https://*"]}
               setSupportMultipleWindows={false}
               source={{ uri: url }}
-              startInLoadingState
               allowsBackForwardNavigationGestures
               sharedCookiesEnabled={false}
               incognito
               onLoadStart={() => {
+                setTitle(null);
                 setLoading(true);
                 setError(null);
               }}

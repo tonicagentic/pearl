@@ -4,57 +4,49 @@ tags:
   - core
 ---
 
-- runFlow: ../subflows/signed-in-ready.yaml
+- runFlow:
+    when:
+      notVisible: "Open menu"
+    file: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/open-drawer.yaml
-- assertVisible: "Home"
-- assertVisible: "Agents"
-- assertVisible: "Goals"
-- assertVisible: "Projects"
-- assertVisible: "Tasks"
-- assertVisible: "Scheduled Jobs"
-- assertVisible: "Library"
-# Finances is enabled (FINANCES_ENABLED) — drawer may include Money/Finances.
+# Drawer rows include the count in their accessibility label when nonzero.
+# Wait for destination-only toolbar controls, but never press them.
+- assertVisible: 'Projects(, [0-9]+)?'
+- assertVisible: 'Library(, [0-9]+)?'
+- assertVisible: 'Wiki(, [0-9]+)?'
+- assertVisible: 'Scheduled Jobs(, [0-9]+)?'
+- tapOn: 'Projects(, [0-9]+)?'
+- extendedWaitUntil:
+    visible: "New project"
+    timeout: 15000
+- waitForAnimationToEnd
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: 'Library(, [0-9]+)?'
+- extendedWaitUntil:
+    visible: "New document"
+    timeout: 15000
+- waitForAnimationToEnd
+- runFlow: ../subflows/open-drawer.yaml
+- tapOn: 'Wiki(, [0-9]+)?'
+- extendedWaitUntil:
+    visible: "New page"
+    timeout: 15000
+- waitForAnimationToEnd
+- runFlow: ../subflows/open-drawer.yaml
+- assertVisible: 'Scheduled Jobs(, [0-9]+)?'
+# Finances is optional. Evaluate the flag while the drawer is actually open.
 - runFlow:
     when:
       visible: "Finances"
     commands:
-      - assertVisible: "Finances"
-- tapOn: "Agents"
-- extendedWaitUntil:
-    visible: 'Agents|Your agents|Suggested agents'
-    timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Projects"
-- extendedWaitUntil:
-    visible: 'Projects|New project|Create'
-    timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Goals"
-- extendedWaitUntil:
-    visible: 'Goals|New goal'
-    timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Tasks"
-- extendedWaitUntil:
-    visible: 'Tasks|Inbox|What needs doing\?'
-    timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Scheduled Jobs"
-- extendedWaitUntil:
-    visible: 'Scheduled Jobs|New'
-    timeout: 15000
-- runFlow: ../subflows/open-drawer.yaml
-- tapOn: "Library"
-- extendedWaitUntil:
-    visible: 'New document|Search library|Documents|All'
-    timeout: 15000
-- runFlow:
-    when:
-      visible: "Finances"
-    commands:
-      - runFlow: ../subflows/open-drawer.yaml
       - tapOn: "Finances"
       - extendedWaitUntil:
-          visible: 'Finances|Spend|This month'
+          visible: "Finances options"
           timeout: 15000
+      - waitForAnimationToEnd
+      - runFlow: ../subflows/open-drawer.yaml
+- tapOn: 'Scheduled Jobs(, [0-9]+)?'
+- extendedWaitUntil:
+    visible: "New Scheduled Job"
+    timeout: 15000
 

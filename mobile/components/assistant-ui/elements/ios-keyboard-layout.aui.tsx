@@ -8,6 +8,7 @@ import {
   COMPOSER_MORPH_RANGE,
   composerKeyboardProgress,
 } from "@/components/assistant-ui/elements/composer-morph";
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -45,6 +46,7 @@ export const IosKeyboardLayout: FC<{
   /** New-chat mounts start at 0 so a leftover home keyboard cannot mid-morph. */
   seedAtZero?: boolean;
 }> = ({ children, seedAtZero = false }) => {
+  const motion = useMotion();
   // Existing chats may mount while the keyboard is already open (e.g. after
   // sign-in). New chats always seed at 0 so the composer stays minimized until
   // post-transition focus raises the keyboard once.
@@ -83,7 +85,7 @@ export const IosKeyboardLayout: FC<{
       stickyClearTimer.current = null;
     }
     menuHoldUntil.current = 0;
-    stickyExpanded.value = 0;
+    stickyExpanded.set(0);
   }, [stickyExpanded]);
 
   const pinExpanded = useCallback(() => {
@@ -91,13 +93,13 @@ export const IosKeyboardLayout: FC<{
       clearTimeout(stickyClearTimer.current);
       stickyClearTimer.current = null;
     }
-    stickyExpanded.value = 1;
+    stickyExpanded.set(1);
     // SwiftUI menus never signal close; always release sticky after a hold.
     menuHoldUntil.current = Date.now() + COMPOSER_MENU_HOLD_MS;
     stickyClearTimer.current = setTimeout(() => {
       stickyClearTimer.current = null;
       menuHoldUntil.current = 0;
-      stickyExpanded.value = 0;
+      stickyExpanded.set(0);
     }, COMPOSER_MENU_HOLD_MS);
   }, [stickyExpanded]);
 
@@ -113,7 +115,7 @@ export const IosKeyboardLayout: FC<{
     stickyClearTimer.current = setTimeout(() => {
       stickyClearTimer.current = null;
       menuHoldUntil.current = 0;
-      stickyExpanded.value = 0;
+      stickyExpanded.set(0);
     }, delay);
   }, [stickyExpanded]);
 
@@ -157,20 +159,24 @@ export const IosKeyboardLayout: FC<{
         }
         // Keyboard move events arrive in large steps. Play the width &
         // placeholder glide on a matching fast-out keyboard curve instead.
-        if (event.duration > 0) {
+        // With Reduce Motion, follow the actual frames like the spacer;
+        // a reduced timing animation would jump straight to the endpoint.
+        if (motion && event.duration > 0) {
           const target = destination > 0 ? 1 : 0;
           widthTarget.value = target;
           widthAnimating.value = 1;
-          widthProgress.value = withTiming(
-            target,
-            {
-              duration: Math.min(event.duration, 320),
-              easing: Easing.bezier(0.22, 1, 0.36, 1),
-            },
-            (finished) => {
-              "worklet";
-              if (finished) widthAnimating.value = 0;
-            },
+          widthProgress.set(
+            withTiming(
+              target,
+              {
+                duration: Math.min(event.duration, 320),
+                easing: Easing.bezier(0.22, 1, 0.36, 1),
+              },
+              (finished) => {
+                "worklet";
+                if (finished) widthAnimating.value = 0;
+              },
+            ),
           );
         }
       },
@@ -179,38 +185,35 @@ export const IosKeyboardLayout: FC<{
         const next = Math.max(0, event.height);
         // Hide the caret while the keyboard travels down. Showing it still
         // animates upward, so a rising keyboard keeps the cursor.
-        if (next + 1 < keyboardHeight.value) keyboardDragging.value = 1;
+        if (next + 1 < keyboardHeight.value) keyboardDragging.set(1);
         keyboardHeight.value = next;
-        if (widthAnimating.value === 0) {
-          widthProgress.value = composerKeyboardProgress(
-            next,
-            keyboardSpan.value,
-          );
+        if (!motion || widthAnimating.value === 0) {
+          widthProgress.set(composerKeyboardProgress(next, keyboardSpan.value));
         }
       },
       onInteractive: (event) => {
         "worklet";
         const next = Math.max(0, event.height);
-        if (next + 1 < keyboardHeight.value) keyboardDragging.value = 1;
+        if (next + 1 < keyboardHeight.value) keyboardDragging.set(1);
         keyboardHeight.value = next;
         widthAnimating.value = 0;
-        widthProgress.value = composerKeyboardProgress(
-          next,
-          keyboardSpan.value,
-        );
+        widthProgress.set(composerKeyboardProgress(next, keyboardSpan.value));
         // Finger-drag dismiss collapses immediately and drops any menu hold.
-        if (event.height < 40) runOnJS(collapseNow)();
+        if (next < 40 && stickyExpanded.value !== 0) {
+          stickyExpanded.set(0);
+          runOnJS(collapseNow)();
+        }
       },
       onEnd: (event) => {
         "worklet";
         const next = Math.max(0, event.height);
         keyboardHeight.value = next;
-        keyboardDragging.value = 0;
+        keyboardDragging.set(0);
         const settled = composerKeyboardProgress(next, keyboardSpan.value);
         // Let a matching timing curve finish gliding instead of snapping mid-flight.
-        if (widthAnimating.value === 0 || widthTarget.value !== settled) {
+        if (!motion || widthAnimating.value === 0 || widthTarget.value !== settled) {
           widthAnimating.value = 0;
-          widthProgress.value = settled;
+          widthProgress.set(settled);
         }
         // Do not latch sticky from keyboard motion — that left chrome stuck
         // expanded after dismiss. Menus pin explicitly via pinExpanded.
@@ -219,7 +222,10 @@ export const IosKeyboardLayout: FC<{
     [
       collapseNow,
       keyboardDragging,
+      keyboardHeight,
       keyboardSpan,
+      motion,
+      stickyExpanded,
       widthAnimating,
       widthProgress,
       widthTarget,

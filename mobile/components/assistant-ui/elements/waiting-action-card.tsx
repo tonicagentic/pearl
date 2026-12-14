@@ -12,7 +12,7 @@ import {
 } from "@/components/assistant-ui/elements/surfaces";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import { type FC, useEffect, useState, type ReactNode } from "react";
+import { type FC, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
@@ -82,7 +82,14 @@ export const WaitingActionCard: FC<{
     return <QuestionsCard action={action} variant={variant} />;
   }
 
-  return <ApprovalOrAuthCard action={action} variant={variant} />;
+  const options = action.kind === "approval" ? action.options?.map((opt) => opt.id) : null;
+  return (
+    <ApprovalOrAuthCard
+      key={JSON.stringify([action.kind, action.prompt ?? action.title, options])}
+      action={action}
+      variant={variant}
+    />
+  );
 };
 
 const ApprovalOrAuthCard: FC<{
@@ -95,17 +102,7 @@ const ApprovalOrAuthCard: FC<{
   useAnnounce(error ?? undefined);
 
   const headline = action.prompt ?? action.title;
-  const optionKey =
-    action.kind === "approval"
-      ? (action.options ?? []).map((option) => option.id).join("\0")
-      : "";
-
-  // A re-opened or replaced wait must be tappable again even if the previous
-  // send resolved without clearing the open interaction.
-  useEffect(() => {
-    setSubmitting(null);
-    setError(null);
-  }, [headline, optionKey, action.kind]);
+  const responding = useRef(false);
 
   const busy = submitting !== null;
   const showOptions =
@@ -117,7 +114,8 @@ const ApprovalOrAuthCard: FC<{
     readonly optionId?: string;
     readonly text?: string;
   }) => {
-    if (busy || action.kind !== "approval" || !action.onRespond) return;
+    if (responding.current || action.kind !== "approval" || !action.onRespond) return;
+    responding.current = true;
     setSubmitting(response.optionId ?? "text");
     setError(null);
     void (async () => {
@@ -126,6 +124,7 @@ const ApprovalOrAuthCard: FC<{
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
+        responding.current = false;
         setSubmitting(null);
       }
     })();
@@ -136,12 +135,10 @@ const ApprovalOrAuthCard: FC<{
       motion={motion}
       entering={
         motion
-          ? FadeInDown.springify(260)
-              .damping(26)
-              .stiffness(240)
+          ? FadeInDown.duration(180)
               .withInitialValues({
                 opacity: 0,
-                transform: [{ translateY: 18 }],
+                transform: [{ translateY: 6 }],
               })
           : undefined
       }
@@ -155,20 +152,9 @@ const ApprovalOrAuthCard: FC<{
       accessibilityLabel={headline}
       testID="waiting-action-card"
     >
-      <MotionBox
-        motion={motion}
-        entering={
-          motion
-            ? FadeInDown.delay(40).duration(220).withInitialValues({
-                opacity: 0,
-                transform: [{ translateY: 6 }],
-              })
-            : undefined
-        }
-        className="gap-1.5"
-      >
+      <View className="gap-1.5">
         <Text
-          variant="body"
+          variant="detail"
           weight="medium"
           className="leading-snug"
           testID={action.prompt ? "waiting-action-prompt" : undefined}
@@ -177,15 +163,15 @@ const ApprovalOrAuthCard: FC<{
         </Text>
         {action.detail ? (
           <ScrollView
-            className="max-h-[200px]"
+            className="max-h-[112px]"
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             testID="waiting-action-detail-scroll"
           >
             <Text
-              variant="caption"
-              className={cn("leading-snug", mono)}
-              style={monoStyle}
+              variant="secondary"
+              className={action.kind === "authorization" ? mono : undefined}
+              style={action.kind === "authorization" ? monoStyle : undefined}
               selectable
               testID="waiting-action-detail"
             >
@@ -193,36 +179,23 @@ const ApprovalOrAuthCard: FC<{
             </Text>
           </ScrollView>
         ) : null}
-      </MotionBox>
+      </View>
       {showOptions ? (
         <View className="mt-3 flex-row flex-wrap items-center gap-2">
           {action.options!.map((option, index) => {
             const primary = index === 0;
             return (
-              <MotionBox
-                key={option.id}
-                motion={motion}
-                entering={
-                  motion
-                    ? FadeInDown.delay(90 + index * 45)
-                        .springify(220)
-                        .damping(28)
-                        .stiffness(280)
-                        .withInitialValues({
-                          opacity: 0,
-                          transform: [{ translateY: 10 }],
-                        })
-                    : undefined
-                }
-              >
                 <Pressable
+                  key={option.id}
+                  hitSlop={{ top: 4, bottom: 4 }}
                   onPress={() => respond({ optionId: option.id })}
-                  disabled={busy}
+                  disabled={busy || !action.onRespond}
+                  accessibilityState={{ disabled: busy || !action.onRespond, busy: submitting === option.id }}
                   accessibilityRole="button"
                   accessibilityLabel={option.label}
                   testID={`waiting-action-option-${option.id}`}
                   className={cn(
-                    "h-9 justify-center rounded-full px-4 active:opacity-80 disabled:opacity-50",
+                    "min-h-9 max-w-full justify-center rounded-full px-4 py-1 active:opacity-80 disabled:opacity-50",
                     primary
                       ? inkButton
                       : "border-border/70 bg-background border",
@@ -234,10 +207,9 @@ const ApprovalOrAuthCard: FC<{
                     weight="medium"
                     className={primary ? "text-background" : undefined}
                   >
-                    {submitting === option.id ? "…" : option.label}
+                    {option.label}
                   </Text>
                 </Pressable>
-              </MotionBox>
             );
           })}
         </View>

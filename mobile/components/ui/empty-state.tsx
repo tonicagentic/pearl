@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";

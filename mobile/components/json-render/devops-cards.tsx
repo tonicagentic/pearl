@@ -8,8 +8,10 @@ import {
   type StatusTone,
 } from "../../../lib/json-render/devops";
 import { isPickOption } from "../../../lib/json-render/pick";
+import { AnswerLink } from "@/components/assistant-ui/elements/link-preview";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
+import { answerHttpsUrl } from "@/src/answer-https";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 
@@ -56,7 +58,7 @@ function Chip({
   readonly tone?: StatusTone;
 }) {
   return (
-    <View className={cn("rounded-full px-2 py-0.5", toneClass[tone])}>
+    <View className={cn("self-start rounded-full px-2 py-0.5", toneClass[tone])}>
       <Text variant="caption" className={cn("capitalize", toneTextClass[tone])}>
         {label}
       </Text>
@@ -64,22 +66,33 @@ function Chip({
   );
 }
 
-function RowCard({
-  emphasized,
+function ListRow({
+  index,
   children,
 }: {
-  readonly emphasized?: boolean;
+  readonly index: number;
   readonly children: ReactNode;
 }) {
   return (
     <View
       className={cn(
-        "flex-col gap-0.5 rounded-lg border px-2.5 py-2",
-        emphasized ? "border-foreground/30 bg-muted/50" : "border-border/50",
+        "gap-1",
+        index > 0 && "border-t border-border/60 pt-2",
       )}
     >
       {children}
     </View>
+  );
+}
+
+function SourceTitle({ item, small }: { item: Record<string, unknown>; small?: boolean }) {
+  const ref = formatPrRef(asNumber(item.number));
+  return (
+    <AnswerLink
+      href={item.url}
+      label={[ref, asString(item.title)].filter(Boolean).join(" ")}
+      variant={small ? "secondary" : "body"}
+    />
   );
 }
 
@@ -112,13 +125,15 @@ function PickCard({
         ) : null}
       </View>
       <View className="flex-col gap-2">
-        {options.map((option) => {
+        {options.map((option, index) => {
           const selected = isPickOption(option.name, pick);
           return (
-            <RowCard key={option.name} emphasized={selected}>
+            <ListRow key={option.name} index={index}>
               <View className="flex-row items-baseline justify-between gap-2">
                 <Text
                   variant="secondary"
+                  tone={selected ? "default" : "muted"}
+                  className="shrink"
                   weight={selected ? "semibold" : "medium"}
                 >
                   {option.name}
@@ -133,7 +148,7 @@ function PickCard({
                   {option.detail}
                 </Text>
               ) : null}
-            </RowCard>
+            </ListRow>
           );
         })}
       </View>
@@ -164,6 +179,8 @@ export const devopsMobileCards = {
     const latest = asObjectArray(
       element.props.latestDeploy ? [element.props.latestDeploy] : [],
     )[0];
+    const production = answerHttpsUrl(element.props.productionUrl);
+    const latestUrl = answerHttpsUrl(latest?.url);
     return (
       <View className="flex-col gap-3">
         <View className="flex-col gap-0.5">
@@ -177,11 +194,7 @@ export const devopsMobileCards = {
               .join(" · ")}
           </Text>
         </View>
-        {element.props.productionUrl ? (
-          <Text variant="secondary">
-            {asString(element.props.productionUrl)}
-          </Text>
-        ) : null}
+        <AnswerLink href={production} />
         {latest ? (
           <View className="flex-row flex-wrap items-center gap-2">
             <Chip
@@ -195,6 +208,9 @@ export const devopsMobileCards = {
                 .join(" · ")}
             </Text>
           </View>
+        ) : null}
+        {latestUrl && (!production || new URL(latestUrl).href !== new URL(production).href) ? (
+          <AnswerLink href={latestUrl} />
         ) : null}
       </View>
     );
@@ -214,9 +230,9 @@ export const devopsMobileCards = {
         ) : null}
         <View className="flex-col gap-2">
           {items.map((item, index) => (
-            <RowCard key={`${asString(item.name)}-${index}`}>
+            <ListRow index={index} key={`${asString(item.name)}-${index}`}>
               <View className="flex-row items-center justify-between gap-2">
-                <Text variant="secondary" weight="medium">
+                <Text variant="body" weight="medium" className="shrink">
                   {asString(item.name)}
                 </Text>
                 {item.latestState != null && asString(item.latestState) ? (
@@ -226,13 +242,9 @@ export const devopsMobileCards = {
                   />
                 ) : null}
               </View>
-              <Text variant="caption">
-                {[item.framework, item.productionUrl]
-                  .filter((value) => value != null && asString(value))
-                  .map(asString)
-                  .join(" · ")}
-              </Text>
-            </RowCard>
+              {item.framework ? <Text variant="caption">{asString(item.framework)}</Text> : null}
+              <AnswerLink href={item.productionUrl} />
+            </ListRow>
           ))}
         </View>
       </View>
@@ -245,7 +257,7 @@ export const devopsMobileCards = {
   }) => (
     <View className="flex-col gap-2">
       <View className="flex-row items-center justify-between gap-2">
-        <Text variant="body" weight="medium">
+        <Text variant="body" weight="medium" className="shrink">
           {asString(element.props.project)}
         </Text>
         <Chip
@@ -265,9 +277,7 @@ export const devopsMobileCards = {
           .map(asString)
           .join(" · ")}
       </Text>
-      {element.props.url ? (
-        <Text variant="secondary">{asString(element.props.url)}</Text>
-      ) : null}
+      <AnswerLink href={element.props.url} />
     </View>
   ),
   DeploymentList: ({
@@ -285,9 +295,9 @@ export const devopsMobileCards = {
         ) : null}
         <View className="flex-col gap-2">
           {items.map((item, index) => (
-            <RowCard key={`${asString(item.createdAt)}-${index}`}>
+            <ListRow index={index} key={`${asString(item.createdAt)}-${index}`}>
               <View className="flex-row items-center justify-between gap-2">
-                <Text variant="secondary" weight="medium" className="capitalize">
+                <Text variant="body" weight="medium" className="capitalize">
                   {asString(item.environment)}
                 </Text>
                 <Chip
@@ -301,7 +311,8 @@ export const devopsMobileCards = {
                   .map(asString)
                   .join(" · ")}
               </Text>
-            </RowCard>
+              <AnswerLink href={item.url} />
+            </ListRow>
           ))}
         </View>
       </View>
@@ -309,6 +320,7 @@ export const devopsMobileCards = {
   },
   PullRequest: ({ element }: { element: { props: Record<string, unknown> } }) => (
     <View className="flex-col gap-2">
+      <SourceTitle item={element.props} />
       <View className="flex-row flex-wrap items-center gap-2">
         <Chip
           label={asString(element.props.state)}
@@ -321,10 +333,6 @@ export const devopsMobileCards = {
           />
         ) : null}
       </View>
-      <Text variant="body" weight="medium">
-        {formatPrRef(asNumber(element.props.number))}{" "}
-        {asString(element.props.title)}
-      </Text>
       <Text variant="caption">
         {[element.props.repo, element.props.branch, element.props.author]
           .filter((value) => value != null && asString(value))
@@ -347,8 +355,9 @@ export const devopsMobileCards = {
           </Text>
         ) : null}
         <View className="flex-col gap-2">
-          {items.map((item) => (
-            <RowCard key={asNumber(item.number)}>
+          {items.map((item, index) => (
+            <ListRow index={index} key={asNumber(item.number)}>
+              <SourceTitle item={item} small />
               <View className="flex-row flex-wrap items-center gap-2">
                 <Chip
                   label={asString(item.state)}
@@ -361,16 +370,13 @@ export const devopsMobileCards = {
                   />
                 ) : null}
               </View>
-              <Text variant="secondary" weight="medium">
-                {formatPrRef(asNumber(item.number))} {asString(item.title)}
-              </Text>
               <Text variant="caption">
                 {[item.branch, item.author]
                   .filter((value) => value != null && asString(value))
                   .map(asString)
                   .join(" · ")}
               </Text>
-            </RowCard>
+            </ListRow>
           ))}
         </View>
       </View>
@@ -381,11 +387,8 @@ export const devopsMobileCards = {
     const state = asString(element.props.state);
     return (
       <View className="flex-col gap-2">
+        <SourceTitle item={element.props} />
         <Chip label={state} tone={state === "open" ? "warning" : "neutral"} />
-        <Text variant="body" weight="medium">
-          {formatPrRef(asNumber(element.props.number))}{" "}
-          {asString(element.props.title)}
-        </Text>
         <Text variant="caption">
           {[element.props.repo, element.props.author]
             .filter((value) => value != null && asString(value))
@@ -412,23 +415,21 @@ export const devopsMobileCards = {
           </Text>
         ) : null}
         <View className="flex-col gap-2">
-          {items.map((item) => {
+          {items.map((item, index) => {
             const state = asString(item.state);
             return (
-              <RowCard key={asNumber(item.number)}>
-                <View className="flex-row items-center gap-2">
+              <ListRow index={index} key={asNumber(item.number)}>
+                <View className="flex-row items-center justify-between gap-2">
+                  <SourceTitle item={item} small />
                   <Chip
                     label={state}
                     tone={state === "open" ? "warning" : "neutral"}
                   />
-                  <Text variant="secondary" weight="medium" className="flex-1">
-                    {formatPrRef(asNumber(item.number))} {asString(item.title)}
-                  </Text>
                 </View>
                 {item.author ? (
                   <Text variant="caption">{asString(item.author)}</Text>
                 ) : null}
-              </RowCard>
+              </ListRow>
             );
           })}
         </View>
@@ -552,10 +553,7 @@ export const devopsMobileCards = {
         ) : null}
         {pr ? (
           <View className="flex-row flex-wrap items-center gap-2">
-            <Text variant="secondary" weight="medium">
-              {formatPrRef(asNumber(pr.number))}
-              {pr.title ? ` ${asString(pr.title)}` : ""}
-            </Text>
+            <SourceTitle item={pr} small />
             {pr.checks ? (
               <Chip
                 label={asString(pr.checks)}
@@ -570,11 +568,7 @@ export const devopsMobileCards = {
             tone={deployStateTone(asString(element.props.deployState))}
           />
         ) : null}
-        {element.props.previewUrl ? (
-          <Text variant="secondary">
-            {asString(element.props.previewUrl)}
-          </Text>
-        ) : null}
+        <AnswerLink href={element.props.previewUrl} />
       </View>
     );
   },
@@ -615,10 +609,10 @@ export const devopsMobileCards = {
           </Text>
         ) : null}
         <View className="flex-col gap-2">
-          {domains.map((domain) => (
-            <RowCard key={asString(domain.name)}>
+          {domains.map((domain, index) => (
+            <ListRow index={index} key={asString(domain.name)}>
               <View className="flex-row items-center justify-between gap-2">
-                <Text variant="secondary" weight="medium">
+                <Text variant="secondary" tone="default" weight="medium" className="shrink">
                   {asString(domain.name)}
                 </Text>
                 {domain.verified != null ? (
@@ -633,7 +627,7 @@ export const devopsMobileCards = {
                   {asString(domain.environment)}
                 </Text>
               ) : null}
-            </RowCard>
+            </ListRow>
           ))}
         </View>
       </View>
@@ -654,8 +648,8 @@ export const devopsMobileCards = {
         ) : null}
         <View className="flex-col gap-2">
           {items.map((item, index) => (
-            <RowCard key={`${index}-${asString(item.duration)}`}>
-              <Text variant="caption" className="font-mono leading-relaxed">
+            <ListRow index={index} key={`${index}-${asString(item.duration)}`}>
+              <Text variant="secondary" tone="default" className="font-mono">
                 {truncateQuery(asString(item.query))}
               </Text>
               <Text variant="caption">
@@ -664,7 +658,7 @@ export const devopsMobileCards = {
                   .map(asString)
                   .join(" · ")}
               </Text>
-            </RowCard>
+            </ListRow>
           ))}
         </View>
       </View>

@@ -11,7 +11,7 @@ import {
   SearchIcon,
   TargetIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { usePearlDrawer } from "@/components/navigation/drawer-context";

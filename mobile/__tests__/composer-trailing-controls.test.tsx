@@ -56,7 +56,7 @@ jest.mock("expo-haptics", () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
 }));
 
-jest.mock("lucide-react-native", () => ({
+jest.mock("@/components/ui/icons", () => ({
   ArrowUpIcon: () => null,
 }));
 

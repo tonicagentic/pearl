@@ -1,8 +1,9 @@
 import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import type { ReadonlyJSONObject } from "assistant-stream/utils";
+import type { CoderHandoff } from "../../lib/chat/coder-receipt";
 
-import { ANSWER_THREAD_SAMPLES } from "./thread-samples-answers";
+import { ANSWER_THREAD_SAMPLES, type AnswerThreadSample } from "./thread-samples-answers";
 import { IMPORTED_THREAD_SAMPLES } from "./thread-samples-imported";
 
 export type ThreadSampleId =
@@ -17,6 +18,7 @@ export type ThreadSampleId =
   | "mixed"
   | "imagine"
   | "file-canvas"
+  | "coder-handoff"
   | "prod-twitch"
   | "prod-mail"
   | "prod-pearl"
@@ -24,72 +26,7 @@ export type ThreadSampleId =
   | "prod-coder"
   | "prod-logo"
   | "prod-kaiser"
-  | "answer-web"
-  | "answer-location"
-  | "answer-places"
-  | "answer-products"
-  | "answer-brief"
-  | "answer-entry"
-  | "answer-pronounce"
-  | "answer-phrase"
-  | "answer-chord"
-  | "answer-theory"
-  | "answer-votes"
-  | "answer-table"
-  | "answer-explain"
-  | "answer-recipe"
-  | "answer-chart"
-  | "answer-spec"
-  | "answer-mermaid"
-  | "answer-flight"
-  | "answer-event"
-  | "answer-create-event"
-  | "answer-booking"
-  | "answer-email-message"
-  | "answer-email-list"
-  | "answer-email-draft"
-  | "answer-email-batch"
-  | "answer-surf"
-  | "answer-surf-pick"
-  | "answer-snow"
-  | "answer-mountain-pick"
-  | "answer-daily"
-  | "answer-video"
-  | "answer-vercel-project"
-  | "answer-deploy"
-  | "answer-deploy-list"
-  | "answer-pr"
-  | "answer-pr-list"
-  | "answer-issue"
-  | "answer-issue-list"
-  | "answer-neon-project"
-  | "answer-neon-branch"
-  | "answer-schema"
-  | "answer-ship"
-  | "answer-env-names"
-  | "answer-domains"
-  | "answer-slow-queries"
-  | "answer-repo-pick"
-  | "answer-project-pick"
-  | "answer-neon-branch-pick"
-  | "answer-photo-edit"
-  | "answer-music-prod"
-  | "answer-storyboard"
-  | "answer-indicator"
-  | "answer-slides"
-  | "answer-pdf"
-  | "answer-chess"
-  | "answer-terminal"
-  | "answer-audio"
-  | "answer-model3d"
-  | "answer-web-preview"
-  | "answer-timeline"
-  | "answer-comparison"
-  | "answer-math"
-  | "answer-score"
-  | "answer-action-brief"
-  | "answer-document-review"
-  | "answer-shortlist"
+  | AnswerThreadSample["id"]
   | "showcase-talk-through"
   | "showcase-contract-pdf"
   | "showcase-inbox-approval";
@@ -112,7 +49,7 @@ export type ThreadSample = {
   /** Inspector pill row; answer samples sit on a second scroller. */
   readonly group?: ThreadSampleGroup;
   readonly messages: readonly ThreadMessageLike[];
-  /** Fixture events for Worked-for duration; never written to the chat store. */
+  /** Local eve events for timeline duration and delegated task receipts. */
   readonly durationEvents: readonly unknown[];
   /** Optional HITL surface that morphs the composer (authorization / approval / questions). */
   readonly waitingAction?: SampleWaitingAction;
@@ -777,6 +714,76 @@ const fileCanvas: ThreadSample = {
   ],
 };
 
+const CODER_TURN_ID = "sample-coder-handoff";
+const CODER_CALL_ID = "sample-coder-drafts";
+const coderResult = {
+  handoff: {
+    summary: "Drafts now survive a restart. All 12 tests passed.",
+    repo: {
+      owner: "fieldnote",
+      name: "mobile",
+      branch: "fix/restore-drafts",
+      url: "https://github.example.invalid/fieldnote/mobile",
+    },
+    pullRequest: {
+      number: 128,
+      title: "Restore unsent drafts",
+      draft: true,
+      url: "https://github.example.invalid/fieldnote/mobile/pull/128",
+    },
+    files: [
+      { path: "src/composer.tsx", additions: 14, deletions: 5 },
+      { path: "src/drafts.ts", additions: 28, deletions: 0 },
+      { path: "tests/drafts.test.ts", additions: 36, deletions: 0 },
+    ],
+    // A protected preview renders the real sign-in state without loading a WebView.
+    preview: { url: "https://drafts.fieldnote.invalid", authWall: true, httpStatus: 401 },
+  } satisfies CoderHandoff,
+};
+
+const coderHandoff: ThreadSample = {
+  id: "coder-handoff",
+  label: "Coder handoff",
+  durationEvents: [
+    { type: "delivery.consumed", data: { turnId: CODER_TURN_ID }, meta: { at: MIXED_START } },
+    {
+      type: "task.started",
+      data: {
+        turnId: CODER_TURN_ID,
+        taskId: "sample-task-drafts",
+        kind: "agent",
+        name: "coder",
+        startedBy: { callId: CODER_CALL_ID },
+      },
+      meta: { at: MIXED_START },
+    },
+    {
+      type: "call.settled",
+      data: { turnId: CODER_TURN_ID, callId: CODER_CALL_ID, output: coderResult },
+      meta: { at: GALLERY_END },
+    },
+    { type: "turn.settled", data: { turnId: CODER_TURN_ID }, meta: { at: GALLERY_END } },
+  ],
+  messages: [
+    {
+      role: "user",
+      content: "Fix the lost drafts bug in Fieldnote and open a draft PR.",
+    },
+    {
+      role: "assistant",
+      status: { type: "complete", reason: "stop" },
+      metadata: { custom: { turnId: CODER_TURN_ID } },
+      content: [
+        toolCall("coder", { message: "Restore unsent drafts" }, {
+          toolCallId: CODER_CALL_ID,
+          result: coderResult,
+        }),
+        { type: "text", text: "Draft PR #128 is ready for review. Nothing has been merged." },
+      ],
+    },
+  ],
+};
+
 const TALK_THROUGH_TURN_ID = "sample-showcase-talk-through";
 const showcaseTalkThrough: ThreadSample = {
   id: "showcase-talk-through",
@@ -997,6 +1004,7 @@ const empty: ThreadSample = {
 export const THREAD_SAMPLES: readonly ThreadSample[] = [
   empty,
   approve,
+  coderHandoff,
   choose,
   ask,
   questions,
@@ -1010,7 +1018,7 @@ export const THREAD_SAMPLES: readonly ThreadSample[] = [
   showcaseContractPdf,
   showcaseInboxApproval,
   ...IMPORTED_THREAD_SAMPLES,
-  ...(ANSWER_THREAD_SAMPLES as readonly ThreadSample[]),
+  ...ANSWER_THREAD_SAMPLES,
 ];
 
 export function threadSamplesForGroup(

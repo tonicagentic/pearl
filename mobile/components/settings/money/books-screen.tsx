@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { ListTreeIcon, ReceiptIcon, StoreIcon } from "lucide-react-native";
+import { ListTreeIcon, ReceiptIcon, StoreIcon } from "@/components/ui/icons";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Icon } from "@/components/ui/icon";

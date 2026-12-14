@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { router } from "expo-router";
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { AutomationsHubBody } from "@/components/automations/automations-hub-body";

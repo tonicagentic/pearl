@@ -8,7 +8,7 @@ import {
   SignalLowIcon,
   SignalMediumIcon,
   TrendingUpIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { progressStatusLabel } from "@/components/activity-updates-section";
 import {

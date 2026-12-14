@@ -36,7 +36,7 @@ jest.mock("@expo/ui/community/bottom-sheet", () => {
   return { BottomSheetModal };
 });
 
-jest.mock("lucide-react-native", () => ({
+jest.mock("@/components/ui/icons", () => ({
   CheckIcon: () => null,
   ChevronDownIcon: () => null,
   CpuIcon: () => null,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { RefreshCwIcon } from "lucide-react-native";
+import { RefreshCwIcon } from "@/components/ui/icons";
 
 import {
   ScreenChrome,

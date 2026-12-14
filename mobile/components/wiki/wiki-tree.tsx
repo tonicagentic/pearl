@@ -7,7 +7,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
@@ -43,12 +43,14 @@ function buildTree(pages: readonly WikiPageMetaDto[]): TreeNode[] {
 function TreeRow({
   node,
   depth,
+  readOnly,
   onSelect,
   onCreateChild,
   onDelete,
 }: {
   readonly node: TreeNode;
   readonly depth: number;
+  readonly readOnly: boolean;
   readonly onSelect: (id: string) => void;
   readonly onCreateChild: (parentId: string) => void;
   readonly onDelete: (id: string) => void;
@@ -59,15 +61,17 @@ function TreeRow({
   return (
     <View>
       <View
-        className="min-h-11 flex-row items-center gap-1 rounded-xl px-1"
-        style={{ paddingLeft: 4 + depth * 14 }}
+        className="min-h-11 flex-row items-center rounded-xl"
+        style={{ paddingLeft: Math.min(depth, 5) * 14 }}
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={open ? "Collapse" : "Expand"}
-          hitSlop={6}
+          accessible={hasChildren}
+          disabled={!hasChildren}
+          accessibilityLabel={`${open ? "Collapse" : "Expand"} ${node.title}`}
+          accessibilityState={{ expanded: open }}
           onPress={() => setOpen((value) => !value)}
-          className="size-8 items-center justify-center rounded-lg active:bg-muted"
+          className="size-11 items-center justify-center rounded-lg active:bg-muted"
         >
           {hasChildren ? (
             <Icon
@@ -94,19 +98,19 @@ function TreeRow({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Add subpage"
-          hitSlop={6}
+          accessibilityLabel={`Add subpage to ${node.title}`}
+          disabled={readOnly}
           onPress={() => onCreateChild(node.id)}
-          className="size-8 items-center justify-center rounded-lg active:bg-muted"
+          className="size-11 items-center justify-center rounded-lg active:bg-muted disabled:opacity-40"
         >
           <Icon as={PlusIcon} className="size-4 text-muted-foreground" />
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Move to trash"
-          hitSlop={6}
+          accessibilityLabel={`Move ${node.title} to trash`}
+          disabled={readOnly}
           onPress={() => onDelete(node.id)}
-          className="size-8 items-center justify-center rounded-lg active:bg-muted"
+          className="size-11 items-center justify-center rounded-lg active:bg-muted disabled:opacity-40"
         >
           <Icon as={Trash2Icon} className="size-4 text-muted-foreground" />
         </Pressable>
@@ -117,6 +121,7 @@ function TreeRow({
               key={child.id}
               node={child}
               depth={depth + 1}
+              readOnly={readOnly}
               onCreateChild={onCreateChild}
               onDelete={onDelete}
               onSelect={onSelect}
@@ -130,6 +135,7 @@ function TreeRow({
 /** Nested wiki page list for the hub, or a flat trash restore list. */
 export function WikiTree({
   pages,
+  readOnly = false,
   trashMode,
   onSelect,
   onCreateChild,
@@ -138,6 +144,7 @@ export function WikiTree({
 }: {
   readonly pages: readonly WikiPageMetaDto[];
   readonly trashMode: boolean;
+  readonly readOnly?: boolean;
   readonly onSelect: (id: string) => void;
   readonly onCreateChild: (parentId: string) => void;
   readonly onDelete: (id: string) => void;
@@ -172,8 +179,9 @@ export function WikiTree({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Restore ${page.title}`}
+              disabled={readOnly}
               onPress={() => onRestore(page.id)}
-              className="min-h-9 flex-row items-center gap-1 rounded-lg px-2 active:bg-muted"
+              className="min-h-11 flex-row items-center gap-1 rounded-lg px-2 active:bg-muted disabled:opacity-40"
             >
               <Icon
                 as={RotateCcwIcon}
@@ -196,6 +204,7 @@ export function WikiTree({
           key={node.id}
           node={node}
           depth={0}
+          readOnly={readOnly}
           onCreateChild={onCreateChild}
           onDelete={onDelete}
           onSelect={onSelect}
@@ -239,7 +248,7 @@ export function WikiChildLinks({
           accessibilityRole="button"
           accessibilityLabel="Add subpage"
           onPress={() => onCreateChild(parentId)}
-          className="min-h-9 flex-row items-center gap-1 rounded-lg px-2 active:bg-muted"
+          className="min-h-11 flex-row items-center gap-1 rounded-lg px-2 active:bg-muted"
         >
           <Icon as={PlusIcon} className="size-3.5 text-muted-foreground" />
           <Text variant="secondary" weight="medium">
@@ -257,7 +266,7 @@ export function WikiChildLinks({
               accessibilityRole="button"
               accessibilityLabel={child.title}
               onPress={() => onSelect(child.id)}
-              className="min-h-10 flex-row items-center gap-2 rounded-lg px-1 active:opacity-70"
+              className="min-h-11 flex-row items-center gap-2 rounded-lg px-1 active:opacity-70"
             >
               <Icon
                 as={FileTextIcon}

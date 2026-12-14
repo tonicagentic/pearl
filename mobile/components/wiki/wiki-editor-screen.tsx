@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { router, useNavigation } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EllipsisIcon, HistoryIcon } from "lucide-react-native";
+import { EllipsisIcon, HistoryIcon } from "@/components/ui/icons";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -144,16 +144,6 @@ export function WikiEditorScreen({
     setError(null);
     setStatus(`v${page.version}`);
   }, [hydratedId, page]);
-
-  useEffect(() => {
-    if (pageQuery.error) {
-      setError(
-        pageQuery.error instanceof Error
-          ? pageQuery.error.message
-          : "Failed to load page.",
-      );
-    }
-  }, [pageQuery.error]);
 
   const applyPage = useCallback(
     (row: WikiPageDto) => {
@@ -595,7 +585,7 @@ export function WikiEditorScreen({
     ? "Couldn't save"
     : saving
       ? "Saving…"
-      : status;
+      : offline ? "Offline" : pageQuery.isRefetchError ? "Couldn’t refresh" : status;
 
   const goBack = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -610,7 +600,9 @@ export function WikiEditorScreen({
         onBack={goBack}
         contentPaddingTop={0}
       >
-        {pageQuery.isError ? (
+        {offline ? (
+          <ErrorState variant="offline" onBack={goBack} message="Reconnect to load this page." />
+        ) : pageQuery.isError ? (
           <ErrorState
             title="Could not load page"
             message={queryErrorMessage(
@@ -641,7 +633,7 @@ export function WikiEditorScreen({
       <Pressable
         accessibilityLabel="Done"
         accessibilityRole="button"
-        className="min-h-9 items-center justify-center px-2"
+        className="min-h-11 items-center justify-center px-2"
         onPress={dismissEditorKeyboard}
       >
         <Text className="text-sm font-semibold text-foreground">Done</Text>

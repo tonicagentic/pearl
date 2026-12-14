@@ -10,7 +10,7 @@ import {
   MusicIcon,
   VideoIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { memo, type PropsWithChildren } from "react";
 import {
   Linking,

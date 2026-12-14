@@ -10,7 +10,7 @@ import {
   LibraryIcon,
   WalletIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -260,12 +260,14 @@ export function HomeMoreView() {
                 item.badge ? `${item.label}, ${item.badge}` : item.label
               }
               onPress={() => router.push(item.href as never)}
-              className="min-h-[112px] flex-1 justify-between rounded-[20px] border border-border/60 bg-card p-4 active:opacity-70"
+              accessibilityHint={item.subtitle}
+              className="min-h-[112px] min-w-0 flex-1 justify-between gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
+              style={{ borderWidth: StyleSheet.hairlineWidth }}
             >
               <View className="flex-row items-center justify-between gap-2">
                 <Icon as={item.Icon} size={22} className="text-foreground" />
                 {item.badge ? (
-                  <View className="rounded-full bg-muted px-2 py-0.5">
+                  <View className="shrink rounded-full bg-muted px-2 py-0.5">
                     <Text
                       variant="caption"
                       tone="muted"
@@ -279,10 +281,10 @@ export function HomeMoreView() {
                 ) : null}
               </View>
               <View className="gap-0.5">
-                <Text variant="label" weight="semibold" numberOfLines={1}>
+                <Text variant="label" weight="medium">
                   {item.label}
                 </Text>
-                <Text variant="caption" tone="muted" numberOfLines={1}>
+                <Text variant="caption" tone="muted">
                   {item.subtitle}
                 </Text>
               </View>
@@ -297,14 +299,14 @@ export function HomeMoreView() {
           <SectionLabel className="px-1">
             Continue where you left off
           </SectionLabel>
-          <View className="overflow-hidden rounded-[20px] border border-border/60 bg-card">
+          <View className="overflow-hidden rounded-[20px] border-border bg-card" style={{ borderWidth: StyleSheet.hairlineWidth }}>
             {recentItems.map((item, idx) => {
               const when = formatChatUpdatedAt(item.updatedAt);
               return (
                 <View key={item.id}>
                   {idx > 0 ? (
                     <View
-                      className="ml-12 bg-border/60"
+                      className="ml-[60px] bg-border"
                       style={{ height: StyleSheet.hairlineWidth }}
                     />
                   ) : null}
@@ -317,15 +319,15 @@ export function HomeMoreView() {
                     <View className="size-8 shrink-0 items-center justify-center rounded-full bg-muted">
                       <Icon
                         as={item.Icon}
-                        size={15}
+                        size={17}
                         className="text-foreground"
                       />
                     </View>
                     <View className="min-w-0 flex-1">
                       <Text
-                        variant="secondary"
+                        variant="detail"
                         weight="medium"
-                        numberOfLines={1}
+                        numberOfLines={2}
                       >
                         {item.title}
                       </Text>

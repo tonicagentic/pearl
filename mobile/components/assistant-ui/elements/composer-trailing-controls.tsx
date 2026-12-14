@@ -2,13 +2,14 @@ import {
   composerControlHitSlop,
   iconButtonHitSlop,
 } from "@/components/assistant-ui/elements/icon-button";
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { resolveComposerTrailingMode } from "@/src/composer-hitl";
 import { useAui, useAuiState } from "@assistant-ui/react-native";
 import * as Haptics from "expo-haptics";
-import { ArrowUpIcon } from "lucide-react-native";
-import { useEffect, type FC, type ReactNode } from "react";
+import { ArrowUpIcon } from "@/components/ui/icons";
+import { useEffect, useRef, type FC } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {
@@ -17,86 +18,22 @@ import Animated, {
   useSharedValue,
   withSpring,
   withTiming,
-  type SharedValue,
 } from "react-native-reanimated";
 import {
   COMPOSER_CHIP,
   COMPOSER_HOLD_SPRING,
 } from "@/components/assistant-ui/elements/composer-morph";
 
-const iosComposerHitSlop = composerControlHitSlop;
-
-const PRESS_SPRING = COMPOSER_HOLD_SPRING;
-
 const lightImpact = () => {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 };
 
-const ComposerCircleButton: FC<{
-  accessibilityLabel: string;
-  disabled?: boolean;
-  onPress: () => void;
-  children: ReactNode;
-  className?: string;
-  sendActiveOpacity?: SharedValue<number>;
-}> = ({
-  accessibilityLabel,
-  disabled,
-  onPress,
-  children,
-  className,
-  sendActiveOpacity,
-}) => {
-  const isIos = Platform.OS === "ios";
-  const Control = isIos ? GesturePressable : Pressable;
-  const pressed = useSharedValue(0);
-  const scaleStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scale: interpolate(pressed.value, [0, 1], [1, 0.92]),
-      },
-    ],
-  }));
-  const sendOpacityStyle = useAnimatedStyle(() =>
-    sendActiveOpacity
-      ? { opacity: sendActiveOpacity.value }
-      : {},
-  );
-
-  const controlStyle = isIos
-    ? {
-        width: COMPOSER_CHIP,
-        height: COMPOSER_CHIP,
-        alignItems: "center" as const,
-        justifyContent: "center" as const,
-      }
-    : undefined;
-
-  return (
-    <Control
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      disabled={disabled}
-      hitSlop={isIos ? iosComposerHitSlop : iconButtonHitSlop}
-      onPressIn={() => {
-        pressed.value = withSpring(1, PRESS_SPRING);
-      }}
-      onPressOut={() => {
-        pressed.value = withSpring(0, PRESS_SPRING);
-      }}
-      onPress={() => {
-        lightImpact();
-        onPress();
-      }}
-      className={className}
-      style={controlStyle}
-    >
-      <Animated.View style={[scaleStyle, sendActiveOpacity ? sendOpacityStyle : undefined]}>
-        {children}
-      </Animated.View>
-    </Control>
-  );
-};
+const chipStyle = {
+  width: COMPOSER_CHIP,
+  height: COMPOSER_CHIP,
+  alignItems: "center",
+  justifyContent: "center",
+} as const;
 
 export const ComposerTrailingControls: FC<{
   preparingAttachment: boolean;
@@ -129,7 +66,7 @@ export const ComposerTrailingControls: FC<{
   const isEmpty = useAuiState((s) => s.composer.isEmpty);
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const hasSubmission = useAuiState((s) => s.composer.submission !== undefined);
-  const { showSendOrLive, showCancel } = resolveComposerTrailingMode({
+  const { showCancel } = resolveComposerTrailingMode({
     textReplyPending,
     hitlPending: hitlOpen,
     composerEmpty: isEmpty,
@@ -140,84 +77,107 @@ export const ComposerTrailingControls: FC<{
   });
   const isIos = Platform.OS === "ios";
   const aui = useAui();
-
-  const sendActive = canSend && !preparingAttachment;
-  const sendOpacity = useSharedValue(sendActive && !isEmpty ? 1 : 0.35);
+  const textAnswer = useAuiState(
+    (s) => textReplyPending && s.composer.attachments.length === 0,
+  );
+  const motion = useMotion();
+  const animate = !isIos || motion;
+  const Control = isIos ? GesturePressable : Pressable;
+  const disabled = !showCancel && (preparingAttachment || (isIos && !canSend));
+  const targetOpacity = !showCancel && (disabled || isEmpty) ? 0.35 : 1;
+  const opacity = useSharedValue(targetOpacity);
+  const pressed = useSharedValue(0);
+  const cancelAtPressIn = useRef<boolean | null>(null);
 
   useEffect(() => {
-    const target =
-      preparingAttachment || (isIos && !canSend) || isEmpty ? 0.35 : 1;
-    sendOpacity.value = withTiming(target, { duration: 200 });
-  }, [canSend, isEmpty, isIos, preparingAttachment, sendOpacity]);
+    if (disabled || !animate) pressed.value = 0;
+    opacity.value =
+      animate && !showCancel
+        ? withTiming(targetOpacity, { duration: 200 })
+        : targetOpacity;
+  }, [animate, disabled, opacity, pressed, showCancel, targetOpacity]);
 
-  const sendDisabled = preparingAttachment || (isIos && !canSend);
+  const feedback = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [
+      { scale: animate ? interpolate(pressed.value, [0, 1], [1, 0.92]) : 1 },
+    ],
+  }));
 
+  // Keep one target and one circle mounted; only the glyph and action change.
   return (
     <View
       className="flex-row items-center justify-center"
-      style={
-        isIos
-          ? { width: COMPOSER_CHIP, height: COMPOSER_CHIP }
-          : undefined
-      }
+      style={isIos ? chipStyle : undefined}
+      // A long press here isn't a hold on the surrounding composer shell.
+      onTouchStart={isIos ? (event) => event.stopPropagation() : undefined}
     >
-      {showSendOrLive ? (
-        <ComposerCircleButton
-          accessibilityLabel="Send message"
-          disabled={sendDisabled}
-          sendActiveOpacity={sendOpacity}
-          onPress={() => {
-            const shouldDismiss = canSend;
-            aui.composer.send();
-            if (shouldDismiss) onSend?.();
-          }}
-          className={cn(
-            "aui-composer-send items-center justify-center",
-            isIos
-              ? "size-9"
-              : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
-          )}
+      <Control
+        accessibilityRole="button"
+        accessibilityLabel={
+          !showCancel
+            ? "Send message"
+            : isSending ? "Cancel sending" : "Stop generating"
+        }
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={isIos ? composerControlHitSlop : iconButtonHitSlop}
+        onPressIn={() => {
+          cancelAtPressIn.current = showCancel;
+          if (animate) pressed.set(withSpring(1, COMPOSER_HOLD_SPRING));
+        }}
+        onPressOut={() => {
+          if (animate) pressed.set(withSpring(0, COMPOSER_HOLD_SPRING));
+        }}
+        onPress={() => {
+          // A run may finish under a held Stop. Never send a draft on release.
+          const started = cancelAtPressIn.current;
+          cancelAtPressIn.current = null;
+          if (disabled || (started != null && started !== showCancel)) return;
+          // Quick and durable sends tick when the optimistic bubble lands.
+          // Stop and text-only answers don't create a bubble.
+          if (!isIos || showCancel || textAnswer) lightImpact();
+          if (showCancel) {
+            aui.composer.cancel();
+            return;
+          }
+          aui.composer.send();
+          if (canSend) onSend?.();
+        }}
+        className={cn(
+          showCancel ? "aui-composer-cancel" : "aui-composer-send",
+          "items-center justify-center",
+          isIos
+            ? "size-9"
+            : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
+        )}
+        style={isIos ? chipStyle : undefined}
+      >
+        <Animated.View
+          className={
+            isIos ? "size-9 items-center justify-center rounded-full bg-primary" : undefined
+          }
+          style={feedback}
         >
-          {isIos ? (
-            <View className="size-9 items-center justify-center rounded-full bg-primary">
-              <Icon
-                as={ArrowUpIcon}
-                className="aui-composer-send-icon size-5 text-primary-foreground"
-                strokeWidth={2.2}
-              />
-            </View>
+          {showCancel ? (
+            <View
+              className={cn(
+                "aui-composer-cancel-icon size-3 bg-primary-foreground",
+                isIos ? "rounded-[2.5px]" : "rounded-[2px]",
+              )}
+            />
           ) : (
             <Icon
               as={ArrowUpIcon}
-              className="aui-composer-send-icon text-primary-foreground size-4"
+              className={cn(
+                "aui-composer-send-icon text-primary-foreground",
+                isIos ? "size-5" : "size-4",
+              )}
+              strokeWidth={isIos ? 2.2 : undefined}
             />
           )}
-        </ComposerCircleButton>
-      ) : null}
-      {showCancel ? (
-        <ComposerCircleButton
-          accessibilityLabel={
-            isSending ? "Cancel sending" : "Stop generating"
-          }
-          onPress={() => {
-            aui.composer.cancel();
-          }}
-          className={cn(
-            "aui-composer-cancel items-center justify-center",
-            isIos
-              ? "size-9"
-              : "bg-primary active:bg-primary/90 size-11 rounded-full",
-          )}
-        >
-          {isIos ? (
-            <View className="size-9 items-center justify-center rounded-full bg-primary">
-              <View className="aui-composer-cancel-icon size-3 rounded-[2.5px] bg-primary-foreground" />
-            </View>
-          ) : (
-            <View className="aui-composer-cancel-icon bg-primary-foreground size-3 rounded-[2px]" />
-          )}
-        </ComposerCircleButton>
-      ) : null}
+        </Animated.View>
+      </Control>
     </View>
   );
 };

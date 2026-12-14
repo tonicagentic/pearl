@@ -17,7 +17,7 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { FileIcon, FileSpreadsheetIcon, FileTextIcon, XIcon } from "lucide-react-native";
+import { FileIcon, FileSpreadsheetIcon, FileTextIcon, XIcon } from "@/components/ui/icons";
 import {
   useCallback,
   useEffect,

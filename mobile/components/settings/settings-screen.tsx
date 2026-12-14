@@ -24,7 +24,7 @@ import {
   SparklesIcon,
   WalletIcon,
   WrenchIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { SearchDock } from "@/components/search/search-dock";
 import { useSettingsModalChromeOptional } from "@/components/settings/settings-modal-chrome";
@@ -721,17 +721,18 @@ function AppearanceInlineRow({
               <Pressable
                 key={opt.value}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => onChange(opt.value)}
+                accessibilityState={{ selected: active, checked: active }}
+                onPress={() => { if (!active) onChange(opt.value); }}
+                hitSlop={{ top: 6, bottom: 6 }}
                 className={
                   active
-                    ? "rounded-full bg-card px-2.5 py-1"
-                    : "rounded-full px-2.5 py-1"
+                    ? "min-h-8 min-w-11 items-center justify-center rounded-full bg-card px-2"
+                    : "min-h-8 min-w-11 items-center justify-center rounded-full px-2 active:opacity-60"
                 }
               >
                 <Text
                   variant="caption"
-                  weight={active ? "semibold" : "medium"}
+                  weight="medium"
                   tone={active ? "default" : "muted"}
                 >
                   {opt.label}

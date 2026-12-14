@@ -83,7 +83,7 @@ jest.mock("@/src/keyboard-controller", () => ({
   useKeyboardHandler: () => {},
 }));
 
-jest.mock("lucide-react-native", () => {
+jest.mock("@/components/ui/icons", () => {
   const React = require("react");
   const StubIcon = React.forwardRef(() => null);
   StubIcon.displayName = "StubIcon";

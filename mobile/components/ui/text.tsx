@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 export type TextVariant =
   | "caption"
   | "secondary"
+  | "detail"
   | "body"
   | "label"
   | "title"
@@ -26,6 +27,7 @@ export const TEXT_METRICS: Record<
 > = {
   caption: { fontSize: 12, lineHeight: 16 },
   secondary: { fontSize: 13, lineHeight: 18 },
+  detail: { fontSize: 15, lineHeight: 20 },
   body: { fontSize: 15, lineHeight: 24 },
   label: { fontSize: 17, lineHeight: 26 },
   title: { fontSize: 22, lineHeight: 28 },
@@ -35,6 +37,7 @@ export const TEXT_METRICS: Record<
 const VARIANT_SIZE: Record<TextVariant, string> = {
   caption: "text-caption",
   secondary: "text-secondary",
+  detail: "text-detail",
   body: "text-body",
   label: "text-label",
   title: "text-title",
@@ -44,6 +47,7 @@ const VARIANT_SIZE: Record<TextVariant, string> = {
 const VARIANT_DEFAULT_TONE: Record<TextVariant, TextTone> = {
   caption: "muted",
   secondary: "muted",
+  detail: "default",
   body: "default",
   label: "default",
   title: "default",
@@ -53,6 +57,7 @@ const VARIANT_DEFAULT_TONE: Record<TextVariant, TextTone> = {
 const VARIANT_DEFAULT_WEIGHT: Record<TextVariant, TextWeight> = {
   caption: "regular",
   secondary: "regular",
+  detail: "regular",
   body: "regular",
   // Message prose uses label at 17/26 — keep regular like the old thread.
   label: "regular",

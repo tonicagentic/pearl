@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/ui/icons";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -34,7 +34,7 @@ import {
   Trash2Icon,
   UploadIcon,
   WrenchIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 export type ToolPresentation = {
   /** Short human label for headers and chips. */

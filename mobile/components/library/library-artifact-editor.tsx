@@ -10,7 +10,7 @@ import {
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Sharing from "expo-sharing";
-import { EllipsisIcon, FileIcon, ShareIcon } from "lucide-react-native";
+import { EllipsisIcon, FileIcon, ShareIcon } from "@/components/ui/icons";
 
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";

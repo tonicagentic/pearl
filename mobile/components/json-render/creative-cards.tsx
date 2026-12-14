@@ -1,45 +1,28 @@
-import {
-  chartSeriesLayout,
-  clampVisibleCount } from "../../../lib/json-render/chart";
+import { chartSeriesLayout, clampVisibleCount } from "../../../lib/json-render/chart";
 import {
   boardCells,
   fileLabel,
   formatDurationMs,
   pieceGlyph,
   rankLabel,
-  stripAnsi } from "../../../lib/json-render/chess";
+  stripAnsi,
+} from "../../../lib/json-render/chess";
 import { regionBarWidths } from "../../../lib/json-render/diagrams";
-import { httpsImageSrc, isHttpsPdfUrl } from "../../../lib/json-render/pdf-url";
+import { isHttpsPdfUrl } from "../../../lib/json-render/pdf-url";
+import { AnswerLink } from "@/components/assistant-ui/elements/link-preview";
+import { PreviewWebFrame } from "@/components/assistant-ui/elements/web-preview";
 import { Icon } from "@/components/ui/icon";
+import { ArrowUpRightIcon, PauseIcon, PlayIcon } from "@/components/ui/icons";
+import { Image as RNImage } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import { useAudioPlayer } from "expo-audio";
-import { PauseIcon, PlayIcon } from "lucide-react-native";
-import { useMemo, useState, type ComponentType } from "react";
-import {
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  View } from "react-native";
-import { Image as RNImage } from "@/components/ui/image";
+import { answerHttpsUrl } from "@/src/answer-https";
+import { openWebUrl } from "@/src/open-web-url";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { useRef, useState, type ComponentRef } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
-
-type WebViewComponent = ComponentType<{
-  source: { html?: string; uri?: string };
-  style?: object;
-  originWhitelist?: string[];
-  scrollEnabled?: boolean;
-}>;
-
-function loadWebView(): WebViewComponent | null {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require("react-native-webview").WebView as WebViewComponent;
-  } catch {
-    return null;
-  }
-}
+import { useCSSVariable } from "uniwind";
 
 function asString(value: unknown): string {
   return value == null ? "" : String(value);
@@ -75,23 +58,23 @@ function SettingsGroups({
   }[];
 }) {
   return (
- <View className="flex-col gap-3">
+    <View className="flex-col gap-3">
       {groups.map((group) => (
- <View key={group.name} className="flex-col gap-1">
- <Text variant="caption" >
+        <View key={group.name} className="flex-col gap-1">
+          <Text variant="secondary" tone="default" weight="semibold">
             {group.name}
           </Text>
- <View className="flex-col">
+          <View className="flex-col">
             {group.rows.map((row, index) => (
               <View
                 key={`${group.name}-${row.label}`}
- className={cn(
+                className={cn(
                   "flex-row items-baseline justify-between gap-3 py-1.5",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
                 <Text variant="caption">{row.label}</Text>
- <Text variant="secondary" className="text-right">
+                <Text variant="secondary" tone="default" className="shrink text-right tabular-nums">
                   {row.value}
                 </Text>
               </View>
@@ -117,43 +100,6 @@ function aspectRatio(aspect: string | null): number {
   return 16 / 9;
 }
 
-function OpenPdfLink({
-  uri,
-  label }: {
-  readonly uri: string;
-  readonly label: string;
-}) {
-  return (
- <Pressable onPress={() => void Linking.openURL(uri)} className="py-1">
- <Text variant="caption" className="underline">
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function PdfEmbed({ uri, title }: { readonly uri: string; readonly title: string }) {
-  // react-native-webview is native-only; Expo web falls back to open-external.
-  const WebView = useMemo(
-    () => (Platform.OS === "web" ? null : loadWebView()),
-    [],
-  );
-  if (!WebView) {
-    return <OpenPdfLink uri={uri} label={`Open ${title}`} />;
-  }
-  return (
- <View className="flex-col gap-2">
-      <WebView
-        originWhitelist={["https://*"]}
-        source={{ uri }}
-        style={{ width: "100%", height: 240, backgroundColor: "transparent" }}
-        scrollEnabled
-      />
-      <OpenPdfLink uri={uri} label={`Open ${title}`} />
-    </View>
-  );
-}
-
 /** Mobile json-render components for creative / data / artifact answer cards. */
 export const creativeMobileCards = {
   PhotoEditSettings: ({
@@ -162,12 +108,10 @@ export const creativeMobileCards = {
   }) => {
     const title =
       element.props.title == null ? null : asString(element.props.title);
-    const image = httpsImageSrc(
-      element.props.image == null ? null : asString(element.props.image),
-    );
+    const image = answerHttpsUrl(element.props.image);
     const groups = parseGroups(element.props.groups);
     return (
- <View className="flex-col gap-3">
+      <View className="flex-col gap-3">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
@@ -177,7 +121,7 @@ export const creativeMobileCards = {
           <RNImage
             source={{ uri: image }}
             accessibilityLabel={title ?? "Photo preview"}
- className="border-border/50 h-40 w-full rounded-lg border"
+            className="h-40 w-full rounded-lg"
             contentFit="cover"
           />
         ) : null}
@@ -202,8 +146,8 @@ export const creativeMobileCards = {
     const tracks = asObjectArray(element.props.tracks);
     const groups = parseGroups(element.props.groups);
     return (
- <View className="flex-col gap-3">
- <View className="flex-col gap-0.5">
+      <View className="flex-col gap-3">
+        <View className="flex-col gap-0.5">
           {title ? (
             <Text variant="body" weight="medium">
               {title}
@@ -212,8 +156,8 @@ export const creativeMobileCards = {
           {meta ? <Text variant="caption">{meta}</Text> : null}
         </View>
         {tracks.length > 0 ? (
- <View className="flex-col gap-1.5">
- <Text variant="caption" >
+          <View className="flex-col gap-1.5">
+            <Text variant="secondary" tone="default" weight="semibold">
               Tracks
             </Text>
             {tracks.map((track, index) => {
@@ -221,13 +165,14 @@ export const creativeMobileCards = {
               return (
                 <View
                   key={index}
- className={cn(
-                    "flex-row items-baseline justify-between gap-2 rounded-lg border px-2.5 py-2",
-                    muted ? "border-border/40 opacity-60" : "border-border/50",
+                  className={cn(
+                    "flex-row items-baseline justify-between gap-2 py-1",
+                    index > 0 && "border-t border-border/60 pt-2",
+                    muted && "opacity-70",
                   )}
                 >
- <View className="min-w-0 flex-1 flex-col gap-0.5">
-                    <Text variant="secondary" weight="medium">
+                  <View className="min-w-0 flex-1 flex-col gap-0.5">
+                    <Text variant="secondary" tone="default" weight="medium">
                       {asString(track.name)}
                       {muted ? " · muted" : ""}
                     </Text>
@@ -263,48 +208,47 @@ export const creativeMobileCards = {
     const ratio = aspectRatio(aspect);
     const frames = asObjectArray(element.props.frames);
     return (
- <View className="flex-col gap-2">
+      <View className="flex-col gap-2">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
           </Text>
         ) : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
- <View className="flex-row gap-2 pr-1">
+          <View className="flex-row gap-2 pr-1">
             {frames.map((frame, index) => {
-              const image = httpsImageSrc(
-                frame.image == null ? null : asString(frame.image),
-              );
+              const image = answerHttpsUrl(frame.image);
               const caption = [
                 frame.beat == null ? null : asString(frame.beat),
                 frame.duration == null ? null : asString(frame.duration) ]
                 .filter(Boolean)
                 .join(" · ");
               return (
- <View key={index} className="w-36 flex-col gap-1">
+                <View key={index} className="w-36 flex-col gap-1">
                   <View
- className="border-border/50 bg-muted/40 w-full overflow-hidden rounded-lg border"
+                    className="bg-muted/40 w-full overflow-hidden rounded-lg"
                     style={{ aspectRatio: ratio }}
                   >
                     {image ? (
-                      <RNImage
-                        source={{ uri: image }}
-                        accessibilityLabel={
-                          frame.label
-                            ? asString(frame.label)
-                            : `Frame ${index + 1}`
-                        }
- className="h-full w-full"
-                        contentFit="cover"
-                      />
+                      <Pressable
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open frame ${index + 1}${frame.label ? `: ${asString(frame.label)}` : ""}`}
+                        onPress={() => openWebUrl(image)}
+                        className="h-full w-full active:opacity-70"
+                      >
+                        <RNImage source={{ uri: image }} className="h-full w-full" contentFit="cover" />
+                        <View className="absolute bottom-1 right-1 rounded-full bg-black/60 p-1">
+                          <Icon as={ArrowUpRightIcon} className="size-3 text-white" />
+                        </View>
+                      </Pressable>
                     ) : (
- <View className="h-full w-full items-center justify-center">
+                      <View className="h-full w-full items-center justify-center">
                         <Text variant="caption">Frame {index + 1}</Text>
                       </View>
                     )}
                   </View>
                   {frame.label ? (
-                    <Text variant="caption" weight="medium" numberOfLines={1}>
+                    <Text variant="secondary" weight="medium" tone="default" numberOfLines={2}>
                       {asString(frame.label)}
                     </Text>
                   ) : null}
@@ -346,19 +290,22 @@ export const creativeMobileCards = {
       regions.length > 0
         ? regionBarWidths(regions.map((region) => asNumber(region.value)))
         : [];
-    const meta = [source, asOf].filter(Boolean).join(" · ");
+    const sourceUrl = answerHttpsUrl(source);
+    const meta = [sourceUrl ? null : source, asOf].filter(Boolean).join(" · ");
+    const series = (useCSSVariable("--color-chart-series") as string | undefined) ?? "#3169cf";
     return (
- <View className="flex-col gap-3">
- <View className="flex-col gap-0.5">
+      <View className="flex-col gap-3">
+        <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {title}
           </Text>
           {meta ? <Text variant="caption">{meta}</Text> : null}
+          <AnswerLink href={sourceUrl} variant="caption" />
         </View>
         {value || delta ? (
- <View className="flex-row items-baseline justify-between gap-2">
+          <View className="flex-row items-baseline justify-between gap-2">
             {value ? (
- <Text variant="body" weight="semibold" className="text-2xl">
+              <Text variant="display" weight="semibold" className="shrink tabular-nums">
                 {value}
                 {unit ? (
                   <Text variant="caption"> {unit}</Text>
@@ -373,12 +320,12 @@ export const creativeMobileCards = {
         {layout && layout.linePath ? (
           <Svg width="100%" height={72} viewBox="0 0 240 72">
             {layout.areaPath ? (
-              <Path d={layout.areaPath} fill="rgba(59,130,246,0.2)" />
+              <Path d={layout.areaPath} fill={series} fillOpacity={0.16} />
             ) : null}
             <Path
               d={layout.linePath}
               fill="none"
-              stroke="#3b82f6"
+              stroke={series}
               strokeWidth={2}
             />
             {layout.visible.length > 0 ? (
@@ -386,16 +333,16 @@ export const creativeMobileCards = {
                 cx={layout.visible[layout.visible.length - 1]!.x}
                 cy={layout.visible[layout.visible.length - 1]!.y}
                 r={3}
-                fill="#3b82f6"
+                fill={series}
               />
             ) : null}
           </Svg>
         ) : null}
         {regions.length > 0 ? (
- <View className="flex-col gap-2">
+          <View className="flex-col gap-2">
             {regions.map((region, index) => (
- <View key={index} className="flex-col gap-1">
- <View className="flex-row items-baseline justify-between gap-2">
+              <View key={index} className="flex-col gap-1">
+                <View className="flex-row items-baseline justify-between gap-2">
                   <Text variant="secondary" weight="medium">
                     {asString(region.label)}
                   </Text>
@@ -405,9 +352,9 @@ export const creativeMobileCards = {
                     {region.hint ? ` · ${asString(region.hint)}` : ""}
                   </Text>
                 </View>
- <View className="bg-muted h-2 w-full overflow-hidden rounded-full">
+                <View className="bg-chart-track h-1.5 w-full overflow-hidden rounded-full">
                   <View
- className="bg-foreground/70 h-full rounded-full"
+                    className="bg-chart-series h-full rounded-full"
                     style={{ width: `${widths[index] ?? 0}%` }}
                   />
                 </View>
@@ -416,17 +363,17 @@ export const creativeMobileCards = {
           </View>
         ) : null}
         {rows.length > 0 ? (
- <View className="flex-col">
+          <View className="flex-col">
             {rows.map((row, index) => (
               <View
                 key={index}
- className={cn(
+                className={cn(
                   "flex-row items-baseline justify-between gap-3 py-1.5",
                   index > 0 && "border-border/60 border-t",
                 )}
               >
                 <Text variant="caption">{asString(row.label)}</Text>
-                <Text variant="secondary">{asString(row.value)}</Text>
+                <Text variant="secondary" tone="default" className="shrink text-right tabular-nums">{asString(row.value)}</Text>
               </View>
             ))}
           </View>
@@ -444,82 +391,15 @@ export const creativeMobileCards = {
     const theme =
       element.props.theme == null ? null : asString(element.props.theme);
     const slides = asObjectArray(element.props.slides);
-    const count = slides.length;
     const rawIndex =
       element.props.index == null ? 0 : Math.floor(asNumber(element.props.index));
-    const currentIndex =
-      count === 0 ? 0 : Math.max(0, Math.min(count - 1, rawIndex));
-    const current = slides[currentIndex] ?? { title: "" };
-    const image = httpsImageSrc(
-      current.image == null ? null : asString(current.image),
-    );
-    const bullets = asStringArray(current.bullets);
     return (
- <View className="flex-col gap-3">
- <View className="flex-row items-baseline justify-between gap-2">
- <View className="min-w-0 flex-1 flex-col gap-0.5">
-            {title ? (
-              <Text variant="body" weight="medium">
-                {title}
-              </Text>
-            ) : null}
-            {theme ? <Text variant="caption">{theme}</Text> : null}
-          </View>
-          {count > 0 ? (
-            <Text variant="caption">
-              {currentIndex + 1} / {count}
-            </Text>
-          ) : null}
-        </View>
- <View className="border-border/50 bg-muted/20 flex-col gap-3 rounded-lg border p-3">
- <Text variant="body" weight="medium" className="leading-snug">
-            {asString(current.title)}
-          </Text>
-          {image ? (
-            <RNImage
-              source={{ uri: image }}
-              accessibilityLabel={asString(current.title)}
- className="border-border/40 h-32 w-full rounded-md border"
-              contentFit="cover"
-            />
-          ) : null}
-          {bullets.length > 0 ? (
- <View className="flex-col gap-1">
-              {bullets.map((bullet, index) => (
-                <Text key={index} variant="secondary">
-                  • {bullet}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          {current.notes ? (
-            <Text variant="caption">Notes: {asString(current.notes)}</Text>
-          ) : null}
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
- <View className="flex-row gap-1.5">
-            {slides.map((slide, index) => (
-              <View
-                key={index}
- className={cn(
-                  "min-w-[4.5rem] rounded-md border px-2 py-1.5",
-                  index === currentIndex
-                    ? "border-foreground/40 bg-muted/60"
-                    : "border-border/50",
-                )}
-              >
-                <Text
-                  variant="caption"
-                  weight={index === currentIndex ? "medium" : "regular"}
-                  numberOfLines={2}
-                >
-                  {index + 1}. {asString(slide.title)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </View>
+      <SlideDeck
+        key={`${title}-${rawIndex}`}
+        slides={slides}
+        initialIndex={rawIndex}
+        meta={[title, theme].filter(Boolean).join(" · ")}
+      />
     );
   },
 
@@ -539,26 +419,22 @@ export const creativeMobileCards = {
     const embed = isHttpsPdfUrl(src);
     const meta = [pages, size, updated].filter(Boolean).join(" · ");
     return (
- <View className="flex-col gap-2">
- <View className="flex-col gap-0.5">
+      <View className="flex-col gap-2">
+        <View className="flex-col gap-0.5">
           <Text variant="body" weight="medium">
             {title}
           </Text>
           {meta ? <Text variant="caption">{meta}</Text> : null}
         </View>
         {embed && src ? (
-          <PdfEmbed uri={src} title={title} />
+          <>
+            <PreviewWebFrame key={src} url={src} />
+            <AnswerLink href={src} label={`Open ${title}`} />
+          </>
         ) : (
- <View className="border-border/50 bg-muted/30 flex-col gap-1 rounded-lg border px-3 py-4">
-            <Text variant="secondary" weight="medium">
-              PDF artifact
-            </Text>
-            <Text variant="caption">
-              {src
-                ? "Needs an https PDF URL to embed."
-                : "No file URL yet — receipt only."}
-            </Text>
-          </View>
+          <Text variant="caption">
+            {src ? "Preview needs an HTTPS PDF URL." : "PDF not available yet."}
+          </Text>
         )}
       </View>
     );
@@ -580,34 +456,34 @@ export const creativeMobileCards = {
     const moves = asStringArray(element.props.moves).slice(0, 20);
     const cells = boardCells({ fen, orientation, lastMove });
     return (
- <View className="flex-col gap-3">
+      <View className="flex-col gap-3">
         {title ? (
           <Text variant="body" weight="medium">
             {title}
           </Text>
         ) : null}
- <View className="border-border/50 aspect-square w-full max-w-[280px] overflow-hidden rounded-lg border">
+        <View className="aspect-square w-full max-w-[280px] overflow-hidden rounded-lg">
           {Array.from({ length: 8 }, (_, row) => (
- <View key={row} className="flex-1 flex-row">
+            <View key={row} className="flex-1 flex-row">
               {cells.slice(row * 8, row * 8 + 8).map((cell) => (
                 <View
                   key={`${cell.square.file}-${cell.square.rank}`}
- className={cn(
+                  className={cn(
                     "relative flex-1 items-center justify-center",
                     cell.light ? "bg-[#f0d9b5]" : "bg-[#b58863]",
                     cell.highlighted && "border-2 border-amber-400",
                   )}
                 >
- <Text className="text-[18px] leading-none text-neutral-950">
+                  <Text variant="label" className="text-neutral-950">
                     {pieceGlyph(cell.piece)}
                   </Text>
                   {cell.square.file === 0 ? (
- <Text className="absolute top-0.5 left-0.5 text-[8px] text-black/45">
+                    <Text className="absolute top-0.5 left-0.5 text-[8px] text-black/45">
                       {rankLabel(cell.square.rank)}
                     </Text>
                   ) : null}
                   {cell.square.rank === 0 ? (
- <Text className="absolute right-0.5 bottom-0.5 text-[8px] text-black/45">
+                    <Text className="absolute right-0.5 bottom-0.5 text-[8px] text-black/45">
                       {fileLabel(cell.square.file)}
                     </Text>
                   ) : null}
@@ -618,7 +494,7 @@ export const creativeMobileCards = {
         </View>
         {lastMove ? <Text variant="caption">Last: {lastMove}</Text> : null}
         {moves.length > 0 ? (
- <Text variant="caption" className="leading-relaxed">
+          <Text variant="caption" className="leading-relaxed">
             {moves
               .map((move, index) =>
                 index % 2 === 0
@@ -671,24 +547,20 @@ export const creativeMobileCards = {
         ? revealed.slice(0, collapseAt)
         : revealed;
     const ink = element.props.variant !== "paper";
+    const errorColor = ink ? "text-red-400" : "text-red-700 dark:text-red-400";
+    const successColor = ink ? "text-emerald-400" : "text-emerald-700 dark:text-emerald-400";
     return (
-      <View
- className={cn(
-          "flex-col overflow-hidden rounded-lg border",
-          ink
-            ? "border-neutral-800 bg-neutral-950"
-            : "border-border/60 bg-card",
-        )}
-      >
+      <View className={cn("overflow-hidden", ink && "rounded-lg bg-neutral-950 px-2.5")}>
         <View
- className={cn(
-            "flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b px-2.5 py-1.5",
+          className={cn(
+            "flex-row flex-wrap items-center gap-x-2 gap-y-1 border-b py-2",
             ink ? "border-neutral-800" : "border-border/60",
           )}
         >
           <Text
             variant="caption"
- className={cn("min-w-0 flex-1", ink && "text-neutral-200")}
+            tone="default"
+            className={cn("min-w-0 flex-1 font-mono", ink && "text-neutral-200")}
             numberOfLines={2}
           >
             {cwd ? `${cwd} ` : ""}$ {command}
@@ -696,24 +568,24 @@ export const creativeMobileCards = {
           {done ? (
             <Text
               variant="caption"
- className={failed ? "text-red-400" : "text-emerald-400"}
+              className={failed ? errorColor : successColor}
             >
               exit {exitCode}
             </Text>
           ) : (
-            <Text variant="caption">running…</Text>
+            <Text variant="caption" className={ink ? "text-neutral-300" : undefined}>running…</Text>
           )}
-          {duration ? <Text variant="caption">{duration}</Text> : null}
+          {duration ? <Text variant="caption" className={ink ? "text-neutral-300" : undefined}>{duration}</Text> : null}
         </View>
- <View className="min-h-[4.5rem] px-2.5 py-2">
+        <View className="py-2">
           {shown.map((line, index) => (
             <Text
               key={index}
               variant="caption"
- className={cn(
-                "leading-relaxed",
+              className={cn(
+                "font-mono",
                 line.kind === "err"
-                  ? "text-red-400"
+                  ? errorColor
                   : ink
                     ? "text-neutral-300"
                     : undefined,
@@ -724,13 +596,18 @@ export const creativeMobileCards = {
             </Text>
           ))}
           {element.props.truncated ? (
- <Text variant="caption" className="mt-1 opacity-50">
+            <Text variant="caption" className={cn("mt-1", ink && "text-neutral-400")}>
               output truncated
             </Text>
           ) : null}
           {collapseAt != null && revealed.length > collapseAt ? (
-            <Pressable onPress={() => setExpanded((value) => !value)}>
- <Text variant="caption" className="mt-2 underline">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              className="min-h-11 justify-center active:opacity-60"
+              onPress={() => setExpanded((value) => !value)}
+            >
+              <Text variant="caption" className={cn("underline", ink && "text-neutral-200")}>
                 {expanded
                   ? "Show less"
                   : `Show all ${revealed.length} lines`}
@@ -754,18 +631,17 @@ export const creativeMobileCards = {
       element.props.duration == null
         ? null
         : asString(element.props.duration);
-    const src = httpsImageSrc(asString(element.props.src));
-    const poster = httpsImageSrc(
-      element.props.poster == null ? null : asString(element.props.poster),
-    );
+    const src = answerHttpsUrl(element.props.src);
+    const poster = answerHttpsUrl(element.props.poster);
     const meta = [artist, duration].filter(Boolean).join(" · ");
     if (!src) {
       return (
-        <Text variant="caption">Audio needs an https URL.</Text>
+        <Text variant="caption">Audio needs an HTTPS URL.</Text>
       );
     }
     return (
       <AudioClipPlayer
+        key={src}
         src={src}
         title={title}
         meta={meta || null}
@@ -773,6 +649,90 @@ export const creativeMobileCards = {
       />
     );
   } };
+
+function SlideDeck({
+  slides,
+  initialIndex,
+  meta,
+}: {
+  slides: Record<string, unknown>[];
+  initialIndex: number;
+  meta: string;
+}) {
+  const [selected, select] = useState(initialIndex);
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const index = Math.max(0, Math.min(slides.length - 1, selected));
+  const current = slides[index];
+  if (!current) return null;
+  const image = answerHttpsUrl(current.image);
+  const bullets = asStringArray(current.bullets);
+  const thumbWidth = 112;
+  const reveal = (i: number, animated: boolean) =>
+    strip.current?.scrollTo({ x: Math.max(0, (i - 1) * thumbWidth), animated });
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-baseline justify-between gap-2">
+        <Text variant="caption" className="flex-1">{meta}</Text>
+        <Text variant="caption" className="tabular-nums">{index + 1} / {slides.length}</Text>
+      </View>
+      <Text variant="label" weight="semibold" accessibilityRole="header">
+        {asString(current.title)}
+      </Text>
+      {image ? (
+        <RNImage
+          source={{ uri: image }}
+          accessibilityLabel={asString(current.title)}
+          className="aspect-video w-full rounded-lg"
+          contentFit="contain"
+        />
+      ) : null}
+      {bullets.map((bullet, i) => (
+        <View key={i} className="flex-row gap-2">
+          <Text tone="muted">•</Text>
+          <Text className="flex-1">{bullet}</Text>
+        </View>
+      ))}
+      {current.notes ? <Text variant="secondary">Notes: {asString(current.notes)}</Text> : null}
+      {slides.length > 1 ? (
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          onContentSizeChange={() => reveal(index, false)}
+        >
+          {slides.map((slide, i) => {
+            const thumb = answerHttpsUrl(slide.image);
+            const active = i === index;
+            const title = asString(slide.title);
+            return (
+              <Pressable
+                key={i}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`Slide ${i + 1}: ${title}`}
+                onPress={() => {
+                  select(i);
+                  reveal(i, true);
+                }}
+                style={{ width: thumbWidth }}
+                className="min-h-11 pr-2 active:opacity-60"
+              >
+                <View className={cn("flex-1 justify-center gap-1 border-b-2 py-1.5", active ? "border-foreground" : "border-border/60")}>
+                  {thumb ? (
+                    <RNImage source={{ uri: thumb }} className="aspect-video w-full rounded-md" contentFit="contain" />
+                  ) : null}
+                  <Text variant="caption" tone={active ? "default" : "muted"} weight={active ? "semibold" : "regular"} numberOfLines={2}>
+                    {i + 1}. {title}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+    </View>
+  );
+}
 
 function AudioClipPlayer({
   src,
@@ -785,53 +745,62 @@ function AudioClipPlayer({
   readonly poster: string | null;
 }) {
   const player = useAudioPlayer(src);
-  const [playing, setPlaying] = useState(false);
+  const status = useAudioPlayerStatus(player);
+  const [failed, setFailed] = useState(false);
+  const ended = status.didJustFinish || (
+    !status.playing && status.duration > 0 && status.currentTime >= status.duration
+  );
+  const playing = status.playing && !ended;
+  const toggle = async () => {
+    setFailed(false);
+    try {
+      if (playing) {
+        player.pause();
+      } else {
+        if (ended) await player.seekTo(0);
+        player.play();
+      }
+    } catch {
+      setFailed(true);
+    }
+  };
   return (
- <View className="flex-col gap-2">
- <View className="flex-row items-center gap-3">
+    <View className="flex-col gap-2">
+      <View className="flex-row items-center gap-3">
         {poster ? (
           <RNImage
             source={{ uri: poster }}
             accessibilityLabel={title ?? "Audio"}
- className="border-border/50 h-14 w-14 shrink-0 rounded-md border"
+            className="h-14 w-14 shrink-0 rounded-md"
             contentFit="cover"
           />
         ) : null}
- <View className="min-w-0 flex-1 flex-col gap-0.5">
-          {title ? (
-            <Text variant="body" weight="medium">
-              {title}
-            </Text>
-          ) : null}
+        <View className="min-w-0 flex-1 flex-col gap-0.5">
+          <Text variant="body" weight="medium">{title || "Audio"}</Text>
           {meta ? <Text variant="caption">{meta}</Text> : null}
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={playing ? "Pause" : "Play"}
-          onPress={() => {
-            if (playing) {
-              player.pause();
-              setPlaying(false);
-              return;
-            }
-            void (async () => {
-              try {
-                await player.seekTo(0);
-              } catch {
-                /* ok */
-              }
-              player.play();
-              setPlaying(true);
-            })();
-          }}
- className="border-border/60 bg-muted/40 rounded-full border p-2.5 active:opacity-80"
+          accessibilityLabel={playing ? "Pause" : ended ? "Replay" : "Play"}
+          onPress={toggle}
+          className="size-11 items-center justify-center rounded-full bg-foreground active:opacity-70"
         >
           <Icon
             as={playing ? PauseIcon : PlayIcon}
- className="size-4 text-foreground"
+            className="size-4 text-background"
           />
         </Pressable>
       </View>
+      {status.error || failed ? (
+        <Text variant="caption" tone="destructive">Couldn’t play audio.</Text>
+      ) : status.duration > 0 ? (
+        <View className="h-1 overflow-hidden rounded-full bg-muted">
+          <View
+            className="h-full rounded-full bg-foreground"
+            style={{ width: `${ended ? 100 : Math.max(0, Math.min(100, (status.currentTime / status.duration) * 100))}%` }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }

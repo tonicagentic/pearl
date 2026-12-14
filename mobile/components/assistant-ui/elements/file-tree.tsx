@@ -1,9 +1,10 @@
-import { View } from "react-native";
+import { useState } from "react";
+import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import type { FileTreeNode } from "../../../../lib/chat/coder-receipt";
-import { mono, paper, threadDiffAdd, threadDiffRemove } from "./surfaces";
+import { mono, threadDiffAdd, threadDiffRemove } from "./surfaces";
 
 export type { FileTreeNode };
 
@@ -20,13 +21,16 @@ export function FileTree({
   readonly totalDeletions: number;
   readonly className?: string;
 }) {
-  const visible = nodes.slice(0, Math.max(0, visibleCount));
+  const [expanded, setExpanded] = useState(false);
+  const files = nodes.slice(0, Math.max(0, visibleCount)).filter((n) => n.kind === "file");
   const fileCount = nodes.filter((n) => n.kind === "file").length;
+  const collapsible = files.length > 3;
+  const visible = collapsible && !expanded ? files.slice(0, 3) : files;
 
   return (
-    <View className={cn(paper, "w-full flex-col overflow-hidden rounded-2xl", className)}>
-      <View className="flex-row items-center gap-2 border-b border-border/60 px-3.5 py-2.5">
-        <Text variant="secondary" tone="default" className="flex-1">
+    <View className={cn("w-full gap-1", className)}>
+      <View className="flex-row items-center gap-2">
+        <Text variant="secondary" tone="default" weight="medium" className="flex-1">
           {fileCount} file{fileCount === 1 ? "" : "s"} changed
         </Text>
         <Text variant="caption" tone="default" className={cn(mono, threadDiffAdd)}>
@@ -36,42 +40,45 @@ export function FileTree({
           −{totalDeletions}
         </Text>
       </View>
-      <View className="flex-col py-1.5">
+      <View className="gap-1">
         {visible.map((node) => (
           <View
             key={node.path}
-            className="flex-row items-center gap-2 py-1 pr-3.5"
-            style={{ paddingLeft: 14 + node.depth * 14 }}
+            className="flex-row items-center gap-2"
           >
             <Text
               variant="caption"
-              tone="default"
               numberOfLines={1}
-              className={cn(
-                mono,
-                "min-w-0 flex-1",
-                node.kind === "folder" ? "opacity-40" : "opacity-75",
-              )}
+              ellipsizeMode="middle"
+              className={cn(mono, "min-w-0 flex-1")}
             >
-              {node.name}
+              {node.path}
             </Text>
-            {node.kind === "file" && (node.additions || node.deletions) ? (
-              <>
-                {node.additions ? (
-                  <Text variant="caption" tone="default" className={cn(mono, threadDiffAdd)}>
-                    +{node.additions}
-                  </Text>
-                ) : null}
-                {node.deletions ? (
-                  <Text variant="caption" tone="default" className={cn(mono, threadDiffRemove)}>
-                    −{node.deletions}
-                  </Text>
-                ) : null}
-              </>
+            {node.additions ? (
+              <Text variant="caption" className={cn(mono, threadDiffAdd)}>
+                +{node.additions}
+              </Text>
+            ) : null}
+            {node.deletions ? (
+              <Text variant="caption" className={cn(mono, threadDiffRemove)}>
+                −{node.deletions}
+              </Text>
             ) : null}
           </View>
         ))}
       </View>
+      {collapsible ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((value) => !value)}
+          className="min-h-11 justify-center active:opacity-60"
+        >
+          <Text variant="secondary" tone="default" weight="medium">
+            {expanded ? "Show fewer files" : `Show all ${files.length} files`}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

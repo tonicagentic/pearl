@@ -38,7 +38,7 @@ import {
 } from "@expo/ui/swift-ui/modifiers";
 import { useCSSVariable } from "uniwind";
 
-import type { ChatHistorySearchFeed } from "@/components/history/chat-history-types";
+import { historyEmptyLabel, type ChatHistorySearchFeed } from "@/components/history/chat-history-types";
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
@@ -77,6 +77,7 @@ export function ChatHistoryListIOS({
   actions,
   search,
   chrome = "page",
+  contentBottomInset = 0,
   onSeeAll,
 }: {
   readonly onOpenChat: (chatId: string, chat?: ChatListItem) => void;
@@ -84,6 +85,7 @@ export function ChatHistoryListIOS({
   readonly search: ChatHistorySearchFeed;
   /** `drawer` = flat plain list; `page` = inset grouped (History route). */
   readonly chrome?: "page" | "drawer";
+  readonly contentBottomInset?: number;
   readonly onSeeAll?: () => void;
 }) {
   const { signedIn } = useAuth();
@@ -172,17 +174,8 @@ export function ChatHistoryListIOS({
     [onOpenChat, selectChat],
   );
 
-  const emptyLabel = search.active
-    ? search.loading
-      ? "Searching…"
-      : search.error
-        ? search.error
-        : "No chats match"
-    : chatsLoading || (signedIn && !chatsReady)
-      ? "Loading history…"
-      : chatsError
-        ? "Couldn’t load history"
-        : "Sign in to see chats";
+  const emptyLabel = historyEmptyLabel({ search, offline, signedIn, chatsReady, chatsLoading, chatsError });
+  const retryHistory = !search.active && chatsError && !offline;
 
   return (
     <View style={{ flex: 1, backgroundColor, overflow: "hidden" }}>
@@ -207,14 +200,14 @@ export function ChatHistoryListIOS({
                 {selectionError}
               </SwiftText>
             ) : null}
-            {!search.active && chatsError && chats.length > 0 && !offline ? (
+            {retryHistory ? (
               <Button
                 label={`${chatsError} Tap to retry.`}
                 onPress={() => void reloadChats()}
                 modifiers={[buttonStyle("plain"), ...rowChrome]}
               />
             ) : null}
-            {search.active && search.error && !offline ? (
+            {search.active && search.error && rows.length > 0 && !offline ? (
               <SwiftText
                 modifiers={[
                   foregroundStyle("#FF453A"),
@@ -226,7 +219,7 @@ export function ChatHistoryListIOS({
               </SwiftText>
             ) : null}
 
-            {rows.length === 0 ? (
+            {rows.length === 0 && retryHistory ? null : rows.length === 0 ? (
               <SwiftText
                 modifiers={[
                   foregroundStyle({ type: "hierarchical", style: "secondary" }),
@@ -263,10 +256,10 @@ export function ChatHistoryListIOS({
               </List.ForEach>
             )}
 
-            {!search.active && hasMoreChats ? (
+            {!offline && !search.active && hasMoreChats ? (
               <Button
                 label={chatsLoading ? "Loading…" : "Load more"}
-                onPress={() => void loadMoreChats()}
+                onPress={() => { if (!chatsLoading) void loadMoreChats(); }}
                 modifiers={[buttonStyle("plain"), ...rowChrome]}
               />
             ) : null}
@@ -285,6 +278,14 @@ export function ChatHistoryListIOS({
                   accessibilityLabel("See all"),
                 ]}
               />
+            ) : null}
+            {contentBottomInset > 0 ? (
+              <Spacer modifiers={[
+                frame({ height: contentBottomInset }),
+                listRowInsets({ top: 0, leading: 0, bottom: 0, trailing: 0 }),
+                listRowBackground(backgroundColor),
+                listRowSeparator("hidden"),
+              ]} />
             ) : null}
           </Section>
         </List>

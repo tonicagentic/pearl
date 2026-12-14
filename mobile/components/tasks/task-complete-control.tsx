@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   Pressable,
   View,
 } from "react-native";
@@ -12,40 +11,31 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
 
-const FILL_MS = 200;
-const HOLD_MS = 180;
-
-/**
- * Things-style complete control: haptic + fill/scale, then notify parent
- * after a short hold so the row can exit.
- */
+/** Dispatch immediately: a recycled row must never cancel a completion. */
 export function TaskCompleteControl({
   resolved,
   busy,
   onComplete,
   onReopen,
+  title,
   compact = false,
 }: {
   readonly resolved: boolean;
   readonly busy: boolean;
   readonly onComplete: () => void;
   readonly onReopen: () => void;
+  readonly title?: string;
   /** Smaller control for dense Linear-style lists. */
   readonly compact?: boolean;
 }) {
-  const [animating, setAnimating] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
   const scale = useSharedValue(1);
   const fill = useSharedValue(resolved ? 1 : 0);
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const placeholderColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
   const primaryColor = useCSSVariable("--color-primary") as string | undefined;
 
   useEffect(() => {
@@ -60,15 +50,13 @@ export function TaskCompleteControl({
     return () => {
       cancelled = true;
       sub?.remove?.();
-      if (holdTimer.current) clearTimeout(holdTimer.current);
     };
   }, []);
 
   useEffect(() => {
-    if (!animating) {
-      fill.value = resolved ? 1 : 0;
-    }
-  }, [resolved, animating, fill]);
+    fill.set(reduceMotion ? Number(resolved) : withTiming(Number(resolved), { duration: 140 }));
+    if (reduceMotion) scale.set(1);
+  }, [resolved, reduceMotion, fill, scale]);
 
   const ringStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -80,7 +68,7 @@ export function TaskCompleteControl({
   }));
 
   const press = () => {
-    if (busy || animating) return;
+    if (busy) return;
     if (resolved) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
         () => {},
@@ -93,39 +81,30 @@ export function TaskCompleteControl({
       Haptics.NotificationFeedbackType.Success,
     ).catch(() => {});
 
-    if (reduceMotion) {
-      onComplete();
-      return;
+    if (!reduceMotion) {
+      scale.set(withSequence(
+        withTiming(1.08, { duration: 80 }),
+        withTiming(1, { duration: 80 }),
+      ));
     }
-
-    setAnimating(true);
-    fill.value = withTiming(1, { duration: FILL_MS });
-    scale.value = withSequence(
-      withTiming(1.12, { duration: FILL_MS / 2 }),
-      withTiming(1, { duration: FILL_MS / 2 }),
-    );
-    holdTimer.current = setTimeout(() => {
-      setAnimating(false);
-      onComplete();
-    }, FILL_MS + HOLD_MS);
+    onComplete();
   };
-
-  const showCheck = resolved || animating;
 
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={resolved ? "Reopen task" : "Complete task"}
-      disabled={busy || animating}
+      accessibilityRole="checkbox"
+      accessibilityLabel={`${resolved ? "Reopen" : "Complete"} ${title || "task"}`}
+      accessibilityState={{ checked: resolved, busy, disabled: busy }}
+      disabled={busy}
       onPress={press}
-      hitSlop={8}
+      className="size-11 shrink-0 items-center justify-center"
     >
       <Animated.View
         style={ringStyle}
         className={`items-center justify-center rounded-full border ${
           compact ? "h-5 w-5" : "mt-0.5 h-7 w-7"
         } ${
-          showCheck
+          resolved
             ? "border-transparent"
             : "border-foreground/30 bg-transparent"
         }`}
@@ -141,12 +120,7 @@ export function TaskCompleteControl({
             },
           ]}
         />
-        {busy && !animating ? (
-          <ActivityIndicator
-            size="small"
-            color={placeholderColor ?? undefined}
-          />
-        ) : showCheck ? (
+        {resolved ? (
           <View className="z-10">
             <Icon
               as={CheckIcon}

@@ -22,11 +22,12 @@ import {
   FolderIcon,
   ListIcon,
   MessageCircleIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { ChatHistoryListIOS } from "@/components/history/chat-history-list";
-import type { ChatHistorySearchFeed } from "@/components/history/chat-history-types";
+import { historyEmptyLabel, type ChatHistorySearchFeed } from "@/components/history/chat-history-types";
+import { useChatSearch } from "@/components/history/use-chat-search";
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import {
   DRAWER_EDGE,
@@ -48,7 +49,6 @@ import { isDurableChatListItem } from "@/src/chat/chat-lane";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   getChat,
-  searchChats,
   type ChatListItem,
 } from "@/src/chats-client";
 import {
@@ -107,7 +107,8 @@ export function ChatHistoryContent({
     event: NativeSyntheticEvent<NativeScrollEvent>,
   ) => void;
 }) {
-  const { deleteChat, renameChat, setChatProject, reloadChats } = useChatList();
+  const { chats, deleteChat, renameChat, setChatProject, reloadChats } = useChatList();
+  const { offline } = useNetworkStatus();
   const inlineSearch = useStackSearch();
   const search = externalSearch ?? inlineSearch;
   const isDrawer = chrome === "drawer";
@@ -118,12 +119,11 @@ export function ChatHistoryContent({
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectTargetId, setProjectTargetId] = useState<string | null>(null);
-  const [searchHits, setSearchHits] = useState<readonly ChatListItem[] | null>(
-    null,
+  const { hits: searchHits, loading: searchLoading, failed } = useChatSearch(
+    offline ? "" : search.trimmed,
+    SEARCH_DEBOUNCE_MS,
   );
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const searchGen = useRef(0);
+  const searchError = failed ? "Could not search. Check your connection." : null;
   const pageBackground = usePearlScreenBackground();
   const drawerBackground = usePearlDrawerBackground();
   const listBackground = isDrawer ? drawerBackground : pageBackground;
@@ -132,71 +132,33 @@ export function ChatHistoryContent({
 
   useFocusEffect(
     useCallback(() => {
+      if (offline) return;
       const now = Date.now();
       if (now - lastFocusReloadAtRef.current < FOCUS_RELOAD_MIN_INTERVAL_MS) {
         return;
       }
       lastFocusReloadAtRef.current = now;
       void reloadChats({ silent: true });
-    }, [reloadChats]),
+    }, [offline, reloadChats]),
   );
 
   useEffect(() => {
-    if (!showInlineSearch) {
-      search.setQueryText("");
+    if (!showInlineSearch && !externalSearch) {
+      inlineSearch.setQueryText("");
     }
-  }, [showInlineSearch, search]);
-
-  useEffect(() => {
-    if (!search.active) {
-      searchGen.current += 1;
-      setSearchHits(null);
-      setSearchLoading(false);
-      setSearchError(null);
-      return;
-    }
-
-    const gen = ++searchGen.current;
-    setSearchLoading(true);
-    const timer = setTimeout(() => {
-      void searchChats(search.trimmed)
-        .then((hits) => {
-          if (gen !== searchGen.current) return;
-          setSearchHits(
-            hits.map((hit) => ({
-              id: hit.id,
-              title: hit.title,
-              updatedAt: hit.updatedAt,
-              projectId: hit.projectId,
-              waitingForInput: hit.waitingForInput,
-              presence: hit.presence,
-              ...(hit.mode ? { mode: hit.mode } : {}),
-            })),
-          );
-          setSearchError(null);
-        })
-        .catch(() => {
-          if (gen !== searchGen.current) return;
-          setSearchHits([]);
-          setSearchError("Could not search. Check your connection.");
-        })
-        .finally(() => {
-          if (gen !== searchGen.current) return;
-          setSearchLoading(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [search.active, search.trimmed]);
+  }, [showInlineSearch, externalSearch, inlineSearch]);
 
   const searchFeed = useMemo<ChatHistorySearchFeed>(
     () => ({
       active: search.active,
       loading: searchLoading,
       error: searchError,
-      hits: searchHits,
+      hits: offline && search.active
+        ? chats.filter((chat) => `${chat.title} ${chat.lastMessagePreview ?? ""}`
+            .toLowerCase().includes(search.trimmed.toLowerCase()))
+        : searchHits,
     }),
-    [search.active, searchLoading, searchError, searchHits],
+    [chats, offline, search.active, search.trimmed, searchLoading, searchError, searchHits],
   );
 
   const promptRename = useCallback(
@@ -336,6 +298,7 @@ export function ChatHistoryContent({
           collapses that row to zero height, so drawer always uses FlatList. */}
       {Platform.OS === "ios" && !isDrawer ? (
         <ChatHistoryListIOS
+          contentBottomInset={contentBottomInset}
           onOpenChat={onOpenChat}
           actions={chatActions}
           search={searchFeed}
@@ -552,17 +515,7 @@ export function ChatHistoryListAndroid({
     [activeChatId, projectNames, mutedDot],
   );
 
-  const emptyLabel = search.active
-    ? search.loading
-      ? "Searching…"
-      : search.error
-        ? search.error
-        : "No chats match"
-    : chatsLoading || (signedIn && !chatsReady)
-      ? "Loading history…"
-      : chatsError
-        ? "Couldn’t load history"
-        : "Sign in to see chats";
+  const emptyLabel = historyEmptyLabel({ search, offline, signedIn, chatsReady, chatsLoading, chatsError });
 
   return (
     <View style={{ flex: 1, backgroundColor: listBackground }}>
@@ -598,7 +551,7 @@ export function ChatHistoryListAndroid({
                 {selectionError}
               </Text>
             ) : null}
-            {!search.active && chatsError && chats.length > 0 && !offline ? (
+            {!search.active && chatsError && !offline ? (
               <Pressable
                 accessibilityRole="button"
                 className="min-h-12 justify-center px-3"
@@ -609,7 +562,7 @@ export function ChatHistoryListAndroid({
                 </Text>
               </Pressable>
             ) : null}
-            {search.active && search.error && !offline ? (
+            {search.active && search.error && rows.length > 0 && !offline ? (
               <Text
                 className="px-3 py-2 text-sm text-destructive"
                 accessibilityRole="alert"
@@ -620,13 +573,13 @@ export function ChatHistoryListAndroid({
           </>
         }
         ListEmptyComponent={
-          <View className="px-3 py-8">
+          !search.active && chatsError && !offline ? undefined : <View className="px-3 py-8">
             <Text className="text-muted-foreground text-sm">{emptyLabel}</Text>
           </View>
         }
         ListFooterComponent={
           <>
-            {!search.active && hasMoreChats ? (
+            {!offline && !search.active && hasMoreChats ? (
               isDrawer ? (
                 <DrawerLinkRow
                   label={chatsLoading ? "Loading…" : "Load more"}

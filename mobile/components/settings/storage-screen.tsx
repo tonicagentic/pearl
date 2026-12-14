@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
-import { HardDriveIcon } from "lucide-react-native";
+import { HardDriveIcon } from "@/components/ui/icons";
 
 import {
   CapabilityDetail,

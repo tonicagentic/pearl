@@ -1,9 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Platform,
-  Pressable,
   ScrollView,
   Share,
   View,
@@ -11,20 +10,16 @@ import {
 import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BookOpenIcon,
   DownloadIcon,
-  GitBranchIcon,
   PlusIcon,
-  SparklesIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import * as Sharing from "expo-sharing";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
 import { WikiIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
-import { Icon } from "@/components/ui/icon";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
@@ -72,8 +67,8 @@ export function WikiScreen({
   });
 
   const hasCachedPages = listQuery.data !== undefined;
-  const pages = listQuery.data ?? [];
-  const showOfflineEmpty = offline && !hasCachedPages && !listQuery.isFetching;
+  const pages = useMemo(() => listQuery.data ?? [], [listQuery.data]);
+  const showOfflineEmpty = offline && !hasCachedPages;
   const loadError =
     showQueryErrorBanner(offline, listQuery.error) && listQuery.error
       ? queryErrorMessage(listQuery.error, "Could not load wiki.")
@@ -205,7 +200,8 @@ export function WikiScreen({
 
   const showEmptyWikiIntro =
     !trashMode &&
-    !showOfflineEmpty &&
+    !offline &&
+    !loadError &&
     !listQuery.isLoading &&
     hasCachedPages &&
     pages.length === 0;
@@ -229,14 +225,14 @@ export function WikiScreen({
           systemImage: "square.and.arrow.up",
           icon: DownloadIcon,
           onPress: () => void exportZip(),
-          disabled: busy || trashMode,
+          disabled: busy || offline || trashMode,
         },
         {
           label: "New page",
           systemImage: "plus",
           icon: PlusIcon,
           onPress: () => void createPage(null),
-          disabled: busy || trashMode,
+          disabled: busy || offline || trashMode,
         },
       ]}
     >
@@ -250,13 +246,11 @@ export function WikiScreen({
             gap: 12,
           }}
         >
-          <OfflineBanner compact className="px-1" />
+          {!showOfflineEmpty ? <OfflineBanner compact className="px-1" /> : null}
 
-          {!showEmptyWikiIntro ? (
+          {trashMode && pages.length > 0 ? (
             <Text variant="secondary" className="px-1">
-              {trashMode
-                ? "Restore pages you moved to trash."
-                : "Personal documentation Pearl can read and propose updates for."}
+              Restore pages you moved to trash.
             </Text>
           ) : null}
 
@@ -274,48 +268,23 @@ export function WikiScreen({
             />
           ) : null}
 
-          {!trashMode && !showEmptyWikiIntro ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="New page"
-              disabled={busy}
-              onPress={() => void createPage(null)}
-              className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-card px-3 active:opacity-80 disabled:opacity-50"
-            >
-              <Icon as={PlusIcon} className="size-4 text-foreground" />
-              <Text variant="label">New page</Text>
-            </Pressable>
-          ) : null}
-
           {showOfflineEmpty ? (
             <ErrorState variant="offline" compact />
-          ) : listQuery.isLoading && !hasCachedPages ? null : showEmptyWikiIntro ? (
+          ) : !hasCachedPages || (loadError && pages.length === 0) ? null : showEmptyWikiIntro ? (
             <HubEmptyState
               graphic={<WikiIllustration />}
               title="Your personal wiki"
-              description="Structured markdown docs for notes, guides, and decisions you want to keep."
-              points={[
-                {
-                  icon: GitBranchIcon,
-                  text: "Organize pages into a clean nested tree with subpages.",
-                },
-                {
-                  icon: BookOpenIcon,
-                  text: "Write in markdown and export your full wiki as a zip anytime.",
-                },
-                {
-                  icon: SparklesIcon,
-                  text: "Pearl can read your pages for context and propose edits for review.",
-                },
-              ]}
+              description="Organize notes, guides, and decisions into pages and subpages."
               action={{
                 label: "New page",
+                loading: busy,
                 onPress: () => void createPage(null),
               }}
             />
           ) : (
             <WikiTree
               pages={pages}
+              readOnly={offline || busy}
               trashMode={trashMode}
               onSelect={openPage}
               onCreateChild={(parentId) => void createPage(parentId)}

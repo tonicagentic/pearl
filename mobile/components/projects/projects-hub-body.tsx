@@ -2,11 +2,6 @@ import { useCallback, useDeferredValue, useMemo } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useFocusEffect } from "expo-router";
-import {
-  FileTextIcon,
-  FolderKanbanIcon,
-  SparklesIcon,
-} from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
@@ -20,7 +15,6 @@ import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
-import { Text } from "@/components/ui/text";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
@@ -33,12 +27,7 @@ import { drawerProjectHref } from "@/src/overview-ui";
 
 type ListRow =
   | { readonly type: "section"; readonly id: string; readonly label: string }
-  | { readonly type: "project"; readonly project: ProjectDto }
-  | {
-      readonly type: "empty-section";
-      readonly id: string;
-      readonly label: string;
-    };
+  | { readonly type: "project"; readonly project: ProjectDto };
 
 /**
  * Shared Projects hub body (status sections + mark + progress).
@@ -75,10 +64,10 @@ export function ProjectsHubBody({
 
   useFocusEffect(
     useCallback(() => {
-      if (projectsIsStale) {
-        void refetchProjects();
+      if (projectsIsStale && !offline) {
+        void refetchProjects({ cancelRefetch: false });
       }
-    }, [projectsIsStale, refetchProjects]),
+    }, [offline, projectsIsStale, refetchProjects]),
   );
 
   const projects = projectsQuery.data ?? null;
@@ -101,15 +90,7 @@ export function ProjectsHubBody({
     const sections = groupProjectsByStatus(filtered);
     const out: ListRow[] = [];
     for (const section of sections) {
-      if (section.projects.length === 0) {
-        if (searchActive) continue;
-        out.push({
-          type: "empty-section",
-          id: section.id,
-          label: section.label,
-        });
-        continue;
-      }
+      if (section.projects.length === 0) continue;
       out.push({
         type: "section",
         id: section.id,
@@ -120,7 +101,7 @@ export function ProjectsHubBody({
       }
     }
     return out;
-  }, [filtered, searchActive]);
+  }, [filtered]);
 
   const showOfflineEmpty =
     offline && projects === null && !projectsQuery.isFetching;
@@ -131,14 +112,6 @@ export function ProjectsHubBody({
       if (item.type === "section") {
         return (
           <SectionLabel className="pb-1.5 pt-5">{item.label}</SectionLabel>
-        );
-      }
-      if (item.type === "empty-section") {
-        return (
-          <View className="pb-1 pt-5">
-            <SectionLabel className="mb-2">{item.label}</SectionLabel>
-            <Text variant="secondary">None yet</Text>
-          </View>
         );
       }
       return (
@@ -165,7 +138,6 @@ export function ProjectsHubBody({
   if (showOfflineEmpty) {
     return (
       <View className={scrollable ? "flex-1 px-5 pt-2" : "py-2"}>
-        <OfflineBanner compact className="px-0" />
         <ErrorState variant="offline" compact className="mt-2" />
       </View>
     );
@@ -190,7 +162,7 @@ export function ProjectsHubBody({
     );
   }
 
-  if (isEmpty && !searchActive) {
+  if (isEmpty && !searchQuery.trim()) {
     const emptyContent = (
       <>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
@@ -198,21 +170,7 @@ export function ProjectsHubBody({
         <HubEmptyState
           graphic={<ProjectsIllustration />}
           title="No projects yet"
-          description="Dedicated workspaces for ongoing areas of your life or work, with shared context."
-          points={[
-            {
-              icon: FolderKanbanIcon,
-              text: "Keep goals, tasks, documents, and chats organized in one place.",
-            },
-            {
-              icon: FileTextIcon,
-              text: "Add shared instructions, Library files, links, and code repos.",
-            },
-            {
-              icon: SparklesIcon,
-              text: "Pearl automatically brings project context into every chat inside it.",
-            },
-          ]}
+          description="Keep related chats, tasks, and documents together with shared instructions for Pearl."
           action={
             onCreatePress
               ? { label: "New project", onPress: onCreatePress }
@@ -265,7 +223,7 @@ export function ProjectsHubBody({
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             searchActive ? (
-              <EmptyState text="No projects match" className="px-0 py-8" />
+              <EmptyState text={offline ? "No matching saved projects" : "No matching projects"} className="px-0 py-8" />
             ) : null
           }
           renderItem={renderRow}
@@ -279,7 +237,7 @@ export function ProjectsHubBody({
       <OfflineBanner compact className="px-0" />
       {banner}
       {rows.length === 0 && searchActive ? (
-        <EmptyState text="No projects match" className="px-0 py-8" />
+        <EmptyState text={offline ? "No matching saved projects" : "No matching projects"} className="px-0 py-8" />
       ) : (
         rows.map((row) => (
           <View

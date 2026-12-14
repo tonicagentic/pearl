@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -16,12 +16,8 @@ import {
   type InfiniteData,
 } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
-import {
-  ClockIcon,
-  FileSearchIcon,
-  RepeatIcon,
-  ZapIcon,
-} from "lucide-react-native";
+import { ClockIcon } from "@/components/ui/icons";
+import { useChatSearch } from "@/components/history/use-chat-search";
 
 import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
@@ -29,6 +25,10 @@ import { JobsList } from "@/components/jobs/jobs-list";
 import type { JobsListActionHandlers } from "@/components/jobs/jobs-list-types";
 import { JobsIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
 import { SearchField } from "@/components/ui/text-field";
 import { useAuth } from "@/src/auth";
@@ -36,7 +36,6 @@ import { fetchAutomations } from "@/src/automations-client";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   listChats,
-  searchChats,
   type ChatListItem,
 } from "@/src/chats-client";
 import { fetchProjects } from "@/src/projects-client";
@@ -62,6 +61,7 @@ export function JobsHubBody({
   readonly onStartNewJob?: () => void;
 }) {
   const { isAnonymous, signedIn } = useAuth();
+  const { offline } = useNetworkStatus();
   const { selectChat, newChat } = useActiveChat();
   const { chats: liveChats, deleteChat, renameChat, setChatProject } =
     useChatList();
@@ -86,15 +86,15 @@ export function JobsHubBody({
   ).length;
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [remoteSearchHits, setRemoteSearchHits] = useState<
-    readonly ChatListItem[] | null
-  >(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const searchGenRef = useRef(0);
+  const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(() => new Set());
   const lastFocusRefetchRef = useRef(0);
 
   const trimmedQuery = searchQuery.trim();
   const searchActive = trimmedQuery.length > 0;
+  const { hits: remoteSearchHits, loading: searchLoading, failed: searchFailed } = useChatSearch(
+    signedIn && !isAnonymous && !offline && segment === "active" ? trimmedQuery : "",
+    SEARCH_DEBOUNCE_MS,
+  );
 
   const projectNames = useMemo(
     () =>
@@ -110,7 +110,7 @@ export function JobsHubBody({
       listChats(pageParam ?? null, { mode: "durable" }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: signedIn && !isAnonymous,
+    enabled: signedIn && !isAnonymous && !offline,
     refetchInterval: (query) => {
       const items = query.state.data?.pages.flatMap((page) => page.chats) ?? [];
       const anyActive = items.some(
@@ -122,7 +122,7 @@ export function JobsHubBody({
 
   useFocusEffect(
     useCallback(() => {
-      if (!signedIn || isAnonymous) return;
+      if (!signedIn || isAnonymous || offline) return;
       let cancelled = false;
       void queryClient
         .ensureQueryData({
@@ -145,7 +145,7 @@ export function JobsHubBody({
       return () => {
         cancelled = true;
       };
-    }, [isAnonymous, queryClient, signedIn]),
+    }, [isAnonymous, offline, queryClient, signedIn]),
   );
 
   // Merge live chat-context presence (e.g. instant read/working transitions)
@@ -180,47 +180,6 @@ export function JobsHubBody({
     return out;
   }, [jobsQuery.data, liveById]);
 
-  useEffect(() => {
-    if (!searchActive || !signedIn || isAnonymous) {
-      searchGenRef.current += 1;
-      setRemoteSearchHits(null);
-      setSearchLoading(false);
-      return;
-    }
-
-    const gen = ++searchGenRef.current;
-    setSearchLoading(true);
-    const timer = setTimeout(() => {
-      void searchChats(trimmedQuery)
-        .then((hits) => {
-          if (gen !== searchGenRef.current) return;
-          setRemoteSearchHits(
-            hits
-              .filter((hit) => hit.mode !== "quick")
-              .map((hit) => ({
-                id: hit.id,
-                title: hit.title,
-                updatedAt: hit.updatedAt,
-                projectId: hit.projectId,
-                waitingForInput: hit.waitingForInput,
-                presence: hit.presence,
-                ...(hit.mode ? { mode: hit.mode } : {}),
-              })),
-          );
-        })
-        .catch(() => {
-          if (gen !== searchGenRef.current) return;
-          setRemoteSearchHits([]);
-        })
-        .finally(() => {
-          if (gen !== searchGenRef.current) return;
-          setSearchLoading(false);
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => clearTimeout(timer);
-  }, [isAnonymous, searchActive, signedIn, trimmedQuery]);
-
   const displayedJobs = useMemo(() => {
     if (!searchActive) return jobs;
     const needle = trimmedQuery.toLowerCase();
@@ -242,27 +201,24 @@ export function JobsHubBody({
     const seen = new Set(localMatches.map((job) => job.id));
     const merged = [...localMatches];
     for (const hit of remoteSearchHits) {
-      if (seen.has(hit.id)) continue;
+      if (hit.mode === "quick" || seen.has(hit.id) || archivedIds.has(hit.id)) continue;
       seen.add(hit.id);
       merged.push(jobsById.get(hit.id) ?? hit);
     }
     return merged;
-  }, [jobs, projectNames, remoteSearchHits, searchActive, trimmedQuery]);
+  }, [archivedIds, jobs, projectNames, remoteSearchHits, searchActive, trimmedQuery]);
 
+  const { refetch: refetchJobs } = jobsQuery;
   const handleRefresh = useCallback(async () => {
+    if (offline || !signedIn || isAnonymous) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     await Promise.allSettled([
-      jobsQuery.refetch(),
-      signedIn && !isAnonymous
-        ? queryClient
-            .fetchQuery({
-              queryKey: queryKeys.projects,
-              queryFn: fetchProjects,
-            })
-            .then((rows) => setProjects(rows))
-        : Promise.resolve(),
+      refetchJobs({ cancelRefetch: false }),
+      queryClient
+        .fetchQuery({ queryKey: queryKeys.projects, queryFn: fetchProjects })
+        .then((rows) => setProjects(rows)),
     ]);
-  }, [isAnonymous, jobsQuery, queryClient, signedIn]);
+  }, [isAnonymous, refetchJobs, offline, queryClient, signedIn]);
 
   const handleEmptyRefresh = useCallback(() => {
     setEmptyRefreshing(true);
@@ -274,7 +230,8 @@ export function JobsHubBody({
   const handleOpenJob = useCallback(
     (item: ChatListItem) => {
       void Haptics.selectionAsync().catch(() => {});
-      void selectChat(item.id, { switchToChatTab: false }).then(() => {
+      void selectChat(item.id, { switchToChatTab: false }).then((selected) => {
+        if (!selected) return;
         router.push({
           pathname: "/chat",
           params: { mode: "job" },
@@ -300,11 +257,6 @@ export function JobsHubBody({
       params: { mode: "job" },
     });
   }, [isAnonymous, newChat, onStartNewJob]);
-
-  const handleScheduledJobs = useCallback(() => {
-    void Haptics.selectionAsync().catch(() => {});
-    router.push("/scheduled-jobs" as never);
-  }, []);
 
   const updateJobInCache = useCallback(
     (
@@ -344,20 +296,21 @@ export function JobsHubBody({
             text: "Archive",
             style: "destructive",
             onPress: () => {
-              void Haptics.notificationAsync(
-                Haptics.NotificationFeedbackType.Success,
-              ).catch(() => {});
               const previous = updateJobInCache(job.id, () => null);
-              setRemoteSearchHits((current) =>
-                current ? current.filter((item) => item.id !== job.id) : current,
-              );
+              setArchivedIds((ids) => new Set(ids).add(job.id));
               void deleteChat(job.id)
                 .then(() => {
+                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                   void queryClient.invalidateQueries({
                     queryKey: queryKeys.jobs,
                   });
                 })
                 .catch(() => {
+                  setArchivedIds((ids) => {
+                    const next = new Set(ids);
+                    next.delete(job.id);
+                    return next;
+                  });
                   if (previous) {
                     queryClient.setQueryData(queryKeys.jobs, previous);
                   }
@@ -501,8 +454,8 @@ export function JobsHubBody({
             }}
             className={
               segment === "active"
-                ? "flex-1 items-center justify-center rounded-[10px] bg-card py-1.5"
-                : "flex-1 items-center justify-center rounded-[10px] py-1.5"
+                ? "min-h-11 flex-1 items-center justify-center rounded-[10px] bg-card"
+                : "min-h-11 flex-1 items-center justify-center rounded-[10px]"
             }
           >
             <Text
@@ -510,7 +463,7 @@ export function JobsHubBody({
               weight={segment === "active" ? "semibold" : "medium"}
               tone={segment === "active" ? "default" : "muted"}
             >
-              Active{jobs.length > 0 ? ` (${jobs.length})` : ""}
+              Active{jobs.length > 0 ? ` (${jobs.length}${jobsQuery.hasNextPage ? "+" : ""})` : ""}
             </Text>
           </Pressable>
           <Pressable
@@ -522,8 +475,8 @@ export function JobsHubBody({
             }}
             className={
               segment === "scheduled"
-                ? "flex-1 items-center justify-center rounded-[10px] bg-card py-1.5"
-                : "flex-1 items-center justify-center rounded-[10px] py-1.5"
+                ? "min-h-11 flex-1 items-center justify-center rounded-[10px] bg-card"
+                : "min-h-11 flex-1 items-center justify-center rounded-[10px]"
             }
           >
             <Text
@@ -555,7 +508,24 @@ export function JobsHubBody({
             />
           ) : null}
 
-          {jobsQuery.isPending && jobs.length === 0 ? (
+          {jobs.length > 0 && offline ? <OfflineBanner compact /> : null}
+          {jobsQuery.isError && !offline && jobs.length > 0 ? (
+            <RetryBanner message="Couldn’t refresh jobs." onPress={handleRefresh} />
+          ) : null}
+          {searchFailed && displayedJobs.length > 0 ? (
+            <Text variant="caption" tone="muted" className="px-5 pb-2">
+              Search unavailable. Showing saved matches.
+            </Text>
+          ) : null}
+          {!signedIn || isAnonymous ? (
+            <Text variant="secondary" tone="muted" className="p-5 text-center">
+              Sign in to view jobs.
+            </Text>
+          ) : offline && jobs.length === 0 ? (
+            <ErrorState variant="offline" message="Reconnect to check for jobs." />
+          ) : jobsQuery.isError && jobs.length === 0 ? (
+            <ErrorState message="Couldn’t load jobs." onRetry={handleRefresh} />
+          ) : jobsQuery.isPending && jobs.length === 0 ? (
             <View className="flex-1 items-center justify-center px-6">
               <ActivityIndicator />
             </View>
@@ -576,21 +546,7 @@ export function JobsHubBody({
               <HubEmptyState
                 graphic={<JobsIllustration />}
                 title="No jobs yet"
-                description="Durable threads where Pearl works in the background on longer multi-step requests."
-                points={[
-                  {
-                    icon: FileSearchIcon,
-                    text: "Tackle deep research, files, and multi-step work without waiting on screen.",
-                  },
-                  {
-                    icon: ZapIcon,
-                    text: "Pearl pauses for your approval when an action needs a quick confirmation.",
-                  },
-                  {
-                    icon: RepeatIcon,
-                    text: "Run recurring tasks automatically on a schedule with Scheduled Jobs.",
-                  },
-                ]}
+                description="Give Pearl a longer task to work on in the background. Come back here to check progress or reply."
                 action={{ label: "New job", onPress: handleNewJob }}
                 secondaryAction={{
                   label: "Scheduled Jobs",
@@ -605,7 +561,9 @@ export function JobsHubBody({
                 <ActivityIndicator />
               ) : (
                 <Text variant="secondary" tone="muted" className="text-center">
-                  No matching jobs
+                  {searchFailed
+                    ? "Search unavailable. No matches in saved jobs."
+                    : offline ? "No matches in saved jobs." : "No matching jobs"}
                 </Text>
               )}
             </View>
@@ -614,7 +572,7 @@ export function JobsHubBody({
               jobs={displayedJobs}
               projectNames={projectNames}
               contentBottom={contentBottom}
-              hasNextPage={!searchActive && Boolean(jobsQuery.hasNextPage)}
+              hasNextPage={!offline && !searchActive && Boolean(jobsQuery.hasNextPage)}
               isFetchingNextPage={!searchActive && jobsQuery.isFetchingNextPage}
               onLoadMore={() => {
                 if (

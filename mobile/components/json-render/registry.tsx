@@ -1,5 +1,9 @@
 import type { ComponentRegistry } from "@json-render/react-native";
-import { useActions } from "@json-render/react-native";
+import { useCSSVariable } from "uniwind";
+import { CardBusyContext, CardReply } from "./card-actions";
+import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
+import { Button } from "@/components/ui/button";
+import { isInAppWebUrl, openWebUrl } from "@/src/open-web-url";
 import { VideoPlayer } from "@/components/assistant-ui/elements/media-player";
 import { MermaidPreview } from "@/components/assistant-ui/elements/mermaid-preview";
 import { creativeMobileCards } from "@/components/json-render/creative-cards";
@@ -52,8 +56,8 @@ import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
-import { MailIcon, Volume2Icon } from "lucide-react-native";
-import { Pressable, View, ScrollView } from "react-native";
+import { MailIcon, Volume2Icon } from "@/components/ui/icons";
+import { Pressable, View, ScrollView, StyleSheet } from "react-native";
 import { Image as RNImage } from "@/components/ui/image";
 import Svg, {
   Circle,
@@ -62,6 +66,7 @@ import Svg, {
   Rect,
   Text as SvgText } from "react-native-svg";
 import {
+  useContext,
   useMemo,
   useState,
   type ComponentType,
@@ -84,14 +89,11 @@ function loadWebView(): WebViewComponent | null {
 }
 
 
+const WebView = loadWebView();
+
 function EmbedWebView({ uri }: { readonly uri: string }) {
-  const WebView = useMemo(() => loadWebView(), []);
   if (!WebView) {
-    return (
- <Text variant="caption" className="opacity-70">
-        Open {uri}
-      </Text>
-    );
+    return <SourceRow url={uri}><Text variant="detail">Open video</Text></SourceRow>;
   }
   return (
     <WebView
@@ -99,6 +101,20 @@ function EmbedWebView({ uri }: { readonly uri: string }) {
       source={{ uri }}
       style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }}
     />
+  );
+}
+
+function SourceRow({ url, children }: { url: unknown; children: ReactNode }) {
+  if (typeof url !== "string" || !isInAppWebUrl(url)) return <View>{children}</View>;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityHint={`Open ${new URL(url).hostname}`}
+      onPress={() => openWebUrl(url)}
+      className="min-h-11 justify-center rounded-lg active:bg-muted"
+    >
+      {children}
+    </Pressable>
   );
 }
 
@@ -110,42 +126,12 @@ function ReplyButtons({
   readonly secondary?: { readonly label: string; readonly message: string };
   readonly tertiary?: { readonly label: string; readonly message: string };
 }) {
-  const actions = useActions();
-  const outline = (
-    button: { readonly label: string; readonly message: string },
-  ) => (
-    <Pressable
-      key={button.label}
-      accessibilityRole="button"
-      onPress={() =>
-        void actions.execute({
-          action: "reply",
-          params: { message: button.message } })
-      }
- className="border-border self-start rounded-full border bg-transparent px-3.5 py-2 active:opacity-80"
-    >
-      <Text variant="secondary" weight="medium">
-        {button.label}
-      </Text>
-    </Pressable>
-  );
+  if (useComposerOwnsHitl()) return null;
   return (
- <View className="flex-row flex-wrap gap-2">
-      <Pressable
-        accessibilityRole="button"
-        onPress={() =>
-          void actions.execute({
-            action: "reply",
-            params: { message: primary.message } })
-        }
- className="bg-primary self-start rounded-full px-3.5 py-2 active:opacity-80"
-      >
- <Text variant="secondary" weight="medium" className="text-primary-foreground">
-          {primary.label}
-        </Text>
-      </Pressable>
-      {secondary ? outline(secondary) : null}
-      {tertiary ? outline(tertiary) : null}
+    <View className="flex-row flex-wrap gap-2">
+      <CardReply {...primary} />
+      {secondary ? <CardReply {...secondary} variant="secondary" /> : null}
+      {tertiary ? <CardReply {...tertiary} variant="ghost" /> : null}
     </View>
   );
 }
@@ -515,6 +501,7 @@ function SpeakButton({
 }
 
 function CircleOfFifthsSvg({ highlightKey }: { highlightKey: string | null }) {
+  const ink = useCSSVariable("--color-foreground") as string;
   const size = 160;
   const positions = circleOfFifthsPositions(highlightKey, 80, 80, 58);
   return (
@@ -532,7 +519,7 @@ function CircleOfFifthsSvg({ highlightKey }: { highlightKey: string | null }) {
         cx={80}
         cy={80}
         r={58}
-        stroke="currentColor"
+        stroke={ink}
         strokeWidth={1.25}
         fill="none"
         opacity={0.35}
@@ -542,7 +529,7 @@ function CircleOfFifthsSvg({ highlightKey }: { highlightKey: string | null }) {
           key={pos.key}
           x={pos.x}
           y={pos.y + 4}
-          fill="currentColor"
+          fill={ink}
           fontSize={pos.highlighted ? "13" : "11"}
           fontWeight={pos.highlighted ? "700" : "500"}
           textAnchor="middle"
@@ -556,7 +543,7 @@ function CircleOfFifthsSvg({ highlightKey }: { highlightKey: string | null }) {
           cx={80}
           cy={80}
           r={18}
-          fill="currentColor"
+          fill={ink}
           opacity={0.08}
         />
       ) : null}
@@ -588,11 +575,11 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   Card: ({ element, children }) => (
- <View className="border-border/60 bg-muted/20 flex-col gap-3 rounded-xl border px-3.5 py-3">
+    <View className="border-border bg-card gap-3 rounded-2xl p-4" style={{ borderWidth: StyleSheet.hairlineWidth }}>
       {(element.props.title || element.props.description) && (
  <View className="flex-col gap-0.5">
           {element.props.title ? (
- <Text variant="body" weight="medium" className="leading-snug">
+            <Text variant="detail" weight="semibold">
               {asString(element.props.title)}
             </Text>
           ) : null}
@@ -606,7 +593,7 @@ export const chatRegistry: ComponentRegistry = {
       {children as ReactNode}
     </View>
   ),
- Divider: () => <View className="bg-border/60 my-1 h-px w-full" />,
+  Divider: () => <View className="bg-border my-1 w-full" style={{ height: StyleSheet.hairlineWidth }} />,
   Heading: ({ element }) => (
     <Text
       variant={
@@ -740,7 +727,7 @@ export const chatRegistry: ComponentRegistry = {
           : null) };
     };
     return (
-      <ScrollView horizontal contentContainerClassName="min-w-full">
+      <ScrollView horizontal directionalLockEnabled alwaysBounceHorizontal={false} contentContainerClassName="min-w-full">
  <View className="flex-col">
  <View className="border-border/50 flex-row border-b">
             {columns.map((column, columnIndex) => (
@@ -794,34 +781,20 @@ export const chatRegistry: ComponentRegistry = {
       />
     );
   },
-  Button: ({ element, emit }) => (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => emit("press")}
- className={cn(
-        "self-start rounded-full px-3.5 py-2 active:opacity-80",
-        element.props.variant === "outline" &&
-          "border-border border bg-transparent",
-        element.props.variant === "secondary" && "bg-secondary",
-        (element.props.variant == null || element.props.variant === "default") &&
-          "bg-primary",
-      )}
-    >
-      <Text
-        variant="secondary"
-        weight="medium"
-        tone="default"
- className={cn(
-          element.props.variant === "secondary" && "text-secondary-foreground",
-          (element.props.variant == null ||
-            element.props.variant === "default") &&
-            "text-primary-foreground",
-        )}
-      >
-        {asString(element.props.label)}
-      </Text>
-    </Pressable>
-  ),
+  Button: ({ element, emit }) => {
+    const busy = useContext(CardBusyContext);
+    const label = asString(element.props.label);
+    if (!label || !element.on?.press) return null;
+    return (
+      <Button
+        label={label}
+        size="sm"
+        disabled={busy || !!element.props.disabled}
+        variant={element.props.variant === "outline" ? "secondary" : element.props.variant === "secondary" ? "quiet" : "primary"}
+        onPress={() => emit("press")}
+      />
+    );
+  },
   SearchResults: ({ element }) => {
     const items = asObjectArray(element.props.items);
     return (
@@ -829,11 +802,11 @@ export const chatRegistry: ComponentRegistry = {
         {items.map((item, index) => {
           const image = httpsSrc(item.image);
           return (
+            <SourceRow key={index} url={item.url}>
             <View
-              key={index}
  className={cn(
                 "gap-2.5",
-                image ? "flex-row items-start" : "flex-col",
+                "flex-row items-start",
               )}
             >
               {image ? (
@@ -858,6 +831,7 @@ export const chatRegistry: ComponentRegistry = {
                 ) : null}
               </View>
             </View>
+            </SourceRow>
           );
         })}
       </View>
@@ -1254,6 +1228,8 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   Chart: ({ element }) => {
+    const series = useCSSVariable("--color-chart-series") as string;
+    const track = useCSSVariable("--color-chart-track") as string;
     const points = Array.isArray(element.props.points)
       ? element.props.points.map((value: unknown) => asNumber(value))
       : [];
@@ -1313,7 +1289,7 @@ export const chatRegistry: ComponentRegistry = {
                   width={bar.w}
                   height={bar.h}
                   rx={1}
-                  fill={bar.last ? "#3B82F6" : "rgba(26,26,26,0.25)"}
+                  fill={bar.last ? series : track}
                 />
               ))
             : null}
@@ -1324,7 +1300,7 @@ export const chatRegistry: ComponentRegistry = {
             <Path
               d={layout.linePath}
               fill="none"
-              stroke="#3B82F6"
+              stroke={series}
               strokeWidth={2}
             />
           ) : null}
@@ -1334,7 +1310,7 @@ export const chatRegistry: ComponentRegistry = {
               cx={layout.visible[layout.visible.length - 1]!.x}
               cy={layout.visible[layout.visible.length - 1]!.y}
               r={3}
-              fill="#3B82F6"
+              fill={series}
             />
           ) : null}
         </Svg>
@@ -1809,21 +1785,17 @@ export const chatRegistry: ComponentRegistry = {
           : asString(element.props.threadId) };
     return (
  <View className="flex-col gap-3">
- <View className="border-border/50 bg-background/60 flex-col gap-2 rounded-xl border px-3 py-2.5">
- <View className="flex-row items-center gap-2">
- <View className="size-6 shrink-0 items-center justify-center rounded-md bg-red-500/15">
- <Icon as={MailIcon} className="size-3.5 text-red-600 dark:text-red-400" />
- </View>
- <Text variant="caption" numberOfLines={1} className="min-w-0 flex-1">
-            Draft reply · To: {draft.to}
-          </Text>
- </View>
+        <View className="gap-2">
+          <View className="flex-row items-center gap-2">
+            <Icon as={MailIcon} size={16} className="text-muted-foreground" />
+            <Text variant="secondary" className="min-w-0 flex-1">To: {draft.to}</Text>
+          </View>
           {draft.cc ? <Text variant="caption">Cc {draft.cc}</Text> : null}
           {draft.bcc ? <Text variant="caption">Bcc {draft.bcc}</Text> : null}
           <Text variant="body" weight="medium">
             {draft.subject}
           </Text>
- <Text variant="secondary" tone="default" className="leading-relaxed opacity-85">
+          <Text variant="detail" selectable>
             {draft.body}
           </Text>
         </View>
@@ -2211,13 +2183,8 @@ export const chatRegistry: ComponentRegistry = {
           {stories.map((story, index) => {
             const image = httpsSrc(story.image);
             return (
-              <View
-                key={`${asString(story.headline)}-${index}`}
- className={cn(
-                  "gap-2.5",
-                  image ? "flex-row items-start" : "flex-col",
-                )}
-              >
+              <SourceRow key={`${asString(story.headline)}-${index}`} url={story.url}>
+              <View className="flex-row items-start gap-2.5">
                 {image ? (
                   <RNImage
                     source={{ uri: image }}
@@ -2227,7 +2194,7 @@ export const chatRegistry: ComponentRegistry = {
                   />
                 ) : null}
  <View className="min-w-0 flex-1 flex-col gap-0.5">
-                  <Text variant="secondary" weight="medium">
+                  <Text variant="detail" weight="medium">
                     {asString(story.headline)}
                   </Text>
                   {story.dek ? (
@@ -2236,10 +2203,11 @@ export const chatRegistry: ComponentRegistry = {
                     </Text>
                   ) : null}
                   {story.source ? (
-                    <Text variant="caption">{asString(story.source)}</Text>
+                    <Text variant="caption" className={typeof story.url === "string" && isInAppWebUrl(story.url) ? "underline" : undefined}>{asString(story.source)}</Text>
                   ) : null}
                 </View>
               </View>
+              </SourceRow>
             );
           })}
         </View>

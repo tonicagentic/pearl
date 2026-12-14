@@ -16,7 +16,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { ChevronLeftIcon } from "lucide-react-native";
+import { ChevronLeftIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { PearlIcon } from "@/components/pearl-icon";
@@ -272,8 +272,10 @@ export function SignInScreen({
   };
 
   const goToPassword = async () => {
+    if (busy || handOffActive) return;
     if (!emailOk) {
       setLocalError("Enter a valid email address.");
+      emailRef.current?.focus();
       return;
     }
     clearMessages();
@@ -288,6 +290,8 @@ export function SignInScreen({
       }
       setPhase("email");
       setStep("password");
+    } catch {
+      setLocalError("Couldn’t check your email. Try again.");
     } finally {
       setCheckingEmail(false);
     }
@@ -299,10 +303,12 @@ export function SignInScreen({
     if (flow === "sign-up") {
       if (password.length < 8) {
         setLocalError("Use at least 8 characters for your password.");
+        passwordRef.current?.focus();
         return;
       }
       if (password !== confirmPassword) {
         setLocalError("Passwords don’t match.");
+        confirmRef.current?.focus();
         return;
       }
       void signUp(trimmedEmail, password, frame);
@@ -336,6 +342,7 @@ export function SignInScreen({
   };
 
   const onContinue = () => {
+    if (busy || handOffActive) return;
     if (flow === "forgot") {
       submitForgot();
       return;
@@ -511,7 +518,7 @@ export function SignInScreen({
                 value={email}
                 onChangeText={(value) => {
                   setEmail(value);
-                  if (localError) setLocalError(null);
+                  clearMessages();
                 }}
                 placeholder="Enter your email"
                 accessibilityLabel="Email address"
@@ -522,11 +529,8 @@ export function SignInScreen({
                 textContentType="emailAddress"
                 returnKeyType="next"
                 editable={!busy && !handOffActive}
-                onSubmitEditing={() => {
-                  if (emailOk && !busy && !handOffActive) {
-                    void goToPassword();
-                  }
-                }}
+                submitBehavior="submit"
+                onSubmitEditing={() => void goToPassword()}
               />
               <View onLayout={onCtaLayout}>
                 <Button
@@ -717,13 +721,13 @@ export function SignInScreen({
                 autoCapitalize="none"
                 autoComplete="email"
                 autoCorrect={false}
-                autoFocus
                 editable={!busy && !handOffActive}
                 keyboardType="email-address"
                 onChangeText={(value) => {
                   setEmail(value);
                   clearMessages();
                 }}
+                submitBehavior="submit"
                 onSubmitEditing={onContinue}
                 placeholder="Email address"
                 returnKeyType="go"
@@ -747,6 +751,7 @@ export function SignInScreen({
                     setPassword(value);
                     clearMessages();
                   }}
+                  submitBehavior="submit"
                   onSubmitEditing={() => {
                     if (flow === "sign-up") confirmRef.current?.focus();
                     else onContinue();
@@ -773,6 +778,7 @@ export function SignInScreen({
                       setConfirmPassword(value);
                       clearMessages();
                     }}
+                    submitBehavior="submit"
                     onSubmitEditing={onContinue}
                     placeholder="Confirm password"
                     returnKeyType="go"

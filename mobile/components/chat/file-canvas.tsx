@@ -18,7 +18,7 @@ import {
   ShareIcon,
   Undo2Icon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -35,6 +35,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
 import { Icon } from "@/components/ui/icon";
@@ -89,6 +90,9 @@ function fallbackOrigin(
  */
 export function FileCanvas() {
   const insets = useSafeAreaInsets();
+  const motion = useMotion();
+  const ios = Platform.OS === "ios";
+  const animateCanvas = !ios || motion;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const foreground = useCSSVariable("--color-foreground") as string | undefined;
   const muted = useCSSVariable("--color-muted-foreground") as
@@ -189,10 +193,11 @@ export function FileCanvas() {
     originY.value = origin.y;
     originW.value = origin.width;
     originH.value = origin.height;
-    progress.value = 0;
+    if (animateCanvas) progress.value = 0;
     setMounted(true);
-    progress.value = withSpring(1, OPEN_SPRING);
+    progress.value = animateCanvas ? withSpring(1, OPEN_SPRING) : 1;
   }, [
+    animateCanvas,
     canvasOpen,
     canvasOrigin,
     windowWidth,
@@ -207,7 +212,8 @@ export function FileCanvas() {
   useKeyboardHandler({
     onStart: (event) => {
       "worklet";
-      keyboardHeight.value = Math.max(0, event.height);
+      // iOS reports the destination before the first visible frame.
+      if (!ios) keyboardHeight.value = Math.max(0, event.height);
     },
     onMove: (event) => {
       "worklet";
@@ -233,14 +239,20 @@ export function FileCanvas() {
     if (pathRef.current && dirtyRef.current) {
       void flushCanvasSave();
     }
-    progress.value = withTiming(
-      0,
-      { duration: CLOSE_MS, easing: Easing.out(Easing.cubic) },
-      (finished) => {
-        if (finished) runOnJS(finishClose)();
-      },
+    if (!animateCanvas) {
+      finishClose();
+      return;
+    }
+    progress.set(
+      withTiming(
+        0,
+        { duration: CLOSE_MS, easing: Easing.out(Easing.cubic) },
+        (finished) => {
+          if (finished) runOnJS(finishClose)();
+        },
+      ),
     );
-  }, [finishClose, flushCanvasSave, progress]);
+  }, [animateCanvas, finishClose, flushCanvasSave, progress]);
 
   const onChangeText = useCallback(
     (next: string) => {

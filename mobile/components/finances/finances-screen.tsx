@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import { EllipsisIcon } from "lucide-react-native";
+import { EllipsisIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesHubBody } from "@/components/finances/finances-hub-body";
+import { useFinancePush } from "@/components/finances/finance-navigation";
 import { type FinancesTab } from "@/components/finances/finances-subnav";
 import {
   ScreenChrome,
@@ -23,6 +24,7 @@ export function FinancesScreen({
     | string
     | undefined;
 
+  const openFinance = useFinancePush();
   const actions = useMemo<readonly ScreenChromeAction[]>(
     () => [
       {
@@ -34,7 +36,7 @@ export function FinancesScreen({
           {
             label: "Reconcile",
             systemImage: "checkmark.circle",
-            onPress: () => router.push("/more/finances/reconcile" as never),
+            onPress: () => openFinance("/finances/reconcile"),
           },
           {
             label: "Connected banks",
@@ -56,7 +58,7 @@ export function FinancesScreen({
         ],
       },
     ],
-    [],
+    [openFinance],
   );
 
   return (

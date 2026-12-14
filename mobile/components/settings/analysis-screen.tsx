@@ -1,4 +1,4 @@
-import { FileSearchIcon } from "lucide-react-native";
+import { FileSearchIcon } from "@/components/ui/icons";
 
 import {
   CapabilityDetail,

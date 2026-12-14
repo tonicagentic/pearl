@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import { useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
 
 import { Image } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
+import { answerHttpsUrl } from "@/src/answer-https";
 import {
   buildCoderFileTree,
   type CoderHandoff,
@@ -14,8 +15,8 @@ import { JobProgress } from "./job-progress";
 import { LinkPreview } from "./link-preview";
 import { VideoPlayer } from "./media-player";
 import {
+  LiveWebPreview,
   openPreviewExternal,
-  PreviewWebFrame,
   WebPreview,
 } from "./web-preview";
 
@@ -28,62 +29,36 @@ function PreviewFrame({
   readonly authWall?: boolean;
   readonly screenshotUrl?: string;
 }) {
-  const [loading, setLoading] = useState(true);
-  const [key, setKey] = useState(0);
-  let origin = url;
-  try {
-    origin = new URL(url).host;
-  } catch {
-    // keep raw
-  }
-
-  useEffect(() => {
-    setLoading(true);
-    setKey((k) => k + 1);
-  }, [url]);
-
-  if (authWall) {
-    return (
-      <WebPreview
-        origin={origin}
-        loading={false}
-        compact
-        onOpenExternal={() => openPreviewExternal(url)}
-      >
-        {screenshotUrl ? (
-          <Image
-            source={{ uri: screenshotUrl }}
-            className="h-40 w-full"
-            contentFit="cover"
-          />
-        ) : (
-          <View className="h-40 items-center justify-center px-4">
-            <Text variant="caption" tone="default" className="text-center opacity-55">
-              Preview requires sign-in. Open it externally.
-            </Text>
-          </View>
-        )}
-      </WebPreview>
-    );
-  }
+  const [failedImage, setFailedImage] = useState<string>();
+  const uri = answerHttpsUrl(url);
+  if (!uri || !authWall) return <LiveWebPreview url={url} compact />;
+  const screenshot = failedImage !== screenshotUrl ? answerHttpsUrl(screenshotUrl) : null;
+  const open = () => openPreviewExternal(uri);
 
   return (
     <WebPreview
-      origin={origin}
-      loading={loading}
+      origin={new URL(uri).host}
+      loading={false}
       compact
-      onReload={() => {
-        setLoading(true);
-        setKey((k) => k + 1);
-      }}
-      onOpenExternal={() => openPreviewExternal(url)}
+      onOpenExternal={open}
     >
-      <PreviewWebFrame
-        key={key}
-        url={url}
-        compact
-        onLoadEnd={() => setLoading(false)}
-      />
+      {screenshot ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Open preview to sign in"
+          onPress={open}
+          className="active:opacity-70"
+        >
+          <Image
+            source={{ uri: screenshot }}
+            className="h-40 w-full"
+            contentFit="cover"
+            onError={() => setFailedImage(screenshotUrl)}
+          />
+        </Pressable>
+      ) : (
+        <Text variant="caption">Preview requires sign-in. Open it externally.</Text>
+      )}
     </WebPreview>
   );
 }
@@ -104,7 +79,7 @@ export function CoderWorkingReceipt({
       stageIndex={progress.stageIndex}
       stageProgress={progress.stageProgress}
       eta="working"
-      className={cn("border-0 bg-transparent p-0", className)}
+      className={cn("rounded-none border-0 bg-transparent p-0 dark:bg-transparent", className)}
     />
   );
 }
@@ -121,18 +96,13 @@ export function CoderSettledReceipt({
     [handoff.files],
   );
 
-  // Nested inside the task card — strip paper so repo/PR/files are rows.
-  const embedded =
-    "rounded-none border-0 bg-transparent p-0 shadow-none dark:bg-transparent";
-
   return (
-    <View className={cn("w-full flex-col gap-2.5", className)}>
+    <View className={cn("w-full gap-1.5", className)}>
       {handoff.summary ? (
         <Text
-          variant="caption"
+          variant="secondary"
           tone="default"
-          numberOfLines={2}
-          className="leading-relaxed opacity-75"
+          numberOfLines={3}
         >
           {handoff.summary}
         </Text>
@@ -144,7 +114,6 @@ export function CoderSettledReceipt({
           visibleCount={tree.nodes.length}
           totalAdditions={tree.totalAdditions}
           totalDeletions={tree.totalDeletions}
-          className={embedded}
         />
       ) : null}
 
@@ -155,9 +124,7 @@ export function CoderSettledReceipt({
           description={
             handoff.repo.branch ? `Branch ${handoff.repo.branch}` : undefined
           }
-          siteName="GitHub"
           layout="compact"
-          className={embedded}
         />
       ) : null}
 
@@ -166,13 +133,9 @@ export function CoderSettledReceipt({
           href={handoff.pullRequest.url}
           title={`#${handoff.pullRequest.number} ${handoff.pullRequest.title}`}
           description={
-            handoff.pullRequest.draft === false
-              ? "Pull request"
-              : "Draft pull request"
+            handoff.pullRequest.draft ? "Draft pull request" : "Pull request"
           }
-          siteName="GitHub"
           layout="compact"
-          className={embedded}
         />
       ) : null}
 
@@ -187,6 +150,7 @@ export function CoderSettledReceipt({
       {handoff.recording?.url ? (
         <VideoPlayer
           src={handoff.recording.url}
+          showCaption
           poster={
             handoff.recording.posterUrl ?? handoff.preview?.screenshotUrl
           }

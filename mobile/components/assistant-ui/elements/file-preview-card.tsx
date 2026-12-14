@@ -12,7 +12,7 @@ import {
   FileIcon,
   FileTextIcon,
   ImageIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { Image } from "@/components/ui/image";
 import { Icon } from "@/components/ui/icon";

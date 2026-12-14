@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { MailIcon } from "lucide-react-native";
+import { MailIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, PlusIcon } from "lucide-react-native";
+import { ChevronRightIcon, PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {
@@ -14,6 +14,8 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
+import { useFinancePush } from "@/components/finances/finance-navigation";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -52,6 +54,7 @@ function sumBalances(items: readonly FinanceAccount[]): number | null {
 
 /** True Accounts screen: Net worth summary + grouped Cash / Investments / Credit & Loans. */
 export function FinancesAccountsListScreen() {
+  const openFinance = useFinancePush();
   const { offline } = useNetworkStatus();
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -63,7 +66,7 @@ export function FinancesAccountsListScreen() {
     staleTime: FINANCES_STALE_MS,
   });
 
-  const accounts = accountsQuery.data?.accounts ?? [];
+  const accounts = useMemo(() => accountsQuery.data?.accounts ?? [], [accountsQuery.data]);
   const netWorth = useMemo(() => computeNetBalance(accounts), [accounts]);
 
   const sections = useMemo<readonly AccountGroupSection[]>(() => {
@@ -162,16 +165,18 @@ export function FinancesAccountsListScreen() {
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 8,
-          paddingBottom: 40,
+          paddingBottom: hubListContentBottom({ withFab: false }),
           gap: 20,
         }}
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
       >
-        <OfflineBanner compact className="px-0" />
+        {!showOfflineEmpty ? <OfflineBanner compact className="px-0" /> : null}
 
         {showOfflineEmpty ? (
           <ErrorState variant="offline" compact />
+        ) : accountsQuery.isPending ? (
+          <ActivityIndicator />
         ) : showError ? (
           <RetryBanner
             message={queryErrorMessage(
@@ -191,7 +196,7 @@ export function FinancesAccountsListScreen() {
                 <Text
                   variant="title"
                   weight="semibold"
-                  className="text-[30px] leading-[36px]"
+                  className="text-[30px] leading-[36px] tabular-nums"
                 >
                   {netWorth !== null ? moneyCompact(netWorth) : "—"}
                 </Text>
@@ -229,7 +234,7 @@ export function FinancesAccountsListScreen() {
                   onPress={() =>
                     router.push("/settings/money/bank-feeds" as never)
                   }
-                  className="bg-foreground rounded-full px-4 py-2 active:opacity-80"
+                  className="bg-foreground min-h-11 justify-center rounded-full px-4 py-2 active:opacity-80"
                 >
                   <Text
                     variant="secondary"
@@ -243,12 +248,12 @@ export function FinancesAccountsListScreen() {
             ) : (
               sections.map((section) => (
                 <View key={section.key} className="gap-2">
-                  <View className="flex-row items-baseline justify-between px-1">
+                  <View className="flex-row items-baseline justify-between gap-2 pl-4 pr-[38px]">
                     <Text variant="secondary" weight="semibold" tone="muted">
                       {section.title}
                     </Text>
                     {section.total !== null ? (
-                      <Text variant="secondary" weight="medium" tone="muted">
+                      <Text variant="secondary" weight="medium" tone="muted" className="tabular-nums">
                         {moneyCompact(section.total)}
                       </Text>
                     ) : null}
@@ -274,11 +279,7 @@ export function FinancesAccountsListScreen() {
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`${account.name}, ${account.balanceLabel ?? ""}`}
-                            onPress={() =>
-                              router.push(
-                                `/more/finances/transactions?accountId=${encodeURIComponent(account.id)}` as never,
-                              )
-                            }
+                            onPress={() => openFinance("/finances/transactions", account.id)}
                             className="flex-row items-center justify-between gap-3 px-4 py-3.5 active:bg-muted/50"
                           >
                             <View className="min-w-0 flex-1 gap-0.5">
@@ -308,9 +309,7 @@ export function FinancesAccountsListScreen() {
                                     hitSlop={6}
                                     onPress={(e) => {
                                       e.stopPropagation();
-                                      router.push(
-                                        `/more/finances/reconcile?accountId=${encodeURIComponent(account.id)}` as never,
-                                      );
+                                      openFinance("/finances/reconcile", account.id);
                                     }}
                                     className="bg-amber-500/15 rounded-full px-2 py-0.5"
                                   >
@@ -330,7 +329,7 @@ export function FinancesAccountsListScreen() {
                               <Text
                                 variant="body"
                                 weight="semibold"
-                                className="text-[15px]"
+                                className="text-right text-[15px] tabular-nums"
                               >
                                 {account.balanceLabel ??
                                   (typeof account.balance === "number"

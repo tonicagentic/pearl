@@ -9,7 +9,7 @@ import {
   type ThreadMessageLike,
   type ToolCallMessagePartProps,
 } from "@assistant-ui/react-native";
-import { ChevronLeftIcon } from "lucide-react-native";
+import { ChevronLeftIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";

@@ -4,7 +4,7 @@ import {
   Loader2,
   TriangleAlert,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";

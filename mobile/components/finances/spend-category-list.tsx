@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
-import { ChevronRightIcon } from "lucide-react-native";
+import { useFinancePush } from "@/components/finances/finance-navigation";
+import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
@@ -18,9 +18,12 @@ function moneyLabel(amount: number) {
 /** Grouped category rows for Spend — taps open category/group hubs. */
 export function SpendCategoryList({
   summary,
+  accountId,
 }: {
   readonly summary: MonthSpendSummary;
+  readonly accountId?: string;
 }) {
+  const openFinance = useFinancePush();
   const groups = summary.groups
     .filter((g) => g.amount >= 0.0001)
     .slice()
@@ -49,23 +52,23 @@ export function SpendCategoryList({
           <View key={group.groupId ?? `name:${group.name}`} className="gap-2">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={group.name}
+              accessibilityLabel={`${group.name}, ${moneyLabel(group.amount)}`}
               onPress={() =>
-                router.push(
+                openFinance(
                   financesGroupHref({
                     year: summary.year,
                     month: summary.month,
                     groupId: group.groupId,
                     groupName: group.groupId ? undefined : group.name,
-                  }) as never,
+                  }), accountId,
                 )
               }
-              className="flex-row items-baseline justify-between gap-3 px-1 active:opacity-70"
+              className="min-h-11 flex-row items-center justify-between gap-3 pl-4 pr-9 active:opacity-70"
             >
-              <Text variant="secondary" weight="semibold" tone="muted">
+              <Text variant="secondary" weight="semibold" tone="muted" className="flex-1" numberOfLines={1}>
                 {group.name}
               </Text>
-              <Text variant="caption" tone="muted" weight="medium">
+              <Text variant="secondary" tone="muted" weight="medium" className="tabular-nums">
                 {moneyLabel(group.amount)}
               </Text>
             </Pressable>
@@ -80,14 +83,14 @@ export function SpendCategoryList({
                   ) : null}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={cat.name}
+                    accessibilityLabel={`${cat.name}, ${moneyLabel(cat.amount)}`}
                     onPress={() =>
-                      router.push(
+                      openFinance(
                         financesCategoryHref({
                           categoryId: cat.categoryId,
                           year: summary.year,
                           month: summary.month,
-                        }) as never,
+                        }), accountId,
                       )
                     }
                     className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
@@ -101,7 +104,7 @@ export function SpendCategoryList({
                       {cat.name}
                     </Text>
                     <View className="flex-row items-center gap-1">
-                      <Text variant="body" weight="semibold" className="text-[15px]">
+                      <Text variant="body" weight="medium" className="text-[15px] tabular-nums">
                         {moneyLabel(cat.amount)}
                       </Text>
                       <Icon

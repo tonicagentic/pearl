@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { router, usePathname } from "expo-router";
 import Animated, {
   Extrapolation,
@@ -14,7 +14,7 @@ import {
   LayoutGridIcon,
   TargetIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -25,10 +25,7 @@ import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { useActiveChat, useActiveChatActions } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { DRAWER_SPRING_FAST } from "@/src/drawer-spring";
-import {
-  KeyboardController,
-  useKeyboardHandler,
-} from "@/src/keyboard-controller";
+import { useKeyboardCovered, useTabKeyboardProgress } from "@/src/keyboard-motion";
 import {
   setHomeOverviewPage,
   useHomeOverview,
@@ -107,38 +104,22 @@ export function tabBarInsetForPath(
   return HOME_TAB_BAR_ROW;
 }
 
-/** UI-thread keyboard progress: 0 closed → 1 fully open. */
-function useKeyboardProgress() {
-  const progress = useSharedValue(
-    KeyboardController.isVisible() ? 1 : 0,
-  );
-
-  useKeyboardHandler(
-    {
-      onStart: (event) => {
-        "worklet";
-        progress.value = event.height > 0 ? 1 : progress.value;
-      },
-      onMove: (event) => {
-        "worklet";
-        const h = Math.max(0, event.height);
-        // Approximate travel against a typical phone keyboard (~280–340).
-        progress.value = interpolate(h, [0, 280], [0, 1], Extrapolation.CLAMP);
-      },
-      onInteractive: (event) => {
-        "worklet";
-        const h = Math.max(0, event.height);
-        progress.value = interpolate(h, [0, 280], [0, 1], Extrapolation.CLAMP);
-      },
-      onEnd: (event) => {
-        "worklet";
-        progress.value = event.height > 0 ? 1 : 0;
-      },
-    },
-    [progress],
-  );
-
-  return progress;
+/** Keep the scrim and the row on the same curve, including drag reversals. */
+function useTabVisibility(
+  hidden: boolean,
+  keyboardDriven: boolean,
+  motion: boolean,
+) {
+  const progress = useTabKeyboardProgress();
+  const translate = motion || Platform.OS !== "ios";
+  const style = useAnimatedStyle(() => {
+    const amount = hidden ? 1 : keyboardDriven ? progress.value : 0;
+    return {
+      opacity: 1 - amount,
+      transform: [{ translateY: translate ? amount * 10 : 0 }],
+    };
+  });
+  return { style, progress };
 }
 
 function composerCoversTabBar(
@@ -175,7 +156,7 @@ export function HomeTabBarScrim({
   const { activeChatId, quickTurns } = useActiveChat();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
-  const keyboardProgress = useKeyboardProgress();
+  const motion = useMotion();
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
   const hasActiveThread = activeChatId != null || quickTurns.length > 0;
   const editorHidden =
@@ -188,29 +169,11 @@ export function HomeTabBarScrim({
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
   const height = lead + solidHeight;
 
-  const style = useAnimatedStyle(() => {
-    if (suppressed || editorHidden || onChatComposer) {
-      return { opacity: 0, transform: [{ translateY: 10 }] };
-    }
-    return {
-      opacity: interpolate(
-        keyboardProgress.value,
-        [0, 1],
-        [1, 0],
-        Extrapolation.CLAMP,
-      ),
-      transform: [
-        {
-          translateY: interpolate(
-            keyboardProgress.value,
-            [0, 1],
-            [0, 10],
-            Extrapolation.CLAMP,
-          ),
-        },
-      ],
-    };
-  });
+  const { style } = useTabVisibility(
+    suppressed || editorHidden || onChatComposer,
+    true,
+    motion,
+  );
 
   if (onChatComposer) return null;
 
@@ -260,8 +223,9 @@ function TabItem({
   const iconOpacity = useSharedValue(selected ? 1 : 0.5);
 
   useEffect(() => {
-    iconOpacity.value = withSpring(selected ? 1 : 0.5, DRAWER_SPRING_FAST);
-  }, [iconOpacity, selected]);
+    const target = selected ? 1 : 0.5;
+    iconOpacity.value = motion ? withSpring(target, DRAWER_SPRING_FAST) : target;
+  }, [iconOpacity, motion, selected]);
 
   const pressStyle = useAnimatedStyle(() => ({
     transform: [
@@ -287,10 +251,10 @@ function TabItem({
       accessibilityState={{ selected }}
       onPress={onPress}
       onPressIn={() => {
-        pressed.value = withSpring(1, DRAWER_SPRING_FAST);
+        if (motion) pressed.set(withSpring(1, DRAWER_SPRING_FAST));
       }}
       onPressOut={() => {
-        pressed.value = withSpring(0, DRAWER_SPRING_FAST);
+        if (motion) pressed.set(withSpring(0, DRAWER_SPRING_FAST));
       }}
       className="min-h-11 min-w-16 items-center justify-center"
       style={{ flex: 1 }}
@@ -337,7 +301,12 @@ export function HomeTabBar({
   const motion = useMotion();
   const pathname = usePathname();
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
-  const keyboardProgress = useKeyboardProgress();
+  const { style: barStyle, progress } = useTabVisibility(
+    suppressed,
+    keyboardDriven,
+    motion,
+  );
+  const keyboardCovered = useKeyboardCovered(progress);
   const [rowWidth, setRowWidth] = useState(0);
   const pillX = useSharedValue(0);
   const pillReady = useRef(false);
@@ -365,61 +334,30 @@ export function HomeTabBar({
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {
       dismissKeyboard();
-      void Haptics.selectionAsync().catch(() => {});
+      if (Platform.OS !== "ios" || key !== page || pathname !== "/") {
+        void Haptics.selectionAsync().catch(() => {});
+      }
       if (onSelectTab) {
         onSelectTab(key);
         return;
       }
       setHomeOverviewPage(key, "tap");
     },
-    [onSelectTab],
+    [onSelectTab, page, pathname],
   );
 
   const onChatComposer = composerCoversTabBar(pathname, page);
-
-  const barStyle = useAnimatedStyle(() => {
-    if (!keyboardDriven) {
-      return {
-        opacity: suppressed ? 0 : 1,
-        transform: [{ translateY: suppressed ? 10 : 0 }],
-      };
-    }
-    if (suppressed) {
-      return { opacity: 0, transform: [{ translateY: 10 }] };
-    }
-    return {
-      opacity: interpolate(
-        keyboardProgress.value,
-        [0, 1],
-        [1, 0],
-        Extrapolation.CLAMP,
-      ),
-      transform: [
-        {
-          translateY: interpolate(
-            keyboardProgress.value,
-            [0, 1],
-            [0, 10],
-            Extrapolation.CLAMP,
-          ),
-        },
-      ],
-    };
-  });
 
   const pillStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: pillX.value }],
     opacity: slotWidth > 0 ? 1 : 0,
   }));
 
-  const pointerEvents =
-    suppressed || (keyboardDriven && KeyboardController.isVisible())
-      ? "none"
-      : "box-none";
+  const hidden = suppressed || (keyboardDriven && keyboardCovered);
 
   return (
     <Animated.View
-      pointerEvents={pointerEvents}
+      pointerEvents={hidden ? "none" : "box-none"}
       className="absolute inset-x-0 bottom-0 z-20"
       style={[
         {
@@ -428,8 +366,8 @@ export function HomeTabBar({
         },
         barStyle,
       ]}
-      accessibilityElementsHidden={suppressed}
-      importantForAccessibility={suppressed ? "no-hide-descendants" : "auto"}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
       testID="home-tab-bar"
     >
       <View

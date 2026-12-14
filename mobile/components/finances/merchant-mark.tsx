@@ -22,7 +22,7 @@ import {
   UtensilsIcon,
   WalletIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {

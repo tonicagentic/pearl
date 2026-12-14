@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { CopyIcon, PencilIcon } from "lucide-react-native";
+import { CopyIcon, PencilIcon } from "@/components/ui/icons";
 import Animated from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 

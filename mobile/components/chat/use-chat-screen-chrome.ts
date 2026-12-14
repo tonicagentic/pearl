@@ -19,7 +19,7 @@ import {
   AlignJustifyIcon,
   MonitorIcon,
   SquarePenIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";

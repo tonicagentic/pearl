@@ -1,28 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
   type ToolCallMessagePartProps,
 } from "@assistant-ui/react-native";
-import { ChevronLeftIcon } from "lucide-react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { ChevronLeftIcon } from "@/components/ui/icons";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback";
-import { TimelineDurationEventsProvider } from "@/components/assistant-ui/elements/session-timeline";
+import { SubagentRunsProvider } from "@/components/assistant-ui/elements/task-card.aui";
 import { Icon } from "@/components/ui/icon";
+import { EveEventsProvider } from "@/src/chat/eve-events";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 import {
   THREAD_SAMPLES,
   threadSample,
+  type ThreadSample,
   type ThreadSampleId,
 } from "@/src/thread-samples";
-
-function isThreadSampleId(value: string): value is ThreadSampleId {
-  return THREAD_SAMPLES.some((sample) => sample.id === value);
-}
 
 function leaveSamples() {
   if (router.canGoBack()) router.back();
@@ -39,28 +38,78 @@ function SampleToolFallback(props: ToolCallMessagePartProps) {
   return <ToolFallback {...props} respondToApproval={respondToApproval} />;
 }
 
-/**
- * Dev smoke for thread item styling — open from Samples in the home list,
- * or via pearl:///thread-samples. Never writes to /api/chats.
- */
-export default function ThreadSamplesScreen() {
-  const params = useLocalSearchParams<{ readonly id?: string | string[] }>();
-  const paramId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const initialId =
-    typeof paramId === "string" && isThreadSampleId(paramId) ? paramId : "approve";
-  const [sampleId, setSampleId] = useState<ThreadSampleId>(initialId);
-  useEffect(() => {
-    setSampleId(initialId);
-  }, [initialId]);
-  const sample = threadSample(sampleId);
-  const insets = useSafeAreaInsets();
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
-    | string
-    | undefined;
+function SampleSwitcher({ id }: { id: ThreadSampleId }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const matches = THREAD_SAMPLES.filter((sample) =>
+    `${sample.label} ${sample.id}`.toLowerCase().includes(query),
+  );
 
+  return (
+    <View className="flex-row items-center gap-2 border-b border-border/60 py-2 pl-3">
+      <TextInput
+        accessibilityLabel="Find sample by name or ID"
+        placeholder="Find sample"
+        autoCorrect={false}
+        autoCapitalize="none"
+        clearButtonMode="while-editing"
+        className="h-10 w-28 rounded-xl bg-muted px-2 text-sm text-foreground"
+        value={filter}
+        onChangeText={(text) => {
+          scroll.current?.scrollTo({ x: 0, animated: false });
+          setFilter(text);
+        }}
+      />
+      <ScrollView
+        ref={scroll}
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        showsHorizontalScrollIndicator={false}
+        contentContainerClassName="items-center gap-2 pr-4"
+      >
+        {matches.length === 0 && <Text className="text-muted-foreground">No matches</Text>}
+        {matches.map((entry) => {
+          const selected = entry.id === id;
+          return (
+            <Pressable
+              key={entry.id}
+              testID={`sample-${entry.id}`}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onLayout={
+                selected && !query
+                  ? ({ nativeEvent }) => {
+                      scroll.current?.scrollTo({
+                        x: Math.max(0, nativeEvent.layout.x - 32),
+                        animated: false,
+                      });
+                    }
+                  : undefined
+              }
+              className={`min-h-10 justify-center rounded-full px-3 ${
+                selected ? "bg-foreground" : "bg-muted"
+              }`}
+              onPress={() => router.setParams({ id: entry.id })}
+            >
+              <Text className={`text-xs font-medium ${selected ? "text-background" : "text-foreground"}`}>
+                {entry.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+function SampleThread({
+  sample,
+  topInset,
+}: {
+  sample: ThreadSample;
+  topInset: number;
+}) {
   const adapter = useMemo(
     () => ({
       messages: [...sample.messages],
@@ -96,13 +145,58 @@ export default function ThreadSamplesScreen() {
     : null;
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor }} edges={["bottom"]}>
+    <EveEventsProvider events={sample.durationEvents}>
+      <SubagentRunsProvider>
+        <AssistantRuntimeProvider runtime={runtime}>
+          <Thread
+            autoFocus={false}
+            chromeRevealed
+            contentPaddingTop={topInset + 16}
+            conversationId={`sample:${sample.id}`}
+            components={{ ToolFallback: SampleToolFallback }}
+            waitingAction={waitingAction}
+          />
+        </AssistantRuntimeProvider>
+      </SubagentRunsProvider>
+    </EveEventsProvider>
+  );
+}
+
+/** Read-only dev route, e.g. pearl:///thread-samples?id=coder-handoff&clean=1. */
+export default function ThreadSamplesScreen() {
+  const params = useLocalSearchParams<{ id?: string | string[]; clean?: string | string[] }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
+  const clean = (Array.isArray(params.clean) ? params.clean[0] : params.clean) === "1";
+  const sample = THREAD_SAMPLES.find((entry) => entry.id === id) ?? threadSample("approve");
+  const headerHeight = useStableHeaderHeight();
+  const backgroundColor = useCSSVariable("--color-background") as string | undefined;
+  const foregroundColor = useCSSVariable("--color-foreground") as string | undefined;
+
+  return (
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor, paddingTop: clean ? 0 : headerHeight }}
+      edges={["bottom"]}
+    >
       <Stack.Screen
         options={{
-          title: "Thread samples",
+          title: clean ? sample.label : "Thread samples",
           headerShown: true,
+          headerTransparent: Platform.OS === "ios",
           headerBackVisible: false,
           headerTintColor: foregroundColor,
+          headerRight: clean ? undefined : () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View without sample picker"
+              className="h-10 justify-center px-2"
+              onPress={() => router.push({
+                pathname: "/thread-samples",
+                params: { id: sample.id, clean: "1" },
+              })}
+            >
+              <Text className="font-medium text-foreground">View</Text>
+            </Pressable>
+          ),
           // iOS: omit headerStyle so the system glass bar paints.
           ...(Platform.OS === "ios"
             ? {}
@@ -123,63 +217,9 @@ export default function ThreadSamplesScreen() {
           ),
         }}
       />
-      {/* Single-row horizontal chip bar under the native nav header. */}
-      <View
-        className="border-border/60 border-b"
-        style={{
-          backgroundColor,
-          paddingTop: Platform.OS === "ios" ? insets.top + 48 : 8,
-          zIndex: 2,
-          elevation: 2,
-        }}
-      >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="flex-row items-center gap-2 px-4 pb-2.5 pt-1"
-        >
-          {THREAD_SAMPLES.map((entry) => {
-            const selected = entry.id === sampleId;
-            return (
-              <Pressable
-                key={entry.id}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                hitSlop={8}
-                className={
-                  selected
-                    ? "bg-foreground rounded-full px-3 py-1.5"
-                    : "bg-muted rounded-full px-3 py-1.5"
-                }
-                onPress={() => setSampleId(entry.id)}
-              >
-                <Text
-                  className={
-                    selected
-                      ? "text-background text-xs font-medium"
-                      : "text-foreground text-xs font-medium"
-                  }
-                >
-                  {entry.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-      <TimelineDurationEventsProvider events={sample.durationEvents}>
-        <AssistantRuntimeProvider runtime={runtime}>
-          <Thread
-            autoFocus={false}
-            chromeRevealed
-            // Samples sit under solid header + mode chips, not a transparent nav.
-            contentPaddingTop={16}
-            conversationId={`sample:${sample.id}`}
-            components={{ ToolFallback: SampleToolFallback }}
-            waitingAction={waitingAction}
-          />
-        </AssistantRuntimeProvider>
-      </TimelineDurationEventsProvider>
+      {!clean && <SampleSwitcher key={`picker-${sample.id}`} id={sample.id} />}
+      {/* In clean mode the thread itself scrolls under the native header. */}
+      <SampleThread key={sample.id} sample={sample} topInset={clean ? headerHeight : 0} />
     </SafeAreaView>
   );
 }

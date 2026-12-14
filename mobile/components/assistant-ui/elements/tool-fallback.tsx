@@ -8,7 +8,7 @@ import {
   type ToolCallMessagePartProps,
   type ToolCallMessagePartStatus,
 } from "@assistant-ui/react-native";
-import { CheckIcon, XIcon } from "lucide-react-native";
+import { CheckIcon, XIcon } from "@/components/ui/icons";
 import { type FC, useEffect, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Text, textVariants } from "@/components/ui/text";

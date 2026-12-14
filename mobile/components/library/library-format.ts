@@ -57,16 +57,17 @@ export function formatNoteUpdatedAt(iso: string): string {
 /** Compact relative/short date for Space-style list subtitles. */
 export function formatLibraryListDate(iso: string, now = new Date()): string {
   const date = new Date(iso);
-  const diffMs = now.getTime() - date.getTime();
-  const dayMs = 86_400_000;
-  if (diffMs >= 0 && diffMs < dayMs) {
+  if (!Number.isFinite(date.getTime())) return "";
+  // Compare local calendar days, including 23- and 25-hour days.
+  const day = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
+  const days = (day(now) - day(date)) / 86_400_000;
+  if (days === 0) {
     return date.toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
     });
   }
-  if (diffMs >= 0 && diffMs < 7 * dayMs) {
-    const days = Math.max(1, Math.round(diffMs / dayMs));
+  if (days > 0 && days < 7) {
     return days === 1 ? "Yesterday" : `${days} days ago`;
   }
   return date.toLocaleDateString("en-US", {
@@ -101,7 +102,11 @@ export function libraryEmptyCopy(input: {
   readonly hasNotes: boolean;
   readonly filter: KindFilter;
   readonly scopeFilter: ScopeFilter;
+  readonly searching?: boolean;
+  readonly offline?: boolean;
 }): string {
+  if (input.searching) return input.offline ? "No matches in saved items." : "No matching items.";
+  if (input.offline) return "No saved items for this filter.";
   const hasAnything = input.hasItems || input.hasQuotes || input.hasNotes;
   if (!hasAnything) {
     return "Nothing in your library yet. Documents you write, files Pearl saves, and quotes from chat all show up here.";

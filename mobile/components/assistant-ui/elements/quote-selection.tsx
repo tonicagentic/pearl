@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { BookmarkIcon, CheckIcon } from "lucide-react-native";
+import { BookmarkIcon, CheckIcon } from "@/components/ui/icons";
 import { useAuiState } from "@assistant-ui/react-native";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";

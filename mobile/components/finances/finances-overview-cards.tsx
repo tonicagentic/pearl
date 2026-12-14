@@ -1,12 +1,12 @@
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
+import { useFinancePush } from "@/components/finances/finance-navigation";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
   ChevronRightIcon,
   InboxIcon,
   RefreshCwIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 import { Icon } from "@/components/ui/icon";
@@ -112,17 +112,17 @@ export function FinancesSyncBar({
   const statusLabel = syncing
     ? "Syncing banks…"
     : needsAttention
-      ? `${freshness?.needsReconnectCount} bank needs login`
+      ? `${freshness?.needsReconnectCount} ${freshness?.needsReconnectCount === 1 ? "bank needs" : "banks need"} login`
       : formatRelativeSync(freshness?.lastRefreshedAt ?? freshness?.asOf);
 
   return (
-    <View className="flex-row items-center justify-between gap-2 rounded-2xl border border-border/50 bg-card/90 px-3.5 py-2.5">
+    <View className="flex-row items-center justify-between gap-2 px-1">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Sync banks now"
         disabled={syncing}
         onPress={onSyncNow}
-        className="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
       >
         <View className={`size-2 shrink-0 rounded-full ${dotClass}`} />
         <Text
@@ -425,23 +425,15 @@ export function FinancesBentoGrid({
                   : "text-[24px] leading-[30px]"
               }
             >
-              {netBalance !== null
-                ? moneyCompact(netBalance)
-                : `${accounts.length}`}
+              {netBalance !== null ? moneyCompact(netBalance) : "—"}
             </Text>
           </View>
 
-          <View className="bg-muted/70 mt-3 gap-1.5 rounded-2xl p-2.5">
-            <SparklineAccent />
-            <View className="flex-row items-center justify-between">
-              <Text variant="caption" tone="muted" className="text-[11px]">
-                {accounts.length}{" "}
-                {accounts.length === 1 ? "account" : "accounts"}
-              </Text>
-              <Text variant="caption" tone="muted" className="text-[11px]">
-                View all
-              </Text>
-            </View>
+          <View className="mt-3 flex-row items-center justify-between gap-1">
+            <Text variant="caption" tone="muted" className="shrink tabular-nums">
+              {accounts.length} {accounts.length === 1 ? "account" : "accounts"}
+            </Text>
+            <Icon as={ChevronRightIcon} className="size-4 text-muted-foreground" />
           </View>
         </Pressable>
 
@@ -631,8 +623,7 @@ export function RecentTransactionsCard({
           accessibilityRole="button"
           accessibilityLabel="See all transactions"
           onPress={onSeeAll}
-          hitSlop={8}
-          className="active:opacity-70"
+          className="min-h-11 justify-center active:opacity-70"
         >
           <Text variant="secondary" weight="medium" tone="default">
             See all
@@ -709,7 +700,7 @@ export function RecentTransactionsCard({
                   <Text
                     variant="body"
                     weight="semibold"
-                    className={`shrink-0 text-[15px] ${
+                    className={`shrink-0 text-right text-[15px] tabular-nums ${
                       isCredit
                         ? "text-emerald-600 dark:text-emerald-400"
                         : "text-foreground"
@@ -730,9 +721,12 @@ export function RecentTransactionsCard({
 /** Clean proportion-bar category breakdown card (used in Spending detail). */
 export function SpendBreakdownCard({
   summary,
+  accountId,
 }: {
   readonly summary: MonthSpendSummary;
+  readonly accountId?: string;
 }) {
+  const openFinance = useFinancePush();
   const groups = summary.groups
     .filter((g) => g.amount >= 0.0001)
     .slice()
@@ -749,7 +743,7 @@ export function SpendBreakdownCard({
         <Text variant="label" weight="semibold" className="text-[16px]">
           Spend by category
         </Text>
-        <Text variant="secondary" tone="muted" weight="medium">
+        <Text variant="secondary" tone="muted" weight="medium" className="tabular-nums">
           {summary.totalSpentLabel}
         </Text>
       </View>
@@ -769,16 +763,16 @@ export function SpendBreakdownCard({
               accessibilityRole="button"
               accessibilityLabel={`${group.name}, ${moneyWhole(group.amount)}`}
               onPress={() =>
-                router.push(
+                openFinance(
                   financesGroupHref({
                     year: summary.year,
                     month: summary.month,
                     groupId: group.groupId,
                     groupName: group.groupId ? undefined : group.name,
-                  }) as never,
+                  }), accountId,
                 )
               }
-              className="gap-1.5 active:opacity-70"
+              className="min-h-11 justify-center gap-1.5 active:opacity-70"
             >
               <View className="flex-row items-center justify-between gap-2">
                 <View className="min-w-0 flex-1 flex-row items-center gap-2">
@@ -802,7 +796,7 @@ export function SpendBreakdownCard({
                   <Text
                     variant="body"
                     weight="semibold"
-                    className="text-[15px]"
+                    className="min-w-16 text-right text-[15px] tabular-nums"
                   >
                     {moneyWhole(group.amount)}
                   </Text>
@@ -877,7 +871,7 @@ export function FinancesOverviewSkeleton() {
   );
 }
 
-/** Green trend sparkline SVG used in both Net worth card and Onboarding preview. */
+/** Illustrative trend for the labeled onboarding sample only. */
 export function SparklineAccent() {
   return (
     <Svg width="100%" height={28} viewBox="0 0 120 28" preserveAspectRatio="none">

@@ -8,7 +8,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { ChevronRightIcon, FolderIcon } from "lucide-react-native";
+import { ChevronRightIcon, FolderIcon } from "@/components/ui/icons";
 
 import {
   formatJobTimestamp,

@@ -1,7 +1,9 @@
 import { cn } from "@/lib/utils";
 import { useSyncExternalStore } from "react";
-import type { LucideIcon, LucideProps } from "lucide-react-native";
+import { Platform } from "react-native";
 import { withUniwind } from "uniwind";
+
+import type { LucideIcon, LucideProps } from "./icons";
 
 export type IconProps = LucideProps & {
   as: LucideIcon;
@@ -48,7 +50,7 @@ export const Icon = ({ className, ...props }: IconProps) => {
   return (
     <StyledIcon
       className={hydrated ? iconClassName : undefined}
-      iconClassName={iconClassName}
+      iconClassName={Platform.OS === "ios" ? undefined : iconClassName}
       {...props}
     />
   );

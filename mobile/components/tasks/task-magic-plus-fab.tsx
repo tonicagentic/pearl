@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import { PlusIcon, type LucideIcon } from "lucide-react-native";
+import { PlusIcon, type LucideIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {

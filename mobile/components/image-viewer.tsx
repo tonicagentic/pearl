@@ -24,7 +24,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ShareIcon, XIcon } from "lucide-react-native";
+import { ShareIcon, XIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";

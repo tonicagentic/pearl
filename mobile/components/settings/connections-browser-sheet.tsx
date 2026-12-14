@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { CheckIcon, SearchIcon } from "lucide-react-native";
+import { CheckIcon, SearchIcon } from "@/components/ui/icons";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { Button } from "@/components/ui/button";
@@ -396,21 +396,23 @@ function BrowserRow({
 
   return (
     <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${plugin.label}. ${plugin.detail}`}
-        onPress={onInspect}
-        className="flex-row items-center gap-3 px-4 py-3 active:bg-muted/50"
-      >
+      <View className="flex-row items-center gap-3 px-4 py-3">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${plugin.label}. ${plugin.detail}`}
+          onPress={onInspect}
+          className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 active:opacity-75"
+        >
         <PluginLogo id={plugin.id as PluginMarkId} size={38} />
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text variant="label" weight="medium" numberOfLines={1}>
+          <Text variant="detail" weight="medium">
             {plugin.label}
           </Text>
-          <Text variant="secondary" tone="muted" numberOfLines={2}>
+          <Text variant="secondary" tone="muted">
             {plugin.detail}
           </Text>
         </View>
+        </Pressable>
         {isBuiltin ? (
           <View className="flex-row items-center gap-1 rounded-full bg-muted px-2.5 py-1">
             <Icon as={CheckIcon} className="size-3.5 text-emerald-600" />
@@ -428,18 +430,16 @@ function BrowserRow({
         ) : (
           <Button
             size="sm"
-            variant="secondary"
+            accessibilityLabel={`${isCredential ? "Set up" : "Connect"} ${plugin.label}`}
+            className="min-w-[96px] max-w-[42%] self-center"
             label={isCredential ? "Set up" : "Connect"}
             loading={connecting}
             loadingLabel="Opening…"
             disabled={disabled}
-            onPress={(event) => {
-              event.stopPropagation();
-              onConnect();
-            }}
+            onPress={onConnect}
           />
         )}
-      </Pressable>
+      </View>
       {showSeparator ? (
         <View
           className="ml-16 bg-border"

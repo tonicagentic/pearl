@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon } from "@/components/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 

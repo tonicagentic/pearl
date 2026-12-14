@@ -4,7 +4,7 @@ import {
   SearchXIcon,
   WifiOffIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";

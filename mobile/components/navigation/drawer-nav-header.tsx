@@ -2,7 +2,7 @@ import type { FC, ReactNode } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { BlurView } from "expo-blur";
 import { router } from "expo-router";
-import { SearchIcon } from "lucide-react-native";
+import { SearchIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 // React 19 typings for this package are incomplete; cast for JSX.

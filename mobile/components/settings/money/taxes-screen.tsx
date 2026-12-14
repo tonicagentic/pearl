@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { BriefcaseIcon, Building2Icon } from "lucide-react-native";
+import { BriefcaseIcon, Building2Icon } from "@/components/ui/icons";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Icon } from "@/components/ui/icon";

@@ -1,6 +1,8 @@
-import { useCallback, useMemo } from "react";
-import { View } from "react-native";
+import { useCallback, useMemo, useState } from "react";
+import { Platform, View } from "react-native";
+import { runOnJS, useAnimatedReaction } from "react-native-reanimated";
 import { router, usePathname } from "expo-router";
+import { useDrawerProgress } from "expo-router/drawer";
 import { useQuery } from "@tanstack/react-query";
 import {
   BookOpenIcon,
@@ -8,10 +10,13 @@ import {
   FolderKanbanIcon,
   LibraryIcon,
   WalletIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
-import { setHomeOverviewPage } from "@/components/home/home-overview-context";
+import {
+  setHomeOverviewPage,
+  useHomeOverview,
+} from "@/components/home/home-overview-context";
 import {
   navigateAfterDrawerClose,
   useDrawerSettleHaptic,
@@ -128,7 +133,34 @@ export function DrawerPanel({
     [closeDrawer],
   );
 
-  // Footer Chat pill: empty-home compose (New Chat title + keyboard).
+  // The drawer's logical state closes before its spring. Focusing the keyed
+  // input during that spring can raise the keyboard on the departing scene.
+  const drawerProgress = useDrawerProgress();
+  const { page } = useHomeOverview();
+  const [focusRequested, setFocusRequested] = useState(false);
+  const finishNewChat = useCallback(() => {
+    setFocusRequested(false);
+    if (
+      pathname === "/" &&
+      page === "chat" &&
+      activeChatId == null &&
+      !isAnonymous
+    ) {
+      focusComposerInput();
+    }
+  }, [activeChatId, isAnonymous, page, pathname]);
+  useAnimatedReaction(
+    () => focusRequested ? drawerProgress.value : null,
+    (progress, previous) => {
+      if (progress === null) return;
+      if (progress <= 0) runOnJS(finishNewChat)();
+      // Don't focus on a later, unrelated close if the gesture reversed.
+      else if (previous != null && progress > previous) {
+        runOnJS(setFocusRequested)(false);
+      }
+    },
+  );
+
   const openNewChat = useCallback(() => {
     if (isAnonymous) {
       navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
@@ -137,6 +169,11 @@ export function DrawerPanel({
     notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
     setHomeOverviewPage("chat", "tap");
+    if (Platform.OS === "ios") {
+      setFocusRequested(true);
+      navigateAfterDrawerClose(closeDrawer, "/");
+      return;
+    }
     closeDrawer();
     requestAnimationFrame(() => {
       router.navigate("/");

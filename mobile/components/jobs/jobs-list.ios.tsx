@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { View } from "react-native";
 import {
   Button,
@@ -87,9 +87,6 @@ export function JobsList({
 
   // Keep the SwiftUI `.refreshable` modifier referentially stable across
   // re-renders while a pull-to-refresh or background poll is in flight.
-  const onRefreshRef = useRef(onRefresh);
-  onRefreshRef.current = onRefresh;
-
   const listModifiers = useMemo(
     () => [
       listStyle("plain" as const),
@@ -97,11 +94,9 @@ export function JobsList({
       scrollIndicators("hidden" as const, "vertical" as const),
       scrollDismissesKeyboard("interactively" as const),
       scrollEdgeEffectStyle("soft" as const),
-      refreshable(async () => {
-        await onRefreshRef.current();
-      }),
+      refreshable(onRefresh),
     ],
-    [],
+    [onRefresh],
   );
 
   return (
@@ -234,7 +229,11 @@ function JobRow({
       modifiers={[
         buttonStyle("plain"),
         ...FULL_ROW_HIT,
-        accessibilityLabel(chatPresenceAccessibilityLabel(job.title, presence)),
+        accessibilityLabel(
+          [chatPresenceAccessibilityLabel(job.title, presence), projectName, timestamp]
+            .filter(Boolean)
+            .join(", "),
+        ),
       ]}
     >
       <HStack spacing={ROW_GAP} alignment="top">

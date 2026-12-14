@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, View } from "react-native";
-import { ExternalLink, ListTree } from "lucide-react-native";
+import { ExternalLink, ListTree } from "@/components/ui/icons";
 
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";

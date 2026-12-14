@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/ui/icons";
 
 import { resolveProjectMark } from "@/components/projects/project-icon-catalog";
 import { PROJECT_MARK_COLOR_HEX } from "@/components/projects/project-mark-colors";

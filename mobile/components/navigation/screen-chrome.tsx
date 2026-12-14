@@ -6,8 +6,8 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { Stack } from "expo-router";
-import type { LucideIcon } from "lucide-react-native";
-import { ChevronLeftIcon } from "lucide-react-native";
+import type { LucideIcon } from "@/components/ui/icons";
+import { ChevronLeftIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {

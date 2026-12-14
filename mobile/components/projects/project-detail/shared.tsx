@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { router } from "expo-router";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 
 import {
   EmptyRow,

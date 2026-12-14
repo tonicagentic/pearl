@@ -13,7 +13,7 @@ import {
   ShapesIcon,
   WalletIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import type { PluginMarkId } from "../../../lib/plugins/catalog";

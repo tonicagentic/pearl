@@ -33,7 +33,7 @@ export const TaskRow = memo(function TaskRow({
   const resolved = issue.status === "resolved";
   const today = localTodayIso();
   const meta = [
-    issue.dueDate
+    !resolved && issue.dueDate
       ? `${issue.dueDate < today ? "Overdue" : "Due"} ${issue.dueDate}`
       : null,
     issue.state === "dormant" ? "Someday" : null,
@@ -49,8 +49,10 @@ export const TaskRow = memo(function TaskRow({
 
   return (
     <View className={index === 0 ? undefined : "border-t border-border/25"}>
-      <View className="min-h-11 flex-row items-center gap-2.5 px-3 py-2">
+      <View className="min-h-11 flex-row items-center pr-3">
         <TaskCompleteControl
+          key={issue.id}
+          title={issue.title}
           compact
           resolved={resolved}
           busy={busy}
@@ -59,10 +61,10 @@ export const TaskRow = memo(function TaskRow({
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={issue.title}
-          className="min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+          accessibilityLabel={[issue.title, meta].filter(Boolean).join(", ")}
+          className="min-h-11 min-w-0 flex-1 justify-center gap-0.5 py-2 active:opacity-70"
           onPress={openDetail}
-          onLongPress={() => {
+          onLongPress={busy ? undefined : () => {
             Alert.alert("Delete task?", "This cannot be undone.", [
               { text: "Cancel", style: "cancel" },
               {
@@ -76,13 +78,13 @@ export const TaskRow = memo(function TaskRow({
           <Text
             variant="body"
             tone={resolved ? "muted" : "default"}
-            className={`min-w-0 flex-1 ${resolved ? "line-through" : ""}`}
-            numberOfLines={1}
+            className={resolved ? "line-through" : undefined}
+            numberOfLines={2}
           >
             {issue.title}
           </Text>
           {meta ? (
-            <Text variant="caption" tone="muted" numberOfLines={1}>
+            <Text variant="caption" tone="muted" numberOfLines={1} className="tabular-nums">
               {meta}
             </Text>
           ) : null}

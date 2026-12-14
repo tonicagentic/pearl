@@ -1,6 +1,6 @@
 import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
-import { ClockIcon } from "lucide-react-native";
+import { ClockIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Icon } from "@/components/ui/icon";

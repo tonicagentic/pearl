@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { Image } from "expo-image";
-import { UserIcon } from "lucide-react-native";
+import { UserIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text, type TextVariant } from "@/components/ui/text";

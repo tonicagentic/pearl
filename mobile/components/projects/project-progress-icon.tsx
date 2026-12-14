@@ -1,11 +1,11 @@
 import { View } from "react-native";
-import { ActivityIcon, CheckIcon } from "lucide-react-native";
-import { useCSSVariable } from "uniwind";
+import { CheckIcon } from "@/components/ui/icons";
+import Svg, { Circle } from "react-native-svg";
 
 import { Icon } from "@/components/ui/icon";
 
 /**
- * Trailing project progress mark: dashed empty ring, green activity pulse,
+ * Trailing project progress mark: dashed empty ring, fractional progress,
  * or green check when every task is resolved.
  */
 export function ProjectProgressIcon({
@@ -15,9 +15,6 @@ export function ProjectProgressIcon({
   readonly openIssueCount: number;
   readonly resolvedIssueCount: number;
 }) {
-  const muted = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
   const total = openIssueCount + resolvedIssueCount;
   const allDone = total > 0 && openIssueCount === 0;
   const inMotion = total > 0 && resolvedIssueCount > 0 && openIssueCount > 0;
@@ -32,7 +29,7 @@ export function ProjectProgressIcon({
     return (
       <View
         accessibilityLabel={label}
-        className="size-6 items-center justify-center rounded-full border border-dashed border-muted-foreground/45"
+        className="size-5 items-center justify-center rounded-full border border-dashed border-muted-foreground/45"
       />
     );
   }
@@ -41,30 +38,34 @@ export function ProjectProgressIcon({
     return (
       <View
         accessibilityLabel={label}
-        className="size-6 items-center justify-center rounded-full bg-emerald-500/20"
+        className="size-5 items-center justify-center rounded-full bg-emerald-500/20"
       >
         <Icon as={CheckIcon} className="size-3.5 text-emerald-600" />
       </View>
     );
   }
 
-  if (inMotion) {
-    return (
-      <View
-        accessibilityLabel={label}
-        className="size-6 items-center justify-center rounded-full bg-emerald-500/20"
-      >
-        <Icon as={ActivityIcon} className="size-3.5 text-emerald-600" />
-      </View>
-    );
-  }
-
-  // Tasks exist but none resolved yet — empty solid ring.
+  const circumference = Math.PI * 18;
   return (
     <View
       accessibilityLabel={label}
-      className="size-6 items-center justify-center rounded-full border border-muted-foreground/35"
-      style={muted ? { borderColor: `${muted}59` } : undefined}
-    />
+      className="size-5 items-center justify-center rounded-full border-2 border-muted-foreground/20"
+    >
+      {inMotion ? (
+        <Svg width={20} height={20} viewBox="0 0 20 20">
+          <Circle
+            cx={10}
+            cy={10}
+            r={9}
+            fill="none"
+            stroke="#10b981"
+            strokeWidth={2}
+            strokeDasharray={[circumference, circumference]}
+            strokeDashoffset={circumference * openIssueCount / total}
+            transform="rotate(-90 10 10)"
+          />
+        </Svg>
+      ) : null}
+    </View>
   );
 }

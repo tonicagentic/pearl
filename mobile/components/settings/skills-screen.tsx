@@ -17,7 +17,7 @@ import {
   SearchIcon,
   SparklesIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { useSettingsModalChromeOptional } from "@/components/settings/settings-modal-chrome";

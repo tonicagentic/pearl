@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { BotIcon } from "lucide-react-native";
+import { BotIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";

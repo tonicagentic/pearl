@@ -17,6 +17,8 @@
   --text-caption--line-height: 16px;
   --text-secondary: 13px;
   --text-secondary--line-height: 18px;
+  --text-detail: 15px;
+  --text-detail--line-height: 20px;
   --text-body: 15px;
   --text-body--line-height: 24px;
   --text-label: 17px;
@@ -40,7 +42,9 @@
       --color-secondary: oklch(0.94 0.001 286.375);
       --color-secondary-foreground: oklch(0.21 0.006 285.885);
       --color-muted: oklch(0.94 0.001 286.375);
-      --color-muted-foreground: oklch(0.552 0.016 285.938);
+      --color-muted-foreground: #65656e;
+      --color-chart-series: #3169cf;
+      --color-chart-track: #c9cbd2;
       --color-accent: oklch(0.94 0.001 286.375);
       --color-accent-foreground: oklch(0.21 0.006 285.885);
       --color-destructive: oklch(0.577 0.245 27.325);
@@ -64,7 +68,9 @@
       --color-secondary: #212020;
       --color-secondary-foreground: #ffffff;
       --color-muted: #212020;
-      --color-muted-foreground: #8e8e93;
+      --color-muted-foreground: #a1a1aa;
+      --color-chart-series: #82adff;
+      --color-chart-track: #52525b;
       --color-accent: #212020;
       --color-accent-foreground: #ffffff;
       --color-destructive: oklch(0.704 0.191 22.216);

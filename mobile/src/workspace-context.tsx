@@ -74,7 +74,7 @@ type WorkspaceContextValue = {
     readonly origin?: CanvasOrigin;
   }) => void;
   /** Open a workspace path; tries the native viewer, then the in-app reader/canvas. */
-  openPath: (path: string, content?: string) => Promise<void>;
+  openPath: (path: string, content?: string) => Promise<boolean>;
   /**
    * Claim or refresh a tab from a live write_file stream.
    * Does not auto-present the full-screen canvas — the inline Writing card
@@ -295,9 +295,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     async (path: string, content?: string) => {
       let text = content;
       if (text === undefined) {
-        if (!chatId) return;
+        if (!chatId) return false;
         const fetched = await fetchChatFileContent(chatId, path);
-        if (fetched == null) return;
+        if (fetched == null) return false;
         text = fetched;
       }
 
@@ -308,11 +308,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           content: text,
           openCanvas: true,
         });
-        return;
+        return true;
       }
 
       const openedNative = await previewWorkspaceFile({ path, content: text });
-      if (openedNative) return;
+      if (openedNative) return true;
 
       openFile({
         id: `ref:${path}`,
@@ -320,6 +320,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         content: text,
         openCanvas: false,
       });
+      return true;
     },
     [chatId, openFile],
   );

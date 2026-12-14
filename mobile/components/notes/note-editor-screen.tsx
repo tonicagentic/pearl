@@ -16,7 +16,7 @@ import {
   EllipsisIcon,
   FileTextIcon,
   ShareIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -193,16 +193,6 @@ export function NoteEditorScreen({
     setHydratedId(note.id);
     setError(null);
   }, [hydratedId, isPlaceholder, note]);
-
-  useEffect(() => {
-    if (noteQuery.error) {
-      setError(
-        noteQuery.error instanceof Error
-          ? noteQuery.error.message
-          : "Failed to load document.",
-      );
-    }
-  }, [noteQuery.error]);
 
   const patchNoteCaches = useCallback(
     (row: NoteDto) => {
@@ -614,18 +604,18 @@ export function NoteEditorScreen({
     ? "Couldn't save"
     : saving
       ? "Saving…"
-      : null;
+      : offline ? "Offline" : noteQuery.isRefetchError ? "Couldn’t refresh" : null;
 
   const goBack = useCallback(() => {
     if (returnTo?.startsWith("/")) {
-      router.replace(returnTo);
+      router.navigate(returnTo);
       return;
     }
     if (router.canGoBack()) router.back();
     else router.replace("/library?kind=notes");
   }, [returnTo]);
 
-  if (!note) {
+  if (!note || (offline && isPlaceholder)) {
     return (
       <ScreenChrome
         title="Document"
@@ -633,7 +623,9 @@ export function NoteEditorScreen({
         onBack={goBack}
         contentPaddingTop={0}
       >
-        {noteQuery.isError ? (
+        {offline ? (
+          <ErrorState variant="offline" onBack={goBack} message="Reconnect to load this document." />
+        ) : noteQuery.isError ? (
           <ErrorState
             title="Could not load document"
             message={queryErrorMessage(
@@ -666,7 +658,7 @@ export function NoteEditorScreen({
           <Pressable
             accessibilityLabel="Done"
             accessibilityRole="button"
-            className="min-h-9 items-center justify-center px-2"
+            className="min-h-11 items-center justify-center px-2"
             onPress={dismissEditorKeyboard}
           >
             <Text className="text-sm font-semibold text-foreground">Done</Text>
@@ -701,6 +693,7 @@ export function NoteEditorScreen({
                 />
                 <TextInput
                   accessibilityLabel="Document title"
+                  editable={!isPlaceholder}
                   blurOnSubmit={false}
                   className="min-h-10 flex-1 text-foreground text-[28px] font-bold leading-9"
                   onBlur={() => {

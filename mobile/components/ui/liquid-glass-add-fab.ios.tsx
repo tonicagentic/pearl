@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { Button, Host, Menu, RNHostView } from "@expo/ui/swift-ui";
 import { accessibilityLabel } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 

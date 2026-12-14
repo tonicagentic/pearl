@@ -8,7 +8,7 @@ import {
   PenLineIcon,
   SearchIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -96,9 +96,6 @@ export function NewChatWelcome({
 
   const handleStarterPress = useCallback(
     (action: StarterAction) => {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-        () => {},
-      );
       if (action.kind === "job") {
         if (onStartJob) {
           onStartJob();
@@ -112,8 +109,9 @@ export function NewChatWelcome({
         router.push({ pathname: "/chat", params: { mode: "job" } });
         return;
       }
-      if (action.prefill) {
-        onPrefillPrompt?.(action.prefill);
+      if (action.prefill && onPrefillPrompt) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        onPrefillPrompt(action.prefill);
         requestAnimationFrame(() => focusComposerInput());
       }
     },
@@ -137,7 +135,7 @@ export function NewChatWelcome({
       <View className="flex-1 items-center justify-center py-6">
         {greetingReady ? (
           <Animated.View
-            entering={motion ? FadeIn.duration(240) : undefined}
+            entering={motion ? FadeIn.duration(180) : undefined}
             className="items-center"
           >
             <Text variant="title" weight="regular" className="text-center">
@@ -149,35 +147,37 @@ export function NewChatWelcome({
 
       {!composerHasText ? (
         <Animated.View
-          entering={motion ? FadeIn.duration(220) : undefined}
-          className="mb-2 overflow-hidden rounded-[20px] border border-border/60 bg-card/85"
+          entering={motion ? FadeIn.duration(180) : undefined}
+          className="mb-2 overflow-hidden rounded-[20px] border-border bg-card"
+          style={{ borderWidth: StyleSheet.hairlineWidth }}
         >
           {HOME_STARTER_ACTIONS.map((action, index) => (
             <View key={action.id}>
               {index > 0 ? (
                 <View
-                  className="ml-12 bg-border/60"
+                  className="ml-[58px] bg-border"
                   style={{ height: StyleSheet.hairlineWidth }}
                 />
               ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={action.label}
+                accessibilityHint={action.subtitle}
                 onPress={() => handleStarterPress(action)}
                 className="flex-row items-center gap-3 px-3.5 py-2.5 active:bg-muted/50"
               >
                 <View className="size-8 shrink-0 items-center justify-center rounded-full bg-muted">
                   <Icon
                     as={action.icon}
-                    size={15}
+                    size={17}
                     className="text-foreground"
                   />
                 </View>
                 <View className="min-w-0 flex-1">
-                  <Text variant="secondary" weight="medium" numberOfLines={1}>
+                  <Text variant="detail" weight="medium">
                     {action.label}
                   </Text>
-                  <Text variant="caption" tone="muted" numberOfLines={1}>
+                  <Text variant="caption" tone="muted">
                     {action.subtitle}
                   </Text>
                 </View>
@@ -213,9 +213,6 @@ export function JobExamplesWelcome({
 
   const startJobPrompt = useCallback(
     (prompt: string) => {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-        () => {},
-      );
       if (isAnonymous) {
         router.push("/sign-in");
         return;
@@ -273,8 +270,8 @@ export function JobExamplesWelcome({
                 className="flex-row items-start gap-2.5 px-4 py-3 active:bg-muted/50"
               >
                 <Text
-                  variant="secondary"
-                  className="min-w-0 flex-1 leading-[20px] text-foreground"
+                  variant="detail"
+                  className="min-w-0 flex-1"
                 >
                   {prompt}
                 </Text>

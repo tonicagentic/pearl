@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
-import { ImageIcon, ImageOffIcon } from "lucide-react-native";
+import { ImageIcon, ImageOffIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";

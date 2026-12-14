@@ -1,15 +1,25 @@
 import {
+  ActivityIndicator,
   Pressable,
+  StyleSheet,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import type { LucideIcon } from "lucide-react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import type { LucideIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
+
+const PressButton = Animated.createAnimatedComponent(Pressable);
 
 export type ButtonVariant =
   | "primary"
@@ -42,6 +52,8 @@ export function Button({
   variant = "primary",
   size = "full",
   disabled,
+  onPressIn,
+  onPressOut,
   style,
   className,
   ...props
@@ -86,11 +98,25 @@ export function Button({
       : buttonTextColor;
 
   const accessibleLabel = loading ? (loadingLabel ?? label) : label;
+  const motion = useMotion();
+  const scale = useSharedValue(1);
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.get() }],
+  }));
 
   return (
-    <Pressable
+    <PressButton
       accessibilityRole="button"
       accessibilityLabel={accessibleLabel}
+      hitSlop={small ? { top: 4, bottom: 4 } : undefined}
+      onPressIn={(event) => {
+        if (motion) scale.set(withTiming(0.98, { duration: 80 }));
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        scale.set(motion ? withTiming(1, { duration: 160 }) : 1);
+        onPressOut?.(event);
+      }}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       className={cn(
         "flex-row items-center justify-center gap-2 active:opacity-90",
@@ -107,24 +133,27 @@ export function Button({
       style={[
         {
           backgroundColor,
-          borderWidth: outlined ? 1 : 0,
+          borderWidth: outlined ? StyleSheet.hairlineWidth : 0,
           borderColor: outlined ? borderColor : "transparent",
-          opacity: isDisabled ? 0.45 : 1,
+          ...(isDisabled && { opacity: 0.5 }),
         },
+        pressStyle,
         style,
       ]}
       {...props}
     >
-      {icon ? (
+      {loading && icon ? (
+        <ActivityIndicator size="small" color={textColor} />
+      ) : icon ? (
         <Icon as={icon} size={small ? 15 : 17} color={textColor} />
       ) : null}
       <Text
         variant={small ? "secondary" : "label"}
         weight={quiet || ghost ? "medium" : "semibold"}
-        style={{ color: textColor }}
+        style={{ color: textColor, flexShrink: 1, textAlign: "center" }}
       >
         {loading ? (loadingLabel ?? label) : label}
       </Text>
-    </Pressable>
+    </PressButton>
   );
 }

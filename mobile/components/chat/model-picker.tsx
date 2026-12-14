@@ -11,7 +11,7 @@ import {
   BottomSheetModal,
   type BottomSheetModal as BottomSheetModalRef,
 } from "@expo/ui/community/bottom-sheet";
-import { CheckIcon, ChevronDownIcon, CpuIcon, XIcon } from "lucide-react-native";
+import { CheckIcon, ChevronDownIcon, CpuIcon, XIcon } from "@/components/ui/icons";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import Svg, { Path, Rect } from "react-native-svg";
-import type { LucideIcon, LucideProps } from "lucide-react-native";
+import type { LucideIcon, LucideProps } from "@/components/ui/icons";
 
 /**
  * Durable-loop workflow icon for Jobs (two square nodes in a clockwise cycle

@@ -7,7 +7,7 @@ import {
 import {
   MessageCircleIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { JobsLoopIcon } from "@/components/ui/jobs-loop-icon";

@@ -12,6 +12,7 @@ import {
 } from "@/components/assistant-ui/elements/icon-button";
 import { LiquidGlassShell } from "@/components/ui/liquid-glass";
 import { KeyboardController } from "@/src/keyboard-controller";
+import { useKeyboardCovered } from "@/src/keyboard-motion";
 import { usePearlCardBackground } from "@/src/navigation-theme";
 import { useCSSVariable } from "uniwind";
 import { File } from "@/components/assistant-ui/elements/file";
@@ -123,7 +124,7 @@ import {
   CopyIcon,
   MicIcon,
   PhoneIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import {
   type ComponentRef,
   type ComponentType,
@@ -144,7 +145,6 @@ import {
   AccessibilityInfo,
   type FlatList,
   type FlatListProps,
-  Keyboard,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -1121,25 +1121,12 @@ const AndroidWelcome: FC = () => {
 const IosWelcome: FC = () => {
   const keyboardHeight = useContext(KeyboardHeightContext)!;
   const chrome = useComposerChrome();
-  const [keyboardOpen, setKeyboardOpen] = useState(() =>
-    KeyboardController.isVisible(),
-  );
-
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardWillShow", () =>
-      setKeyboardOpen(true),
-    );
-    const hide = Keyboard.addListener("keyboardWillHide", () =>
-      setKeyboardOpen(false),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
+  const keyboardOpen = useKeyboardCovered(keyboardHeight);
 
   const fadeStyle = useAnimatedStyle(() => ({
-    // Fade any custom welcome content before the shrinking viewport moves it.
+    // Undo only the spacer's shrink for the welcome. Its centered greeting
+    // and bottom-aligned starters stay put through the fade in either direction.
+    bottom: -keyboardHeight.value,
     opacity: interpolate(keyboardHeight.value, [0, 100], [1, 0], Extrapolation.CLAMP),
   }));
   const dismissComposer = useCallback(() => {
@@ -1154,16 +1141,28 @@ const IosWelcome: FC = () => {
     <View style={{ flex: 1 }}>
       <Animated.View
         pointerEvents={keyboardOpen ? "none" : "box-none"}
-        style={[{ flex: 1 }, fadeStyle]}
+        accessibilityElementsHidden={keyboardOpen}
+        importantForAccessibility={keyboardOpen ? "no-hide-descendants" : "auto"}
+        style={[StyleSheet.absoluteFill, fadeStyle]}
       >
         <WelcomeSlot />
       </Animated.View>
       {keyboardOpen ? (
-        <Pressable
-          accessible={false}
-          onPress={dismissComposer}
+        <Animated.ScrollView
           style={StyleSheet.absoluteFill}
-        />
+          contentContainerStyle={{ flexGrow: 1 }}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          alwaysBounceVertical
+          showsVerticalScrollIndicator={false}
+          accessibilityElementsHidden
+        >
+          <Pressable
+            accessible={false}
+            onPress={dismissComposer}
+            style={{ flex: 1 }}
+          />
+        </Animated.ScrollView>
       ) : null}
     </View>
   );

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { ChevronRightIcon } from "@/components/ui/icons";
 
+import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 
 /** Row inside a SettingsCard (icon + label + optional detail/trailing). */
@@ -29,6 +31,8 @@ export function SettingsRow({
   readonly accessibilityLabel?: string;
   readonly iconClassName?: string;
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stack = detail && (fontScale > 1.15 || (label.length + detail.length) * 8 > width - 128);
   const rowContent = (
     <>
       {icon ? (
@@ -40,29 +44,27 @@ export function SettingsRow({
           {icon}
         </View>
       ) : null}
-      <Text
-        variant="label"
-        tone={labelDestructive ? "destructive" : "default"}
-        className="min-w-0 flex-1"
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-      {detail ? (
+      <View className={stack ? "min-w-0 flex-1 gap-0.5" : "min-w-0 flex-1 flex-row items-center gap-2"}>
         <Text
-          variant="body"
-          tone={detailAccent ? "primary" : "muted"}
-          className="max-w-[42%] text-right"
-          numberOfLines={1}
+          variant="label"
+          tone={labelDestructive ? "destructive" : "default"}
+          className={stack ? undefined : "min-w-0 flex-1"}
         >
-          {detail}
+          {label}
         </Text>
-      ) : null}
+        {detail ? (
+          <Text
+            variant={stack ? "secondary" : "body"}
+            tone={detailAccent ? "primary" : "muted"}
+            className={stack ? undefined : "max-w-[55%] text-right"}
+          >
+            {detail}
+          </Text>
+        ) : null}
+      </View>
       {trailing}
-      {onPress ? (
-        <Text variant="title" tone="muted" weight="light" className="opacity-40">
-          ›
-        </Text>
+      {onPress && !trailing && !labelDestructive ? (
+        <Icon as={ChevronRightIcon} size={16} className="text-muted-foreground" />
       ) : null}
     </>
   );
@@ -72,6 +74,7 @@ export function SettingsRow({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityValue={detail ? { text: detail } : undefined}
           className="active:bg-muted/80"
           onPress={onPress}
           style={styles.row}

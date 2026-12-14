@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { KeyRoundIcon } from "lucide-react-native";
+import { KeyRoundIcon } from "@/components/ui/icons";
 import { Pressable, View } from "react-native";
 
 import { Text } from "@/components/ui/text";

@@ -3,7 +3,7 @@ import {
   ActivityIndicator,
   Pressable,
   View } from "react-native";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Platform, Pressable, TextInput, View } from "react-native";
-import { SearchIcon, XIcon } from "lucide-react-native";
+import { SearchIcon, XIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 

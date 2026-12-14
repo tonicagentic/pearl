@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,7 +13,7 @@ import {
   MonitorIcon,
   ShareIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { Image } from "@/components/ui/image";
 import { Icon } from "@/components/ui/icon";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
@@ -25,6 +25,7 @@ import {
   shareWorkspacePage,
 } from "@/src/share-workspace-file";
 import { useWorkspace } from "@/src/workspace-context";
+import { useNetworkStatus } from "@/src/network-status";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 
 type WebViewComponent = ComponentType<{
@@ -230,7 +231,8 @@ export function WorkspacePanel({
     ensureDesktopViewUrl,
   } = useWorkspace();
   const { height } = useWindowDimensions();
-  const WebView = useMemo(() => loadWebView(), []);
+  const { offline } = useNetworkStatus();
+  const [WebView] = useState<WebViewComponent | null>(loadWebView);
   const [sharing, setSharing] = useState(false);
   const [savingSiteSession, setSavingSiteSession] = useState(false);
   const [siteSessionFeedback, setSiteSessionFeedback] = useState<string | null>(
@@ -359,7 +361,7 @@ export function WorkspacePanel({
 
   return (
     <View className="bg-background flex-1" style={{ paddingTop: topInset }}>
-      <View className="border-border/60 flex-row items-center gap-2 border-b px-2 py-2">
+      <View className={cn("border-border/60 flex-row items-center gap-1 border-b px-2 py-1", tabs.length === 0 && "hidden")}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -380,13 +382,15 @@ export function WorkspacePanel({
               <View
                 key={tab.id}
                 className={cn(
-                  "max-w-[10rem] flex-row items-center gap-1 rounded-lg px-2 py-1.5",
+                  "max-w-[11rem] flex-row items-center rounded-xl pl-2",
                   activeTab ? "bg-foreground/10" : "bg-transparent",
                 )}
               >
                 <Pressable
-                  accessibilityRole="button"
-                  className="min-w-0 flex-1 flex-row items-center gap-1.5"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: activeTab }}
+                  accessibilityLabel={label}
+                  className="min-h-11 min-w-11 shrink flex-row items-center gap-1.5 active:opacity-70"
                   onPress={() => onSelect(tab.id)}
                 >
                   <Icon
@@ -401,7 +405,7 @@ export function WorkspacePanel({
                   />
                   <Text
                     numberOfLines={1}
-                    className="text-foreground max-w-[7rem] text-xs font-medium"
+                    className="text-foreground min-w-0 shrink text-sm font-medium"
                   >
                     {label}
                   </Text>
@@ -409,7 +413,7 @@ export function WorkspacePanel({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Close ${label}`}
-                  className="size-7 items-center justify-center"
+                  className="size-11 items-center justify-center active:opacity-70"
                   onPress={() => closeWorkspaceTab(tab.id)}
                 >
                   <Icon as={XIcon} className="text-muted-foreground size-3.5" />
@@ -477,11 +481,10 @@ export function WorkspacePanel({
           <View className="flex-1 items-center justify-center px-8">
             <Icon as={FileTextIcon} className="text-muted-foreground mb-3 size-8" />
             <Text className="text-foreground mb-1 text-center text-base font-medium">
-              No open files
+              No open tabs
             </Text>
             <Text className="text-muted-foreground text-center text-sm leading-5">
-              Files and browser pages the agent opens will show up here. You can
-              preview, manage tabs, and share them.
+              Files and pages Pearl opens will appear here.
             </Text>
           </View>
         ) : active?.kind === "page" ? (
@@ -497,7 +500,7 @@ export function WorkspacePanel({
           ) : (
             <View className="flex-1 items-center justify-center px-6">
               <Text className="text-muted-foreground text-sm">
-                {WebView ? "Starting browser…" : "WebView is unavailable."}
+                {offline ? "Reconnect to view the browser." : !WebView || viewUrl ? "Browser preview unavailable." : "Starting browser…"}
               </Text>
             </View>
           )
@@ -515,7 +518,7 @@ export function WorkspacePanel({
           ) : (
             <View className="flex-1 items-center justify-center px-6">
               <Text className="text-muted-foreground text-sm">
-                {WebView ? "Starting desktop…" : "WebView is unavailable."}
+                {offline ? "Reconnect to view the desktop." : !WebView || desktopViewUrl ? "Desktop preview unavailable." : "Starting desktop…"}
               </Text>
             </View>
           )
@@ -525,6 +528,10 @@ export function WorkspacePanel({
             content={active.content}
             WebView={WebView}
           />
+        ) : active?.kind === "library" ? (
+          <View className="flex-1 items-center justify-center px-6">
+            <Text className="text-muted-foreground text-center text-sm">Open this item in Library to preview it.</Text>
+          </View>
         ) : null}
       </View>
     </View>

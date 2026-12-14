@@ -3,23 +3,19 @@ import {
   ActionSheetIOS,
   ActivityIndicator,
   Alert,
-  LayoutAnimation,
   Platform,
   Pressable,
   ScrollView,
-  UIManager,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, useFocusEffect } from "expo-router";
 import * as Haptics from "expo-haptics";
 import {
-  CalendarCheck2Icon,
   CheckIcon,
-  LayersIcon,
   MoreVerticalIcon,
   SparklesIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import {
   useMutation,
   useQuery,
@@ -55,17 +51,6 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 import { drawerGoalHref } from "@/src/overview-ui";
-
-if (
-  Platform.OS === "android" &&
-  UIManager.setLayoutAnimationEnabledExperimental
-) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-function animateList() {
-  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-}
 
 type GoalsHubRow =
   | { readonly type: "banner"; readonly message: string }
@@ -122,10 +107,10 @@ export function GoalsHubBody({
 
   useFocusEffect(
     useCallback(() => {
-      if (goalsIsStale) {
-        void refetchGoals();
+      if (goalsIsStale && !offline) {
+        void refetchGoals({ cancelRefetch: false });
       }
-    }, [goalsIsStale, refetchGoals]),
+    }, [goalsIsStale, offline, refetchGoals]),
   );
 
   const goals = goalsQuery.data ?? null;
@@ -140,7 +125,6 @@ export function GoalsHubBody({
 
   const patchGoal = useCallback(
     (updated: GoalDto) => {
-      animateList();
       queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
         current
           ? current.map((row) => (row.id === updated.id ? updated : row))
@@ -152,7 +136,6 @@ export function GoalsHubBody({
 
   const removeGoal = useCallback(
     (id: string) => {
-      animateList();
       queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
         current ? current.filter((row) => row.id !== id) : current,
       );
@@ -342,7 +325,7 @@ export function GoalsHubBody({
             : queryErrorMessage(bannerError, "Failed to load goals."),
       });
     }
-    if (active.length === 0) {
+    if (active.length === 0 && done.length > 0) {
       rows.push({ type: "tracking-empty" });
     } else {
       active.forEach((goal, index) => {
@@ -392,7 +375,7 @@ export function GoalsHubBody({
         case "tracking-empty":
           return (
             <EmptyState
-              text="Nothing is being tracked yet"
+              text="No active goals"
               className="mb-4 px-1 py-4"
             />
           );
@@ -400,9 +383,9 @@ export function GoalsHubBody({
         case "done":
           return (
             <View
-              className={`rounded-2xl border border-border/70 bg-card shadow-sm ${
-                item.index === item.total - 1 ? "mb-7" : "mb-2"
-              }`}
+              className={
+                item.index === item.total - 1 ? "mb-5" : "border-b border-border/50"
+              }
             >
               <GoalRow
                 goal={item.goal}
@@ -434,7 +417,6 @@ export function GoalsHubBody({
   if (showOfflineEmpty) {
     return (
       <View className={scrollable ? "flex-1 px-5 pt-2" : undefined}>
-        <OfflineBanner compact className="px-0" />
         <ErrorState variant="offline" compact className="mt-2" />
       </View>
     );
@@ -473,21 +455,7 @@ export function GoalsHubBody({
         <HubEmptyState
           graphic={<GoalsIllustration />}
           title="No goals yet"
-          description="Set clear outcomes with target dates so you and Pearl stay aligned on what matters."
-          points={[
-            {
-              icon: CalendarCheck2Icon,
-              text: "Track long-horizon outcomes with optional target dates and status updates.",
-            },
-            {
-              icon: LayersIcon,
-              text: "Group related tasks, notes, and chats together under one goal.",
-            },
-            {
-              icon: SparklesIcon,
-              text: "Add goals directly anytime, or plan milestones with Pearl in chat.",
-            },
-          ]}
+          description="Set a target and track the tasks and updates that move it forward."
           action={
             onCreateGoal
               ? { label: "New goal", onPress: onCreateGoal }
@@ -537,7 +505,7 @@ export function GoalsHubBody({
           switch (row.type) {
             case "active":
             case "done":
-              return `${row.type}:${row.goal.id}`;
+              return `goal:${row.goal.id}`;
             case "done-header":
               return "done-header";
             default:
@@ -614,33 +582,36 @@ const GoalRow = memo(function GoalRow({
   const subtitle = metaParts.join(" · ");
 
   return (
-    <View className="flex-row items-center gap-2.5 px-3 py-3">
+    <View className="-mx-3 min-h-14 flex-row items-center py-1">
       <Pressable
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: done }}
+        accessibilityState={{ checked: done, disabled: busy }}
         accessibilityLabel={
           done ? `Reopen ${goal.title}` : `Complete ${goal.title}`
         }
         disabled={busy}
-        hitSlop={8}
         onPress={() => onToggleDone(goal)}
-        className={
-          done
-            ? "size-5 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-75"
-            : "size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-muted-foreground/50 active:bg-muted"
-        }
+        className="size-11 shrink-0 items-center justify-center active:opacity-75"
       >
-        {done ? (
-          <Icon as={CheckIcon} size={12} className="text-background" />
-        ) : null}
+        <View
+          className={
+            done
+              ? "size-5 items-center justify-center rounded-full bg-foreground"
+              : "size-5 rounded-full border-[1.5px] border-muted-foreground/50"
+          }
+        >
+          {done ? (
+            <Icon as={CheckIcon} size={12} className="text-background" />
+          ) : null}
+        </View>
       </Pressable>
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open ${goal.title}`}
-        className="min-w-0 flex-1 gap-0.5 active:opacity-80"
+        accessibilityLabel={[goal.title, subtitle].filter(Boolean).join(", ")}
+        className="min-h-11 min-w-0 flex-1 justify-center gap-0.5 active:opacity-80"
         onPress={() => onOpen(goal.id)}
-        onLongPress={() => onMore(goal)}
+        onLongPress={busy ? undefined : () => onMore(goal)}
       >
         <Text
           variant="body"
@@ -660,9 +631,9 @@ const GoalRow = memo(function GoalRow({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Goal options"
+        accessibilityLabel={`Options for ${goal.title}`}
         disabled={busy}
-        className="-mr-1 h-8 w-8 items-center justify-center rounded-full active:bg-muted"
+        className="size-11 items-center justify-center rounded-full active:bg-muted"
         onPress={() => onMore(goal)}
       >
         {busy ? (

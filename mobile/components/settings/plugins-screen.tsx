@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import * as Linking from "expo-linking";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRightIcon } from "lucide-react-native";
+import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { ConnectionsBrowserSheet } from "@/components/settings/connections-browser-sheet";
 import { PluginLogo } from "@/components/settings/plugin-logo";
@@ -13,6 +13,7 @@ import { useSettingsModalChromeOptional } from "@/components/settings/settings-m
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
 import { ErrorState } from "@/components/ui/error-state";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Section } from "@/components/ui/section";
@@ -97,7 +98,7 @@ export function PluginsScreen() {
   });
 
   const grants = grantsQuery.data ?? null;
-  const credentials = credentialsQuery.data ?? [];
+  const credentials = useMemo(() => credentialsQuery.data ?? [], [credentialsQuery.data]);
   const appleSync = appleSyncQuery.data ?? null;
   const loading = grantsQuery.isLoading;
   const refreshing =
@@ -416,7 +417,7 @@ export function PluginsScreen() {
             ) : filteredConnected.length === 0 ? (
               <View className="items-center px-6 py-10">
                 <Text variant="secondary" tone="muted" className="text-center">
-                  No integrations match “{searchQuery.trim()}”
+                  {normalizedQuery ? `No integrations match “${searchQuery.trim()}”` : "No integrations available"}
                 </Text>
               </View>
             ) : null}
@@ -453,14 +454,14 @@ function ConnectedRow({
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${entry.label}. ${entry.subtitle}`}
+        accessibilityLabel={[entry.label, entry.subtitle, entry.attentionText].filter(Boolean).join(". ")}
         onPress={onPress}
         className="flex-row items-center gap-3 px-4 py-3.5 active:bg-muted/50"
       >
         <PluginLogo id={entry.markId} size={38} />
         <View className="min-w-0 flex-1 gap-0.5">
           <View className="flex-row items-center gap-2">
-            <Text variant="label" weight="medium" numberOfLines={1}>
+            <Text variant="detail" weight="medium" className="shrink">
               {entry.label}
             </Text>
             <View
@@ -469,21 +470,16 @@ function ConnectedRow({
               }`}
             />
           </View>
-          <Text variant="secondary" tone="muted" numberOfLines={1}>
+          <Text variant="secondary" tone="muted">
             {entry.subtitle}
           </Text>
           {entry.attentionText ? (
-            <Text variant="caption" className="text-amber-600">
+            <Text variant="caption" className="text-amber-800 dark:text-amber-200">
               {entry.attentionText}
             </Text>
           ) : null}
         </View>
-        <View className="flex-row items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-          <Text variant="caption" weight="medium">
-            Manage
-          </Text>
-          <Icon as={ChevronRightIcon} className="size-3.5 text-muted-foreground" />
-        </View>
+        <Icon as={ChevronRightIcon} size={16} className="text-muted-foreground" />
       </Pressable>
       {showSeparator ? (
         <View
@@ -515,34 +511,27 @@ function AvailableIntegrationRow({
           accessibilityRole="button"
           accessibilityLabel={`Learn about ${plugin.label}`}
           onPress={onInspect}
-          className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-75"
+          className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 active:opacity-75"
         >
           <PluginLogo id={plugin.id as PluginMarkId} size={38} />
           <View className="min-w-0 flex-1 gap-0.5">
-            <Text variant="label" weight="medium" numberOfLines={1}>
+            <Text variant="detail" weight="medium">
               {plugin.label}
             </Text>
-            <Text variant="caption" tone="muted" numberOfLines={1}>
+            <Text variant="secondary" tone="muted">
               {plugin.detail}
             </Text>
           </View>
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
+        <Button
+          label="Connect"
+          loadingLabel="Opening…"
+          loading={busy}
+          size="sm"
           accessibilityLabel={`Connect ${plugin.label}`}
-          disabled={busy}
           onPress={onConnect}
-          className="shrink-0 rounded-full bg-foreground px-3 py-1.5 active:opacity-75"
-          style={{ opacity: busy ? 0.5 : 1 }}
-        >
-          <Text
-            variant="caption"
-            weight="semibold"
-            className="text-background"
-          >
-            {busy ? "Opening…" : "Connect"}
-          </Text>
-        </Pressable>
+          className="min-w-[96px] max-w-[42%] self-center"
+        />
       </View>
       {showSeparator ? (
         <View

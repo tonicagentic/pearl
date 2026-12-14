@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, Loader2 } from "lucide-react-native";
+import { CheckIcon, Loader2 } from "@/components/ui/icons";
 import { useAuiState } from "@assistant-ui/react-native";
 import { Platform, View } from "react-native";
 import Animated, {

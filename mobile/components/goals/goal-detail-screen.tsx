@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { MoreHorizontalIcon, PlusIcon } from "lucide-react-native";
+import { MoreHorizontalIcon, PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { revealChatThread } from "@/components/chat-history-push";
@@ -48,7 +48,6 @@ import {
 } from "@/src/goals-client";
 import {
   deleteIssueRequest,
-  setIssueResolvedRequest,
   type IssueDto,
 } from "@/src/issues-client";
 import {
@@ -59,6 +58,7 @@ import {
 } from "@/src/notes-client";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { useNetworkStatus } from "@/src/network-status";
+import { useWorkspaceTaskResolution } from "@/components/tasks/use-workspace-task-resolution";
 import {
   isRetryableMutationError,
   isTempId,
@@ -479,35 +479,6 @@ function GoalDetailScreenInner({
     [goalId, invalidate],
   );
 
-  const resolveTask = useCallback(
-    (issue: IssueDto, resolved: boolean) => {
-      setBusyTaskId(issue.id);
-      void setIssueResolvedRequest(issue.id, resolved)
-        .then((updated) => {
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  tasks: current.tasks.map((row) =>
-                    row.id === updated.id ? updated : row,
-                  ),
-                }
-              : current,
-          );
-          invalidate();
-        })
-        .catch((cause) => {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not update the task.",
-          );
-        })
-        .finally(() => setBusyTaskId(null));
-    },
-    [invalidate],
-  );
-
   const updateTask = useCallback((updated: IssueDto) => {
     setWorkspace((current) =>
       current
@@ -519,8 +490,8 @@ function GoalDetailScreenInner({
           }
         : current,
     );
-    invalidate();
-  }, [invalidate]);
+  }, []);
+  const resolveTask = useWorkspaceTaskResolution(updateTask, setError);
 
   const deleteTask = useCallback(
     (issue: IssueDto) => {

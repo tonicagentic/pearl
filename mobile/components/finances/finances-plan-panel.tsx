@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react-native";
+import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";

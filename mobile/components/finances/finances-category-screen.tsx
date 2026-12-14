@@ -1,11 +1,14 @@
 import { useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesTransactionList } from "@/components/finances/finances-transaction-list";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { ErrorState } from "@/components/ui/error-state";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
 import { fetchMonthSpendSummary } from "@/src/finances-client";
 import {
@@ -43,7 +46,9 @@ export function FinancesCategoryScreen({
 }: {
   readonly categoryRouteId: string;
 }) {
+  const { offline } = useNetworkStatus();
   const params = useLocalSearchParams<{
+    accountId?: string;
     year?: string;
     month?: string;
   }>();
@@ -54,14 +59,14 @@ export function FinancesCategoryScreen({
 
   const now = new Date();
   const year = Number(firstParam(params.year)) || now.getFullYear();
+  const accountId = firstParam(params.accountId);
   const month = Number(firstParam(params.month)) || now.getMonth() + 1;
   const isUncategorized = categoryRouteId === FINANCES_UNCATEGORIZED_ID;
   const categoryId = isUncategorized ? null : categoryRouteId;
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.financesMonth(year, month),
-    queryFn: () => fetchMonthSpendSummary({ year, month }),
-    placeholderData: keepPreviousData,
+    queryKey: queryKeys.financesMonth(year, month, accountId),
+    queryFn: () => fetchMonthSpendSummary({ year, month, accountId }),
     staleTime: 60_000,
   });
 
@@ -90,25 +95,17 @@ export function FinancesCategoryScreen({
       : null;
 
   const filters = useMemo(() => {
-    if (!summary) {
-      return {
-        year: String(year),
-        month: String(month),
-        ...(categoryId
-          ? { categoryId }
-          : { inboxOnly: "1" as const }),
-      };
-    }
     return {
-      from: summary.from.slice(0, 10),
-      to: summary.to.slice(0, 10),
+      accountId,
+      from: summary?.from.slice(0, 10),
+      to: summary?.to.slice(0, 10),
       year: String(year),
       month: String(month),
       ...(categoryId
         ? { categoryId }
         : { inboxOnly: "1" as const }),
     };
-  }, [categoryId, month, summary, year]);
+  }, [accountId, categoryId, month, summary, year]);
 
   const title = category?.name ?? (isUncategorized ? "Uncategorized" : "Category");
 
@@ -152,7 +149,7 @@ export function FinancesCategoryScreen({
     </View>
   );
 
-  if (summaryQuery.isPending && !summary) {
+  if (!summary) {
     return (
       <ScreenChrome title={title} leading="back">
         <View
@@ -163,7 +160,13 @@ export function FinancesCategoryScreen({
             backgroundColor,
           }}
         >
-          <ActivityIndicator />
+          {offline ? (
+            <ErrorState variant="offline" compact />
+          ) : summaryQuery.isError ? (
+            <RetryBanner message="Couldn’t load spending." onPress={() => void summaryQuery.refetch()} />
+          ) : (
+            <ActivityIndicator />
+          )}
         </View>
       </ScreenChrome>
     );

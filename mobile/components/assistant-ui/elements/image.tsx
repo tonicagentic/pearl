@@ -14,7 +14,7 @@ import {
   ShareIcon,
   ShieldAlertIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { memo, type PropsWithChildren, useState } from "react";
 import {
   ActivityIndicator,

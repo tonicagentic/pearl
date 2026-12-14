@@ -7,7 +7,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BotIcon, SettingsIcon, SparklesIcon } from "lucide-react-native";
+import { BotIcon, SettingsIcon, SparklesIcon } from "@/components/ui/icons";
 
 import { AgentsAddSheet } from "@/components/home/agents-add-sheet";
 import { AgentSettingsModal } from "@/components/custom-agents/agent-settings-modal";
@@ -231,11 +231,11 @@ export function AgentsHubBody({
     [specialistHref],
   );
 
-  const showOfflineEmpty = offline && agents === null && !loading;
+  const showOfflineEmpty = offline && agents === null && !agentsQuery.isFetching;
 
   const body = (
     <>
-      <OfflineBanner compact className="px-0" />
+      {!showOfflineEmpty ? <OfflineBanner compact className="px-0" /> : null}
 
       <Text variant="body" tone="muted">
         Pearl specialists for focused work, plus your project agents.
@@ -297,8 +297,7 @@ export function AgentsHubBody({
           <EmptyState
             icon={BotIcon}
             title="No agents yet"
-            description="Tap Add to pick a suggested role or create your own."
-            action={{ label: "Add agent", onPress: openAdd }}
+            description="Tap + to choose a suggested role or create your own."
             variant="hub"
             className="py-8"
           />

@@ -23,7 +23,7 @@ import {
   FolderIcon,
   MoreHorizontalIcon,
   PlusIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
@@ -70,7 +70,6 @@ import { updateGoalRequest } from "@/src/goals-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import {
   deleteIssueRequest,
-  setIssueResolvedRequest,
   type IssueDto,
 } from "@/src/issues-client";
 import { createNoteRequest } from "@/src/notes-client";
@@ -111,6 +110,7 @@ import {
   type ProjectWorkspaceDto,
 } from "@/src/projects-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { useWorkspaceTaskResolution } from "@/components/tasks/use-workspace-task-resolution";
 import {
   isRetryableMutationError,
   isTempId,
@@ -835,42 +835,6 @@ function ProjectDetailScreenInner({
     [invalidateProject],
   );
 
-  const resolveIssue = useCallback(
-    (issue: IssueDto, resolved: boolean) => {
-      setBusyIssueId(issue.id);
-      void setIssueResolvedRequest(issue.id, resolved)
-        .then((updated) => {
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  issues: current.issues.map((row) =>
-                    row.id === updated.id
-                      ? {
-                          ...row,
-                          status: updated.status,
-                          resolvedAt: updated.resolvedAt,
-                          state: updated.state,
-                          description: updated.description,
-                          dueDate: updated.dueDate,
-                          reviewDate: updated.reviewDate,
-                        }
-                      : row,
-                  ),
-                }
-              : current,
-          );
-        })
-        .catch((cause) => {
-          setError(
-            cause instanceof Error ? cause.message : "Could not update task.",
-          );
-        })
-        .finally(() => setBusyIssueId(null));
-    },
-    [],
-  );
-
   const updateIssue = useCallback((updated: IssueDto) => {
     setWorkspace((current) =>
       current
@@ -884,9 +848,13 @@ function ProjectDetailScreenInner({
     );
   }, []);
 
+  const resolveIssue = useWorkspaceTaskResolution(updateIssue, setError);
+
   const deleteIssue = useCallback((issue: IssueDto) => {
+    setBusyIssueId(issue.id);
     void deleteIssueRequest(issue.id)
       .then(() => {
+        invalidateProject();
         setWorkspace((current) =>
           current
             ? {
@@ -900,8 +868,9 @@ function ProjectDetailScreenInner({
         setError(
           cause instanceof Error ? cause.message : "Could not delete task.",
         );
-      });
-  }, []);
+      })
+      .finally(() => setBusyIssueId(null));
+  }, [invalidateProject]);
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     if (!workspace && !error) return [];
@@ -1406,6 +1375,7 @@ function ProjectDetailScreenInner({
               onPress={() => setIconSheetOpen(true)}
             />
             <TextInput
+              accessibilityLabel="Project name"
               className="min-w-0 flex-1 text-xl font-semibold text-foreground"
               onBlur={saveIfDirty}
               onChangeText={setName}
@@ -1433,8 +1403,8 @@ function ProjectDetailScreenInner({
                   onPress={() => setWorkSection("tasks")}
                   className={
                     workSection === "tasks"
-                      ? "rounded-full bg-card px-3 py-1"
-                      : "rounded-full px-3 py-1"
+                      ? "min-h-11 justify-center rounded-full bg-card px-3"
+                      : "min-h-11 justify-center rounded-full px-3"
                   }
                 >
                   <Text
@@ -1451,8 +1421,8 @@ function ProjectDetailScreenInner({
                   onPress={() => setWorkSection("updates")}
                   className={
                     workSection === "updates"
-                      ? "rounded-full bg-card px-3 py-1"
-                      : "rounded-full px-3 py-1"
+                      ? "min-h-11 justify-center rounded-full bg-card px-3"
+                      : "min-h-11 justify-center rounded-full px-3"
                   }
                 >
                   <Text
@@ -1467,22 +1437,6 @@ function ProjectDetailScreenInner({
                   </Text>
                 </Pressable>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  workSection === "tasks" ? "New task" : "Post update"
-                }
-                onPress={
-                  workSection === "tasks"
-                    ? () => setCreateTaskOpen(true)
-                    : promptNewUpdate
-                }
-                className="rounded-full bg-muted px-3 py-1 active:opacity-70"
-              >
-                <Text variant="caption" weight="medium">
-                  {workSection === "tasks" ? "+ Task" : "+ Update"}
-                </Text>
-              </Pressable>
             </View>
             {workSection === "tasks" ? (
               <ProjectTasksTab

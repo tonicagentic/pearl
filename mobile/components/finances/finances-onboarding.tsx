@@ -33,19 +33,21 @@ export function FinancesOnboarding({
             weight="semibold"
             className="text-center text-[26px] leading-[32px]"
           >
-            A new way to manage your finances
+            Connect your accounts
           </Text>
           <Text
             variant="body"
             tone="muted"
             className="text-center text-[15px] leading-[22px]"
           >
-            Securely connect your accounts so Pearl can help with questions
-            about your spending, bills, balances, and cash flow.
+            Link a bank or credit card to see your spending, bills, and balances in Pearl.
           </Text>
         </View>
 
         <View className="gap-3">
+          <Text variant="secondary" tone="muted" weight="medium" className="text-center">
+            Preview · Sample data
+          </Text>
           <View className="flex-row gap-3">
             <View
               className="border-border/50 bg-card flex-1 justify-between rounded-[24px] border p-4"
@@ -65,7 +67,7 @@ export function FinancesOnboarding({
               </View>
               <View className="bg-muted/70 mt-3 gap-1.5 rounded-2xl p-2.5">
                 <View className="flex-row items-center justify-between gap-1.5">
-                  <View className="flex-row items-center gap-1.5">
+                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
                     <View className="size-4 items-center justify-center rounded-full bg-black">
                       <Text
                         variant="caption"
@@ -75,7 +77,7 @@ export function FinancesOnboarding({
                         N
                       </Text>
                     </View>
-                    <Text variant="caption" tone="default" className="text-[12px]">
+                    <Text variant="caption" tone="default" numberOfLines={1} className="flex-1 text-[12px]">
                       Streaming
                     </Text>
                   </View>
@@ -83,13 +85,13 @@ export function FinancesOnboarding({
                     variant="caption"
                     tone="default"
                     weight="medium"
-                    className="text-[12px]"
+                    className="text-[12px] tabular-nums"
                   >
                     $15.49
                   </Text>
                 </View>
                 <View className="flex-row items-center justify-between gap-1.5">
-                  <View className="flex-row items-center gap-1.5">
+                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
                     <View className="size-4 items-center justify-center rounded-full bg-orange-500">
                       <Text
                         variant="caption"
@@ -99,7 +101,7 @@ export function FinancesOnboarding({
                         F
                       </Text>
                     </View>
-                    <Text variant="caption" tone="default" className="text-[12px]">
+                    <Text variant="caption" tone="default" numberOfLines={1} className="flex-1 text-[12px]">
                       Fitness
                     </Text>
                   </View>
@@ -107,7 +109,7 @@ export function FinancesOnboarding({
                     variant="caption"
                     tone="default"
                     weight="medium"
-                    className="text-[12px]"
+                    className="text-[12px] tabular-nums"
                   >
                     $12.99
                   </Text>
@@ -281,13 +283,12 @@ export function FinancesOnboarding({
             Review your categories
           </Text>
           <Text variant="secondary" tone="muted">
-            Pearl seeded a chart of accounts so new charges can be categorized.
-            Rename or add categories if you want, then continue to Spend.
+            Rename or add categories to organize new charges.
           </Text>
         </View>
         <FinancesAccountsPanel hideHeader compact />
         <View style={{ gap: 8 }}>
-          <Button label="Continue to Spend" onPress={onComplete} />
+          <Button label="View overview" onPress={onComplete} />
           <Button
             label="Back"
             variant="secondary"

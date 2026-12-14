@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
-import { CalendarIcon } from "lucide-react-native";
+import { CalendarIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PropertyPill } from "@/components/projects/project-detail/shared";

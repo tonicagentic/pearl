@@ -8,7 +8,7 @@ import {
   View,
   type AppStateStatus,
 } from "react-native";
-import { LockIcon } from "lucide-react-native";
+import { LockIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Image } from "@/components/ui/image";

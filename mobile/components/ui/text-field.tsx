@@ -8,7 +8,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
-import { SearchIcon } from "lucide-react-native";
+import { SearchIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import { Icon } from "@/components/ui/icon";

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import * as Linking from "expo-linking";
 import { Pressable, StyleSheet, View } from "react-native";
-import { ExternalLinkIcon } from "lucide-react-native";
+import { ExternalLinkIcon } from "@/components/ui/icons";
 
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";

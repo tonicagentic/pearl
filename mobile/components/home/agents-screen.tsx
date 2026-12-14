@@ -1,4 +1,4 @@
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon } from "@/components/ui/icons";
 
 import { AgentsHubBody } from "@/components/home/agents-hub-body";
 import {

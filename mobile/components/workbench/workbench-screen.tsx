@@ -6,7 +6,7 @@ import {
   View,
 } from "react-native";
 import { useIsFocused, useRouter } from "expo-router";
-import { RefreshCwIcon } from "lucide-react-native";
+import { RefreshCwIcon } from "@/components/ui/icons";
 
 import {
   ScreenChrome,

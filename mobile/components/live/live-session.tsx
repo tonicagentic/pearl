@@ -26,7 +26,7 @@ import {
   VideoIcon,
   VideoOffIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { LiveVoiceOrb } from "@/components/live/live-voice-orb";
 import { LiveWorkCards } from "@/components/live/live-work-cards";

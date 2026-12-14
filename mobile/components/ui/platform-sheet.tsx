@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Modal, Platform, ScrollView, View } from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
-import { XIcon } from "lucide-react-native";
+import { XIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 

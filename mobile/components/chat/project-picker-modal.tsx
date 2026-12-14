@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { PlusIcon } from "lucide-react-native";
+import { PlusIcon } from "@/components/ui/icons";
 
 import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { ProjectMark } from "@/components/project-mark";

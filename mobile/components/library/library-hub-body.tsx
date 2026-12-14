@@ -15,14 +15,14 @@ import {
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import * as Sharing from "expo-sharing";
 import {
   BookmarkIcon,
   FileIcon,
   FileTextIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AgentTemplateList } from "@/components/home/agent-template-browser";
 import { LibraryImageThumb } from "@/components/library/library-image-thumb";
@@ -122,6 +122,7 @@ export function LibraryHubBody({
   const queryClient = useQueryClient();
   const { onSelectChatFromDrawer } = usePearlDrawer();
   const { offline } = useNetworkStatus();
+  const fromMore = usePathname() === "/more/library";
   const [filter, setFilter] = useState<KindFilter>(initialKind);
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -429,18 +430,14 @@ export function LibraryHubBody({
     })();
   }, []);
 
-  const openNote = useCallback((note: NoteSummaryDto) => {
-    router.push({
-      pathname: "/notes/[id]",
-      params: {
-        id: note.id,
-        returnTo: "/library",
-      },
-    });
-  }, []);
+  const openNote = useCallback(({ id }: Pick<NoteSummaryDto, "id">) => {
+    router.push(fromMore
+      ? { pathname: "/note/[id]", params: { id } }
+      : { pathname: "/notes/[id]", params: { id, returnTo: "/library" } });
+  }, [fromMore]);
 
   const createNote = useCallback(() => {
-    if (creatingNote) return;
+    if (creatingNote || offline) return;
     setCreatingNote(true);
     const projectId =
       typeof scopeFilter === "object" && "projectId" in scopeFilter
@@ -456,13 +453,7 @@ export function LibraryHubBody({
     })
       .then((created) => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-        router.push({
-          pathname: "/notes/[id]",
-          params: {
-            id: created.id,
-            returnTo: "/library",
-          },
-        });
+        openNote(created);
       })
       .catch((cause) => {
         Alert.alert(
@@ -471,7 +462,7 @@ export function LibraryHubBody({
         );
       })
       .finally(() => setCreatingNote(false));
-  }, [creatingNote, queryClient, scopeFilter]);
+  }, [creatingNote, offline, openNote, queryClient, scopeFilter]);
 
   useEffect(() => {
     onCreateNoteBind?.({ createNote, creatingNote });
@@ -748,12 +739,15 @@ export function LibraryHubBody({
             </View>
           );
         case "empty":
+          if (showError) return null;
           return (
             <EmptyState
               text={libraryEmptyCopy({
                 hasItems: (items?.length ?? 0) > 0,
                 hasQuotes: (quotes?.length ?? 0) > 0,
                 hasNotes: (notes?.length ?? 0) > 0,
+                searching: searchActive,
+                offline,
                 filter,
                 scopeFilter,
               })}
@@ -885,6 +879,9 @@ export function LibraryHubBody({
       items?.length,
       mutedColor,
       notes?.length,
+      offline,
+      searchActive,
+      showError,
       openFile,
       openImageViewer,
       openNote,
@@ -921,6 +918,7 @@ export function LibraryHubBody({
       }}
       estimatedItemSize={64}
       recycleItems
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         paddingHorizontal: scrollable ? 20 : 0,
         paddingBottom:
@@ -959,7 +957,7 @@ export function LibraryHubBody({
         ) : null}
       </View>
 
-      <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+      {!offlineEmpty ? <OfflineBanner compact className={scrollable ? undefined : "px-0"} /> : null}
 
       {showError ? (
         <RetryBanner

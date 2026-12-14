@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ListFilterIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {
@@ -15,6 +15,8 @@ import {
   SpendBreakdownCard,
 } from "@/components/finances/finances-overview-cards";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
+import { useFinancePush } from "@/components/finances/finance-navigation";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import {
   ScreenChrome,
   type ScreenChromeAction,
@@ -67,6 +69,7 @@ function monthTitle(year: number, month: number) {
 
 /** Focused Spending drill-down with month stepper and top-right account filter menu. */
 export function FinancesSpendScreen() {
+  const openFinance = useFinancePush();
   const params = useLocalSearchParams<{
     year?: string | string[];
     month?: string | string[];
@@ -155,7 +158,6 @@ export function FinancesSpendScreen() {
         month: ym.month,
         accountId: accountId || undefined,
       }),
-    placeholderData: keepPreviousData,
     staleTime: FINANCES_STALE_MS,
   });
 
@@ -168,7 +170,7 @@ export function FinancesSpendScreen() {
     const { from, to } = monthRange(ym.year, ym.month);
     const qs = new URLSearchParams({ from, to });
     if (accountId) qs.set("accountId", accountId);
-    router.push(`/more/finances/transactions?${qs.toString()}` as never);
+    openFinance(`/finances/transactions?${qs.toString()}`);
   };
 
   return (
@@ -178,7 +180,7 @@ export function FinancesSpendScreen() {
         contentContainerStyle={{
           paddingHorizontal: 20,
           paddingTop: 8,
-          paddingBottom: 40,
+          paddingBottom: hubListContentBottom({ withFab: false }),
           gap: 16,
         }}
         contentInsetAdjustmentBehavior="automatic"
@@ -211,6 +213,7 @@ export function FinancesSpendScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Clear ${selectedAccount.name} filter`}
+              hitSlop={8}
               onPress={() => setAccountId("")}
               className="bg-muted flex-row items-center gap-1.5 rounded-full px-3 py-1.5 active:opacity-70"
             >
@@ -229,8 +232,8 @@ export function FinancesSpendScreen() {
 
         {summary ? (
           <View className="gap-5">
-            <SpendBreakdownCard summary={summary} />
-            <SpendCategoryList summary={summary} />
+            <SpendBreakdownCard summary={summary} accountId={accountId} />
+            <SpendCategoryList summary={summary} accountId={accountId} />
 
             <Pressable
               accessibilityRole="button"

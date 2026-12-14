@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 
 import { AgentConfigSections } from "@/components/custom-agents/agent-config-sections";
 import { Button } from "@/components/ui/button";

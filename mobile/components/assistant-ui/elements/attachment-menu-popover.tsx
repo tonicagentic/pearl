@@ -12,7 +12,7 @@ import {
   PaperclipIcon,
   PlusIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,

@@ -13,7 +13,7 @@ import {
   PlusIcon,
   SearchIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { DrawerGlassButton } from "@/components/navigation/drawer-glass-button";
 import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";

@@ -71,6 +71,7 @@
     "react-native-web": "^0.21.2",
     "react-native-webview": "14.0.1",
     "react-native-worklets": "0.13.0",
+    "runeicons-react-native": "^0.1.0",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.3",
     "uniwind": "^1.13.2",
@@ -104,10 +105,16 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(.pnpm|react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|@sentry/react-native|native-base|standard-navigation|runeicons-react-native))",
+      "/node_modules/react-native-reanimated/plugin/",
+      "/node_modules/@react-native/babel-preset/"
+    ],
     "testMatch": [
       "**/__tests__/**/*.(test|spec).(ts|tsx)"
     ],
     "moduleNameMapper": {
+      "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js",
       "^@/lib/(.*)$": "<rootDir>/../lib/$1",
       "^@/(.*)$": "<rootDir>/$1"
     },

@@ -22,6 +22,12 @@ import {
 import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
+import { Icon } from "@/components/ui/icon";
+import { ChevronRightIcon } from "@/components/ui/icons";
+import { ErrorState } from "@/components/ui/error-state";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
@@ -29,7 +35,6 @@ import {
   fetchFinanceMerchants,
   fetchFinancesTransactions,
   patchFinanceTransaction,
-  type FinanceAccount,
   type FinanceMerchant,
   type FinancesTransaction,
   type FinancesTransactionsPayload } from "@/src/finances-client";
@@ -47,7 +52,8 @@ function moneyLabel(amount: number, amountLabel?: string) {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    maximumFractionDigits: 0 }).format(Math.abs(amount));
+    signDisplay: "exceptZero",
+  }).format(amount);
 }
 
 function dayKeyFromIso(iso: string) {
@@ -100,7 +106,7 @@ export type FinancesTxnListFilters = {
   readonly q?: string;
 };
 
-/** Infinite transaction list — account picker, date sections, detail sheet. */
+/** Infinite transaction list — date sections and detail sheet. */
 export function FinancesTransactionList({
   filters,
   onFiltersChange,
@@ -140,10 +146,6 @@ export function FinancesTransactionList({
     | string
     | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
-  const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const cardColor = useCSSVariable("--color-card") as string | undefined;
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -153,15 +155,6 @@ export function FinancesTransactionList({
     [filters, localOverridesFilters],
   );
 
-  const isDrilldown = Boolean(
-    filters.categoryId ||
-      filters.groupId ||
-      filters.groupName ||
-      filters.inboxOnly ||
-      filters.from ||
-      filters.to,
-  );
-  const showAccountPicker = !effectiveFilters.accountId && !isDrilldown;
   const inboxOnly = effectiveFilters.inboxOnly === "1";
 
   const pushFilters = useCallback(
@@ -183,35 +176,19 @@ export function FinancesTransactionList({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
-    enabled: showAccountPicker || Boolean(effectiveFilters.accountId) });
+    enabled: detail !== null || Boolean(effectiveFilters.accountId) });
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
-    enabled: !showAccountPicker || detail !== null });
+    enabled: detail !== null });
 
   const merchantsQuery = useQuery({
     queryKey: queryKeys.financesMerchants,
     queryFn: fetchFinanceMerchants,
     staleTime: 60_000,
     enabled: detail !== null });
-
-  useEffect(() => {
-    setLocalOverridesFilters({});
-  }, [
-    filters.categoryId,
-    filters.groupId,
-    filters.groupName,
-    filters.accountId,
-    filters.inboxOnly,
-    filters.from,
-    filters.to,
-    filters.q ]);
-
-  useEffect(() => {
-    setSearchDraft(effectiveFilters.q ?? "");
-  }, [effectiveFilters.q]);
 
   useEffect(() => {
     const trimmed = searchDraft.trim();
@@ -224,19 +201,16 @@ export function FinancesTransactionList({
     return () => clearTimeout(t);
   }, [searchDraft, effectiveFilters, pushFilters]);
 
-  useEffect(() => {
-    if (!detail) {
-      setCategoryPickerOpen(false);
-      return;
-    }
-    setDetailCategoryId(detail.category?.id ?? "");
-    setDetailMerchantId(detail.merchant?.id ?? "");
-    setDetailBillId(detail.billId ?? detail.bill?.id ?? "");
-    setDetailWhy(detail.why ?? "");
-    setDetailCounterpartyId(detail.counterpartyAccount?.id ?? "");
+  const openDetail = useCallback((item: FinancesTransaction) => {
+    setDetail(item);
+    setDetailCategoryId(item.category?.id ?? "");
+    setDetailMerchantId(item.merchant?.id ?? "");
+    setDetailBillId(item.billId ?? item.bill?.id ?? "");
+    setDetailWhy(item.why ?? "");
+    setDetailCounterpartyId(item.counterpartyAccount?.id ?? "");
     setCategorySearch("");
     setCategoryPickerOpen(false);
-  }, [detail]);
+  }, []);
 
   const buildParams = useCallback(
     (cursor?: string | null) => {
@@ -271,7 +245,7 @@ export function FinancesTransactionList({
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 30_000,
-    enabled: !showAccountPicker });
+  });
 
   const items = useMemo(() => {
     const seen = new Set<string>();
@@ -306,21 +280,24 @@ export function FinancesTransactionList({
     return out;
   }, [items]);
 
-  const categoryGroups = categoriesQuery.data?.groups ?? [];
+  const categoryGroups = useMemo(
+    () => categoriesQuery.data?.groups ?? [],
+    [categoriesQuery.data?.groups],
+  );
   const merchants: FinanceMerchant[] = merchantsQuery.data?.merchants ?? [];
   const bills = useMemo(() => {
     for (const page of transactionsQuery.data?.pages ?? []) {
       if (page.filterOptions?.bills?.length) return page.filterOptions.bills;
     }
-    return [] as Array<{ id: string; name: string; categoryId: string }>;
+    return [] as { id: string; name: string; categoryId: string }[];
   }, [transactionsQuery.data?.pages]);
-  const selectedCategory = useMemo(() => {
-    for (const g of categoryGroups) {
-      const hit = g.categories.find((c) => c.id === detailCategoryId);
-      if (hit) return { ...hit, groupName: g.name };
-    }
-    return null;
-  }, [categoryGroups, detailCategoryId]);
+  const selectedGroup = categoryGroups.find((group) =>
+    group.categories.some((category) => category.id === detailCategoryId),
+  );
+  const selectedItem = selectedGroup?.categories.find((category) => category.id === detailCategoryId);
+  const selectedCategory = selectedGroup && selectedItem
+    ? { ...selectedItem, groupName: selectedGroup.name }
+    : null;
 
   const deferredCategorySearch = useDeferredValue(categorySearch);
 
@@ -344,7 +321,6 @@ export function FinancesTransactionList({
   const nextCursor =
     transactionsQuery.data?.pages.at(-1)?.nextCursor ?? null;
   const loading =
-    !showAccountPicker &&
     transactionsQuery.isPending &&
     transactionsQuery.data === undefined;
   const showError =
@@ -356,15 +332,6 @@ export function FinancesTransactionList({
     void transactionsQuery.fetchNextPage();
   }, [nextCursor, transactionsQuery]);
 
-  const selectAccount = (account: FinanceAccount) => {
-    pushFilters({ ...effectiveFilters, accountId: account.id });
-  };
-
-  const clearAccount = () => {
-    const next = { ...effectiveFilters };
-    delete next.accountId;
-    pushFilters(next);
-  };
 
   const setDateFilter = (key: "from" | "to", value: string) => {
     pushFilters({
@@ -378,22 +345,20 @@ export function FinancesTransactionList({
         ...prev,
         [id]: { ...prev[id], ...patch } }));
       setDetail((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
-      queryClient.setQueriesData<InfiniteData<FinancesTransactionsPayload>>(
+      // Overview stores one page, whereas the register stores an infinite query.
+      const patchPage = (page: FinancesTransactionsPayload) => {
+        if (!page.items.some((item) => item.id === id)) return page;
+        return {
+          ...page,
+          items: page.items.map((item) => item.id === id ? { ...item, ...patch } : item),
+        };
+      };
+      queryClient.setQueriesData<InfiniteData<FinancesTransactionsPayload> | FinancesTransactionsPayload>(
         { queryKey: ["finances-transactions"] },
         (current) => {
           if (!current) return current;
-          let changed = false;
-          const pages = current.pages.map((page) => {
-            let pageChanged = false;
-            const nextItems = page.items.map((item) => {
-              if (item.id !== id) return item;
-              pageChanged = true;
-              changed = true;
-              return { ...item, ...patch };
-            });
-            return pageChanged ? { ...page, items: nextItems } : page;
-          });
-          return changed ? { ...current, pages } : current;
+          if ("items" in current) return patchPage(current);
+          return { ...current, pages: current.pages.map(patchPage) };
         },
       );
     },
@@ -534,7 +499,8 @@ export function FinancesTransactionList({
   const renderTransactionItem = useCallback(
     ({ item }: { item: FinancesTransaction }) => (
       <Pressable
-        onPress={() => setDetail(item)}
+        accessibilityRole="button"
+        onPress={() => openDetail(item)}
         style={{
           paddingVertical: 12,
           borderBottomWidth: 1,
@@ -545,7 +511,7 @@ export function FinancesTransactionList({
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text variant="body" weight="medium" numberOfLines={1}>
-            {item.memo?.trim() || "Untitled"}
+            {item.memo?.trim() || item.merchant?.name || "Transaction"}
           </Text>
           <Text variant="secondary" tone="muted" numberOfLines={1}>
             {item.transferPairId
@@ -555,14 +521,14 @@ export function FinancesTransactionList({
               : item.counterpartyAccount?.name
                 ? `Transfer → ${item.counterpartyAccount.name}`
                 : item.merchant?.name
-                  ? `Merchant ${item.merchant.name}`
+                  ? item.merchant.name
                   : item.status
                     ? statusLabel(item.status)
                     : ""}
             {!item.counterpartyAccount?.name &&
             !item.transferPairId &&
             item.category?.name
-              ? ` · What ${
+              ? ` · ${
                   item.category.code
                     ? `${item.category.code} ${item.category.name}`
                     : item.category.name
@@ -577,40 +543,34 @@ export function FinancesTransactionList({
           <Text
             variant="body"
             weight="medium"
+            className="text-right tabular-nums"
             style={{ color: amountColor(item.amount, foregroundColor) }}
           >
             {moneyLabel(item.amount, item.amountLabel)}
           </Text>
           {hasAccountFilter && item.balanceAfterLabel ? (
-            <Text variant="caption" tone="muted">
+            <Text variant="caption" tone="muted" className="tabular-nums">
               Bal {item.balanceAfterLabel}
             </Text>
           ) : null}
         </View>
-        <Text variant="secondary" tone="muted">
-          ›
-        </Text>
+        <Icon as={ChevronRightIcon} size={16} className="text-muted-foreground" />
       </Pressable>
     ),
-    [borderColor, foregroundColor, hasAccountFilter],
+    [borderColor, foregroundColor, hasAccountFilter, openDetail],
   );
 
   const detailDirty =
     detail !== null &&
     (detailCategoryId !== (detail.category?.id ?? "") ||
       detailMerchantId !== (detail.merchant?.id ?? "") ||
+      detailBillId !== (detail.billId ?? detail.bill?.id ?? "") ||
       detailWhy.trim() !== (detail.why ?? "").trim() ||
       detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
   const filterBar = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
-      {!isDrilldown ? (
-        <Pressable onPress={clearAccount} hitSlop={8}>
-          <Text variant="secondary" weight="medium">
-            ← Accounts
-          </Text>
-        </Pressable>
-      ) : null}
+      {transactionsQuery.data ? <OfflineBanner compact /> : null}
       {selectedAccount ? (
         <View>
           <Text variant="body" weight="semibold">
@@ -625,30 +585,26 @@ export function FinancesTransactionList({
         </View>
       ) : null}
       <TextField
-            size="compact"
+        size="compact"
+        accessibilityLabel="Search transactions"
         value={searchDraft}
         onChangeText={setSearchDraft}
         placeholder="Search transactions"
       />
-      <Pressable
-        onPress={() =>
-          pushFilters({
-            ...effectiveFilters,
-            inboxOnly: inboxOnly ? undefined : "1" })
-        }
-        style={{
-          alignSelf: "flex-start",
-          borderWidth: 1,
-          borderColor,
-          borderRadius: 999,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
-          opacity: inboxOnly ? 1 : 0.7 }}
-      >
-        <Text variant="caption" weight="medium">
-          Inbox
-        </Text>
-      </Pressable>
+      {onFiltersChange ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: inboxOnly }}
+          hitSlop={5}
+          onPress={() =>
+            pushFilters({ ...effectiveFilters, inboxOnly: inboxOnly ? undefined : "1" })
+          }
+          className="self-start rounded-full border border-border px-3 py-2"
+          style={{ opacity: inboxOnly ? 1 : 0.7 }}
+        >
+          <Text variant="caption" weight="medium">Inbox</Text>
+        </Pressable>
+      ) : null}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Text variant="caption" tone="muted">
@@ -995,119 +951,17 @@ export function FinancesTransactionList({
     </Modal>
   );
 
-  if (showAccountPicker) {
-    if (accountsQuery.isPending && !accountsQuery.data) {
-      return (
-        <View
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor }}
-        >
-          <ActivityIndicator />
-        </View>
-      );
-    }
-    if (showQueryErrorBanner(offline, accountsQuery.error) && !accountsQuery.data) {
-      return (
-        <View style={{ padding: 16, backgroundColor }}>
-          <Pressable onPress={() => void accountsQuery.refetch()}>
-            <Text variant="secondary" style={{ color: mutedColor }}>
-              {queryErrorMessage(
-                accountsQuery.error,
-                "Failed to load accounts.",
-              )}
-            </Text>
-          </Pressable>
-        </View>
-      );
-    }
-    return (
-      <ScrollView
-        style={[{ flex: 1, backgroundColor }, style]}
-        contentContainerStyle={[
-          { paddingHorizontal: 16, paddingBottom: 32, gap: 10 },
-          contentContainerStyle ]}
-      >
-        {ListHeaderComponent}
-        <Text variant="body" weight="semibold" style={{ marginTop: 8 }}>
-          Accounts
-        </Text>
-        <Text variant="secondary" tone="muted" style={{ marginBottom: 4 }}>
-          Choose an account to view its register.
-        </Text>
-        {accounts.length === 0 ? (
-          <Text variant="secondary" tone="muted">
-            No linked accounts yet. Connect a bank under Settings → Money.
-          </Text>
-        ) : (
-          accounts.map((account) => (
-            <Pressable
-              key={account.id}
-              onPress={() => selectAccount(account)}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text variant="body" weight="medium" numberOfLines={1}>
-                  {account.name}
-                </Text>
-                <Text variant="secondary" tone="muted" numberOfLines={1}>
-                  {account.institutionName ?? account.sourceLabel}
-                  {account.entityName ? ` · ${account.entityName}` : ""}
-                </Text>
-              </View>
-              <View style={{ alignItems: "flex-end" }}>
-                <Text variant="body" weight="semibold">
-                  {account.balanceLabel}
-                </Text>
-                <Text variant="caption" tone="muted">
-                  Bal
-                </Text>
-              </View>
-            </Pressable>
-          ))
-        )}
-      </ScrollView>
-    );
-  }
-
-  if (loading) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor }}
-      >
-        <ActivityIndicator />
-      </View>
-    );
-  }
-
-  if (showError) {
-    return (
-      <View style={{ padding: 16, backgroundColor }}>
-        <Pressable onPress={() => void transactionsQuery.refetch()}>
-          <Text variant="secondary" style={{ color: mutedColor }}>
-            {queryErrorMessage(
-              transactionsQuery.error,
-              "Failed to load transactions.",
-            )}
-          </Text>
-        </Pressable>
-      </View>
-    );
-  }
-
   return (
     <>
       <SectionList
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentInsetAdjustmentBehavior="automatic"
         style={[{ flex: 1, backgroundColor }, style]}
         sections={sections}
         keyExtractor={(item) => item.id}
         contentContainerStyle={[
-          { paddingHorizontal: 16, paddingBottom: 32 },
+          { paddingHorizontal: 16, paddingBottom: hubListContentBottom({ withFab: false }) },
           contentContainerStyle ]}
         ListHeaderComponent={
           <>
@@ -1116,14 +970,23 @@ export function FinancesTransactionList({
           </>
         }
         ListEmptyComponent={
-          <View style={{ paddingVertical: 16 }}>
-            <Text variant="secondary" tone="muted">
-              No transactions in this filter.
+          offline && !transactionsQuery.data ? (
+            <ErrorState variant="offline" compact message="Reconnect to load transactions for these filters." />
+          ) : loading ? (
+            <ActivityIndicator />
+          ) : showError ? (
+            <RetryBanner
+              message={queryErrorMessage(transactionsQuery.error, "Couldn’t load transactions.")}
+              onPress={() => void transactionsQuery.refetch()}
+            />
+          ) : (
+            <Text variant="secondary" tone="muted" className="py-4">
+              {effectiveFilters.q ? "No matching transactions." : "No transactions for these filters."}
             </Text>
-          </View>
+          )
         }
         ListFooterComponent={
-          nextCursor ? (
+          nextCursor && !offline ? (
             <Pressable
               onPress={loadMore}
               disabled={transactionsQuery.isFetchingNextPage}

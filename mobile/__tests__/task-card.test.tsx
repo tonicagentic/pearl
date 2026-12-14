@@ -7,7 +7,7 @@ jest.mock("uniwind", () => ({
   withUniwind: (Component: unknown) => Component,
 }));
 
-jest.mock("lucide-react-native", () => {
+jest.mock("@/components/ui/icons", () => {
   const React = require("react");
   const StubIcon = React.forwardRef(() => null);
   StubIcon.displayName = "StubIcon";

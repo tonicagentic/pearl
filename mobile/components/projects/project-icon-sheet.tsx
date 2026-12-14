@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
 import {

@@ -1,4 +1,4 @@
-import { Component, memo, useContext, useLayoutEffect, useMemo, type FC, type ReactNode } from "react";
+import { Component, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   ActionProvider,
@@ -12,11 +12,13 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { Text } from "@/components/ui/text";
 import { parseInlineSpec } from "../../../lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
+import { CardBusyContext } from "./card-actions";
+import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
 import { LiveReplyContext, useLivePartText } from "@/src/live-reply-text";
 import { traceLiveCommit } from "@/src/stream-trace";
 
 class SpecErrorBoundary extends Component<
-  { readonly children: ReactNode },
+  { readonly children: ReactNode; readonly spec: Spec; readonly loading: boolean },
   { readonly failed: boolean }
 > {
   state = { failed: false };
@@ -25,8 +27,15 @@ class SpecErrorBoundary extends Component<
     return { failed: true };
   }
 
+  componentDidUpdate(previous: Readonly<typeof this.props>) {
+    if (this.state.failed && (previous.spec !== this.props.spec || previous.loading !== this.props.loading)) {
+      this.setState({ failed: false });
+    }
+  }
+
   render() {
     if (this.state.failed) {
+      if (this.props.loading) return <SpecSkeleton />;
       return (
         <View
           accessibilityRole="text"
@@ -59,16 +68,21 @@ const SpecBlock: FC<{
   readonly loading: boolean;
   readonly onReply: (message: string) => void;
 }> = ({ spec, loading, onReply }) => {
+  // ActionProvider captures initialHandlers on mount. Keep the handler live
+  // without remounting the renderer (and resetting scroll/selection) at settle.
+  const reply = useRef(onReply);
+  useLayoutEffect(() => {
+    reply.current = onReply;
+  }, [onReply]);
   const handlers = useMemo(
     () => ({
       reply: async (params: Record<string, unknown>) => {
-        if (loading) return;
         const message =
           typeof params.message === "string" ? params.message.trim() : "";
-        if (message) onReply(message);
+        if (message) reply.current(message);
       },
     }),
-    [loading, onReply],
+    [],
   );
 
   const hasRootElement = Boolean(spec.root && spec.elements[spec.root]);
@@ -81,7 +95,7 @@ const SpecBlock: FC<{
       className="my-1 max-w-full"
       accessibilityState={{ busy: loading }}
     >
-      <SpecErrorBoundary>
+      <SpecErrorBoundary spec={spec} loading={loading}>
         <StateProvider initialState={spec.state ?? {}}>
           <VisibilityProvider>
             <ActionProvider handlers={handlers}>
@@ -158,6 +172,14 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
       : null,
     [text, messageRunning],
   );
+  const ownsDecision = useComposerOwnsHitl();
+  const threadBusy = useAuiState((s) => s.thread.isRunning);
+  const blocked = messageRunning || threadBusy || ownsDecision;
+  const [submitting, setSubmitting] = useState(false);
+  const lock = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (lock.current) clearTimeout(lock.current);
+  }, []);
 
   if (!parsed || (!parsed.hasSpec && !parsed.specPending)) {
     return (
@@ -171,6 +193,7 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   }
 
   return (
+    <CardBusyContext.Provider value={blocked || submitting}>
     <View className="flex-col gap-3">
       {parsed.segments.map((segment, index) => {
         if (segment.type === "text") {
@@ -198,11 +221,19 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
             spec={segment.spec}
             loading={messageRunning}
             onReply={(message) => {
+              if (blocked || lock.current) return;
+              // Cover the gap between a native tap and thread.isRunning.
+              setSubmitting(true);
+              lock.current = setTimeout(() => {
+                lock.current = null;
+                setSubmitting(false);
+              }, 600);
               aui.thread.append(message);
             }}
           />
         );
       })}
     </View>
+    </CardBusyContext.Provider>
   );
 });

@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native";
-import { BotIcon, PlusIcon } from "lucide-react-native";
+import { BotIcon, PlusIcon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { ChevronRightIcon } from "lucide-react-native";
+import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { PluginLogo } from "@/components/settings/plugin-logo";
 import { Icon } from "@/components/ui/icon";

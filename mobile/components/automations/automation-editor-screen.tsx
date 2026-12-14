@@ -15,7 +15,7 @@ import {
   PlusIcon,
   ZapIcon,
   XIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

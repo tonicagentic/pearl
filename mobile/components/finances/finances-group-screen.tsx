@@ -5,11 +5,16 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useLocalSearchParams } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { useFinancePush } from "@/components/finances/finance-navigation";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { ErrorState } from "@/components/ui/error-state";
+import { RetryBanner } from "@/components/ui/retry-banner";
+import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
 import { fetchMonthSpendSummary } from "@/src/finances-client";
 import { financesCategoryHref } from "@/src/spend-sankey";
@@ -36,7 +41,10 @@ function moneyLabel(amount: number) {
 
 /** Group index: categories in a spend group for the selected month. */
 export function FinancesGroupScreen() {
+  const openFinance = useFinancePush();
+  const { offline } = useNetworkStatus();
   const params = useLocalSearchParams<{
+    accountId?: string;
     year?: string;
     month?: string;
     groupId?: string;
@@ -52,12 +60,12 @@ export function FinancesGroupScreen() {
   const year = Number(firstParam(params.year)) || now.getFullYear();
   const month = Number(firstParam(params.month)) || now.getMonth() + 1;
   const groupId = firstParam(params.groupId) ?? null;
+  const accountId = firstParam(params.accountId);
   const groupNameParam = firstParam(params.groupName) ?? null;
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.financesMonth(year, month),
-    queryFn: () => fetchMonthSpendSummary({ year, month }),
-    placeholderData: keepPreviousData,
+    queryKey: queryKeys.financesMonth(year, month, accountId),
+    queryFn: () => fetchMonthSpendSummary({ year, month, accountId }),
     staleTime: 60_000,
   });
 
@@ -92,7 +100,7 @@ export function FinancesGroupScreen() {
     <ScreenChrome title={title} leading="back">
       <ScrollView
         style={{ flex: 1, backgroundColor }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: hubListContentBottom({ withFab: false }) }}
         contentInsetAdjustmentBehavior="automatic"
       >
         <Text variant="secondary" tone="muted" className="mb-1 mt-2">
@@ -104,7 +112,11 @@ export function FinancesGroupScreen() {
           </Text>
         ) : null}
 
-        {summaryQuery.isPending && !summary ? (
+        {!summary && offline ? (
+          <ErrorState variant="offline" compact />
+        ) : !summary && summaryQuery.isError ? (
+          <RetryBanner message="Couldn’t load categories." onPress={() => void summaryQuery.refetch()} />
+        ) : summaryQuery.isPending && !summary ? (
           <View style={{ paddingVertical: 40, alignItems: "center" }}>
             <ActivityIndicator />
           </View>
@@ -133,14 +145,14 @@ export function FinancesGroupScreen() {
                 ) : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={cat.name}
+                  accessibilityLabel={`${cat.name}, ${moneyLabel(cat.amount)}`}
                   onPress={() =>
-                    router.push(
+                    openFinance(
                       financesCategoryHref({
                         categoryId: cat.categoryId,
                         year,
                         month,
-                      }) as never,
+                      }), accountId,
                     )
                   }
                   style={{
@@ -156,7 +168,7 @@ export function FinancesGroupScreen() {
                   <Text variant="label" numberOfLines={1} style={{ flex: 1 }}>
                     {cat.name}
                   </Text>
-                  <Text variant="label" weight="medium">
+                  <Text variant="label" weight="medium" className="tabular-nums">
                     {moneyLabel(cat.amount)}
                   </Text>
                 </Pressable>

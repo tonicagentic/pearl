@@ -6,7 +6,7 @@ import {
   View,
 } from "react-native";
 import { BottomSheet, RNHostView } from "@expo/ui";
-import { ChevronLeftIcon, XIcon } from "lucide-react-native";
+import { ChevronLeftIcon, XIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 

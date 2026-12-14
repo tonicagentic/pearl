@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { PlatformSheet } from "@/components/ui/platform-sheet";

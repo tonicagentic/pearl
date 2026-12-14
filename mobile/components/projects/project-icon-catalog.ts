@@ -50,7 +50,7 @@ import {
   WrenchIcon,
   ZapIcon,
   type LucideIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 export type ProjectIconEntry = {
   readonly key: string;

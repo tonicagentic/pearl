@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
+import { useFinancePush } from "@/components/finances/finance-navigation";
 import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import {
   FinancesBentoGrid,
@@ -17,10 +18,7 @@ import {
   FinancesSubnav,
   type FinancesTab,
 } from "@/components/finances/finances-subnav";
-import {
-  HOME_TAB_BAR_FADE,
-  HOME_TAB_BAR_ROW,
-} from "@/components/home/home-tab-bar";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { ErrorState } from "@/components/ui/error-state";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -30,7 +28,6 @@ import {
   fetchMonthSpendSummary,
   syncAllPlaidFeeds,
   type BankFeed,
-  type PlaidFeedsFreshness,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import {
@@ -57,10 +54,6 @@ function currentYearMonth(d = new Date()) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
-function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
-  return buildPlaidFeedsFreshness(feeds);
-}
-
 /**
  * Finances hub: calm 2-tab Overview | Taxes view with native stack pushes
  * into Spending, Bills & Plan, Accounts, Transactions, and Reconcile.
@@ -74,6 +67,7 @@ export function FinancesHubBody({
 } = {}) {
   const now = useMemo(() => currentYearMonth(), []);
   const { offline } = useNetworkStatus();
+  const openFinance = useFinancePush();
   const params = useLocalSearchParams<{
     tab?: string | string[];
     from?: string | string[];
@@ -82,10 +76,11 @@ export function FinancesHubBody({
     year?: string | string[];
     month?: string | string[];
   }>();
-  const [tab, setTab] = useState<FinancesTab>(initialTab);
-  const [hasFeeds, setHasFeeds] = useState<boolean | null>(null);
-  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(null);
+  const [tab, setTab] = useState<FinancesTab>(() =>
+    ["taxes", "tax", "income"].includes(paramOne(params.tab) ?? "") ? "taxes" : initialTab,
+  );
   const [syncing, setSyncing] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
   const appliedDeepLink = useRef(false);
   const openSyncAtRef = useRef(0);
   const backgroundColor = useCSSVariable("--color-background") as
@@ -105,7 +100,22 @@ export function FinancesHubBody({
     appliedDeepLink.current = true;
 
     if (tabParam === "taxes" || tabParam === "tax" || tabParam === "income") {
-      setTab("taxes");
+      return;
+    }
+    if (tabParam === "plan") {
+      openFinance("/finances/bills");
+      return;
+    }
+    if (tabParam === "reconcile") {
+      openFinance("/finances/reconcile", accountId);
+      return;
+    }
+    if (tabParam === "spend") {
+      const qs = new URLSearchParams();
+      if (yearParam) qs.set("year", yearParam);
+      if (monthParam) qs.set("month", monthParam);
+      const query = qs.toString();
+      openFinance(`/finances/spend${query ? `?${query}` : ""}`, accountId);
       return;
     }
     if (tabParam === "accounts" || from || to || accountId) {
@@ -116,45 +126,19 @@ export function FinancesHubBody({
       if (yearParam) qs.set("year", yearParam);
       if (monthParam) qs.set("month", monthParam);
       const query = qs.toString();
-      router.push(
-        (`/more/finances/transactions${query ? `?${query}` : ""}`) as never,
-      );
-      return;
+      openFinance(query ? `/finances/transactions?${query}` : "/finances/accounts");
     }
-    if (tabParam === "plan") {
-      router.push("/more/finances/bills" as never);
-      return;
-    }
-    if (tabParam === "reconcile") {
-      router.push("/more/finances/reconcile" as never);
-      return;
-    }
-    if (tabParam === "spend" && (yearParam || monthParam)) {
-      const qs = new URLSearchParams();
-      if (yearParam) qs.set("year", yearParam);
-      if (monthParam) qs.set("month", monthParam);
-      router.push(`/more/finances/spend?${qs.toString()}` as never);
-    }
-  }, [params]);
+  }, [openFinance, params]);
 
   const accountsQuery = useQuery({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: FINANCES_STALE_MS,
   });
-  const accounts = accountsQuery.data?.accounts ?? [];
-  const feeds = accountsQuery.data?.feeds ?? [];
-  const effectiveHasFeeds =
-    hasFeeds ?? (accountsQuery.data ? feeds.length > 0 : null);
-
-  useEffect(() => {
-    if (!accountsQuery.isSuccess) return;
-    const linked = feeds.length > 0;
-    setHasFeeds(linked);
-    if (linked) {
-      setFreshness(freshnessFromFeeds(feeds));
-    }
-  }, [accountsQuery.isSuccess, feeds]);
+  const accounts = useMemo(() => accountsQuery.data?.accounts ?? [], [accountsQuery.data]);
+  const feeds = useMemo(() => accountsQuery.data?.feeds ?? [], [accountsQuery.data]);
+  const effectiveHasFeeds = accountsQuery.data ? feeds.length > 0 : null;
+  const freshness = useMemo(() => feeds.length ? buildPlaidFeedsFreshness(feeds) : null, [feeds]);
 
   // Fetch current-month spend summary and recent transactions in parallel with
   // accounts so Overview renders immediately with zero waterfall delay.
@@ -186,8 +170,7 @@ export function FinancesHubBody({
       if (nowMs - openSyncAtRef.current < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
       openSyncAtRef.current = nowMs;
       void syncAllPlaidFeeds({ allowRefresh: false })
-        .then((result) => {
-          setFreshness(result.freshness);
+        .then(() => {
           void accountsQuery.refetch();
           void summaryQuery.refetch();
           void recentTxnsQuery.refetch();
@@ -200,33 +183,33 @@ export function FinancesHubBody({
   );
 
   const handleManualSync = useCallback(() => {
-    if (syncing || feeds.length === 0) return;
+    if (offline || syncing || feeds.length === 0) return;
+    setSyncFailed(false);
     setSyncing(true);
     void syncAllPlaidFeeds({ allowRefresh: true })
-      .then((result) => {
-        setFreshness(result.freshness);
+      .then(() => {
         return Promise.all([
-          accountsQuery.refetch(),
-          summaryQuery.refetch(),
-          recentTxnsQuery.refetch(),
+          accountsQuery.refetch({ throwOnError: true }),
+          summaryQuery.refetch({ throwOnError: true }),
+          recentTxnsQuery.refetch({ throwOnError: true }),
         ]);
       })
       .catch(() => {
-        // Keep cached figures visible on transient refresh error.
+        setSyncFailed(true);
       })
       .finally(() => {
         setSyncing(false);
       });
-  }, [accountsQuery, feeds.length, recentTxnsQuery, summaryQuery, syncing]);
+  }, [accountsQuery, feeds.length, offline, recentTxnsQuery, summaryQuery, syncing]);
 
   useEffect(() => {
-    if (effectiveHasFeeds !== true) return;
+    if (offline || effectiveHasFeeds !== true) return;
     if (feeds.length === 0) return;
     const timeoutId = setTimeout(() => scheduleOpenSync(feeds), 600);
     return () => clearTimeout(timeoutId);
     // Mount / first linked: deferred silent background sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [effectiveHasFeeds]);
+  }, [effectiveHasFeeds, offline]);
 
   const summary = summaryQuery.data;
   const recentTransactions = useMemo(
@@ -246,19 +229,16 @@ export function FinancesHubBody({
 
   const subnav = <FinancesSubnav tab={tab} onTabChange={setTab} />;
   const horizontalPad = scrollable ? 20 : 0;
-  const bottomPad = 32 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
+  const bottomPad = hubListContentBottom({ withFab: false });
 
   const accountsOfflineEmpty =
     offline &&
-    !accountsQuery.data &&
-    !summary &&
-    effectiveHasFeeds === null &&
+    ((!accountsQuery.data && !summary) || effectiveHasFeeds === false) &&
     !accountsQuery.isFetching;
 
   if (accountsOfflineEmpty) {
     const offlineBody = (
       <View style={{ gap: 12, paddingTop: 8 }}>
-        <OfflineBanner compact className="px-0" />
         <ErrorState variant="offline" compact />
       </View>
     );
@@ -283,11 +263,9 @@ export function FinancesHubBody({
     const onboard = (
       <FinancesOnboarding
         onComplete={() => {
-          setHasFeeds(true);
           void accountsQuery.refetch().then((result) => {
             const nextFeeds = result.data?.feeds ?? [];
             if (nextFeeds.length > 0) {
-              setFreshness(freshnessFromFeeds(nextFeeds));
               scheduleOpenSync(nextFeeds);
             }
             void summaryQuery.refetch();
@@ -322,7 +300,13 @@ export function FinancesHubBody({
 
       {tab === "overview" ? (
         <View style={{ gap: 16 }}>
-          {effectiveHasFeeds ? (
+          {showQueryErrorBanner(offline, accountsQuery.error) ? (
+            <RetryBanner
+              message="Couldn’t refresh accounts."
+              onPress={() => void accountsQuery.refetch()}
+            />
+          ) : null}
+          {effectiveHasFeeds && !offline ? (
             <FinancesSyncBar
               freshness={freshness}
               syncing={syncing}
@@ -330,23 +314,18 @@ export function FinancesHubBody({
               onManageBanks={() => router.push("/settings/money" as never)}
             />
           ) : null}
+          {syncFailed && !offline ? (
+            <RetryBanner message="Couldn’t sync banks." onPress={handleManualSync} />
+          ) : null}
           {summary ? (
             <>
               <FinancesBentoGrid
                 summary={summary}
                 accounts={accounts}
-                onOpenSpending={() =>
-                  router.push("/more/finances/spend" as never)
-                }
-                onOpenAccounts={() =>
-                  router.push("/more/finances/accounts" as never)
-                }
-                onOpenInbox={() =>
-                  router.push(
-                    "/more/finances/transactions?inboxOnly=1" as never,
-                  )
-                }
-                onOpenPlan={() => router.push("/more/finances/bills" as never)}
+                onOpenSpending={() => openFinance("/finances/spend")}
+                onOpenAccounts={() => openFinance("/finances/accounts")}
+                onOpenInbox={() => openFinance("/finances/transactions?inboxOnly=1")}
+                onOpenPlan={() => openFinance("/finances/bills")}
               />
 
               <NeedsAttentionCard
@@ -357,23 +336,23 @@ export function FinancesHubBody({
                 onOpenBanks={() =>
                   router.push("/settings/money/bank-feeds" as never)
                 }
-                onOpenInbox={() =>
-                  router.push(
-                    "/more/finances/transactions?inboxOnly=1" as never,
-                  )
-                }
-                onOpenReconcile={() =>
-                  router.push("/more/finances/reconcile" as never)
-                }
+                onOpenInbox={() => openFinance("/finances/transactions?inboxOnly=1")}
+                onOpenReconcile={() => openFinance("/finances/reconcile")}
               />
 
-              <RecentTransactionsCard
-                transactions={recentTransactions}
-                loading={recentTxnsQuery.isPending}
-                onSeeAll={() =>
-                  router.push("/more/finances/transactions" as never)
-                }
-              />
+              {showQueryErrorBanner(offline, recentTxnsQuery.error) ? (
+                <RetryBanner
+                  message="Couldn’t refresh recent transactions."
+                  onPress={() => void recentTxnsQuery.refetch()}
+                />
+              ) : null}
+              {recentTxnsQuery.data || recentTxnsQuery.isFetching ? (
+                <RecentTransactionsCard
+                  transactions={recentTransactions}
+                  loading={recentTxnsQuery.isPending}
+                  onSeeAll={() => openFinance("/finances/transactions")}
+                />
+              ) : null}
             </>
           ) : showSummaryOfflineEmpty ? (
             <ErrorState variant="offline" compact />

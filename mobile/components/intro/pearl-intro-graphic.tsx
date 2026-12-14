@@ -7,7 +7,7 @@ import {
   VisibilityProvider,
 } from "@json-render/react-native";
 import type { Spec } from "@json-render/core";
-import { CheckIcon } from "lucide-react-native";
+import { CheckIcon } from "@/components/ui/icons";
 import Animated, { Easing, FadeInDown } from "react-native-reanimated";
 import { useCSSVariable } from "uniwind";
 

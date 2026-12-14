@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { CheckIcon, ShieldCheckIcon } from "lucide-react-native";
+import { CheckIcon, ShieldCheckIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";

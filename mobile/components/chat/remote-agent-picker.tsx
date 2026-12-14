@@ -9,7 +9,7 @@ import {
   BottomSheetModal,
   type BottomSheetModal as BottomSheetModalRef,
 } from "@expo/ui/community/bottom-sheet";
-import { BotIcon, CheckIcon } from "lucide-react-native";
+import { BotIcon, CheckIcon } from "@/components/ui/icons";
 import {
   useCallback,
   useEffect,

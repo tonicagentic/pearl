@@ -1,6 +1,6 @@
 import { View } from "react-native";
 import { router } from "expo-router";
-import { CalendarIcon } from "lucide-react-native";
+import { CalendarIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Section } from "@/components/ui/section";

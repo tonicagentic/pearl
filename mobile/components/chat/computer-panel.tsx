@@ -22,7 +22,7 @@ import {
   FolderOpenIcon,
   FolderTreeIcon,
   GlobeIcon,
-  XIcon } from "lucide-react-native";
+  XIcon } from "@/components/ui/icons";
 
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ProjectMark } from "@/components/project-mark";

@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { ChevronRightIcon } from "lucide-react-native";
+import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { CoderToolsList } from "@/components/settings/code-section";
 import { Button } from "@/components/ui/button";

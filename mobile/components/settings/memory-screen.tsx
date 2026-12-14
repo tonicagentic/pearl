@@ -5,7 +5,7 @@ import {
   NotebookPenIcon,
   PencilIcon,
   Trash2Icon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Button } from "@/components/ui/button";

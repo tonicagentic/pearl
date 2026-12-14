@@ -7,7 +7,7 @@ import {
   VisibilityProvider,
 } from "@json-render/react-native";
 import type { Spec } from "@json-render/core";
-import { ArchiveIcon, ReplyIcon } from "lucide-react-native";
+import { ArchiveIcon, ReplyIcon } from "@/components/ui/icons";
 
 import { chatRegistry } from "@/components/json-render/registry";
 import { Button } from "@/components/ui/button";

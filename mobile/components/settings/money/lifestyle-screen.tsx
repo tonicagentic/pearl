@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { CarIcon, HomeIcon, ShieldIcon } from "lucide-react-native";
+import { CarIcon, HomeIcon, ShieldIcon } from "@/components/ui/icons";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Icon } from "@/components/ui/icon";

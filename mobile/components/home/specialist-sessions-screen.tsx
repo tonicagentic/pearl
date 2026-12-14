@@ -12,7 +12,7 @@ import {
   SettingsIcon,
   SparklesIcon,
   TrashIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 

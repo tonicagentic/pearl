@@ -16,10 +16,11 @@ export const ProjectListRow = memo(function ProjectListRow({
   readonly project: ProjectDto;
   readonly href?: string;
 }) {
+  const total = project.openIssueCount + project.resolvedIssueCount;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={project.name}
+      accessibilityLabel={`${project.name}, ${total ? `${project.resolvedIssueCount} of ${total} tasks done` : "no tasks"}`}
       className="min-h-12 flex-row items-center gap-3 py-2.5 active:opacity-80"
       onPress={() =>
         router.push((href ?? drawerProjectHref(project.id)) as never)
@@ -35,6 +36,11 @@ export const ProjectListRow = memo(function ProjectListRow({
           {project.name}
         </Text>
       </View>
+      {total > 0 ? (
+        <Text variant="caption" tone="muted" className="text-right tabular-nums">
+          {project.resolvedIssueCount}/{total}
+        </Text>
+      ) : null}
       <ProjectProgressIcon
         openIssueCount={project.openIssueCount}
         resolvedIssueCount={project.resolvedIssueCount}

@@ -7,7 +7,7 @@ import {
   ListTreeIcon,
   ReceiptIcon,
   StoreIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Icon } from "@/components/ui/icon";

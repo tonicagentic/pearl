@@ -6,7 +6,7 @@ import {
   CheckCircle2Icon,
   CircleDashedIcon,
   MoreHorizontalIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import {
   ScreenChrome,
@@ -15,6 +15,8 @@ import {
 import { PropertyPill } from "@/components/projects/project-detail/shared";
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { Icon } from "@/components/ui/icon";
+import { ErrorState } from "@/components/ui/error-state";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
@@ -69,7 +71,7 @@ function TaskDetailScreenInner({
 }) {
   const goBack = useCallback(() => {
     if (returnTo?.startsWith("/")) {
-      router.replace(returnTo);
+      router.dismissTo(returnTo);
       return;
     }
     if (router.canGoBack()) router.back();
@@ -139,12 +141,10 @@ function TaskDetailScreenInner({
   const applyIssue = useCallback(
     (row: IssueDto) => {
       patchTaskCaches(row);
-      setTitle(null);
-      setDescription(null);
-      setDueDate(null);
-      setReviewDate(null);
       if (!isTempId(row.id)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+        if (row.projectId) void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+        if (row.goalId) void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
       }
     },
     [patchTaskCaches, queryClient],
@@ -380,12 +380,17 @@ function TaskDetailScreenInner({
       contentPaddingTop={0}
       actions={chromeActions}
     >
-      {issue === null && !error ? (
+      {issue === null && offline ? (
+        <ErrorState variant="offline" message="Reconnect to load this task." onBack={goBack} />
+      ) : issue === null && error ? (
+        <ErrorState message={error} onRetry={reload} onBack={goBack} />
+      ) : issue === null ? (
         <LoadingCenter />
       ) : (
         <ScrollView
           className="flex-1"
-          contentContainerClassName="gap-5 px-5 pb-28 pt-1"
+          contentContainerClassName="gap-5 px-5 pt-1"
+          contentContainerStyle={{ paddingBottom: hubListContentBottom() }}
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
         >

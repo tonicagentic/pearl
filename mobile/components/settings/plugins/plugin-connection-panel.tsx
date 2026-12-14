@@ -6,7 +6,7 @@ import {
   AlertCircleIcon,
   ExternalLinkIcon,
   RefreshCwIcon,
-} from "lucide-react-native";
+} from "@/components/ui/icons";
 
 import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
 import { Button } from "@/components/ui/button";
