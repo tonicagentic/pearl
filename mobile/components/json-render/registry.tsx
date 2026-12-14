@@ -52,7 +52,7 @@ import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
-import { Volume2Icon } from "lucide-react-native";
+import { MailIcon, Volume2Icon } from "lucide-react-native";
 import { Pressable, View, ScrollView } from "react-native";
 import { Image as RNImage } from "@/components/ui/image";
 import Svg, {
@@ -1809,14 +1809,21 @@ export const chatRegistry: ComponentRegistry = {
           : asString(element.props.threadId) };
     return (
  <View className="flex-col gap-3">
- <View className="border-border/50 flex-col gap-1 rounded-lg border px-2.5 py-2">
-          <Text variant="caption">To {draft.to}</Text>
+ <View className="border-border/50 bg-background/60 flex-col gap-2 rounded-xl border px-3 py-2.5">
+ <View className="flex-row items-center gap-2">
+ <View className="size-6 shrink-0 items-center justify-center rounded-md bg-red-500/15">
+ <Icon as={MailIcon} className="size-3.5 text-red-600 dark:text-red-400" />
+ </View>
+ <Text variant="caption" numberOfLines={1} className="min-w-0 flex-1">
+            Draft reply · To: {draft.to}
+          </Text>
+ </View>
           {draft.cc ? <Text variant="caption">Cc {draft.cc}</Text> : null}
           {draft.bcc ? <Text variant="caption">Bcc {draft.bcc}</Text> : null}
           <Text variant="body" weight="medium">
             {draft.subject}
           </Text>
- <Text variant="secondary" className="leading-relaxed">
+ <Text variant="secondary" tone="default" className="leading-relaxed opacity-85">
             {draft.body}
           </Text>
         </View>

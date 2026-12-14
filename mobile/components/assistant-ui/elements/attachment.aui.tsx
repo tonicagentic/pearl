@@ -17,7 +17,7 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { FileIcon, XIcon } from "lucide-react-native";
+import { FileIcon, FileSpreadsheetIcon, FileTextIcon, XIcon } from "lucide-react-native";
 import {
   useCallback,
   useEffect,
@@ -246,14 +246,75 @@ function AttachmentPreviewSheet({
   );
 }
 
-const AttachmentName: FC = () => (
-  <View className="aui-attachment-file bg-muted border-border h-14 max-w-40 justify-center rounded-xl border px-3">
-    <AttachmentPrimitive.Name
-      className="aui-attachment-name text-foreground text-xs"
-      numberOfLines={1}
-    />
-  </View>
-);
+function documentMetaBadge(name: string, contentType?: string) {
+  const lowerName = name.toLowerCase();
+  const lowerType = (contentType ?? "").toLowerCase();
+  if (lowerType === "application/pdf" || lowerName.endsWith(".pdf")) {
+    return {
+      kind: "PDF",
+      icon: FileTextIcon,
+      bg: "bg-red-500/15",
+      fg: "text-red-600 dark:text-red-400",
+    };
+  }
+  if (
+    lowerType.includes("csv") ||
+    lowerName.endsWith(".csv") ||
+    lowerName.endsWith(".tsv")
+  ) {
+    return {
+      kind: "CSV",
+      icon: FileSpreadsheetIcon,
+      bg: "bg-emerald-500/15",
+      fg: "text-emerald-700 dark:text-emerald-300",
+    };
+  }
+  if (lowerName.endsWith(".md") || lowerType.includes("markdown")) {
+    return {
+      kind: "Markdown",
+      icon: FileTextIcon,
+      bg: "bg-muted",
+      fg: "text-foreground/75",
+    };
+  }
+  if (lowerName.endsWith(".json") || lowerType.includes("json")) {
+    return {
+      kind: "JSON",
+      icon: FileTextIcon,
+      bg: "bg-muted",
+      fg: "text-foreground/75",
+    };
+  }
+  return {
+    kind: "Document",
+    icon: FileIcon,
+    bg: "bg-muted",
+    fg: "text-foreground/75",
+  };
+}
+
+const AttachmentName: FC = () => {
+  const meta = useAttachmentMeta();
+  const badge = documentMetaBadge(meta.name, meta.contentType);
+  return (
+    <View className="aui-attachment-file bg-card border-border/70 mb-1.5 max-w-[260px] flex-row items-center gap-2.5 rounded-2xl border px-3 py-2">
+      <View
+        className={`size-8 shrink-0 items-center justify-center rounded-lg ${badge.bg}`}
+      >
+        <Icon as={badge.icon} className={`size-4 ${badge.fg}`} />
+      </View>
+      <View className="min-w-0 shrink flex-col gap-0.5">
+        <AttachmentPrimitive.Name
+          className="aui-attachment-name text-foreground text-[13px] font-medium"
+          numberOfLines={1}
+        />
+        <Text variant="caption" numberOfLines={1}>
+          {badge.kind}
+        </Text>
+      </View>
+    </View>
+  );
+};
 
 /** Badge-only hit expansion — never cover the thumbnail preview target. */
 const removeHitSlop = { top: 6, right: 6, bottom: 6, left: 6 };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   AssistantRuntimeProvider,
@@ -7,7 +7,7 @@ import {
   type ToolCallMessagePartProps,
 } from "@assistant-ui/react-native";
 import { ChevronLeftIcon } from "lucide-react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
@@ -53,6 +53,7 @@ export default function ThreadSamplesScreen() {
     setSampleId(initialId);
   }, [initialId]);
   const sample = threadSample(sampleId);
+  const insets = useSafeAreaInsets();
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -122,43 +123,49 @@ export default function ThreadSamplesScreen() {
           ),
         }}
       />
-      {/* Solid bar so the thread list cannot steal taps from the mode chips. */}
+      {/* Single-row horizontal chip bar under the native nav header. */}
       <View
-        className="border-border/60 flex-row flex-wrap gap-2 border-b px-4 pb-3"
+        className="border-border/60 border-b"
         style={{
           backgroundColor,
-          paddingTop: 12,
+          paddingTop: Platform.OS === "ios" ? insets.top + 48 : 8,
           zIndex: 2,
           elevation: 2,
         }}
       >
-        {THREAD_SAMPLES.map((entry) => {
-          const selected = entry.id === sampleId;
-          return (
-            <Pressable
-              key={entry.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              hitSlop={8}
-              className={
-                selected
-                  ? "bg-foreground rounded-full px-3.5 py-2.5"
-                  : "bg-muted rounded-full px-3.5 py-2.5"
-              }
-              onPress={() => setSampleId(entry.id)}
-            >
-              <Text
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerClassName="flex-row items-center gap-2 px-4 pb-2.5 pt-1"
+        >
+          {THREAD_SAMPLES.map((entry) => {
+            const selected = entry.id === sampleId;
+            return (
+              <Pressable
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                hitSlop={8}
                 className={
                   selected
-                    ? "text-background text-sm font-medium"
-                    : "text-foreground text-sm font-medium"
+                    ? "bg-foreground rounded-full px-3 py-1.5"
+                    : "bg-muted rounded-full px-3 py-1.5"
                 }
+                onPress={() => setSampleId(entry.id)}
               >
-                {entry.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+                <Text
+                  className={
+                    selected
+                      ? "text-background text-xs font-medium"
+                      : "text-foreground text-xs font-medium"
+                  }
+                >
+                  {entry.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
       <TimelineDurationEventsProvider events={sample.durationEvents}>
         <AssistantRuntimeProvider runtime={runtime}>

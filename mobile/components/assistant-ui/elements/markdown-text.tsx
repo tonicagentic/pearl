@@ -241,9 +241,21 @@ class MarkdownRenderer extends Renderer {
 
   override blockquote(children: ReactNode[], styles?: ViewStyle): ReactNode {
     return (
-      <RNText key={this.getKey()} style={[{ opacity: 0.9 }, styles as TextStyle]}>
+      <View
+        key={this.getKey()}
+        style={[
+          {
+            borderRadius: 12,
+            borderWidth: 1,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            gap: 4,
+          },
+          styles,
+        ]}
+      >
         {children}
-      </RNText>
+      </View>
     );
   }
 
@@ -488,7 +500,8 @@ const useMarkdownOptions = (
         fontSize: variant === "muted" ? 13 : 14,
       },
       blockquote: {
-        opacity: 0.9,
+        ...(muted ? { backgroundColor: asColor(muted) } : null),
+        ...(border ? { borderColor: asColor(border) } : null),
       },
       hr: {},
       h1: { ...bodyText, fontWeight: "600" },

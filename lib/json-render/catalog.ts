@@ -280,6 +280,30 @@ const scoreCriterion = z.object({
   note: z.string().nullable(),
 });
 
+const actionBriefItem = z.object({
+  category: z.string(),
+  tone: z.enum(["neutral", "positive", "warning", "info"]).nullable(),
+  title: z.string(),
+  detail: z.string(),
+  meta: z.string().nullable(),
+  replyMessage: z.string().nullable(),
+});
+
+const reviewFinding = z.object({
+  severity: z.enum(["high", "medium", "low"]),
+  section: z.string().nullable(),
+  title: z.string(),
+  detail: z.string(),
+});
+
+const shortlistItem = z.object({
+  name: z.string(),
+  subtitle: z.string().nullable(),
+  badge: z.string().nullable(),
+  badgeTone: z.enum(["neutral", "positive", "warning", "info"]).nullable(),
+  note: z.string().nullable(),
+});
+
 /**
  * Shared generative-UI vocabulary for Pearl chat.
  *
@@ -1046,6 +1070,43 @@ export const chatCatalog = defineCatalog(schema, {
       description:
         "Score verdict with total/outOf pill and weighted criteria bars",
     },
+    ActionBrief: {
+      props: z.object({
+        date: z.string().nullable(),
+        heading: z.string().nullable(),
+        items: z.array(actionBriefItem).min(1).max(8),
+      }),
+      description:
+        "Prioritized cross-surface brief (morning brief, project triage, catch-up) with category pills, concise details, and optional tap-to-act follow-up prompts",
+    },
+    DocumentReview: {
+      props: z.object({
+        documentName: z.string().nullable(),
+        summary: z.string().nullable(),
+        findings: z.array(reviewFinding).min(1).max(12),
+        suggestedLanguageLabel: z.string().nullable(),
+        suggestedLanguage: z.string().nullable(),
+        followUpLabel: z.string().nullable(),
+        followUpMessage: z.string().nullable(),
+      }),
+      description:
+        "Structured review of an uploaded PDF, contract, proposal, or document: severity-coded findings (high/medium/low), optional ready-to-send redline wording with copy & follow-up actions",
+    },
+    Shortlist: {
+      props: z.object({
+        title: z.string(),
+        subtitle: z.string().nullable(),
+        items: z.array(shortlistItem).min(1).max(12),
+        totalCount: z.number().nullable(),
+        fileName: z.string().nullable(),
+        fileMeta: z.string().nullable(),
+        filePath: z.string().nullable(),
+        followUpLabel: z.string().nullable(),
+        followUpMessage: z.string().nullable(),
+      }),
+      description:
+        "Curated prospect, sponsor, vendor, or lead shortlist with fit badges, total count, optional saved CSV/workspace file receipt, and 1-tap next step",
+    },
   },
   actions: {
     reply: {
@@ -1061,9 +1122,9 @@ export const chatCatalog = defineCatalog(schema, {
 export type ChatCatalog = typeof chatCatalog;
 
 export const JSON_RENDER_CUSTOM_RULES = [
-  "Emit a UI spec for structured answers of these kinds: web/product search, location or place maps, news briefs, daily multi-story briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email messages/lists/drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
-  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, PlaceMap, NewsBrief, DailyBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
-  "For two-way % races prefer ComparisonBar; for multi-region shares use RegionChart; for a single metric series use Chart; for OWID/census use IndicatorCard. Use ComparisonCard for two options with traits and a named pick (not %). Use Timeline for past/now/future event axes (not session tool chrome). Use MathBlock for worked expression steps; ScoreBreakdown for rubric verdicts. Use Model3D for https GLB/glTF; WebPreview for sandboxed https live previews. Use ChessBoard for FEN; TerminalBlock for command output; AudioPlayback for https audio. Keep 1–2 sentences of prose outside the fence.",
+  "Emit a UI spec for structured answers of these kinds: web/product search, location or place maps, news briefs, daily multi-story briefs, cross-surface morning/action briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email messages/lists/drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, document/contract reviews, prospect/vendor shortlists, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
+  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, PlaceMap, NewsBrief, DailyBrief, ActionBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, DocumentReview, Shortlist, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
+  "For two-way % races prefer ComparisonBar; for multi-region shares use RegionChart; for a single metric series use Chart; for OWID/census use IndicatorCard. Use ActionBrief for prioritized daily/morning catch-ups across mail, calendar, projects, or GitHub (use DailyBrief for news headlines). Use DocumentReview when analyzing contracts, agreements, or PDFs with flagged clauses/issues and redline wording. Use Shortlist for prospect, sponsor, vendor, or curated lead lists instead of wide tables. Use ComparisonCard for two options with traits and a named pick (not %). Use Timeline for past/now/future event axes (not session tool chrome). Use MathBlock for worked expression steps; ScoreBreakdown for rubric verdicts. Use Model3D for https GLB/glTF; WebPreview for sandboxed https live previews. Use ChessBoard for FEN; TerminalBlock for command output; AudioPlayback for https audio. Keep 1–2 sentences of prose outside the fence.",
   "After search_gmail_threads emit EmailList (not SearchResults). After get_gmail_thread or get_gmail_message emit EmailMessage. Use EmailDraft for compose; EmailBatch for archive/mark-read proposals.",
   "EmailDraft, EmailBatch, EmailMessage (Draft reply), CreateEvent, Booking, and GoalDefinition include built-in confirm buttons that reply with tool-ready messages. When the user sends those confirmations, call create_gmail_draft / send_gmail_message / apply_mail_batch, the calendar create path, or create_goal immediately with the stated params (approvals still apply). Use GoalList for “what am I working toward?” after list_goals.",
   "EnvVarList must list variable NAMES only — never values, secrets, or connection strings. NeonBranch.endpointHost is a hostname only.",

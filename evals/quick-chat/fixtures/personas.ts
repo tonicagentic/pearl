@@ -10,6 +10,14 @@ import {
   DEFAULT_QUICK_FIXTURE_STATE,
   type QuickFixtureState,
 } from "./tools.ts";
+import {
+  DEMO_PROFILES,
+  DEVON_PROFILE,
+  ELENA_PROFILE,
+  HANNAH_PROFILE,
+  MARCUS_PROFILE,
+  type DemoProfile,
+} from "../../../lib/demo/profiles.ts";
 
 /** Brand-new user: zero memories, zero connected OAuth/Apple sources, empty workspace. */
 export const NEW_DISCONNECTED_USER: Partial<QuickFixtureState> = {
@@ -217,3 +225,116 @@ export const SELF_REFLECTION_USER: Partial<QuickFixtureState> = {
     preferences: ["direct feedback"],
   },
 };
+
+/**
+ * Convert a canonical `DemoProfile` from `lib/demo/profiles.ts` into a
+ * composable `QuickFixtureState` overlay for quick-chat evals.
+ */
+export function toQuickFixturePersona(
+  demo: DemoProfile,
+): Partial<QuickFixtureState> {
+  const gmailConn = demo.connections.find((c) => c.id === "gmail");
+  const githubConn = demo.connections.find((c) => c.id === "github");
+  const vercelConn = demo.connections.find((c) => c.id === "vercel");
+  const gcalConn = demo.connections.find((c) => c.id === "google-calendar");
+  const appleCalConn = demo.connections.find((c) => c.id === "apple-calendar");
+
+  return {
+    profile: {
+      name: demo.user.fullName,
+      homeCity: demo.user.homeCity,
+      timezone: demo.user.timezone,
+      preferences: demo.user.planPreferences
+        ? [demo.user.planPreferences]
+        : [],
+    },
+    memories: [...demo.user.memories],
+    mailConnected: Boolean(gmailConn?.connected),
+    mailAccounts: gmailConn?.connected
+      ? [
+          {
+            id: `mb-${demo.id}-primary`,
+            emailLabel: gmailConn.accountLabel ?? demo.user.email,
+            nickname: "Primary",
+          },
+        ]
+      : [],
+    calendarConnected: Boolean(gcalConn?.connected),
+    appleCalendarEnabled: Boolean(appleCalConn?.connected),
+    githubConnected: Boolean(githubConn?.connected),
+    githubRepos: demo.coderJob
+      ? [
+          {
+            fullName: `${demo.coderJob.repoOwner}/${demo.coderJob.repoName}`,
+            description: demo.projects[0]?.instructions ?? demo.roleSummary,
+            defaultBranch: demo.coderJob.defaultBranch,
+            private: true,
+          },
+        ]
+      : [],
+    githubPrs: demo.coderJob
+      ? {
+          [`${demo.coderJob.repoOwner}/${demo.coderJob.repoName}#${demo.coderJob.prNumber}`]:
+            {
+              title: demo.coderJob.prTitle,
+              state: "open",
+              draft: demo.coderJob.prDraft,
+              body: demo.coderJob.summary,
+            },
+        }
+      : {},
+    vercelConnected: Boolean(vercelConn?.connected),
+    financesConnected: demo.finances.connected,
+    projects: demo.projects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      priority: p.priority,
+      targetDate: p.targetDate,
+      openIssueCount: p.openIssueCount,
+    })),
+    goals: demo.goals.map((g) => ({
+      id: g.id,
+      title: g.title,
+      status: g.status,
+      targetDate: g.targetDate,
+      notes: g.notes,
+      projectId: g.projectId,
+      projectName: g.projectName,
+    })),
+    wikiPages: demo.wikiPages.map((w) => ({
+      id: w.id,
+      title: w.title,
+      parentId: w.parentId,
+      markdown: w.markdown,
+    })),
+    automations: demo.backgroundJobs
+      .filter((j) => Boolean(j.scheduleSummary))
+      .map((j) => ({
+        id: j.id,
+        name: j.title,
+        enabled: true,
+        triggerKind: "schedule",
+        scheduleSummary: j.scheduleSummary!,
+        timezone: demo.user.timezone,
+      })),
+  };
+}
+
+/** Coherent indie creator + solo founder (Elena Vasquez / Fieldnote) — canonical App Store & full-stack demo persona. */
+export const INDIE_FOUNDER_USER: Partial<QuickFixtureState> =
+  toQuickFixturePersona(ELENA_PROFILE);
+
+/** Coherent independent creator & newsletter publisher (Devon Morales) — prospecting, contracts, zero code. */
+export const CREATOR_INDEPENDENT_USER: Partial<QuickFixtureState> =
+  toQuickFixturePersona(DEVON_PROFILE);
+
+/** Coherent staff platform engineer (Marcus Okafor / Lattice) — heavy coder/GitHub/CI persona. */
+export const STAFF_ENGINEER_USER: Partial<QuickFixtureState> =
+  toQuickFixturePersona(MARCUS_PROFILE);
+
+/** Coherent non-developer household & studio ops persona (Hannah Park / Park Studio). */
+export const HOUSEHOLD_OPS_USER: Partial<QuickFixtureState> =
+  toQuickFixturePersona(HANNAH_PROFILE);
+
+export { DEMO_PROFILES };

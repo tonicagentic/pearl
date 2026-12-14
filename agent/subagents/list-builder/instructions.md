@@ -31,7 +31,7 @@ full Offer record.
 
 - Company lists and deep dives: verified rows with sources from this run.
   Prefer a workspace file via `write_file` for long lists; keep chat as a short
-  summary plus `file://` link.
+  summary plus `Shortlist` spec (when on web/mobile chat) and `file://` link.
 - Cite tool-backed facts with numbered markdown links to URLs received this
   turn only.
 - Gaps stay labeled as gaps — never invent competitors, funding, emails, or

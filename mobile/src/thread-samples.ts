@@ -86,7 +86,13 @@ export type ThreadSampleId =
   | "answer-timeline"
   | "answer-comparison"
   | "answer-math"
-  | "answer-score";
+  | "answer-score"
+  | "answer-action-brief"
+  | "answer-document-review"
+  | "answer-shortlist"
+  | "showcase-talk-through"
+  | "showcase-contract-pdf"
+  | "showcase-inbox-approval";
 
 export type ThreadSampleGroup = "default" | "answer";
 
@@ -771,6 +777,215 @@ const fileCanvas: ThreadSample = {
   ],
 };
 
+const TALK_THROUGH_TURN_ID = "sample-showcase-talk-through";
+const showcaseTalkThrough: ThreadSample = {
+  id: "showcase-talk-through",
+  label: "Talk it through",
+  durationEvents: durationEvents(TALK_THROUGH_TURN_ID, "2026-12-13T15:00:08.000Z"),
+  messages: [
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "A brand offered $12k for 2 newsletter issues + 12-month paid ad usage rights. Should I counter or pass?",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      status: { type: "complete", reason: "stop" },
+      content: [
+        {
+          type: "text",
+          text: [
+            "The base fee matches your rate card, but 12-month paid ad usage is usually priced separately at 1.5–2× the placement fee.",
+            "",
+            "- **Usage rights** — 12 months of paid whitelisting keeps your name in ad feeds long after the issue ships.",
+            "- **Opportunity cost** — Category exclusivity locks you out of higher-fit Q1/Q2 tech briefs in your Pipeline.",
+            "- **Runway upside** — Covers two full months of studio overhead if scoped cleanly to 90-day usage.",
+            "",
+            "> **Suggested counter**  \n> Counter at **$18k with 90-day paid usage** — or keep **$12k for organic newsletter placement only**.",
+            "",
+            "Do you want the cash locked in for Q1 runway, or would you rather keep the February slot open for a stronger brand fit?",
+          ].join("\n"),
+        },
+      ],
+      metadata: { custom: { turnId: TALK_THROUGH_TURN_ID } },
+    },
+  ],
+};
+
+const CONTRACT_PDF_TURN_ID = "sample-showcase-contract-pdf";
+const showcaseContractPdf: ThreadSample = {
+  id: "showcase-contract-pdf",
+  label: "Contract PDF review",
+  durationEvents: durationEvents(CONTRACT_PDF_TURN_ID, "2026-12-13T15:05:11.000Z"),
+  messages: [
+    {
+      role: "user",
+      attachments: [
+        {
+          id: "att-kanso-q1-pdf",
+          type: "document",
+          name: "Kanso_Sponsor_Agreement_Q1.pdf",
+          contentType: "application/pdf",
+          status: { type: "complete" },
+          content: [
+            {
+              type: "text",
+              text: "Kanso Sponsor Agreement Q1 (4 pages, 184 KB). §4.2 perpetual paid usage; §6.1 Net-60 payment; §8.3 6-month productivity software exclusivity.",
+            },
+          ],
+        },
+      ],
+      content: [
+        {
+          type: "text",
+          text: "Flag anything risky in this sponsorship contract and draft redlines.",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      status: { type: "complete", reason: "stop" },
+      content: [
+        {
+          type: "text",
+          text: [
+            "Analyzed all 4 pages against your standard rate card.",
+            "",
+            "```spec",
+            JSON.stringify({ op: "add", path: "/root", value: "card" }),
+            JSON.stringify({
+              op: "add",
+              path: "/elements/card",
+              value: {
+                type: "Card",
+                props: { title: null, description: null },
+                children: ["review"],
+              },
+            }),
+            JSON.stringify({
+              op: "add",
+              path: "/elements/review",
+              value: {
+                type: "DocumentReview",
+                props: {
+                  documentName: "Kanso_Sponsor_Agreement_Q1.pdf · 4 pages",
+                  summary: "3 clauses to redline",
+                  findings: [
+                    {
+                      severity: "high",
+                      section: "§4.2",
+                      title: "Perpetual paid ad usage",
+                      detail:
+                        "Grants paid-media rights forever with no renewal fee. Cap at 90 days.",
+                    },
+                    {
+                      severity: "medium",
+                      section: "§6.1",
+                      title: "Net-60 payment terms",
+                      detail:
+                        "Your standard terms are 50% on signature, balance Net-15.",
+                    },
+                    {
+                      severity: "medium",
+                      section: "§8.3",
+                      title: "Broad software exclusivity",
+                      detail:
+                        "Blocks all productivity sponsors for 6 mo. Narrow to 30 days.",
+                    },
+                  ],
+                  suggestedLanguageLabel: "Ready-to-send redline language",
+                  suggestedLanguage:
+                    "Usage is limited to organic channels plus 90 days of paid promotion. Payment is 50% on signature, 50% Net-15.",
+                  followUpLabel: "Draft redline email",
+                  followUpMessage:
+                    "Draft a polite email to Kanso with these redlines.",
+                },
+              },
+            }),
+            "```",
+          ].join("\n"),
+        },
+      ],
+      metadata: { custom: { turnId: CONTRACT_PDF_TURN_ID } },
+    },
+  ],
+};
+
+const INBOX_APPROVAL_TURN_ID = "sample-showcase-inbox-approval";
+const showcaseInboxApproval: ThreadSample = {
+  id: "showcase-inbox-approval",
+  label: "Inbox approval",
+  durationEvents: durationEvents(INBOX_APPROVAL_TURN_ID, "2026-12-13T15:10:09.000Z"),
+  waitingAction: {
+    kind: "approval",
+    title: "Save 1 Gmail draft & archive 9 newsletters",
+    prompt: "Save 1 Gmail draft & archive 9 newsletters",
+    detail:
+      "Nothing is sent or archived without your approval. You can review the draft before sending.",
+    options: [
+      { id: "allow", label: "Allow" },
+      { id: "deny", label: "Deny" },
+    ],
+  },
+  messages: [
+    {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "Triage my unread Gmail, archive newsletters, and draft replies for anything urgent.",
+        },
+      ],
+    },
+    {
+      role: "assistant",
+      status: { type: "complete", reason: "stop" },
+      content: [
+        {
+          type: "text",
+          text: [
+            "Checked 14 unread threads — queued 9 promos to archive and drafted a reply for Sara in your voice:",
+            "",
+            "```spec",
+            JSON.stringify({ op: "add", path: "/root", value: "card" }),
+            JSON.stringify({
+              op: "add",
+              path: "/elements/card",
+              value: {
+                type: "Card",
+                props: { title: null, description: null },
+                children: ["draft"],
+              },
+            }),
+            JSON.stringify({
+              op: "add",
+              path: "/elements/draft",
+              value: {
+                type: "EmailDraft",
+                props: {
+                  to: "sara@calmtools.co",
+                  cc: null,
+                  bcc: null,
+                  subject: "Re: Field Notes × Calm Tools feature",
+                  body: "Hi Sara — thanks for featuring Fieldnote! Attached are two fresh v1.8 shots showing offline sync and our new daily log. Happy to hop on a quick call Thursday if helpful.",
+                  accountId: "elena-work",
+                  threadId: "thr_calmtools_42",
+                },
+              },
+            }),
+            "```",
+          ].join("\n"),
+        },
+      ],
+      metadata: { custom: { turnId: INBOX_APPROVAL_TURN_ID } },
+    },
+  ],
+};
+
 /** Blank thread for new-chat composer / keyboard seed checks. */
 const empty: ThreadSample = {
   id: "empty",
@@ -791,6 +1006,9 @@ export const THREAD_SAMPLES: readonly ThreadSample[] = [
   mixed,
   imagine,
   fileCanvas,
+  showcaseTalkThrough,
+  showcaseContractPdf,
+  showcaseInboxApproval,
   ...IMPORTED_THREAD_SAMPLES,
   ...(ANSWER_THREAD_SAMPLES as readonly ThreadSample[]),
 ];

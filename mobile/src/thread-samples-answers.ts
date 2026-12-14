@@ -72,7 +72,10 @@ export type AnswerThreadSample = {
     | "answer-timeline"
     | "answer-comparison"
     | "answer-math"
-    | "answer-score";
+    | "answer-score"
+    | "answer-action-brief"
+    | "answer-document-review"
+    | "answer-shortlist";
   readonly label: string;
   readonly group: "answer";
   readonly messages: readonly AnswerMessage[];
@@ -2361,6 +2364,163 @@ export const ANSWER_THREAD_SAMPLES: readonly AnswerThreadSample[] = [
               note: null,
             },
           ],
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-action-brief",
+    "Action brief",
+    "What needs my attention today before the newsletter & v1.8 drop?",
+    "Good morning, Elena — three things to wrap up today before publishing:",
+    "card",
+    {
+      card: {
+        type: "Card",
+        props: { title: null, description: null },
+        children: ["brief"],
+      },
+      brief: {
+        type: "ActionBrief",
+        props: {
+          date: "Today · Dec 13",
+          heading: "Morning brief",
+          items: [
+            {
+              category: "Contract",
+              tone: "warning",
+              title: "Kanso Q1 sponsor redlines",
+              detail:
+                "Flagged perpetual ad usage & Net-60 terms; reply due by 5 PM.",
+              meta: "5 PM",
+              replyMessage: "Draft the Kanso redline reply email",
+            },
+            {
+              category: "Calendar",
+              tone: "info",
+              title: "2:00 PM · TestFlight check-in",
+              detail:
+                "Open morning until 2 PM — cleanest window for newsletter edits.",
+              meta: "2:00 PM",
+              replyMessage: null,
+            },
+            {
+              category: "GitHub",
+              tone: "positive",
+              title: "PR #142 offline dedupe ready",
+              detail:
+                "14 sync tests passing and Vercel preview build is live.",
+              meta: "PR #142",
+              replyMessage: "Walk me through PR #142",
+            },
+          ],
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-document-review",
+    "Document review",
+    "Flag anything risky in Kanso_Sponsor_Agreement_Q1.pdf and draft redlines.",
+    "Reviewed all 4 pages against your standard creator rate card.",
+    "card",
+    {
+      card: {
+        type: "Card",
+        props: { title: null, description: null },
+        children: ["review"],
+      },
+      review: {
+        type: "DocumentReview",
+        props: {
+          documentName: "Kanso_Sponsor_Agreement_Q1.pdf · 4 pages",
+          summary: "3 clauses to redline",
+          findings: [
+            {
+              severity: "high",
+              section: "§4.2",
+              title: "Perpetual paid ad usage",
+              detail:
+                "Grants paid-media rights forever with no renewal fee. Cap at 90 days.",
+            },
+            {
+              severity: "medium",
+              section: "§6.1",
+              title: "Net-60 payment terms",
+              detail: "Your standard terms are 50% on signature, balance Net-15.",
+            },
+            {
+              severity: "medium",
+              section: "§8.3",
+              title: "Broad software exclusivity",
+              detail:
+                "Blocks all productivity sponsors for 6 mo. Narrow to 30 days.",
+            },
+          ],
+          suggestedLanguageLabel: "Ready-to-send redline language",
+          suggestedLanguage:
+            "Usage is limited to organic channels plus 90 days of paid promotion. Payment is 50% on signature, 50% Net-15.",
+          followUpLabel: "Draft redline email",
+          followUpMessage:
+            "Draft a polite email to Kanso with these redlines.",
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-shortlist",
+    "Shortlist",
+    "Find 18 design-forward brands sponsoring independent newsletters, verify marketing leads, and save a shortlist.",
+    "Saved all 18 verified leads to Field Notes Studio. Here are the top matches:",
+    "card",
+    {
+      card: {
+        type: "Card",
+        props: { title: null, description: null },
+        children: ["list"],
+      },
+      list: {
+        type: "Shortlist",
+        props: {
+          title: "Sponsor prospect shortlist",
+          subtitle: "list-builder · 1m 14s",
+          totalCount: 18,
+          items: [
+            {
+              name: "Linear",
+              subtitle: "Claire Sato · claire@linear.example",
+              badge: "High fit",
+              badgeTone: "positive",
+              note: null,
+            },
+            {
+              name: "Raycast",
+              subtitle: "Henrik Lind · henrik@raycast.example",
+              badge: "High fit",
+              badgeTone: "positive",
+              note: null,
+            },
+            {
+              name: "Readwise",
+              subtitle: "Nadia Park · nadia@readwise.example",
+              badge: "High fit",
+              badgeTone: "positive",
+              note: null,
+            },
+            {
+              name: "Framer",
+              subtitle: "Tomás Vega · tomas@framer.example",
+              badge: "Strong",
+              badgeTone: "warning",
+              note: null,
+            },
+          ],
+          fileName: "Q1_Sponsor_Prospects.csv",
+          fileMeta: "18 verified contacts · Saved to Field Notes Studio",
+          filePath: "projects/field-notes/Q1_Sponsor_Prospects.csv",
+          followUpLabel: "Draft pitches for top 4",
+          followUpMessage:
+            "Draft tailored outreach pitches for Linear, Raycast, Readwise, and Framer.",
         },
       },
     },

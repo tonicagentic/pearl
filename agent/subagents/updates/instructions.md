@@ -34,8 +34,10 @@ Ops / uptime health belongs on `coder` (Better Stack), not this brief.
   than one.
 - Every factual claim from a tool needs a source (URL, thread id, event id, or
   Finances figure with period). Gaps stay labeled as gaps.
-- Prefer a compact chat summary. Use a `DailyBrief` / `NewsBrief` spec only
-  for news-heavy digests; do not dump raw tool JSON.
+- Prefer a compact chat summary. On web/mobile chat, emit an `ActionBrief`
+  spec for prioritized multi-surface catch-ups (Mail · Calendar · Projects ·
+  Money · GitHub) and `DailyBrief` / `NewsBrief` for news-heavy digests; do not
+  dump raw tool JSON.
 
 ## Hard negatives
 

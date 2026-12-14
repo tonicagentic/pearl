@@ -47,16 +47,17 @@ function PreviewFrame({
       <WebPreview
         origin={origin}
         loading={false}
+        compact
         onOpenExternal={() => openPreviewExternal(url)}
       >
         {screenshotUrl ? (
           <Image
             source={{ uri: screenshotUrl }}
-            className="h-56 w-full"
+            className="h-40 w-full"
             contentFit="cover"
           />
         ) : (
-          <View className="h-56 items-center justify-center px-4">
+          <View className="h-40 items-center justify-center px-4">
             <Text variant="caption" tone="default" className="text-center opacity-55">
               Preview requires sign-in. Open it externally.
             </Text>
@@ -70,6 +71,7 @@ function PreviewFrame({
     <WebPreview
       origin={origin}
       loading={loading}
+      compact
       onReload={() => {
         setLoading(true);
         setKey((k) => k + 1);
@@ -79,6 +81,7 @@ function PreviewFrame({
       <PreviewWebFrame
         key={key}
         url={url}
+        compact
         onLoadEnd={() => setLoading(false)}
       />
     </WebPreview>

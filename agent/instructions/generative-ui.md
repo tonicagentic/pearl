@@ -31,6 +31,9 @@ Catalog components (props):
 - `Table`: `{ columns: string[], rows: string[][] }`
 - `Image`: `{ src: string, alt?: string }`
 - `Button`: `{ label: string, variant?: "default"|"secondary"|"outline" }`
+- `ActionBrief`: prioritized daily or cross-surface catch-up (`items` with `category`, `tone`, `title`, `detail`, optional `meta` and 1-tap `replyMessage`)
+- `DocumentReview`: PDF/contract/proposal review (`summary`, `findings` with `severity: "high"|"medium"|"low"`, optional `section`, plus optional `suggestedLanguage` and `followUpLabel`/`followUpMessage`)
+- `Shortlist`: curated prospect, sponsor, vendor, or lead shortlist (`title`, `items` with `name`, `subtitle`, `badge`, `badgeTone`, optional `totalCount`, `fileName`/`fileMeta`/`filePath`, and 1-tap follow-up)
 
 ## Gmail
 

@@ -40,6 +40,7 @@ export function WebPreview({
   onOpenExternal,
   children,
   className,
+  compact = false,
 }: {
   readonly origin: string;
   readonly loading: boolean;
@@ -47,7 +48,9 @@ export function WebPreview({
   readonly onOpenExternal?: () => void;
   readonly children: ReactNode;
   readonly className?: string;
+  readonly compact?: boolean;
 }) {
+  const heightClass = compact ? "min-h-40" : "min-h-56";
   return (
     <View className={cn(paper, "w-full overflow-hidden rounded-2xl", className)}>
       <View className="flex-row items-center gap-1.5 border-b border-border/60 px-2 py-1.5">
@@ -76,8 +79,8 @@ export function WebPreview({
           <Icon as={ExternalLinkIcon} className="size-3.5 text-foreground/45" />
         </Pressable>
       </View>
-      <View className="relative min-h-56 w-full">
-        <View className={cn("min-h-56 w-full", loading && "opacity-0")}>{children}</View>
+      <View className={cn("relative w-full", heightClass)}>
+        <View className={cn("w-full", heightClass, loading && "opacity-0")}>{children}</View>
         {loading ? (
           <View className="absolute inset-0 items-center justify-center">
             <ActivityIndicator />
@@ -94,14 +97,17 @@ export function WebPreview({
 export function PreviewWebFrame({
   url,
   onLoadEnd,
+  compact = false,
 }: {
   readonly url: string;
   readonly onLoadEnd?: () => void;
+  readonly compact?: boolean;
 }) {
+  const height = compact ? 160 : 224;
   const WebView = useMemo(() => loadWebView(), []);
   if (!WebView) {
     return (
-      <View className="h-56 items-center justify-center px-4">
+      <View style={{ height }} className="items-center justify-center px-4">
         <Text variant="caption" tone="default" className="text-center opacity-55">
           Preview unavailable on this build. Open it externally.
         </Text>
@@ -111,7 +117,7 @@ export function PreviewWebFrame({
   return (
     <WebView
       source={{ uri: url }}
-      style={{ height: 224, width: "100%" }}
+      style={{ height, width: "100%" }}
       originWhitelist={["https://*", "http://*"]}
       setSupportMultipleWindows={false}
       onLoadEnd={onLoadEnd}

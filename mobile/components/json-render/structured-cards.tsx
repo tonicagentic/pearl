@@ -10,10 +10,19 @@ import {
   PreviewWebFrame,
   WebPreview,
 } from "@/components/assistant-ui/elements/web-preview";
+import { useActions } from "@json-render/react-native";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import { CheckIcon, MinusIcon } from "lucide-react-native";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  FileSpreadsheetIcon,
+  MinusIcon,
+} from "lucide-react-native";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import {
   Linking,
@@ -534,6 +543,507 @@ export const structuredMobileCards = {
             );
           })}
         </View>
+      </View>
+    );
+  },
+
+  ActionBrief: ({
+    element,
+  }: {
+    element: { props: Record<string, unknown> };
+  }) => {
+    const actions = useActions();
+    const date = element.props.date == null ? null : asString(element.props.date);
+    const heading =
+      element.props.heading == null ? null : asString(element.props.heading);
+    const items = asObjectArray(element.props.items).map((item) => ({
+      category: asString(item.category),
+      tone:
+        item.tone === "positive" ||
+        item.tone === "warning" ||
+        item.tone === "info"
+          ? item.tone
+          : "neutral",
+      title: asString(item.title),
+      detail: asString(item.detail),
+      meta: item.meta == null ? null : asString(item.meta),
+      replyMessage:
+        item.replyMessage == null ? null : asString(item.replyMessage),
+    }));
+
+    return (
+      <View className="flex-col gap-2.5">
+        {heading || date ? (
+          <View className="flex-row items-baseline justify-between gap-2">
+            {heading ? (
+              <Text variant="body" weight="medium" className="flex-1">
+                {heading}
+              </Text>
+            ) : null}
+            {date ? <Text variant="caption">{date}</Text> : null}
+          </View>
+        ) : null}
+        <View className="flex-col gap-2">
+          {items.map((item, index) => {
+            const pillBg =
+              item.tone === "positive"
+                ? "bg-emerald-500/15"
+                : item.tone === "warning"
+                  ? "bg-amber-500/15"
+                  : item.tone === "info"
+                    ? "bg-blue-500/15"
+                    : "bg-muted";
+            const pillText =
+              item.tone === "positive"
+                ? "text-emerald-700 dark:text-emerald-300"
+                : item.tone === "warning"
+                  ? "text-amber-800 dark:text-amber-200"
+                  : item.tone === "info"
+                    ? "text-blue-700 dark:text-blue-300"
+                    : undefined;
+            const content = (
+              <View className="border-border/50 bg-background/60 flex-col gap-1.5 rounded-xl border px-3 py-2.5">
+                <View className="flex-row items-center gap-2">
+                  <View className={cn("rounded-md px-1.5 py-0.5", pillBg)}>
+                    <Text
+                      variant="caption"
+                      weight="medium"
+                      tone={item.tone === "neutral" ? "muted" : "default"}
+                      className={cn("text-[11px]", pillText)}
+                    >
+                      {item.category}
+                    </Text>
+                  </View>
+                  <Text
+                    variant="secondary"
+                    weight="medium"
+                    tone="default"
+                    numberOfLines={2}
+                    className="min-w-0 flex-1"
+                  >
+                    {item.title}
+                  </Text>
+                  {item.meta ? (
+                    <Text variant="caption" className="shrink-0">
+                      {item.meta}
+                    </Text>
+                  ) : null}
+                  {item.replyMessage ? (
+                    <Icon
+                      as={ChevronRightIcon}
+                      className="text-muted-foreground size-3.5 shrink-0"
+                    />
+                  ) : null}
+                </View>
+                <Text variant="caption" className="leading-relaxed">
+                  {item.detail}
+                </Text>
+              </View>
+            );
+            if (!item.replyMessage) {
+              return <View key={`${item.title}-${index}`}>{content}</View>;
+            }
+            return (
+              <Pressable
+                key={`${item.title}-${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.category}: ${item.title}`}
+                onPress={() =>
+                  void actions.execute({
+                    action: "reply",
+                    params: { message: item.replyMessage! },
+                  })
+                }
+                className="active:opacity-80"
+              >
+                {content}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    );
+  },
+
+  DocumentReview: ({
+    element,
+  }: {
+    element: { props: Record<string, unknown> };
+  }) => {
+    const actions = useActions();
+    const [copied, setCopied] = useState(false);
+    const documentName =
+      element.props.documentName == null
+        ? null
+        : asString(element.props.documentName);
+    const summary =
+      element.props.summary == null ? null : asString(element.props.summary);
+    const findings = asObjectArray(element.props.findings).map((item) => ({
+      severity:
+        item.severity === "high" || item.severity === "medium"
+          ? item.severity
+          : ("low" as const),
+      section: item.section == null ? null : asString(item.section),
+      title: asString(item.title),
+      detail: asString(item.detail),
+    }));
+    const suggestedLanguageLabel =
+      element.props.suggestedLanguageLabel == null
+        ? "Suggested language"
+        : asString(element.props.suggestedLanguageLabel);
+    const suggestedLanguage =
+      element.props.suggestedLanguage == null
+        ? null
+        : asString(element.props.suggestedLanguage);
+    const followUpLabel =
+      element.props.followUpLabel == null
+        ? null
+        : asString(element.props.followUpLabel);
+    const followUpMessage =
+      element.props.followUpMessage == null
+        ? null
+        : asString(element.props.followUpMessage);
+
+    const highCount = findings.filter((f) => f.severity === "high").length;
+    const medCount = findings.filter((f) => f.severity === "medium").length;
+    const lowCount = findings.filter((f) => f.severity === "low").length;
+    const tally = [
+      highCount > 0 ? `${highCount} high` : null,
+      medCount > 0 ? `${medCount} medium` : null,
+      lowCount > 0 ? `${lowCount} low` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    const copySuggested = () => {
+      if (!suggestedLanguage) return;
+      void Clipboard.setStringAsync(suggestedLanguage);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => {},
+      );
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    };
+
+    return (
+      <View className="flex-col gap-3">
+        <View className="flex-row items-baseline justify-between gap-2">
+          <View className="min-w-0 flex-1 flex-col gap-0.5">
+            <Text variant="body" weight="medium">
+              {summary || `${findings.length} items flagged`}
+            </Text>
+            {documentName ? (
+              <Text variant="caption" numberOfLines={1}>
+                {documentName}
+              </Text>
+            ) : null}
+          </View>
+          {tally ? (
+            <Text variant="caption" className="shrink-0">
+              {tally}
+            </Text>
+          ) : null}
+        </View>
+        <View className="flex-col">
+          {findings.map((finding, index) => {
+            const badgeBg =
+              finding.severity === "high"
+                ? "bg-red-500/15"
+                : finding.severity === "medium"
+                  ? "bg-amber-500/15"
+                  : "bg-muted";
+            const badgeText =
+              finding.severity === "high"
+                ? "text-red-700 dark:text-red-300"
+                : finding.severity === "medium"
+                  ? "text-amber-800 dark:text-amber-200"
+                  : undefined;
+            const badgeLabel =
+              finding.severity === "high"
+                ? "HIGH"
+                : finding.severity === "medium"
+                  ? "MED"
+                  : "LOW";
+            return (
+              <View
+                key={`${finding.section ?? ""}-${finding.title}-${index}`}
+                className={cn(
+                  "flex-col gap-1 py-2.5",
+                  index > 0 && "border-border/50 border-t",
+                )}
+              >
+                <View className="flex-row items-center gap-2">
+                  <View className={cn("rounded px-1.5 py-0.5", badgeBg)}>
+                    <Text
+                      variant="caption"
+                      weight="semibold"
+                      tone={finding.severity === "low" ? "muted" : "default"}
+                      className={cn("text-[10px] tracking-wide", badgeText)}
+                    >
+                      {badgeLabel}
+                    </Text>
+                  </View>
+                  <Text
+                    variant="secondary"
+                    weight="medium"
+                    tone="default"
+                    className="min-w-0 flex-1"
+                  >
+                    {finding.section
+                      ? `${finding.section} · ${finding.title}`
+                      : finding.title}
+                  </Text>
+                </View>
+                <Text variant="caption" className="leading-relaxed">
+                  {finding.detail}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+        {suggestedLanguage ? (
+          <View className="bg-muted/60 border-border/50 flex-col gap-2 rounded-xl border px-3 py-2.5">
+            <View className="flex-row items-center justify-between gap-2">
+              <Text variant="caption" weight="medium">
+                {suggestedLanguageLabel}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Copy suggested language"
+                onPress={copySuggested}
+                className="flex-row items-center gap-1 rounded-full px-2 py-0.5 active:opacity-70"
+              >
+                <Icon
+                  as={copied ? CheckIcon : CopyIcon}
+                  className="text-muted-foreground size-3"
+                />
+                <Text variant="caption" weight="medium">
+                  {copied ? "Copied" : "Copy"}
+                </Text>
+              </Pressable>
+            </View>
+            <Text
+              variant="secondary"
+              tone="default"
+              selectable
+              className="leading-relaxed"
+            >
+              “{suggestedLanguage}”
+            </Text>
+          </View>
+        ) : null}
+        {followUpLabel && followUpMessage ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              void actions.execute({
+                action: "reply",
+                params: { message: followUpMessage },
+              })
+            }
+            className="bg-primary self-start rounded-full px-3.5 py-2 active:opacity-80"
+          >
+            <Text
+              variant="secondary"
+              weight="medium"
+              className="text-primary-foreground"
+            >
+              {followUpLabel}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  },
+
+  Shortlist: ({
+    element,
+  }: {
+    element: { props: Record<string, unknown> };
+  }) => {
+    const actions = useActions();
+    const title = asString(element.props.title);
+    const subtitle =
+      element.props.subtitle == null ? null : asString(element.props.subtitle);
+    const items = asObjectArray(element.props.items).map((item) => ({
+      name: asString(item.name),
+      subtitle: item.subtitle == null ? null : asString(item.subtitle),
+      badge: item.badge == null ? null : asString(item.badge),
+      badgeTone:
+        item.badgeTone === "positive" ||
+        item.badgeTone === "warning" ||
+        item.badgeTone === "info"
+          ? item.badgeTone
+          : "neutral",
+      note: item.note == null ? null : asString(item.note),
+    }));
+    const totalCount =
+      element.props.totalCount == null
+        ? null
+        : asNumber(element.props.totalCount);
+    const remaining =
+      totalCount != null && totalCount > items.length
+        ? totalCount - items.length
+        : 0;
+    const fileName =
+      element.props.fileName == null ? null : asString(element.props.fileName);
+    const fileMeta =
+      element.props.fileMeta == null ? null : asString(element.props.fileMeta);
+    const filePath =
+      element.props.filePath == null ? null : asString(element.props.filePath);
+    const followUpLabel =
+      element.props.followUpLabel == null
+        ? null
+        : asString(element.props.followUpLabel);
+    const followUpMessage =
+      element.props.followUpMessage == null
+        ? null
+        : asString(element.props.followUpMessage);
+
+    return (
+      <View className="flex-col gap-3">
+        <View className="flex-row items-baseline justify-between gap-2">
+          <Text variant="body" weight="medium" className="min-w-0 flex-1">
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text variant="caption" className="shrink-0">
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+        <View className="flex-col">
+          {items.map((item, index) => {
+            const pillBg =
+              item.badgeTone === "positive"
+                ? "bg-emerald-500/15"
+                : item.badgeTone === "warning"
+                  ? "bg-amber-500/15"
+                  : item.badgeTone === "info"
+                    ? "bg-blue-500/15"
+                    : "bg-muted";
+            const pillText =
+              item.badgeTone === "positive"
+                ? "text-emerald-700 dark:text-emerald-300"
+                : item.badgeTone === "warning"
+                  ? "text-amber-800 dark:text-amber-200"
+                  : item.badgeTone === "info"
+                    ? "text-blue-700 dark:text-blue-300"
+                    : undefined;
+            return (
+              <View
+                key={`${item.name}-${index}`}
+                className={cn(
+                  "flex-row items-center gap-2.5 py-2",
+                  index > 0 && "border-border/50 border-t",
+                )}
+              >
+                <View className="min-w-0 flex-1 flex-col gap-0.5">
+                  <Text
+                    variant="secondary"
+                    weight="medium"
+                    tone="default"
+                    numberOfLines={1}
+                  >
+                    {item.name}
+                  </Text>
+                  {item.subtitle ? (
+                    <Text variant="caption" numberOfLines={1}>
+                      {item.subtitle}
+                    </Text>
+                  ) : null}
+                  {item.note ? (
+                    <Text variant="caption" className="leading-snug">
+                      {item.note}
+                    </Text>
+                  ) : null}
+                </View>
+                {item.badge ? (
+                  <View
+                    className={cn("shrink-0 rounded-full px-2 py-0.5", pillBg)}
+                  >
+                    <Text
+                      variant="caption"
+                      weight="medium"
+                      tone={item.badgeTone === "neutral" ? "muted" : "default"}
+                      className={cn("text-[11px]", pillText)}
+                    >
+                      {item.badge}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+        {remaining > 0 ? (
+          <Text variant="caption">
+            +{remaining} more {fileName ? `in ${fileName}` : "entries"}
+          </Text>
+        ) : null}
+        {fileName ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${fileName}`}
+            onPress={() =>
+              void actions.execute({
+                action: "reply",
+                params: {
+                  message: filePath
+                    ? `Show the full contents of ${filePath}`
+                    : `Show the full list from ${fileName}`,
+                },
+              })
+            }
+            className="border-border/60 bg-background/60 flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5 active:opacity-80"
+          >
+            <View className="size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15">
+              <Icon
+                as={FileSpreadsheetIcon}
+                className="size-4 text-emerald-700 dark:text-emerald-300"
+              />
+            </View>
+            <View className="min-w-0 flex-1 flex-col gap-0.5">
+              <Text
+                variant="secondary"
+                weight="medium"
+                tone="default"
+                numberOfLines={1}
+              >
+                {fileName}
+              </Text>
+              {fileMeta ? (
+                <Text variant="caption" numberOfLines={1}>
+                  {fileMeta}
+                </Text>
+              ) : null}
+            </View>
+            <Icon
+              as={ChevronRightIcon}
+              className="text-muted-foreground size-3.5 shrink-0"
+            />
+          </Pressable>
+        ) : null}
+        {followUpLabel && followUpMessage ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              void actions.execute({
+                action: "reply",
+                params: { message: followUpMessage },
+              })
+            }
+            className="bg-primary self-start rounded-full px-3.5 py-2 active:opacity-80"
+          >
+            <Text
+              variant="secondary"
+              weight="medium"
+              className="text-primary-foreground"
+            >
+              {followUpLabel}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     );
   },
