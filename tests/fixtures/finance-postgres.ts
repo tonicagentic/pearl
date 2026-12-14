@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { TestContext } from "node:test";
 import { Client, type Pool } from "pg";
 import { schema } from "../../lib/finance/db/index.ts";
+import { financeMigrations, migrateFinance } from "../../scripts/migrate-finance.mjs";
 
 /** Never use an existing database, even for role creation or migration setup. */
-export async function startFinancePostgres(t: TestContext) {
+export async function startFinancePostgres(t: TestContext, { migrate = true } = {}) {
   const globals = globalThis as typeof globalThis & { __financeDb?: { pool: Pool } };
   assert.equal(globals.__financeDb, undefined, "Run in an isolated node --test process");
   const previous = process.env.FINANCE_DATABASE_URL;
@@ -41,6 +42,7 @@ export async function startFinancePostgres(t: TestContext) {
     create role finance_app login;
     grant usage on schema finance to finance_app;
     grant select, insert, update, delete on all tables in schema finance to finance_app;
+    alter default privileges in schema finance grant select, insert, update, delete on tables to finance_app;
     do $$ declare tbl text; begin
       for tbl in select tablename from pg_tables where schemaname = 'finance' loop
         execute format('alter table finance.%I enable row level security', tbl);
@@ -49,11 +51,12 @@ export async function startFinancePostgres(t: TestContext) {
       end loop;
     end $$;
   `);
-  const migrations = [
-    "0011_plaid_sync", "0012_account_statements", "0013_tax_document_review",
-    "0014_classification_review", "0015_estimated_payment_links", "0016_prior_year_agi",
-  ].map(name => readFileSync(new URL(`../../lib/finance/db/migrations/${name}.sql`, import.meta.url), "utf8"));
-  // A deployment retry must be harmless. New tables get only the migration grants.
-  for (const migration of [...migrations, ...migrations]) await owner.query(migration);
+  if (migrate) {
+    // Simulate the original manual rollout before the first journaled build.
+    for (const { version, sql } of financeMigrations()) {
+      if (version <= 16) await owner.query(sql);
+    }
+    await migrateFinance(owner);
+  }
   return owner;
 }

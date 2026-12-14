@@ -61,4 +61,6 @@ BEGIN
       );
   END IF;
 END $$;
+-- The hosted schema grants table-wide writes to finance_app by default.
+REVOKE ALL ON finance.classification_reviews FROM finance_app;
 GRANT SELECT, INSERT, UPDATE (resolution, resolved_at) ON finance.classification_reviews TO finance_app;

@@ -296,7 +296,8 @@ NEXT_PUBLIC_APPLE_CLIENT_ID=com.tonicagentic.pearl.web
 
 ## Database Migrations
 
-Run production migrations after the first deployment and after any schema change:
+Vercel runs `pnpm db:migrate` before the build. To run the main Drizzle
+migrations manually with production credentials:
 
 ```bash
 vercel env run -e production -- pnpm db:migrate
@@ -345,16 +346,19 @@ Spend, balances, and chat finance tools read the **Pearl Finances** ledger
 the **Transactions Refresh** add-on (paid). Staging smoke: Link → exchange →
 sync → webhook/classify → cron dry-run (`curl -H "Authorization: Bearer $CRON_SECRET" https://<host>/api/cron/finance-daily`).
 
-Finance schema migrations are not part of `pnpm db:migrate` (they live under
-`lib/finance/db/migrations/`). After pulling code that adds
-`plaid_items.last_refreshed_at` / `last_synced_at` / `last_successful_update`,
-apply as the Neon **owner** role (not `finance_app`):
+Production builds run `node scripts/migrate-finance.mjs` after Drizzle and
+before `pnpm build`. Preview and development skip this step. The runner uses
+`FINANCE_DATABASE_ADMIN_URL` or the Neon integration's `DATABASE_URL_UNPOOLED`
+or `POSTGRES_URL_NON_POOLING`. The owner URL must target the same database
+as `FINANCE_DATABASE_URL`; keep the app on its restricted `finance_app` role.
 
-```bash
-# Neon SQL editor, or:
-DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-freshness-migration.mjs
-DATABASE_URL_UNPOOLED='postgresql://…' node scripts/apply-plaid-last-successful-update-migration.mjs
-```
+The finance schema must already be provisioned through `0010`. Add consecutive
+`NNNN_description.sql` files under `lib/finance/db/migrations/` starting at
+`0011`. Never edit recorded files. The runner locks and applies pending SQL
+and its checksums in one transaction in `finance.schema_migrations`. A failure
+or changed checksum stops the build. Use backwards-compatible SQL that can
+run inside a transaction: a later build failure leaves the old app serving
+the upgraded schema. Redeploying skips recorded migrations.
 
 Plaid webhooks and `/api/cron/finance-daily` resolve each item’s owner via the
 `plaid_item_index` table (written on link / cleared on remove), then run under
