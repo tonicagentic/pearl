@@ -1,17 +1,19 @@
 /**
  * Catch-up policy for returning to a thread.
  *
- * While the store is `resuming`, text content.deltas are held off the live
- * word pacer. When resume settles, either drop the hold (idle / waiting —
- * the snapshot already has the message) or seed the live overlay and snap
- * the reveal so only post-catch-up tokens are paced.
+ * While the store is `resuming`, hold incoming text until the snapshot
+ * catches up. Show a live backlog in one paint without replaying fades.
  *
  * call.input / call.progress still fold into the store during resume, but
  * thinking chrome must stay quiet — see shouldSuppressLiveChrome.
  */
 
 import type { SessionStore } from "eve/client";
-import { seedLiveReplyParts } from "../live-reply-text";
+import {
+  flushLiveReplyPublish,
+  reconcileLiveReplyWithSnapshot,
+  seedLiveReplyParts,
+} from "../live-reply-text";
 import { snapStreamingReveal } from "../../../lib/streaming-text-reveal";
 import {
   isCatchUpChromeProgress,
@@ -133,9 +135,18 @@ export function applyCatchUpFlush(store: SessionStore, binding: ChatBinding): vo
   });
   binding.catchUpHold = [];
   if (action.kind !== "seed") return;
-  const collapsed = collapseHeldDeltas(action.held);
-  seedLiveReplyParts(store, collapsed);
-  // Omit key — catch-up does not yet know message/part ids; snap every slot
-  // so the active thread paints the backlog without fade replay.
+  seedCatchUp(store, store.snapshot.messages, action.held);
+}
+
+export function seedCatchUp(
+  store: object,
+  messages: SessionStore["snapshot"]["messages"],
+  held: readonly HeldDelta[],
+) {
+  // The hold may contain only a suffix. Restore the prefix before a leaf
+  // observes the seed and publish the whole backlog once, without a fade.
   snapStreamingReveal();
+  seedLiveReplyParts(store, collapseHeldDeltas(held), { immediate: false });
+  reconcileLiveReplyWithSnapshot(store, messages);
+  flushLiveReplyPublish(store);
 }

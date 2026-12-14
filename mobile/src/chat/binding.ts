@@ -1,4 +1,6 @@
-import type { SessionStreamEvent } from "eve/client";
+import type { ClientSessionState, SessionStreamEvent } from "eve/client";
+import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
+import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import type { CustomAgentRef } from "../chats-client";
 import type { HeldDelta } from "./catch-up";
 
@@ -38,12 +40,45 @@ export type ChatBinding = {
    */
   catchUpHold: HeldDelta[];
   queue: Promise<void>;
+  /** eve can discard and replay an interrupted line before issuing its cursor. */
+  openLine: SessionStreamEvent[];
+  /** Complete rows stay here until acknowledged, including queued writes. */
   batch: { event: SessionStreamEvent; eventIndex: number }[];
+  queuedNextIndex: number;
+  latestSession: ClientSessionState | undefined;
+  confirmedSession: ClientSessionState | undefined;
+  /** Foreground and manual retries must use the same ordered writer. */
+  retrySync?: () => Promise<void>;
   timer: ReturnType<typeof setTimeout> | null;
   syncFailed: boolean;
   /** Release SessionStore observation when the store is no longer mounted. */
   stopObserving: (() => void) | null;
 };
+
+/** Plan after earlier queued writes settle, using the same local window as hydration. */
+export function planBindingFinish(
+  binding: ChatBinding,
+  events: readonly SessionStreamEvent[],
+  session: ClientSessionState | undefined,
+) {
+  const archived = binding.archivedEvents;
+  // After newSession(), the store only contains the replacement session.
+  // Subsequent finishes retain that session's immutable first event by reference.
+  const start = events.length ? archived.indexOf(events[0]!) : -1;
+  const live = start > 0 ? [...archived.slice(0, start), ...events] : events;
+  const merged = mergeEventsForSnapshot(archived, live);
+  const plan = planTurnPersist({
+    archived,
+    // A truncated window is append-only. Include its retained prefix when
+    // computing how many rows of a replacement session already landed.
+    live: binding.hydratedFromIndex > 0 && live.length ? merged : live,
+    hydratedFromIndex: binding.hydratedFromIndex,
+    confirmedNextIndex: binding.confirmedNextIndex,
+    savedEventCount: binding.savedEventCount,
+    session,
+  });
+  return { plan, merged };
+}
 
 export const traceSend = (binding: ChatBinding, stage: string) => {
   if (__DEV__ && binding.sendStartedAt !== null) {
@@ -85,7 +120,11 @@ export function createChatBinding(input: {
     streamResumeAt: 0,
     catchUpHold: [],
     queue: Promise.resolve(),
+    openLine: [],
     batch: [],
+    queuedNextIndex: input.nextEventIndex,
+    latestSession: undefined,
+    confirmedSession: undefined,
     timer: null,
     syncFailed: false,
     stopObserving: null,

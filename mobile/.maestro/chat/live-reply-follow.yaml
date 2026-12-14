@@ -1,0 +1,45 @@
+appId: com.tonicagentic.pearl
+name: Chat — opt into live following, detach, rejoin and stop
+tags:
+  - dev
+---
+# Signed-in development build; the playground never sends a network turn.
+- openLink: "pearl:///stream-playground"
+- extendedWaitUntil:
+    visible: "Live prose"
+    timeout: 15000
+- tapOn: "Live prose"
+- tapOn: "0.5x"
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "Scroll to bottom"
+    timeout: 22000
+- assertVisible: "Stop generating"
+- tapOn: "Scroll to bottom"
+- assertNotVisible: "Scroll to bottom"
+- swipe:
+    start: 50%, 38%
+    end: 50%, 76%
+    duration: 400
+- extendedWaitUntil:
+    visible: "Scroll to bottom"
+    timeout: 5000
+- tapOn: "Scroll to bottom"
+- assertNotVisible: "Scroll to bottom"
+- extendedWaitUntil:
+    visible: "p95.*0 pending"
+    timeout: 30000
+- tapOn: "2x"
+- tapOn: "Reconnect"
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "p95.*0 pending"
+    timeout: 15000
+- tapOn: "Live prose"
+- tapOn: "Play"
+- extendedWaitUntil:
+    visible: "Scroll to bottom"
+    timeout: 10000
+- tapOn: "Stop generating"
+- assertVisible: "stopped.*"
+- assertNotVisible: "Stop generating"

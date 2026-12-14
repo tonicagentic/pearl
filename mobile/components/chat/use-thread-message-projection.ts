@@ -1,17 +1,11 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import type { SessionStoreSnapshot } from "eve/client";
 import { activeTurn } from "eve/events";
 
 import { withPendingAssistant } from "@/src/stream-presentation";
-import { applyLiveReplyOverlay } from "@/src/apply-live-reply";
+import { useLiveReplyOverlay } from "./use-live-reply-overlay";
 import { selectAgentsForUi } from "@/src/chat/agents-for-ui";
-import {
-  getLiveReplyParts,
-  getLiveReplyVersion,
-  reconcileLiveReplyWithSnapshot,
-  subscribeLiveReplyText,
-} from "@/src/live-reply-text";
 import {
   appendQuickTurnMessages,
   appendSpokenTurnMessages,
@@ -120,17 +114,6 @@ export function useThreadMessageProjection({
     );
     return quickTurns.filter((turn) => !imported.has(turn.id));
   }, [quickTurns, messages]);
-  // Per-delta text for this store only — another session's deltas do not paint here.
-  // Publishes are frame-coalesced in live-reply-text so this is ~1/frame, not /token.
-  const liveReplyVersion = useSyncExternalStore(
-    (listener) => subscribeLiveReplyText(store, listener),
-    () => getLiveReplyVersion(store),
-    () => getLiveReplyVersion(store),
-  );
-
-  useEffect(() => {
-    reconcileLiveReplyWithSnapshot(store, messages);
-  }, [messages, store]);
 
   // Snapshot projection — do not depend on liveReplyVersion (avoids full
   // toThreadMessages on every coalesced text frame).
@@ -178,11 +161,8 @@ export function useThreadMessageProjection({
   ]);
 
   // Live tail patches the open assistant part; quick overlay stays on top.
+  const withLive = useLiveReplyOverlay(store, messages, projectedBase);
   const projectedMessages = useMemo(() => {
-    const withLive = applyLiveReplyOverlay(
-      projectedBase as Parameters<typeof applyLiveReplyOverlay>[0],
-      getLiveReplyParts(store),
-    );
     const showQuickStream =
       quickStreaming && quickStreamOwner === store ? quickStreamingText : "";
     const showQuickStatus =
@@ -206,9 +186,8 @@ export function useThreadMessageProjection({
       showWaiting,
     );
   }, [
-    projectedBase,
+    withLive,
     store,
-    liveReplyVersion,
     pendingQuick,
     quickStreaming,
     quickStreamingText,

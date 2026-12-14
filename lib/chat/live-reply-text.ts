@@ -22,7 +22,9 @@ type LivePart = { readonly kind: "text"; text: string };
 
 type LiveReplyState = {
   readonly turnId: string | null;
+  /** Cumulative text, including prefixes already committed by the snapshot. */
   readonly parts: ReadonlyMap<string, LivePart>;
+  /** Only parts still ahead of the snapshot need an overlay. */
   readonly order: readonly string[];
   /**
    * partIds that announced an explicit non-text kind (e.g. reasoning).
@@ -43,7 +45,7 @@ type SessionBucket = {
 
 const buckets = new WeakMap<LiveReplySessionKey, SessionBucket>();
 /** Strong refs for test reset only — WeakMap entries are otherwise GC'd. */
-const testKeys = new Set<LiveReplySessionKey>();
+const testKeys = process.env.NODE_ENV === "test" ? new Set<LiveReplySessionKey>() : null;
 
 const EMPTY_STATE: LiveReplyState = {
   turnId: null,
@@ -61,7 +63,7 @@ function defaultPublishScheduler(): CoalesceScheduler {
     schedule(fn, ms) {
       if (
         typeof requestAnimationFrame === "function" &&
-        typeof document !== "undefined"
+        typeof cancelAnimationFrame === "function"
       ) {
         const id = requestAnimationFrame(() => fn());
         return () => cancelAnimationFrame(id);
@@ -108,7 +110,7 @@ function bucketFor(key: LiveReplySessionKey): SessionBucket {
       cancel: null,
     };
     buckets.set(key, bucket);
-    testKeys.add(key);
+    testKeys?.add(key);
   }
   return bucket;
 }
@@ -247,11 +249,7 @@ export function pushLiveReplyDelta(
     kind: "text",
     text: (prev?.text ?? "") + delta,
   });
-  const order = prev
-    ? state.order
-    : state.order.includes(partId)
-      ? state.order
-      : [...state.order, partId];
+  const order = state.order.includes(partId) ? state.order : [...state.order, partId];
 
   commit(key, {
     turnId: nextTurnId,
@@ -272,6 +270,7 @@ export function seedLiveReplyParts(
     readonly turnId?: string | null;
     readonly parts: readonly { readonly id: string; readonly text: string }[];
   },
+  options: { readonly immediate: boolean } = { immediate: true },
 ): void {
   if (input.parts.length === 0) return;
   const parts = new Map<string, LivePart>();
@@ -299,7 +298,7 @@ export function seedLiveReplyParts(
       nonTextPartIds: keepNonText ? bucket.state.nonTextPartIds : new Set(),
       version: bucket.state.version + 1,
     },
-    { immediate: true },
+    options,
   );
 }
 
@@ -329,7 +328,7 @@ export function absorbContentDelta(
   return "hold";
 }
 
-/** Drop live overlay for one session (turn settled or snapshot caught up). */
+/** Drop live text and its committed prefixes when a turn ends. */
 export function clearLiveReplyText(key: LiveReplySessionKey): void {
   const bucket = buckets.get(key);
   if (!bucket) return;
@@ -348,13 +347,14 @@ export function clearLiveReplyText(key: LiveReplySessionKey): void {
 }
 
 /**
- * When the store snapshot already includes at least as much text as the live
- * buffer, clear so we do not double-apply after line commit.
+ * Retire the overlay, not the prefix: the next delta on this part is a
+ * suffix. Clearing the turn here would also forget omitted-kind reasoning.
  */
 export function reconcileLiveReplyWithSnapshot(
   key: LiveReplySessionKey,
   messages: readonly {
     readonly role: string;
+    readonly metadata?: { readonly turnId?: string };
     readonly parts?: readonly {
       readonly id?: string;
       readonly type?: string;
@@ -363,16 +363,18 @@ export function reconcileLiveReplyWithSnapshot(
   }[],
 ): void {
   const bucket = buckets.get(key);
-  if (!bucket || bucket.state.parts.size === 0) return;
+  if (!bucket || bucket.state.order.length === 0) return;
   const state = bucket.state;
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant" || !last.parts) return;
+  if (state.turnId && last.metadata?.turnId && state.turnId !== last.metadata.turnId) return;
 
   const textParts = last.parts.filter(
     (part) => part.type === "text" && typeof part.text === "string",
   );
 
-  let allCaughtUp = true;
+  const order: string[] = [];
+  let parts: Map<string, LivePart> | undefined;
   for (const partId of state.order) {
     const live = state.parts.get(partId);
     if (!live) continue;
@@ -384,22 +386,35 @@ export function reconcileLiveReplyWithSnapshot(
           // already covers the live buffer so settle does not strand overlay.
           textParts.find(
             (part) =>
-              typeof part.text === "string" &&
+              !part.id && typeof part.text === "string" &&
               part.text.length >= live.text.length &&
               (part.text === live.text ||
                 part.text.endsWith(live.text) ||
                 live.text.endsWith(part.text)),
           )?.text ?? "";
     if (snapText.length < live.text.length) {
-      allCaughtUp = false;
-      break;
+      order.push(partId);
+    } else if (snapText !== live.text) {
+      // A reconnect can replay just the suffix of an already saved part.
+      parts ??= new Map(state.parts);
+      parts.set(partId, { kind: "text", text: snapText });
     }
   }
-  if (allCaughtUp) clearLiveReplyText(key);
+  if (order.length !== state.order.length) {
+    commit(key, { ...state, order, parts: parts ?? state.parts, version: state.version + 1 });
+  }
 }
 
 export function getLiveReplyVersion(key: LiveReplySessionKey): number {
   return buckets.get(key)?.state.version ?? 0;
+}
+
+/** Read one mounted text leaf without rebuilding the thread or allocating an
+ * overlay array. Keep its committed prefix available during adapter handoff. */
+export function getLivePartText(key: LiveReplySessionKey, turnId: string, partId: string) {
+  const state = buckets.get(key)?.state;
+  if (state?.turnId !== turnId || state.nonTextPartIds.has(partId)) return undefined;
+  return state.parts.get(partId)?.text;
 }
 
 export function getLiveReplyTurnId(
@@ -452,6 +467,7 @@ export function subscribeLiveReplyText(
 
 /** Test helper. */
 export function __resetLiveReplyTextForTests(): void {
+  if (!testKeys) return;
   for (const key of testKeys) {
     const bucket = buckets.get(key);
     if (bucket?.cancel) {

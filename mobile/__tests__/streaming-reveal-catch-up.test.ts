@@ -1,12 +1,49 @@
+import { renderHook } from "@testing-library/react-native";
 import {
   __resetStreamingRevealForTests,
   advanceStreamingReveal,
+  nextStreamingTip,
   snapStreamingReveal,
   tokenize,
+  useStreamingTip,
 } from "../../lib/streaming-text-reveal";
+
+// Match Metro's React alias for hooks imported from the shared web tree.
+jest.mock(require.resolve("react", { paths: [__dirname + "/../../lib"] }), () =>
+  jest.requireActual("react"));
 
 beforeEach(() => {
   __resetStreamingRevealForTests();
+});
+
+describe("native streaming tip", () => {
+  it("accents one new word, not a burst, rewrite or partial-word extension", () => {
+    const previous = { text: "Hello", start: null };
+    expect(nextStreamingTip(previous, "Hello!")).toBeNull();
+    expect(nextStreamingTip(previous, "Hello  world")).toBe(7);
+    expect(nextStreamingTip(previous, "Hello there friend")).toBeNull();
+    expect(nextStreamingTip(previous, "Hallo world")).toBeNull();
+    expect(nextStreamingTip({ text: "Hello w", start: 6 }, "Hello world")).toBe(6);
+  });
+
+  it("snaps on mount, catch-up, reduced motion and remount without replaying a tip", async () => {
+    const renderTip = (text: string) => renderHook(
+      ({ value, motion }) => useStreamingTip(value, "part", motion),
+      { initialProps: { value: text, motion: true } },
+    );
+    const first = await renderTip("Hello there");
+    expect(first.result.current).toBeNull();
+    await first.rerender({ value: "Hello there friend", motion: true });
+    expect(first.result.current).toBe(12);
+    snapStreamingReveal();
+    await first.rerender({ value: "Hello there friend again", motion: true });
+    expect(first.result.current).toBeNull();
+    await first.rerender({ value: "Hello there friend again now", motion: false });
+    expect(first.result.current).toBeNull();
+    await first.unmount();
+    const second = await renderTip("Hello there friend again now here");
+    expect(second.result.current).toBeNull();
+  });
 });
 
 describe("snapStreamingReveal", () => {

@@ -1,4 +1,4 @@
-import { Component, memo, useMemo, type FC, type ReactNode } from "react";
+import { Component, memo, useContext, useLayoutEffect, useMemo, type FC, type ReactNode } from "react";
 import { View } from "react-native";
 import {
   ActionProvider,
@@ -12,6 +12,8 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { Text } from "@/components/ui/text";
 import { parseInlineSpec } from "../../../lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
+import { LiveReplyContext, useLivePartText } from "@/src/live-reply-text";
+import { traceLiveCommit } from "@/src/stream-trace";
 
 class SpecErrorBoundary extends Component<
   { readonly children: ReactNode },
@@ -105,7 +107,7 @@ const SpecBlock: FC<{
  */
 export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   const aui = useAui();
-  const text = useAuiState((s) => {
+  const projected = useAuiState((s) => {
     const part = s.part;
     return part.type === "text" && typeof part.text === "string"
       ? part.text
@@ -113,14 +115,15 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   });
   // Isolate the word-reveal cursor per message/part so concurrent chats
   // (and multi-part replies) do not share one module-level counter.
-  const revealKey = useAuiState((s) => {
+  const partId = useAuiState((s) => {
     const part = s.part;
-    const partId =
-      part.type === "text" && "id" in part && typeof part.id === "string"
-        ? part.id
-        : "text";
-    return `${s.message.id}:${partId}`;
+    return part.type === "text" && "id" in part && typeof part.id === "string"
+      ? part.id
+      : undefined;
   });
+  const revealKey = useAuiState((s) => `${s.message.id}:${partId ?? "text"}`);
+  const liveStore = useContext(LiveReplyContext);
+  const turnId = useAuiState((s) => s.message.metadata?.custom?.turnId);
   // Match web StreamingMarkdownText: settled parts hand off to Marked; missing
   // part status follows the turn so live deltas still pace.
   const partStreaming = useAuiState((s) => {
@@ -137,16 +140,26 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
     (s) =>
       s.message.role === "assistant" && s.message.status?.type === "running",
   );
+  const text = useLivePartText(
+    messageRunning && partStreaming ? liveStore : null, turnId, partId, projected,
+  );
   const textStatus = partStreaming
     ? ({ type: "running" } as const)
     : ({ type: "complete" } as const);
+  useLayoutEffect(() => {
+    if (__DEV__ && liveStore && messageRunning) {
+      traceLiveCommit(liveStore, partId, text.length);
+    }
+  }, [liveStore, messageRunning, partId, text.length]);
 
   const parsed = useMemo(
-    () => parseInlineSpec(text, { complete: !messageRunning }),
+    () => text.includes("```") || text.includes("{")
+      ? parseInlineSpec(text, { complete: !messageRunning })
+      : null,
     [text, messageRunning],
   );
 
-  if (!parsed.hasSpec && !parsed.specPending) {
+  if (!parsed || (!parsed.hasSpec && !parsed.specPending)) {
     return (
       <MarkdownText
         type="text"

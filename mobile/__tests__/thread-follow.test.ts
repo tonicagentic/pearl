@@ -1,9 +1,121 @@
 import {
+  createThreadFollow,
   followEndOffset,
   isLiveTrailingUserMessage,
   isTurnAnchorEligible,
   turnRunwayHeight,
 } from "../src/chat/thread-follow";
+
+describe("explicit stream follow", () => {
+  const turn = { conversationId: "c1", userId: "u1", turnId: "t1" };
+  const size = (contentHeight: number, viewportHeight = 700) => ({
+    contentHeight,
+    viewportHeight,
+  });
+
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it("leaves the initial reading position alone until tapped, even after growth", () => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.setTurn(turn);
+    follow.resize(size(700));
+    follow.resize(size(750));
+    jest.runAllTimers();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(follow.isFollowing()).toBe(false);
+
+    // This is less overflow than the header inset, but the last line would
+    // otherwise be hidden by the dock.
+    follow.jump(size(750), true);
+    expect(scroll).toHaveBeenCalledWith({ offset: 50, animated: false });
+    expect(follow.isFollowing()).toBe(true);
+  });
+
+  it("coalesces line wraps, composer padding and keyboard resize to the latest end", () => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.setTurn(turn);
+    follow.jump(size(1000), true);
+    scroll.mockClear();
+    follow.resize(size(1000));
+    follow.resize(size(1000.4));
+    expect(jest.getTimerCount()).toBe(0);
+    follow.resize(size(1022));
+    follow.resize(size(1044));
+    follow.resize(size(1044, 400));
+    follow.resize(size(1070, 400));
+    expect(scroll).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(1);
+    jest.runAllTimers();
+    expect(scroll.mock.calls).toEqual([[{ offset: 670, animated: false }]]);
+
+    follow.resize(size(1070, 700));
+    jest.runAllTimers();
+    expect(scroll).toHaveBeenLastCalledWith({ offset: 370, animated: false });
+    follow.resize(size(1090, 700));
+    follow.resize(size(1070, 700));
+    jest.runAllTimers();
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels queued work on drag, stays detached through growth, and lets a tap rejoin", () => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.setTurn(turn);
+    follow.jump(size(1000), false);
+    follow.resize(size(1024));
+    follow.detach();
+    follow.resize(size(1300));
+    jest.runAllTimers();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    follow.jump(size(1300), false);
+    follow.resize(size(1324));
+    jest.runAllTimers();
+    expect(scroll).toHaveBeenLastCalledWith({ offset: 624, animated: false });
+  });
+
+  it.each([
+    { ...turn, conversationId: "c2" },
+    { ...turn, userId: "u2" },
+    { ...turn, turnId: "t2" },
+    null,
+  ])("resets on switch or settlement: %j", (next) => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.setTurn(turn);
+    follow.jump(size(1000), true);
+    follow.resize(size(1200));
+    follow.setTurn(next);
+    follow.resize(size(1400));
+    jest.runAllTimers();
+    expect(follow.isFollowing()).toBe(false);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps following when an optimistic turn receives its IDs", () => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.setTurn({ ...turn, conversationId: null, turnId: null });
+    follow.jump(size(1000), true);
+    follow.setTurn(turn);
+    follow.resize(size(1100));
+    jest.runAllTimers();
+    expect(scroll).toHaveBeenLastCalledWith({ offset: 400, animated: false });
+  });
+
+  it.each([true, false])("keeps settled jumps one-shot with motion=%s", (motion) => {
+    const scroll = jest.fn();
+    const follow = createThreadFollow(scroll);
+    follow.jump(size(1000), motion);
+    follow.resize(size(1100));
+    follow.setTurn(turn);
+    follow.resize(size(1200));
+    jest.runAllTimers();
+    expect(scroll.mock.calls).toEqual([[{ offset: 300, animated: motion }]]);
+  });
+});
 
 describe("followEndOffset", () => {
   it("keeps a short keyboard-open tail under the header", () => {

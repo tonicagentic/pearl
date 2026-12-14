@@ -83,6 +83,7 @@ import {
 import { isTaskNotification } from "@/src/message-projection";
 import type { ThreadFooterNotice } from "@/src/chat/thread-notice";
 import {
+  createThreadFollow,
   followEndOffset,
   isLiveTrailingUserMessage,
   isTurnAnchorEligible,
@@ -127,11 +128,13 @@ import {
   type ComponentRef,
   type ComponentType,
   createContext,
+  createRef,
   type FC,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -229,7 +232,8 @@ export type ThreadProps = {
   composerPlaceholder?: string | undefined;
 };
 
-/** Distance from the end that counts as “pinned” for follow + the FAB. */
+/** The iOS jump control becomes available before the tail slips under the dock. */
+const COMPOSER_CLEARANCE = 24;
 const NEAR_BOTTOM_PX = 48;
 /** Visual size of the scroll-to-bottom glass control. */
 const SCROLL_TO_BOTTOM_SIZE = 34;
@@ -258,7 +262,7 @@ export type ThreadViewportSnapshot = {
    * viewport can still reach the final turns.
    */
   readonly descent: number;
-  /** True when the list is within NEAR_BOTTOM_PX of its end. */
+  /** True when the tail is still visible or explicitly being followed. */
   readonly nearBottom: boolean;
   /** The message list's height. */
   readonly height: number;
@@ -304,10 +308,13 @@ const ThreadViewportContext = createContext<ThreadViewportStore>({
 });
 
 const createViewportStore = () => {
+  const listRef = createRef<FlatList<ThreadMessageType>>();
   const listeners = new Set<() => void>();
   let snapshot = IDLE_VIEWPORT;
 
   return {
+    listRef,
+    follow: createThreadFollow((options) => listRef.current?.scrollToOffset(options)),
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -387,7 +394,7 @@ const SeedMessageBridge: FC = () => {
  */
 const QuoteScrollBridge: FC = () => {
   const { activeChatId } = useActiveChat();
-  const { scrollToMessage } = useThreadViewport();
+  const { scrollToMessage } = useContext(ThreadViewportContext);
   const aui = useAui();
   const attemptedRef = useRef<string | null>(null);
 
@@ -424,12 +431,19 @@ const QuoteScrollBridge: FC = () => {
   return null;
 };
 
-/**
- * Small liquid-glass jump control above the composer. Absolute so it does not
- * change overlay height; unmounts when near the bottom (never opacity-hide glass).
- */
-const ThreadScrollToBottom: FC = () => {
-  const { nearBottom, scrollToBottom } = useThreadViewport();
+const ThreadScrollToBottom: FC<{ docked?: boolean; live?: boolean }> = ({
+  docked = false,
+  live = false,
+}) => {
+  const { subscribe, getSnapshot, scrollToBottom } = useContext(
+    ThreadViewportContext,
+  );
+  const readNearBottom = () => getSnapshot().nearBottom;
+  const nearBottom = useSyncExternalStore(
+    subscribe,
+    readNearBottom,
+    readNearBottom,
+  );
   const motion = useMotion();
   const cardColor = usePearlCardBackground();
   const foreground = useCSSVariable("--color-foreground") as string | undefined;
@@ -439,16 +453,21 @@ const ThreadScrollToBottom: FC = () => {
 
   if (nearBottom) return null;
 
-  return (
+  const control = (
     <Animated.View
       entering={motion ? FadeIn.duration(160) : undefined}
       pointerEvents="box-none"
-      className="absolute inset-x-0 z-10 items-center"
-      style={{ top: -(SCROLL_TO_BOTTOM_SIZE + 10) }}
+      className={
+        docked ? "items-center justify-center" : "absolute inset-x-0 z-10 items-center"
+      }
+      style={docked ? { height: 48 } : { top: -(SCROLL_TO_BOTTOM_SIZE + 10) }}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Scroll to bottom"
+        accessibilityHint={
+          live ? "Follows the reply until you scroll away" : undefined
+        }
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         onPress={() => {
           scrollToBottom();
@@ -489,6 +508,15 @@ const ThreadScrollToBottom: FC = () => {
       </Pressable>
     </Animated.View>
   );
+  if (!docked) return control;
+  // Give the button its own touchable row above suggestions and mask the
+  // transcript behind the entire dock, including during the button fade.
+  return (
+    <>
+      <View pointerEvents="none" className="absolute inset-0 bg-background" />
+      {control}
+    </>
+  );
 };
 
 export { WaitingActionCard } from "@/components/assistant-ui/elements/waiting-action-card";
@@ -511,6 +539,13 @@ export const Thread: FC<ThreadProps> = ({
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const messageCount = useAuiState((s) => s.thread.messages.length);
+  const quickPath = useAuiState((s) =>
+    s.thread.messages.at(-1)?.metadata.custom?.quickPath === true,
+  );
+  const turnId = useAuiState((s) => {
+    const id = s.thread.messages.at(-1)?.metadata.custom?.turnId;
+    return typeof id === "string" ? id : null;
+  });
   const trailingUserIndex = useAuiState((s) => {
     const list = s.thread.messages;
     const len = list.length;
@@ -540,10 +575,13 @@ export const Thread: FC<ThreadProps> = ({
     return null;
   });
   // Resolve Reduce Motion before the first assistant text part mounts.
-  useMotion();
+  const motion = useMotion();
+  const animateScroll = Platform.OS !== "ios" || motion;
   const insets = useSafeAreaInsets();
   const followsKeyboard = Platform.OS === "ios" && !Platform.isPad;
   const floatsComposer = Platform.OS === "ios";
+  const dockedJump = floatsComposer && !quickPath;
+  const liveFollow = dockedJump && isRunning;
   // Rest under the transparent nav; scroll may fade behind it.
   // 44 ≈ native stack bar height below the status bar inset.
   const topInset =
@@ -551,26 +589,24 @@ export const Thread: FC<ThreadProps> = ({
   // Only bottom-docked iPhone keyboards use the spacer; keep other layouts unchanged.
   const viewportRef = useRef<ComponentRef<typeof View>>(null);
   const [viewportTop, setViewportTop] = useState(0);
-  const [listViewportHeight, setListViewportHeight] = useState(0);
   const [composerOverlayHeight, setComposerOverlayHeight] = useState(
     insets.bottom + COMPOSER_EDGE + 116,
   );
   const [anchoredUserIndex, setAnchoredUserIndex] = useState<number | null>(
     null,
   );
-  const [anchoredTurnHeights, setAnchoredTurnHeights] = useState({
-    user: 0,
-    assistant: 0,
-  });
+  const anchoredTurnHeights = useRef({ user: 0, assistant: 0 });
+  const runwayRef = useRef(0);
+  const [runwayHeight, setRunwayHeight] = useState(0);
   const [store] = useState(createViewportStore);
-  const listRef = useRef<FlatList<ThreadMessageType>>(null);
+  const { listRef, follow } = store;
   const metricsRef = useRef({
     contentHeight: 0,
     viewportHeight: 0,
     scrollY: 0,
   });
   const pendingAnchorScrollRef = useRef(false);
-  const followFrameRef = useRef<number | null>(null);
+  const anchorFrameRef = useRef<number | null>(null);
   // Track which message IDs arrived via thread hydration vs. live sends in this
   // session so historical bubbles never replay drop-in animations.
   const hydratedIdsRef = useRef<Set<string>>(new Set());
@@ -610,15 +646,32 @@ export const Thread: FC<ThreadProps> = ({
     [],
   );
 
+  const bottomInset = (floatsComposer ? composerOverlayHeight : 0) + COMPOSER_CLEARANCE;
+  const updateRunway = useCallback(() => {
+    const { user, assistant } = anchoredTurnHeights.current;
+    const next = anchoredUserIndex === null
+      ? 0
+      : turnRunwayHeight({
+          viewportHeight: Math.ceil(metricsRef.current.viewportHeight),
+          topInset,
+          bottomInset,
+          activeTurnHeight: user + assistant,
+        });
+    if (next === runwayRef.current) return;
+    runwayRef.current = next;
+    setRunwayHeight(next);
+  }, [anchoredUserIndex, bottomInset, topInset]);
+
   const reportAnchoredRowHeight = useCallback(
     (role: "user" | "assistant", height: number) => {
       const rounded = Math.ceil(height);
-      if (rounded <= 0) return;
-      setAnchoredTurnHeights((prev) =>
-        prev[role] === rounded ? prev : { ...prev, [role]: rounded },
-      );
+      if (rounded <= 0 || rounded === anchoredTurnHeights.current[role]) return;
+      anchoredTurnHeights.current[role] = rounded;
+      // Keep measuring for keyboard/rotation changes, but stop rendering the
+      // entire thread on every line once the runway is exhausted.
+      updateRunway();
     },
-    [],
+    [updateRunway],
   );
 
   const liveTurn = useMemo<ThreadLiveTurnContextValue>(
@@ -640,12 +693,13 @@ export const Thread: FC<ThreadProps> = ({
   >(undefined);
   const { Rail } = components;
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     clearTimeout(jumpRef.current?.timer);
-    if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
-  }, []);
+    follow.detach();
+    if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
+  }, [follow]);
   const lastResetConvRef = useRef<string | null | undefined>(conversationId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prev = lastResetConvRef.current;
     lastResetConvRef.current = conversationId;
     const boundNewChatInPlace =
@@ -653,10 +707,10 @@ export const Thread: FC<ThreadProps> = ({
     if (boundNewChatInPlace) return;
     pendingAnchorScrollRef.current = false;
     setAnchoredUserIndex(null);
-    setAnchoredTurnHeights({ user: 0, assistant: 0 });
+    anchoredTurnHeights.current = { user: 0, assistant: 0 };
     metricsRef.current = { ...metricsRef.current, contentHeight: 0, scrollY: 0 };
-    if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
-    followFrameRef.current = null;
+    if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
+    anchorFrameRef.current = null;
     store.publish({ nearBottom: true, descent: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset on conversationId switch
   }, [conversationId, store]);
@@ -665,28 +719,18 @@ export const Thread: FC<ThreadProps> = ({
   // multi-turn thread, reserve a dynamic bottom runway and smoothly glide the
   // newly sent user bubble right beneath the top header so the reply streams
   // into calm open space without pushing the user's prompt off-screen.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (Platform.OS === "web") return;
     if (!isRunning || trailingUserIndex < 0 || !trailingUserId) return;
     if (hydratedIdsRef.current.has(trailingUserId)) return;
     if (!isTurnAnchorEligible(trailingUserIndex)) return;
     if (anchoredUserIndex === trailingUserIndex) return;
     setAnchoredUserIndex(trailingUserIndex);
-    setAnchoredTurnHeights({ user: 0, assistant: 0 });
+    anchoredTurnHeights.current = { user: 0, assistant: 0 };
     pendingAnchorScrollRef.current = true;
   }, [anchoredUserIndex, isRunning, trailingUserId, trailingUserIndex]);
 
-  const runwayHeight =
-    Platform.OS !== "web" && anchoredUserIndex !== null
-      ? turnRunwayHeight({
-          viewportHeight: listViewportHeight,
-          topInset,
-          bottomInset: floatsComposer ? composerOverlayHeight + 24 : 24,
-          activeTurnHeight:
-            anchoredTurnHeights.user + anchoredTurnHeights.assistant,
-          turnGap: 12,
-        })
-      : 0;
+  useLayoutEffect(updateRunway, [updateRunway]);
 
   const jumpTo = useCallback(
     (id: string) => {
@@ -696,31 +740,38 @@ export const Thread: FC<ThreadProps> = ({
       if (index === -1) return;
       listRef.current?.scrollToIndex({
         index,
-        animated: true,
+        animated: animateScroll,
         viewPosition: 0,
       });
     },
-    [aui],
+    [animateScroll, aui, listRef],
   );
 
   const scrollToMessage = useCallback(
     (id: string) => {
+      follow.detach();
       clearTimeout(jumpRef.current?.timer);
       jumpRef.current = { id, retried: false, timer: undefined };
       jumpTo(id);
     },
-    [jumpTo],
+    [follow, jumpTo],
   );
 
   const scrollToBottom = useCallback(() => {
     const { contentHeight, viewportHeight } = metricsRef.current;
     pendingAnchorScrollRef.current = false;
-    listRef.current?.scrollToOffset({
-      offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
-      animated: true,
-    });
+    if (dockedJump) {
+      clearTimeout(jumpRef.current?.timer);
+      jumpRef.current = undefined;
+      follow.jump(metricsRef.current, animateScroll);
+    } else {
+      listRef.current?.scrollToOffset({
+        offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
+        animated: animateScroll,
+      });
+    }
     store.publish({ nearBottom: true, descent: 1 });
-  }, [store, topInset]);
+  }, [animateScroll, dockedJump, follow, listRef, store, topInset]);
 
   // The list cannot scroll to a row it has not laid out yet: an instant jump
   // to the estimated offset gets it rendering near the row, and one retry,
@@ -743,16 +794,17 @@ export const Thread: FC<ThreadProps> = ({
       jump.retried = true;
       jump.timer = setTimeout(() => jumpTo(jump.id), SCROLL_RETRY_DELAY);
     },
-    [jumpTo],
+    [jumpTo, listRef],
   );
 
   const publishDescent = useCallback(() => {
+    if (follow.isFollowing()) return;
     const { contentHeight, viewportHeight, scrollY } = metricsRef.current;
     const remaining = contentHeight - viewportHeight - scrollY;
     const nearBottom =
       viewportHeight <= 0 || contentHeight <= viewportHeight
         ? true
-        : remaining <= NEAR_BOTTOM_PX;
+        : remaining <= (dockedJump ? COMPOSER_CLEARANCE : NEAR_BOTTOM_PX);
     const descent =
       viewportHeight > 0
         ? Math.round(
@@ -766,7 +818,17 @@ export const Thread: FC<ThreadProps> = ({
     if (descent !== snapshot.descent || nearBottom !== snapshot.nearBottom) {
       store.publish({ descent, nearBottom });
     }
-  }, [store]);
+  }, [dockedJump, follow, store]);
+
+  useLayoutEffect(() => {
+    const wasFollowing = follow.isFollowing();
+    follow.setTurn(
+      liveFollow ? { conversationId, userId: trailingUserId, turnId } : null,
+    );
+    // A final size event may have queued a frame just before settlement.
+    // Restore the actual arrow visibility even if no more layouts arrive.
+    if (wasFollowing && !follow.isFollowing()) publishDescent();
+  }, [conversationId, follow, liveFollow, publishDescent, trailingUserId, turnId]);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: ViewabilityInfo) => {
@@ -781,19 +843,21 @@ export const Thread: FC<ThreadProps> = ({
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } =
         event.nativeEvent;
-      metricsRef.current = {
-        contentHeight: contentSize.height,
-        viewportHeight: layoutMeasurement.height,
-        scrollY: contentOffset.y,
-      };
+      // A throttled scroll echo can predate the latest content/keyboard layout.
+      if (!dockedJump) {
+        metricsRef.current.contentHeight = contentSize.height;
+        metricsRef.current.viewportHeight = layoutMeasurement.height;
+      }
+      metricsRef.current.scrollY = contentOffset.y;
       publishDescent();
     },
-    [publishDescent],
+    [dockedJump, publishDescent],
   );
 
   const onListContentSizeChange = useCallback(
     (_width: number, height: number) => {
       metricsRef.current.contentHeight = height;
+      follow.resize(metricsRef.current);
       publishDescent();
       // ChatGPT-style turn-top glide: fire one smooth animated scroll when a
       // newly sent follow-up turn and its bottom runway finish laying out,
@@ -802,29 +866,30 @@ export const Thread: FC<ThreadProps> = ({
       if (
         !pendingAnchorScrollRef.current ||
         metricsRef.current.viewportHeight <= 0 ||
-        followFrameRef.current !== null
+        anchorFrameRef.current !== null
       ) {
         return;
       }
-      followFrameRef.current = requestAnimationFrame(() => {
-        followFrameRef.current = null;
+      anchorFrameRef.current = requestAnimationFrame(() => {
+        anchorFrameRef.current = null;
         if (!pendingAnchorScrollRef.current) return;
         pendingAnchorScrollRef.current = false;
         const { contentHeight, viewportHeight } = metricsRef.current;
         listRef.current?.scrollToOffset({
           offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
-          animated: true,
+          animated: animateScroll,
         });
       });
     },
-    [publishDescent, topInset],
+    [animateScroll, follow, listRef, publishDescent, topInset],
   );
 
   const onManualScrollStart = useCallback(() => {
+    follow.detach();
     pendingAnchorScrollRef.current = false;
-    if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
-    followFrameRef.current = null;
-  }, []);
+    if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
+    anchorFrameRef.current = null;
+  }, [follow]);
   const onManualScrollEnd = useCallback(() => {
     publishDescent();
   }, [publishDescent]);
@@ -833,17 +898,15 @@ export const Thread: FC<ThreadProps> = ({
     (event: LayoutChangeEvent) => {
       const { height, y } = event.nativeEvent.layout;
       metricsRef.current.viewportHeight = height;
-      const roundedHeight = Math.ceil(height);
-      setListViewportHeight((prev) =>
-        prev === roundedHeight ? prev : roundedHeight,
-      );
+      follow.resize(metricsRef.current);
+      updateRunway();
       const snapshot = store.getSnapshot();
       if (height !== snapshot.height || y !== snapshot.top) {
         store.publish({ height, top: y });
       }
       publishDescent();
     },
-    [publishDescent, store],
+    [follow, publishDescent, store, updateRunway],
   );
 
   const viewport = useMemo(
@@ -919,7 +982,7 @@ export const Thread: FC<ThreadProps> = ({
                 ? {
                     paddingTop: topInset,
                     // Resting messages clear the floating composer, but can scroll behind it.
-                    paddingBottom: composerOverlayHeight + 24,
+                    paddingBottom: bottomInset,
                   }
                 : undefined
             }
@@ -950,7 +1013,7 @@ export const Thread: FC<ThreadProps> = ({
             } : {})}
             {...(history ? { history } : {})}
           >
-            {() => <ThreadMessage />}
+            {renderThreadMessage}
           </ThreadPrimitive.MessagesFlatList>
           {floatsComposer ? (
             <ThreadEdgeFades
@@ -974,24 +1037,31 @@ export const Thread: FC<ThreadProps> = ({
         <View
           pointerEvents={floatsComposer ? "box-none" : undefined}
           className={floatsComposer ? "absolute inset-x-0 bottom-0" : undefined}
-          onLayout={floatsComposer ? measureComposerOverlay : undefined}
           style={{ overflow: "visible" }}
         >
-          <ThreadFollowupSuggestions />
-          <View className="relative" pointerEvents="box-none">
-            <ThreadScrollToBottom />
-            <WalkthroughHost id="composer">
-              <ComposerDock
-                floats={floatsComposer}
-                waitingAction={waitingAction}
-                textReplyPending={textReplyPending}
-                autoFocus={autoFocus && !signupBlocked}
-                focusNewChatKey={focusNewChatKey}
-                conversationId={conversationId}
-                bottomExtra={composerBottomExtra}
-                composerPlaceholder={composerPlaceholder}
-              />
-            </WalkthroughHost>
+          {/* Keep the jump row out of the measurement so toggling it never
+              changes the scroll range, runway, or composer position. */}
+          {dockedJump && <ThreadScrollToBottom docked live={liveFollow} />}
+          <View
+            pointerEvents="box-none"
+            onLayout={floatsComposer ? measureComposerOverlay : undefined}
+          >
+            <ThreadFollowupSuggestions />
+            <View className="relative" pointerEvents="box-none">
+              {!dockedJump && <ThreadScrollToBottom />}
+              <WalkthroughHost id="composer">
+                <ComposerDock
+                  floats={floatsComposer}
+                  waitingAction={waitingAction}
+                  textReplyPending={textReplyPending}
+                  autoFocus={autoFocus && !signupBlocked}
+                  focusNewChatKey={focusNewChatKey}
+                  conversationId={conversationId}
+                  bottomExtra={composerBottomExtra}
+                  composerPlaceholder={composerPlaceholder}
+                />
+              </WalkthroughHost>
+            </View>
           </View>
         </View>
       ) : null}
@@ -1145,6 +1215,8 @@ const MessageDayRule: FC = () => {
     </View>
   );
 };
+
+const renderThreadMessage = () => <ThreadMessage />;
 
 const ThreadMessage: FC = () => {
   const role = useAuiState((s) => s.message.role);

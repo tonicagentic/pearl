@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { router, usePathname } from "expo-router";
+import { Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
@@ -23,10 +24,12 @@ import { formatEveClientError } from "@/src/chat/eve-error";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 import { classifyThreadNotice } from "@/src/chat/thread-notice";
 import { deriveTurnRunning } from "@/src/chat/turn-running";
+import { createThreadSnapshotSelector } from "@/src/chat/thread-snapshot";
 import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import { hasConfirmedSend, hasUnresolvedSend } from "@/src/send-feedback";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { ChatScreenBody } from "@/components/chat/chat-screen-body";
+import { LiveReplyContext } from "@/src/live-reply-text";
 import { useNetworkStatus } from "@/src/network-status";
 import { usePendingMessageAutoSend } from "@/components/chat/use-pending-message-auto-send";
 import { useThreadMessageProjection } from "@/components/chat/use-thread-message-projection";
@@ -162,9 +165,15 @@ export function ChatScreen({
   const [saveRetrying, setSaveRetrying] = useState(false);
   // One subscription for the active store — five separate hooks each paid a
   // full snapshot read on every line boundary.
-  const snapshot = useSyncExternalStore(
-    (cb) => store.subscribe(cb),
-    () => store.snapshot,
+  const selectSnapshot = useMemo(
+    () => createThreadSnapshotSelector<typeof store.snapshot>(store),
+    [store],
+  );
+  const subscribe = useCallback((notify: () => void) => store.subscribe(notify), [store]);
+  const snapshot = useSyncExternalStore(subscribe, () =>
+    Platform.OS === "ios" && lane === "durable"
+      ? selectSnapshot(store.snapshot)
+      : store.snapshot,
   );
   const sendState = useChatSendState({ store, snapshot });
   const {
@@ -487,8 +496,9 @@ export function ChatScreen({
     />
   );
 
+  const liveBody = <LiveReplyContext.Provider value={store}>{body}</LiveReplyContext.Provider>;
   if (embedded) {
-    return <StackScreen>{body}</StackScreen>;
+    return <StackScreen>{liveBody}</StackScreen>;
   }
 
   return (
@@ -499,7 +509,7 @@ export function ChatScreen({
       titleSlot={chrome.titleSlot}
       actions={chrome.chromeActions}
     >
-      {body}
+      {liveBody}
     </ScreenChrome>
   );
 }

@@ -20,10 +20,7 @@ import {
   splitClosedAndOpen,
   stabilizeStreamingMarkdown,
 } from "../../../../lib/markdown-tail";
-import {
-  useStreamingReveal,
-  type StreamingReveal,
-} from "../../../../lib/streaming-text-reveal";
+import { useStreamingTip } from "../../../../lib/streaming-text-reveal";
 import type { TextMessagePartProps } from "@assistant-ui/react-native";
 import {
   Component,
@@ -35,10 +32,8 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
-  useRef,
 } from "react";
 import {
-  Dimensions,
   Platform,
   Pressable,
   Text as RNText,
@@ -61,7 +56,6 @@ import { findQuoteSpan } from "../../../../lib/library/quote-text";
 import { useAuiState } from "@assistant-ui/react-native";
 import { useQuery } from "@tanstack/react-query";
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -75,7 +69,7 @@ import {
 } from "react-native-marked";
 import { useCSSVariable, useUniwind } from "uniwind";
 
-import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
+import { TEXT_METRICS, textVariants } from "@/components/ui/text";
 
 /** Soft warm wash — mirrors web `--quote-highlight`. */
 const QUOTE_HIGHLIGHT_LIGHT = "rgba(234, 198, 80, 0.45)";
@@ -103,8 +97,6 @@ const LIST_ITEM_GAP = 4;
 const BLOCK_GAP = 8;
 /** U+25CF BLACK CIRCLE — fuller than U+2022 • at the same point size. */
 const LIST_BULLET = "\u25CF";
-
-const markdownLayoutSeen = new Set<string>();
 
 /** View hosts (lists, file cards) cannot nest inside the selectable Text tree. */
 function isViewHost(node: ReactNode): node is ReactElement {
@@ -567,189 +559,84 @@ function useMarkdownTypeStyle(variant: MarkdownTextVariant | undefined) {
   return { fallbackClass, typeStyle } as const;
 }
 
-/**
- * ChatGPT-style inline word opacity wave: newly arrived words fade smoothly
- * from 0 -> 1 over STREAM_FADE_MS and finish their curve even as newer words
- * arrive on the next frame (never snapping mid-fade). Pure opacity without
- * inline translateY avoids iOS Fabric glyph jitter.
- */
-function StreamingWord({
-  word,
-  style,
-  fade,
-}: {
-  readonly word: string;
-  readonly style: TextStyle;
-  readonly fade: boolean;
-}) {
-  const shouldFadeRef = useRef(fade);
-  const shouldFade = shouldFadeRef.current;
-  const progress = useSharedValue(shouldFade ? 0 : 1);
+/** Only the newest word owns animation state. It is readable on frame one. */
+function StreamingTip({ word }: { readonly word: string }) {
+  const progress = useSharedValue(0.72);
   useEffect(() => {
-    if (!shouldFade) return;
     progress.value = withTiming(1, {
       duration: STREAM_FADE_MS,
       easing: STREAM_EASE,
     });
-  }, [progress, shouldFade]);
+  }, [progress]);
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
   }));
-  if (!shouldFade) {
-    return <RNText style={style}>{word}</RNText>;
-  }
-  return <Animated.Text style={[style, animatedStyle]}>{word}</Animated.Text>;
+  return <Animated.Text style={animatedStyle}>{word}</Animated.Text>;
 }
 
-/**
- * Marked leaf text -> per-word opacity wave for the live open tail.
- * Global word indices (`baseWordOffset + wordIndex`) stay stable even when
- * earlier paragraphs graduate into `closed`, so new paragraphs always mount
- * fresh fading words and earlier words never remount.
- */
+/** Match a literal final Marked leaf, never guess offsets inside transformed
+ * links, citations, code or other markup. Keep whitespace in the static run. */
 class StreamingMarkdownRenderer extends MarkdownRenderer {
-  wordIndex = 0;
-  baseWordOffset = 0;
-  fadeFromWord = 0;
-  motion = false;
-
-  beginPaint(fadeFromWord: number, motion: boolean, baseWordOffset = 0) {
-    this.keyIndex = 0;
-    this.wordIndex = 0;
-    this.baseWordOffset = baseWordOffset;
-    this.fadeFromWord = fadeFromWord;
-    this.motion = motion;
+  private position = 0;
+  constructor(private readonly source: string, private readonly tip: number | null) {
+    super(source);
   }
 
   override text(text: string | ReactNode[], styles?: TextStyle): ReactNode {
-    if (typeof text !== "string") {
+    if (typeof text !== "string" || !text || this.tip === null) {
       return super.text(text, styles);
     }
-    if (!text) return null;
-    const style = (styles ?? {}) as TextStyle;
-    const nodes: ReactNode[] = [];
-    const re = /\S+\s*/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text))) {
-      const idx = this.wordIndex++;
-      const globalIdx = this.baseWordOffset + idx;
-      nodes.push(
-        <StreamingWord
-          key={`sw-${globalIdx}`}
-          word={m[0]}
-          style={style}
-          fade={this.motion && idx >= this.fadeFromWord}
-        />,
-      );
+    const offset = this.source.indexOf(text, this.position);
+    if (offset < 0) return super.text(text, styles);
+    this.position = offset + text.length;
+    if (this.position !== this.source.length || this.tip < offset || this.tip >= this.position) {
+      return super.text(text, styles);
     }
-    if (nodes.length === 0) {
-      return <RNText key={this.getKey()} style={style}>{text}</RNText>;
-    }
+    const index = this.tip - offset;
     return (
-      <RNText key={this.getKey()} style={style}>
-        {nodes}
+      <RNText key={this.getKey()} style={styles}>
+        {text.slice(0, index)}
+        <StreamingTip key={this.tip} word={text.slice(index)} />
       </RNText>
     );
   }
 }
 
-/**
- * Streaming answers: Marked on settled closed blocks + open tail
- * (desktop StreamingMarkdownText) with tip fade on the newest word.
- * Settled messages keep selectable Marked.
- */
-const StreamingMarkdownText: FC<
-  MarkdownTextProps & {
-    readonly reveal: StreamingReveal;
-    /** False for transcript hydrate — no per-word st-fade replay. */
-    readonly animateFade: boolean;
-  }
-> = ({ text, variant, reveal, animateFade }) => {
+// The closed subtree keeps its element identities while the open tail grows.
+const LiveMarkdownBlock = memo(function LiveMarkdownBlock({
+  source, variant, tip = null,
+}: {
+  source: string;
+  variant?: MarkdownTextVariant;
+  tip?: number | null;
+}) {
+  const { typeStyle } = useMarkdownTypeStyle(variant);
+  const baseOptions = useMarkdownOptions(variant);
+  const options = useMemo(
+    () => ({ ...baseOptions, renderer: new StreamingMarkdownRenderer(source, tip) }),
+    [baseOptions, source, tip],
+  );
+  const elements = useMarkdown(source, options);
+  return elements.map((element, index) => isViewHost(element)
+    ? <Fragment key={`v-${index}`}>{element}</Fragment>
+    : <RNText key={`t-${index}`} style={typeStyle}>{element}</RNText>);
+});
+
+const StreamingMarkdownText: FC<MarkdownTextProps> = ({ text, variant, revealKey }) => {
   useEffect(() => {
     traceStream("paint", text.length);
   }, [text.length]);
-  const { typeStyle } = useMarkdownTypeStyle(variant);
   const motion = useMotion();
-  const baseOptions = useMarkdownOptions(variant);
-  const { revealed, clip, writing, fadeFromWord, visibleCount } = reveal;
-
-  // Partial last word via clip — matches StreamingText smoother.
-  const visible =
-    clip > 0 ? text.slice(0, clip) : text.slice(0, revealed);
-
-  const { closed, open } = useMemo(
-    () => splitClosedAndOpen(visible),
-    [visible],
-  );
-  const openSource =
-    open.length === 0 && visible.length > 0 && !closed ? visible : open;
-  const openDisplay = stabilizeStreamingMarkdown(openSource);
-
-  const closedRenderer = useMemo(
-    () => new MarkdownRenderer(closed),
-    [closed],
-  );
-  const closedOptions = useMemo(
-    () => ({ ...baseOptions, renderer: closedRenderer }),
-    [baseOptions, closedRenderer],
-  );
-  const closedElements = useMarkdown(closed || " ", closedOptions);
-
-  const openRendererRef = useRef<StreamingMarkdownRenderer | null>(null);
-  if (!openRendererRef.current) {
-    openRendererRef.current = new StreamingMarkdownRenderer(openDisplay);
-  }
-  // Tip-fade only the newest word inline inside the open paragraph — never
-  // split the tip word or a dot cursor onto separate vertical block lines.
-  const closedWordCount = useMemo(() => {
-    if (!closed) return 0;
-    let count = 0;
-    const re = /\S+\s*/g;
-    while (re.exec(closed)) count += 1;
-    return count;
-  }, [closed]);
-  const hasTipFade =
-    Boolean(animateFade && motion) &&
-    visibleCount > 0 &&
-    fadeFromWord < visibleCount;
-  const openFadeFromWord = hasTipFade
-    ? Math.max(0, fadeFromWord - closedWordCount)
-    : Number.POSITIVE_INFINITY;
-  openRendererRef.current.beginPaint(
-    openFadeFromWord,
-    hasTipFade,
-    closedWordCount,
-  );
-  const openOptions = useMemo(
-    () => ({ ...baseOptions, renderer: openRendererRef.current! }),
-    [baseOptions],
-  );
-  const openElements = useMarkdown(openDisplay || " ", openOptions);
-
-  if (!text && !writing) {
-    return <View className="aui-md-root" />;
-  }
-
-  const renderElements = (elements: ReactNode[], keyPrefix: string) =>
-    elements.map((element, index) => {
-      if (isViewHost(element)) {
-        return <Fragment key={`${keyPrefix}-v-${index}`}>{element}</Fragment>;
-      }
-      return (
-        <RNText key={`${keyPrefix}-t-${index}`} style={typeStyle}>
-          {element}
-        </RNText>
-      );
-    });
+  const tip = useStreamingTip(text, revealKey, motion);
+  const { closed, open } = useMemo(() => splitClosedAndOpen(text), [text]);
+  const display = stabilizeStreamingMarkdown(open);
+  const openTip = tip !== null && tip >= closed.length && display === open
+    ? tip - closed.length : null;
 
   return (
-    <View
-      className="aui-md-root"
-      style={{ gap: BLOCK_GAP }}
-      accessibilityState={{ busy: writing }}
-    >
-      {closed ? renderElements(closedElements, "md-c") : null}
-      {openDisplay ? renderElements(openElements, "md-o") : null}
+    <View className="aui-md-root" style={{ gap: BLOCK_GAP }} accessibilityState={{ busy: true }}>
+      {closed ? <LiveMarkdownBlock source={closed} variant={variant} /> : null}
+      {display ? <LiveMarkdownBlock source={display} variant={variant} tip={openTip} /> : null}
     </View>
   );
 };
@@ -892,30 +779,8 @@ const SettledQuotedMarkdownText: FC<
 };
 
 const MarkdownTextImpl: FC<MarkdownTextProps> = (props) => {
-  // Only an explicit running status paces/fades. Missing status is settled
-  // (history hydrate / parts without state) — defaulting to running made
-  // reopened threads replay word-by-word. Live rows pass status running.
-  const turnStreaming = props.status?.type === "running";
-  const reveal = useStreamingReveal(
-    props.text,
-    turnStreaming,
-    undefined,
-    props.revealKey,
-  );
-  // Fade only while the turn is live and new words are still arriving —
-  // opening a previous thread must not replay st-fade through stored text.
-  const animateFade =
-    turnStreaming && reveal.fadeFromWord < reveal.visibleCount;
-  // Keep the paced Marked path until the smoother catches up — then hand off
-  // to selectable settled Marked without a whole-reply FadeIn dump.
-  if (turnStreaming || reveal.writing) {
-    return (
-      <StreamingMarkdownText
-        {...props}
-        reveal={reveal}
-        animateFade={animateFade}
-      />
-    );
+  if (props.status?.type === "running") {
+    return <StreamingMarkdownText {...props} />;
   }
   return <SettledMarkdownText {...props} />;
 };

@@ -24,7 +24,6 @@ import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
 import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
 import {
-  appendChatEvents,
   attachChatToProject,
   createChat,
   deleteChat as deleteChatRequest,
@@ -33,8 +32,6 @@ import {
   markChatRead,
   markPendingChatMessage,
   renameChat as renameChatRequest,
-  saveChatSession,
-  saveChatSnapshot,
   saveSpokenTurns as saveSpokenTurnsRequest,
   setChatProject as setChatProjectRequest,
   type ActiveChat,
@@ -48,8 +45,6 @@ import {
   syncObservationToView,
 } from "./observe-lifecycle";
 import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
-import { planTurnPersist } from "../../../lib/chat/persist-turn";
-import { persistWithRetry } from "../../../lib/chat/persistence-retry";
 import { chatListNeedsPresencePoll } from "../../../lib/chat/presence-poll";
 import { useAuth } from "../auth";
 import {
@@ -831,106 +826,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const retrySync = useCallback(async () => {
-    const binding = bindings.get(store);
-    if (!binding?.id) return;
-    const id = binding.id;
-    // Retry belongs to the same queue as onFinish and prepareSend. Prefer
-    // append-only so a truncated hydrate cannot rewrite the unseen prefix.
-    const attempt = binding.queue.then(async () => {
-      const snapshot = store.snapshot;
-      const pendingBatch = binding.batch.splice(0);
-      const plan = planTurnPersist({
-        archived: binding.archivedEvents,
-        live: snapshot.events,
-        hydratedFromIndex: binding.hydratedFromIndex,
-        confirmedNextIndex: binding.confirmedNextIndex,
-        savedEventCount: binding.savedEventCount,
-        session: snapshot.session,
-      });
-
-      if (pendingBatch.length > 0) {
-        await persistWithRetry(() => appendChatEvents(id, pendingBatch));
-        const last = pendingBatch[pendingBatch.length - 1]!.eventIndex;
-        binding.confirmedNextIndex = Math.max(
-          binding.confirmedNextIndex,
-          last + 1,
-        );
-      }
-
-      if (plan.kind === "append") {
-        const saved = await persistWithRetry(() =>
-          appendChatEvents(id, plan.events, {
-            session: plan.session,
-            ...(plan.firstUserText
-              ? { upgradeTitleFrom: plan.firstUserText }
-              : {}),
-          }),
-        );
-        if (plan.events.length > 0) {
-          binding.confirmedNextIndex = Math.max(
-            binding.confirmedNextIndex,
-            plan.confirmedNextIndex,
-          );
-          binding.eventIndex = Math.max(
-            binding.eventIndex,
-            plan.confirmedNextIndex,
-          );
-        }
-        binding.archivedEvents = [
-          ...mergeEventsForSnapshot(binding.archivedEvents, snapshot.events),
-        ];
-        binding.savedEventCount = plan.savedEventCount;
-        if (saved.title) {
-          binding.title = saved.title;
-          if (activeChatIdRef.current === id) setActiveTitle(saved.title);
-          setChats((current) =>
-            applyChatMeta(current, id, {
-              title: saved.title,
-              updatedAt: new Date().toISOString(),
-            }),
-          );
-        }
-      } else if (plan.kind === "snapshot") {
-        const saved = await persistWithRetry(() =>
-          saveChatSnapshot(id, plan.events, plan.session),
-        );
-        binding.archivedEvents = [...plan.events];
-        binding.savedEventCount = plan.savedEventCount;
-        binding.confirmedNextIndex = plan.confirmedNextIndex;
-        binding.eventIndex = Math.max(
-          binding.eventIndex,
-          plan.confirmedNextIndex,
-        );
-        binding.hydratedFromIndex = 0;
-        if (saved.title) {
-          binding.title = saved.title;
-          if (activeChatIdRef.current === id) setActiveTitle(saved.title);
-          setChats((current) =>
-            applyChatMeta(current, id, {
-              title: saved.title,
-              updatedAt: new Date().toISOString(),
-            }),
-          );
-        }
-      } else if (snapshot.session) {
-        await persistWithRetry(async () => {
-          await saveChatSession(id, snapshot.session!);
-        });
-      }
-    });
-    binding.queue = attempt.catch(() => {
-      binding.syncFailed = true;
-      if (activeStoreRef.current === store) setPersistenceError("Save failed");
-    });
-    try {
-      await attempt;
-      binding.syncFailed = false;
-      if (activeStoreRef.current === store) setPersistenceError(null);
-      await reloadChats({ silent: true });
-    } catch {
-      // The queued handler keeps the failure visible and lets later retries run.
-    }
-  }, [store, reloadChats, bindings]);
+    await bindings.get(store)?.retrySync?.();
+  }, [store, bindings]);
 
   // Foreground: retry a stuck save the same way Resume reattaches the stream.
   useEffect(() => {

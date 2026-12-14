@@ -1,7 +1,9 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { SessionStore } from "eve/client";
-import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
-import { planTurnPersist } from "../../../lib/chat/persist-turn";
+import type {
+  ClientSessionState,
+  SessionStore,
+  SessionStoreSnapshot,
+} from "eve/client";
 import { persistWithRetry } from "../../../lib/chat/persistence-retry";
 import {
   beginConnectingLateWatch,
@@ -17,7 +19,6 @@ import {
   checkSendLimit,
   createChat,
   markPendingChatMessage,
-  saveChatSession,
   saveChatSnapshot,
   type ChatListItem,
   type ChatPresence,
@@ -29,11 +30,18 @@ import {
 } from "../remote-agent-selection";
 import { getEphemeralMode } from "../ephemeral-mode";
 import { setChatRemoteAgent } from "../connected-agents-client";
-import { beginStreamTrace, traceStream } from "../stream-trace";
+import {
+  beginLiveTrace,
+  finishLiveTrace,
+  traceLiveDelta,
+  traceLiveSync,
+  traceLiveTick,
+} from "../stream-trace";
 import {
   absorbContentDelta,
   clearLiveReplyText,
   flushLiveReplyPublish,
+  getLiveReplyVersion,
 } from "../live-reply-text";
 import { hasPendingAction, pendingMessageLabel } from "../message-projection";
 import {
@@ -42,7 +50,7 @@ import {
 } from "./observe-lifecycle";
 import { enrichPrepareSendPayload } from "./prepare-send";
 import { applyChatMeta } from "./list-reducer";
-import { traceSend, type ChatBinding } from "./binding";
+import { planBindingFinish, traceSend, type ChatBinding } from "./binding";
 import { enqueueOnBinding } from "./persist-queue";
 import {
   applyCatchUpFlush,
@@ -52,6 +60,17 @@ import {
 } from "./catch-up";
 import { eventsMayChangeWait } from "./presence-sync";
 import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
+
+function sessionChanged(
+  previous: ClientSessionState | undefined,
+  next: ClientSessionState,
+): boolean {
+  return (
+    previous?.sessionId !== next.sessionId ||
+    next.streamIndex > previous.streamIndex ||
+    (next.streamIndex === previous.streamIndex && next.inbox !== previous.inbox)
+  );
+}
 
 export type ActiveStoreEffectDeps = {
   readonly store: SessionStore;
@@ -135,28 +154,100 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       }),
     );
   };
-  const flush = () => {
-    if (binding.timer) clearTimeout(binding.timer);
+  const flush = (finish?: SessionStoreSnapshot) => {
+    if (binding.timer !== null) clearTimeout(binding.timer);
     binding.timer = null;
-    const batch = binding.batch.splice(0);
-    if (binding.id && batch.length > 0) {
-      const id = binding.id;
-      enqueueOnBinding(binding, async () => {
-        try {
-          await persistWithRetry(() => appendChatEvents(id, batch));
-          const last = batch[batch.length - 1]!.eventIndex;
-          binding.confirmedNextIndex = Math.max(
-            binding.confirmedNextIndex,
-            last + 1,
-          );
-          clearSaveFailed();
-        } catch (cause) {
-          binding.batch = [...batch, ...binding.batch];
-          markSaveFailed();
-          throw cause;
+    const id = binding.id;
+    if (!id) return;
+
+    // Capture a matching line boundary now, but plan against confirmed writes
+    // only when this job runs. A failed prefix stays ahead of every later cursor.
+    const through = binding.eventIndex;
+    const cursor = binding.latestSession;
+    binding.queuedNextIndex = through;
+    enqueueOnBinding(binding, async () => {
+      // A foreground retry on this queue can already have saved a later snapshot.
+      if (through < binding.confirmedNextIndex) return;
+      const turn = finish && planBindingFinish(binding, finish.events, cursor);
+      const plan = turn?.plan;
+      // Snapshots replace the stored session (undefined would clear it).
+      const session =
+        plan?.kind === "snapshot" ||
+        (cursor && sessionChanged(binding.confirmedSession, cursor))
+          ? cursor
+          : undefined;
+      const nextBatch = binding.batch.findIndex(row => row.eventIndex >= through);
+      const batch = binding.batch.slice(0, nextBatch < 0 ? undefined : nextBatch);
+      try {
+        if (plan?.kind === "snapshot") {
+          const saved = await persistWithRetry(() => {
+            traceLiveSync(store, plan.events.length, Boolean(session));
+            return saveChatSnapshot(id, plan.events, session);
+          });
+          binding.confirmedNextIndex = plan.confirmedNextIndex;
+          binding.hydratedFromIndex = 0;
+          applyTitle(id, saved.title);
+          traceSend(binding, "snapshot saved");
+        } else {
+          // Absolute indices assigned on receipt also cover repaired/truncated
+          // hydration, where the local array length can differ from the DB.
+          const count = through - binding.confirmedNextIndex;
+          const rows =
+            plan?.kind === "append" && (!batch.length || batch.length < count)
+              ? plan.events
+              : batch;
+          // Only a complete turn plan can safely fill a missing prefix.
+          if (rows.length < count) throw new Error("Incomplete chat event batch");
+          const upgradeTitleFrom = plan?.kind === "append" && plan.firstUserText;
+          if (rows.length || session || upgradeTitleFrom) {
+            const saved = await persistWithRetry(() => {
+              traceLiveSync(store, rows.length, Boolean(session));
+              return appendChatEvents(id, rows, {
+                session,
+                ...(upgradeTitleFrom ? { upgradeTitleFrom } : {}),
+              });
+            });
+            if (rows.length) {
+              binding.confirmedNextIndex = rows[rows.length - 1]!.eventIndex + 1;
+            }
+            applyTitle(id, saved.title);
+          }
+          if (plan?.kind === "append") traceSend(binding, "append saved");
         }
-      });
-    }
+        binding.batch.splice(0, batch.length);
+        binding.eventIndex = Math.max(
+          binding.eventIndex,
+          binding.confirmedNextIndex,
+        );
+        if (session) binding.confirmedSession = session;
+        if (batch.length || session || (plan && plan.kind !== "noop")) {
+          clearSaveFailed();
+        }
+        if (turn) {
+          if (turn.plan.kind !== "noop") {
+            binding.archivedEvents = [...turn.merged];
+            binding.savedEventCount = turn.plan.savedEventCount;
+            void reloadChats({ silent: true });
+          }
+          evictRetainedOverflow();
+        }
+      } catch (cause) {
+        markSaveFailed();
+        throw cause;
+      }
+    });
+  };
+  const scheduleFlush = () => {
+    if (binding.timer === null) binding.timer = setTimeout(flush, 250);
+  };
+  binding.retrySync = () => {
+    const snapshot = store.snapshot;
+    // While live, retry only fully received lines. An idle failed finish also
+    // needs the snapshot plan for history repair and title upgrades.
+    const complete = snapshot.status === "idle" &&
+      !binding.pendingMessage && binding.openLine.length === 0;
+    flush(complete ? snapshot : undefined);
+    return binding.queue;
   };
 
   ensureObservation(binding, () => store.observe());
@@ -164,6 +255,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     syncObservationToView(binding, store.snapshot.view, () => store.observe());
   store.setCallbacks({
     onEvent: (event) => {
+      if (__DEV__ && event.meta.endOfLine !== false) traceLiveTick(store, "boundaries");
       if (event.type === "content.delta") {
         const data = event.data as {
           readonly delta?: unknown;
@@ -172,7 +264,6 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         };
         const delta = data.delta;
         if (typeof delta === "string") {
-          traceStream("delta", delta.length);
           if (delta.length > 0) {
             noteConnectingFirstSignal(store);
           }
@@ -187,12 +278,16 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
               status: store.snapshot.status,
               kind,
             });
+            const before = __DEV__ ? getLiveReplyVersion(store) : 0;
             const absorbed = absorbContentDelta(store, route.kind, {
               turnId,
               partId: data.partId,
               kind,
               delta,
             });
+            if (__DEV__ && getLiveReplyVersion(store) !== before) {
+              traceLiveDelta(store, data.partId, delta.length);
+            }
             if (absorbed === "hold") {
               binding.catchUpHold.push({
                 turnId,
@@ -230,7 +325,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           clearLiveReplyText(store);
         }
         syncObs();
-        traceStream("settled");
+        if (__DEV__) finishLiveTrace(store);
       } else if (event.type === "session.ended") {
         flushLiveReplyPublish(store);
         cancelConnectingLateWatch(store);
@@ -240,104 +335,64 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         syncObs();
       }
       if (!binding.id) return;
-      binding.batch.push({ event, eventIndex: binding.eventIndex++ });
       if (event.type === "delivery.consumed") {
         traceSend(binding, "eve accepted");
         binding.pendingMessage = null;
         if (activeStoreRef.current === store) setPendingMessage(null);
       }
-      if (binding.batch.length >= 20) flush();
-      else if (!binding.timer) binding.timer = setTimeout(flush, 250);
+      if (event.meta.endOfLine === false) {
+        binding.openLine.push(event);
+        return;
+      }
+      for (const part of binding.openLine) {
+        binding.batch.push({ event: part, eventIndex: binding.eventIndex++ });
+      }
+      binding.openLine.length = 0;
+      binding.batch.push({ event, eventIndex: binding.eventIndex++ });
+      scheduleFlush();
     },
     onSessionChange: (session) => {
-      flush();
-      if (binding.id && session) {
-        const id = binding.id;
-        enqueueOnBinding(binding, async () => {
-          await persistWithRetry(async () => {
-            await saveChatSession(id, session);
-          });
-        });
+      if (!binding.id) return;
+      if (!session) {
+        binding.openLine.length = 0;
+        flush();
+        binding.latestSession = undefined;
+        return;
+      }
+      if (sessionChanged(binding.latestSession, session)) {
+        binding.latestSession = session;
+      }
+      // eve calls this after onEvent for each completed line. Wait until
+      // here for the size trigger so the last row and cursor travel together.
+      const last = binding.batch.at(-1)?.event.type;
+      const full = binding.eventIndex - binding.queuedNextIndex >= 20;
+      if (last === "session.ended" || (full && last !== "turn.settled")) {
+        flush();
+      } else {
+        scheduleFlush();
       }
     },
     onFinish: (snapshot) => {
       syncObs();
-      flush();
+      // The final snapshot is now published. Do not discard the prefix in
+      // onEvent before the last line commits, or during a subsequent turn.
+      if (snapshot.status === "idle") clearLiveReplyText(store);
+      if (!binding.id) return;
       if (binding.pendingMessage && activeStoreRef.current === store) {
         setPendingMessage(binding.pendingMessage);
       }
-      if (!binding.id || binding.pendingMessage) return;
-      const id = binding.id;
-      const plan = planTurnPersist({
-        archived: binding.archivedEvents,
-        live: snapshot.events,
-        hydratedFromIndex: binding.hydratedFromIndex,
-        confirmedNextIndex: binding.confirmedNextIndex,
-        savedEventCount: binding.savedEventCount,
-        session: snapshot.session,
-      });
-      if (plan.kind === "noop") {
-        evictRetainedOverflow();
-        return;
+      if (
+        snapshot.session &&
+        sessionChanged(binding.latestSession, snapshot.session)
+      ) {
+        binding.latestSession = snapshot.session;
       }
-      enqueueOnBinding(binding, async () => {
-        try {
-          if (plan.kind === "append") {
-            const saved = await persistWithRetry(() =>
-              appendChatEvents(id, plan.events, {
-                session: plan.session,
-                ...(plan.firstUserText
-                  ? { upgradeTitleFrom: plan.firstUserText }
-                  : {}),
-              }),
-            );
-            if (plan.events.length > 0) {
-              binding.confirmedNextIndex = Math.max(
-                binding.confirmedNextIndex,
-                plan.confirmedNextIndex,
-              );
-              binding.eventIndex = Math.max(
-                binding.eventIndex,
-                plan.confirmedNextIndex,
-              );
-            }
-            binding.archivedEvents = [
-              ...mergeEventsForSnapshot(
-                binding.archivedEvents,
-                snapshot.events,
-              ),
-            ];
-            binding.savedEventCount = plan.savedEventCount;
-            applyTitle(id, saved.title);
-            traceSend(binding, "append saved");
-          } else {
-            const saved = await persistWithRetry(() =>
-              saveChatSnapshot(id, plan.events, plan.session),
-            );
-            binding.archivedEvents = [...plan.events];
-            binding.savedEventCount = plan.savedEventCount;
-            binding.confirmedNextIndex = plan.confirmedNextIndex;
-            binding.eventIndex = Math.max(
-              binding.eventIndex,
-              plan.confirmedNextIndex,
-            );
-            binding.hydratedFromIndex = 0;
-            applyTitle(id, saved.title);
-            traceSend(binding, "snapshot saved");
-          }
-          clearSaveFailed();
-          void reloadChats({ silent: true });
-          evictRetainedOverflow();
-        } catch (cause) {
-          if (plan.kind === "append" && plan.events.length > 0) {
-            binding.batch = [...plan.events, ...binding.batch];
-          }
-          markSaveFailed();
-          throw cause;
-        }
-      });
+      flush(binding.pendingMessage ? undefined : snapshot);
     },
     onError: (_error) => {
+      // eve abandons the incomplete line and replays it from the last cursor.
+      binding.openLine.length = 0;
+      flush();
       if (activeStoreRef.current === store && binding.pendingMessage) {
         setPendingMessage(binding.pendingMessage);
       }
@@ -367,7 +422,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     prepareSend: async (input) => {
       binding.sendPrepared = false;
       binding.sendStartedAt = performance.now();
-      beginStreamTrace("send");
+      if (__DEV__) beginLiveTrace(store);
       ensureObservation(binding, () => store.observe());
       const message = pendingMessageLabel(input.message);
       if (message && activeStoreRef.current === store) {
@@ -469,11 +524,10 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         }
         if (message) {
           const chatId = binding.id;
-          const mark = binding.queue
-            .catch(() => undefined)
-            .then(() => markPendingChatMessage(chatId, message))
-            .catch(() => {});
-          void mark;
+          enqueueOnBinding(binding, async () => {
+            traceLiveSync(store, 0, false);
+            await markPendingChatMessage(chatId, message);
+          });
         }
       }
       binding.pendingMessage = message || null;
@@ -568,31 +622,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           );
         }
         if (busy && !waiting) return;
-        if (binding.timer) {
-          clearTimeout(binding.timer);
-          binding.timer = null;
-        }
-        const batch = binding.batch.splice(0);
-        if (binding.id && batch.length > 0) {
-          const id = binding.id;
-          enqueueOnBinding(binding, async () => {
-            try {
-              await persistWithRetry(async () => {
-                await appendChatEvents(id, batch);
-              });
-              const last = batch[batch.length - 1]!.eventIndex;
-              binding.confirmedNextIndex = Math.max(
-                binding.confirmedNextIndex,
-                last + 1,
-              );
-              clearSaveFailed();
-            } catch (cause) {
-              binding.batch = [...batch, ...binding.batch];
-              markSaveFailed();
-              throw cause;
-            }
-          });
-        }
+        flush();
+        binding.openLine.length = 0;
         binding.stopObserving?.();
         binding.stopObserving = null;
         backgroundPresenceUnsubs.current.delete(store);
@@ -601,6 +632,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       backgroundPresenceUnsubs.current.set(store, stopBackground);
       return;
     }
+    binding.openLine.length = 0;
     binding.stopObserving?.();
     binding.stopObserving = null;
   };

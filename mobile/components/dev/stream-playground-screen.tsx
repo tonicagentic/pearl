@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { conversationOf, type SessionStoreSnapshot } from "eve/client";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import {
@@ -12,11 +13,17 @@ import { useCSSVariable } from "uniwind";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { TimelineDurationEventsProvider } from "@/components/assistant-ui/elements/session-timeline";
 import { ConversationProvider } from "@/src/conversation-context";
+import { useLiveReplyOverlay } from "@/components/chat/use-live-reply-overlay";
+import { seedCatchUp, type HeldDelta } from "@/src/chat/catch-up";
+import { createThreadSnapshotSelector } from "@/src/chat/thread-snapshot";
+import { flushLiveReplyPublish, LiveReplyContext, pushLiveReplyDelta } from "@/src/live-reply-text";
+import {
+  beginLiveTrace, finishLiveTrace, traceLiveDelta, traceLiveTick,
+} from "@/src/stream-trace";
 import { toThreadMessages } from "@/src/eve-transport";
 import { Icon } from "@/components/ui/icon";
 import {
   STREAM_PLAY_SCENARIOS,
-  conversationAt,
   eventTypeAt,
   rebaseEvents,
   streamPlayScenario,
@@ -24,6 +31,10 @@ import {
 } from "@/src/stream-playground";
 
 type Speed = 0.5 | 1 | 2;
+type ReplaySnapshot = Pick<SessionStoreSnapshot, "messages" | "events" | "agents" | "status" | "error">;
+const emptyReplay: ReplaySnapshot = {
+  messages: [], events: [], agents: {}, status: "idle", error: undefined,
+};
 
 function leavePlayground() {
   if (router.canGoBack()) router.back();
@@ -43,7 +54,7 @@ function ControlPill({
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      className={`rounded-full border px-3 py-1.5 ${
+      className={`rounded-full border px-2 py-1.5 ${
         active
           ? "border-foreground bg-foreground"
           : "border-border bg-background"
@@ -59,6 +70,20 @@ function ControlPill({
     </Pressable>
   );
 }
+
+const ScenarioPicker = memo(function ScenarioPicker({ id, select }: {
+  id: StreamPlayScenarioId;
+  select: (id: StreamPlayScenarioId) => void;
+}) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2">
+      {STREAM_PLAY_SCENARIOS.map((entry) => (
+        <ControlPill key={entry.id} label={entry.title} active={entry.id === id}
+          onPress={() => select(entry.id)} />
+      ))}
+    </ScrollView>
+  );
+});
 
 /**
  * Dev stream playback — open from Settings (__DEV__ / unlocked) or
@@ -76,7 +101,12 @@ export default function StreamPlaygroundScreen() {
   const [scenarioId, setScenarioId] =
     useState<StreamPlayScenarioId>("reasoning-tools");
   const scenario = streamPlayScenario(scenarioId);
-  const [index, setIndex] = useState(0);
+  const [conversation, setConversation] = useState(emptyReplay);
+  const index = conversation.events.length;
+  const [stopped, setStopped] = useState(false);
+  const cursor = useRef(0);
+  const held = useRef<HeldDelta[]>([]);
+  const [summary, setSummary] = useState<ReturnType<typeof finishLiveTrace>>();
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(1);
   const [replayEpochMs, setReplayEpochMs] = useState<number>(() => Date.now());
@@ -84,6 +114,9 @@ export default function StreamPlaygroundScreen() {
   // Bump to remount playback state when the scenario changes (avoids
   // setState-in-effect when switching pills).
   const [playbackKey, setPlaybackKey] = useState(0);
+  const replay = useMemo(() => ({ playbackKey }), [playbackKey]);
+  const events = useMemo(() => rebaseEvents(scenario.events, replayEpochMs), [replayEpochMs, scenario]);
+  const selectSnapshot = useMemo(() => createThreadSnapshotSelector<ReplaySnapshot>(replay), [replay]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current != null) {
@@ -94,59 +127,91 @@ export default function StreamPlaygroundScreen() {
 
   const selectScenario = useCallback((id: StreamPlayScenarioId) => {
     clearTimer();
+    cursor.current = 0;
+    setSummary(undefined);
     setScenarioId(id);
-    setIndex(0);
+    setConversation(emptyReplay);
+    setStopped(false);
     setPlaying(false);
     setReplayEpochMs(Date.now());
     setPlaybackKey((key) => key + 1);
   }, [clearTimer]);
 
-  const restart = useCallback(() => {
-    clearTimer();
-    setIndex(0);
-    setPlaying(false);
-    setReplayEpochMs(Date.now());
-    setPlaybackKey((key) => key + 1);
-  }, [clearTimer]);
+  const restart = useCallback(() => selectScenario(scenarioId), [selectScenario, scenarioId]);
+
+  const advance = useCallback(() => {
+    const entry = scenario.events[cursor.current];
+    if (!entry) return;
+    if (cursor.current === 0) {
+      held.current = [];
+      beginLiveTrace(replay, true);
+    }
+    cursor.current++;
+    const { event } = entry;
+    if ((scenario.id === "live-prose" || scenario.id === "reconnect") &&
+        event.type === "content.delta" && event.data.partId === "t1") {
+      const { partId, delta } = event.data;
+      traceLiveDelta(replay, partId, delta.length);
+      const fragment = { turnId: event.scope?.turnId, partId, delta };
+      if (entry.catchUp) held.current.push(fragment);
+      else pushLiveReplyDelta(replay, fragment);
+    } else {
+      flushLiveReplyPublish(replay);
+    }
+    // Between boundaries only the live subscriber may cause a render.
+    if (event.meta.endOfLine !== false) {
+      traceLiveTick(replay, "boundaries");
+      const played = events.slice(0, cursor.current);
+      const state = conversationOf(played);
+      if (held.current.length) {
+        seedCatchUp(replay, state.messages, held.current);
+        held.current = [];
+      }
+      setConversation(selectSnapshot({
+        events: played, messages: state.messages, agents: state.agents,
+        status: cursor.current < events.length ? "busy" : "idle", error: undefined,
+      }));
+    }
+    if (cursor.current === scenario.events.length) {
+      setSummary(finishLiveTrace(replay));
+      setPlaying(false);
+    }
+  }, [events, replay, scenario, selectSnapshot]);
 
   useEffect(() => {
-    clearTimer();
-    if (!playing) return undefined;
-    if (index >= scenario.events.length) {
-      // Schedule stop so we don't setState synchronously in this effect body.
-      timerRef.current = setTimeout(() => setPlaying(false), 0);
-      return clearTimer;
-    }
-    const current = scenario.events[index]!;
-    const next = scenario.events[index + 1];
-    const delayMs = next
-      ? Math.max(16, (next.atMs - current.atMs) / speed)
-      : 400 / speed;
-    timerRef.current = setTimeout(() => {
-      setIndex((prev) => Math.min(prev + 1, scenario.events.length));
-    }, delayMs);
+    if (!playing) return;
+    const start = performance.now();
+    const offset = scenario.events[cursor.current]?.atMs ?? 0;
+    const tick = () => {
+      let next = scenario.events[cursor.current];
+      while (next) {
+        const delay = start + (next.atMs - offset) / speed - performance.now();
+        if (delay > 0) {
+          timerRef.current = setTimeout(tick, delay);
+          return;
+        }
+        advance();
+        next = scenario.events[cursor.current];
+      }
+    };
+    timerRef.current = setTimeout(tick, 0);
     return clearTimer;
-  }, [clearTimer, index, playbackKey, playing, scenario.events, speed]);
+  }, [advance, clearTimer, playing, scenario, speed]);
 
-  const conversation = useMemo(
-    () => conversationAt(scenario.events, index, replayEpochMs),
-    [index, replayEpochMs, scenario.events],
-  );
   const isRunning =
+    !stopped &&
     index > 0 &&
     index < scenario.events.length &&
     conversation.messages.some(
       (message) =>
         message.role === "assistant" && message.metadata?.status === "streaming",
     );
-  const playedEvents = useMemo(
-    () => rebaseEvents(scenario.events.slice(0, index), replayEpochMs),
-    [index, replayEpochMs, scenario.events],
-  );
-  const messages = useMemo(
+  const playedEvents = conversation.events;
+  const base = useMemo(
     () => toThreadMessages(conversation, { isRunning, events: playedEvents }),
     [conversation, isRunning, playedEvents],
   );
+  const messages = useLiveReplyOverlay(replay, conversation.messages, base);
 
   const adapter = useMemo(
     () => ({
@@ -155,16 +220,23 @@ export default function StreamPlaygroundScreen() {
       isRunning,
       isDisabled: true,
       isSendDisabled: true,
+      capabilities: { cancel: true },
+      onCancel: async () => {
+        clearTimer();
+        flushLiveReplyPublish(replay);
+        setStopped(true);
+        setPlaying(false);
+      },
       onNew: async () => {
         /* playback is read-only */
       },
     }),
-    [isRunning, messages],
+    [clearTimer, isRunning, messages, replay],
   );
   const runtime = useExternalStoreRuntime(adapter);
 
   const phaseLabel =
-    index === 0
+    stopped ? "stopped" : index === 0
       ? "ready"
       : index >= scenario.events.length
         ? "settled"
@@ -176,6 +248,7 @@ export default function StreamPlaygroundScreen() {
         options={{
           title: "Stream playground",
           headerShown: true,
+          headerTransparent: false,
           headerBackVisible: false,
           headerTintColor: foregroundColor,
           // iOS: omit headerStyle so the system glass bar paints.
@@ -199,20 +272,7 @@ export default function StreamPlaygroundScreen() {
       />
 
       <View className="gap-2 border-b border-border/60 px-3 py-2">
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerClassName="gap-2"
-        >
-          {STREAM_PLAY_SCENARIOS.map((entry) => (
-            <ControlPill
-              key={entry.id}
-              label={entry.title}
-              active={entry.id === scenarioId}
-              onPress={() => selectScenario(entry.id)}
-            />
-          ))}
-        </ScrollView>
+        <ScenarioPicker id={scenarioId} select={selectScenario} />
         <Text className="text-xs text-muted-foreground">
           {scenario.description}
         </Text>
@@ -221,10 +281,8 @@ export default function StreamPlaygroundScreen() {
             label={playing ? "Pause" : "Play"}
             active={playing}
             onPress={() => {
-              if (index === 0 || index >= scenario.events.length) {
-                setIndex(0);
-                setReplayEpochMs(Date.now());
-                setPlaybackKey((key) => key + 1);
+              if (stopped || index === 0 || index >= scenario.events.length) {
+                restart();
                 setPlaying(true);
                 return;
               }
@@ -237,10 +295,8 @@ export default function StreamPlaygroundScreen() {
             onPress={() => {
               clearTimer();
               setPlaying(false);
-              if (index === 0) setReplayEpochMs(Date.now());
-              setIndex((prev) =>
-                Math.min(prev + 1, scenario.events.length),
-              );
+              if (stopped) return;
+              advance();
             }}
           />
           {([0.5, 1, 2] as const).map((value) => (
@@ -253,20 +309,21 @@ export default function StreamPlaygroundScreen() {
           ))}
         </View>
         <Text className="font-mono text-[11px] text-muted-foreground">
-          {phaseLabel} · {index} / {scenario.events.length}
+          {summary?.deltas
+            ? `p95 ${summary.commitP95Ms ?? "–"} ms · ${summary.commits} commits · ${summary.uncommitted} pending`
+            : `${phaseLabel} · ${index} / ${scenario.events.length}`}
         </Text>
       </View>
 
       <ConversationProvider
-        conversation={{
-          messages: conversation.messages,
-          agents: conversation.agents,
-        }}
+        conversation={conversation}
         waitKind={null}
       >
         <TimelineDurationEventsProvider events={playedEvents}>
           <AssistantRuntimeProvider runtime={runtime}>
-            <Thread autoFocus={false} />
+            <LiveReplyContext.Provider value={replay}>
+              <Thread key={playbackKey} autoFocus={false} contentPaddingTop={12} />
+            </LiveReplyContext.Provider>
           </AssistantRuntimeProvider>
         </TimelineDurationEventsProvider>
       </ConversationProvider>

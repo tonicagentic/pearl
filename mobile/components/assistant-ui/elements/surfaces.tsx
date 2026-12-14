@@ -160,8 +160,8 @@ export const THINK_SWAP_Y = 8;
 export const THINK_SWAP_BLUR = 2;
 /** streaming-text `--stream-gap` */
 export const STREAM_GAP_MS = 60;
-/** streaming-text `--stream-fade` (smooth ChatGPT-like word opacity wave) */
-export const STREAM_FADE_MS = 280;
+/** A light accent on a single new word, never a delay before showing text. */
+export const STREAM_FADE_MS = 110;
 /** streaming-text `--stream-blur` */
 export const STREAM_BLUR = 1;
 /** streaming-text `--stream-ease` */

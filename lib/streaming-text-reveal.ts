@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 
 /**
  * Tokenizer + tip-fade helper for streaming assistant text.
@@ -59,6 +59,42 @@ type RevealProgress = {
  */
 const progressByKey = new Map<string, RevealProgress>();
 
+type NativeTip = { text: string; start: number | null };
+const nativeTips = new Map<string, NativeTip>();
+
+/** Only inspect the append and its left boundary. An extension of a partial
+ * word keeps its key; a burst, replacement or already-buffered reply snaps. */
+export function nextStreamingTip(previous: NativeTip | undefined, text: string): number | null {
+  if (!previous?.text || !text.startsWith(previous.text)) return null;
+  const offset = previous.text.length - 1;
+  let start = previous.start;
+  let added = false;
+  for (let i = offset + 1; i < text.length; i++) {
+    if (/\s/.test(text[i - 1]!) && !/\s/.test(text[i]!)) {
+      if (added) return null;
+      start = i;
+      added = true;
+    }
+  }
+  return start;
+}
+
+/** The native renderer always paints the full string. Unlike the desktop
+ * reveal API it needs only a single character offset, not a token array.
+ * Commit progress after React accepts a render; abandoned renders don't count. */
+export function useStreamingTip(text: string, key: string | undefined, motion: boolean) {
+  const start = motion && key ? nextStreamingTip(nativeTips.get(key), text) : null;
+  useLayoutEffect(() => {
+    if (!key) return;
+    const current = { text, start };
+    nativeTips.set(key, current);
+    return () => {
+      if (nativeTips.get(key) === current) nativeTips.delete(key);
+    };
+  }, [key, text, start]);
+  return start;
+}
+
 function nowMs(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
 }
@@ -104,6 +140,8 @@ function snapProgress(progress: RevealProgress): void {
  * not known yet, and only the active chat paints. Pass a key to snap one part.
  */
 export function snapStreamingReveal(key?: string | null): void {
+  if (key) nativeTips.delete(key);
+  else nativeTips.clear();
   if (key == null || key.length === 0) {
     if (progressByKey.size === 0) {
       snapProgress(getProgress(DEFAULT_REVEAL_KEY));
@@ -246,4 +284,5 @@ export function useStreamingReveal(
 /** Test helper — clear cross-turn module progress. */
 export function __resetStreamingRevealForTests(): void {
   progressByKey.clear();
+  nativeTips.clear();
 }

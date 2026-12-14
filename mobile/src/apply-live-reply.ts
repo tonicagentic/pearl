@@ -92,6 +92,7 @@ export function applyLiveReplyOverlay(
   const content: ContentPart[] = Array.isArray(last.content)
     ? [...last.content]
     : [];
+  let changed = false;
 
   for (const live of applicable) {
     const index = content.findIndex(
@@ -103,6 +104,7 @@ export function applyLiveReplyOverlay(
         typeof existing.text === "string" ? existing.text : "";
       if (live.text.length > existingText.length) {
         content[index] = { ...existing, text: live.text };
+        changed = true;
       }
       continue;
     }
@@ -119,12 +121,15 @@ export function applyLiveReplyOverlay(
         typeof existing.text === "string" ? existing.text : "";
       if (live.text.length > existingText.length) {
         content[anonymous] = { ...existing, id: live.id, text: live.text };
+        changed = true;
       }
       continue;
     }
     content.push({ type: "text", text: live.text, id: live.id });
+    changed = true;
   }
 
+  if (!changed) return messages as ThreadMessageLike[];
   const next = [...messages];
   next[next.length - 1] = {
     ...last,

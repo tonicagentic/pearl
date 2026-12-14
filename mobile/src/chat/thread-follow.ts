@@ -19,6 +19,81 @@ export function followEndOffset({
   return contentHeight - viewportHeight;
 }
 
+type ThreadSize = {
+  readonly contentHeight: number;
+  readonly viewportHeight: number;
+};
+
+type LiveTurn = {
+  readonly conversationId?: string | null;
+  readonly userId: string | null;
+  readonly turnId: string | null;
+};
+
+// Content size already includes the measured composer padding. Unlike the
+// initial anchor, an explicit jump must reveal even a single line of overflow.
+function tailOffset({ contentHeight, viewportHeight }: ThreadSize) {
+  return viewportHeight > 0 ? Math.max(0, contentHeight - viewportHeight) : 0;
+}
+
+/** Explicit iOS follow. A native scroll echo (even at the end) never opts in. */
+export function createThreadFollow(
+  scroll: (options: { offset: number; animated: boolean }) => void,
+) {
+  let turn: LiveTurn | null = null;
+  let lastOffset: number | null = null;
+  let target = 0;
+  let frame: number | null = null;
+
+  function detach() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    lastOffset = null;
+  }
+
+  return {
+    detach,
+    isFollowing: () => lastOffset !== null,
+    setTurn(next: LiveTurn | null) {
+      // The optimistic row can gain its conversation and eve turn IDs after
+      // the tap. Binding them in place is not a new turn.
+      if (
+        !next ||
+        !turn ||
+        turn.userId !== next.userId ||
+        (turn.conversationId != null &&
+          turn.conversationId !== next.conversationId) ||
+        (turn.turnId != null && turn.turnId !== next.turnId)
+      ) {
+        detach();
+      }
+      turn = next;
+    },
+    jump(size: ThreadSize, animate: boolean) {
+      detach();
+      const offset = tailOffset(size);
+      if (turn) lastOffset = offset;
+      // A native animation to a moving target competes with the next layout.
+      scroll({ offset, animated: !turn && animate });
+    },
+    resize(size: ThreadSize) {
+      if (
+        lastOffset === null ||
+        size.viewportHeight <= 0 ||
+        size.contentHeight <= 0
+      ) return;
+      target = tailOffset(size);
+      if (frame !== null || Math.abs(target - lastOffset) < 1) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (lastOffset === null || Math.abs(target - lastOffset) < 1) return;
+        lastOffset = target;
+        scroll({ offset: target, animated: false });
+      });
+    },
+  };
+}
+
 /**
  * Temporary bottom runway height below the latest live turn so a newly sent
  * user message can glide cleanly to the top of the viewport (right beneath

@@ -28,6 +28,94 @@ function now(): number {
   return performance.now();
 }
 
+// Durable turns are concurrent. Keep counters local to the store and retain
+// only offsets/timestamps, never text. The playground opts in independently.
+function newLiveTrace() {
+  return {
+    id: ++seq,
+    started: now(),
+    arrivals: [] as number[],
+    pending: new Map<string, { end: number; at: number }[]>(),
+    lengths: new Map<string, number>(),
+    delays: [] as number[],
+    commits: 0, publishes: 0, boundaries: 0, requests: 0, combined: 0,
+    settled: false,
+  };
+}
+const live = new WeakMap<object, ReturnType<typeof newLiveTrace>>();
+
+export function beginLiveTrace(store: object, replay = false) {
+  if (__DEV__ && (replay || enabled())) live.set(store, newLiveTrace());
+}
+
+export function traceLiveDelta(store: object, part: string, chars: number) {
+  const turn = live.get(store);
+  if (!turn || turn.settled || !chars) return;
+  const at = now();
+  const end = (turn.lengths.get(part) ?? 0) + chars;
+  turn.lengths.set(part, end);
+  turn.arrivals.push(at);
+  const pending = turn.pending.get(part) ?? [];
+  pending.push({ end, at });
+  turn.pending.set(part, pending);
+}
+
+export function traceLiveTick(store: object, kind: "publishes" | "boundaries") {
+  const turn = live.get(store);
+  if (turn && !turn.settled) turn[kind]++;
+}
+
+export function traceLiveSync(store: object, events: number, cursor: boolean) {
+  const turn = live.get(store);
+  if (!turn) return;
+  turn.requests++;
+  if (events && cursor) turn.combined++;
+  // The ordered persistence queue can drain after the UI settles.
+  if (turn.settled) log("settled", { id: turn.id, requests: turn.requests, combined: turn.combined });
+}
+
+export function traceLiveCommit(store: object, part: string | undefined, length: number) {
+  const turn = live.get(store);
+  if (!turn || turn.settled) return;
+  const key = part ?? (turn.pending.size === 1 ? turn.pending.keys().next().value : undefined);
+  const queue = key && turn.pending.get(key);
+  if (!queue || !key) return;
+  const at = now();
+  let count = 0;
+  for (const arrival of queue) {
+    if (arrival.end > length) break;
+    turn.delays.push(at - arrival.at);
+    count++;
+  }
+  if (count) {
+    turn.commits++;
+    queue.splice(0, count);
+    if (!queue.length) turn.pending.delete(key);
+  }
+}
+
+export function finishLiveTrace(store: object) {
+  const turn = live.get(store);
+  if (!turn || turn.settled) return;
+  turn.settled = true;
+  const { id, arrivals, delays, publishes, boundaries, commits, requests, combined } = turn;
+  const p95 = (samples: number[]) => samples.length
+    ? Math.round(samples.sort((a, b) => a - b)[Math.ceil(samples.length * 0.95) - 1]!)
+    : null;
+  const result = {
+    id, publishes, boundaries, commits, requests, combined,
+    deltas: arrivals.length, uncommitted: arrivals.length - delays.length,
+    firstTextMs: arrivals.length ? Math.round(arrivals[0]! - turn.started) : null,
+    arrivalGapP95Ms: p95(arrivals.slice(1).map((t, i) => t - arrivals[i]!)),
+    commitP95Ms: p95(delays),
+  };
+  log("settled", result);
+  turn.pending.clear();
+  turn.lengths.clear();
+  arrivals.length = delays.length = 0;
+  return result;
+}
+
 function log(
   stage: StreamTraceStage,
   fields: Record<string, string | number | boolean | null | undefined>,

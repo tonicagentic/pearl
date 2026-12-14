@@ -15,6 +15,8 @@ import { eventsFromThreadSample } from "./sample-stream-replay";
 
 export type StreamPlayScenarioId =
   | "reasoning-tools"
+  | "live-prose"
+  | "reconnect"
   | "compaction-retry-subagent"
   | "rapid-burst"
   | "todos"
@@ -25,6 +27,7 @@ export type StreamPlayScenarioId =
 export type TimedStreamEvent = {
   readonly atMs: number;
   readonly event: SessionStreamEvent;
+  readonly catchUp?: boolean;
 };
 
 export type StreamPlayScenario = {
@@ -1077,7 +1080,58 @@ function fileCanvasScript(): TimedStreamEvent[] {
   ]);
 }
 
+/** Start after a tool, then mix small deltas, same-tick bursts and wire gaps. */
+function liveProseScript(reconnect = false): TimedStreamEvent[] {
+  const prefix = reasoningToolsScript().slice(0, -3);
+  const paragraph = "Start with a **small audience** and one question. Ask what they tried last week, " +
+    "where they got stuck, and what they did next. Write down their exact words before you " +
+    "summarize. A concrete example is more useful than a prediction. ";
+  const text = Array.from({ length: 5 }, (_, i) =>
+    `**Interview ${i + 1}.** ${paragraph.repeat(2).trim()}`).join("\n\n") +
+    "\n\nEnd of replay.";
+  const chunks = text.match(/[\s\S]{1,9}/g)!;
+  let atMs = 3500;
+  const tail = chunks.map((delta, i) => {
+    // A reconnect delivers one full line as a backlog after a quiet interval.
+    if (reconnect && i > 80 && i <= 88) {
+      if (i === 81) atMs += 1200;
+    } else {
+      atMs += i % 53 === 0 ? 480 : i % 12 < 3 ? 0 : 38;
+    }
+    return {
+      atMs,
+      raw: { type: "content.delta", scope: runScope,
+        data: { partId: "t1", ...(i === 0 ? { kind: "text" } : {}), delta } },
+    };
+  });
+  const end = stamp([
+    ...tail,
+    { atMs: atMs + 400, raw: { type: "content.completed", scope: runScope,
+      data: { partId: "t1", kind: "text", phase: "reply", runId: RUN, value: text } } },
+    { atMs: atMs + 700, raw: { type: "turn.settled", scope: turnScope,
+      data: { turnId: TURN, outcome: "completed" } } },
+  ]);
+  return [...prefix, ...end.map(({ atMs, event }, i) => ({
+    atMs,
+    catchUp: reconnect && i > 80 && i <= 88,
+    event: { ...event, meta: { ...event.meta, position: { index: 0, line: prefix.length + i },
+      endOfLine: i >= chunks.length - 1 || i % 8 === 0 } } as SessionStreamEvent,
+  }))];
+}
+
 const CORE_STREAM_PLAY_SCENARIOS: readonly StreamPlayScenario[] = [
+  {
+    id: "live-prose",
+    title: "Live prose",
+    description: "Tool → long reply, short fragments, bursts and 480 ms pauses.",
+    events: liveProseScript(),
+  },
+  {
+    id: "reconnect",
+    title: "Reconnect",
+    description: "Resume mid-answer after a pause, then continue the same part.",
+    events: liveProseScript(true),
+  },
   {
     id: "reasoning-tools",
     title: "Reasoning + Tools",

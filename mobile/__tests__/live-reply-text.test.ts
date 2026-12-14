@@ -1,12 +1,15 @@
 import {
   __resetLiveReplyTextForTests,
+  __setLiveReplyPublishSchedulerForTests,
   absorbContentDelta,
   clearLiveReplyText,
+  flushLiveReplyPublish,
   getLiveReplyParts,
   getLiveReplyTurnId,
   pushLiveReplyDelta,
   reconcileLiveReplyWithSnapshot,
   seedLiveReplyParts,
+  subscribeLiveReplyText,
 } from "../src/live-reply-text";
 import { applyLiveReplyOverlay } from "../src/apply-live-reply";
 
@@ -223,6 +226,64 @@ describe("seedLiveReplyParts", () => {
 });
 
 describe("reconcileLiveReplyWithSnapshot", () => {
+  it("shows each short continuation immediately across multiple line commits", () => {
+    const part = { id: "p1", type: "text", text: "Hello" };
+    const push = (delta: string) => pushLiveReplyDelta(sessionA, { turnId: "t", partId: part.id, delta });
+    push("Hello");
+    pushLiveReplyDelta(sessionA, { turnId: "t", partId: "r", kind: "reasoning", delta: "hidden" });
+    const snapshot = () => reconcileLiveReplyWithSnapshot(sessionA, [{ role: "assistant", parts: [part] }]);
+    snapshot();
+    pushLiveReplyDelta(sessionA, { turnId: "t", partId: "r", delta: "still hidden" });
+    for (const delta of [" w", "or", "ld"]) {
+      push(delta);
+      const row = { role: "assistant", content: [{ ...part }] };
+      const next = applyLiveReplyOverlay([row], getLiveReplyParts(sessionA));
+      part.text += delta;
+      expect(next[0]?.content).toEqual([{ ...part }]);
+      snapshot();
+    }
+    clearLiveReplyText(sessionA);
+    push("New");
+    expect(getLiveReplyParts(sessionA)[0]?.text).toBe("New");
+  });
+
+  it("resumes from a longer committed snapshot after replaying only its suffix", () => {
+    seedLiveReplyParts(sessionA, { turnId: "t", parts: [{ id: "p", text: "lo" }] });
+    reconcileLiveReplyWithSnapshot(sessionA, [{
+      role: "assistant", parts: [{ type: "text", id: "p", text: "Hello" }],
+    }]);
+    pushLiveReplyDelta(sessionA, { turnId: "t", partId: "p", delta: "!" });
+    expect(getLiveReplyParts(sessionA)[0]?.text).toBe("Hello!");
+    pushLiveReplyDelta(sessionA, { turnId: "new", partId: "p", delta: "Hi" });
+    expect(getLiveReplyParts(sessionA)[0]?.text).toBe("Hi");
+  });
+
+  it("coalesces a burst and cancels scheduled work on structural flush or stop", () => {
+    let frame: (() => void) | null = null;
+    const schedule = jest.fn((fn: () => void) => {
+      frame = fn;
+      return () => { frame = null; };
+    });
+    __setLiveReplyPublishSchedulerForTests({ schedule });
+    const listener = jest.fn();
+    const unsubscribe = subscribeLiveReplyText(sessionA, listener);
+    const push = () => pushLiveReplyDelta(sessionA, { partId: "p", delta: "a" });
+    push(); push(); push();
+    expect(schedule).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+    frame!();
+    expect(listener).toHaveBeenCalledTimes(1);
+    push();
+    flushLiveReplyPublish(sessionA);
+    expect(frame).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(2);
+    push();
+    clearLiveReplyText(sessionA);
+    expect(frame).toBeNull();
+    expect(getLiveReplyParts(sessionA)).toEqual([]);
+    unsubscribe();
+  });
+
   it("keeps deltas ahead of the snapshot", () => {
     pushLiveReplyDelta(sessionA, { partId: "p1", delta: "Hello world" });
     reconcileLiveReplyWithSnapshot(sessionA, [
@@ -264,6 +325,10 @@ describe("reconcileLiveReplyWithSnapshot", () => {
 });
 
 describe("applyLiveReplyOverlay", () => {
+  it("preserves untouched row and array identities when the snapshot already covers a delta", () => {
+    const rows = [{ role: "assistant", content: [{ type: "text", id: "p", text: "Hello" }] }];
+    expect(applyLiveReplyOverlay(rows, [{ id: "p", text: "Hello" }])).toBe(rows);
+  });
   it("extends an assistant bubble with ahead-of-line text", () => {
     pushLiveReplyDelta(sessionA, { partId: "p1", delta: "Hello world" });
     const next = applyLiveReplyOverlay(

@@ -2,6 +2,7 @@ import {
   collapseHeldDeltas,
   flushCatchUpHold,
   routeCatchUpDelta,
+  seedCatchUp,
   shouldClearCatchUpOnEvent,
   shouldKeepBackgroundSubscription,
   shouldKeepPendingDraft,
@@ -9,6 +10,32 @@ import {
   type HeldDelta,
 } from "../src/chat/catch-up";
 import { isCatchUpChromeProgress } from "../src/chat/stream-event-contract";
+import {
+  flushLiveReplyPublish,
+  getLivePartText,
+  pushLiveReplyDelta,
+  subscribeLiveReplyText,
+} from "../../lib/chat/live-reply-text";
+
+it("publishes the resumed prefix and suffix atomically, then continues the same part", () => {
+  const store = {};
+  const part = { turnId: "t1", partId: "p1" };
+  const paints: (string | undefined)[] = [];
+  pushLiveReplyDelta(store, { ...part, delta: "Hello " });
+  const unsubscribe = subscribeLiveReplyText(store, () => {
+    paints.push(getLivePartText(store, part.turnId, part.partId));
+  });
+  seedCatchUp(store, [{
+    role: "assistant",
+    id: "answer",
+    metadata: { turnId: "t1", status: "streaming" },
+    parts: [{ type: "text", id: "p1", text: "Hello world" }],
+  }], [{ ...part, delta: "wor" }, { ...part, delta: "ld" }]);
+  pushLiveReplyDelta(store, { ...part, delta: "!" });
+  flushLiveReplyPublish(store);
+  unsubscribe();
+  expect(paints).toEqual(["Hello world", "Hello world!"]);
+});
 
 describe("routeCatchUpDelta", () => {
   it("holds text deltas while resuming", () => {
