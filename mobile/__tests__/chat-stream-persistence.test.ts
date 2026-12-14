@@ -52,7 +52,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function harness() {
+function harness(nextEventIndex = 0, hydratedFromIndex = 0) {
   const binding = createChatBinding({
     id: "chat",
     title: "New chat",
@@ -61,8 +61,8 @@ function harness() {
     customAgent: null,
     builtinSpecialistKey: null,
     pendingMessage: null,
-    nextEventIndex: 0,
-    hydratedFromIndex: 0,
+    nextEventIndex,
+    hydratedFromIndex,
     savedEventCount: 0,
     archivedEvents: [],
   });
@@ -142,6 +142,22 @@ function harness() {
   };
   return { store, binding, state, callbacks, line, emit, cursor, finish, cleanup, backgroundIdle };
 }
+
+it.each([
+  [-32, -32, 0],
+  [2035, 35, 2035],
+])("syncs from the transcript offset for server cursor %i", async (next, from, expected) => {
+  const { binding, line } = harness(next, from);
+  expect(binding.hydratedFromIndex).toBe(Math.max(0, from));
+  line("delivery.consumed");
+  line("turn.settled");
+  await jest.runAllTimersAsync();
+  await binding.queue;
+  expect(append.mock.calls.flatMap(([, rows]) => rows.map(row => row.eventIndex)))
+    .toEqual([expected, expected + 1]);
+  expect(binding.confirmedNextIndex).toBe(expected + 2);
+  expect(binding.syncFailed).toBe(false);
+});
 
 it("counts sync requests for 101 lines arriving 10 ms apart through turn finish", async () => {
   const { store, binding, line, finish } = harness();

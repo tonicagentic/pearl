@@ -101,6 +101,10 @@ export function createChatBinding(input: {
   readonly savedEventCount: number;
   readonly archivedEvents: SessionStreamEvent[];
 }): ChatBinding {
+  // Older servers can return a negative cursor for a scheduled chat with
+  // only presence mirrors. Keep valid absolute offsets on truncated loads.
+  const hydratedFromIndex = Math.max(0, input.hydratedFromIndex);
+  const nextEventIndex = Math.max(hydratedFromIndex, input.nextEventIndex);
   return {
     id: input.id,
     title: input.title,
@@ -111,9 +115,9 @@ export function createChatBinding(input: {
     pendingMessage: input.pendingMessage,
     sendPrepared: false,
     sendStartedAt: null,
-    eventIndex: input.nextEventIndex,
-    confirmedNextIndex: input.nextEventIndex,
-    hydratedFromIndex: input.hydratedFromIndex,
+    eventIndex: nextEventIndex,
+    confirmedNextIndex: nextEventIndex,
+    hydratedFromIndex,
     savedEventCount: input.savedEventCount,
     archivedEvents: input.archivedEvents,
     sessionRecoveryAttempted: false,
@@ -122,7 +126,7 @@ export function createChatBinding(input: {
     queue: Promise.resolve(),
     openLine: [],
     batch: [],
-    queuedNextIndex: input.nextEventIndex,
+    queuedNextIndex: nextEventIndex,
     latestSession: undefined,
     confirmedSession: undefined,
     timer: null,

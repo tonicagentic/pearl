@@ -5,6 +5,14 @@ export type ChatPresence = "working" | "waiting" | "unread" | "idle";
 /** Dropped streams older than this are not shown as working. */
 export const CHAT_WORKING_STALE_MS = 15 * 60 * 1000;
 
+/** Keep history and notification handling in sync for eve's no_reply tool. */
+export function isSilentTurnSettlement(input: {
+  readonly outcome: string;
+  readonly reply?: readonly string[];
+}): boolean {
+  return input.outcome === "completed" && (input.reply?.length ?? 0) === 0;
+}
+
 export function isChatTurnSettledEvent(event: SessionStreamEvent) {
   return (
     event.type === "turn.paused" ||

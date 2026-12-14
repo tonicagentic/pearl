@@ -1,26 +1,12 @@
 import { authedJson, authedVoid } from "./http";
 
 import type {
+  AutomationDto,
   PearlAutomationTriggerConfig,
   PearlAutomationTriggerKind,
 } from "../../lib/automations/types";
 
-export type AutomationDto = {
-  readonly id: string;
-  readonly name: string;
-  readonly instructions: string;
-  readonly triggerKind: PearlAutomationTriggerKind;
-  readonly triggerConfig: PearlAutomationTriggerConfig;
-  readonly timezone: string;
-  readonly notifyPush: boolean;
-  readonly notifyEmail: boolean;
-  readonly enabled: boolean;
-  readonly eveScheduleName: string;
-  readonly lastChatId: string | null;
-  readonly scheduleSummary: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-};
+export type { AutomationDto };
 
 export type AutomationWriteBody = {
   readonly name: string;

@@ -80,8 +80,8 @@ async function mirrorPresenceEvent(
       eventIndex: -(line * 32 + ctx.position.index + 1),
       bumpUpdatedAt: true,
     });
-    if (!mirrored) {
-      // First-turn race: chat row not linked yet. Client prepareSend creates it.
+    if (!mirrored || mirrored.hidden) {
+      // No linked chat yet, or an internal schedule check outside Recents.
       return;
     }
 

@@ -12,6 +12,7 @@ import type {
 import { isTriggerKind } from "@/lib/automations/types";
 import { db } from "@/lib/db/client";
 import {
+  chat,
   pearlAutomation,
   type PearlAutomation,
   type PearlAutomationTriggerConfig,
@@ -62,7 +63,13 @@ function requireTimezone(timezone: string | undefined): string {
   return tz;
 }
 
-export function toAutomationDto(row: PearlAutomation): AutomationDto {
+type LatestRun = {
+  readonly id: string;
+  readonly hidden: boolean;
+  readonly checkedAt: Date | null;
+};
+
+export function toAutomationDto(row: PearlAutomation, run?: LatestRun | null): AutomationDto {
   return {
     id: row.id,
     name: row.name,
@@ -74,7 +81,8 @@ export function toAutomationDto(row: PearlAutomation): AutomationDto {
     notifyEmail: row.notifyEmail,
     enabled: row.enabled,
     eveScheduleName: row.eveScheduleName,
-    lastChatId: row.lastChatId,
+    lastChatId: run && !run.hidden ? run.id : null,
+    lastQuietCheckAt: run?.checkedAt?.toISOString() ?? null,
     scheduleSummary: formatScheduleSummary(
       row.triggerKind,
       row.triggerConfig,
@@ -85,29 +93,48 @@ export function toAutomationDto(row: PearlAutomation): AutomationDto {
   };
 }
 
+const runFields = {
+  id: chat.id,
+  hidden: chat.automationHidden,
+  checkedAt: chat.quietCheckedAt,
+};
+
+function automationsWithLatestRun() {
+  return db
+    .select({ automation: pearlAutomation, run: runFields })
+    .from(pearlAutomation)
+    .leftJoin(chat, and(
+      eq(chat.id, pearlAutomation.lastChatId),
+      eq(chat.userId, pearlAutomation.userId),
+    ));
+}
+
+async function updatedAutomationDto(row: PearlAutomation): Promise<AutomationDto> {
+  if (!row.lastChatId) return toAutomationDto(row);
+  const [run] = await db.select(runFields).from(chat)
+    .where(and(eq(chat.id, row.lastChatId), eq(chat.userId, row.userId)));
+  return toAutomationDto(row, run);
+}
+
 export async function listAutomations(
   userId: string,
 ): Promise<readonly AutomationDto[]> {
-  const rows = await db
-    .select()
-    .from(pearlAutomation)
+  const rows = await automationsWithLatestRun()
     .where(eq(pearlAutomation.userId, userId))
     .orderBy(desc(pearlAutomation.updatedAt));
-  return rows.map(toAutomationDto);
+  return rows.map(({ automation, run }) => toAutomationDto(automation, run));
 }
 
 export async function getAutomation(
   userId: string,
   id: string,
 ): Promise<AutomationDto | null> {
-  const [row] = await db
-    .select()
-    .from(pearlAutomation)
+  const [row] = await automationsWithLatestRun()
     .where(
       and(eq(pearlAutomation.id, id), eq(pearlAutomation.userId, userId)),
     )
     .limit(1);
-  return row ? toAutomationDto(row) : null;
+  return row ? toAutomationDto(row.automation, row.run) : null;
 }
 
 export async function getAutomationByEveName(
@@ -249,7 +276,7 @@ export async function updateAutomationMirror(input: {
     )
     .returning();
   if (!row) throw new AutomationError("Automation not found.");
-  return toAutomationDto(row);
+  return updatedAutomationDto(row);
 }
 
 export async function setAutomationEnabled(input: {
@@ -269,7 +296,7 @@ export async function setAutomationEnabled(input: {
     )
     .returning();
   if (!row) throw new AutomationError("Automation not found.");
-  return toAutomationDto(row);
+  return updatedAutomationDto(row);
 }
 
 export async function deleteAutomationMirror(input: {

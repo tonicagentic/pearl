@@ -547,6 +547,13 @@
       "when": 1798400000000,
       "tag": "0080_coder_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0081_quiet_automation_checks",
+      "breakpoints": true
     }
   ]
 }

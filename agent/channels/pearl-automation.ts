@@ -11,7 +11,7 @@ import {
   setAutomationLastChat,
 } from "@/lib/automations";
 import { toScheduleExpression } from "@/lib/automations/schedule";
-import { createChat, saveChatSessionState, updateChatTitleForUser } from "@/lib/db/queries";
+import { createChat, saveChatSessionState } from "@/lib/db/queries";
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
 
@@ -279,8 +279,7 @@ export default defineChannel({
       throw new Error("pearl-automation target needs userId.");
     }
 
-    const chat = await createChat(userId);
-    await updateChatTitleForUser(chat.id, userId, automationName);
+    const chat = await createChat(userId, { automationTitle: automationName });
 
     if (eveScheduleName) {
       await setAutomationLastChat({

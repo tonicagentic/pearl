@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import {
+  formatQuietCheck,
   formatScheduleSummary,
   triggerKindLabel,
 } from "@/lib/automations/schedule";
@@ -396,6 +397,11 @@ export function AutomationsPanel() {
                   <span className="block truncate text-xs text-muted-foreground">
                     {row.scheduleSummary}
                   </span>
+                  {row.lastQuietCheckAt && (
+                    <span className="block text-xs text-muted-foreground">
+                      {formatQuietCheck(row.lastQuietCheckAt)}
+                    </span>
+                  )}
                 </span>
               </button>
               <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">

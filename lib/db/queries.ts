@@ -10,6 +10,7 @@ import {
   chatPresence,
   isChatTurnSettledEvent,
   isHydratableSessionEvent,
+  isSilentTurnSettlement,
   type ChatPresence,
 } from "@/lib/chat/events";
 import { repairSessionHydration } from "@/lib/chat/hydration-prefix";
@@ -148,6 +149,7 @@ export async function listChatsPageByUser(
     .where(
       and(
         eq(chat.userId, userId),
+        eq(chat.automationHidden, false),
         // Custom-agent + specialist threads live under Agents, not home history.
         isNull(chat.customAgentId),
         specialistKey
@@ -384,17 +386,18 @@ async function presenceByChatIds(
     chats.map((item) => [item.id, item.lastReadAt] as const),
   );
 
-  // Last N presence-driving events per chat — avoids scanning full transcripts.
+  // Mirror keys become more negative over time. Replay them oldest-first
+  // before the client transcript, including when no client has synced yet.
   const ranked = db.$with("ranked").as(
     db
       .select({
         chatId: chatEvent.chatId,
         event: chatEvent.event,
-        eventIndex: chatEvent.eventIndex,
         createdAt: chatEvent.createdAt,
         rn: sql<number>`row_number() over (
           partition by ${chatEvent.chatId}
-          order by ${chatEvent.eventIndex} desc
+          order by (${chatEvent.eventIndex} >= 0) desc,
+                   abs(${chatEvent.eventIndex}::bigint) desc
         )`.as("rn"),
       })
       .from(chatEvent)
@@ -419,12 +422,11 @@ async function presenceByChatIds(
     .select({
       chatId: ranked.chatId,
       event: ranked.event,
-      eventIndex: ranked.eventIndex,
       createdAt: ranked.createdAt,
     })
     .from(ranked)
     .where(sql`${ranked.rn} <= ${PRESENCE_EVENTS_PER_CHAT}`)
-    .orderBy(asc(ranked.chatId), asc(ranked.eventIndex));
+    .orderBy(asc(ranked.chatId), desc(ranked.rn));
 
   const eventsByChat = new Map<string, SessionStreamEvent[]>();
   const timesByChat = new Map<string, Date[]>();
@@ -461,7 +463,7 @@ export async function countWaitingChatsForUser(
   const rows = await db
     .select({ id: chat.id, lastReadAt: chat.lastReadAt })
     .from(chat)
-    .where(eq(chat.userId, userId));
+    .where(and(eq(chat.userId, userId), eq(chat.automationHidden, false)));
 
   if (rows.length === 0) {
     return 0;
@@ -481,11 +483,13 @@ export async function countWaitingChatsForUser(
 export async function createChat(
   userId: string,
   {
+    automationTitle,
     pendingUserMessage,
     projectId,
     goalId,
     builtinSpecialistKey,
   }: {
+    readonly automationTitle?: string;
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
     readonly goalId?: string | null;
@@ -507,9 +511,10 @@ export async function createChat(
       id: randomUUID(),
       pendingUserMessage: pendingMessage || null,
       pendingUserMessageCreatedAt: pendingMessageCreatedAt,
+      automationHidden: Boolean(automationTitle),
       title: pendingMessage
         ? createFallbackTitle(pendingMessage)
-        : (specialistTitle ?? DEFAULT_CHAT_TITLE),
+        : (automationTitle ?? specialistTitle ?? DEFAULT_CHAT_TITLE),
       userId,
       projectId: specialistKey ? null : (projectId ?? null),
       goalId: specialistKey ? null : (goalId ?? null),
@@ -562,6 +567,17 @@ export async function markChatRead({
   return { lastReadAt: row.lastReadAt.toISOString() };
 }
 
+/** Negative keys are server presence mirrors, never part of the transcript. */
+async function nextTranscriptIndex(chatId: string): Promise<number> {
+  const [tail] = await db
+    .select({ eventIndex: chatEvent.eventIndex })
+    .from(chatEvent)
+    .where(and(eq(chatEvent.chatId, chatId), gte(chatEvent.eventIndex, 0)))
+    .orderBy(desc(chatEvent.eventIndex))
+    .limit(1);
+  return tail ? tail.eventIndex + 1 : 0;
+}
+
 export async function getChatForUser(chatId: string, userId: string): Promise<ActiveChat | null> {
   const [row] = await db
     .select({
@@ -593,13 +609,7 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
     return null;
   }
 
-  const [tail] = await db
-    .select({ eventIndex: chatEvent.eventIndex })
-    .from(chatEvent)
-    .where(eq(chatEvent.chatId, chatId))
-    .orderBy(desc(chatEvent.eventIndex))
-    .limit(1);
-  const nextEventIndex = (tail?.eventIndex ?? -1) + 1;
+  const nextEventIndex = await nextTranscriptIndex(chatId);
   const minEventIndex = Math.max(
     0,
     nextEventIndex - CHAT_HYDRATE_EVENT_LIMIT,
@@ -865,6 +875,7 @@ export async function markChatPendingMessage({
     .set({
       pendingUserMessage: pendingMessage,
       pendingUserMessageCreatedAt: new Date(),
+      automationHidden: false,
       title: sql<string>`
         case
           when ${chat.title} = ${DEFAULT_CHAT_TITLE}
@@ -933,13 +944,7 @@ export async function skipChatAuthorization({
     throw new Error("Chat not found.");
   }
 
-  const [lastEvent] = await db
-    .select({ eventIndex: chatEvent.eventIndex })
-    .from(chatEvent)
-    .where(eq(chatEvent.chatId, chatId))
-    .orderBy(desc(chatEvent.eventIndex))
-    .limit(1);
-  const eventIndex = (lastEvent?.eventIndex ?? -1) + 1;
+  const eventIndex = await nextTranscriptIndex(chatId);
 
   await db
     .insert(chatEvent)
@@ -1122,12 +1127,15 @@ export async function appendChatEventForSession({
   readonly chatId: string;
   readonly userId: string;
   readonly presence: ChatPresence;
+  readonly hidden: boolean;
 } | null> {
   const [row] = await db
     .select({
       id: chat.id,
       userId: chat.userId,
       lastReadAt: chat.lastReadAt,
+      automationHidden: chat.automationHidden,
+      quietCheckedAt: chat.quietCheckedAt,
     })
     .from(chat)
     .where(sql`${chat.eveSession} ->> 'sessionId' = ${sessionId}`)
@@ -1137,7 +1145,7 @@ export async function appendChatEventForSession({
     return null;
   }
 
-  await db
+  const [mirrored] = await db
     .insert(chatEvent)
     .values({
       chatId: row.id,
@@ -1148,13 +1156,37 @@ export async function appendChatEventForSession({
     .onConflictDoUpdate({
       set: { event },
       target: [chatEvent.chatId, chatEvent.eventIndex],
-    });
+    })
+    .returning({ createdAt: chatEvent.createdAt });
+  if (!mirrored) return null;
 
-  if (bumpUpdatedAt) {
-    await db
+  // Only server-created, still-private runs can become quiet checks. Once
+  // revealed, a later no_reply must never hide an existing conversation.
+  const quiet = event.type === "turn.settled" && isSilentTurnSettlement(event.data);
+  const reveal =
+    row.automationHidden &&
+    (event.type === "interaction.opened" ||
+      (event.type === "turn.settled" && !quiet) ||
+      (event.type === "turn.started" &&
+        row.quietCheckedAt != null &&
+        mirrored.createdAt > row.quietCheckedAt));
+  const recordCheck = row.automationHidden && quiet && !row.quietCheckedAt;
+  let hidden = row.automationHidden;
+  if (bumpUpdatedAt || reveal || recordCheck) {
+    const [updated] = await db
       .update(chat)
-      .set({ updatedAt: new Date() })
-      .where(eq(chat.id, row.id));
+      .set({
+        ...(bumpUpdatedAt ? { updatedAt: new Date() } : {}),
+        ...(reveal ? { automationHidden: false } : {}),
+        ...(recordCheck ? { quietCheckedAt: mirrored.createdAt } : {}),
+      })
+      .where(eq(chat.id, row.id))
+      .returning({ hidden: chat.automationHidden });
+    if (!updated) return null;
+    hidden = updated.hidden;
+  }
+  if (hidden) {
+    return { chatId: row.id, userId: row.userId, presence: "idle", hidden };
   }
 
   const presenceById = await presenceByChatIds([
@@ -1164,6 +1196,7 @@ export async function appendChatEventForSession({
   return {
     chatId: row.id,
     userId: row.userId,
+    hidden,
     presence: presenceById.get(row.id) ?? "idle",
   };
 }
@@ -1189,13 +1222,7 @@ export async function saveChatSnapshot({
     throw new Error("Chat not found.");
   }
 
-  const [lastEvent] = await db
-    .select({ eventIndex: chatEvent.eventIndex })
-    .from(chatEvent)
-    .where(eq(chatEvent.chatId, chatId))
-    .orderBy(desc(chatEvent.eventIndex))
-    .limit(1);
-  const previousLength = (lastEvent?.eventIndex ?? -1) + 1;
+  const previousLength = await nextTranscriptIndex(chatId);
   // Recents sort by updatedAt. Only bump it when the durable stream grew or
   // shrank — idle open/resume snapshots must not reorder the sidebar.
   const streamChanged = events.length !== previousLength;
@@ -1330,6 +1357,7 @@ export async function searchChatsForUser(
     .where(
       and(
         eq(chat.userId, userId),
+        eq(chat.automationHidden, false),
         isNull(chat.customAgentId),
         isNull(chat.builtinSpecialistKey),
         or(

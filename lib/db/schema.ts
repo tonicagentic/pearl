@@ -112,6 +112,10 @@ export const chat = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull().default("New chat"),
     eveSession: jsonb("eve_session").$type<ClientSessionState | null>(),
+    // A scheduled run needs an eve chat for routing, but only becomes a
+    // conversation if it has a result, needs attention, or gets a follow-up.
+    automationHidden: boolean("automation_hidden").notNull().default(false),
+    quietCheckedAt: timestamp("quiet_checked_at"),
     pendingUserMessage: text("pending_user_message"),
     pendingUserMessageCreatedAt: timestamp("pending_user_message_created_at"),
     // Live collaborative browser (separate from the eve file sandbox).
@@ -187,6 +191,9 @@ export const chat = pgTable(
   (table) => [
     index("idx_chat_user_updated").on(table.userId, table.updatedAt),
     index("idx_chat_user_created").on(table.userId, table.createdAt),
+    index("idx_chat_quiet_checks")
+      .on(table.userId, table.quietCheckedAt)
+      .where(sql`${table.quietCheckedAt} is not null`),
     index("idx_chat_project").on(table.projectId),
     index("idx_chat_goal").on(table.goalId),
     index("idx_chat_remote_agent").on(table.remoteAgentId),

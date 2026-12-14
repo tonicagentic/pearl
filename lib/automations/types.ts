@@ -46,6 +46,8 @@ export type AutomationDto = {
   readonly enabled: boolean;
   readonly eveScheduleName: string;
   readonly lastChatId: string | null;
+  /** Only set when the latest run completed without a reply. */
+  readonly lastQuietCheckAt?: string | null;
   readonly scheduleSummary: string;
   readonly createdAt: string;
   readonly updatedAt: string;

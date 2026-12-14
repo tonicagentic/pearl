@@ -1,5 +1,6 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 
+import { QUIET_CHECK_LABEL } from "../automations/schedule.ts";
 import { db } from "../db/client.ts";
 import {
   agentFileRevision,
@@ -242,6 +243,7 @@ export async function listUserActivity(
   const [
     chatAuditRows,
     automations,
+    quietChecks,
     fileRevisions,
     wikiRevisions,
     sandboxes,
@@ -270,12 +272,26 @@ export async function listUserActivity(
             name: pearlAutomation.name,
             enabled: pearlAutomation.enabled,
             triggerKind: pearlAutomation.triggerKind,
-            lastChatId: pearlAutomation.lastChatId,
+            lastChatId: chat.id,
+            hidden: chat.automationHidden,
+            checkedAt: chat.quietCheckedAt,
             updatedAt: pearlAutomation.updatedAt,
           })
           .from(pearlAutomation)
+          .leftJoin(chat, and(
+            eq(chat.id, pearlAutomation.lastChatId),
+            eq(chat.userId, pearlAutomation.userId),
+          ))
           .where(eq(pearlAutomation.userId, userId))
           .orderBy(desc(pearlAutomation.updatedAt))
+          .limit(perSource)
+      : Promise.resolve([]),
+    want("automation")
+      ? db
+          .select({ id: chat.id, title: chat.title, checkedAt: chat.quietCheckedAt })
+          .from(chat)
+          .where(and(eq(chat.userId, userId), isNotNull(chat.quietCheckedAt)))
+          .orderBy(desc(chat.quietCheckedAt))
           .limit(perSource)
       : Promise.resolve([]),
     want("file")
@@ -365,6 +381,9 @@ export async function listUserActivity(
   }
 
   for (const row of automations) {
+    // Starting a run bumps updatedAt. Keep subsequent edits and pauses, but
+    // don't duplicate the check with an "Automation active" row at start.
+    if (row.enabled && row.checkedAt && row.updatedAt <= row.checkedAt) continue;
     items.push({
       id: `automation:${row.id}`,
       category: "automation",
@@ -375,7 +394,20 @@ export async function listUserActivity(
         ? `Automation active (${row.triggerKind})`
         : `Automation paused (${row.triggerKind})`,
       createdAt: row.updatedAt.toISOString(),
-      chatId: row.lastChatId,
+      chatId: row.hidden ? null : row.lastChatId,
+    });
+  }
+
+  for (const row of quietChecks) {
+    if (!row.checkedAt) continue;
+    items.push({
+      id: `automation-check:${row.id}`,
+      category: "automation",
+      actor: "system",
+      status: "ok",
+      title: row.title,
+      detail: QUIET_CHECK_LABEL,
+      createdAt: row.checkedAt.toISOString(),
     });
   }
 

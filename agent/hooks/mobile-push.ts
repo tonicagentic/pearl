@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { getAutomationByChatId } from "@/lib/automations";
 import { getEffectiveAppUrl } from "@/lib/auth-url";
 import { filterAlertPushTokens } from "@/lib/attention/filter-alert-tokens";
+import { isSilentTurnSettlement } from "@/lib/chat/events";
 import { listClientAttentionForUser } from "@/lib/db/attention";
 import {
   countWaitingChatsForUser,
@@ -118,17 +119,7 @@ async function resolveOwnedChat(sessionId: string, principalId: string | null) {
   return chat;
 }
 
-/**
- * True when a turn completed intentionally without a reply (e.g. via `no_reply`
- * on a quiet monitor check). Quiet settlements must not send push, email, or
- * Feed action cards.
- */
-export function isSilentTurnSettlement(input: {
-  readonly outcome: string;
-  readonly reply?: readonly string[];
-}): boolean {
-  return input.outcome === "completed" && (input.reply?.length ?? 0) === 0;
-}
+export { isSilentTurnSettlement };
 
 async function notifyAutomationSettled(input: {
   readonly chatId: string;

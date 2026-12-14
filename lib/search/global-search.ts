@@ -113,7 +113,11 @@ export async function searchUserWorkspace(
           updatedAt: chat.updatedAt,
         })
         .from(chat)
-        .where(and(eq(chat.userId, userId), ilike(chat.title, pattern)))
+        .where(and(
+          eq(chat.userId, userId),
+          eq(chat.automationHidden, false),
+          ilike(chat.title, pattern),
+        ))
         .orderBy(desc(chat.updatedAt))
         .limit(perKind),
       db

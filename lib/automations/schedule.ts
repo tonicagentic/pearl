@@ -4,6 +4,18 @@ import type {
   PearlAutomationTriggerKind,
 } from "./types.ts";
 
+export const QUIET_CHECK_LABEL = "Checked · No changes";
+
+export function formatQuietCheck(checkedAt: string): string {
+  const time = new Date(checkedAt).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${QUIET_CHECK_LABEL} · ${time}`;
+}
+
 const WEEKDAY_LABELS = [
   "Sunday",
   "Monday",

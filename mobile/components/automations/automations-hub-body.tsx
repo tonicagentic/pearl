@@ -19,6 +19,7 @@ import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
+import { formatQuietCheck } from "../../../lib/automations/schedule";
 import {
   deleteAutomationRequest,
   fetchAutomations,
@@ -308,6 +309,11 @@ const AutomationRow = memo(function AutomationRow({
         <Text variant="caption" tone="muted" numberOfLines={2}>
           {row.scheduleSummary}
         </Text>
+        {row.lastQuietCheckAt ? (
+          <Text variant="caption" tone="muted">
+            {formatQuietCheck(row.lastQuietCheckAt)}
+          </Text>
+        ) : null}
       </Pressable>
       <Switch
         accessibilityLabel={row.name}
