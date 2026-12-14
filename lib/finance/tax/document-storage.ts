@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { put, get } from "@vercel/blob";
 
@@ -17,13 +17,13 @@ function localPathFromUrl(blobUrl: string) {
   }
   const rel = blobUrl.slice("local:".length);
   const full = path.resolve(LOCAL_ROOT, rel);
-  if (!full.startsWith(path.resolve(LOCAL_ROOT))) {
+  if (!full.startsWith(path.resolve(LOCAL_ROOT) + path.sep)) {
     throw new Error("Invalid local tax document path");
   }
   return full;
 }
 
-/** Store a tax document file; returns a URL (Blob or local: relative). */
+/** No filename, payer or account information in object keys. */
 export async function storeTaxDocumentFile(opts: {
   year: number;
   documentId: string;
@@ -31,24 +31,13 @@ export async function storeTaxDocumentFile(opts: {
   contentType: string;
   bytes: Buffer;
 }): Promise<{ blobUrl: string }> {
-  const safeName = opts.fileName.replace(/[^a-zA-Z0-9._-]+/g, "_");
-  const pathname = `tax-documents/${opts.year}/${opts.documentId}-${safeName}`;
-
-  if (blobConfigured()) {
-    const result = await put(pathname, opts.bytes, {
-      access: "private",
-      contentType: opts.contentType,
-      addRandomSuffix: false,
-    });
-    return { blobUrl: result.url };
-  }
-
-  const full = path.join(LOCAL_ROOT, String(opts.year), `${opts.documentId}-${safeName}`);
-  await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, opts.bytes);
-  return {
-    blobUrl: `local:${opts.year}/${opts.documentId}-${safeName}`,
-  };
+  if (!blobConfigured()) throw new Error("Private storage is unavailable");
+  const result = await put(`tax-documents/${opts.documentId}`, opts.bytes, {
+    access: "private",
+    contentType: opts.contentType,
+    addRandomSuffix: true,
+  });
+  return { blobUrl: result.url };
 }
 
 export async function readTaxDocumentBytes(blobUrl: string): Promise<Buffer> {

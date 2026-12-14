@@ -6,7 +6,8 @@ import {
   FinancesCard,
   FinancesLoading,
 } from "@/components/finances/finances-shell";
-import { formatMoney, currentYearMonth } from "@/lib/finance/money";
+import { currentYearMonth } from "@/lib/finance/money";
+import { formatReportMoney } from "@/lib/finance/report-policy";
 import { financesCategoryHref } from "@/lib/finance/report-period";
 import { getMonthSpendSummaryCached } from "@/lib/finance/spend-cache";
 import { getServerViewer } from "@/lib/session";
@@ -83,7 +84,12 @@ async function ResolvedGroup({
   const groupId = firstParam(sp.groupId) ?? null;
   const groupNameParam = firstParam(sp.groupName) ?? null;
 
-  const summary = await getMonthSpendSummaryCached(viewer.id, year, month);
+  const accountId = firstParam(sp.accountId) || undefined;
+  const entityId = firstParam(sp.entityId) || undefined;
+  const summary = await getMonthSpendSummaryCached(viewer.id, year, month, accountId, entityId);
+  const back = new URLSearchParams({ year: String(year), month: String(month) });
+  if (accountId) back.set("spendAccountId", accountId);
+  if (entityId) back.set("entityId", entityId);
   const group = groupId
     ? summary.groups.find((g) => g.groupId === groupId) ?? null
     : groupNameParam
@@ -92,7 +98,7 @@ async function ResolvedGroup({
 
   const categories = summary.categories
     .filter((c) => {
-      if (c.amount < 0.0001) return false;
+      if (!c.amount) return false;
       if (groupId) return c.groupId === groupId;
       if (groupNameParam) return c.groupName === groupNameParam;
       return false;
@@ -105,7 +111,7 @@ async function ResolvedGroup({
     <>
       <div className="flex flex-col gap-1">
         <Link
-          href={`/finances?year=${year}&month=${month}`}
+          href={`/finances?${back}`}
           className="text-sm text-muted-foreground hover:text-foreground"
         >
           ← Spend
@@ -116,7 +122,7 @@ async function ResolvedGroup({
         </p>
         {group ? (
           <p className="mt-1 text-2xl font-semibold tabular-nums">
-            {formatMoney(group.amount)}
+            {formatReportMoney(group.amount)}
           </p>
         ) : null}
       </div>
@@ -133,6 +139,8 @@ async function ResolvedGroup({
               <Link
                 href={financesCategoryHref({
                   categoryId: cat.categoryId,
+                  accountId,
+                  entityId,
                   year,
                   month,
                 })}
@@ -140,7 +148,7 @@ async function ResolvedGroup({
               >
                 <span className="truncate text-sm font-medium">{cat.name}</span>
                 <span className="text-sm font-medium tabular-nums">
-                  {formatMoney(cat.amount)}
+                  {formatReportMoney(cat.amount)}
                 </span>
               </Link>
             </li>

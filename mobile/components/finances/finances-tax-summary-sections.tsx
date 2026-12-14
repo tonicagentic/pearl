@@ -1,450 +1,123 @@
-import { useMemo } from "react";
-import { Pressable, View } from "react-native";
-import { useRouter } from "expo-router";
-import { useCSSVariable } from "uniwind";
+import { useState } from "react";
+import { Linking, Pressable, View } from "react-native";
+import { router } from "expo-router";
 
-import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
-import { VerticalBarChart } from "@/components/finances/vertical-bar-chart";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import type { TaxSummaryPayload } from "@/src/finances-client";
-import {
-  buildTaxTimeline,
-  daysUntilLabel,
-  type TaxTimelineItem } from "@/src/tax-timeline";
 
-function MoneyRow({
-  label,
-  value,
-  mutedColor,
-  foregroundColor,
-  emphasis }: {
-  readonly label: string;
-  readonly value: string;
-  readonly mutedColor?: string;
-  readonly foregroundColor?: string;
-  readonly emphasis?: boolean;
-}) {
+export const usd = (value: number) =>
+  value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+function Row({ label, value }: { label: string; value: string }) {
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "baseline",
-        justifyContent: "space-between",
-        gap: 12 }}
-    >
-      <Text
-        variant="secondary"
-        style={{
-          flex: 1,
-          color: emphasis ? foregroundColor : mutedColor,
-          fontWeight: emphasis ? "500" : undefined }}
-      >
-        {label}
-      </Text>
-      <Text
-        variant="body"
-        weight={emphasis ? "semibold" : "medium"}
-        style={{ color: foregroundColor }}
-      >
-        {value}
-      </Text>
+    <View className="flex-row items-baseline justify-between gap-3">
+      <Text variant="secondary" tone="muted" className="flex-1">{label}</Text>
+      <Text variant="body" weight="medium" className="tabular-nums">{value}</Text>
     </View>
   );
 }
 
-function urgencyTone(urgency: TaxTimelineItem["urgency"]): BadgeTone {
-  switch (urgency) {
-    case "overdue":
-      return "destructive";
-    case "due_soon":
-      return "warning";
-    case "filed":
-      return "success";
-    default:
-      return "muted";
-  }
-}
-
-function urgencyBorder(
-  urgency: TaxTimelineItem["urgency"],
-  tokens: {
-    readonly destructive?: string;
-    readonly warning?: string;
-    readonly success?: string;
-    readonly border?: string;
-  },
-): string | undefined {
-  switch (urgency) {
-    case "overdue":
-      return tokens.destructive ?? tokens.border;
-    case "due_soon":
-      return tokens.warning ?? tokens.border;
-    case "filed":
-      return tokens.success ?? tokens.border;
-    default:
-      return tokens.border;
-  }
-}
-
-/** Due dates + estimates for embedding under Income. */
-export function FinancesTaxSummarySections({
-  tax,
-  year,
-  borderColor,
-  mutedColor,
-  foregroundColor }: {
-  readonly tax: TaxSummaryPayload;
-  readonly year: number;
-  readonly borderColor?: string;
-  readonly mutedColor?: string;
-  readonly foregroundColor?: string;
+export function FinancesTaxSummarySections({ tax, compact = false }: {
+  tax: TaxSummaryPayload;
+  compact?: boolean;
 }) {
-  const router = useRouter();
-  const timeline = useMemo(() => buildTaxTimeline(tax), [tax]);
-  const destructiveColor = useCSSVariable("--color-destructive") as
-    | string
-    | undefined;
-  const warningColor = useCSSVariable("--color-warning") as string | undefined;
-  const successColor = useCSSVariable("--color-success") as string | undefined;
-  const primaryColor = useCSSVariable("--color-primary") as string | undefined;
-  const mutedFgColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const resolvedMuted = mutedColor ?? mutedFgColor;
-
-  const byKind = tax.byKind ?? [];
-  const curve = tax.owedCurve ?? [];
-  const kindColor = (kind: string) =>
-    kind === "w2"
-      ? successColor
-      : kind === "self_employed"
-        ? warningColor
-        : kind === "investments"
-          ? primaryColor
-          : kind === "k1"
-            ? foregroundColor
-            : kind === "rental"
-              ? destructiveColor
-              : resolvedMuted;
-
+  const plan = tax.planning;
+  const totals = plan?.totals;
+  const [expanded, setExpanded] = useState(false);
+  const open = (section: string) => router.push({
+    pathname: "/settings/money/taxes",
+    params: { year: String(tax.year), section },
+  } as never);
+  const installments = tax.returnFiledAt ? [] : [...(plan?.installments ?? [])].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const next = installments.find(item => item.remaining > 0);
+  const missing = plan?.missingInputs ?? [];
   return (
-    <>
-      <View
-        style={{
-          borderWidth: 1,
-          borderColor,
-          borderRadius: 12,
-          padding: 14,
-          gap: 12 }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 12 }}
-        >
-          <Text variant="secondary" tone="muted">
-            Expected tax owed
-          </Text>
-          {tax.liability ? (
-            <Text variant="title" weight="semibold">
-              {tax.liability.totalLabel}
-            </Text>
-          ) : null}
-        </View>
-        <Text variant="caption" style={{ color: mutedColor }}>
-          Cumulative by income type using {year} rates
-          {tax.paramsHint ? ` · ${tax.paramsHint}` : ""}.
-        </Text>
-        {byKind.length === 0 || curve.length === 0 ? (
-          <Text variant="secondary" style={{ color: mutedColor }}>
-            Add tax activities (W-2, Schedule C, investments, …) to project
-            expected tax by income type.
-          </Text>
-        ) : (
-          <View style={{ gap: 16 }}>
-            <View style={{ gap: 8 }}>
-              <Text
-                variant="caption"
-                weight="medium"
-                style={{
-                  color: mutedColor,
-                  letterSpacing: 0.4 }}
-              >
-                By income type
-              </Text>
-              <HorizontalBarList
-                mutedColor={mutedColor}
-                foregroundColor={foregroundColor}
-                trackColor={borderColor}
-                items={byKind.map((row) => ({
-                  id: row.kind,
-                  label: row.label,
-                  value: row.tax,
-                  valueLabel: row.taxLabel,
-                  color: kindColor(row.kind) }))}
-              />
-            </View>
-            <View style={{ gap: 8 }}>
-              <Text
-                variant="caption"
-                weight="medium"
-                style={{
-                  color: mutedColor,
-                  letterSpacing: 0.4 }}
-              >
-                Cumulative by month
-              </Text>
-              <VerticalBarChart
-                mutedColor={resolvedMuted}
-                foregroundColor={foregroundColor}
-                items={curve.map((point) => ({
-                  id: `m-${point.month}`,
-                  label: point.label,
-                  value: point.expectedTotal,
-                  valueLabel: point.expectedTotalLabel,
-                  color: warningColor }))}
-              />
-            </View>
-          </View>
-        )}
-      </View>
-
-      <View
-        style={{
-          borderWidth: 1,
-          borderColor,
-          borderRadius: 12,
-          padding: 14,
-          gap: 12 }}
-      >
+    <View className="gap-4">
+      <View className="rounded-2xl border border-border bg-card p-4 gap-3">
         <Text variant="secondary" tone="muted">
-          Due date timeline
+          {tax.year} · {tax.returnFiledAt ? "Filed · historical estimate" : plan?.status === "partial" ? "Partial estimate" : "Tax estimate"}
         </Text>
-        {timeline.length === 0 ? (
-          <Text variant="secondary" style={{ color: mutedColor }}>
-            No due dates available for this year.
-          </Text>
+        {totals ? (
+          <>
+            <Text variant="title" weight="semibold" className="tabular-nums">
+              {usd(totals.liability)}
+            </Text>
+            <Row label="Withholding" value={usd(totals.withholding)} />
+            <Row label="Estimated payments" value={usd(totals.paidEstimates)} />
+            {totals.otherPayments !== 0 && <Row label="Other payments" value={usd(totals.otherPayments)} />}
+            <View className="border-t border-border pt-3 gap-2">
+              <Row label="Projected balance due" value={usd(totals.balanceDue)} />
+              {totals.refund > 0 && <Row label="Projected refund" value={usd(totals.refund)} />}
+              {!tax.returnFiledAt && plan?.planningYear === tax.year && <Row label="Set aside per month" value={usd(totals.monthlySetAside)} />}
+            </View>
+            {next && <Row label={`${next.jurisdiction} · ${next.status === "overdue" ? "Overdue" : "Due"} ${next.dueDate}`} value={usd(next.remaining)} />}
+            <Text variant="caption" tone="muted">
+              Based on tax inputs through {plan?.asOf}, not all deposits. Installments are prepayments, not extra tax.
+            </Text>
+          </>
         ) : (
-          <View style={{ gap: 8 }}>
-            {timeline.map((item) => {
-              const itemBorderColor = urgencyBorder(item.urgency, {
-                destructive: destructiveColor,
-                warning: warningColor,
-                success: successColor,
-                border: borderColor,
-              });
-              return (
-                <View
-                  key={item.id}
-                  style={{
-                    borderWidth: 1,
-                    borderColor: itemBorderColor,
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: 4 }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 12 }}
-                  >
-                    <Text
-                      variant="body"
-                      weight="medium"
-                      style={{ flex: 1, color: foregroundColor }}
-                    >
-                      {item.title}
-                    </Text>
-                    <Badge
-                      label={daysUntilLabel(item)}
-                      tone={urgencyTone(item.urgency)}
-                    />
-                  </View>
-                  <Text variant="caption" style={{ color: resolvedMuted }}>
-                    Due {item.dueLabel}
-                    {item.detail ? ` · ${item.detail}` : ""}
+          <Text variant="body" weight="medium">
+            {plan?.status === "unsupported" ? "No verified estimate for this year or location." : "Complete your year setup for an estimate."}
+          </Text>
+        )}
+        {(compact ? missing.slice(0, 2) : missing).map((text, i) => (
+          <Text key={i} variant="secondary" tone="muted">{text}</Text>
+        ))}
+        {compact ? (
+          <Button label={totals ? "View tax plan" : "Set up this year"} variant="secondary"
+            onPress={() => open(totals ? "plan" : "inputs")} />
+        ) : null}
+      </View>
+      {compact ? (
+        <Button label="Documents & filing" variant="quiet" onPress={() => open("filing")} />
+      ) : (
+        <>
+          {plan?.jurisdictions.map(j => (
+            <View className="gap-2 rounded-2xl border border-border p-4" key={j.jurisdiction}>
+              <Text variant="body" weight="semibold">{j.jurisdiction === "federal" ? "Federal" : j.jurisdiction}</Text>
+              <Row label="Estimated tax" value={usd(j.liability)} />
+              <Row label="Withheld + paid" value={usd(j.withholding + j.paidEstimates + j.otherPayments)} />
+              <Row label={j.refund ? "Expected refund" : "Balance due"} value={usd(j.refund || j.balanceDue)} />
+              <Row label="Safe-harbor target" value={usd(j.safeHarbor)} />
+              <Text variant="caption" tone="muted">
+                {j.safeHarborBasis === "prior_year" ? "Prior-year tax" : j.safeHarborBasis === "below_threshold" ? "Below payment threshold" : "Current-year estimate"}
+                {" · "}{usd(j.safeHarborRemaining)} remaining
+              </Text>
+              {installments.filter(p => p.jurisdiction === j.jurisdiction).map(p => (
+                <View key={p.quarter} className="border-t border-border/60 pt-2 gap-1">
+                  <Row label={`Q${p.quarter} · ${p.dueDate}`} value={p.status === "covered" ? "Covered" : `${usd(p.remaining)} left`} />
+                  <Text variant="caption" tone="muted">
+                    {usd(p.credited)} credited of {usd(p.amount)}
+                    {p.shortfallAtDeadline ? ` · ${usd(p.shortfallAtDeadline)} short at deadline` : ""}
                   </Text>
                 </View>
-              );
-            })}
-          </View>
-        )}
-      </View>
-
-      <View
-        style={{
-          borderWidth: 1,
-          borderColor,
-          borderRadius: 12,
-          padding: 14,
-          gap: 12 }}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "baseline",
-            justifyContent: "space-between",
-            gap: 12 }}
-        >
-          <Text variant="secondary" tone="muted">
-            Estimated tax
-          </Text>
-          {tax.liability ? (
-            <Text variant="title" weight="semibold">
-              {tax.liability.totalLabel}
-            </Text>
-          ) : null}
-        </View>
-
-        {!tax.liability ? (
-          <View style={{ gap: 8 }}>
-            <Text variant="secondary" style={{ color: mutedColor }}>
-              {tax.hasParams === false
-                ? `Tax rates for ${year} are not loaded yet.`
-                : "Set up your tax profile to see estimated liability and quarterly payments."}
-            </Text>
-            <Pressable
-              onPress={() => router.push("/settings/money/tax")}
-              hitSlop={8}
-            >
-              <Text variant="body" weight="medium">
-                Open tax settings
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={{ gap: 12 }}>
-            <View style={{ gap: 8 }}>
-              <MoneyRow
-                label="Federal"
-                value={tax.liability.federalLabel}
-                mutedColor={mutedColor}
-                foregroundColor={foregroundColor}
-              />
-              <MoneyRow
-                label="State"
-                value={tax.liability.stateLabel}
-                mutedColor={mutedColor}
-                foregroundColor={foregroundColor}
-              />
-              {tax.liability.local > 0.0001 ? (
-                <MoneyRow
-                  label="Local"
-                  value={tax.liability.localLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                />
-              ) : null}
-              <MoneyRow
-                label="Total estimated"
-                value={tax.liability.totalLabel}
-                mutedColor={mutedColor}
-                foregroundColor={foregroundColor}
-                emphasis
-              />
-              <MoneyRow
-                label="Federal safe harbor"
-                value={tax.liability.safeHarborFederalLabel}
-                mutedColor={mutedColor}
-                foregroundColor={foregroundColor}
-              />
+              ))}
             </View>
-
-            {tax.quarterly ? (
-              <View
-                style={{
-                  gap: 8,
-                  borderTopWidth: 1,
-                  borderTopColor: borderColor,
-                  paddingTop: 12 }}
-              >
-                <Text
-                  variant="caption"
-                  weight="medium"
-                  style={{
-                    color: mutedColor,
-                    letterSpacing: 0.4 }}
-                >
-                  Quarterly target
-                </Text>
-                <MoneyRow
-                  label="Federal / quarter"
-                  value={tax.quarterly.federalLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                />
-                <MoneyRow
-                  label="State / quarter"
-                  value={tax.quarterly.stateLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                />
-                <MoneyRow
-                  label="Total / quarter"
-                  value={tax.quarterly.totalLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                  emphasis
-                />
-              </View>
-            ) : null}
-
-            {tax.remaining ? (
-              <View
-                style={{
-                  gap: 8,
-                  borderTopWidth: 1,
-                  borderTopColor: borderColor,
-                  paddingTop: 12 }}
-              >
-                <Text
-                  variant="caption"
-                  weight="medium"
-                  style={{
-                    color: mutedColor,
-                    letterSpacing: 0.4 }}
-                >
-                  Remaining
-                </Text>
-                <MoneyRow
-                  label="Federal"
-                  value={tax.remaining.federalLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                />
-                <MoneyRow
-                  label="State"
-                  value={tax.remaining.stateLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                />
-                <MoneyRow
-                  label="Total remaining"
-                  value={tax.remaining.totalLabel}
-                  mutedColor={mutedColor}
-                  foregroundColor={foregroundColor}
-                  emphasis
-                />
-              </View>
-            ) : null}
-
-            <Pressable
-              onPress={() => router.push("/settings/money/tax")}
-              hitSlop={8}
-            >
-              <Text variant="secondary" style={{ color: mutedColor }}>
-                Edit tax profile
-              </Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
-    </>
+          ))}
+          <Text variant="secondary" tone="muted">
+            {tax.returnFiledAt ? `Filed ${tax.returnFiledAt}` : tax.fileDue
+              ? `Federal return: ${tax.fileDueLabel} · If extended: ${tax.extensionDueLabel}. An extension to file does not extend the payment deadline.`
+              : "Filing dates are not verified for this year."}
+          </Text>
+          <Button variant="quiet" label={expanded ? "Hide assumptions" : "How this was calculated"}
+            onPress={() => setExpanded(!expanded)} />
+          {expanded && (
+            <View className="gap-2">
+              {tax.activities.map(row => <Row key={row.id} label={row.label} value={row.profitLabel} />)}
+              {[...new Set([...(plan?.assumptions ?? []), ...tax.limitations, ...tax.notes])].map(note => (
+                <Text key={note} variant="caption" tone="muted">{note}</Text>
+              ))}
+              {plan?.sources.map(source => (
+                <Pressable key={`${source.jurisdiction}:${source.url}`} accessibilityRole="link"
+                  className="min-h-11 justify-center" onPress={() => void Linking.openURL(source.url)}>
+                  <Text variant="secondary" className="underline">{source.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </>
+      )}
+    </View>
   );
 }

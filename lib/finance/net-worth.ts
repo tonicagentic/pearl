@@ -47,7 +47,8 @@ export async function computeNetWorth(asOfYear?: number) {
     include: {
       assets: true,
       liabilities: true,
-      accounts: true,
+      // Disconnected accounts remain in historical cash flows, not live equity.
+      accounts: { where: { isActive: true, currency: "USD" } },
       ownedStakes: true,
       heldStakes: true,
       taxActivities: { where: { year } },

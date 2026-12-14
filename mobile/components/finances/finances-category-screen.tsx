@@ -7,6 +7,8 @@ import { useCSSVariable } from "uniwind";
 import { FinancesTransactionList } from "@/components/finances/finances-transaction-list";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { formatReportMoney } from "@/lib/finance/report-policy";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
@@ -27,17 +29,10 @@ function monthLabel(year: number, month: number) {
   }).format(new Date(year, month - 1, 1));
 }
 
-function moneyLabel(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(Math.abs(amount));
-}
-
 function percentLabel(amount: number, total: number) {
-  if (total < 0.0001) return "0%";
-  return `${Math.round((amount / total) * 100)}% of spend`;
+  if (amount < 0) return "Net refund";
+  if (total <= 0) return null;
+  return `${Math.round((amount / total) * 100)}% of net spend`;
 }
 
 /** Category hub: month total, share of spend, then filtered transactions. */
@@ -49,6 +44,7 @@ export function FinancesCategoryScreen({
   const { offline } = useNetworkStatus();
   const params = useLocalSearchParams<{
     accountId?: string;
+    entityId?: string;
     year?: string;
     month?: string;
   }>();
@@ -60,13 +56,14 @@ export function FinancesCategoryScreen({
   const now = new Date();
   const year = Number(firstParam(params.year)) || now.getFullYear();
   const accountId = firstParam(params.accountId);
+  const entityId = firstParam(params.entityId);
   const month = Number(firstParam(params.month)) || now.getMonth() + 1;
   const isUncategorized = categoryRouteId === FINANCES_UNCATEGORIZED_ID;
   const categoryId = isUncategorized ? null : categoryRouteId;
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.financesMonth(year, month, accountId),
-    queryFn: () => fetchMonthSpendSummary({ year, month, accountId }),
+    queryKey: queryKeys.financesMonth(year, month, accountId, entityId),
+    queryFn: () => fetchMonthSpendSummary({ year, month, accountId, entityId }),
     staleTime: 60_000,
   });
 
@@ -97,6 +94,8 @@ export function FinancesCategoryScreen({
   const filters = useMemo(() => {
     return {
       accountId,
+      entityId,
+      spendOnly: "1" as const,
       from: summary?.from.slice(0, 10),
       to: summary?.to.slice(0, 10),
       year: String(year),
@@ -105,7 +104,7 @@ export function FinancesCategoryScreen({
         ? { categoryId }
         : { inboxOnly: "1" as const }),
     };
-  }, [accountId, categoryId, month, summary, year]);
+  }, [accountId, entityId, categoryId, month, summary, year]);
 
   const title = category?.name ?? (isUncategorized ? "Uncategorized" : "Category");
 
@@ -121,13 +120,17 @@ export function FinancesCategoryScreen({
         marginBottom: 4,
       }}
     >
+      <OfflineBanner compact className="px-0" />
+      {!offline && summaryQuery.isError ? (
+        <RetryBanner message="Couldn’t refresh spending." onPress={() => void summaryQuery.refetch()} />
+      ) : null}
       {category?.groupName ? (
         <Text variant="caption" tone="muted">
           {category.groupName}
         </Text>
       ) : null}
       <Text variant="secondary" tone="muted">
-        {monthLabel(year, month)}
+        {monthLabel(year, month)} · posted USD only
       </Text>
       <View
         style={{
@@ -138,7 +141,7 @@ export function FinancesCategoryScreen({
         }}
       >
         <Text variant="title" weight="semibold">
-          {category ? moneyLabel(category.amount) : "—"}
+          {formatReportMoney(category?.amount ?? 0)}
         </Text>
         {shareLabel ? (
           <Text variant="secondary" tone="muted">

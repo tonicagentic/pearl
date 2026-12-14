@@ -27,7 +27,7 @@ export function FinancesOnboarding({
           </p>
  <h1 className="text-lg font-semibold">Review your categories</h1>
  <p className="text-sm text-muted-foreground">
-            Pearl seeded a chart of accounts so new charges can be categorized.
+            Your bank is linked. The first import may still be in progress.
             Rename or add categories if you want, then continue to Spend.
           </p>
         </header>
@@ -60,8 +60,8 @@ export function FinancesOnboarding({
         </p>
  <h1 className="text-lg font-semibold">Connect your accounts</h1>
  <p className="text-sm text-muted-foreground">
-          Link a bank or credit card with Plaid. Pearl imports transactions and
-          auto-categorizes them against your chart of accounts.
+          Link a bank or credit card with Plaid. Your bank may take time to
+          send transactions. Check import progress in Settings → Money → Bank feeds.
         </p>
       </header>
       <ConnectionsPanel

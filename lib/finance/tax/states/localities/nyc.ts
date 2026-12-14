@@ -7,7 +7,7 @@ import type { StateComputeContext, StateComputeResult } from "../types";
 /** NYC resident local income tax — gains taxed via ordinary NYC brackets. */
 export function computeNyc(ctx: StateComputeContext): StateComputeResult {
   const limitations = [
-    "NYC resident tax uses approximate brackets for planning; confirm against IT-201 / NYC instructions.",
+    "NYC resident tax is before school tax and other refundable credits. NYC business taxes are not included.",
     "NYC taxes capital gains through ordinary local brackets (no federal preferential rates).",
   ];
   const tables = ctx.tables.localities.NYC;
@@ -34,7 +34,10 @@ export function computeNyc(ctx: StateComputeContext): StateComputeResult {
     priorYearTax: ctx.priorYearLocalTax,
     estimatedPayments: ctx.estimatedPaymentsLocal,
     withholding: ctx.withholdingLocal,
-    safeHarborMultiplier: ctx.safeHarborMultiplier,
+    jurisdiction: "NYC",
+    status: ctx.status,
+    priorYearAgi: ctx.priorYearAgi,
+    otherPayments: ctx.otherPaymentsLocal,
   });
 
   pushWp(

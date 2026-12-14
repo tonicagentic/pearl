@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   View } from "react-native";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesTaxSummarySections } from "@/components/finances/finances-tax-summary-sections";
@@ -19,27 +19,11 @@ import {
   fetchIncomeStatementMonth,
   fetchTaxSummary,
   type TaxSummaryPayload } from "@/src/finances-client";
-import {
-  buildTaxTimeline,
-  type TaxTimelineUrgency } from "@/src/tax-timeline";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   queryErrorMessage,
   queryKeys,
   showQueryErrorBanner } from "@/src/query-client";
-
-function urgencyRank(u: TaxTimelineUrgency): number {
-  switch (u) {
-    case "overdue":
-      return 0;
-    case "due_soon":
-      return 1;
-    case "upcoming":
-      return 2;
-    default:
-      return 3;
-  }
-}
 
 function compactMoney(amount: number): string {
   const abs = Math.abs(amount);
@@ -49,41 +33,6 @@ function compactMoney(amount: number): string {
     return `$${k.toFixed(k >= 10 ? 0 : 1)}k`;
   }
   return `$${Math.round(amount)}`;
-}
-
-function amountForDue(
-  tax: TaxSummaryPayload,
-  item: ReturnType<typeof buildTaxTimeline>[number],
-): { amount: number; amountLabel: string } | null {
-  if (item.kind === "estimate") {
-    if (item.id.startsWith("est-fed-") && !item.title.includes("&")) {
-      const amount = tax.quarterly?.federal ?? 0;
-      if (amount <= 0) return null;
-      return { amount, amountLabel: compactMoney(amount) };
-    }
-    if (item.id.startsWith("est-state-")) {
-      const amount = tax.quarterly?.state ?? 0;
-      if (amount <= 0) return null;
-      return { amount, amountLabel: compactMoney(amount) };
-    }
-    const amount = tax.quarterly?.total ?? 0;
-    if (amount <= 0) return null;
-    return { amount, amountLabel: compactMoney(amount) };
-  }
-  if (item.kind === "filing") {
-    const amount =
-      item.id === "file-state"
-        ? (tax.remaining?.state ?? 0)
-        : (tax.remaining?.federal ?? 0);
-    if (amount <= 0 && item.urgency === "filed") {
-      return { amount: 0, amountLabel: "Filed" };
-    }
-    if (amount <= 0) return null;
-    return { amount, amountLabel: compactMoney(amount) };
-  }
-  const amount = tax.remaining?.total ?? 0;
-  if (amount <= 0) return null;
-  return { amount, amountLabel: compactMoney(amount) };
 }
 
 function dueDotsByMonth(
@@ -107,33 +56,18 @@ function dueDotsByMonth(
       amountLabel: string;
     }
   >();
-  if (!tax) return map;
-  for (const item of buildTaxTimeline(tax)) {
-    if (item.dueAt.getFullYear() !== year) continue;
-    const month = item.dueAt.getMonth() + 1;
-    const money = amountForDue(tax, item);
+  if (tax?.returnFiledAt) return map;
+  for (const item of tax?.planning?.installments ?? []) {
+    if (!item.dueDate.startsWith(`${year}-`) || item.remaining <= 0) continue;
+    const month = Number(item.dueDate.slice(5, 7));
     const prev = map.get(month);
-    if (!prev) {
-      map.set(month, {
-        urgency: item.urgency,
-        title: item.title,
-        amount: money?.amount ?? 0,
-        amountLabel: money?.amountLabel ?? "" });
-      continue;
-    }
-    const nextAmount = prev.amount + (money?.amount ?? 0);
-    const worse =
-      urgencyRank(item.urgency) < urgencyRank(prev.urgency)
-        ? item.urgency
-        : prev.urgency;
+    const nextAmount = (prev?.amount ?? 0) + item.remaining;
     map.set(month, {
-      urgency: worse,
-      title: `${prev.title}; ${item.title}`,
+      urgency: item.status === "overdue" || prev?.urgency === "overdue" ? "overdue" :
+        item.status === "due_today" ? "due_soon" : "upcoming",
+      title: `${prev ? `${prev.title}; ` : ""}${item.jurisdiction} Q${item.quarter}`,
       amount: nextAmount,
-      amountLabel:
-        nextAmount > 0
-          ? compactMoney(nextAmount)
-          : money?.amountLabel || prev.amountLabel });
+      amountLabel: compactMoney(nextAmount) });
   }
   return map;
 }
@@ -179,12 +113,17 @@ function MoneyRow({
 }
 
 /** Monthly income + tax estimate build for the Finances Income tab. */
-export function FinancesIncomePanel() {
+export function FinancesIncomePanel({ initialYear = 0, accountId, entityId }: {
+  initialYear?: number;
+  accountId?: string;
+  entityId?: string;
+} = {}) {
   const now = new Date();
   const nowYear = now.getFullYear();
   const nowMonth = now.getMonth() + 1;
-  const [year, setYear] = useState(nowYear);
-  const [selectedMonth, setSelectedMonth] = useState<number | null>(nowMonth);
+  const [year, setYear] = useState(Number.isInteger(initialYear) && initialYear >= 2018 &&
+    initialYear <= nowYear + 1 ? initialYear : nowYear);
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(year === nowYear ? nowMonth : year < nowYear ? 12 : null);
   const { offline } = useNetworkStatus();
   const borderColor = useCSSVariable("--color-border") as string | undefined;
   const mutedColor = useCSSVariable("--color-muted-foreground") as
@@ -194,38 +133,32 @@ export function FinancesIncomePanel() {
     | string
     | undefined;
 
-  useEffect(() => {
-    setSelectedMonth(year === nowYear ? nowMonth : 12);
-  }, [year, nowYear, nowMonth]);
+  function selectYear(next: number) {
+    setYear(next);
+    setSelectedMonth(next === nowYear ? nowMonth : next < nowYear ? 12 : null);
+  }
 
   const incomeQuery = useQuery({
-    queryKey: queryKeys.financesIncome(year),
-    queryFn: () => fetchIncomeStatement(year),
-    placeholderData: keepPreviousData,
+    queryKey: queryKeys.financesIncome(year, accountId, entityId),
+    queryFn: () => fetchIncomeStatement(year, accountId, entityId),
     staleTime: 60_000 });
 
   const taxQuery = useQuery({
     queryKey: queryKeys.financesTaxSummary(year),
     queryFn: () => fetchTaxSummary(year),
-    placeholderData: keepPreviousData,
     staleTime: 60_000 });
 
   const monthQuery = useQuery({
-    queryKey: ["finances", "income-month", year, selectedMonth],
-    queryFn: () => fetchIncomeStatementMonth(year, selectedMonth!),
+    queryKey: queryKeys.financesIncomeMonth(year, selectedMonth, accountId, entityId),
+    queryFn: () => fetchIncomeStatementMonth(year, selectedMonth!, accountId, entityId),
     enabled: selectedMonth != null,
     staleTime: 60_000 });
 
   const income = incomeQuery.data;
   const tax = taxQuery.data;
   const monthDetail = monthQuery.data;
-  const loading =
-    (incomeQuery.isPending && income === undefined) ||
-    (taxQuery.isPending && tax === undefined);
-  const showError =
-    (showQueryErrorBanner(offline, incomeQuery.error) ||
-      showQueryErrorBanner(offline, taxQuery.error)) &&
-    !income;
+  const loading = incomeQuery.isFetching && !income;
+  const showError = showQueryErrorBanner(offline, incomeQuery.error) && !income;
   const nextDisabled = year >= nowYear + 1;
   const months = income?.months ?? [];
   const maxMonth = year < nowYear ? 12 : year > nowYear ? 0 : nowMonth;
@@ -233,6 +166,11 @@ export function FinancesIncomePanel() {
 
   return (
     <View style={{ gap: 20 }}>
+      {accountId || entityId ? (
+        <Text variant="caption" tone="muted">
+          Income is filtered to the selected {accountId ? "account" : "entity"}. Tax estimates cover the full return.
+        </Text>
+      ) : null}
       <View
         style={{
           flexDirection: "row",
@@ -242,7 +180,8 @@ export function FinancesIncomePanel() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Previous year"
-          onPress={() => setYear((y) => y - 1)}
+          disabled={year <= 2018}
+          onPress={() => selectYear(year - 1)}
           hitSlop={8}
           style={{
             width: 36,
@@ -270,7 +209,7 @@ export function FinancesIncomePanel() {
           disabled={nextDisabled}
           onPress={() => {
             if (nextDisabled) return;
-            setYear((y) => y + 1);
+            selectYear(year + 1);
           }}
           hitSlop={8}
           style={{
@@ -287,7 +226,15 @@ export function FinancesIncomePanel() {
         </Pressable>
       </View>
 
-      {loading ? (
+      {tax ? (
+        <FinancesTaxSummarySections key={year} tax={tax} compact />
+      ) : taxQuery.isFetching ? <ActivityIndicator /> : null}
+      {taxQuery.isError || (!tax && offline) ? (
+        <Pressable disabled={offline} onPress={() => void taxQuery.refetch()}>
+          <Text variant="secondary">{offline ? "Reconnect for your tax estimate." : "Couldn’t refresh tax estimate. Tap to retry."}</Text>
+        </Pressable>
+      ) : null}
+      {offline && !income ? <Text variant="secondary">Reconnect to load income.</Text> : loading ? (
         <View style={{ paddingVertical: 40, alignItems: "center" }}>
           <ActivityIndicator />
         </View>
@@ -448,13 +395,13 @@ export function FinancesIncomePanel() {
                   foregroundColor={foregroundColor}
                 />
                 <MoneyRow
-                  label="Tax payments"
+                  label="Bank tax payments"
                   value={income.totals.totalTaxesLabel}
                   mutedColor={mutedColor}
                   foregroundColor={foregroundColor}
                 />
                 <MoneyRow
-                  label="Net after tax"
+                  label="Net cash after payments"
                   value={income.totals.netAfterTaxLabel}
                   mutedColor={mutedColor}
                   foregroundColor={foregroundColor}
@@ -464,15 +411,6 @@ export function FinancesIncomePanel() {
             ) : null}
           </View>
 
-          {tax ? (
-            <FinancesTaxSummarySections
-              tax={tax}
-              year={year}
-              borderColor={borderColor}
-              mutedColor={mutedColor}
-              foregroundColor={foregroundColor}
-            />
-          ) : null}
         </>
       )}
     </View>

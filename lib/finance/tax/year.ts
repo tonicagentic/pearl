@@ -2,9 +2,37 @@ export type TaxSeason = "original" | "extension" | "planning";
 
 const MIN_YEAR = 2018;
 
-/** Calendar day-of-year style compare using month/day only (local time). */
+/** Tax days are calendar dates, not server-local instants. */
+export function taxDay(asOf: Date, residentState?: string | null): string {
+  const timeZone = residentState === "CA" ? "America/Los_Angeles"
+    : residentState === "CO" ? "America/Denver" : "America/New_York";
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(asOf);
+}
+
+/** Common calendar-year dates in 1040-ES, 540-ES, IT-2105-I and DR 0104EP.
+ * June 15, 2025 was Sunday. CA has no September amount. No disaster relief.
+ */
+export function installmentDates(year: number): string[] {
+  if (year !== 2025 && year !== 2026) return [];
+  return [`${year}-04-15`, `${year}-06-${year === 2025 ? "16" : "15"}`, `${year}-09-15`, `${year + 1}-01-15`];
+}
+
+/** Noon UTC also displays on the intended day for legacy US Date consumers. */
+export function taxDate(day: string): Date {
+  return new Date(`${day}T12:00:00.000Z`);
+}
+
+export function taxDateLabel(d: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+  }).format(d);
+}
+
 function md(asOf: Date) {
-  return { y: asOf.getFullYear(), m: asOf.getMonth() + 1, d: asOf.getDate() };
+  const [y, m, d] = taxDay(asOf).split("-").map(Number);
+  return { y, m, d };
 }
 
 function onOrBefore(asOf: Date, month: number, day: number) {
@@ -29,25 +57,32 @@ export function taxSeason(asOf: Date = new Date()): TaxSeason {
   return "planning";
 }
 
+/** Calendar-year returns only. Extensions change filing, not payment. Sources:
+ * IRS Pub. 509 (2026/27), https://www.irs.gov/filing/get-an-extension-to-file-your-tax-return
+ * https://www.ftb.ca.gov/file/when-to-file/due-dates-personal.html
+ * https://tax.colorado.gov/income-tax-due-dates-filing-extension
+ * https://www.tax.ny.gov/forms/html-instructions/2025/it/it201i-2025.htm
+ * https://www.tax.ny.gov/forms/publications/mef/pit/2026/pub93.htm
+ */
 export function originalFilingDeadline(taxYear: number): Date {
-  return new Date(taxYear + 1, 3, 15);
+  if (!installmentDates(taxYear).length) throw new RangeError("Filing calendar not reviewed");
+  return taxDate(`${taxYear + 1}-04-15`);
 }
 
 export function extensionFilingDeadline(taxYear: number): Date {
-  return new Date(taxYear + 1, 9, 15);
+  if (!installmentDates(taxYear).length) throw new RangeError("Filing calendar not reviewed");
+  return taxDate(`${taxYear + 1}-10-15`);
 }
 
 export function resolveTaxYear(
   raw: string | number | null | undefined,
   asOf: Date = new Date(),
 ): number {
-  const max = asOf.getFullYear() + 1;
-  const parsed =
-    typeof raw === "number" ? raw : raw != null && raw !== "" ? Number(raw) : NaN;
-  if (Number.isFinite(parsed)) {
-    return Math.min(max, Math.max(MIN_YEAR, Math.trunc(parsed)));
-  }
-  return defaultTaxYear(asOf);
+  if (raw == null || raw === "") return defaultTaxYear(asOf);
+  const parsed = Number(raw);
+  if (!/^\d{4}$/.test(String(raw)) || parsed < MIN_YEAR || parsed > md(asOf).y + 1)
+    throw new RangeError("Invalid tax year");
+  return parsed;
 }
 
 export function listSelectableTaxYears(opts: {
@@ -56,15 +91,15 @@ export function listSelectableTaxYears(opts: {
 }): number[] {
   const asOf = opts.asOf ?? new Date();
   const def = defaultTaxYear(asOf);
+  const { y } = md(asOf);
   const set = new Set<number>([
     def,
     def - 1,
     def + 1,
-    asOf.getFullYear(),
-    asOf.getFullYear() - 1,
-    ...opts.fromData.filter((y) => Number.isFinite(y)),
+    y, y - 1,
+    ...opts.fromData.filter(Number.isInteger),
   ]);
-  const max = asOf.getFullYear() + 1;
+  const max = y + 1;
   return [...set]
     .filter((y) => y >= MIN_YEAR && y <= max)
     .sort((a, b) => b - a);

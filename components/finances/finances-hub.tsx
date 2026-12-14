@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
@@ -10,22 +11,23 @@ import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import { SpendBillsSection } from "@/components/finances/spend-bills-section";
 import { SpendCategoryList } from "@/components/finances/spend-category-list";
 import {
+  bankSyncNotice,
   fetchAccounts,
   fetchSpendSummary,
-  runFinanceClassify,
+  hasFinanceHistory,
+  isBankPending,
   syncAllPlaidFeeds,
+  type ArchivedAccount,
   type BankFeed,
   type FinanceAccount,
-  type PlaidFeedsFreshness,
   type TransactionFilters,
 } from "@/components/finances/api";
 import { buildSpendSankeyGraph } from "@/lib/finance/spend-sankey";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
-import { monthBounds } from "@/lib/finance/money";
+import { reportMonth } from "@/lib/finance/report-policy";
 import {
   PLAID_OPEN_SYNC_DEBOUNCE_MS,
   buildPlaidFeedsFreshness,
-  formatPlaidFreshnessLabel,
 } from "@/lib/finance/plaid-freshness";
 import { cn } from "@/lib/utils";
 
@@ -63,14 +65,14 @@ export type FinancesTab =
   | "income"
   | "plan"
   | "accounts"
-  | "reconcile";
+  | "review";
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
   { key: "income", label: "Income" },
   { key: "plan", label: "Plan" },
   { key: "accounts", label: "Accounts" },
-  { key: "reconcile", label: "Reconcile" },
+  { key: "review", label: "Review" },
 ] as const;
 
 const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
@@ -114,7 +116,9 @@ function filtersFromSearchParams(
 ): TransactionFilters {
   return {
     q: params.get("q") ?? undefined,
+    spendOnly: params.get("spendOnly") === "1" || undefined,
     accountId: params.get("accountId") ?? undefined,
+    entityId: params.get("entityId") ?? undefined,
     categoryId: params.get("categoryId") ?? undefined,
     inboxOnly: params.get("inboxOnly") === "1" ? true : undefined,
     groupId: params.get("groupId") ?? undefined,
@@ -135,18 +139,15 @@ function parseTab(raw: string | null): FinancesTab | null {
   if (!raw) return null;
   // Legacy deep links used `transactions`; Tasks tab was removed.
   if (raw === "transactions") return "accounts";
+  if (raw === "reconcile") return "review";
   // Former Tax tab folded into Income.
   if (raw === "tax") return "income";
   if (!TAB_KEYS.has(raw)) return null;
   return raw as FinancesTab;
 }
 
-function freshnessFromFeeds(feeds: BankFeed[]): PlaidFeedsFreshness {
-  return buildPlaidFeedsFreshness(feeds);
-}
-
 function monthFilterBounds(year: number, month: number) {
-  const { start, end } = monthBounds(year, month);
+  const { start, end } = reportMonth(year, month);
   return {
     from: start.toISOString().slice(0, 10),
     to: end.toISOString().slice(0, 10),
@@ -156,12 +157,12 @@ function monthFilterBounds(year: number, month: number) {
 }
 
 let lastOpenSyncAt = 0;
-let lastInboxClassifyAt = 0;
 
 /** One Finances view with in-place tabs (project / goal style). */
 export function FinancesHub({
   initialTab = "spend",
   initialAccounts,
+  initialArchivedAccounts,
   initialFeeds,
   initialSpend = null,
   initialYear,
@@ -169,6 +170,7 @@ export function FinancesHub({
 }: {
   readonly initialTab?: FinancesTab;
   readonly initialAccounts?: readonly FinanceAccount[];
+  readonly initialArchivedAccounts?: readonly ArchivedAccount[];
   readonly initialFeeds?: readonly BankFeed[];
   readonly initialSpend?: MonthSpendSummary | null;
   readonly initialYear?: number;
@@ -195,26 +197,35 @@ export function FinancesHub({
   const [txnFilters, setTxnFilters] = useState<TransactionFilters>(() =>
     filtersFromSearchParams(new URLSearchParams(searchParams.toString())),
   );
-  const [reconcileAccountId, setReconcileAccountId] = useState("");
+  const [reviewAccountId, setReviewAccountId] = useState(
+    urlTab === "review" ? searchParams.get("accountId") ?? "" : "",
+  );
+  const [ledgerVersion, setLedgerVersion] = useState(0);
+  const entityId = searchParams.get("entityId")?.trim() || undefined;
+  const urlAccount = searchParams.get("spendAccountId") ?? (urlTab === "spend" ? searchParams.get("accountId") : null) ?? "";
+  const [spendAccountId, setSpendAccountId] = useState(urlAccount);
   const [summary, setSummary] = useState<MonthSpendSummary | null>(
-    () => initialSpend,
+    () => !entityId && !spendAccountId && initialYear === year && initialMonth === month ? initialSpend : null,
   );
   const [loadingSpend, setLoadingSpend] = useState(false);
   const [spendError, setSpendError] = useState<string | null>(null);
-  const [spendAccountId, setSpendAccountId] = useState("");
-  const [spendAccounts, setSpendAccounts] =
-    useState<FinanceAccount[]>(seededAccounts);
-  const [hasFeeds, setHasFeeds] = useState<boolean | null>(() =>
-    initialFeeds ? seededFeeds.length > 0 : null,
+  const [spendAccounts, setSpendAccounts] = useState<(FinanceAccount | ArchivedAccount)[]>(
+    () => [...seededAccounts, ...(initialArchivedAccounts ?? [])],
   );
-  const [freshness, setFreshness] = useState<PlaidFeedsFreshness | null>(() =>
-    seededFeeds.length > 0 ? freshnessFromFeeds(seededFeeds) : null,
+  const [hasHistory, setHasHistory] = useState<boolean | null>(() =>
+    initialAccounts ? hasFinanceHistory(seededAccounts, seededFeeds, initialArchivedAccounts) : null,
   );
+  const [feeds, setFeeds] = useState(seededFeeds);
+  const [accountError, setAccountError] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  const [failedFeeds, setFailedFeeds] = useState(0);
   const [updatingFeeds, setUpdatingFeeds] = useState(false);
-  const [classifyingInbox, setClassifyingInbox] = useState(false);
+  const [classificationQueued, setClassificationQueued] = useState(false);
+  const spendRequest = useRef(0);
   const skipInitialSpendFetchRef = useRef(
     Boolean(
       initialSpend &&
+        urlTab === "spend" && !entityId && !spendAccountId &&
         urlYearMonth.year === (initialYear ?? urlYearMonth.year) &&
         urlYearMonth.month === (initialMonth ?? urlYearMonth.month),
     ),
@@ -263,6 +274,8 @@ export function FinancesHub({
     }
     const nextTab = parseTab(searchParams.get("tab"));
     if (nextTab) setTab(nextTab);
+    setSpendAccountId(urlAccount);
+    if (nextTab === "review") setReviewAccountId(searchParams.get("accountId") ?? "");
     if (searchParams.get("year") || searchParams.get("month")) {
       const ym = parseYearMonthParam(
         searchParams.get("year"),
@@ -292,110 +305,73 @@ export function FinancesHub({
         setTab("accounts");
       }
     }
-  }, [searchParams]);
+  }, [searchParams, urlAccount]);
 
   const loadSpend = useCallback(
     async (y: number, m: number, accountId: string) => {
+      const version = ++spendRequest.current;
       setLoadingSpend(true);
       setSpendError(null);
       try {
-        const data = await fetchSpendSummary(y, m, accountId || undefined);
-        setSummary(data);
+        const data = await fetchSpendSummary(y, m, accountId || undefined, entityId);
+        if (version === spendRequest.current) setSummary(data);
       } catch (err) {
+        if (version !== spendRequest.current) return;
         setSpendError(
           err instanceof Error ? err.message : "Could not load spend.",
         );
       } finally {
-        setLoadingSpend(false);
+        if (version === spendRequest.current) setLoadingSpend(false);
       }
     },
-    [],
+    [entityId],
   );
-
-  const maybeClassifyDirtyInbox = useCallback(
-    async (accounts: FinanceAccount[]) => {
-      const inboxCount = accounts.reduce((s, a) => s + (a.inboxCount ?? 0), 0);
-      if (inboxCount <= 0) return;
-      const nowMs = Date.now();
-      if (nowMs - lastInboxClassifyAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
-      lastInboxClassifyAt = nowMs;
-      setClassifyingInbox(true);
-      try {
-        await runFinanceClassify();
-        await refreshAccountsRef.current?.();
-        if (tabRef.current === "spend") {
-          void loadSpend(
-            yearRef.current,
-            monthRef.current,
-            spendAccountIdRef.current,
-          );
-        }
-      } catch {
-        /* classify is best-effort on open */
-      } finally {
-        setClassifyingInbox(false);
-      }
-    },
-    [loadSpend],
-  );
-
-  const refreshAccountsRef = useRef<
-    (() => Promise<{ accounts: FinanceAccount[]; feeds: BankFeed[] } | null>) | null
-  >(null);
 
   const refreshAccounts = useCallback(async () => {
     try {
       const payload = await fetchAccounts();
-      setSpendAccounts(payload.accounts);
-      setHasFeeds(payload.feeds.length > 0);
-      setFreshness(
-        payload.feeds.length > 0 ? freshnessFromFeeds(payload.feeds) : null,
-      );
+      setAccountError(false);
+      setSpendAccounts([...payload.accounts, ...(payload.archivedAccounts ?? [])]);
+      setHasHistory(hasFinanceHistory(payload.accounts, payload.feeds, payload.archivedAccounts));
+      setFeeds(payload.feeds);
       return payload;
     } catch {
-      setHasFeeds(false);
+      setAccountError(true);
       return null;
     }
   }, []);
-  refreshAccountsRef.current = refreshAccounts;
+
+  const refreshLedger = useCallback(() => {
+    setLedgerVersion((v) => v + 1);
+    if (tabRef.current === "spend") {
+      void loadSpend(yearRef.current, monthRef.current, spendAccountIdRef.current);
+    }
+  }, [loadSpend]);
 
   useEffect(() => {
     let cancelled = false;
     let cancelScheduled: (() => void) | undefined;
 
-    const scheduleBackgroundSync = (
-      accounts: FinanceAccount[],
-      feeds: BankFeed[],
-    ) => {
+    const scheduleBackgroundSync = (feeds: BankFeed[]) => {
       if (feeds.length === 0) return;
-      const nowMs = Date.now();
-      if (nowMs - lastOpenSyncAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) {
-        void maybeClassifyDirtyInbox(accounts);
-        return;
-      }
-      lastOpenSyncAt = nowMs;
+      if (Date.now() - lastOpenSyncAt < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
       // Defer Plaid sync until after first paint so RSC data can show first.
       const start = () => {
         if (cancelled) return;
+        lastOpenSyncAt = Date.now();
         setUpdatingFeeds(true);
         void syncAllPlaidFeeds({ allowRefresh: false })
           .then((result) => {
             if (cancelled) return;
-            setFreshness(result.freshness);
-            return refreshAccounts().then((next) => {
-              if (cancelled || !next) return;
-              if (tabRef.current === "spend") {
-                void loadSpend(
-                  yearRef.current,
-                  monthRef.current,
-                  spendAccountIdRef.current,
-                );
-              }
-              return maybeClassifyDirtyInbox(next.accounts);
+            setFailedFeeds(result.failCount);
+            setClassificationQueued(result.classificationQueued);
+            setFeeds(result.feeds);
+            return refreshAccounts().then(() => {
+              if (!cancelled) refreshLedger();
             });
           })
           .catch(() => {
-            /* keep showing last known freshness */
+            if (!cancelled) setSyncError(true);
           })
           .finally(() => {
             if (!cancelled) setUpdatingFeeds(false);
@@ -420,11 +396,11 @@ export function FinancesHub({
     };
 
     if (initialAccounts) {
-      scheduleBackgroundSync(seededAccounts, seededFeeds);
+      scheduleBackgroundSync(seededFeeds);
     } else {
       void refreshAccounts().then((payload) => {
         if (cancelled || !payload) return;
-        scheduleBackgroundSync(payload.accounts, payload.feeds);
+        scheduleBackgroundSync(payload.feeds);
       });
     }
 
@@ -438,42 +414,46 @@ export function FinancesHub({
 
   useEffect(() => {
     if (tab !== "spend") return;
-    if (hasFeeds === false) return;
+    if (!hasHistory) return;
     if (skipInitialSpendFetchRef.current) {
       skipInitialSpendFetchRef.current = false;
       return;
     }
+    setSummary(null);
     void loadSpend(year, month, spendAccountId);
-  }, [tab, year, month, spendAccountId, loadSpend, hasFeeds]);
+  }, [tab, year, month, spendAccountId, loadSpend, hasHistory]);
 
-  const graph = useMemo(
-    () =>
-      summary
-        ? buildSpendSankeyGraph(summary, {
-            accountId: spendAccountId || null,
-          })
-        : null,
-    [summary, spendAccountId],
-  );
+  const graph = useMemo(() => {
+    if (!summary) return null;
+    return buildSpendSankeyGraph(summary, { accountId: spendAccountId || null, entityId });
+  }, [summary, spendAccountId, entityId]);
 
-  const freshnessLabel = useMemo(
-    () =>
-      formatPlaidFreshnessLabel(
-        freshness ?? {
-          itemCount: 0,
-          asOf: null,
-          lastRefreshedAt: null,
-          staleItemCount: 0,
-          needsReconnectCount: 0,
-        },
-        {
-          updating: updatingFeeds,
-          formatDistance: (date) =>
-            formatDistanceToNow(date, { addSuffix: true }),
-        },
-      ),
-    [freshness, updatingFeeds],
-  );
+  const pending = feeds.some(isBankPending);
+  useEffect(() => {
+    if ((!pending && !classificationQueued) || updatingFeeds) return;
+    let cancelled = false;
+    let attempts = 0;
+    let timer: number;
+    const check = async () => {
+      if (!document.hidden) {
+        const result = await refreshAccounts();
+        if (cancelled) return;
+        if (result && (classificationQueued || !result.feeds.some(isBankPending))) {
+          setClassificationQueued(false);
+          refreshLedger();
+        }
+      }
+      if (++attempts < 6) timer = window.setTimeout(check, 5000);
+    };
+    timer = window.setTimeout(check, 5000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pending, classificationQueued, updatingFeeds, refreshAccounts, refreshLedger]);
+
+  const freshness = buildPlaidFeedsFreshness(feeds);
+  const feedNotice = bankSyncNotice(feeds, failedFeeds);
 
   const prev = shiftMonth(year, month, -1);
   const next = shiftMonth(year, month, 1);
@@ -483,32 +463,23 @@ export function FinancesHub({
 
   const selectTab = (key: FinancesTab) => {
     setTab(key);
-    if (key === "accounts") {
-      const hasTxnScope = Boolean(
-        txnFilters.from ||
-          txnFilters.to ||
-          txnFilters.inboxOnly ||
-          txnFilters.categoryId ||
-          txnFilters.groupId ||
-          txnFilters.groupName ||
-          txnFilters.accountId,
-      );
-      if (!hasTxnScope) {
-        const bounds = monthFilterBounds(year, month);
-        setTxnFilters({
-          ...txnFilters,
-          ...bounds,
-        });
-      }
-    }
-    writeHubUrl({ tab: key });
+    writeHubUrl({ tab: key, extra: {
+      accountId: key === "review" ? reviewAccountId : key === "accounts" ? txnFilters.accountId : undefined,
+    } });
   };
+
+  const changeReviewAccount = useCallback((accountId: string) => {
+    setReviewAccountId(accountId);
+    writeHubUrl({ tab: "review", extra: { accountId } });
+  }, [writeHubUrl]);
 
   const openTransactions = (filters: TransactionFilters = {}) => {
     const bounds = monthFilterBounds(year, month);
     setTxnFilters({
       ...bounds,
       ...filters,
+      entityId,
+      spendOnly: true,
       year: filters.year ?? bounds.year,
       month: filters.month ?? bounds.month,
     });
@@ -519,6 +490,8 @@ export function FinancesHub({
         from: filters.from ?? bounds.from,
         to: filters.to ?? bounds.to,
         inboxOnly: filters.inboxOnly ? "1" : undefined,
+        spendOnly: "1",
+        q: filters.q,
         categoryId: filters.categoryId,
         accountId: filters.accountId,
         groupId: filters.groupId,
@@ -531,10 +504,14 @@ export function FinancesHub({
     openTransactions({
       ...monthFilterBounds(year, month),
       inboxOnly: true,
+      accountId: spendAccountId || undefined,
     });
   };
 
-  if (hasFeeds === null) {
+  if (hasHistory === null && accountError) {
+    return <button type="button" onClick={() => void refreshAccounts()}>Could not load accounts. Retry</button>;
+  }
+  if (hasHistory === null) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
@@ -543,20 +520,20 @@ export function FinancesHub({
     );
   }
 
-  if (hasFeeds === false) {
+  if (!hasHistory) {
     return (
       <FinancesOnboarding
         onComplete={() => {
-          setHasFeeds(true);
-          void refreshAccounts().then(() => {
-            void loadSpend(year, month, spendAccountId);
-          });
+          skipInitialSpendFetchRef.current = false;
+          setHasHistory(true);
+          void refreshAccounts();
         }}
       />
     );
   }
 
   const inboxSpent = summary?.inboxSpent ?? 0;
+  const hasNetCredits = summary?.categories.some((category) => category.amount < 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -587,6 +564,18 @@ export function FinancesHub({
         })}
       </nav>
 
+      <p role="status" className="text-xs text-muted-foreground">
+          {updatingFeeds ? "Checking for available imports… " : null}
+          {syncError || accountError ? "Could not refresh. Showing last available data. " : null}
+          {!feeds.length && !accountError ? "No connected bank feeds. " : null}
+          {feedNotice ? `${feedNotice} ` : null}
+          {freshness.itemCount ? freshness.asOf
+            ? `${freshness.itemCount > 1 ? "Oldest bank check" : "Bank checked"} ${formatDistanceToNow(new Date(freshness.asOf), { addSuffix: true })}. `
+            : "Bank check time unavailable. " : null}
+          {freshness.staleItemCount && !feedNotice ? "Bank data may be stale. " : null}
+          <Link href="/settings/money/bank-feeds" className="underline">Bank feeds</Link>
+      </p>
+
       {tab === "spend" ? (
         <div className="flex flex-col gap-6">
           <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -594,14 +583,9 @@ export function FinancesHub({
               <h1 className="text-lg font-semibold">Spend</h1>
               <p className="text-sm text-muted-foreground">
                 {monthLabel(year, month)}
-                {summary ? ` · spent ${summary.totalSpentLabel}` : null}
+                {entityId ? ` · ${spendAccounts.find(a => a.entityId === entityId)?.entityName ?? "Filtered entity"}` : null}
+                {summary ? ` · net spend ${summary.totalSpentLabel} · posted USD` : null}
               </p>
-              {freshnessLabel ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {freshnessLabel}
-                  {classifyingInbox ? " · categorizing inbox…" : null}
-                </p>
-              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-sm">
@@ -609,13 +593,16 @@ export function FinancesHub({
                 <select
                   className="h-8 max-w-[14rem] rounded-md border bg-background px-2 text-sm"
                   value={spendAccountId}
-                  onChange={(e) => setSpendAccountId(e.target.value)}
+                  onChange={(e) => {
+                    setSpendAccountId(e.target.value);
+                    writeHubUrl({ extra: { spendAccountId: e.target.value, accountId: undefined } });
+                  }}
                   aria-label="Filter spend by account"
                 >
                   <option value="">All accounts</option>
-                  {spendAccounts.map((a) => (
+                  {spendAccounts.filter(a => !entityId || a.entityId === entityId).map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name}
+                      {a.name}{"balance" in a ? "" : " · Archived"}
                     </option>
                   ))}
                 </select>
@@ -657,7 +644,7 @@ export function FinancesHub({
             </div>
           </header>
 
-          {summary && inboxSpent > 0.0001 ? (
+          {summary && inboxSpent !== 0 ? (
             <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
               <p className="text-sm text-muted-foreground">
                 <span className="font-medium text-foreground">
@@ -675,10 +662,10 @@ export function FinancesHub({
                 </button>
                 <button
                   type="button"
-                  onClick={() => selectTab("reconcile")}
+                  onClick={() => selectTab("review")}
                   className="inline-flex h-8 items-center rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
-                  Run classify
+                  Open review
                 </button>
               </div>
             </div>
@@ -693,8 +680,7 @@ export function FinancesHub({
             <p className="text-sm text-destructive">{spendError}</p>
           ) : summary ? (
             <>
-              {graph && graph.nodes.length > 0 ? (
-                <>
+              {graph && graph.nodes.length > 0 && !hasNetCredits ? (
                   <section className="rounded-lg border bg-card px-3 py-4 sm:px-4">
                     <div className="mb-3 flex items-baseline justify-between gap-3">
                       <h2 className="text-sm font-medium text-muted-foreground">
@@ -711,11 +697,14 @@ export function FinancesHub({
                       }
                     />
                   </section>
-                  <SpendCategoryList summary={summary} />
-                </>
+              ) : null}
+              {summary.categories.length ? (
+                <SpendCategoryList summary={summary} accountId={spendAccountId} entityId={entityId} />
               ) : (
                 <p className="py-4 text-center text-sm text-muted-foreground">
-                  {inboxSpent > 0.0001
+                  {feedNotice || accountError || syncError
+                    ? "No categorized spending in the available data for this month."
+                    : inboxSpent !== 0
                     ? "No categorized spending this month yet."
                     : "No spending this month."}
                 </p>
@@ -731,12 +720,16 @@ export function FinancesHub({
         </div>
       ) : null}
 
-      {tab === "income" ? <IncomePanel /> : null}
+      {tab === "income" ? (
+        <IncomePanel refreshKey={ledgerVersion} initialYear={year} entityId={entityId}
+          accountId={urlTab === "income" ? searchParams.get("accountId") || undefined : undefined} />
+      ) : null}
 
       {tab === "plan" ? <PlanPanel /> : null}
 
       {tab === "accounts" ? (
         <TransactionsRegister
+          refreshKey={ledgerVersion}
           filters={txnFilters}
           onFiltersChange={(next) => {
             setTxnFilters(next);
@@ -746,8 +739,10 @@ export function FinancesHub({
                 from: next.from,
                 to: next.to,
                 accountId: next.accountId,
+                entityId: next.entityId,
                 categoryId: next.categoryId,
                 inboxOnly: next.inboxOnly ? "1" : undefined,
+                spendOnly: next.spendOnly ? "1" : undefined,
                 groupId: next.groupId,
                 groupName: next.groupName,
                 q: next.q,
@@ -757,10 +752,11 @@ export function FinancesHub({
         />
       ) : null}
 
-      {tab === "reconcile" ? (
+      {tab === "review" ? (
         <ReconcilePanel
-          accountId={reconcileAccountId}
-          onAccountIdChange={setReconcileAccountId}
+          key={reviewAccountId}
+          accountId={reviewAccountId}
+          onAccountIdChange={changeReviewAccount}
           onClassified={() => {
             void refreshAccounts().then(() => {
               void loadSpend(

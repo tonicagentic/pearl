@@ -19,6 +19,8 @@ export const SANDBOX_INSTITUTION_NAME = "First Platypus Bank";
  */
 export async function linkSandboxBank(input: {
   entityId: string;
+  userId: string;
+  relinkAccountId?: string;
 }): Promise<{ itemId: string } | { error: string; env: string }> {
   const env = getPlaidEnv();
   if (env !== "sandbox") {
@@ -45,13 +47,12 @@ export async function linkSandboxBank(input: {
     },
   });
 
-  const { itemId } = await exchangePublicToken({
+  return exchangePublicToken({
     publicToken: created.public_token,
     entityId: input.entityId,
+    relinkAccountId: input.relinkAccountId,
     institutionName: SANDBOX_INSTITUTION_NAME,
-  });
-
-  return { itemId };
+  }, input.userId);
 }
 
 export function sandboxLinkAvailable(): LinkTokenResult & { sandbox: true } {

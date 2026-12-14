@@ -10,7 +10,7 @@ export const bindings2025: YearFormBindings = {
   notes: [
     "Field paths taken from official 2025 IRS/FTB fillable blanks.",
     "1040 spine paths verified against filled blank text positions (2025 redesign: 12e/13a on page 2).",
-    "Re-run npm run tax:refresh-spine after IRS republish; unmapped lines go to unbound supplement.",
+    "Verify every line and blank after IRS republication. Unmapped lines block draft output.",
   ],
   forms: {
     "1040": {

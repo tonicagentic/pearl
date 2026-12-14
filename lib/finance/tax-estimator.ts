@@ -1,253 +1,224 @@
-import { prisma, safeFindMany } from "./prisma";
-import {
-  computeTaxes,
-  formTypeToCharacter,
-  parseTablesJson,
-  statusOrSingle,
-  type TaxComputation,
-  type TaxComputeInput,
-  type TaxCapitalLine,
-  type TaxIncomeLine,
-} from "./tax";
+import { prisma } from "./prisma";
+import { paidEstimates } from "./tax/payment-ledger";
+import { fromCents, money, toCents } from "./agent-money";
+import { computeTaxes, TaxInputError } from "./tax/compute";
+import { defaultTablesForYear, formTypeToCharacter, hasPlanningRates } from "./tax/params";
+import { emptyPlanning } from "./tax/states/helpers";
+import { installmentDates, taxDate } from "./tax/year";
+import { getOrCreateTaxYearProfile } from "./tax/year-profile";
+import { BUSINESS_EXPENSE_CATEGORIES } from "./tax/types";
+import type { TaxCapitalLine, TaxComputation, TaxComputeInput, TaxIncomeLine } from "./tax/types";
+import type { TaxPlanning } from "./tax/planning-types";
 
 /** @deprecated Use TaxComputation — kept for gradual migration of callers */
 export type TaxEstimate = TaxComputation["legacy"] & {
   year: number;
-  /** Full computation when loaded via estimateTaxes */
   computation?: TaxComputation;
 };
-
-export async function estimateTaxes(
-  year: number,
-): Promise<(TaxEstimate & { computation: TaxComputation }) | null> {
-  const computation = await computeTaxesForYear(year);
-  if (!computation) return null;
-  return {
-    year,
-    ...computation.legacy,
-    healthDeductionSource: computation.legacy.healthDeductionSource,
-    computation,
-  };
-}
-
-function isStateJurisdiction(j: string | null | undefined, state: string) {
-  if (!j) return false;
-  const upper = j.toUpperCase();
-  if (upper === state.toUpperCase()) return true;
-  // Legacy CA payments still count when resident is CA
-  if (state.toUpperCase() === "CA" && upper === "CA") return true;
-  return false;
-}
 
 export type TaxComputeBundle = {
   input: TaxComputeInput;
   computation: TaxComputation;
 };
 
-/** Load params + activities and run the year tax engine (or null if profile missing). */
-export async function loadTaxComputeBundle(
+export async function estimateTaxes(
   year: number,
-): Promise<TaxComputeBundle | null> {
-  const profile = await prisma.taxProfile.findFirst();
-  const { ensureTaxYearParams, getOrCreateTaxYearProfile } = await import(
-    "./tax/year-profile"
-  );
-  await ensureTaxYearParams(year);
-  const params = await prisma.taxYearParams.findUnique({ where: { year } });
-  if (!profile || !params) return null;
+): Promise<(TaxEstimate & { computation: TaxComputation }) | null> {
+  const computation = await computeTaxesForYear(year);
+  return computation ? { year, ...computation.legacy, computation } : null;
+}
 
-  const { planOverlapsYear, premiumInYear } = await import("./health-plans");
-  const [activities, events, allHealthPlans, capitalGains, yearProfile, bizExpenses] =
-    await Promise.all([
-      prisma.taxActivity.findMany({ where: { year } }),
-      prisma.taxEvent.findMany({ where: { year } }),
-      prisma.healthPlan.findMany(),
-      safeFindMany<{
-        id: string;
-        description: string;
-        proceeds: number;
-        basis: number;
-        term: string;
-      }>("taxCapitalGain", { where: { year } }),
-      getOrCreateTaxYearProfile(year),
-      safeFindMany<{
-        activityId: string;
-        category: string;
-        amount: number;
-      }>("taxBusinessExpense", { where: { year } }),
-    ]);
+/** Load once so the displayed sources are the records used for the calculation.
+ * Required queries must propagate failures; a failed read is not zero income. */
+async function loadSources(year: number) {
+  const [yearProfile, activities, events, gains, expenses] = await Promise.all([
+    getOrCreateTaxYearProfile(year),
+    prisma.taxActivity.findMany({
+      where: { year },
+      include: { entity: { select: { id: true, name: true, taxClass: true } } },
+      orderBy: { label: "asc" },
+    }),
+    prisma.taxEvent.findMany({ where: { year }, orderBy: { date: "asc" } }),
+    prisma.taxCapitalGain.findMany({ where: { year } }),
+    prisma.taxBusinessExpense.findMany({ where: { year } }),
+  ]);
+  const changedPayments = events.some(e => e.type === "estimated_payment")
+    ? (await paidEstimates(year)).filter(p => p.changed).map(p => p.id)
+    : [];
+  return { yearProfile, activities, events, gains, expenses, changedPayments };
+}
 
-  const expenseByActivity = new Map<string, number>();
-  for (const e of bizExpenses) {
-    const mealsFactor = e.category === "meals" ? 0.5 : 1;
-    expenseByActivity.set(
-      e.activityId,
-      (expenseByActivity.get(e.activityId) ?? 0) + e.amount * mealsFactor,
-    );
+type Sources = Awaited<ReturnType<typeof loadSources>>;
+
+export function estimateFromSources(
+  { yearProfile: profile, activities, events, gains, expenses, changedPayments }: Sources,
+  asOf = new Date(),
+): { bundle: TaxComputeBundle | null; planning: TaxPlanning } {
+  const { year, filingStatus, residentState, residentLocality } = profile;
+  const planning = emptyPlanning(year, residentState, asOf);
+  const blocked = { bundle: null, planning };
+  const missing = planning.missingInputs;
+  if (changedPayments?.length) missing.push("A matched bank payment changed. Review and correct it in Payments before relying on this estimate.");
+  if (!hasPlanningRates(year)) {
+    planning.status = "unsupported";
+    missing.push(`Rates and deadlines for ${year} have not been reviewed.`);
+    return blocked;
+  }
+  if (!filingStatus) missing.push(`Choose the filing status for ${year}.`);
+  if (!residentState) missing.push(`Choose the resident state for ${year}.`);
+  const categorized = new Map<string, number>();
+  for (const e of expenses) {
+    if (!activities.some(a => a.id === e.activityId && a.formType === "schedule_c") ||
+        !BUSINESS_EXPENSE_CATEGORIES.some(c => c.id === e.category) ||
+        !Number.isFinite(e.amount) || e.amount < 0) {
+      missing.push("Review unmatched or invalid Schedule C expenses.");
+      continue;
+    }
+    const cents = toCents(e.amount);
+    categorized.set(e.activityId, (categorized.get(e.activityId) ?? 0) +
+      (e.category === "meals" ? Math.round(cents / 2) : cents));
+  }
+  const lines: TaxIncomeLine[] = [];
+  for (const a of activities) {
+    let character;
+    try {
+      character = formTypeToCharacter(a.formType, a.taxCharacter);
+    } catch {
+      missing.push(`Confirm the income type for ${a.label}.`);
+      continue;
+    }
+    if (!["individual", "disregarded"].includes(a.entity?.taxClass) ||
+        (character === "w2_wages" && a.entity?.taxClass !== "individual")) {
+      missing.push(`Confirm an eligible filing entity for ${a.label}.`);
+    }
+    if (character === "w2_wages" && (a.ssWages == null || a.medicareWages == null)) {
+      missing.push(`Enter W-2 boxes 3 and 5 for ${a.label}, including zeros.`);
+    }
+    const expenseCents = categorized.get(a.id);
+    const deduction = expenseCents != null ? fromCents(expenseCents) : a.expenses;
+    if (expenseCents != null && a.expenses != null && toCents(a.expenses) !== expenseCents)
+      missing.push(`Reconcile the expense total and categories for ${a.label}.`);
+    lines.push({
+      id: a.id, label: a.label, character, grossReceipts: a.grossReceipts, expenses: deduction,
+      amount: character === "schedule_c" && a.grossReceipts != null && deduction != null
+        ? money(a.grossReceipts - deduction) : a.profit,
+      qbiAmount: a.qbiAmount, ssWages: a.ssWages, medicareWages: a.medicareWages,
+    });
   }
 
-  const tables = parseTablesJson(params.tablesJson, year, params);
+  const capitalGains: TaxCapitalLine[] = [];
+  const sales = events.filter(e => e.type === "security_sale");
+  // Legacy manual sales and posted lots have different IDs. Never decide
+  // silently that two matching records are independent (or erase either one).
+  if (sales.some(s => gains.some(g => g.date && s.date &&
+    g.date.toISOString().slice(0, 10) === s.date.toISOString().slice(0, 10) &&
+    g.proceeds === s.proceeds && g.basis === s.basis && g.term === s.term))) {
+    missing.push("Review matching sales in tax events and capital lots before counting either.");
+  }
+  for (const g of [...gains, ...sales]) {
+    const description = "description" in g ? g.description : g.notes || "Security sale";
+    if (g.proceeds == null || g.basis == null || (g.term !== "short" && g.term !== "long") ||
+        (g.date && g.date.getUTCFullYear() !== year)) {
+      missing.push(`Confirm ${year} sale date, proceeds, basis and term for ${description}.`);
+      continue;
+    }
+    capitalGains.push({ id: g.id, description, proceeds: g.proceeds, basis: g.basis, term: g.term });
+  }
+  if (!lines.length && !capitalGains.length) missing.push(`Enter income sources for ${year}.`);
+  if (profile.hasW2 && !lines.some(l => l.character === "w2_wages")) missing.push("Add the expected W-2 income.");
+  const business = lines.some(l => l.character === "schedule_c");
+  if (profile.hasSelfEmployment && !business) missing.push("Add Schedule C income.");
+  if (business && !profile.businessExpensesReviewedAt) missing.push("Review Schedule C expenses, even if zero.");
+  if (profile.hasInvestments && !capitalGains.length &&
+      !lines.some(l => ["interest", "ordinary_dividends", "qualified_dividend", "ltcg", "stcg", "tax_exempt"].includes(l.character)))
+    missing.push("Enter investment income or sales.");
 
-  const lines: TaxIncomeLine[] = activities.map((a) => {
-    const fromCategories = expenseByActivity.get(a.id);
-    const expenses =
-      fromCategories != null && fromCategories > 0
-        ? fromCategories
-        : "expenses" in a
-          ? ((a as { expenses?: number | null }).expenses ?? null)
-          : null;
-    return {
-      id: a.id,
-      label: a.label,
-      character: formTypeToCharacter(a.formType, a.taxCharacter || null),
-      amount: a.profit,
-      qbiAmount: a.qbiAmount,
-      ssWages: a.ssWages,
-      medicareWages: a.medicareWages,
-      grossReceipts:
-        "grossReceipts" in a
-          ? ((a as { grossReceipts?: number | null }).grossReceipts ?? null)
-          : null,
-      expenses,
-    };
-  });
-
-  const capitalFromModel: TaxCapitalLine[] = capitalGains.map((g) => ({
-    id: g.id,
-    description: g.description,
-    proceeds: g.proceeds,
-    basis: g.basis,
-    term: g.term === "short" ? "short" : "long",
-  }));
-
+  // The payment ledger writes exactly one event per confirmation. Never add
+  // candidate bank debits or document withholding to already-posted amounts.
+  const payments: NonNullable<TaxComputeInput["payments"]> = [];
+  let health = 0;
+  let retirement = 0;
   for (const e of events) {
-    if (e.type !== "security_sale") continue;
-    if (e.proceeds != null && e.basis != null) {
-      capitalFromModel.push({
-        id: e.id,
-        description: e.notes || "Security sale",
-        proceeds: e.proceeds,
-        basis: e.basis,
-        term: e.term === "short" ? "short" : "long",
-      });
-    } else if (e.amount !== 0) {
-      capitalFromModel.push({
-        id: e.id,
-        description: e.notes || "Security sale",
-        proceeds: e.amount,
-        basis: 0,
-        term: "long",
-      });
+    if (e.type === "security_sale") continue;
+    if (e.type === "health_insurance_deduction") { health += e.amount; continue; }
+    if (e.type === "retirement_contribution") { retirement += e.amount; continue; }
+    if (e.type !== "estimated_payment" && e.type !== "extension_payment" && e.type !== "balance_payment") {
+      missing.push("Review unrecognized tax events."); continue;
     }
+    const code = e.jurisdiction?.toLowerCase() === "federal" ? "federal" : e.jurisdiction?.toUpperCase();
+    if (code !== "federal" && code !== "CA" && code !== "CO" && code !== "NY" && code !== "NYC") {
+      missing.push("Confirm the jurisdiction of each tax payment."); continue;
+    }
+    const date = e.date?.toISOString().slice(0, 10);
+    if (!date || date > planning.asOf || date < `${year}-01-01` || e.amount <= 0 ||
+        (e.type === "estimated_payment" && date >= `${year + 1}-02-01`)) {
+      missing.push(`Review the ${code} payment date, tax year and amount.`); continue;
+    }
+    payments.push({ type: e.type, jurisdiction: code, date, amount: e.amount });
   }
-
-  const healthPlans = allHealthPlans.filter((p) => planOverlapsYear(p, year));
-  const planHealthTotal = healthPlans.reduce(
-    (s, p) => s + premiumInYear(p, year),
-    0,
-  );
-  const eventHealthTotal = events
-    .filter((e) => e.type === "health_insurance_deduction")
-    .reduce((s, e) => s + e.amount, 0);
-  const healthPremiumAnnual =
-    planHealthTotal > 0 ? planHealthTotal : eventHealthTotal;
-  const healthSource =
-    planHealthTotal > 0 ? "plans" : eventHealthTotal > 0 ? "events" : "none";
-
-  const retirement = events
-    .filter((e) => e.type === "retirement_contribution")
-    .reduce((s, e) => s + e.amount, 0);
-
-  const filingStatus = statusOrSingle(
-    yearProfile.filingStatus ?? profile.filingStatus,
-  );
-  const residentState =
-    yearProfile.residentState || profile.residentState || "CA";
-  const residentLocality = yearProfile.residentLocality;
-
-  const estimatedPaymentsFederal = events
-    .filter(
-      (e) =>
-        e.type === "estimated_payment" &&
-        (e.jurisdiction === "federal" || !e.jurisdiction),
-    )
-    .reduce((s, e) => s + e.amount, 0);
-  const estimatedPaymentsState = events
-    .filter(
-      (e) =>
-        e.type === "estimated_payment" &&
-        isStateJurisdiction(e.jurisdiction, residentState),
-    )
-    .reduce((s, e) => s + e.amount, 0);
-  const estimatedPaymentsLocal = events
-    .filter(
-      (e) =>
-        e.type === "estimated_payment" &&
-        e.jurisdiction?.toUpperCase() === "NYC",
-    )
-    .reduce((s, e) => s + e.amount, 0);
-
+  if (missing.length || !filingStatus || !residentState) return blocked;
+  const estimated = (code: string | null) => money(payments.reduce((sum, p) =>
+    sum + (p.type === "estimated_payment" && p.jurisdiction === code ? p.amount : 0), 0));
   const input: TaxComputeInput = {
-    year,
-    filingStatus,
-    residentState,
-    residentLocality,
-    partYearResident: yearProfile.partYearResident,
-    deductionMethod: yearProfile.deductionMethod,
+    year, asOf, filingStatus, residentState, residentLocality, lines, capitalGains, payments,
+    partYearResident: profile.partYearResident, deductionMethod: profile.deductionMethod,
     situations: {
-      hasW2: yearProfile.hasW2,
-      hasSelfEmployment: yearProfile.hasSelfEmployment,
-      hasInvestments: yearProfile.hasInvestments,
-      hasRental: yearProfile.hasRental,
-      hasK1: yearProfile.hasK1,
-      hasDependents: yearProfile.hasDependents,
+      hasW2: profile.hasW2, hasSelfEmployment: profile.hasSelfEmployment,
+      hasInvestments: profile.hasInvestments, hasRental: profile.hasRental,
+      hasK1: profile.hasK1, hasDependents: profile.hasDependents,
     },
-    businessExpensesReviewed: Boolean(yearProfile.businessExpensesReviewedAt),
-    tables,
-    lines,
-    capitalGains: capitalFromModel,
-    healthPremiumAnnual,
-    retirementContributions: retirement,
-    estimatedPaymentsFederal,
-    estimatedPaymentsState,
-    estimatedPaymentsLocal,
-    withholdingFederal: yearProfile.withholdingFederalYtd,
-    withholdingState: yearProfile.withholdingStateYtd,
-    withholdingLocal: yearProfile.withholdingLocalYtd,
-    priorYearFederalTax: yearProfile.priorYearFederalTax,
-    priorYearStateTax: yearProfile.priorYearStateTax,
-    priorYearLocalTax: yearProfile.priorYearLocalTax,
+    businessExpensesReviewed: Boolean(profile.businessExpensesReviewedAt),
+    tables: defaultTablesForYear(year),
+    healthPremiumAnnual: health, retirementContributions: retirement,
+    estimatedPaymentsFederal: estimated("federal"),
+    estimatedPaymentsState: estimated(residentState),
+    estimatedPaymentsLocal: estimated(residentLocality),
+    withholdingFederal: profile.withholdingFederalYtd, withholdingState: profile.withholdingStateYtd,
+    withholdingLocal: profile.withholdingLocalYtd, priorYearAgi: profile.priorYearAgi,
+    priorYearStateAgi: profile.priorYearStateAgi, priorYearFederalTax: profile.priorYearFederalTax,
+    priorYearStateTax: profile.priorYearStateTax, priorYearLocalTax: profile.priorYearLocalTax,
   };
-
-  const computation = computeTaxes(input);
-
-  computation.legacy.healthDeductionSource = healthSource;
-  if (healthSource === "plans") {
-    const note = `SE health deduction from ${healthPlans.length} plan(s) for ${year}.`;
-    if (!computation.limitations.includes(note)) {
-      computation.legacy.notes = [
-        note,
-        ...computation.legacy.notes.filter((n) => !n.startsWith("SE health")),
-      ];
+  try {
+    const computation = computeTaxes(input);
+    computation.legacy.healthDeductionSource = health > 0 ? "events" : "none";
+    const plan = computation.planning;
+    if (lines.some(l => l.character === "w2_wages") &&
+        !profile.withholdingFederalYtd && !profile.withholdingStateYtd && !profile.withholdingLocalYtd) {
+      plan.missingInputs.push("No W-2 withholding recorded. Confirm zero or enter year totals from boxes 2, 17 and 19.");
     }
+    if (profile.hasW2 == null || profile.hasSelfEmployment == null || profile.hasInvestments == null ||
+        profile.hasRental == null || profile.hasK1 == null) {
+      plan.missingInputs.push("Some income-source questions are unanswered. Only entered income is modeled.");
+    }
+    plan.assumptions.push(`${lines.length} income entries and ${capitalGains.length} sales. Withholding comes from year setup, including posted documents. Unmatched bank debits are excluded.`);
+    if (business) plan.assumptions.push("Only explicitly recorded eligible self-employed health deductions count, not insurance plan premiums. Meals are 50% deductible.");
+    if (profile.returnFiledAt) plan.assumptions.push("Filed year: amounts reconstruct the estimate, not a current agency account balance.");
+    computation.legacy.notes = [...new Set([...computation.legacy.notes, ...plan.missingInputs, ...plan.assumptions])];
+    return { bundle: { input, computation }, planning: plan };
+  } catch (e) {
+    if (!(e instanceof TaxInputError)) throw e;
+    if (e.unsupported) planning.status = "unsupported";
+    missing.push(e.message);
+    return blocked;
   }
-
-  return { input, computation };
 }
 
-export async function computeTaxesForYear(
-  year: number,
-): Promise<TaxComputation | null> {
-  const bundle = await loadTaxComputeBundle(year);
-  return bundle?.computation ?? null;
+export async function loadTaxPlanning(year: number) {
+  const sources = await loadSources(year);
+  return { ...sources, ...estimateFromSources(sources) };
 }
 
-/** Federal 1040-ES / state approximate due dates for a calendar year. */
+export async function loadTaxComputeBundle(year: number): Promise<TaxComputeBundle | null> {
+  return (await loadTaxPlanning(year)).bundle;
+}
+
+export async function computeTaxesForYear(year: number): Promise<TaxComputation | null> {
+  return (await loadTaxComputeBundle(year))?.computation ?? null;
+}
+
+/** Legacy calendar adapter. Use planning.installments for amounts and applicability. */
 export function estimateDueDates(year: number) {
-  return [
-    { quarter: 1, label: "Q1", federal: new Date(year, 3, 15), ca: new Date(year, 3, 15) },
-    { quarter: 2, label: "Q2", federal: new Date(year, 5, 15), ca: new Date(year, 5, 15) },
-    { quarter: 3, label: "Q3", federal: new Date(year, 8, 15), ca: new Date(year, 8, 15) },
-    { quarter: 4, label: "Q4", federal: new Date(year + 1, 0, 15), ca: new Date(year + 1, 0, 15) },
-  ];
+  return installmentDates(year).map((day, i) => ({
+    quarter: i + 1, label: `Q${i + 1}`, federal: taxDate(day), ca: taxDate(day),
+  }));
 }

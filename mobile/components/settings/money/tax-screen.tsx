@@ -19,6 +19,7 @@ import {
   type TaxProfile,
 } from "@/src/finances-client";
 import { requireStepUpAuth } from "@/src/biometric-lock";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const FILING_OPTIONS = [
@@ -54,6 +55,10 @@ export function MoneyTaxScreen() {
     setActionError(null);
     setHint(null);
     try {
+      if (!profile.filingStatus || !/^[A-Z]{2}$/.test(profile.residentState)) {
+        setActionError("Choose a filing status and enter a two-letter resident state.");
+        return;
+      }
       const updatingSsn =
         ssn.replace(/\D/g, "").length === 9 ||
         spouseSsn.replace(/\D/g, "").length === 9;
@@ -87,9 +92,7 @@ export function MoneyTaxScreen() {
       setSsn("");
       setSpouseSsn("");
       setHint("Saved.");
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.financesTaxProfile,
-      });
+      await invalidateFinanceQueries(queryClient);
       setDraft(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not save.");
@@ -118,6 +121,9 @@ export function MoneyTaxScreen() {
   return (
     <SettingsForm>
       <SettingsSection title="Filing">
+        <SettingsFormText tone="secondary">
+          Set your current profile here. Confirm each return’s filing status and residence in year setup.
+        </SettingsFormText>
         <SettingsPicker
           label="Filing status"
           selection={profile.filingStatus}
@@ -128,6 +134,7 @@ export function MoneyTaxScreen() {
         />
         <SettingsField
           label="Resident state"
+          placeholder="Two-letter code"
           value={profile.residentState}
           onChangeText={(value) =>
             setProfile({

@@ -53,6 +53,7 @@ export default function SettingsStackLayout() {
           options={{ title: "Bank rules" }}
         />
         <Stack.Screen name="money/tax" options={{ title: "Tax profile" }} />
+        <Stack.Screen name="money/taxes" options={{ title: "Taxes" }} />
         <Stack.Screen
           name="money/entities/index"
           options={{ title: "Entities" }}

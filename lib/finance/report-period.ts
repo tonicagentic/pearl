@@ -36,6 +36,8 @@ export function financesTransactionsHref(opts: {
   groupId?: string | null;
   groupName?: string | null;
   accountId?: string | null;
+  entityId?: string;
+  spendOnly?: boolean;
   /** Defaults to web `/finances/transactions`; mobile passes the same path. */
   basePath?: string;
 }) {
@@ -48,6 +50,8 @@ export function financesTransactionsHref(opts: {
   if (opts.groupId) p.set("groupId", opts.groupId);
   if (opts.groupName) p.set("groupName", opts.groupName);
   if (opts.accountId) p.set("accountId", opts.accountId);
+  if (opts.entityId) p.set("entityId", opts.entityId);
+  if (opts.spendOnly) p.set("spendOnly", "1");
   const base = opts.basePath ?? "/finances/transactions";
   return `${base}?${p.toString()}`;
 }
@@ -60,6 +64,8 @@ export function financesCategoryHref(opts: {
   categoryId: string | null | undefined;
   year: number;
   month: number;
+  accountId?: string;
+  entityId?: string;
   /** Defaults to `/finances/categories`. */
   basePath?: string;
 }) {
@@ -70,6 +76,8 @@ export function financesCategoryHref(opts: {
   const p = new URLSearchParams();
   p.set("year", String(opts.year));
   p.set("month", String(opts.month));
+  if (opts.accountId) p.set("accountId", opts.accountId);
+  if (opts.entityId) p.set("entityId", opts.entityId);
   const base = opts.basePath ?? "/finances/categories";
   return `${base}/${encodeURIComponent(id)}?${p.toString()}`;
 }
@@ -78,6 +86,8 @@ export function financesCategoryHref(opts: {
 export function financesGroupHref(opts: {
   year: number;
   month: number;
+  accountId?: string;
+  entityId?: string;
   groupId?: string | null;
   groupName?: string | null;
   /** Defaults to `/finances/group`. */
@@ -88,6 +98,8 @@ export function financesGroupHref(opts: {
   p.set("month", String(opts.month));
   if (opts.groupId) p.set("groupId", opts.groupId);
   if (opts.groupName) p.set("groupName", opts.groupName);
+  if (opts.accountId) p.set("accountId", opts.accountId);
+  if (opts.entityId) p.set("entityId", opts.entityId);
   const base = opts.basePath ?? "/finances/group";
   return `${base}?${p.toString()}`;
 }

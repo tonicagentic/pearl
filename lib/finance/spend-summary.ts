@@ -1,9 +1,12 @@
 import { withUserDb } from "@/lib/finance/db";
+import { billMonthlyEquivalent } from "@/lib/finance/future-math";
 import {
-  formatMoney,
-  monthBounds,
-  monthlyEquivalent,
-} from "@/lib/finance/money";
+  formatReportMoney as formatMoney,
+  postedCashWhere,
+  reportMonth,
+  spendWhere,
+  sumMoney,
+} from "@/lib/finance/report-policy";
 import { prisma } from "@/lib/finance/prisma";
 
 export type MonthSpendCategory = {
@@ -22,6 +25,7 @@ export type MonthSpendGroup = {
 
 export type MonthSpendBill = {
   id: string;
+  isActive: boolean;
   name: string;
   amount: number;
   amountLabel: string;
@@ -69,9 +73,10 @@ export async function getMonthSpendSummary(input: {
   year: number;
   month: number;
   accountId?: string | null;
+  entityId?: string | null;
 }): Promise<MonthSpendSummary> {
   return withUserDb(input.userId, () =>
-    computeMonthSpendSummary(input.year, input.month, input.accountId),
+    computeMonthSpendSummary(input.year, input.month, input.accountId, input.entityId),
   );
 }
 
@@ -86,22 +91,26 @@ function isInboxCategory(opts: {
   return false;
 }
 
-async function computeMonthSpendSummary(
+/** For callers already inside withUserDb. */
+export async function computeMonthSpendSummary(
   year: number,
   month: number,
   accountId?: string | null,
+  entityId?: string | null,
 ): Promise<MonthSpendSummary> {
-  const { start, end } = monthBounds(year, month);
+  const { start, end } = reportMonth(year, month);
   const label = `${year}-${String(month).padStart(2, "0")}`;
-  const scopedAccountId = accountId?.trim() || undefined;
+  const scope = {
+    date: { gte: start, lt: end },
+    accountId: accountId?.trim() || undefined,
+    entityId: entityId?.trim() || undefined,
+  };
 
   const rows = await prisma.transaction.groupBy({
-    by: ["categoryId", "type"],
+    by: ["categoryId"],
     where: {
-      date: { gte: start, lt: end },
-      type: { in: ["expense", "tax_payment"] },
-      pending: false,
-      ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
+      ...scope,
+      OR: [spendWhere(), spendWhere(true)],
     },
     _sum: { amount: true },
   });
@@ -144,46 +153,22 @@ async function computeMonthSpendSummary(
     amount: number;
   };
 
-  const byCategory = new Map<string, Acc>();
+  const categoryLines: Acc[] = [];
 
   for (const r of rows) {
-    const sum = Number(r._sum.amount ?? 0);
-    const amt = Math.abs(sum);
-    if (amt < 0.0001) continue;
-
+    const amt = -Number(r._sum.amount ?? 0);
+    if (!amt) continue;
     const cat = r.categoryId ? catById.get(r.categoryId) : null;
-    if (cat?.slug === "transfers" || cat?.slug === "credit-card-payments") {
-      continue;
-    }
-    // Income / savings / debt / tax estimates are cash_only — not lifestyle spend.
-    if (cat && cat.group.kind === "cash_only") {
-      continue;
-    }
-
-    const groupKind = cat?.group.kind ?? "inbox";
-    const groupName = cat?.group.name ?? "Inbox";
-    const groupId = cat?.group.id ?? null;
-    const name = cat?.name ?? "Uncategorized";
-    const key = r.categoryId ?? `uncategorized:${r.type}`;
-    const prev = byCategory.get(key);
-    if (prev) {
-      prev.amount += amt;
-    } else {
-      byCategory.set(key, {
-        categoryId: r.categoryId,
-        groupId,
-        name,
-        groupName,
-        groupSort: cat?.group.sortOrder ?? 999,
-        groupKind,
-        amount: amt,
-      });
-    }
+    categoryLines.push({
+      categoryId: r.categoryId,
+      groupId: cat?.group.id ?? null,
+      name: cat?.name ?? "Uncategorized",
+      groupName: cat?.group.name ?? "Inbox",
+      groupSort: cat?.group.sortOrder ?? 999,
+      groupKind: cat?.group.kind ?? "inbox",
+      amount: amt,
+    });
   }
-
-  const categoryLines = [...byCategory.values()].filter(
-    (c) => c.amount > 0.0001,
-  );
 
   let inboxSpent = 0;
   const lifestyleLines: Acc[] = [];
@@ -197,7 +182,7 @@ async function computeMonthSpendSummary(
         groupKind: c.groupKind,
       })
     ) {
-      inboxSpent += c.amount;
+      inboxSpent = sumMoney([inboxSpent, c.amount]);
       continue;
     }
     lifestyleLines.push(c);
@@ -210,7 +195,7 @@ async function computeMonthSpendSummary(
   for (const c of lifestyleLines) {
     const gKey = c.groupId ?? `name:${c.groupName}`;
     const prev = groupMap.get(gKey);
-    if (prev) prev.amount += c.amount;
+    if (prev) prev.amount = sumMoney([prev.amount, c.amount]);
     else {
       groupMap.set(gKey, {
         groupId: c.groupId,
@@ -235,22 +220,19 @@ async function computeMonthSpendSummary(
       amount,
     }));
 
-  const totalSpent = categoryOut.reduce((s, c) => s + c.amount, 0);
+  const totalSpent = sumMoney(categoryOut.map((c) => c.amount));
 
   const [bills, billPaidRows, lifestyleCats] = await Promise.all([
     prisma.bill.findMany({
-      where: { isActive: true },
       include: { category: { include: { group: true } } },
       orderBy: [{ nextDate: "asc" }, { name: "asc" }],
     }),
     prisma.transaction.groupBy({
       by: ["billId"],
       where: {
+        ...postedCashWhere,
+        ...scope,
         billId: { not: null },
-        date: { gte: start, lt: end },
-        type: { in: ["expense", "tax_payment"] },
-        pending: false,
-        ...(scopedAccountId ? { accountId: scopedAccountId } : {}),
       },
       _sum: { amount: true },
     }),
@@ -264,23 +246,25 @@ async function computeMonthSpendSummary(
   const paidByBill = new Map(
     billPaidRows
       .filter((r) => r.billId)
-      .map((r) => [r.billId!, Math.abs(Number(r._sum.amount ?? 0))]),
+      .map((r) => [r.billId!, -Number(r._sum.amount ?? 0)]),
   );
 
-  const billLines: MonthSpendBill[] = bills.map((b) => {
-    const monthlyExpected = monthlyEquivalent(b.amount, b.cadence);
+  const billLines: MonthSpendBill[] = bills.filter((b) => b.isActive || paidByBill.has(b.id)).map((b) => {
+    const monthlyExpected = b.isActive ? sumMoney([billMonthlyEquivalent(b.amount, b.cadence)]) : 0;
     const monthPaid = paidByBill.get(b.id) ?? 0;
     return {
       id: b.id,
+      isActive: b.isActive,
       name: b.name,
       amount: b.amount,
       amountLabel: formatMoney(b.amount),
       monthlyExpected,
       monthlyExpectedLabel: formatMoney(monthlyExpected),
       cadence: b.cadence,
-      nextDate: b.nextDate?.toISOString() ?? null,
-      nextDateLabel: b.nextDate
+      nextDate: b.isActive ? b.nextDate?.toISOString() ?? null : null,
+      nextDateLabel: b.isActive && b.nextDate
         ? b.nextDate.toLocaleDateString("en-US", {
+            timeZone: "UTC",
             month: "short",
             day: "numeric",
             year: "numeric",
@@ -294,11 +278,8 @@ async function computeMonthSpendSummary(
     };
   });
 
-  const billsMonthlyBurn = billLines.reduce(
-    (s, b) => s + b.monthlyExpected,
-    0,
-  );
-  const billsMonthPaid = billLines.reduce((s, b) => s + b.monthPaid, 0);
+  const billsMonthlyBurn = sumMoney(billLines.map((b) => b.monthlyExpected));
+  const billsMonthPaid = sumMoney(billLines.map((b) => b.monthPaid));
 
   return {
     year,

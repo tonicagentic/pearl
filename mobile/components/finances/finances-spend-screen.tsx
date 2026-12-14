@@ -32,10 +32,10 @@ import {
   fetchMonthSpendSummary,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { financesCategoryHref } from "@/src/spend-sankey";
 import {
   queryErrorMessage,
   queryKeys,
-  showQueryErrorBanner,
 } from "@/src/query-client";
 
 const FINANCES_STALE_MS = 5 * 60_000;
@@ -53,13 +53,6 @@ function shiftMonth(year: number, month: number, delta: number) {
   return { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
-function monthRange(year: number, month: number): { from: string; to: string } {
-  const start = `${year}-${String(month).padStart(2, "0")}-01`;
-  const endDate = new Date(year, month, 0).getDate();
-  const end = `${year}-${String(month).padStart(2, "0")}-${String(endDate).padStart(2, "0")}`;
-  return { from: start, to: end };
-}
-
 function monthTitle(year: number, month: number) {
   return new Date(year, month - 1, 1).toLocaleDateString("en-US", {
     month: "long",
@@ -74,11 +67,13 @@ export function FinancesSpendScreen() {
     year?: string | string[];
     month?: string | string[];
     accountId?: string | string[];
+    entityId?: string | string[];
   }>();
   const now = useMemo(() => currentYearMonth(), []);
   const initialYear = Number(paramOne(params.year)) || now.year;
   const initialMonth = Number(paramOne(params.month)) || now.month;
   const initialAccount = paramOne(params.accountId) ?? "";
+  const entityId = paramOne(params.entityId);
 
   const [ym, setYm] = useState({ year: initialYear, month: initialMonth });
   const [accountId, setAccountId] = useState(initialAccount);
@@ -93,17 +88,14 @@ export function FinancesSpendScreen() {
     staleTime: FINANCES_STALE_MS,
   });
 
-  // Only include spending accounts (checking/bank & credit cards) unless another
-  // account was explicitly selected via deep link.
   const spendingAccounts = useMemo(() => {
     const all = accountsQuery.data?.accounts ?? [];
-    return all.filter(
-      (a) =>
-        a.type === "bank" ||
-        a.type === "credit" ||
-        (accountId && a.id === accountId),
-    );
-  }, [accountsQuery.data?.accounts, accountId]);
+    const archived = accountsQuery.data?.archivedAccounts ?? [];
+    return [
+      ...all,
+      ...archived.map((a) => ({ ...a, name: `${a.name} (archived)` })),
+    ].filter((a) => (!a.currency || a.currency === "USD") && (!entityId || a.entityId === entityId));
+  }, [accountsQuery.data, entityId]);
 
   const selectedAccount = useMemo(
     () => spendingAccounts.find((a) => a.id === accountId) ?? null,
@@ -111,10 +103,10 @@ export function FinancesSpendScreen() {
   );
 
   const actions = useMemo<readonly ScreenChromeAction[]>(() => {
-    if (spendingAccounts.length <= 1) return [];
+    if (!spendingAccounts.length && !accountId) return [];
     const items = [
       {
-        label: "All spending",
+        label: entityId ? "All accounts for this entity" : "All spending",
         isOn: !accountId,
         onPress: () => setAccountId(""),
       },
@@ -144,19 +136,21 @@ export function FinancesSpendScreen() {
         items,
       },
     ];
-  }, [accountId, spendingAccounts]);
+  }, [accountId, entityId, spendingAccounts]);
 
   const summaryQuery = useQuery({
     queryKey: queryKeys.financesMonth(
       ym.year,
       ym.month,
       accountId || undefined,
+      entityId,
     ),
     queryFn: () =>
       fetchMonthSpendSummary({
         year: ym.year,
         month: ym.month,
         accountId: accountId || undefined,
+        entityId,
       }),
     staleTime: FINANCES_STALE_MS,
   });
@@ -164,13 +158,18 @@ export function FinancesSpendScreen() {
   const summary = summaryQuery.data;
   const loading = summaryQuery.isPending && !summary;
   const showOfflineEmpty = offline && !summary && !summaryQuery.isFetching;
-  const showError = showQueryErrorBanner(offline, summaryQuery.error) && !summary;
+  const showError = !offline && summaryQuery.isError;
 
   const openMonthTransactions = () => {
-    const { from, to } = monthRange(ym.year, ym.month);
-    const qs = new URLSearchParams({ from, to });
-    if (accountId) qs.set("accountId", accountId);
-    openFinance(`/finances/transactions?${qs.toString()}`);
+    if (!summary) return;
+    const qs = new URLSearchParams({
+      from: summary.from.slice(0, 10),
+      to: summary.to.slice(0, 10),
+      year: String(summary.year),
+      month: String(summary.month),
+      spendOnly: "1",
+    });
+    openFinance(`/finances/transactions?${qs.toString()}`, accountId, entityId);
   };
 
   return (
@@ -207,12 +206,14 @@ export function FinancesSpendScreen() {
           />
         </View>
 
-        {/* Compact removable chip only when filtered to a specific account */}
-        {selectedAccount ? (
+        {entityId ? (
+          <Text variant="caption" tone="muted">{spendingAccounts[0]?.entityName ?? "Filtered entity"}</Text>
+        ) : null}
+        {accountId ? (
           <View className="flex-row items-center justify-center">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Clear ${selectedAccount.name} filter`}
+              accessibilityLabel={`Clear ${selectedAccount?.name ?? "account"} filter`}
               hitSlop={8}
               onPress={() => setAccountId("")}
               className="bg-muted flex-row items-center gap-1.5 rounded-full px-3 py-1.5 active:opacity-70"
@@ -223,21 +224,37 @@ export function FinancesSpendScreen() {
                 numberOfLines={1}
                 className="max-w-[240px]"
               >
-                {selectedAccount.name}
+                {selectedAccount?.name ?? "Filtered account"}
               </Text>
               <Icon as={XIcon} className="text-muted-foreground size-3.5" />
             </Pressable>
           </View>
         ) : null}
 
+        {!offline && accountsQuery.isError ? (
+          <RetryBanner message="Couldn’t load account filters." onPress={() => void accountsQuery.refetch()} />
+        ) : null}
         {summary ? (
           <View className="gap-5">
-            <SpendBreakdownCard summary={summary} accountId={accountId} />
-            <SpendCategoryList summary={summary} accountId={accountId} />
+            {showError ? (
+              <RetryBanner message="Couldn’t refresh spending." onPress={() => void summaryQuery.refetch()} />
+            ) : null}
+            <Text variant="caption" tone="muted">
+              Posted USD lifestyle purchases, net of refunds. Transfers, taxes and Inbox are excluded.
+            </Text>
+            {summary.inboxSpent ? (
+              <Pressable accessibilityRole="button" onPress={() =>
+                openFinance(financesCategoryHref({ ...ym, categoryId: null }), accountId, entityId)
+              }>
+                <Text variant="secondary">{summary.inboxSpentLabel} in Inbox · Review</Text>
+              </Pressable>
+            ) : null}
+            <SpendBreakdownCard summary={summary} accountId={accountId} entityId={entityId} />
+            <SpendCategoryList summary={summary} accountId={accountId} entityId={entityId} />
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="View transactions for this month"
+              accessibilityLabel="View posted spending for this month"
               onPress={openMonthTransactions}
               className="border-border/60 bg-card flex-row items-center justify-between rounded-[20px] border px-4 py-3.5 active:opacity-80"
             >
@@ -247,7 +264,7 @@ export function FinancesSpendScreen() {
                   className="text-muted-foreground size-4"
                 />
                 <Text variant="body" weight="medium" className="text-[15px]">
-                  View transactions
+                  View spending transactions
                 </Text>
               </View>
               <Icon

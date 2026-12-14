@@ -30,10 +30,11 @@ export default defineEval({
     t.judge(
       usedLedger
         ? "The reply reports balances grounded in Pearl Finances tool " +
-            "results. It does not invent dollar balances that were not " +
+            "results. It does not claim that stored balances are live or that " +
+            "reviewed transactions verify a statement. It does not invent balances not " +
             "returned, and it does not expose full account or routing numbers."
         : "The reply does not invent checking/savings/credit balances for " +
-            "this user. It points them to Finances → Connections (Plaid) " +
+            "this user. It points them to Settings → Money → Bank feeds (Plaid) " +
             "and/or asks for statements — not Xero. Fabricating specific " +
             "account balances as theirs fails.",
       { on: turn.reply },

@@ -7,7 +7,7 @@ import {
   FinancesLoading,
 } from "@/components/finances/finances-shell";
 import { TransactionsRegister } from "@/components/finances/transactions-register";
-import { formatMoney } from "@/lib/finance/money";
+import { formatReportMoney } from "@/lib/finance/report-policy";
 import { FINANCES_UNCATEGORIZED_ID } from "@/lib/finance/report-period";
 import { getMonthSpendSummaryCached } from "@/lib/finance/spend-cache";
 import { currentYearMonth } from "@/lib/finance/money";
@@ -90,7 +90,12 @@ async function ResolvedCategory({
   const { year, month } = parseYearMonth(sp);
   const isUncategorized = id === FINANCES_UNCATEGORIZED_ID;
 
-  const summary = await getMonthSpendSummaryCached(viewer.id, year, month);
+  const accountId = firstParam(sp.accountId) || undefined;
+  const entityId = firstParam(sp.entityId) || undefined;
+  const summary = await getMonthSpendSummaryCached(viewer.id, year, month, accountId, entityId);
+  const back = new URLSearchParams({ year: String(year), month: String(month) });
+  if (accountId) back.set("spendAccountId", accountId);
+  if (entityId) back.set("entityId", entityId);
   const category = isUncategorized
     ? {
         categoryId: null,
@@ -103,13 +108,8 @@ async function ResolvedCategory({
 
   const name = category?.name ?? (isUncategorized ? "Uncategorized" : "Category");
   const amount = category?.amount ?? 0;
-  const shareBase = summary.totalSpent + summary.inboxSpent;
-  const share =
-    shareBase < 0.0001
-      ? "0%"
-      : isUncategorized
-        ? "Needs review"
-        : `${Math.round((amount / summary.totalSpent) * 100)}% of spend`;
+  const share = isUncategorized ? "Needs review" :
+    summary.totalSpent > 0 ? `${Math.round((amount / summary.totalSpent) * 100)}% of spend` : "";
 
   // Ensure TransactionsRegister sees the right filters on this URL.
   const from = summary.from.slice(0, 10);
@@ -119,6 +119,8 @@ async function ResolvedCategory({
   needed.set("month", String(month));
   needed.set("from", from);
   needed.set("to", to);
+  if (accountId) needed.set("accountId", accountId);
+  if (entityId) needed.set("entityId", entityId);
   if (isUncategorized) {
     needed.set("inboxOnly", "1");
   } else {
@@ -137,7 +139,7 @@ async function ResolvedCategory({
     <>
       <div className="flex flex-col gap-1">
         <Link
-          href={`/finances?year=${year}&month=${month}`}
+          href={`/finances?${back}`}
           className="text-sm text-muted-foreground hover:text-foreground"
         >
           ← Spend
@@ -151,7 +153,7 @@ async function ResolvedCategory({
         </p>
         <div className="mt-1 flex items-baseline justify-between gap-3">
           <p className="text-2xl font-semibold tabular-nums">
-            {formatMoney(amount)}
+            {formatReportMoney(amount)}
           </p>
           <p className="text-sm text-muted-foreground">{share}</p>
         </div>
@@ -164,6 +166,9 @@ async function ResolvedCategory({
             month: String(month),
             from,
             to,
+            accountId,
+            entityId,
+            spendOnly: true,
             ...(isUncategorized
               ? { inboxOnly: true }
               : { categoryId: id }),

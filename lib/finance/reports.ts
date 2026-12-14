@@ -1,6 +1,10 @@
 import { prisma } from "./prisma";
-import { estimateTaxes } from "./tax-estimator";
-import { formatMoney, monthBounds } from "./money";
+import {
+  formatReportMoney as formatMoney,
+  postedCashWhere,
+  reportMonth as monthBounds,
+  sumMoney,
+} from "./report-policy";
 
 const MONTH_SHORT = [
   "Jan",
@@ -34,16 +38,18 @@ export function periodBounds(period: ReportPeriod): { from: Date; to: Date; labe
   }
   if (period.kind === "quarter") {
     const startMonth = (period.quarter - 1) * 3; // 0-based
-    const from = new Date(period.year, startMonth, 1);
-    const to = new Date(period.year, startMonth + 3, 1); // exclusive
+    const from = new Date(Date.UTC(period.year, startMonth, 1));
+    const to = new Date(Date.UTC(period.year, startMonth + 3, 1)); // exclusive
     return { from, to, label: `${period.year} Q${period.quarter}` };
   }
   if (period.kind === "ytd") {
     const now = new Date();
-    const isCurrentYear = period.year === now.getFullYear();
+    const isCurrentYear = period.year === now.getUTCFullYear();
     return {
-      from: new Date(period.year, 0, 1),
-      to: new Date(period.year + 1, 0, 1),
+      from: new Date(Date.UTC(period.year, 0, 1)),
+      to: isCurrentYear
+        ? new Date(Date.UTC(period.year, now.getUTCMonth(), now.getUTCDate() + 1))
+        : new Date(Date.UTC(period.year + 1, 0, 1)),
       label: isCurrentYear ? `${period.year} · this year` : `${period.year}`,
     };
   }
@@ -80,18 +86,18 @@ export async function incomeStatement(opts: {
   from: Date;
   to: Date;
   entityId?: string;
+  accountId?: string;
 }) {
   const whereBase = {
+    ...postedCashWhere,
     date: { gte: opts.from, lt: opts.to },
     ...(opts.entityId ? { entityId: opts.entityId } : {}),
+    ...(opts.accountId ? { accountId: opts.accountId } : {}),
   };
 
   const rows = await prisma.transaction.groupBy({
     by: ["categoryId", "type"],
-    where: {
-      ...whereBase,
-      type: { in: ["income", "expense", "tax_payment", "distribution", "contribution"] },
-    },
+    where: whereBase,
     _sum: { amount: true },
   });
 
@@ -130,96 +136,19 @@ export async function incomeStatement(opts: {
   const income: Line[] = [];
   const expenses: Line[] = [];
   const taxes: Line[] = [];
-  let uncategorizedIncome = 0;
-  let uncategorizedExpense = 0;
-
   for (const r of rows) {
-    const sum = r._sum.amount ?? 0;
+    const sum = Number(r._sum.amount ?? 0);
     const cat = r.categoryId ? catById.get(r.categoryId) : null;
-    // Wallet transfers / CC payments are balance-sheet moves, not P&L.
-    if (cat?.slug === "transfers" || cat?.slug === "credit-card-payments") {
-      continue;
-    }
-
-    if (r.type === "income" || r.type === "distribution" || r.type === "contribution") {
-      const amt = Math.abs(sum);
-      // Merchant refunds (e.g. Vercel credit) land as income + lifestyle category —
-      // fold them into expenses as a credit so they don't inflate income.
-      if (cat && (cat.group.kind === "lifestyle" || cat.group.slug === "taxes")) {
-        if (cat.group.slug === "taxes") {
-          taxes.push({
-            categoryId: r.categoryId,
-            name: cat.name,
-            code: cat.code ?? null,
-            groupName: cat.group.name,
-            amount: -amt,
-          });
-        } else {
-          expenses.push({
-            categoryId: r.categoryId,
-            name: cat.name,
-            code: cat.code ?? null,
-            groupName: cat.group.name,
-            amount: -amt,
-          });
-        }
-        continue;
-      }
-      if (!r.categoryId) {
-        uncategorizedIncome += amt;
-        continue;
-      }
-      income.push({
-        categoryId: r.categoryId,
-        name: cat?.name ?? "Unknown",
-        code: cat?.code ?? null,
-        groupName: cat?.group.name ?? null,
-        amount: amt,
-      });
-    } else if (
-      r.type === "tax_payment" ||
-      (r.type === "expense" && cat?.group.slug === "taxes")
-    ) {
-      const amt = Math.abs(sum);
-      taxes.push({
-        categoryId: r.categoryId,
-        name: cat?.name ?? "Tax payments",
-        code: cat?.code ?? null,
-        groupName: cat?.group.name ?? "Taxes",
-        amount: amt,
-      });
-    } else if (r.type === "expense") {
-      const amt = Math.abs(sum);
-      if (!r.categoryId) {
-        uncategorizedExpense += amt;
-        continue;
-      }
-      expenses.push({
-        categoryId: r.categoryId,
-        name: cat?.name ?? "Unknown",
-        code: cat?.code ?? null,
-        groupName: cat?.group.name ?? null,
-        amount: amt,
-      });
-    }
-  }
-
-  if (uncategorizedIncome > 0) {
-    income.push({
-      categoryId: null,
-      name: "Uncategorized income",
-      code: null,
-      groupName: "Inbox",
-      amount: uncategorizedIncome,
-    });
-  }
-  if (uncategorizedExpense > 0) {
-    expenses.push({
-      categoryId: null,
-      name: "Uncategorized expense",
-      code: null,
-      groupName: "Inbox",
-      amount: uncategorizedExpense,
+    const tax = r.type === "tax_payment" || cat?.group.slug === "taxes";
+    const refund = cat?.group.kind === "lifestyle" && cat.slug !== "uncategorized";
+    const revenue = !tax && r.type === "income" && !refund;
+    const bucket = tax ? taxes : revenue ? income : expenses;
+    bucket.push({
+      categoryId: r.categoryId,
+      name: cat?.name ?? (tax ? "Tax payments" : revenue ? "Uncategorized income" : "Uncategorized expense"),
+      code: cat?.code ?? null,
+      groupName: cat?.group.name ?? (tax ? "Taxes" : "Inbox"),
+      amount: revenue ? sum : -sum,
     });
   }
 
@@ -228,7 +157,7 @@ export async function incomeStatement(opts: {
     for (const line of lines) {
       const key = line.categoryId ?? `name:${line.name}`;
       const prev = byKey.get(key);
-      if (prev) prev.amount += line.amount;
+      if (prev) prev.amount = sumMoney([prev.amount, line.amount]);
       else byKey.set(key, { ...line });
     }
     return [...byKey.values()].filter((l) => Math.abs(l.amount) > 0.0001);
@@ -242,9 +171,9 @@ export async function incomeStatement(opts: {
   expensesMerged.sort((a, b) => b.amount - a.amount);
   taxesMerged.sort((a, b) => b.amount - a.amount);
 
-  const totalIncome = incomeMerged.reduce((s, l) => s + l.amount, 0);
-  const totalExpenses = expensesMerged.reduce((s, l) => s + l.amount, 0);
-  const totalTaxes = taxesMerged.reduce((s, l) => s + l.amount, 0);
+  const totalIncome = sumMoney(incomeMerged.map((l) => l.amount));
+  const totalExpenses = sumMoney(expensesMerged.map((l) => l.amount));
+  const totalTaxes = sumMoney(taxesMerged.map((l) => l.amount));
 
   return {
     income: incomeMerged,
@@ -253,8 +182,8 @@ export async function incomeStatement(opts: {
     totalIncome,
     totalExpenses,
     totalTaxes,
-    operatingNet: totalIncome - totalExpenses,
-    netAfterTax: totalIncome - totalExpenses - totalTaxes,
+    operatingNet: sumMoney([totalIncome, -totalExpenses]),
+    netAfterTax: sumMoney([totalIncome, -totalExpenses, -totalTaxes]),
   };
 }
 
@@ -262,15 +191,18 @@ export async function incomeStatement(opts: {
 export async function incomeMonthsForYear(
   year: number,
   entityId?: string,
+  accountId?: string,
 ) {
+  const cutoff = periodBounds({ kind: "ytd", year }).to;
   const months = await Promise.all(
     Array.from({ length: 12 }, async (_, i) => {
       const month = i + 1;
       const { start, end } = monthBounds(year, month);
       const pnl = await incomeStatement({
         from: start,
-        to: end,
+        to: end < cutoff ? end : cutoff,
         entityId,
+        accountId,
       });
       return {
         month,
@@ -286,8 +218,8 @@ export async function incomeMonthsForYear(
   let ytdIncome = 0;
   let ytdTaxes = 0;
   return months.map((m) => {
-    ytdIncome += m.totalIncome;
-    ytdTaxes += m.totalTaxes;
+    ytdIncome = sumMoney([ytdIncome, m.totalIncome]);
+    ytdTaxes = sumMoney([ytdTaxes, m.totalTaxes]);
     return {
       ...m,
       ytdIncome,
@@ -303,6 +235,7 @@ export async function incomeMonthsForYear(
 }
 
 export async function taxPaymentsLedger(year: number) {
+  const { estimateTaxes } = await import("./tax-estimator");
   const [events, estimate] = await Promise.all([
     prisma.taxEvent.findMany({
       where: { year, type: "estimated_payment" },
@@ -312,8 +245,9 @@ export async function taxPaymentsLedger(year: number) {
   ]);
   const taxTxns = await prisma.transaction.findMany({
     where: {
+      ...postedCashWhere,
       type: "tax_payment",
-      date: { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) },
+      date: { gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) },
     },
     select: {
       id: true,
@@ -346,8 +280,8 @@ export async function incomeByTaxCharacter(year: number) {
 }
 
 export async function deductionWorksheet(year: number) {
-  const from = new Date(year, 0, 1);
-  const to = new Date(year + 1, 0, 1);
+  const from = new Date(Date.UTC(year, 0, 1));
+  const to = new Date(Date.UTC(year + 1, 0, 1));
   const { planOverlapsYear, premiumInYear } = await import("./health-plans");
 
   const [healthCats, retirementCats, events, llc, allHealthPlans] = await Promise.all([
@@ -377,9 +311,10 @@ export async function deductionWorksheet(year: number) {
     healthIds.length
       ? prisma.transaction.aggregate({
           where: {
+            ...postedCashWhere,
             categoryId: { in: healthIds },
             date: { gte: from, lt: to },
-            type: "expense",
+            type: { in: ["expense", "income"] },
           },
           _sum: { amount: true },
         })
@@ -387,6 +322,7 @@ export async function deductionWorksheet(year: number) {
     retirementIds.length
       ? prisma.transaction.aggregate({
           where: {
+            ...postedCashWhere,
             categoryId: { in: retirementIds },
             date: { gte: from, lt: to },
           },
@@ -397,8 +333,9 @@ export async function deductionWorksheet(year: number) {
       ? prisma.transaction.groupBy({
           by: ["categoryId"],
           where: {
+            ...postedCashWhere,
             entityId: llc.id,
-            type: "expense",
+            OR: [{ type: "expense" }, { type: "income", category: { group: { kind: "lifestyle" } } }],
             date: { gte: from, lt: to },
             NOT: { category: { slug: "uncategorized" } },
           },
@@ -408,12 +345,12 @@ export async function deductionWorksheet(year: number) {
   ]);
 
   return {
-    healthInsuranceCash: Math.abs(healthSum._sum.amount ?? 0),
+    healthInsuranceCash: Math.max(0, -(healthSum._sum.amount ?? 0)),
     healthPlanAnnual: healthPlans.reduce((s, p) => s + premiumInYear(p, year), 0),
     healthPlans,
-    retirementCash: Math.abs(retirementSum._sum.amount ?? 0),
+    retirementCash: Math.max(0, -(retirementSum._sum.amount ?? 0)),
     events,
-    llcExpenseTotal: llcExpenses.reduce((s, r) => s + Math.abs(r._sum.amount ?? 0), 0),
+    llcExpenseTotal: sumMoney(llcExpenses.map((r) => -(r._sum.amount ?? 0))),
     llcName: llc?.name ?? null,
   };
 }
@@ -431,8 +368,8 @@ export async function categoryMonthActuals(year: number, month: number) {
   const rows = await prisma.transaction.groupBy({
     by: ["categoryId"],
     where: {
+      ...postedCashWhere,
       date: { gte: start, lt: end },
-      type: { in: ["expense", "tax_payment", "income"] },
       categoryId: { not: null },
     },
     _sum: { amount: true },

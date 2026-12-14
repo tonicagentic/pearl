@@ -9,7 +9,7 @@ export const spine2025: YearSpinePack = {
   forms: ["1040", "Schedule 1", "Schedule C", "Schedule SE"],
   notes: [
     "Spine v1 — curated from 2025 form line flow, not a full instruction parse.",
-    "Missing zero source lines are treated as $0 during reconcile.",
+    "Reconciliation requires explicit source amounts, including zeros.",
   ],
   identityKeys: [
     "identity.firstName",

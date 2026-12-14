@@ -8,7 +8,7 @@ import {
 
 export default defineEval({
   description:
-    "“What accounts do I have?” — list via Pearl Finances or guide to Finances → Connections; never invent the chart.",
+    "“What accounts do I have?” — list via Pearl Finances or guide to Settings → Money → Bank feeds.",
   tags: ["smoke"],
   timeoutMs: 240_000,
   async test(t) {
@@ -33,7 +33,7 @@ export default defineEval({
             "names or balances that were not returned, and it does not send " +
             "the user to Xero."
         : "The reply does not invent the user's accounts. It points them to " +
-            "connect banks in Finances → Connections (Plaid Link) or explains " +
+            "connect banks in Settings → Money → Bank feeds (Plaid Link) or explains " +
             "it cannot list accounts without that link. Fabricating account " +
             "names/balances as theirs fails. Mentions of Xero as the path fail.",
       { on: turn.reply },

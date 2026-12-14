@@ -1,27 +1,16 @@
-import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
-import { resolveTaxYear, upsertTaxYearProfile } from "@/lib/finance/tax";
-import { revalidatePath } from "next/cache";
-import { withUserDb } from "@/lib/finance/db";
+import { z } from "zod";
+import { check } from "@/lib/finance/tax/document-review";
+import { upsertTaxYearProfile } from "@/lib/finance/tax/year-profile";
+import { forEdit, isBusiness, revision, taxRequest } from "../../year-setup/inputs";
 
-export async function POST(request: Request) {
-  const session = await requirePearlSession(request);
-  if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    try {
-      const body = (await request.json()) as { year?: number | string };
-      const year = resolveTaxYear(body.year);
-      await upsertTaxYearProfile({
-        year,
-        markBusinessExpensesReviewed: true,
-      });
-      revalidatePath("/taxes");
-      revalidatePath(`/taxes?year=${year}`);
-      return Response.json({ ok: true, year });
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Failed" },
-        { status: 400 },
-      );
-    }
+export function POST(request: Request) {
+  return taxRequest(request, async () => {
+    const input = revision.extend({ reviewed: z.boolean().default(true) }).parse(await request.json());
+    const { activities, entities } = await forEdit(input);
+    const businesses = activities.filter(isBusiness);
+    check(!input.reviewed || (businesses.length && businesses.every((a) =>
+      entities.some((e) => a.entityId === e.id))), "Review each Schedule C business and its filing entity first.");
+    await upsertTaxYearProfile({ year: input.year, businessExpensesReviewedAt: input.reviewed ? new Date() : null });
+    return { ok: true, year: input.year };
   });
 }

@@ -1,14 +1,26 @@
-import { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
 import { fingerprintMemo } from "@/lib/finance/merchant-categorize";
 import { prisma } from "@/lib/finance/prisma";
+import { billPaymentWhere, cents } from "@/lib/finance/report-policy";
 
-export { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
+/** Preserve the due day where possible and clamp to the last day of short months. */
+export function advanceBillNextDate(from: Date, cadence: string) {
+  const next = new Date(from);
+  if (cadence === "one_time") return next;
+  if (cadence === "weekly") {
+    next.setUTCDate(next.getUTCDate() + 7);
+    return next;
+  }
+  const months = cadence === "annual" ? 12 : cadence === "semi_annual" ? 6 : cadence === "quarterly" ? 3 : 1;
+  next.setUTCMonth(next.getUTCMonth() + months + 1, 0);
+  next.setUTCDate(Math.min(from.getUTCDate(), next.getUTCDate()));
+  return next;
+}
 
 const AMOUNT_TOLERANCE = 0.05;
 const DATE_WINDOW_DAYS = 7;
 
 function startOfDay(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
 function daysBetween(a: Date, b: Date) {
@@ -21,20 +33,14 @@ function daysBetween(a: Date, b: Date) {
 }
 
 function amountsClose(txnAmount: number, billAmount: number) {
-  const paid = Math.abs(txnAmount);
-  if (paid < 0.0001 || billAmount < 0.0001) return false;
-  const delta = Math.abs(paid - billAmount);
-  return delta <= Math.max(0.01, billAmount * AMOUNT_TOLERANCE);
+  const paid = -cents(txnAmount);
+  const expected = cents(billAmount);
+  if (paid <= 0 || expected <= 0) return false;
+  return Math.abs(paid - expected) <= Math.max(1, expected * AMOUNT_TOLERANCE);
 }
 
 function dateMatches(txnDate: Date, nextDate: Date | null) {
-  if (!nextDate) {
-    const now = new Date();
-    return (
-      txnDate.getFullYear() === now.getFullYear() &&
-      txnDate.getMonth() === now.getMonth()
-    );
-  }
+  if (!nextDate) return false;
   return daysBetween(txnDate, nextDate) <= DATE_WINDOW_DAYS;
 }
 
@@ -72,9 +78,10 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
     }),
     prisma.transaction.findMany({
       where: {
-        pending: false,
+        ...billPaymentWhere,
+        account: { currency: "USD", isActive: true },
+        reconciledAt: null,
         billId: null,
-        type: { in: ["expense", "tax_payment"] },
         categoryId: { not: null },
         ...(uncategorizedId
           ? { NOT: { categoryId: uncategorizedId } }
@@ -92,9 +99,8 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
     }),
     prisma.transaction.findMany({
       where: {
+        ...billPaymentWhere,
         billId: { not: null },
-        pending: false,
-        type: { in: ["expense", "tax_payment"] },
       },
       select: { billId: true, memo: true },
       orderBy: [{ date: "desc" }],
@@ -146,19 +152,33 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
     const affinity = pool.filter(
       (b) => txnFp && b.fingerprints.has(txnFp),
     );
-    const match = (affinity[0] ?? pool[0])!;
+    const compatible = txnFp
+      ? pool.filter((b) => b.fingerprints.size === 0 || b.fingerprints.has(txnFp))
+      : pool.filter((b) => b.fingerprints.size === 0);
+    const matchesByMerchant = affinity.length ? affinity : compatible;
+    if (matchesByMerchant.length !== 1) continue;
+    const match = matchesByMerchant[0]!;
 
-    usedBillIds.add(match.id);
-    await prisma.transaction.update({
-      where: { id: txn.id },
+    const linked = await prisma.transaction.updateMany({
+      where: {
+        ...billPaymentWhere,
+        account: { currency: "USD", isActive: true },
+        id: txn.id,
+        billId: null,
+        categoryId: txn.categoryId,
+        reconciledAt: null,
+        amount: txn.amount,
+        date: txn.date,
+      },
       data: { billId: match.id },
     });
+    if (!linked.count) continue;
+    usedBillIds.add(match.id);
 
-    if (match.nextDate && match.cadence !== "one_time") {
-      const advanced = advanceBillNextDate(match.nextDate, match.cadence);
-      match.nextDate = advanced;
+    if (match.nextDate) {
+      const advanced = match.cadence === "one_time" ? null : advanceBillNextDate(match.nextDate, match.cadence);
       await prisma.bill.update({
-        where: { id: match.id },
+        where: { id: match.id, nextDate: match.nextDate, isActive: true },
         data: { nextDate: advanced },
       });
     }

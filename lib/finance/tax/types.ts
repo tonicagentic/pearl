@@ -1,4 +1,5 @@
 import type { Money } from "@/lib/finance/agent-money";
+import type { PlanningJurisdiction, TaxPlanning } from "./planning-types";
 
 export type FilingStatus = "single" | "mfj" | "mfs" | "hoh";
 
@@ -15,7 +16,8 @@ export type TaxCharacter =
   | "stcg"
   | "tax_exempt";
 
-export type Bracket = { upTo: number | null; rate: number };
+/** NY's printed schedules specify rounded base amounts at the start of each band. */
+export type Bracket = { upTo: number | null; rate: number; baseTax?: number };
 
 export type StatusKeyed<T> = Record<FilingStatus, T>;
 
@@ -45,6 +47,7 @@ export type BracketStateTables = {
 };
 
 export type YearTaxTables = {
+  year: number;
   federal: {
     standardDeduction: StatusKeyed<number>;
     brackets: StatusKeyed<Bracket[]>;
@@ -129,6 +132,7 @@ export type TaxSituationFlags = {
 
 export type TaxComputeInput = {
   year: number;
+  asOf?: Date;
   filingStatus: FilingStatus;
   residentState: string;
   residentLocality?: string | null;
@@ -141,12 +145,21 @@ export type TaxComputeInput = {
   capitalGains: TaxCapitalLine[];
   healthPremiumAnnual: number;
   retirementContributions: number;
+  /** When supplied, these dated events replace the legacy aggregate estimates. */
+  payments?: Array<{
+    jurisdiction: PlanningJurisdiction;
+    date: string;
+    amount: number;
+    type: "estimated_payment" | "extension_payment" | "balance_payment";
+  }>;
   estimatedPaymentsFederal: number;
   estimatedPaymentsState: number;
   estimatedPaymentsLocal: number;
   withholdingFederal: number;
   withholdingState: number;
   withholdingLocal: number;
+  priorYearAgi?: number | null;
+  priorYearStateAgi?: number | null;
   priorYearFederalTax: number;
   priorYearStateTax: number;
   priorYearLocalTax: number;
@@ -196,12 +209,16 @@ export type JurisdictionSummary = {
   mentalHealthTax?: Money;
   totalTax: Money;
   safeHarbor: Money;
+  safeHarborBasis?: TaxPlanning["jurisdictions"][number]["safeHarborBasis"];
   paidEstimates: Money;
+  otherPayments?: Money;
+  refund?: Money;
   withholding: Money;
   remaining: Money;
 };
 
 export type TaxComputation = {
+  planning: TaxPlanning;
   year: number;
   filingStatus: FilingStatus;
   residentState: string;

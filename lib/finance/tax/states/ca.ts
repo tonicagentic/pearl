@@ -4,6 +4,9 @@ import type { WorkpaperLine } from "../types";
 import { buildPaymentSummary, pushWp, wp } from "./helpers";
 import type { StateComputeContext, StateComputeResult, StateTaxModule } from "./types";
 
+// https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html (line 32)
+export const caCreditLimit2025 = { single: 252203, mfs: 252203, mfj: 504411, hoh: 378310 };
+
 /** California resident tax — gains taxed as ordinary; no preferential CG rate. */
 export const caModule: StateTaxModule = {
   id: "CA",
@@ -12,6 +15,7 @@ export const caModule: StateTaxModule = {
     const limitations: string[] = [
       "CA starts from federal AGI with no other conformity adjustments modeled yet.",
       "California taxes capital gains as ordinary income (no federal preferential CG rates).",
+      "CA uses projected current-year resident tax for the 90% test, not the prior-year table shortcut in 540-ES. Only personal exemption credits modeled.",
     ];
     if (ctx.residentLocality) {
       limitations.push(
@@ -27,24 +31,17 @@ export const caModule: StateTaxModule = {
     const mhRate = tables.mentalHealthRate ?? 0.01;
     const mhTax =
       taxable > mhThreshold ? money((taxable - mhThreshold) * mhRate) : 0;
-    const totalTax = money(incomeTax + mhTax);
+    const excess = Math.max(0, ctx.federalAgi - caCreditLimit2025[ctx.status]);
+    const reduction = Math.ceil(excess / (ctx.status === "mfs" ? 1250 : 2500)) * 6;
+    const exemption = Math.max(0, (ctx.year === 2025 ? 153 : 158) - reduction) * (ctx.status === "mfj" ? 2 : 1);
+    const totalTax = money(Math.max(0, incomeTax - exemption) + mhTax);
 
     const workpapers: WorkpaperLine[] = [];
     pushWp(
       workpapers,
       wp("CA", "540", "13", "Federal AGI (from Form 1040)", ctx.federalAgi, "state_taxable"),
     );
-    pushWp(
-      workpapers,
-      wp(
-        "CA",
-        "Schedule CA (540)",
-        "Part II QBI",
-        "Federal QBI deduction addback",
-        ctx.qbiDeduction,
-        "state_taxable",
-      ),
-    );
+    pushWp(workpapers, wp("CA", "540", "32", "Exemption credit", exemption, "state_tax"));
     pushWp(
       workpapers,
       wp("CA", "540", "18", "California standard deduction", stdDed, "state_taxable"),
@@ -71,7 +68,10 @@ export const caModule: StateTaxModule = {
       priorYearTax: ctx.priorYearStateTax,
       estimatedPayments: ctx.estimatedPaymentsState,
       withholding: ctx.withholdingState,
-      safeHarborMultiplier: ctx.safeHarborMultiplier,
+      jurisdiction: "CA",
+      status: ctx.status,
+      priorYearAgi: ctx.priorYearAgi,
+      otherPayments: ctx.otherPaymentsState,
     });
 
     pushWp(
@@ -119,6 +119,7 @@ export const caModule: StateTaxModule = {
         stateCents: toCents(totalTax),
         details: [
           { label: "CA income tax", amountCents: toCents(incomeTax) },
+          { label: "Personal exemption credit", amountCents: -toCents(exemption) },
           { label: "Mental Health Services Tax", amountCents: toCents(mhTax) },
         ],
       },

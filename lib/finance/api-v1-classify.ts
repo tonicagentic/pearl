@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/finance/prisma";
 import { merchantKey } from "@/lib/finance/merchant-categorize";
 import { resolveMerchantDomain } from "@/lib/finance/merchant-domain";
-import type { BankRuleMatchType } from "@/lib/finance/classify-match";
+import { bankRuleMatchesMemo, matchBankRule, type BankRuleMatchType } from "@/lib/finance/classify-match";
+import { inboxForClassification } from "@/lib/finance/classification-review";
 
 async function maybeSetMerchantDomain(
   merchantId: string,
@@ -32,7 +33,8 @@ const MATCH_TYPES = new Set<BankRuleMatchType>([
 
 function normalizeMatchType(value: string | undefined): BankRuleMatchType {
   const v = (value ?? "contains").trim() as BankRuleMatchType;
-  return MATCH_TYPES.has(v) ? v : "contains";
+  if (!MATCH_TYPES.has(v)) throw new Error("Choose a valid memo match.");
+  return v;
 }
 
 function normalizeKind(value: string | undefined): "person" | "org" {
@@ -290,10 +292,53 @@ export type CreateBankRuleInput = {
   sortOrder?: number;
 };
 
+async function validateRuleTargets(input: PatchBankRuleInput) {
+  const categoryId = input.categoryId?.trim() || null;
+  const contactId = input.contactId?.trim() || null;
+  const merchantId = input.merchantId?.trim() || null;
+  const why = input.why?.trim() || null;
+  if (!categoryId && !contactId && !merchantId && !why) {
+    throw new Error("Choose a category, contact, merchant or note for this rule.");
+  }
+  if (categoryId) {
+    const category = await prisma.category.findUnique({ where: { id: categoryId } });
+    if (!category || category.isArchived || category.slug === "uncategorized") {
+      throw new Error("Choose an active category.");
+    }
+  }
+  if (contactId && !(await prisma.contact.findUnique({ where: { id: contactId } }))) {
+    throw new Error("Choose an existing contact.");
+  }
+  if (merchantId && !(await prisma.merchant.findUnique({ where: { id: merchantId } }))) {
+    throw new Error("Choose an existing merchant.");
+  }
+  return { categoryId, contactId, merchantId, why };
+}
+
+/** Preview a new last-priority rule against the same batch as the daily pass. */
+export async function previewBankRule(input: CreateBankRuleInput) {
+  if (!input.pattern.trim() || !input.name.trim()) throw new Error("Name and pattern are required.");
+  await validateRuleTargets(input);
+  const matchType = normalizeMatchType(input.matchType);
+  const rules = await prisma.bankRule.findMany({ where: { enabled: true } });
+  const rows = await inboxForClassification(500);
+  const matching = rows.filter((r) => bankRuleMatchesMemo(r.memo, { matchType, pattern: input.pattern }));
+  const eligible = matching.filter((r) => !matchBankRule(r.memo, rules));
+  return {
+    checked: rows.length,
+    count: eligible.length,
+    shadowed: matching.length - eligible.length,
+    examples: eligible.slice(0, 5).map(({ id, memo, date, amount, currency, accountName }) => ({
+      id, memo, date: date.toISOString().slice(0, 10), amount, currency, accountName,
+    })),
+  };
+}
+
 export async function createBankRule(input: CreateBankRuleInput) {
   const name = input.name.trim();
   const pattern = input.pattern.trim();
   if (!name || !pattern) throw new Error("name and pattern are required");
+  const targets = await validateRuleTargets(input);
   const maxSort = await prisma.bankRule.findMany({
     select: { sortOrder: true },
     orderBy: [{ sortOrder: "desc" }],
@@ -307,10 +352,7 @@ export async function createBankRule(input: CreateBankRuleInput) {
       name,
       matchType: normalizeMatchType(input.matchType),
       pattern,
-      merchantId: input.merchantId?.trim() || null,
-      contactId: input.contactId?.trim() || null,
-      categoryId: input.categoryId?.trim() || null,
-      why: input.why?.trim() || null,
+      ...targets,
       enabled: input.enabled !== false,
       sortOrder: nextSort,
     },
@@ -358,6 +400,11 @@ export async function patchBankRule(id: string, input: PatchBankRuleInput) {
   if (input.why !== undefined) data.why = input.why?.trim() || null;
   if (input.enabled !== undefined) data.enabled = input.enabled;
   if (input.sortOrder !== undefined) data.sortOrder = input.sortOrder;
+  if (input.enabled !== false) {
+    const existing = await prisma.bankRule.findUnique({ where: { id } });
+    if (!existing) throw new Error("Rule not found.");
+    await validateRuleTargets({ ...existing, ...data });
+  }
   await prisma.bankRule.update({ where: { id }, data });
 }
 

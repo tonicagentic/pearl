@@ -70,6 +70,13 @@ export function FinancesSettingsScreen() {
 
       <Section title="Taxes">
         <SettingsRow
+          icon={<Icon as={ReceiptIcon} className="size-5 text-foreground" />}
+          label="Planning & filing"
+          detail="Estimates, payments and forms"
+          onPress={() => router.push("/settings/money/taxes" as never)}
+          showSeparator
+        />
+        <SettingsRow
           icon={<Icon as={Building2Icon} className="size-5 text-foreground" />}
           label="Tax profile"
           detail="Filing status"

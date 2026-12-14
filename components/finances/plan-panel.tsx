@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2Icon } from "@/components/ui/icons";
+import { formatReportMoney, parseDollarInput, sumMoney } from "@/lib/finance/report-policy";
 
 import {
   createMoneyGoal,
@@ -25,10 +28,15 @@ const STRATEGY_OPTIONS = [
 ] as const;
 
 /** Forward-looking cash plan: dues, envelopes, goals, nest egg. */
-export function PlanPanel() {
+export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const params = useSearchParams();
+  const router = useRouter();
+  const y = Number(params.get("year"));
+  const m = Number(params.get("month"));
+  const year = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : now.getFullYear();
+  const month = Number.isInteger(m) && m >= 1 && m <= 12 ? m : now.getMonth() + 1;
+  const currentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
   const [horizon, setHorizon] = useState<"30" | "90">("30");
   const [data, setData] = useState<PlanSummaryPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +60,7 @@ export function PlanPanel() {
       const payload = await fetchPlanSummary(y, m);
       if (seq !== loadSeq.current) return;
       setData(payload);
-      setContribution(String(payload.future.plan.monthlyContribution || ""));
+      setContribution(String(payload.future.plan.monthlyContribution));
       setStrategyKey(payload.future.plan.strategyKey);
     } catch (err) {
       if (seq !== loadSeq.current) return;
@@ -66,25 +74,15 @@ export function PlanPanel() {
   useEffect(() => {
     const seq = ++loadSeq.current;
     void load(year, month, seq);
-  }, [year, month, load]);
+  }, [year, month, load, refreshKey]);
 
   const shiftMonth = (delta: number) => {
     const d = new Date(year, month - 1 + delta, 1);
-    setYear(d.getFullYear());
-    setMonth(d.getMonth() + 1);
+    const next = new URLSearchParams(params);
+    next.set("year", String(d.getFullYear()));
+    next.set("month", String(d.getMonth() + 1));
+    router.replace(`/finances?${next}`, { scroll: false });
   };
-
-  const upcomingItems =
-    data?.upcoming.filter((item) => {
-      if (!item.date) return horizon === "90";
-      const t = new Date(item.date).getTime();
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const end =
-        today.getTime() +
-        (horizon === "30" ? 30 : 90) * 24 * 60 * 60 * 1000;
-      return t >= today.getTime() && t <= end;
-    }) ?? [];
 
   const onAcceptSuggestion = async (id: string) => {
     setBusy(true);
@@ -112,15 +110,19 @@ export function PlanPanel() {
 
   const onAddGoal = async () => {
     const name = goalName.trim();
-    const target = Number(goalTarget);
-    if (!name || !Number.isFinite(target)) return;
+    const target = parseDollarInput(goalTarget);
+    const monthlySetAside = parseDollarInput(goalSetAside.trim() || "0");
+    if (!name || !target || monthlySetAside == null) {
+      setError("Enter a name, positive target and valid monthly amount.");
+      return;
+    }
     setBusy(true);
     try {
       await createMoneyGoal({
         name,
         kind: goalKind,
         targetAmount: target,
-        monthlySetAside: Number(goalSetAside) || 0,
+        monthlySetAside,
       });
       setGoalName("");
       setGoalTarget("");
@@ -133,12 +135,10 @@ export function PlanPanel() {
     }
   };
 
-  const onFundGoal = async (id: string, fundedAmount: number, delta: number) => {
+  const onUpdateGoal = async (id: string, fundedAmount?: number) => {
     setBusy(true);
     try {
-      await patchMoneyGoal(id, {
-        fundedAmount: Math.max(0, fundedAmount + delta),
-      });
+      await patchMoneyGoal(id, fundedAmount == null ? { isActive: false } : { fundedAmount });
       await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update goal");
@@ -164,10 +164,15 @@ export function PlanPanel() {
   };
 
   const onSaveFuture = async () => {
+    const monthlyContribution = parseDollarInput(contribution);
+    if (monthlyContribution == null) {
+      setError("Enter a non-negative monthly contribution.");
+      return;
+    }
     setBusy(true);
     try {
       await upsertFuturePlan({
-        monthlyContribution: Number(contribution) || 0,
+        monthlyContribution,
         strategyKey,
       });
       await load(year, month, ++loadSeq.current);
@@ -178,7 +183,7 @@ export function PlanPanel() {
     }
   };
 
-  if (loading && !data) {
+  if ((loading && !data) || (data && (data.year !== year || data.month !== month))) {
     return (
       <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" />
@@ -188,7 +193,9 @@ export function PlanPanel() {
   }
 
   if (error && !data) {
-    return <p className="py-4 text-sm text-destructive">{error}</p>;
+    return <div role="alert" className="py-4 text-sm text-destructive">
+      {error} <button type="button" onClick={() => void load(year, month, ++loadSeq.current)}>Retry</button>
+    </div>;
   }
 
   if (!data) return null;
@@ -197,6 +204,7 @@ export function PlanPanel() {
     horizon === "30"
       ? data.upcomingNext30Days
       : data.upcomingNext90Days;
+  const upcomingItems = data.upcoming.filter((item) => item.date).slice(0, dueTotal.count);
 
   return (
     <div className="flex flex-col gap-6">
@@ -214,6 +222,7 @@ export function PlanPanel() {
               {dueTotal.totalLabel}
               <span className="ml-2 text-sm font-normal text-muted-foreground">
                 next {horizon} days · {dueTotal.count} items
+                {dueTotal.count > upcomingItems.length ? ` · showing first ${upcomingItems.length}` : ""}
               </span>
             </p>
           </div>
@@ -248,7 +257,9 @@ export function PlanPanel() {
                 className="flex items-baseline justify-between gap-3 text-sm"
               >
                 <span className="min-w-0">
-                  <span className="font-medium">{item.title}</span>
+                  {item.kind === "tax" ? (
+                    <Link href={item.href} className="font-medium underline">{item.title}</Link>
+                  ) : <span className="font-medium">{item.title}</span>}
                   <span className="text-muted-foreground">
                     {" "}
                     · {item.kind}
@@ -316,6 +327,7 @@ export function PlanPanel() {
               type="button"
               className="text-muted-foreground hover:text-foreground"
               onClick={() => shiftMonth(-1)}
+              disabled={busy}
               aria-label="Previous month"
             >
               ‹
@@ -325,12 +337,13 @@ export function PlanPanel() {
               type="button"
               className="text-muted-foreground hover:text-foreground"
               onClick={() => shiftMonth(1)}
+              disabled={busy}
               aria-label="Next month"
             >
               ›
             </button>
           </div>
-          <Button
+          {currentMonth ? <Button
             type="button"
             size="sm"
             variant="outline"
@@ -338,10 +351,10 @@ export function PlanPanel() {
             onClick={() => void onApplyMedian()}
           >
             Apply from recent median
-          </Button>
+          </Button> : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          Planned {data.envelopeTotals.plannedLabel}
+          Posted USD across all accounts · planned {data.envelopeTotals.plannedLabel}
           {" · "}spent {data.envelopeTotals.actualLabel}
           {" · "}goals set aside {data.envelopeTotals.goalsSetAsideLabel}
         </p>
@@ -350,7 +363,7 @@ export function PlanPanel() {
           items={data.envelopes.map((e) => ({
             id: e.categoryId,
             label: `${e.groupName} · ${e.label}`,
-            value: Math.max(e.cashPlan, e.cashActual),
+            value: Math.max(e.cashPlan, Math.abs(e.cashActual)),
             valueLabel: `${e.cashActualLabel} / ${e.cashPlanLabel}`,
             color:
               e.cashActual > e.cashPlan && e.cashPlan > 0
@@ -362,8 +375,11 @@ export function PlanPanel() {
                 String(e.cashPlan || ""),
               );
               if (raw == null) return;
-              const cashPlan = Number(raw);
-              if (!Number.isFinite(cashPlan)) return;
+              const cashPlan = parseDollarInput(raw);
+              if (cashPlan == null) {
+                setError("Enter a non-negative cash plan in dollars and cents.");
+                return;
+              }
               setBusy(true);
               void postPlanSummaryAction({
                 action: "upsert_envelope",
@@ -410,7 +426,7 @@ export function PlanPanel() {
                     </span>
                   </span>
                   <span className="tabular-nums">
-                    {g.fundedAmountLabel} / {g.targetAmountLabel}
+                    {formatReportMoney(g.fundedAmount)} / {formatReportMoney(g.targetAmount)}
                   </span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -424,21 +440,17 @@ export function PlanPanel() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => void onFundGoal(g.id, g.fundedAmount, 100)}
+                    disabled={busy || g.fundedAmount >= g.targetAmount}
+                    onClick={() => void onUpdateGoal(g.id, Math.min(g.targetAmount, sumMoney([g.fundedAmount, 100])))}
                   >
-                    +$100
+                    {g.fundedAmount >= g.targetAmount ? "Funded" : `+${formatReportMoney(Math.min(100, g.targetAmount - g.fundedAmount))}`}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
                     disabled={busy}
-                    onClick={() =>
-                      void patchMoneyGoal(g.id, { isActive: false }).then(() =>
-                        load(year, month, ++loadSeq.current),
-                      )
-                    }
+                    onClick={() => void onUpdateGoal(g.id)}
                   >
                     Archive
                   </Button>

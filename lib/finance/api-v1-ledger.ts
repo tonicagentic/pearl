@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { sql } from "drizzle-orm";
 import {
   compareByRenewalUrgency,
   DOCUMENT_KIND_LABELS,
@@ -7,14 +8,17 @@ import {
   personalDocumentStatus,
   type DocumentKind,
 } from "@/lib/finance/documents";
-import { getUserId } from "@/lib/finance/db";
+import { getDb, getUserId } from "@/lib/finance/db";
+import { reviewBlocker } from "@/lib/finance/transaction-status";
 import { formatMoney } from "@/lib/finance/money";
+import { formatReportMoney, reportMonth } from "@/lib/finance/report-policy";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prisma } from "@/lib/finance/prisma";
 import { setTransactionsReconciled } from "@/lib/finance/reconcile-clear";
 import { categoryMonthActuals } from "@/lib/finance/reports";
 import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
 import {
+  encodeCursor,
   getRegisterFilterOptions,
   listTransactions,
   type TransactionListFilters,
@@ -40,8 +44,13 @@ export function parseTransactionListFilters(
   searchParams: URLSearchParams,
 ): TransactionListFilters {
   const limit = Number(searchParams.get("limit") ?? "40");
+  const year = Number(searchParams.get("year"));
+  const month = Number(searchParams.get("month"));
+  const period = !searchParams.has("from") && !searchParams.has("to") &&
+    Number.isInteger(year) && year >= 1900 && year <= 9999 &&
+    Number.isInteger(month) && month >= 1 && month <= 12 ? reportMonth(year, month) : null;
   const categoryIdsRaw = searchParams.get("categoryIds")?.trim();
-  const categoryIds = categoryIdsRaw
+  const categoryIds = categoryIdsRaw !== undefined
     ? categoryIdsRaw
         .split(",")
         .map((id) => id.trim())
@@ -58,8 +67,9 @@ export function parseTransactionListFilters(
     type: searchParams.get("type") ?? undefined,
     q: searchParams.get("q") ?? undefined,
     inboxOnly: searchParams.get("inboxOnly") === "1" || searchParams.get("inboxOnly") === "true",
-    from: parseOptionalDate(searchParams.get("from") ?? undefined),
-    to: parseOptionalDate(searchParams.get("to") ?? undefined),
+    spendOnly: ["1", "true"].includes(searchParams.get("spendOnly") ?? ""),
+    from: period?.start ?? parseOptionalDate(searchParams.get("from") ?? undefined),
+    to: period?.end ?? parseOptionalDate(searchParams.get("to") ?? undefined),
   };
 }
 
@@ -74,7 +84,7 @@ export async function resolveFinancesTransactionFilters(
   const groupId = searchParams.get("groupId")?.trim() || undefined;
   const groupName = searchParams.get("groupName")?.trim() || undefined;
 
-  if (base.categoryId || base.categoryIds?.length) {
+  if (base.categoryId || base.categoryIds) {
     return base;
   }
 
@@ -155,14 +165,20 @@ export type CreateTransactionInput = {
 };
 
 export async function createManualTransaction(input: CreateTransactionInput) {
+  await getDb().execute(sql`select id from finance.accounts
+    where id = ${input.accountId} and user_id = ${getUserId()} for update`);
   const account = await prisma.account.findUniqueOrThrow({
     where: { id: input.accountId },
   });
+  if (!account.isActive) throw new Error("Relink this archived account before adding transactions.");
   const type = input.type.trim();
   if (!type) throw new Error("type is required");
 
   const amount = Number(input.amount);
-  if (!Number.isFinite(amount)) throw new Error("amount is required");
+  if (!amount || !Number.isSafeInteger(Math.round(amount * 100)) ||
+      Math.abs(Math.round(amount * 100) / 100 - amount) > 1e-9) {
+    throw new Error("Enter a nonzero amount in cents or whole dollars.");
+  }
 
   const signed =
     type === "income" || type === "distribution" || type === "contribution"
@@ -188,10 +204,14 @@ export async function createManualTransaction(input: CreateTransactionInput) {
     },
   });
 
-  await prisma.account.update({
-    where: { id: input.accountId },
-    data: { balance: account.balance + signed, balanceAsOf: new Date() },
-  });
+  // Bank balances are independent evidence, not a counter for manual entries.
+  if (account.source !== "plaid") {
+    const liability = account.type === "credit" || account.type === "loan";
+    await prisma.account.update({
+      where: { id: input.accountId },
+      data: { balance: account.balance + (liability ? -signed : signed), balanceAsOf: new Date() },
+    });
+  }
 
   revalidateFinanceSpend(getUserId(), [date]);
 
@@ -216,8 +236,9 @@ async function transferCategoryIdForCounterparty(
 ): Promise<string | null> {
   const counterparty = await prisma.account.findUnique({
     where: { id: counterpartyAccountId },
-    select: { type: true },
+    select: { type: true, isActive: true },
   });
+  if (!counterparty?.isActive) throw new Error("Choose an active account for this transfer.");
   const slug =
     counterparty?.type === "credit" ? "credit-card-payments" : "transfers";
   const cat = await prisma.category.findUnique({
@@ -236,11 +257,13 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     input.merchantId === undefined ? undefined : input.merchantId?.trim() || null;
   const why =
     input.why === undefined ? undefined : input.why?.trim() || null;
-  const counterpartyAccountId =
+  let counterpartyAccountId =
     input.counterpartyAccountId === undefined
       ? undefined
       : input.counterpartyAccountId?.trim() || null;
 
+  // Serialize the validation and write with bank corrections and offline replay.
+  await getDb().execute(sql`select id from finance.transactions where id = ${id} and user_id = ${getUserId()} for update`);
   const existing = await prisma.transaction.findUnique({
     where: { id },
     select: {
@@ -248,8 +271,15 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
       memo: true,
       date: true,
       accountId: true,
+      amount: true,
       type: true,
       transferPairId: true,
+      counterpartyAccountId: true,
+      plaidReviewReason: true,
+      pending: true,
+      reconciledAt: true,
+      categoryId: true,
+      category: { select: { slug: true } },
     },
   });
   if (!existing) throw new Error("Transaction not found");
@@ -283,14 +313,35 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     } else {
       categoryId = defaultCatId;
     }
-  } else if (counterpartyAccountId === null && nextType === undefined) {
-    // Unmarking transfer → treat as expense unless client sets type.
-    if (existing.type === "transfer") {
-      nextType = "expense";
+  } else if (existing.type === "transfer" && (counterpartyAccountId === null ||
+      (nextType && nextType !== "transfer") || categoryId === null)) {
+    // Removing a transfer must also remove the category that hides it from reports.
+    if (categoryId === undefined && ["transfers", "credit-card-payments"].includes(existing.category?.slug ?? "")) {
+      categoryId = null;
     }
+    if (!categoryId && !nextType) nextType = existing.amount > 0 ? "income" : "expense";
   }
 
-  if (counterpartyAccountId === null && existing.transferPairId) {
+  const effectiveCategory = categoryId === undefined ? existing.category :
+    categoryId ? await prisma.category.findUnique({
+      where: { id: categoryId }, select: { slug: true },
+    }) : null;
+  if (categoryId && !effectiveCategory) throw new Error("Category not found");
+  const blocker = reviewBlocker({
+    pending: existing.pending,
+    plaidReviewReason: existing.plaidReviewReason,
+    categoryId: categoryId === undefined ? existing.categoryId : categoryId,
+    categorySlug: effectiveCategory?.slug ?? null,
+    uncategorizedId: null,
+  });
+  if (input.reconcile === true && blocker) throw new Error(blocker);
+
+  if ((existing.counterpartyAccountId || existing.transferPairId) && !counterpartyAccountId && ((nextType && nextType !== "transfer") ||
+      (categoryId !== undefined && !["transfers", "credit-card-payments"].includes(effectiveCategory?.slug ?? "")))) {
+    counterpartyAccountId = null;
+  }
+  if (existing.transferPairId && counterpartyAccountId !== undefined &&
+      (counterpartyAccountId === null || counterpartyAccountId !== existing.counterpartyAccountId)) {
     const { clearTransferPair } = await import("@/lib/finance/transfer-pair");
     await clearTransferPair({ transactionId: id });
   }
@@ -313,7 +364,7 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
       categoryId: categoryId ?? undefined,
       contactId: contactId ?? undefined,
       merchantId: merchantId ?? undefined,
-      forceDefaults: true,
+      forceDefaults: false,
     });
     if (learned) merchantId = learned;
   }
@@ -332,8 +383,8 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
         ? { counterpartyAccountId }
         : {}),
       ...(input.reconcile === true
-        ? { reconciledAt: new Date() }
-        : input.reconcile === false
+        ? { reconciledAt: existing.reconciledAt ?? new Date() }
+        : input.reconcile === false || blocker
           ? { reconciledAt: null }
           : {}),
     },
@@ -383,27 +434,34 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
   return updated;
 }
 
-export async function buildUnclearedTransactionsPayload(accountId: string) {
-  const rows = await listTransactions({
+export async function buildUnclearedTransactionsPayload(accountId: string, cursor?: string | null) {
+  const [iso, id] = cursor?.split("|") ?? [];
+  const date = iso ? new Date(iso) : null;
+  if (cursor && (!id || !date || !Number.isFinite(date.getTime()))) {
+    throw new Error("Invalid review cursor");
+  }
+  const where = { accountId, reconciledAt: null, pending: false };
+  const rows = cursor ? null : await listTransactions({
     accountId,
-    limit: 100,
+    limit: 20,
   });
-  const [uncleared, bankRules] = await Promise.all([
+  const [page, total, bankRules] = await Promise.all([
     prisma.transaction.findMany({
       where: {
-        accountId,
-        reconciledAt: null,
-        pending: false,
+        ...where,
+        ...(date && id ? { OR: [{ date: { lt: date } }, { date, id: { lt: id } }] } : {}),
       },
       orderBy: [{ date: "desc" }, { id: "desc" }],
-      take: 100,
+      take: 101,
       include: {
+        account: { select: { currency: true } },
         category: { select: { id: true, name: true, slug: true } },
         contact: { select: { id: true, name: true, kind: true } },
         merchant: { select: { id: true, name: true } },
         bill: { select: { id: true, name: true } },
       },
     }),
+    prisma.transaction.count({ where }),
     prisma.bankRule.findMany({
       where: { enabled: true },
       orderBy: [{ sortOrder: "asc" }],
@@ -424,17 +482,21 @@ export async function buildUnclearedTransactionsPayload(accountId: string) {
 
   const { findMatchingBankRule } = await import("@/lib/finance/classify-match");
   const { fingerprintMemo } = await import("@/lib/finance/merchant-categorize");
+  const uncleared = page.slice(0, 100);
 
   return {
     accountId,
+    total,
+    nextCursor: page.length > 100 ? encodeCursor(uncleared[99]!) : null,
     items: uncleared.map((t) => {
       const rule = findMatchingBankRule(t.memo, bankRules);
       return {
         id: t.id,
         date: t.date.toISOString(),
         memo: t.memo,
+        plaidReviewReason: t.plaidReviewReason,
         amount: t.amount,
-        amountLabel: formatMoney(t.amount, { signed: true }),
+        amountLabel: formatReportMoney(t.amount, { signed: true, currency: t.account.currency }),
         type: t.type,
         why: t.why ?? null,
         merchantKey: fingerprintMemo(t.memo),
@@ -454,11 +516,11 @@ export async function buildUnclearedTransactionsPayload(accountId: string) {
           : null,
       };
     }),
-    recent: rows.items.slice(0, 20).map((t) => ({
+    recent: (rows?.items ?? []).map((t) => ({
       id: t.id,
       date: t.date.toISOString(),
       memo: t.memo,
-      amountLabel: formatMoney(t.amount, { signed: true }),
+      amountLabel: formatReportMoney(t.amount, { signed: true, currency: t.account.currency }),
     })),
   };
 }
@@ -468,15 +530,40 @@ export async function reconcileAccountTransactions(
   transactionIds: string[],
   reconciled: boolean,
 ) {
+  await getDb().execute(sql`select id from finance.transactions
+    where user_id = ${getUserId()} and account_id = ${accountId}
+      and id in (select jsonb_array_elements_text(${JSON.stringify(transactionIds)}::jsonb))
+    order by id for update`);
   const owned = await prisma.transaction.findMany({
     where: { id: { in: transactionIds }, accountId },
-    select: { id: true },
+    select: {
+      id: true, pending: true, categoryId: true, reconciledAt: true, plaidReviewReason: true,
+      category: { select: { slug: true } },
+    },
   });
-  const ids = owned.map((t) => t.id);
+  const byId = new Map(owned.map(t => [t.id, t]));
+  const reasons: Record<string, number> = {};
+  const skippedRows: { id: string; reason: string }[] = [];
+  const ids: string[] = [];
+  for (const id of new Set(transactionIds)) {
+    const t = byId.get(id);
+    let reason: string | null = null;
+    if (!t) reason = "Not in this account";
+    else if (reconciled) {
+      reason = t.reconciledAt ? "Already reviewed" : reviewBlocker({
+        ...t, categorySlug: t.category?.slug ?? null, uncategorizedId: null,
+      });
+    }
+    if (reason) {
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+      skippedRows.push({ id, reason });
+    } else ids.push(id);
+  }
   const result = await setTransactionsReconciled(ids, reconciled, {
     requireCategorized: reconciled,
   });
-  return { accountId, ...result };
+  const skipped = new Set(transactionIds).size - result.updated;
+  return { accountId, ...result, skipped, reasons, skippedRows };
 }
 
 export async function buildCategoriesPayload() {
@@ -528,7 +615,7 @@ export async function buildCategoriesPayload() {
         code: c.code,
         sortOrder: c.sortOrder,
         monthActual: actualByCategory.get(c.id) ?? 0,
-        monthActualLabel: formatMoney(actualByCategory.get(c.id) ?? 0),
+        monthActualLabel: formatReportMoney(actualByCategory.get(c.id) ?? 0),
       })),
     })),
     groupOptions,
@@ -569,6 +656,7 @@ export async function patchCategoryRecord(id: string, input: PatchCategoryInput)
   if (input.isArchived !== undefined) data.isArchived = input.isArchived;
 
   await prisma.category.update({ where: { id }, data });
+  revalidateFinanceSpend(getUserId());
   return { id };
 }
 
@@ -626,6 +714,7 @@ export async function patchCategoryGroupRecord(
     throw new Error("Nothing to update");
   }
   await prisma.categoryGroup.update({ where: { id }, data });
+  revalidateFinanceSpend(getUserId());
   return { id };
 }
 
@@ -761,7 +850,7 @@ export async function buildBillsPayload() {
       id: b.id,
       name: b.name,
       amount: b.amount,
-      amountLabel: formatMoney(b.amount),
+      amountLabel: formatReportMoney(b.amount),
       cadence: b.cadence,
       notes: b.notes,
       nextDate: b.nextDate?.toISOString() ?? null,

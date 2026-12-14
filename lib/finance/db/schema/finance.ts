@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   doublePrecision,
   index,
   integer,
@@ -1063,6 +1064,7 @@ export const financeTransactions = finance.table(
       { onDelete: "set null" },
     ),
     plaidTxnId: text("plaid_txn_id"),
+    plaidReviewReason: text("plaid_review_reason"),
     pending: boolean("pending").notNull().default(false),
     reconciledAt: timestamp("reconciled_at"),
     createdAt: createdAt(),
@@ -1227,6 +1229,8 @@ export const financeTaxYearProfiles = finance.table(
     businessExpensesReviewedAt: timestamp("business_expenses_reviewed_at"),
     /** Calendar day the return was actually filed (distinct from the deadline) */
     returnFiledAt: timestamp("return_filed_at"),
+    priorYearAgi: money("prior_year_agi"),
+    priorYearStateAgi: money("prior_year_state_agi"),
     priorYearFederalTax: money("prior_year_federal_tax").notNull().default("0"),
     priorYearStateTax: money("prior_year_state_tax").notNull().default("0"),
     priorYearLocalTax: money("prior_year_local_tax").notNull().default("0"),
@@ -1329,6 +1333,8 @@ export const financeTaxEvents = finance.table(
     userId: userId(),
     year: integer("year").notNull(),
     date: timestamp("date").notNull(),
+    transactionId: text("transaction_id").references(() => financeTransactions.id, { onDelete: "set null" }),
+    bankPostedOn: date("bank_posted_on"),
     type: text("type").notNull(), // estimated_payment | security_sale | retirement_contribution | health_insurance_deduction
     jurisdiction: text("jurisdiction"), // federal | CA
     quarter: integer("quarter"),

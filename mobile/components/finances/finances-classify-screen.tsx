@@ -5,12 +5,15 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import { MerchantMark } from "@/components/finances/merchant-mark";
+import { FinanceTargetPicker } from "@/components/finances/finance-target-picker";
+import { previewRule, type RulePreview } from "@/src/finance-automation";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import {
   createFinanceBankRule,
   createFinanceContact,
@@ -41,6 +44,7 @@ export function FinancesClassifyScreen({
   readonly initialSegment?: ClassifySegment;
 } = {}) {
   const { offline } = useNetworkStatus();
+  const client = useQueryClient();
   const [segment, setSegment] = useState<ClassifySegment>(initialSegment);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,15 +58,18 @@ export function FinancesClassifyScreen({
   );
   const [ruleName, setRuleName] = useState("");
   const [rulePattern, setRulePattern] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [contactId, setContactId] = useState("");
+  const [merchantId, setMerchantId] = useState("");
+  const [why, setWhy] = useState("");
+  const [matchType, setMatchType] = useState("contains");
+  const [preview, setPreview] = useState<{ key: string; data: RulePreview } | null>(null);
 
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
   const borderColor = useCSSVariable("--color-border") as string | undefined;
   const mutedColor = useCSSVariable("--color-muted-foreground") as
-    | string
-    | undefined;
-  const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
 
@@ -110,23 +117,45 @@ export function FinancesClassifyScreen({
   const loading =
     (contactsQuery.isPending && !contactsQuery.data) ||
     (merchantsQuery.isPending && !merchantsQuery.data) ||
+    (categoriesQuery.isPending && !categoriesQuery.data) ||
     (rulesQuery.isPending && !rulesQuery.data);
 
-  const showError =
-    showQueryErrorBanner(
-      offline,
-      contactsQuery.error ?? merchantsQuery.error ?? rulesQuery.error,
-    ) && loading;
+  const loadError = contactsQuery.error ?? merchantsQuery.error ?? rulesQuery.error ?? categoriesQuery.error;
+  const showError = showQueryErrorBanner(offline, loadError);
+  const draft = {
+    name: ruleName.trim(), pattern: rulePattern.trim(), matchType,
+    contactId: contactId || null, categoryId: categoryId || null,
+    merchantId: merchantId || null, why: why.trim() || null,
+  };
+  const previewKey = JSON.stringify([draft, rulesQuery.dataUpdatedAt, contactsQuery.dataUpdatedAt,
+    merchantsQuery.dataUpdatedAt, categoriesQuery.dataUpdatedAt]);
+  const currentPreview = preview?.key === previewKey ? preview.data : null;
+  const canPreview = !!(draft.name && draft.pattern && (categoryId || contactId || merchantId || draft.why));
 
   const refreshAll = async () => {
     await Promise.all([
       contactsQuery.refetch(),
       merchantsQuery.refetch(),
       rulesQuery.refetch(),
+      categoriesQuery.refetch(),
     ]);
   };
 
-  if (loading) {
+  const updateRule = async (save: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await save();
+      setPreview(null);
+      await invalidateFinanceQueries(client);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update rule.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading && !offline && !showError) {
     return (
       <View
         style={{
@@ -141,15 +170,12 @@ export function FinancesClassifyScreen({
     );
   }
 
-  if (showError) {
+  if (showError || (offline && loading)) {
     return (
       <View style={{ padding: 16, backgroundColor }}>
         <Pressable onPress={() => void refreshAll()}>
           <Text variant="secondary" style={{ color: mutedColor }}>
-            {queryErrorMessage(
-              contactsQuery.error ?? merchantsQuery.error ?? rulesQuery.error,
-              "Failed to load classify data.",
-            )}
+            {offline ? "Reconnect to load classifications." : queryErrorMessage(loadError, "Failed to load classify data. Tap to retry.")}
           </Text>
         </Pressable>
       </View>
@@ -158,6 +184,7 @@ export function FinancesClassifyScreen({
 
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       style={{ flex: 1, backgroundColor }}
       contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 12 }}
     >
@@ -214,7 +241,7 @@ export function FinancesClassifyScreen({
                 try {
                   await createFinanceContact({ name: contactName.trim() });
                   setContactName("");
-                  await contactsQuery.refetch();
+                  await invalidateFinanceQueries(client);
                 } catch (err) {
                   setError(
                     err instanceof Error
@@ -266,7 +293,9 @@ export function FinancesClassifyScreen({
                     setBusy(true);
                     try {
                       await deleteFinanceContact(c.id);
-                      await contactsQuery.refetch();
+                      await invalidateFinanceQueries(client);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not delete contact.");
                     } finally {
                       setBusy(false);
                     }
@@ -372,7 +401,7 @@ export function FinancesClassifyScreen({
                   setMerchantKeys("");
                   setMerchantContactId("");
                   setMerchantCategoryId("");
-                  await merchantsQuery.refetch();
+                  await invalidateFinanceQueries(client);
                 } catch (err) {
                   setError(
                     err instanceof Error
@@ -477,7 +506,9 @@ export function FinancesClassifyScreen({
                             setMerchantContactId("");
                             setMerchantCategoryId("");
                           }
-                          await merchantsQuery.refetch();
+                          await invalidateFinanceQueries(client);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Could not delete merchant.");
                         } finally {
                           setBusy(false);
                         }
@@ -515,25 +546,61 @@ export function FinancesClassifyScreen({
             size="compact"
             value={rulePattern}
             onChangeText={setRulePattern}
-            placeholder="Memo contains…"
+            placeholder="Memo text"
           />
+          <FinanceTargetPicker label="Match" value={matchType} onChange={(value) => setMatchType(value || "contains")}
+            options={[{ id: "starts_with", name: "Starts with" }, { id: "exact", name: "Exact" }]}
+            emptyLabel="Contains" />
+          <Text variant="secondary">Choose at least one change. Only untouched, posted inbox entries are eligible.</Text>
+          <FinanceTargetPicker label="Category" value={categoryId} onChange={setCategoryId}
+            options={categories.filter((c) => c.slug !== "uncategorized")} />
+          <FinanceTargetPicker label="Contact" value={contactId} onChange={setContactId} options={contacts} />
+          <FinanceTargetPicker label="Merchant" value={merchantId} onChange={setMerchantId} options={merchants} />
+          <TextField size="compact" value={why} onChangeText={setWhy} placeholder="Why (optional)" />
+          {offline ? <Text variant="secondary">Reconnect to preview or save a rule.</Text> : null}
+          {currentPreview ? (
+            <View className="rounded-xl border border-border p-3" style={{ gap: 6 }}>
+              <Text weight="medium">{currentPreview.count} matches in {currentPreview.checked} eligible entries</Text>
+              <Text variant="detail">
+                {[
+                  categoryId && `Category: ${categories.find((c) => c.id === categoryId)?.name}`,
+                  contactId && `Contact: ${contacts.find((c) => c.id === contactId)?.name}`,
+                  merchantId && `Merchant: ${merchants.find((m) => m.id === merchantId)?.name}`,
+                  draft.why && `Why: ${draft.why}`,
+                ].filter(Boolean).join(" · ")}
+              </Text>
+              <Text variant="secondary">
+                Preview checks up to 500 recent inbox entries. {currentPreview.shadowed} matched an earlier rule.
+                Saving enables this rule for future classification passes.
+              </Text>
+              {currentPreview.examples.map((example) => (
+                <Text key={example.id} variant="secondary" tone="default">
+                  {example.date} · {example.accountName} · {example.memo} · {example.currency} {example.amount.toFixed(2)}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           <Pressable
-            disabled={busy || !ruleName.trim() || !rulePattern.trim()}
+            disabled={busy || offline || !canPreview}
             onPress={() => {
               void (async () => {
                 setBusy(true);
                 setError(null);
                 try {
-                  await createFinanceBankRule({
-                    name: ruleName.trim(),
-                    pattern: rulePattern.trim(),
-                    matchType: "contains",
-                    categoryId: categories[0]?.id ?? null,
-                    contactId: contacts[0]?.id ?? null,
-                  });
+                  if (!currentPreview) {
+                    setPreview({ key: previewKey, data: await previewRule(draft) });
+                    return;
+                  }
+                  await createFinanceBankRule(draft);
+                  setPreview(null);
                   setRuleName("");
                   setRulePattern("");
-                  await rulesQuery.refetch();
+                  setMatchType("contains");
+                  setMerchantId("");
+                  setContactId("");
+                  setCategoryId("");
+                  setWhy("");
+                  await invalidateFinanceQueries(client);
                 } catch (err) {
                   setError(
                     err instanceof Error
@@ -554,7 +621,7 @@ export function FinancesClassifyScreen({
             }}
           >
             <Text variant="body" weight="medium">
-              Add rule
+              {busy ? "Working…" : currentPreview ? "Save and enable rule" : "Preview rule"}
             </Text>
           </Pressable>
           {rules.map((r, idx) => (
@@ -573,83 +640,47 @@ export function FinancesClassifyScreen({
                 {!r.enabled ? " (off)" : ""}
               </Text>
               <Text variant="caption" tone="muted">
-                {r.matchType} “{r.pattern}” → Who {r.contact?.name ?? "—"} · What{" "}
-                {r.category?.name ?? "—"}
+                {r.matchType} “{r.pattern}” → {[
+                  r.contact && `Contact: ${r.contact.name}`, r.category && `Category: ${r.category.name}`,
+                  r.merchant && `Merchant: ${r.merchant.name}`, r.why && `Why: ${r.why}`,
+                ].filter(Boolean).join(" · ") || "No targets"}
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
                 <Pressable
-                  disabled={busy || idx === 0}
+                  disabled={offline || busy || idx === 0}
                   onPress={() => {
                     const ids = rules.map((x) => x.id);
                     const i = ids.indexOf(r.id);
                     if (i <= 0) return;
                     [ids[i - 1], ids[i]] = [ids[i]!, ids[i - 1]!];
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        await reorderFinanceBankRules(ids);
-                        await rulesQuery.refetch();
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
+                    void updateRule(() => reorderFinanceBankRules(ids));
                   }}
                 >
                   <Text variant="caption">Up</Text>
                 </Pressable>
                 <Pressable
-                  disabled={busy || idx === rules.length - 1}
+                  disabled={offline || busy || idx === rules.length - 1}
                   onPress={() => {
                     const ids = rules.map((x) => x.id);
                     const i = ids.indexOf(r.id);
                     if (i < 0 || i >= ids.length - 1) return;
                     [ids[i], ids[i + 1]] = [ids[i + 1]!, ids[i]!];
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        await reorderFinanceBankRules(ids);
-                        await rulesQuery.refetch();
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
+                    void updateRule(() => reorderFinanceBankRules(ids));
                   }}
                 >
                   <Text variant="caption">Down</Text>
                 </Pressable>
                 <Pressable
-                  disabled={busy}
-                  onPress={() => {
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        await patchFinanceBankRule(r.id, {
-                          enabled: !r.enabled,
-                        });
-                        await rulesQuery.refetch();
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
-                  }}
+                  disabled={busy || offline}
+                  onPress={() => void updateRule(() => patchFinanceBankRule(r.id, { enabled: !r.enabled }))}
                 >
                   <Text variant="caption">
                     {r.enabled ? "Disable" : "Enable"}
                   </Text>
                 </Pressable>
                 <Pressable
-                  disabled={busy}
-                  onPress={() => {
-                    void (async () => {
-                      setBusy(true);
-                      try {
-                        await deleteFinanceBankRule(r.id);
-                        await rulesQuery.refetch();
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
-                  }}
+                  disabled={busy || offline}
+                  onPress={() => void updateRule(() => deleteFinanceBankRule(r.id))}
                 >
                   <Text variant="caption" tone="muted">
                     Delete

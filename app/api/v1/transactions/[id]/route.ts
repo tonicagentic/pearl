@@ -2,7 +2,8 @@ import {
   patchTransaction,
   type PatchTransactionInput,
 } from "@/lib/finance/api-v1-ledger";
-import { formatMoney } from "@/lib/finance/money";
+import { formatReportMoney } from "@/lib/finance/report-policy";
+import { resolveStatus } from "@/lib/finance/transaction-status";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { prisma } from "@/lib/finance/prisma";
 import { withUserDb } from "@/lib/finance/db";
@@ -12,17 +13,16 @@ type RouteContext = { params: Promise<{ id: string }> };
 export async function PATCH(request: Request, context: RouteContext) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    const { id } = await context.params;
-
-    try {
+  try {
+    return await withUserDb(session.user.id, async () => {
+      const { id } = await context.params;
       const body = (await request.json()) as PatchTransactionInput;
       await patchTransaction(id, body);
 
       const t = await prisma.transaction.findUnique({
         where: { id },
         include: {
-          account: { select: { id: true, name: true, type: true } },
+          account: { select: { id: true, name: true, type: true, currency: true } },
           counterpartyAccount: { select: { id: true, name: true, type: true } },
           category: {
             select: {
@@ -48,7 +48,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         date: t.date.toISOString(),
         memo: t.memo,
         amount: t.amount,
-        amountLabel: formatMoney(t.amount, { signed: true }),
+        amountLabel: formatReportMoney(t.amount, { signed: true, currency: t.account.currency }),
+        plaidReviewReason: t.plaidReviewReason,
         type: t.type,
         why: t.why ?? null,
         account: t.account
@@ -81,14 +82,22 @@ export async function PATCH(request: Request, context: RouteContext) {
         trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
         transferPairId: t.transferPairId ?? null,
         pending: t.pending,
+        reconciledAt: t.reconciledAt?.toISOString() ?? null,
+        status: resolveStatus({
+          pending: t.pending,
+          reconciledAt: t.reconciledAt,
+          categoryId: t.categoryId,
+          categorySlug: t.category?.slug ?? null,
+          uncategorizedId: null,
+        }),
       };
 
       return Response.json({ item });
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Update failed" },
-        { status: 400 },
-      );
-    }
-  });
+    });
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Update failed" },
+      { status: 400 },
+    );
+  }
 }

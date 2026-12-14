@@ -19,8 +19,11 @@ import {
 } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
+import { BankChangeReview } from "./bank-change-review";
 import { Icon } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
+import { authedJson } from "@/src/http";
 import { useAuth } from "@/src/auth";
 import {
   createFinanceEntity,
@@ -33,6 +36,9 @@ import {
   syncFinancePlaidItem,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
+import { bankProgress, bankTimestamp } from "@/src/bank-progress";
+import { useBankProgress } from "@/src/use-bank-progress";
 import { openPlaidLink } from "@/src/plaid-link";
 import {
   queryErrorMessage,
@@ -57,7 +63,6 @@ export function FinancesConnectionsPanel({
   const queryClient = useQueryClient();
   const [entityId, setEntityId] = useState("");
   const [entityPickerOpen, setEntityPickerOpen] = useState(false);
-  const [sandbox, setSandbox] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mutedColor = useCSSVariable("--color-muted-foreground") as
@@ -101,17 +106,13 @@ export function FinancesConnectionsPanel({
       if (staleRef.current.entities) {
         void refetchEntities();
       }
-      void createPlaidLinkToken()
-        .then((token) => {
-          setSandbox(Boolean(token.sandbox) || token.env === "sandbox");
-        })
-        .catch(() => undefined);
     }, [refetchAccounts, refetchEntities]),
   );
 
+  const sandbox = accountsQuery.data?.sandbox === true;
   const entities = entitiesQuery.data?.entities ?? [];
   const selectedEntity =
-    entityId ||
+    entities.find(entity => entity.id === entityId)?.id ||
     entitiesQuery.data?.youId ||
     entities.find((e) => e.taxClass === "individual")?.id ||
     entities[0]?.id ||
@@ -119,11 +120,7 @@ export function FinancesConnectionsPanel({
   const selectedEntityObj = entities.find((e) => e.id === selectedEntity);
 
   const reload = async () => {
-    await Promise.all([
-      accountsQuery.refetch(),
-      entitiesQuery.refetch(),
-      queryClient.invalidateQueries({ queryKey: ["finances"] }),
-    ]);
+    await invalidateFinanceQueries(queryClient);
   };
 
   // Silently ensure an individual tax entity exists when linking a bank so
@@ -131,6 +128,7 @@ export function FinancesConnectionsPanel({
   const ensureEntityId = async (): Promise<string> => {
     if (selectedEntity) return selectedEntity;
     const fetched = await entitiesQuery.refetch();
+    if (fetched.isError) throw new Error("Couldn’t verify your account owner. Try again.");
     const existing =
       fetched.data?.youId ||
       fetched.data?.entities.find((e) => e.taxClass === "individual")?.id ||
@@ -160,13 +158,12 @@ export function FinancesConnectionsPanel({
     }
   };
 
-  const onLink = async (plaidItemId?: string) => {
+  const onLink = async (plaidItemId?: string, archive?: { id: string; entityId: string }) => {
     setBusy("link");
     setError(null);
     try {
-      const targetEntityId = plaidItemId ? "" : await ensureEntityId();
+      const targetEntityId = plaidItemId ? "" : archive?.entityId ?? await ensureEntityId();
       const token = await createPlaidLinkToken(plaidItemId);
-      setSandbox(Boolean(token.sandbox) || token.env === "sandbox");
       if (!token.linkToken) {
         throw new Error(token.error ?? "Could not start Plaid Link.");
       }
@@ -175,19 +172,19 @@ export function FinancesConnectionsPanel({
         onSuccess: (publicToken, institutionName) => {
           void (async () => {
             try {
-              if (plaidItemId) {
-                await exchangePlaidToken({ plaidItemId });
-                await reload();
-              } else {
-                await exchangePlaidToken({
-                  publicToken,
-                  entityId: targetEntityId,
-                  institutionName,
-                });
-                await reload();
+              const result = await exchangePlaidToken(plaidItemId
+                ? { plaidItemId }
+                : { publicToken, entityId: targetEntityId, institutionName, relinkAccountId: archive?.id });
+              await reload();
+              const linked = result.feeds.find(feed => feed.id === result.itemId);
+              if (result.syncError || result.sync?.syncError || result.sync?.ok === false ||
+                  linked?.status === "error" || linked?.status === "login_required") {
+                setError("Bank linked, but the import failed. Retry the update below.");
+              } else if (!plaidItemId) {
                 onLinked?.();
               }
             } catch (err) {
+              void reload();
               setError(
                 err instanceof Error ? err.message : "Could not link bank.",
               );
@@ -205,6 +202,29 @@ export function FinancesConnectionsPanel({
   };
 
   const feeds = accountsQuery.data?.feeds ?? [];
+  const archived = accountsQuery.data?.archivedAccounts ?? [];
+  const deleteArchive = (id: string, name: string) => {
+    Alert.alert(`Delete ${name} permanently?`,
+      "All transactions in this archive will be lost and past reports will change. This cannot be undone.",
+      [
+        { text: "Keep archive", style: "cancel" },
+        { text: "Delete forever", style: "destructive", onPress: async () => {
+          setBusy(`delete:${id}`);
+          setError(null);
+          try {
+            await authedJson(`/api/v1/plaid/accounts/${encodeURIComponent(id)}/permanent`, {
+              method: "DELETE", json: { confirm: "DELETE" },
+            });
+            await reload();
+          } catch (err) {
+            Alert.alert("Could not delete archive", err instanceof Error ? err.message : "Try again.");
+          } finally {
+            setBusy(null);
+          }
+        } },
+      ]);
+  };
+  useBankProgress(feeds, offline);
   const accounts = accountsQuery.data?.accounts ?? [];
   const showError =
     showQueryErrorBanner(offline, accountsQuery.error || entitiesQuery.error) ||
@@ -233,10 +253,21 @@ export function FinancesConnectionsPanel({
 
       {/* Primary connect actions */}
       <View className="gap-2.5">
+        {entities.length > 1 ? entityPicker() : null}
+        {offline || (selectedEntityObj && entities.length < 2) ? (
+          <Text variant="caption" tone="muted">
+            {offline ? "Connect to the internet to manage banks." : `New accounts belong to ${selectedEntityObj?.name}.`}
+          </Text>
+        ) : null}
+        {hideHeader && feeds.length && onLinked ? (
+          <Pressable accessibilityRole="button" onPress={onLinked} className="py-3">
+            <Text variant="body" weight="medium">Continue with linked accounts</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Link bank"
-          disabled={busy !== null}
+          disabled={offline || busy !== null || entitiesQuery.isPending}
           onPress={() => void onLink()}
           className="bg-foreground flex-row items-center justify-center gap-2 rounded-full py-3.5 active:opacity-80"
           style={{ opacity: busy !== null && busy !== "link" ? 0.5 : 1 }}
@@ -259,7 +290,7 @@ export function FinancesConnectionsPanel({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Add sandbox bank"
-            disabled={busy !== null}
+            disabled={offline || busy !== null}
             onPress={() => void onSandbox()}
             className="border-border/60 bg-card flex-row items-center justify-center gap-2 rounded-full border py-3 active:opacity-75"
             style={{ opacity: busy !== null && busy !== "sandbox" ? 0.5 : 1 }}
@@ -284,8 +315,8 @@ export function FinancesConnectionsPanel({
             {feeds.map((feed, index) => {
               const syncing = busy === `sync:${feed.id}`;
               const removing = busy === `remove:${feed.id}`;
-              const needsLogin = feed.status === "login_required";
-              const statusLabel = needsLogin ? "Needs reconnect" : "Active";
+              const statusLabel = bankProgress(feed);
+              const needsLogin = statusLabel === "Reconnect required";
 
               return (
                 <View key={feed.id}>
@@ -295,7 +326,7 @@ export function FinancesConnectionsPanel({
                       style={{ height: StyleSheet.hairlineWidth }}
                     />
                   ) : null}
-                  <View className="flex-row items-center justify-between gap-3 px-4 py-3.5">
+                  <View className="gap-3 px-4 py-3.5">
                     <View className="min-w-0 flex-1 flex-row items-center gap-3">
                       <View className="bg-muted size-9 shrink-0 items-center justify-center rounded-full">
                         <Icon
@@ -315,49 +346,52 @@ export function FinancesConnectionsPanel({
                         <View className="flex-row items-center gap-1.5">
                           <View
                             className={`size-1.5 rounded-full ${
-                              needsLogin ? "bg-amber-500" : "bg-emerald-500"
+                              statusLabel === "Connected" ? "bg-emerald-500" : "bg-amber-500"
                             }`}
                           />
                           <Text
                             variant="caption"
                             tone="muted"
-                            numberOfLines={1}
                           >
                             {feed.accountCount}{" "}
                             {feed.accountCount === 1 ? "account" : "accounts"} ·{" "}
                             {statusLabel}
                           </Text>
                         </View>
+                        <Text variant="caption" tone="muted">
+                          Bank check: {bankTimestamp(feed.lastSuccessfulUpdate)}
+                        </Text>
+                        <Text variant="caption" tone="muted">
+                          Imported: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
+                        </Text>
+                        {feed.newAccountsAvailable && <Text variant="caption" weight="medium">New accounts available</Text>}
                       </View>
                     </View>
 
-                    <View className="flex-row items-center gap-1.5">
-                      {needsLogin ? (
+                    <View className="flex-row items-center gap-2">
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel="Reconnect"
-                          disabled={busy !== null}
+                          accessibilityLabel={needsLogin ? "Reconnect" : "Manage bank accounts"}
+                          disabled={offline || busy !== null}
                           onPress={() => void onLink(feed.id)}
-                          className="rounded-full bg-amber-500/15 px-3 py-1.5 active:opacity-75"
+                          className="rounded-full bg-muted px-3 py-2.5 active:opacity-75"
                         >
                           <Text
                             variant="caption"
                             weight="semibold"
-                            className="text-amber-700 dark:text-amber-300"
                           >
-                            Reconnect
+                            {needsLogin ? "Reconnect" : feed.newAccountsAvailable ? "Choose accounts" : "Manage accounts"}
                           </Text>
                         </Pressable>
-                      ) : null}
 
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Sync"
-                        disabled={busy !== null}
+                        accessibilityLabel={`Retry update for ${feed.institutionName}`}
+                        disabled={offline || needsLogin || busy !== null}
                         onPress={() => {
+                          setError(null);
                           setBusy(`sync:${feed.id}`);
                           void syncFinancePlaidItem(feed.id)
-                            .then(reload)
                             .catch((err) =>
                               setError(
                                 err instanceof Error
@@ -365,6 +399,7 @@ export function FinancesConnectionsPanel({
                                   : "Sync failed.",
                               ),
                             )
+                            .then(reload)
                             .finally(() => setBusy(null));
                         }}
                         hitSlop={4}
@@ -383,26 +418,31 @@ export function FinancesConnectionsPanel({
 
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Remove"
-                        disabled={busy !== null}
+                        accessibilityLabel={`Disconnect ${feed.institutionName}`}
+                        disabled={offline || busy !== null || !accountsQuery.data?.archivedAccounts}
                         onPress={() => {
                           Alert.alert(
-                            "Remove bank?",
-                            "This deletes the connection and imported transactions.",
+                            `Disconnect ${feed.institutionName}?`,
+                            "Stop syncing and archive these accounts. Past transactions and reports will stay available.",
                             [
                               { text: "Cancel", style: "cancel" },
                               {
-                                text: "Remove",
+                                text: "Disconnect",
                                 style: "destructive",
                                 onPress: () => {
                                   setBusy(`remove:${feed.id}`);
                                   void removeFinancePlaidItem(feed.id)
-                                    .then(reload)
+                                    .then(async result => {
+                                      await reload();
+                                      if (result.revoked === false) {
+                                        Alert.alert("Accounts archived", "Pearl stopped syncing. We couldn’t confirm revocation at your bank. Check connected apps at your bank.");
+                                      }
+                                    })
                                     .catch((err) =>
                                       setError(
                                         err instanceof Error
                                           ? err.message
-                                          : "Remove failed.",
+                                          : "Disconnect failed.",
                                       ),
                                     )
                                     .finally(() => setBusy(null));
@@ -435,6 +475,7 @@ export function FinancesConnectionsPanel({
         </View>
       ) : null}
 
+      {(archived.length > 0 || feeds.some(feed => feed.reviewCount)) && <BankChangeReview />}
       {/* Accounts list */}
       <View className="gap-2">
         <View className="flex-row items-baseline justify-between px-1">
@@ -469,12 +510,8 @@ export function FinancesConnectionsPanel({
                   />
                 ) : null}
                 <Pressable
-                  disabled={!a.needsReconcile || !onReconcileAccount}
-                  onPress={() =>
-                    a.needsReconcile && onReconcileAccount
-                      ? onReconcileAccount(a.id)
-                      : undefined
-                  }
+                  disabled={!onReconcileAccount}
+                  onPress={() => onReconcileAccount?.(a.id)}
                   className="flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"
                 >
                   <View className="min-w-0 flex-1 gap-0.5">
@@ -489,7 +526,7 @@ export function FinancesConnectionsPanel({
                     <Text variant="caption" tone="muted" numberOfLines={1}>
                       {a.institutionName ?? a.sourceLabel}
                       {a.needsReconcile
-                        ? ` · ${a.unclearedCount} uncleared`
+                        ? ` · ${a.unclearedCount} to review`
                         : ""}
                     </Text>
                   </View>
@@ -507,8 +544,28 @@ export function FinancesConnectionsPanel({
         </View>
       </View>
 
-      {/* Tax entity assignment: hidden unless user has multiple tax entities */}
-      {entities.length > 1 ? (
+      {archived.length > 0 && (
+        <View className="gap-3">
+          <Text variant="secondary" tone="muted" weight="semibold">Archived accounts</Text>
+          <Text variant="caption" tone="muted">History stays in reports. To reconnect, select all accounts from the original connection.</Text>
+          {archived.map(a => (
+            <View key={a.id} className="rounded-2xl border border-border p-4 gap-2">
+              <Text weight="medium">{a.name} · {a.entityName}</Text>
+              <View className="flex-row gap-2 flex-wrap">
+                <Button label="Relink bank" size="sm" variant="secondary" disabled={offline || busy !== null}
+                  onPress={() => void onLink(undefined, a)} />
+                <Button label="Delete archive…" size="sm" variant="ghost" disabled={offline || busy !== null}
+                  onPress={() => deleteArchive(a.id, `${a.name} · ${a.entityName}`)} />
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+
+  function entityPicker() {
+    return (
         <View className="gap-2">
           <Text
             variant="secondary"
@@ -576,7 +633,6 @@ export function FinancesConnectionsPanel({
               : null}
           </View>
         </View>
-      ) : null}
-    </View>
-  );
+    );
+  }
 }

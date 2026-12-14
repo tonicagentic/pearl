@@ -52,6 +52,7 @@ async function ResolvedFinances() {
   return (
     <FinancesHub
       initialAccounts={accountsPayload.accounts as FinanceAccount[]}
+      initialArchivedAccounts={accountsPayload.archivedAccounts}
       initialFeeds={accountsPayload.feeds as BankFeed[]}
       initialSpend={initialSpend as MonthSpendSummary | null}
       initialYear={year}

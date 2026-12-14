@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ import {
   fetchMerchants,
   fetchTransactions,
   patchTransaction,
+  reviewBlockReason,
+  type ArchivedAccount,
   type FilterOptions,
   type FinanceAccount,
   type FinanceMerchant,
@@ -31,17 +33,14 @@ function statusLabel(status: RegisterTransaction["status"]) {
     case "categorized":
       return "Categorized";
     case "cleared":
-      return "Cleared";
+      return "Reviewed";
   }
 }
 
 function dayKeyFromIso(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return d.toISOString().slice(0, 10);
 }
 
 function dayHeaderLabel(dayKey: string) {
@@ -83,8 +82,10 @@ function amountClass(amount: number) {
 
 export function TransactionsRegister({
   filters = {},
+  refreshKey = 0,
   onFiltersChange }: {
   readonly filters?: TransactionFilters;
+  readonly refreshKey?: number;
   readonly onFiltersChange?: (next: TransactionFilters) => void;
 } = {}) {
   const [items, setItems] = useState<RegisterTransaction[]>([]);
@@ -92,11 +93,13 @@ export function TransactionsRegister({
     null,
   );
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [archived, setArchived] = useState<ArchivedAccount[]>([]);
   const [accountsLoading, setAccountsLoading] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const requestVersion = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RegisterTransaction | null>(null);
@@ -116,8 +119,10 @@ export function TransactionsRegister({
 
   const q = merged.q ?? "";
   const accountId = merged.accountId ?? "";
+  const entityId = merged.entityId ?? "";
   const categoryId = merged.categoryId ?? "";
   const inboxOnly = Boolean(merged.inboxOnly);
+  const spendOnly = Boolean(merged.spendOnly);
   const groupId = merged.groupId ?? "";
   const groupName = merged.groupName ?? "";
   const year = merged.year ?? "";
@@ -126,7 +131,10 @@ export function TransactionsRegister({
   const to = merged.to ?? "";
 
   const isDrilldown = Boolean(
-    filters.categoryId ||
+    filters.spendOnly ||
+      filters.entityId ||
+      filters.q ||
+      filters.categoryId ||
       filters.groupId ||
       filters.groupName ||
       filters.inboxOnly ||
@@ -139,6 +147,7 @@ export function TransactionsRegister({
     setLocalFilters({});
   }, [
     filters.accountId,
+    filters.entityId,
     filters.categoryId,
     filters.groupId,
     filters.groupName,
@@ -166,12 +175,15 @@ export function TransactionsRegister({
     () => accounts.find((a) => a.id === accountId) ?? null,
     [accounts, accountId],
   );
+  const archivedAccount = archived.find((a) => a.id === accountId);
 
   const queryKey = useMemo(
     () =>
       [
         q,
         accountId,
+        entityId,
+        spendOnly ? "1" : "",
         categoryId,
         inboxOnly ? "1" : "",
         groupId,
@@ -183,6 +195,8 @@ export function TransactionsRegister({
     [
       q,
       accountId,
+      entityId,
+      spendOnly,
       categoryId,
       inboxOnly,
       groupId,
@@ -198,8 +212,10 @@ export function TransactionsRegister({
       const p = new URLSearchParams();
       if (q.trim()) p.set("q", q.trim());
       if (accountId) p.set("accountId", accountId);
+      if (entityId) p.set("entityId", entityId);
       if (categoryId) p.set("categoryId", categoryId);
       if (inboxOnly) p.set("inboxOnly", "1");
+      if (spendOnly) p.set("spendOnly", "1");
       if (groupId) p.set("groupId", groupId);
       if (groupName) p.set("groupName", groupName);
       if (year) p.set("year", year);
@@ -211,8 +227,10 @@ export function TransactionsRegister({
       return p;
     },
     [
+      spendOnly,
       q,
       accountId,
+      entityId,
       categoryId,
       inboxOnly,
       groupId,
@@ -224,7 +242,7 @@ export function TransactionsRegister({
   );
 
   const setParam = (
-    key: keyof TransactionFilters | "inboxOnly",
+    key: Exclude<keyof TransactionFilters, "spendOnly">,
     value: string,
   ) => {
     const next: TransactionFilters = { ...merged };
@@ -273,7 +291,10 @@ export function TransactionsRegister({
       setAccountsLoading(true);
       try {
         const payload = await fetchAccounts();
-        if (!cancelled) setAccounts(payload.accounts);
+        if (!cancelled) {
+          setAccounts(payload.accounts);
+          setArchived(payload.archivedAccounts ?? []);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -287,13 +308,15 @@ export function TransactionsRegister({
     return () => {
       cancelled = true;
     };
-  }, [showAccountPicker, accountId]);
+  }, [showAccountPicker, accountId, refreshKey]);
 
   useEffect(() => {
+    requestVersion.current++;
+    setLoadingMore(false);
+    setNextCursor(null);
+    setHasMore(false);
+    setItems([]);
     if (showAccountPicker) {
-      setItems([]);
-      setNextCursor(null);
-      setHasMore(false);
       setLoading(false);
       return;
     }
@@ -323,7 +346,7 @@ export function TransactionsRegister({
     return () => {
       cancelled = true;
     };
-  }, [buildParams, queryKey, showAccountPicker]);
+  }, [buildParams, queryKey, showAccountPicker, refreshKey]);
 
   useEffect(() => {
     if (!detail) return;
@@ -365,28 +388,31 @@ export function TransactionsRegister({
 
   const loadMore = async () => {
     if (!nextCursor) return;
+    const version = requestVersion.current;
     setLoadingMore(true);
     setError(null);
     try {
       const payload = await fetchTransactions(buildParams(nextCursor));
+      if (version !== requestVersion.current) return;
       setItems((prev) => [...prev, ...payload.items]);
       setNextCursor(payload.nextCursor);
       setHasMore(Boolean(payload.hasMore));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load more.");
+      if (version === requestVersion.current) {
+        setError(err instanceof Error ? err.message : "Could not load more.");
+      }
     } finally {
-      setLoadingMore(false);
+      if (version === requestVersion.current) setLoadingMore(false);
     }
   };
 
-  const applyLocalPatch = (
-    id: string,
-    patch: Partial<RegisterTransaction>,
-  ) => {
-    setItems((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
-    );
-    setDetail((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
+  const applyLocalPatch = (item: RegisterTransaction) => {
+    // Classification edits do not change the register's currency-aware amounts.
+    const merge = (row: RegisterTransaction) => row.id === item.id
+      ? { ...row, ...item, amountLabel: row.amountLabel }
+      : row;
+    setItems((prev) => prev.map(merge));
+    setDetail((prev) => prev ? merge(prev) : null);
   };
 
   const onSaveDetail = async () => {
@@ -394,39 +420,16 @@ export function TransactionsRegister({
     setBusyId(detail.id);
     setError(null);
     try {
-      const result = await patchTransaction(detail.id, {
-        categoryId: detailCategoryId || null,
-        merchantId: detailMerchantId || null,
-        billId: detailBillId || null,
-        why: detailWhy.trim() || null,
-        counterpartyAccountId: detailCounterpartyId || null });
-      applyLocalPatch(detail.id, {
-        type: result.item.type,
-        category: result.item.category
-          ? {
-              id: result.item.category.id,
-              name: result.item.category.name,
-              code: result.item.category.code ?? null,
-              slug: result.item.category.slug,
-              groupName: result.item.category.groupName ?? null }
-          : null,
-        merchant: result.item.merchant ?? null,
-        billId: result.item.billId ?? null,
-        bill: result.item.bill ?? null,
-        transferPairId: result.item.transferPairId ?? null,
-        counterpartyAccount: result.item.counterpartyAccount ?? null,
-        why: result.item.why ?? null,
-        status:
-          detail.status === "cleared"
-            ? "cleared"
-            : result.item.category
-              ? "categorized"
-              : "inbox" });
-      if (result.item.category?.id) {
-        setDetailCategoryId(result.item.category.id);
+      const changes: Parameters<typeof patchTransaction>[1] = {};
+      if (detailCategoryId !== (detail.category?.id ?? "")) changes.categoryId = detailCategoryId || null;
+      if (detailMerchantId !== (detail.merchant?.id ?? "")) changes.merchantId = detailMerchantId || null;
+      if (detailBillId !== (detail.billId ?? detail.bill?.id ?? "")) changes.billId = detailBillId || null;
+      if (detailWhy.trim() !== (detail.why ?? "").trim()) changes.why = detailWhy.trim() || null;
+      if (detailCounterpartyId !== (detail.counterpartyAccount?.id ?? "")) {
+        changes.counterpartyAccountId = detailCounterpartyId || null;
       }
-      setDetailMerchantId(result.item.merchant?.id ?? "");
-      setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
+      const { item } = await patchTransaction(detail.id, changes);
+      applyLocalPatch(item);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not update classification.",
@@ -444,18 +447,17 @@ export function TransactionsRegister({
       detailWhy.trim() !== (detail.why ?? "").trim() ||
       detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
-  const onReconcileToggle = async (row: RegisterTransaction) => {
+  const onReviewToggle = async (row: RegisterTransaction) => {
+    const review = row.status !== "cleared";
+    if (detailDirty || (review && reviewBlockReason(row))) return;
     setBusyId(row.id);
     setError(null);
     try {
-      const clear = row.status !== "cleared";
-      await patchTransaction(row.id, { reconcile: clear });
-      applyLocalPatch(row.id, {
-        reconciledAt: clear ? new Date().toISOString() : null,
-        status: clear ? "cleared" : row.category ? "categorized" : "inbox" });
+      const { item } = await patchTransaction(row.id, { reconcile: review });
+      applyLocalPatch(item);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not update reconcile.",
+        err instanceof Error ? err.message : "Could not update review status.",
       );
     } finally {
       setBusyId(null);
@@ -483,7 +485,7 @@ export function TransactionsRegister({
  <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
             Loading accounts…
           </div>
-        ) : accounts.length === 0 ? (
+        ) : accounts.length === 0 && archived.length === 0 && !error ? (
  <p className="text-sm text-muted-foreground">
             No linked accounts yet. Connect a bank under Settings → Money.
           </p>
@@ -518,6 +520,17 @@ export function TransactionsRegister({
                 </button>
               </li>
             ))}
+            {archived.map((account) => (
+              <li key={account.id}>
+                <button
+                  type="button"
+                  className="w-full rounded-lg border px-4 py-3 text-left text-sm hover:bg-muted/40"
+                  onClick={() => selectAccount(account.id)}
+                >
+                  {account.name} · {account.entityName} · Archived
+                </button>
+              </li>
+            ))}
           </ul>
         )}
       </div>
@@ -543,13 +556,28 @@ export function TransactionsRegister({
         </div>
         <div>
  <h1 className="text-lg font-semibold">
-            {selectedAccount?.name ?? "Accounts"}
+            {selectedAccount?.name ?? archivedAccount?.name ?? "Accounts"}
           </h1>
  <p className="text-sm text-muted-foreground">
-            {selectedAccount
+            {archivedAccount ? "Archived · history only" : selectedAccount
               ? `${selectedAccount.balanceLabel} · ${selectedAccount.institutionName ?? selectedAccount.sourceLabel}`
               : "Search and filter this register."}
           </p>
+          {spendOnly ? (
+            <p className="text-xs text-muted-foreground">
+              Spend · posted USD transactions only
+              {onFiltersChange ? (
+                <button className="ml-2 underline" type="button" onClick={() => pushFilters({
+                  accountId: merged.accountId,
+                  entityId: merged.entityId,
+                  from: merged.from,
+                  to: merged.to,
+                })}>
+                  Show full register
+                </button>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       </header>
 
@@ -561,7 +589,7 @@ export function TransactionsRegister({
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
           />
-          <button
+          {!categoryId && !groupId && !groupName && onFiltersChange ? <button
             type="button"
             aria-pressed={inboxOnly}
             onClick={() => setParam("inboxOnly", inboxOnly ? "" : "1")}
@@ -572,7 +600,7 @@ export function TransactionsRegister({
             }
           >
             Inbox
-          </button>
+          </button> : null}
  <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
             From
             <input
@@ -583,7 +611,7 @@ export function TransactionsRegister({
             />
           </label>
  <label className="flex h-9 items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground">
-            To
+            Before
             <input
               type="date"
  className="h-7 rounded border-0 bg-transparent text-sm text-foreground"
@@ -600,8 +628,8 @@ export function TransactionsRegister({
               onChange={(e) => setParam("accountId", e.target.value)}
             >
               <option value="">All accounts</option>
-              {(accounts.length
-                ? accounts
+              {(accounts.length || archived.length
+                ? [...accounts, ...archived]
                 : filterOptions?.accounts ?? []
               ).map((a) => (
                 <option key={a.id} value={a.id}>
@@ -624,7 +652,7 @@ export function TransactionsRegister({
  <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           Loading transactions…
         </div>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !error ? (
  <p className="text-sm text-muted-foreground">No transactions match.</p>
       ) : (
  <div className="flex flex-col gap-4">
@@ -677,7 +705,7 @@ export function TransactionsRegister({
                         </div>
                         {accountId && row.balanceAfterLabel ? (
  <div className="text-[11px] tabular-nums text-muted-foreground">
-                            Bal {row.balanceAfterLabel}
+                            Estimated balance {row.balanceAfterLabel}
                           </div>
                         ) : null}
                       </div>
@@ -717,6 +745,7 @@ export function TransactionsRegister({
                 <SheetTitle>{detail.memo || "Untitled"}</SheetTitle>
                 <SheetDescription>
                   {new Date(detail.date).toLocaleDateString("en-US", {
+                    timeZone: "UTC",
                     weekday: "short",
                     month: "short",
                     day: "numeric",
@@ -734,7 +763,7 @@ export function TransactionsRegister({
                   </div>
                   {accountId && detail.balanceAfterLabel ? (
  <div className="mt-1 text-sm text-muted-foreground">
-                      Bal {detail.balanceAfterLabel}
+                      Estimated balance {detail.balanceAfterLabel}
                     </div>
                   ) : null}
                 </div>
@@ -836,14 +865,20 @@ export function TransactionsRegister({
                 </label>
               </div>
               <SheetFooter>
+                {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+                <p className="text-xs text-muted-foreground">
+                  {detailDirty ? "Save changes before reviewing." :
+                    reviewBlockReason(detail) ?? "Review does not verify a bank statement."}
+                </p>
                 <Button
                   variant={
                     detail.status === "cleared" ? "secondary" : "outline"
                   }
-                  disabled={busyId === detail.id}
-                  onClick={() => void onReconcileToggle(detail)}
+                  disabled={busyId === detail.id || detailDirty ||
+                    (detail.status !== "cleared" && Boolean(reviewBlockReason(detail)))}
+                  onClick={() => void onReviewToggle(detail)}
                 >
-                  {detail.status === "cleared" ? "Uncleared" : "Clear"}
+                  {detail.status === "cleared" ? "Undo review" : "Mark reviewed"}
                 </Button>
                 <Button
                   disabled={busyId === detail.id || !detailDirty}

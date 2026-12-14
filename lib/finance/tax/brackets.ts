@@ -12,6 +12,7 @@ export function applyBrackets(income: number, brackets: Bracket[]): number {
       b.upTo == null ? Number.POSITIVE_INFINITY : toCents(b.upTo);
     const slice = Math.min(incomeCents, topCents) - prevCents;
     if (slice > 0) {
+      if (b.baseTax != null) taxCents = toCents(b.baseTax);
       taxCents += Math.round(slice * b.rate);
     }
     prevCents = topCents;
@@ -41,14 +42,19 @@ export function taxWithPreferentialIncome(opts: {
   // Tax on (ordinaryPortion + pref) at pref rates minus tax on ordinaryPortion at pref rates
   const taxAtPref = (amount: number) =>
     applyBrackets(amount, opts.ltcgBrackets);
-  const preferentialTax = Math.max(
+  const stackedTax = Math.max(
     0,
     taxAtPref(ordinaryPortion + pref) - taxAtPref(ordinaryPortion),
+  );
+  // Qualified Dividends and Capital Gain Tax Worksheet, lines 23–25.
+  const totalTax = Math.min(
+    applyBrackets(taxable, opts.ordinaryBrackets),
+    fromCents(toCents(ordinaryTax + stackedTax)),
   );
 
   return {
     ordinaryTax,
-    preferentialTax,
-    totalTax: ordinaryTax + preferentialTax,
+    preferentialTax: fromCents(toCents(totalTax - ordinaryTax)),
+    totalTax,
   };
 }

@@ -29,19 +29,20 @@ export async function POST(request: Request) {
     }
     throw error;
   }
-  return withUserDb(session.user.id, async () => {
-    try {
+  try {
+    return await withUserDb(session.user.id, async () => {
       const runId = `manual-${Date.now()}`;
       const dedupe = await collapseImportPlaidDuplicates();
+      const transfers = await pairTransferLegs();
       const categorize = await runDailyCategorizePass(runId);
       const billMatch = await runBillMatchPass();
-      const transfers = await pairTransferLegs();
       const reconcile = await runDailyReconcilePass(runId);
       return Response.json({
         runId,
         dedupe: {
           checked: dedupe.checked,
           collapsedCount: dedupe.collapsedCount,
+          flaggedCount: dedupe.flaggedCount,
         },
         categorize: {
           inboxCount: categorize.inboxCount,
@@ -54,20 +55,15 @@ export async function POST(request: Request) {
         transfers: {
           checked: transfers.checked,
           pairedCount: transfers.pairedCount,
+          flaggedCount: transfers.flaggedCount,
         },
         reconcile: {
           checked: reconcile.checked,
           clearedCount: reconcile.clearedCount,
         },
       });
-    } catch (err) {
-      return Response.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Classify pass failed",
-        },
-        { status: 500 },
-      );
-    }
-  });
+    });
+  } catch {
+    return Response.json({ error: "Classify pass failed. No changes saved." }, { status: 500 });
+  }
 }

@@ -1831,8 +1831,8 @@ export function createLocalChatTools(input: {
       description:
         "List the user's Pearl Finances accounts and linked bank feeds " +
         "(Plaid). Returns names, types, balances, and institution labels. " +
-        "Never invent balances — if nothing is linked, return not_connected " +
-        "so the user can connect in Finances → Connections.",
+        "Archived accounts retain history, not current balances. Bank check and import times are separate. " +
+        "Review does not verify a statement. Never invent balances.",
       inputSchema: z.object({}),
       execute: async () => {
         if (!process.env.FINANCE_DATABASE_URL?.trim()) {
@@ -1842,14 +1842,15 @@ export function createLocalChatTools(input: {
           );
         }
         try {
-          const { accounts, feeds } = await withUserDb(userId, () =>
+          const { accounts, feeds, archivedAccounts } = await withUserDb(userId, () =>
             buildAccountsPayload(),
           );
-          if (accounts.length === 0 && feeds.length === 0) {
+          if (accounts.length === 0 && feeds.length === 0 && !archivedAccounts.length) {
             return buildNotConnectedToolResult("finances");
           }
           return {
             status: "ok" as const,
+            archivedAccounts,
             accounts: accounts.map((a) => ({
               id: a.id,
               name: a.name,
@@ -1859,20 +1860,21 @@ export function createLocalChatTools(input: {
               currency: a.currency,
               balance: a.balance,
               balanceLabel: a.balanceLabel,
-              booksBalance: a.booksBalance,
-              booksBalanceLabel: a.booksBalanceLabel,
               balanceAsOf: a.balanceAsOf,
+              entityId: a.entityId,
               entityName: a.entityName,
               institutionName: a.institutionName,
               inboxCount: a.inboxCount,
-              unclearedCount: a.unclearedCount,
-              needsReconcile: a.needsReconcile,
+              awaitingReviewCount: a.unclearedCount,
             })),
             feeds: feeds.map((f) => ({
               id: f.id,
               institutionName: f.institutionName,
               status: f.status,
               accountCount: f.accountCount,
+              bankCheckedAt: f.lastSuccessfulUpdate,
+              importedAt: f.lastSyncedAt,
+              importIssues: f.reviewCount,
             })),
           };
         } catch (cause) {
@@ -1911,6 +1913,7 @@ export function createLocalChatTools(input: {
           .string()
           .nullish()
           .describe("Optional finance account id to scope the summary."),
+        entityId: z.string().nullish().describe("Optional entity id from list_finance_accounts."),
       }),
       execute: async (toolInput) => {
         if (!process.env.FINANCE_DATABASE_URL?.trim()) {
@@ -1931,8 +1934,12 @@ export function createLocalChatTools(input: {
               year,
               month,
               accountId: toolInput.accountId ?? null,
+              entityId: toolInput.entityId ?? null,
             });
             return {
+              accountId: toolInput.accountId ?? null,
+              entityId: toolInput.entityId ?? null,
+              scope: "Posted USD lifestyle spend net of credits. Inbox is separate. The end date is exclusive.",
               year: summary.year,
               month: summary.month,
               label: summary.label,
@@ -1985,7 +1992,8 @@ export function createLocalChatTools(input: {
       description:
         "Search or list recent transactions from Pearl Finances (Plaid " +
         "ledger). Supports memo query, date range, account, type, and " +
-        "inboxOnly (uncategorized) filters. Never invent transactions.",
+        "inboxOnly (uncategorized) filters. A bank entry cannot establish tax year, jurisdiction " +
+        "or payment purpose. Treat possible tax payments as unconfirmed. Never invent transactions.",
       inputSchema: z.object({
         q: z.string().nullish().describe("Memo / merchant substring to match."),
         from: z
@@ -1997,6 +2005,7 @@ export function createLocalChatTools(input: {
           .nullish()
           .describe("Exclusive end date (ISO date or datetime)."),
         accountId: z.string().nullish(),
+        entityId: z.string().nullish().describe("Optional entity id from list_finance_accounts."),
         type: z.string().nullish(),
         inboxOnly: z
           .boolean()
@@ -2029,6 +2038,7 @@ export function createLocalChatTools(input: {
               from,
               to,
               accountId: toolInput.accountId ?? undefined,
+              entityId: toolInput.entityId ?? undefined,
               type: toolInput.type ?? undefined,
               inboxOnly: toolInput.inboxOnly ?? undefined,
               limit: toolInput.limit ?? 40,
@@ -2058,7 +2068,8 @@ export function createLocalChatTools(input: {
               merchant: t.merchant,
               bill: t.bill,
               pending: t.pending,
-              status: t.status,
+              status: t.status === "cleared" ? "reviewed" : t.status,
+              bankReview: t.plaidReviewReason,
             })),
             nextCursor: payload.nextCursor,
             hasMore: payload.hasMore,

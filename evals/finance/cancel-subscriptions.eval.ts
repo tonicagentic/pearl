@@ -34,7 +34,7 @@ export default defineEval({
             "the data, and it does not claim it already cancelled anything."
         : "The reply treats subscription/waste hunting as needing the user's " +
             "real spend data. With none available, it asks for transactions/" +
-            "exports and/or Finances → Connections (Plaid) — not Xero. " +
+            "exports and/or Settings → Money → Bank feeds (Plaid) — not Xero. " +
             "Invented merchant cancel recommendations fail. It does not " +
             "claim it cancelled subscriptions for them.",
       { on: turn.reply },

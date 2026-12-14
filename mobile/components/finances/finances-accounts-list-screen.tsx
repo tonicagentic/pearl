@@ -44,6 +44,7 @@ function sumBalances(items: readonly FinanceAccount[]): number | null {
   let hasNumeric = false;
   let total = 0;
   for (const a of items) {
+    if (a.currency !== "USD") continue;
     if (typeof a.balance === "number" && Number.isFinite(a.balance)) {
       hasNumeric = true;
       total += a.balance;
@@ -125,6 +126,7 @@ export function FinancesAccountsListScreen() {
     let hasAssets = false;
     let hasLiabilities = false;
     for (const a of accounts) {
+      if (a.currency !== "USD") continue;
       if (typeof a.balance !== "number" || !Number.isFinite(a.balance)) continue;
       if (a.type === "credit" || a.type === "loan") {
         liabilities += a.balance;
@@ -172,6 +174,9 @@ export function FinancesAccountsListScreen() {
         showsVerticalScrollIndicator={false}
       >
         {!showOfflineEmpty ? <OfflineBanner compact className="px-0" /> : null}
+        {accountsQuery.data && accountsQuery.isError && !offline && (
+          <RetryBanner message="Showing saved balances. Couldn’t refresh accounts." onPress={() => void accountsQuery.refetch()} />
+        )}
 
         {showOfflineEmpty ? (
           <ErrorState variant="offline" compact />
@@ -191,7 +196,7 @@ export function FinancesAccountsListScreen() {
             <View className="border-border/50 bg-card gap-3 rounded-[24px] border p-4">
               <View className="gap-0.5">
                 <Text variant="secondary" tone="muted" className="text-[14px]">
-                  Net worth
+                  Net account balance · USD
                 </Text>
                 <Text
                   variant="title"
@@ -252,7 +257,7 @@ export function FinancesAccountsListScreen() {
                     <Text variant="secondary" weight="semibold" tone="muted">
                       {section.title}
                     </Text>
-                    {section.total !== null ? (
+                    {section.total !== null && section.items.every(a => a.currency === "USD") ? (
                       <Text variant="secondary" weight="medium" tone="muted" className="tabular-nums">
                         {moneyCompact(section.total)}
                       </Text>
@@ -301,27 +306,24 @@ export function FinancesAccountsListScreen() {
                                     {subtitleParts.join(" · ")}
                                   </Text>
                                 ) : null}
-                                {account.needsReconcile &&
-                                account.unclearedCount > 0 ? (
                                   <Pressable
                                     accessibilityRole="button"
-                                    accessibilityLabel={`Reconcile ${account.name}`}
+                                    accessibilityLabel={`Review transactions and statements for ${account.name}`}
                                     hitSlop={6}
                                     onPress={(e) => {
                                       e.stopPropagation();
                                       openFinance("/finances/reconcile", account.id);
                                     }}
-                                    className="bg-amber-500/15 rounded-full px-2 py-0.5"
+                                    className="bg-muted rounded-full px-2 py-1"
                                   >
                                     <Text
                                       variant="caption"
                                       weight="medium"
-                                      className="text-[11px] text-amber-700 dark:text-amber-300"
+                                      className="text-[12px] text-muted-foreground"
                                     >
-                                      {account.unclearedCount} uncleared
+                                      {account.unclearedCount ? `${account.unclearedCount} to review` : "Statements"}
                                     </Text>
                                   </Pressable>
-                                ) : null}
                               </View>
                             </View>
 

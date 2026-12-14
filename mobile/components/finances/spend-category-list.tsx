@@ -4,28 +4,22 @@ import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { formatReportMoney as moneyLabel } from "@/lib/finance/report-policy";
 import type { MonthSpendSummary } from "@/src/finances-client";
 import { financesCategoryHref, financesGroupHref } from "@/src/spend-sankey";
-
-function moneyLabel(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(Math.abs(amount));
-}
 
 /** Grouped category rows for Spend — taps open category/group hubs. */
 export function SpendCategoryList({
   summary,
   accountId,
+  entityId,
 }: {
   readonly summary: MonthSpendSummary;
   readonly accountId?: string;
+  readonly entityId?: string;
 }) {
   const openFinance = useFinancePush();
   const groups = summary.groups
-    .filter((g) => g.amount >= 0.0001)
     .slice()
     .sort((a, b) => b.amount - a.amount);
 
@@ -42,7 +36,6 @@ export function SpendCategoryList({
       {groups.map((group) => {
         const cats = summary.categories
           .filter((c) => {
-            if (c.amount < 0.0001) return false;
             if (group.groupId) return c.groupId === group.groupId;
             return c.groupName === group.name && c.groupId == null;
           })
@@ -60,7 +53,7 @@ export function SpendCategoryList({
                     month: summary.month,
                     groupId: group.groupId,
                     groupName: group.groupId ? undefined : group.name,
-                  }), accountId,
+                  }), accountId, entityId,
                 )
               }
               className="min-h-11 flex-row items-center justify-between gap-3 pl-4 pr-9 active:opacity-70"
@@ -90,7 +83,7 @@ export function SpendCategoryList({
                           categoryId: cat.categoryId,
                           year: summary.year,
                           month: summary.month,
-                        }), accountId,
+                        }), accountId, entityId,
                       )
                     }
                     className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-muted/50"

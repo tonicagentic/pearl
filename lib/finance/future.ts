@@ -5,11 +5,13 @@ import {
   type DocumentKind,
 } from "@/lib/finance/documents";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
-import { currentYearMonth, formatMoney, formatPercent } from "@/lib/finance/money";
+import { currentYearMonth, formatPercent } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney, sumMoney } from "@/lib/finance/report-policy";
+import { summarizeUpcoming } from "@/lib/finance/upcoming-summary";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prisma } from "@/lib/finance/prisma";
-import { estimateDueDates, estimateTaxes } from "@/lib/finance/tax-estimator";
-import { defaultTaxYear } from "@/lib/finance/tax/year";
+import { loadTaxPlanning } from "@/lib/finance/tax-estimator";
+import { installmentDates, taxDate, taxDateLabel } from "@/lib/finance/tax/year";
 import {
   isUpcomingTrip,
   plannedTotal,
@@ -218,14 +220,13 @@ function milestoneIndexes(horizon: number, crossoverYearIndex: number | null) {
     .sort((a, b) => a - b);
 }
 
-export async function buildFuturePayload(): Promise<FuturePayload> {
+export async function buildFuturePayload(): Promise<FuturePayload & {
+  upcomingNext90Days: FuturePayload["upcomingNext30Days"];
+}> {
   const now = new Date();
   const { year, month } = currentYearMonth(now);
-  const taxYear = defaultTaxYear(now);
   const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const in30 = new Date(startOfToday);
-  in30.setDate(in30.getDate() + 30);
+  startOfToday.setUTCHours(0, 0, 0, 0);
 
   const [
     plan,
@@ -238,7 +239,7 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
     visionSupplies,
     personalDocuments,
     incomeSources,
-    tax,
+    taxPlans,
   ] = await Promise.all([
     getOrCreateFuturePlan(),
     computeNetWorth(year),
@@ -249,9 +250,9 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
       orderBy: [{ nextDate: "asc" }, { name: "asc" }],
     }),
     prisma.trip.findMany({
+      where: { startDate: { gte: startOfToday }, status: { notIn: ["done", "cancelled"] } },
       include: { lines: true },
       orderBy: [{ startDate: "asc" }, { name: "asc" }],
-      take: 20,
     }),
     prisma.prescription.findMany({
       where: { isActive: true, nextRefillDate: { not: null } },
@@ -262,7 +263,7 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
         status: { in: ["planned", "scheduled"] },
         scheduledAt: { not: null },
       },
-      include: { series: { select: { domain: true } } },
+      include: { series: { select: { domain: true, billId: true } } },
       orderBy: { scheduledAt: "asc" },
     }),
     prisma.visionSupply.findMany({
@@ -276,17 +277,17 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
     prisma.incomeSource.findMany({
       where: { isActive: true },
     }),
-    estimateTaxes(taxYear).catch(() => null),
+    // The January installment belongs to the prior tax year.
+    Promise.all([year - 1, year]
+      .filter((y) => installmentDates(y).some((day) => taxDate(day) >= startOfToday))
+      .map((y) => loadTaxPlanning(y))),
   ]);
 
-  const lifestylePlanMonthly = lifestyle.rows
-    .filter((r) => r.groupKind === "lifestyle")
-    .reduce((s, r) => s + r.cashPlan, 0);
+  const lifestylePlanMonthly = sumMoney(lifestyle.rows
+    .filter((r) => r.groupKind === "lifestyle" && r.groupSlug !== "taxes")
+    .map((r) => r.cashPlan));
 
-  const billsMonthlyBurn = bills.reduce(
-    (s, b) => s + billMonthlyEquivalent(b.amount, b.cadence),
-    0,
-  );
+  const billsMonthlyBurn = sumMoney(bills.map((b) => billMonthlyEquivalent(b.amount, b.cadence)));
 
   const targetMonthly =
     plan.desiredMonthlyLifestyle != null && plan.desiredMonthlyLifestyle > 0
@@ -350,45 +351,65 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
     }));
 
   const upcoming: FutureUpcomingItem[] = [];
-  const farFuture = Number.MAX_SAFE_INTEGER;
+  // A health reminder and its synced bill describe the same obligation.
+  const reminderKey = (id: string | null | undefined, date: Date | null) =>
+    id && date ? `${id}:${date.toISOString().slice(0, 10)}` : null;
+  const reminderBills = new Set([
+    ...prescriptions.map((rx) => reminderKey(rx.billId, rx.nextRefillDate)),
+    ...visionSupplies.map((item) => reminderKey(item.billId, item.nextOrderDate)),
+    ...appointments.map((appt) => reminderKey(appt.series?.billId, appt.scheduledAt)),
+  ]);
 
   for (const b of bills) {
-    if (b.nextDate && b.nextDate < startOfToday) continue;
+    if (!b.nextDate || b.nextDate < startOfToday || reminderBills.has(reminderKey(b.id, b.nextDate))) continue;
+    const dateLabel = b.nextDate.toLocaleDateString("en-US", {
+      timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+    });
     upcoming.push({
       id: `bill-${b.id}`,
       kind: "bill",
       title: b.name,
-      detail: [
-        b.nextDate ? format(b.nextDate, "MMM d, yyyy") : b.cadence,
-        b.category.name,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      date: b.nextDate?.toISOString() ?? null,
-      dateLabel: b.nextDate ? format(b.nextDate, "MMM d, yyyy") : null,
+      detail: `${dateLabel} · ${b.category.name}`,
+      date: b.nextDate.toISOString(),
+      dateLabel,
       amount: b.amount,
       amountLabel: formatMoney(b.amount),
       href: "/finances?tab=plan",
     });
   }
 
-  const dues = estimateDueDates(taxYear).filter(
-    (d) => d.federal >= startOfToday,
-  );
-  const quartersLeft = Math.max(dues.length, 1);
-  const taxAmountPer = tax != null ? tax.remaining / quartersLeft : null;
-  for (const d of dues) {
-    upcoming.push({
-      id: `tax-${d.quarter}`,
-      kind: "tax",
-      title: `${d.label} estimated tax`,
-      detail: `Federal ${format(d.federal, "MMM d, yyyy")} · CA ${format(d.ca, "MMM d, yyyy")}`,
-      date: d.federal.toISOString(),
-      dateLabel: format(d.federal, "MMM d, yyyy"),
-      amount: taxAmountPer,
-      amountLabel: taxAmountPer != null ? formatMoney(taxAmountPer) : null,
-      href: `/taxes?year=${taxYear}`,
-    });
+  for (const { planning, yearProfile } of taxPlans) {
+    if (yearProfile?.returnFiledAt) continue;
+    const href = `/finances?tab=income&year=${planning.year}`;
+    for (const item of planning.installments) {
+      const date = taxDate(item.dueDate);
+      if (item.remaining <= 0 || date < startOfToday) continue;
+      upcoming.push({
+        id: `tax-${planning.year}-${item.jurisdiction}-${item.quarter}`,
+        kind: "tax",
+        title: `${planning.year} Q${item.quarter} ${item.jurisdiction} estimated tax`,
+        detail: `Remaining installment · ${taxDateLabel(date)}`,
+        date: date.toISOString(),
+        dateLabel: taxDateLabel(date),
+        amount: item.remaining,
+        amountLabel: formatMoney(item.remaining),
+        href,
+      });
+    }
+    if (planning.status !== "estimate") {
+      const next = installmentDates(planning.year).map(taxDate).find((d) => d >= startOfToday);
+      if (next) upcoming.push({
+        id: `tax-review-${planning.year}`,
+        kind: "tax",
+        title: `Review ${planning.year} tax estimates`,
+        detail: "Incomplete tax plan · check whether an installment is due",
+        date: next.toISOString(),
+        dateLabel: taxDateLabel(next),
+        amount: null,
+        amountLabel: null,
+        href,
+      });
+    }
   }
 
   for (const t of trips.filter(isUpcomingTrip)) {
@@ -499,19 +520,6 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
     });
   }
 
-  upcoming.sort((a, b) => {
-    const at = a.date ? new Date(a.date).getTime() : farFuture;
-    const bt = b.date ? new Date(b.date).getTime() : farFuture;
-    return at - bt;
-  });
-
-  const next30 = upcoming.filter((item) => {
-    if (!item.date) return false;
-    const t = new Date(item.date).getTime();
-    return t >= startOfToday.getTime() && t <= in30.getTime();
-  });
-  const next30Total = next30.reduce((s, i) => s + (i.amount ?? 0), 0);
-
   const expectedMonthlyIncome = incomeSources.reduce(
     (s, src) => s + (src.expectedMonthly > 0 ? src.expectedMonthly : 0),
     0,
@@ -587,14 +595,9 @@ export async function buildFuturePayload(): Promise<FuturePayload> {
       suggestedContribution,
       suggestedContributionLabel: formatMoney(suggestedContribution),
     },
-    upcoming: upcoming.slice(0, 24),
-    upcomingNext30Days: {
-      count: next30.length,
-      total: next30Total,
-      totalLabel: formatMoney(next30Total),
-    },
+    ...summarizeUpcoming(upcoming, now),
     bills: bills.map((b) => {
-      const monthly = billMonthlyEquivalent(b.amount, b.cadence);
+      const monthly = sumMoney([billMonthlyEquivalent(b.amount, b.cadence)]);
       return {
         id: b.id,
         name: b.name,

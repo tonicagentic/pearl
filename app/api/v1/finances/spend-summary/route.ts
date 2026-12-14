@@ -25,11 +25,13 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const { year, month } = parseYearMonth(url.searchParams);
   const accountId = url.searchParams.get("accountId")?.trim() || null;
+  const entityId = url.searchParams.get("entityId")?.trim() || null;
   const summary = await getMonthSpendSummaryCached(
     session.user.id,
     year,
     month,
     accountId,
+    entityId,
   );
   return Response.json(summary);
 }

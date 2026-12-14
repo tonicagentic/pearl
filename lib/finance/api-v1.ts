@@ -1,7 +1,9 @@
 import { format } from "date-fns";
 import { listAccountsForRegister } from "@/lib/finance/accounts";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
-import { formatMoney, currentYearMonth } from "@/lib/finance/money";
+import { currentYearMonth } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney, sumMoney } from "./report-policy";
+import { summarizeUpcoming } from "./upcoming-summary";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { incomeStatement, periodBounds } from "@/lib/finance/reports";
 import {
@@ -11,6 +13,7 @@ import {
 } from "@/lib/finance/transactions";
 import { isUpcomingTrip, plannedTotal } from "@/lib/finance/trips";
 import { prisma } from "@/lib/finance/prisma";
+import { getPlaidEnv } from "@/lib/finance/plaid";
 
 export async function buildSummaryPayload() {
   const now = new Date();
@@ -33,18 +36,16 @@ export async function buildSummaryPayload() {
       },
       orderBy: { nextDate: "asc" },
       include: { category: { select: { name: true } } },
-      take: 20,
     }),
     prisma.trip.findMany({
       include: { lines: true },
       orderBy: [{ startDate: "asc" }, { name: "asc" }],
-      take: 20,
     }),
   ]);
 
   const made = monthIncome.totalIncome;
-  const spent = monthIncome.totalExpenses + monthIncome.totalTaxes;
-  const net = made - spent;
+  const spent = sumMoney([monthIncome.totalExpenses, monthIncome.totalTaxes]);
+  const net = sumMoney([made, -spent]);
 
   type Upcoming = {
     id: string;
@@ -74,7 +75,6 @@ export async function buildSummaryPayload() {
       amount: b.amount,
       amountLabel: formatMoney(b.amount),
     });
-    if (upcoming.length >= 8) break;
   }
 
   for (const t of trips.filter(isUpcomingTrip)) {
@@ -93,12 +93,6 @@ export async function buildSummaryPayload() {
       amountLabel: formatMoney(plannedTotal(t.lines)),
     });
   }
-
-  upcoming.sort((a, b) => {
-    const at = a.date ? new Date(a.date).getTime() : Number.MAX_SAFE_INTEGER;
-    const bt = b.date ? new Date(b.date).getTime() : Number.MAX_SAFE_INTEGER;
-    return at - bt;
-  });
 
   return {
     asOf: now.toISOString(),
@@ -122,26 +116,13 @@ export async function buildSummaryPayload() {
       lifestyleCostLabel: formatMoney(lifestyle.lifestyleCost),
       cashPaidLabel: formatMoney(lifestyle.cashPaid),
     },
-    upcoming: upcoming.slice(0, 10),
+    ...summarizeUpcoming(upcoming, now, 10),
   };
 }
 
 export async function buildTransactionsPayload(opts?: TransactionListFilters) {
   const [result, uncategorized] = await Promise.all([
-    listTransactions({
-      limit: opts?.limit ?? 40,
-      cursor: opts?.cursor,
-      accountId: opts?.accountId,
-      entityId: opts?.entityId,
-      categoryId: opts?.categoryId,
-      categoryIds: opts?.categoryIds,
-      tripId: opts?.tripId,
-      inboxOnly: opts?.inboxOnly,
-      q: opts?.q,
-      from: opts?.from,
-      to: opts?.to,
-      type: opts?.type,
-    }),
+    listTransactions({ ...opts, limit: opts?.limit ?? 40 }),
     prisma.category.findUnique({
       where: { slug: "uncategorized" },
       select: { id: true },
@@ -156,10 +137,11 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
       date: t.date.toISOString(),
       memo: t.memo,
       amount: t.amount,
-      amountLabel: formatMoney(t.amount, { signed: true }),
+      amountLabel: `${t.amount > 0 ? "+" : ""}${balanceLabel(t.amount, t.account?.currency ?? "USD")}`,
+      plaidReviewReason: t.plaidReviewReason,
       type: t.type,
       balanceAfter: t.balanceAfter,
-      balanceAfterLabel: formatMoney(t.balanceAfter),
+      balanceAfterLabel: opts?.accountId ? balanceLabel(t.balanceAfter, t.account?.currency ?? "USD") : undefined,
       account: t.account
         ? { id: t.account.id, name: t.account.name, type: t.account.type }
         : null,
@@ -205,9 +187,23 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
   };
 }
 
+function balanceLabel(amount: number, currency: string) {
+  if (!/^[A-Z]{3}$/.test(currency)) return `${amount.toFixed(2)} ${currency}`;
+  return amount.toLocaleString("en-US", { style: "currency", currency });
+}
+
 export async function buildAccountsPayload() {
   const { rows, feeds } = await listAccountsForRegister();
+  const archived = await prisma.account.findMany({
+    where: { source: "plaid", isActive: false, plaidItemId: null },
+    select: { id: true, name: true, entityId: true, currency: true, entity: { select: { name: true } } },
+    orderBy: { name: "asc" },
+  });
   return {
+    sandbox: getPlaidEnv() === "sandbox",
+    archivedAccounts: archived.map(a => ({
+      id: a.id, name: a.name, currency: a.currency, entityId: a.entityId, entityName: a.entity.name,
+    })),
     accounts: rows.map((a) => ({
       id: a.id,
       name: a.name,
@@ -216,10 +212,9 @@ export async function buildAccountsPayload() {
       sourceLabel: a.sourceLabel,
       currency: a.currency,
       balance: a.balance,
-      balanceLabel: formatMoney(a.balance),
-      booksBalance: a.booksBalance,
-      booksBalanceLabel: formatMoney(a.booksBalance),
+      balanceLabel: balanceLabel(a.balance, a.currency),
       balanceAsOf: a.balanceAsOf,
+      entityId: a.entityId,
       entityName: a.entityName,
       inboxCount: a.inboxCount,
       unclearedCount: a.unclearedCount,

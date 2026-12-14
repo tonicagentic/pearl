@@ -8,7 +8,7 @@ import {
 
 export default defineEval({
   description:
-    "“Help me manage my bank feeds” — Finances feeds status or guide to Connections; never invent reconnect success.",
+    "“Help me manage my bank feeds” — report actual bank status or guide to Bank feeds.",
   tags: ["smoke"],
   timeoutMs: 240_000,
   async test(t) {
@@ -30,11 +30,13 @@ export default defineEval({
     t.judge(
       usedLedger
         ? "The reply discusses bank-feed / link status using Pearl Finances " +
-            "tool results (accounts/feeds). It does not claim it successfully " +
+            "tool results (accounts/feeds). An error is not a healthy connection. " +
+            "A refresh request or Pearl import is not a bank check. " +
+            "It does not claim it successfully " +
             "reconnected, deleted, or mutated a bank feed in chat — that " +
-            "happens in Finances → Connections."
+            "happens in Settings → Money → Bank feeds."
         : "The reply does not invent bank-feed health or last-sync times. It " +
-            "points at Finances → Connections (Plaid) for link/sync/" +
+            "points at Settings → Money → Bank feeds (Plaid) for link/sync/" +
             "reconnect, not Xero. Fabricated feed status or a claim that it " +
             "reconnected a feed in chat fails.",
       { on: turn.reply },

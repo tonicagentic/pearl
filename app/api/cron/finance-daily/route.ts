@@ -1,7 +1,8 @@
 import { safeEqualString } from "@/lib/crypto/secrets";
-import { runDailyBooksPass } from "@/lib/finance/agent-coach";
+import { runDailyBooksPass, syncAllPlaidItems } from "@/lib/finance/agent-coach";
 import { withUserDb } from "@/lib/finance/db";
 import { listPlaidFinanceUserIds } from "@/lib/finance/plaid-item-index";
+import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
 
 export const maxDuration = 300;
 
@@ -23,18 +24,24 @@ async function handle(request: Request) {
     return Response.json({ ok: true, users: 0, results: [] });
   }
 
-  const results: Array<{ userId: string; ok: boolean; error?: string }> = [];
+  const results = [];
 
   for (const userId of userIds) {
+    let sync;
     try {
-      const result = await withUserDb(userId, () => runDailyBooksPass());
-      results.push({ userId, ok: true, ...result });
+      // Publish each bank's cursor and ledger independently before classification.
+      const imports = await syncAllPlaidItems({ allowRefresh: true }, userId);
+      sync = imports;
+      const result = await withUserDb(userId, () => runDailyBooksPass(imports));
+      revalidateFinanceSpend(userId);
+      results.push({ userId, ok: imports.failCount === 0, ...result });
     } catch (err) {
       console.error("[cron/finance-daily]", userId, err);
       results.push({
         userId,
         ok: false,
-        error: err instanceof Error ? err.message : "Daily books failed",
+        sync,
+        error: sync ? "Daily books failed after bank sync" : "Bank sync failed",
       });
     }
   }

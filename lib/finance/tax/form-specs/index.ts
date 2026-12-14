@@ -3,12 +3,10 @@ import type { YearSpinePack } from "./types";
 
 const BY_YEAR: Record<number, YearSpinePack> = {
   2025: spine2025,
-  2024: { ...spine2025, year: 2024 },
-  2026: { ...spine2025, year: 2026 },
 };
 
 export function loadSpinePack(year: number): YearSpinePack | null {
-  return BY_YEAR[year] ?? BY_YEAR[2025] ?? null;
+  return BY_YEAR[year] ?? null;
 }
 
 export function spineForms(year: number): string[] {

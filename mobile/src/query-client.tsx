@@ -257,12 +257,15 @@ export const queryKeys = {
   connectedAgents: ["connected-agents"] as const,
   skills: ["skills"] as const,
   pluginCatalog: (kind: string) => ["plugin-catalog", kind] as const,
-  financesMonth: (year: number, month: number, accountId?: string) =>
-    ["finances", year, month, accountId ?? "all"] as const,
+  financesMonth: (year: number, month: number, accountId?: string, entityId?: string) =>
+    ["finances", year, month, accountId ?? "all", ...(entityId ? [entityId] : [])] as const,
   financesAccounts: ["finances-accounts"] as const,
   financesTransactions: (params: string) =>
     ["finances-transactions", params] as const,
-  financesIncome: (year: number) => ["finances-income", year] as const,
+  financesIncome: (year: number, accountId?: string, entityId?: string) =>
+    ["finances-income", year, ...(accountId || entityId ? [{ accountId, entityId }] : [])] as const,
+  financesIncomeMonth: (year: number, month: number | null, accountId?: string, entityId?: string) =>
+    ["finances", "income-month", year, month, ...(accountId || entityId ? [{ accountId, entityId }] : [])] as const,
   financesPlanSummary: (year: number, month: number) =>
     ["finances-plan-summary", year, month] as const,
   financesTaxSummary: (year: number) =>

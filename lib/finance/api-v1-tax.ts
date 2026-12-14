@@ -1,7 +1,6 @@
-import { format } from "date-fns";
 import {
   estimateDueDates,
-  loadTaxComputeBundle,
+  loadTaxPlanning,
 } from "@/lib/finance/tax-estimator";
 import { formatMoney } from "@/lib/finance/money";
 import { prisma, safeFindMany } from "@/lib/finance/prisma";
@@ -12,7 +11,7 @@ import {
   rollupTaxByKind,
 } from "@/lib/finance/tax/allocate-by-character";
 import {
-  ensureTaxYearParams,
+  hasPlanningRates,
   getOrCreateTaxYearProfile,
   last4FromEnc,
   listBlankPresence,
@@ -24,8 +23,10 @@ import {
 import {
   extensionFilingDeadline,
   originalFilingDeadline,
+  taxDateLabel,
+  taxDay,
 } from "@/lib/finance/tax/year";
-import type { Money } from "@/lib/finance/agent-money";
+import { fromCents, money, toCents, type Money } from "@/lib/finance/agent-money";
 
 function moneyUsd(m: Money | null | undefined): number {
   return m?.usd ?? 0;
@@ -39,9 +40,12 @@ export async function buildTaxYearsPayload() {
   const dataYears = await yearsWithTaxData();
   const years = listSelectableTaxYears({ fromData: dataYears });
   const current = resolveTaxYear(undefined);
+  const planningYear = Number(taxDay(new Date()).slice(0, 4));
   return {
     years,
     current,
+    planningYear,
+    filingYear: planningYear - 1,
     season: taxSeason(),
     dataYears,
   };
@@ -53,21 +57,10 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
   const dataYears = await yearsWithTaxData();
   const years = listSelectableTaxYears({ fromData: dataYears });
 
-  // Seed code defaults when this year has no rates row yet.
-  await ensureTaxYearParams(year);
-
-  const [bundle, profile, yearProfile, activities, events, params, months] =
+  const [{ bundle, planning, yearProfile, activities, events }, profile, months] =
     await Promise.all([
-      loadTaxComputeBundle(year),
+      loadTaxPlanning(year),
       prisma.taxProfile.findFirst(),
-      getOrCreateTaxYearProfile(year),
-      prisma.taxActivity.findMany({
-        where: { year },
-        include: { entity: { select: { id: true, name: true } } },
-        orderBy: { label: "asc" },
-      }),
-      prisma.taxEvent.findMany({ where: { year }, orderBy: { date: "asc" } }),
-      prisma.taxYearParams.findUnique({ where: { year } }),
       incomeMonthsForYear(year),
     ]);
   const computation = bundle?.computation ?? null;
@@ -106,26 +99,22 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
   } | null = null;
 
   if (computation) {
-    const fedTarget = Math.max(
-      moneyUsd(computation.federal.totalTax),
-      moneyUsd(computation.federal.safeHarbor),
-    );
     const stateTax = moneyUsd(computation.state?.totalTax);
-    const stateSafe = moneyUsd(computation.state?.safeHarbor);
     const localTax = moneyUsd(computation.local?.totalTax);
-    const localSafe = moneyUsd(computation.local?.safeHarbor);
-    const stateTarget = Math.max(stateTax + localTax, stateSafe + localSafe);
-    quarterly = {
-      federal: fedTarget / 4,
-      state: stateTarget / 4,
-      total: (fedTarget + stateTarget) / 4,
-      federalLabel: formatMoney(fedTarget / 4),
-      stateLabel: formatMoney(stateTarget / 4),
-      totalLabel: formatMoney((fedTarget + stateTarget) / 4),
-    };
+    // Compatibility only: earliest unpaid installment, not an annual average.
+    const next = planning.installments.find(i => i.remaining > 0);
+    if (next && !yearProfile.returnFiledAt) {
+      const batch = planning.installments.filter(i => i.dueDate === next.dueDate);
+      const federal = batch.find(i => i.jurisdiction === "federal")?.remaining ?? 0;
+      const state = money(batch.reduce((sum, i) => sum + (i.jurisdiction !== "federal" ? i.remaining : 0), 0));
+      const total = money(federal + state);
+      quarterly = {
+        federal, state, total,
+        federalLabel: formatMoney(federal), stateLabel: formatMoney(state), totalLabel: formatMoney(total),
+      };
+    }
     const remFed = moneyUsd(computation.federal.remaining);
-    const remState =
-      moneyUsd(computation.state?.remaining) + moneyUsd(computation.local?.remaining);
+    const remState = money(moneyUsd(computation.state?.remaining) + moneyUsd(computation.local?.remaining));
     const remTotal = moneyUsd(computation.combined.remaining);
     remaining = {
       federal: remFed,
@@ -139,7 +128,7 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
       federal: moneyUsd(computation.federal.totalTax),
       state: stateTax,
       local: localTax,
-      total: moneyUsd(computation.federal.totalTax) + stateTax + localTax,
+      total: computation.combined.totalTax.usd,
       federalLabel: moneyLabel(computation.federal.totalTax),
       stateLabel: formatMoney(stateTax),
       localLabel: formatMoney(localTax),
@@ -151,15 +140,31 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
     };
   }
 
-  const fileDue = originalFilingDeadline(year);
-  const extensionDue = extensionFilingDeadline(year);
+  const fileDue = hasPlanningRates(year) ? originalFilingDeadline(year) : null;
+  const extensionDue = hasPlanningRates(year) ? extensionFilingDeadline(year) : null;
 
   let byCharacter: ReturnType<typeof allocateTaxByCharacter> = [];
   let byKind: ReturnType<typeof rollupTaxByKind> = [];
   let owedCurve: ReturnType<typeof buildExpectedOwedCurve> = [];
-  if (bundle != null) {
+  if (bundle != null && planning.status === "estimate") {
     try {
       byCharacter = allocateTaxByCharacter(bundle.input, bundle.computation);
+      // Removing each income source independently reuses the same deductions
+      // and brackets. Treat those deltas as weights, not additive liabilities.
+      const weight = byCharacter.reduce((sum, row) => sum + toCents(row.tax), 0);
+      const target = bundle.computation.combined.totalTax.cents;
+      if (weight > 0 && weight !== target) {
+        let cumulative = 0;
+        let allocated = 0;
+        for (const row of byCharacter) {
+          cumulative += toCents(row.tax);
+          const share = Math.round(target * (cumulative / weight));
+          row.tax = fromCents(share - allocated);
+          allocated = share;
+        }
+        planning.assumptions.push("Chart shares use relative marginal tax effects scaled to the modeled annual liability.");
+      }
+      if (!weight && target) byCharacter = [];
       byKind = rollupTaxByKind(byCharacter);
       owedCurve = buildExpectedOwedCurve({
         byKind,
@@ -182,27 +187,28 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
     year,
     years,
     season,
-    hasParams: Boolean(params),
-    paramsHint: params
-      ? `Rates vintage ${year}: std ded ${formatMoney(params.standardDeduction)}, SS wage base ${formatMoney(params.ssWageBase)}`
+    planning,
+    hasParams: hasPlanningRates(year),
+    paramsHint: bundle
+      ? `${year} planning estimate: standard deduction ${formatMoney(bundle.input.tables.federal.standardDeduction[bundle.input.filingStatus])}, Social Security wage base ${formatMoney(bundle.input.tables.se.ssWageBase)}`
       : null,
     liability,
     quarterly,
     remaining,
-    fileDue: fileDue.toISOString(),
-    fileDueLabel: format(fileDue, "MMM d, yyyy"),
-    extensionDue: extensionDue.toISOString(),
-    extensionDueLabel: format(extensionDue, "MMM d, yyyy"),
+    fileDue: fileDue?.toISOString() ?? "",
+    fileDueLabel: fileDue ? taxDateLabel(fileDue) : "Unverified",
+    extensionDue: extensionDue?.toISOString() ?? "",
+    extensionDueLabel: extensionDue ? taxDateLabel(extensionDue) : "Unverified",
     dues: dues.map((d) => ({
       quarter: d.quarter,
       label: d.label,
       federal: d.federal.toISOString(),
       state: d.ca.toISOString(),
-      federalLabel: format(d.federal, "MMM d, yyyy"),
-      stateLabel: format(d.ca, "MMM d, yyyy"),
+      federalLabel: taxDateLabel(d.federal),
+      stateLabel: taxDateLabel(d.ca),
     })),
     returnFiledAt: yearProfile.returnFiledAt
-      ? format(yearProfile.returnFiledAt, "yyyy-MM-dd")
+      ? yearProfile.returnFiledAt.toISOString().slice(0, 10)
       : null,
     yearProfile: {
       year: yearProfile.year,
@@ -217,6 +223,8 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
       hasK1: yearProfile.hasK1,
       hasDependents: yearProfile.hasDependents,
       deductionMethod: yearProfile.deductionMethod,
+      priorYearAgi: yearProfile.priorYearAgi,
+      priorYearStateAgi: yearProfile.priorYearStateAgi,
       priorYearFederalTax: yearProfile.priorYearFederalTax,
       priorYearStateTax: yearProfile.priorYearStateTax,
       priorYearLocalTax: yearProfile.priorYearLocalTax,
@@ -226,18 +234,18 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
       businessExpensesReviewedAt:
         yearProfile.businessExpensesReviewedAt?.toISOString() ?? null,
       returnFiledAt: yearProfile.returnFiledAt
-        ? format(yearProfile.returnFiledAt, "yyyy-MM-dd")
+        ? yearProfile.returnFiledAt.toISOString().slice(0, 10)
         : null,
     },
     filer: {
-      filingStatus: profile?.filingStatus ?? "single",
-      residentState: profile?.residentState ?? "CA",
+      filingStatus: yearProfile.filingStatus ?? "",
+      residentState: yearProfile.residentState ?? "",
       legalName: profile?.legalName ?? "",
       occupation: profile?.occupation ?? "",
       addressLine1: profile?.addressLine1 ?? "",
       addressLine2: profile?.addressLine2 ?? "",
       city: profile?.city ?? "",
-      state: profile?.state ?? profile?.residentState ?? "CA",
+      state: profile?.state ?? "",
       zip: profile?.zip ?? "",
       phone: profile?.phone ?? "",
       spouseLegalName: profile?.spouseLegalName ?? "",
@@ -245,26 +253,25 @@ export async function buildTaxSummaryPayload(yearRaw?: string | null) {
       spouseSsnLast4: last4FromEnc(profile?.spouseSsnEnc ?? null),
       notes: profile?.notes ?? "",
     },
-    activities: activities.map((a) => ({
-      id: a.id,
-      label: a.label,
-      formType: a.formType,
-      taxCharacter: a.taxCharacter,
-      profit: a.profit,
-      profitLabel: formatMoney(a.profit),
-      entityId: a.entityId,
-      entityName: a.entity?.name ?? null,
-    })),
+    activities: activities.map((a, index) => {
+      const profit = bundle?.input.lines[index]?.amount ?? a.profit;
+      return {
+        id: a.id, label: a.label, formType: a.formType, taxCharacter: a.taxCharacter,
+        profit, profitLabel: formatMoney(profit),
+        entityId: a.entityId, entityName: a.entity?.name ?? null,
+      };
+    }),
     events: events.map((e) => ({
       id: e.id,
       type: e.type,
+      jurisdiction: e.jurisdiction,
       date: e.date?.toISOString() ?? null,
-      dateLabel: e.date ? format(e.date, "MMM d, yyyy") : null,
+      dateLabel: e.date ? taxDateLabel(e.date) : null,
       amount: e.amount,
       amountLabel: formatMoney(e.amount),
       notes: e.notes,
     })),
-    limitations: computation?.limitations ?? [],
+    limitations: [...planning.missingInputs, ...(computation?.limitations ?? [])],
     notes: computation?.legacy.notes ?? [],
     byKind: byKind.map((row) => ({
       kind: row.kind,

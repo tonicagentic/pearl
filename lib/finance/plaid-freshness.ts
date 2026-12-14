@@ -13,7 +13,7 @@ export type PlaidFeedFreshnessInput = {
   lastRefreshedAt?: Date | string | null;
   /** Plaid institution check time (`last_successful_update`). */
   lastSuccessfulUpdate?: Date | string | null;
-  /** Fallback when lastSyncedAt is null (legacy rows). */
+  /** Metadata only. Not a bank check or an import. */
   updatedAt?: Date | string | null;
 };
 
@@ -31,22 +31,19 @@ function toDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Prefer institution check time; fall back to when Pearl last synced. */
+/** Never turn metadata or polling activity into an institution check. */
 export function resolveItemAsOf(item: PlaidFeedFreshnessInput): Date | null {
-  return (
-    toDate(item.lastSuccessfulUpdate) ??
-    toDate(item.lastSyncedAt) ??
-    toDate(item.updatedAt)
-  );
+  return toDate(item.lastSuccessfulUpdate);
 }
 
 export function resolveItemSyncedAt(item: PlaidFeedFreshnessInput): Date | null {
-  return toDate(item.lastSyncedAt) ?? toDate(item.updatedAt);
+  return toDate(item.lastSyncedAt);
 }
 
 export function buildPlaidFeedsFreshness(
   items: PlaidFeedFreshnessInput[],
 ): PlaidFeedsFreshness {
+  items = items.filter((item) => item.status !== "archived");
   if (items.length === 0) {
     return {
       asOf: null,
@@ -62,18 +59,16 @@ export function buildPlaidFeedsFreshness(
   let newestRefresh: Date | null = null;
   let staleItemCount = 0;
   let needsReconnectCount = 0;
+  let unknownCheck = false;
 
   for (const item of items) {
-    if (item.status !== "active") {
+    if (item.status === "login_required") {
       needsReconnectCount += 1;
     }
     const asOf = resolveItemAsOf(item);
-    if (asOf) {
-      if (!oldestAsOf || asOf < oldestAsOf) oldestAsOf = asOf;
-      if (item.status === "active" && now - asOf.getTime() > PLAID_SYNC_STALE_MS) {
-        staleItemCount += 1;
-      }
-    } else if (item.status === "active") {
+    if (!asOf) unknownCheck = true;
+    if (asOf && (!oldestAsOf || asOf < oldestAsOf)) oldestAsOf = asOf;
+    if (item.status !== "active" || !asOf || now - asOf.getTime() > PLAID_SYNC_STALE_MS) {
       staleItemCount += 1;
     }
     const refreshed = toDate(item.lastRefreshedAt);
@@ -83,7 +78,7 @@ export function buildPlaidFeedsFreshness(
   }
 
   return {
-    asOf: oldestAsOf?.toISOString() ?? null,
+    asOf: unknownCheck ? null : oldestAsOf?.toISOString() ?? null,
     lastRefreshedAt: newestRefresh?.toISOString() ?? null,
     staleItemCount,
     needsReconnectCount,
@@ -102,7 +97,7 @@ export function formatPlaidFreshnessLabel(
   const asOf = freshness.asOf ? new Date(freshness.asOf) : null;
   let base: string;
   if (!asOf) {
-    base = "Bank data not synced yet";
+    base = "Bank check time unavailable";
   } else if (freshness.staleItemCount > 0) {
     base = `Bank data may be stale (as of ${opts?.formatDistance(asOf) ?? asOf.toISOString()})`;
   } else {
@@ -138,20 +133,24 @@ export function shouldRefreshPlaidItem(input: {
   forceRefresh?: boolean;
   now?: Date;
 }): boolean {
-  if (input.status !== "active") return false;
-  if (input.forceRefresh) return true;
-  const last =
-    toDate(input.lastSuccessfulUpdate) ?? toDate(input.lastRefreshedAt);
-  if (!last) return true;
+  if (!["active", "error", "awaiting_bank"].includes(input.status)) return false;
   const now = input.now ?? new Date();
-  return now.getTime() - last.getTime() >= PLAID_REFRESH_MAX_AGE_MS;
+  const bank = toDate(input.lastSuccessfulUpdate)?.getTime() ?? 0;
+  const request = toDate(input.lastRefreshedAt)?.getTime() ?? 0;
+  // Don't keep moving the goalposts during an outstanding async extraction.
+  if (request > bank && now.getTime() - request < PLAID_REFRESH_MAX_AGE_MS) return false;
+  if (input.forceRefresh) return true;
+  return now.getTime() - bank >= PLAID_REFRESH_MAX_AGE_MS;
 }
 
 export function plaidErrorCode(err: unknown): string {
   if (typeof err !== "object" || err === null) return "";
-  const response = (err as { response?: { data?: { error_code?: string } } })
-    .response;
-  const code = response?.data?.error_code;
+  const e = err as {
+    body?: { error_code?: string };
+    error_code?: string;
+    response?: { data?: { error_code?: string } };
+  };
+  const code = e.body?.error_code ?? e.error_code ?? e.response?.data?.error_code;
   return typeof code === "string" ? code.toUpperCase() : "";
 }
 
@@ -163,10 +162,8 @@ export function isSkippableRefreshError(err: unknown): boolean {
   return (
     haystack.includes("PRODUCTS_NOT_SUPPORTED") ||
     haystack.includes("PRODUCT_NOT_READY") ||
-    haystack.includes("ADDITIONAL_CONSENT_REQUIRED") ||
     haystack.includes("INVALID_PRODUCT") ||
     haystack.includes("PRODUCT_NOT_ENABLED") ||
-    haystack.includes("NOT_AUTHORIZED") ||
-    haystack.includes("TRANSACTIONS_REFRESH")
+    haystack.includes("NOT_AUTHORIZED")
   );
 }

@@ -1,4 +1,6 @@
 /** Due-date timeline items for the Finances Tax tab (old Pearl filings card). */
+import type { TaxPlanning } from "./tax/planning-types";
+import { installmentDates, taxDate, taxDateLabel, taxDay } from "./tax/year";
 
 export type TaxTimelineUrgency = "overdue" | "due_soon" | "upcoming" | "filed";
 
@@ -14,6 +16,7 @@ export type TaxTimelineItem = {
 };
 
 export type TaxTimelineSource = {
+  planning?: TaxPlanning | null;
   year: number;
   fileDue: string;
   fileDueLabel: string;
@@ -31,16 +34,6 @@ export type TaxTimelineSource = {
   }>;
 };
 
-function startOfDay(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-function daysUntil(due: Date, asOf: Date) {
-  const ms =
-    startOfDay(due).getTime() - startOfDay(asOf).getTime();
-  return Math.round(ms / (1000 * 60 * 60 * 24));
-}
-
 function urgencyFor(
   days: number,
   filed: boolean,
@@ -51,64 +44,39 @@ function urgencyFor(
   return "upcoming";
 }
 
-function formatDueLabel(iso: string, fallback: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return fallback;
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(d);
-}
-
 /** Build filing + estimated-payment due cards for a tax year. */
 export function buildTaxTimeline(
   tax: TaxTimelineSource,
   asOf: Date = new Date(),
 ): TaxTimelineItem[] {
   const filed = Boolean(tax.returnFiledAt);
-  const state = tax.filer.residentState || "State";
+  const state = tax.filer.residentState;
+  const today = taxDay(asOf, state);
+  const daysUntil = (due: Date) => (due.getTime() - taxDate(today).getTime()) / 86400000;
   const items: TaxTimelineItem[] = [];
+  if (!installmentDates(tax.year).length || !tax.fileDue) return items;
 
-  for (const due of tax.dues) {
-    const federalDue = new Date(due.federal);
-    const fedDays = daysUntil(federalDue, asOf);
-    items.push({
-      id: `est-fed-${due.quarter}`,
-      title: `Federal · ${due.label} estimated`,
-      detail: `Tax year ${tax.year}`,
-      dueAt: federalDue,
-      dueLabel: formatDueLabel(due.federal, due.federalLabel),
-      daysUntil: fedDays,
-      urgency: urgencyFor(fedDays, false),
-      kind: "estimate",
-    });
-
-    const stateDue = new Date(due.state);
-    const stateSameDay =
-      startOfDay(stateDue).getTime() === startOfDay(federalDue).getTime();
-    if (!stateSameDay) {
-      const stateDays = daysUntil(stateDue, asOf);
+  if (!filed) {
+    for (const due of tax.planning?.installments ?? []) {
+      if (!due.remaining) continue;
+      const dueAt = taxDate(due.dueDate);
+      const days = daysUntil(dueAt);
+      const label = due.jurisdiction === "federal" ? "Federal" : due.jurisdiction;
       items.push({
-        id: `est-state-${due.quarter}`,
-        title: `${state} · ${due.label} estimated`,
-        detail: `Tax year ${tax.year}`,
-        dueAt: stateDue,
-        dueLabel: formatDueLabel(due.state, due.stateLabel),
-        daysUntil: stateDays,
-        urgency: urgencyFor(stateDays, false),
+        id: `est-${due.jurisdiction}-${due.quarter}`,
+        title: `${label} · Q${due.quarter} estimated`,
+        detail: `Tax year ${tax.year} · $${due.remaining.toFixed(2)} of estimated target uncovered`,
+        dueAt,
+        dueLabel: taxDateLabel(dueAt),
+        daysUntil: days,
+        urgency: urgencyFor(days, false),
         kind: "estimate",
       });
-    } else {
-      items[items.length - 1] = {
-        ...items[items.length - 1]!,
-        title: `Federal & ${state} · ${due.label} estimated`,
-      };
     }
   }
 
-  const fileDue = new Date(tax.fileDue);
-  const fileDays = daysUntil(fileDue, asOf);
+  const fileDue = taxDate(tax.fileDue.slice(0, 10));
+  const fileDays = daysUntil(fileDue);
   items.push({
     id: "file-federal",
     title: "Federal return",
@@ -116,34 +84,35 @@ export function buildTaxTimeline(
       ? `Filed ${tax.returnFiledAt}`
       : `Tax year ${tax.year} · original deadline`,
     dueAt: fileDue,
-    dueLabel: formatDueLabel(tax.fileDue, tax.fileDueLabel),
+    dueLabel: taxDateLabel(fileDue),
     daysUntil: fileDays,
     urgency: urgencyFor(fileDays, filed),
     kind: "filing",
   });
 
-  items.push({
+  // NYC residents file the combined IT-201, not a second city return.
+  if (["CA", "NY", "CO"].includes(state)) items.push({
     id: "file-state",
-    title: `${state} state return`,
+    title: tax.planning?.jurisdictions.some(r => r.jurisdiction === "NYC") ? "NY and NYC return" : `${state} state return`,
     detail: filed
       ? `Filed ${tax.returnFiledAt}`
       : `Tax year ${tax.year} · original deadline`,
     dueAt: fileDue,
-    dueLabel: formatDueLabel(tax.fileDue, tax.fileDueLabel),
+    dueLabel: taxDateLabel(fileDue),
     daysUntil: fileDays,
     urgency: urgencyFor(fileDays, filed),
     kind: "filing",
   });
 
-  if (!filed) {
-    const extDue = new Date(tax.extensionDue);
-    const extDays = daysUntil(extDue, asOf);
+  if (!filed && tax.extensionDue) {
+    const extDue = taxDate(tax.extensionDue.slice(0, 10));
+    const extDays = daysUntil(extDue);
     items.push({
       id: "extension",
-      title: "Extended return deadline",
-      detail: `Tax year ${tax.year} · if extension filed`,
+      title: "Extended filing deadline",
+      detail: `Tax year ${tax.year} · if extended; payment still due by ${taxDateLabel(fileDue)}`,
       dueAt: extDue,
-      dueLabel: formatDueLabel(tax.extensionDue, tax.extensionDueLabel),
+      dueLabel: taxDateLabel(extDue),
       daysUntil: extDays,
       urgency: urgencyFor(extDays, false),
       kind: "extension",

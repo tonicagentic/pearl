@@ -1,6 +1,10 @@
 import { moneyOf, toCents, money } from "@/lib/finance/agent-money";
 import { taxWithPreferentialIncome } from "./brackets";
-import { emptySummary } from "./states/helpers";
+import { buildPaymentSummary, buildPlanning, emptySummary } from "./states/helpers";
+import { caCreditLimit2025 } from "./states/ca";
+import { hasPlanningRates, parseFilingStatus } from "./params";
+import { taxDay } from "./year";
+import type { PlanningJurisdiction } from "./planning-types";
 import { stateModuleFor } from "./states";
 import type {
   CalcStep,
@@ -22,44 +26,90 @@ function sumBy(
     .reduce((s, l) => s + l.amount, 0);
 }
 
-function resolveStatePayments(input: TaxComputeInput) {
-  return {
-    estimatedPaymentsState:
-      input.estimatedPaymentsState ?? input.estimatedPaymentsCa ?? 0,
-    estimatedPaymentsLocal: input.estimatedPaymentsLocal ?? 0,
-    withholdingState: input.withholdingState ?? input.withholdingCa ?? 0,
-    withholdingLocal: input.withholdingLocal ?? 0,
-    priorYearStateTax: input.priorYearStateTax ?? input.priorYearCaTax ?? 0,
-    priorYearLocalTax: input.priorYearLocalTax ?? 0,
-  };
+export class TaxInputError extends Error {
+  unsupported: boolean;
+  constructor(message: string, unsupported = false) {
+    super(message);
+    this.unsupported = unsupported;
+  }
 }
 
-export function computeTaxes(input: TaxComputeInput): TaxComputation {
+function validatedInput(input: TaxComputeInput): TaxComputeInput {
+  if (!hasPlanningRates(input.year) || input.year !== input.tables.year)
+    throw new TaxInputError("No matching reviewed tax tables for this year.", true);
+  if (!parseFilingStatus(input.filingStatus) || !/^[A-Z]{2}$/.test(input.residentState))
+    throw new TaxInputError("Confirm filing status and state for this tax year.");
+  if ((input.deductionMethod && input.deductionMethod !== "standard") ||
+      input.situations?.hasDependents || input.situations?.hasRental || input.situations?.hasK1 ||
+      input.lines.some(l => ["k1_ordinary", "k1_qbi", "rental", "tax_exempt"].includes(l.character)))
+    throw new TaxInputError("Itemizing, dependents, K-1s, rentals or tax-exempt interest need separate review.", true);
+  const valid = (amount: number) => Number.isFinite(amount) && Number.isSafeInteger(Math.round(amount * 100));
+  const nonnegative = (amount: number) => valid(amount) && amount >= 0;
+  if (input.capitalGains.some(g => !nonnegative(g.proceeds) || !nonnegative(g.basis) ||
+    (g.term !== "long" && g.term !== "short")))
+    throw new TaxInputError("Confirm proceeds, basis and holding term for every sale.");
+  if (![input.withholdingFederal, input.withholdingState, input.withholdingLocal,
+    input.priorYearFederalTax, input.priorYearStateTax, input.priorYearLocalTax,
+    input.estimatedPaymentsFederal, input.estimatedPaymentsState, input.estimatedPaymentsLocal,
+    input.healthPremiumAnnual, input.retirementContributions].every(nonnegative) ||
+    [input.priorYearAgi, input.priorYearStateAgi].some(n => n != null && !valid(n)))
+    throw new TaxInputError("Review tax, deduction and payment amounts.");
+  if (input.retirementContributions > 0)
+    throw new TaxInputError("Retirement plan eligibility and limits require review.", true);
+  const lines = input.lines.map(line => {
+    if (!valid(line.amount) || [line.grossReceipts, line.expenses, line.medicareWages, line.ssWages, line.qbiAmount]
+      .some(n => n != null && !nonnegative(n)))
+      throw new TaxInputError("Review income, wages and expense amounts.");
+    if (line.character === "schedule_c") {
+      if (line.grossReceipts == null && line.expenses)
+        throw new TaxInputError("Enter Schedule C gross receipts before deducting expenses.");
+      const amount = line.grossReceipts != null && line.expenses != null
+        ? money(line.grossReceipts - line.expenses) : line.amount;
+      if (amount < 0) throw new TaxInputError("Business losses require separate review.", true);
+      if (line.qbiAmount != null && line.qbiAmount > amount)
+        throw new TaxInputError("Check qualified business income against net profit.");
+      return { ...line, amount };
+    }
+    if (!["w2_wages", "stcg", "ltcg", "interest", "ordinary_dividends", "qualified_dividend"].includes(line.character)
+        || (line.amount < 0 && !["stcg", "ltcg"].includes(line.character)))
+      throw new TaxInputError("Check the type and amount of each income source.");
+    return line;
+  });
+  const asOf = input.asOf ?? new Date();
+  const today = taxDay(asOf, input.residentState);
+  const payments = input.payments?.filter(p => {
+    if (!["federal", "CA", "CO", "NY", "NYC"].includes(p.jurisdiction) ||
+        !["estimated_payment", "extension_payment", "balance_payment"].includes(p.type) ||
+        !nonnegative(p.amount) || !/^\d{4}-\d\d-\d\d$/.test(p.date) ||
+        !Number.isFinite(Date.parse(p.date)) || new Date(p.date).toISOString().slice(0, 10) !== p.date ||
+        (p.type === "estimated_payment" && p.date >= `${input.year + 1}-02-01`) ||
+        p.date < `${input.year}-01-01`)
+      throw new TaxInputError("Confirm payment dates, jurisdiction, purpose and amounts.");
+    return p.date <= today;
+  });
+  return { ...input, lines, payments, asOf };
+}
+
+export function computeTaxes(raw: TaxComputeInput): TaxComputation {
+  const input = validatedInput(raw);
   const limitations: string[] = [];
   const workpapers: WorkpaperLine[] = [];
   const steps: CalcStep[] = [];
 
   const status = input.filingStatus;
   const tables = input.tables;
-  const deductionMethod: DeductionMethod =
-    input.deductionMethod === "itemize" ? "itemize" : "standard";
+  const deductionMethod: DeductionMethod = "standard";
   const residentLocality = input.residentLocality ?? null;
-  const payments = resolveStatePayments(input);
-
-  if (input.partYearResident) {
-    limitations.push(
-      "Part-year resident flagged — full-year resident rules applied; multi-state allocation is not modeled.",
-    );
-  }
-  if (deductionMethod === "itemize") {
-    limitations.push(
-      "Itemized deduction elected — Schedule A is not modeled; using standard deduction for estimates.",
-    );
+  function paid(code: PlanningJurisdiction, estimate: boolean, fallback = 0) {
+    return money(input.payments?.reduce((sum, p) => sum +
+      (p.jurisdiction === code && (p.type === "estimated_payment") === estimate ? p.amount : 0), 0) ?? fallback);
   }
 
   // Capital gains from lots
   let stcg = 0;
   let ltcg = 0;
+  if (input.capitalGains.some(g => g.basis === 0))
+    limitations.push("A recorded sale has zero basis. Confirm it against the source; unreported basis is not zero.");
   for (const g of input.capitalGains) {
     const gain = money(g.proceeds - g.basis);
     if (g.term === "short") stcg += gain;
@@ -92,6 +142,11 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     return s;
   }, 0);
 
+  const netGain = money(stcg + ltcg);
+  const taxableGain = Math.max(netGain, status === "mfs" ? -1500 : -3000);
+  const preferentialGain = Math.max(0, Math.min(ltcg, netGain));
+  if (taxableGain > netGain) limitations.push("Capital losses capped for this year. Carryovers need separate review.");
+  if (ordinaryDiv && qualifiedDiv) limitations.push("Ordinary dividend entries exclude separately entered qualified dividends. Do not enter box 1a and 1b as independent income.");
   const ordinaryIncome = money(
     w2 +
       scheduleC +
@@ -100,9 +155,9 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
       rental +
       interest +
       ordinaryDiv +
-      stcg,
+      taxableGain - preferentialGain,
   );
-  const preferentialIncome = money(qualifiedDiv + ltcg);
+  const preferentialIncome = money(qualifiedDiv + preferentialGain);
   const grossForAgi = money(ordinaryIncome + preferentialIncome);
 
   const incomeByCharacter: TaxComputation["incomeByCharacter"] = [];
@@ -189,7 +244,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     form: "1040",
     line: "7",
     label: "Capital gain (loss)",
-    amountCents: toCents(stcg + ltcg),
+    amountCents: toCents(taxableGain),
     stepId: "income",
   });
   addWp(workpapers, {
@@ -210,7 +265,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
   });
 
   // Schedule B (interest / dividends)
-  if (interest !== 0 || ordinaryDiv !== 0) {
+  if (interest !== 0 || dividendsOrdinaryTotal !== 0) {
     addWp(workpapers, {
       jurisdiction: "federal",
       form: "Schedule B",
@@ -224,7 +279,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
       form: "Schedule B",
       line: "6",
       label: "Ordinary dividends",
-      amountCents: toCents(ordinaryDiv),
+      amountCents: toCents(dividendsOrdinaryTotal),
       stepId: "income",
     });
   }
@@ -394,7 +449,12 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
 
   // --- SE tax ---
   const seNet = Math.max(0, scheduleC);
-  const seBase = money(seNet * 0.9235);
+  const earnings = money(seNet * 0.9235);
+  const seBase = earnings >= 400 ? earnings : 0;
+  if (input.lines.some(l => l.character === "w2_wages" && (l.medicareWages == null || l.ssWages == null))) {
+    limitations.push("Missing W-2 Social Security or Medicare wages use box 1 as a planning proxy. Confirm boxes 3 and 5.");
+  }
+  if (status === "mfj" && seNet > 0) limitations.push("Assumes a single self-employed spouse and all W-2 wages belong to that spouse.");
   const w2Ss = input.lines
     .filter((l) => l.character === "w2_wages")
     .reduce((s, l) => s + (l.ssWages ?? l.amount), 0);
@@ -430,7 +490,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     form: "Schedule SE",
     line: "4a",
     label: "Net earnings from self-employment (92.35%)",
-    amountCents: toCents(seBase),
+    amountCents: toCents(earnings),
     stepId: "se_tax",
   });
   addWp(workpapers, {
@@ -476,18 +536,13 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
 
   // --- Above the line ---
   const healthRaw = Math.max(0, input.healthPremiumAnnual);
-  const healthDeduction = money(Math.min(healthRaw, seNet));
-  if (healthRaw > seNet && healthRaw > 0) {
+  const healthDeduction = money(Math.min(healthRaw, Math.max(0, seNet - seDeduction)));
+  if (healthRaw > healthDeduction) {
     limitations.push(
       "SE health insurance deduction capped at net Schedule C earnings (Form 7206-style).",
     );
   }
-  const retirement = Math.max(0, input.retirementContributions);
-  if (retirement > 0) {
-    limitations.push(
-      "Retirement contribution deduction recorded without plan-limit validation.",
-    );
-  }
+  const retirement = input.retirementContributions;
   const atl = money(seDeduction + healthDeduction + retirement);
 
   steps.push({
@@ -579,28 +634,18 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
   });
 
   // --- QBI ---
-  const qbiBase = money(Math.max(0, qbiFromLines));
+  // IRS Form 8995 lines 1, 12–15: https://www.irs.gov/instructions/i8995
+  const qbiBase = money(Math.max(0, qbiFromLines - seDeduction - healthDeduction));
   const qbiThreshold = tables.federal.qbi.threshold[status];
-  const phaseWidth = tables.federal.qbi.phaseoutWidth[status];
-  let qbiDeduction = money(qbiBase * tables.federal.qbi.rate);
   const tiBeforeQbi = afterStd;
-  const qbiLimit = money(Math.max(0, tiBeforeQbi) * tables.federal.qbi.rate);
-  qbiDeduction = money(Math.min(qbiDeduction, qbiLimit));
-
-  if (tiBeforeQbi > qbiThreshold) {
-    if (tiBeforeQbi < qbiThreshold + phaseWidth) {
-      const excess = tiBeforeQbi - qbiThreshold;
-      const pct = 1 - excess / phaseWidth;
-      qbiDeduction = money(qbiDeduction * Math.max(0, pct));
-      limitations.push(
-        "QBI is in the phaseout range — W-2 wage / UBIA / SSTB limits are not fully modeled; deduction is linearly reduced.",
-      );
-    } else {
-      qbiDeduction = 0;
-      limitations.push(
-        "Taxable income is above the QBI phaseout ceiling — QBI deduction set to $0 without W-2/UBIA wage limitation math.",
-      );
-    }
+  const qbiLimit = money(Math.max(0, tiBeforeQbi - preferentialIncome) * tables.federal.qbi.rate);
+  if (qbiBase > 0 && tiBeforeQbi > qbiThreshold)
+    throw new TaxInputError("QBI exceeds the simplified calculation threshold; review wages, property and business type.", true);
+  let qbiDeduction = money(Math.min(qbiBase * tables.federal.qbi.rate, qbiLimit));
+  if (scheduleC > 0) {
+    limitations.push("Schedule C assumes active qualified business income unless a separate QBI amount was provided.");
+    // IRS Publication 505 (2026), minimum deduction for active QBI.
+    if (input.year === 2026 && qbiBase >= 1000) qbiDeduction = Math.max(qbiDeduction, 400);
   }
 
   steps.push({
@@ -611,7 +656,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
       { label: "QBI base", amountCents: toCents(qbiBase) },
       { label: "20% of QBI (pre-limit)", amountCents: toCents(qbiBase * 0.2) },
       {
-        label: "Limited by 20% of TI before QBI",
+        label: "20% of taxable income less net capital gain and qualified dividends",
         amountCents: toCents(qbiLimit),
       },
     ],
@@ -688,7 +733,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     stepId: "fed_tax",
   });
 
-  // NIIT
+  // https://www.irs.gov/taxtopics/tc559 and /tc560; assumes MAGI = AGI.
   const netInvestmentIncome = money(
     Math.max(
       0,
@@ -696,8 +741,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
         ordinaryDiv +
         qualifiedDiv +
         rental +
-        stcg +
-        ltcg,
+        Math.max(0, netGain),
     ),
   );
   const niitThreshold = tables.federal.niitThreshold[status];
@@ -757,20 +801,19 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     stepId: "totals",
   });
 
-  // --- State / local (gated by residency — no silent CA for other states) ---
-  const use110 = agi > tables.safeHarbor.agiThreshold;
-  const mult = use110
-    ? tables.safeHarbor.highMultiplier
-    : tables.safeHarbor.normalMultiplier;
-
-  const fedSafe = money(input.priorYearFederalTax * mult);
-  const fedPaid = money(input.estimatedPaymentsFederal);
+  const fedPaid = paid("federal", true, input.estimatedPaymentsFederal);
+  const fedOther = paid("federal", false);
   const fedWh = money(input.withholdingFederal);
-  const fedTarget = money(Math.max(federalTotal, fedSafe));
-  const fedPayments = money(fedPaid + fedWh);
-  const fedBalanceDue = money(Math.max(0, federalTotal - fedPayments));
-  const fedRefund = money(Math.max(0, fedPayments - federalTotal));
-  const fedRemaining = money(Math.max(0, fedTarget - fedPaid - fedWh));
+  const fedPayments = money(fedPaid + fedWh + fedOther);
+  const fed = buildPaymentSummary({
+    jurisdiction: "federal", status, agi, taxableIncome: fedTaxable,
+    incomeTax: federalIncomeTax, totalTax: federalTotal, priorYearTax: input.priorYearFederalTax,
+    priorYearAgi: input.priorYearAgi, estimatedPayments: fedPaid, withholding: fedWh, otherPayments: fedOther,
+  });
+  const { safe: fedSafe, balanceDue: fedBalanceDue, refund: fedRefund, remaining: fedRemaining } = fed;
+  const federal: JurisdictionSummary = {
+    ...fed.summary, seTax: moneyOf(seTax), addlMedicare: moneyOf(addlMedicare), niit: moneyOf(niit),
+  };
 
   addWp(workpapers, {
     jurisdiction: "federal",
@@ -831,7 +874,17 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     );
   }
 
-  const stateMod = stateModuleFor(input.residentState);
+  let stateMod = stateModuleFor(input.residentState);
+  if (input.partYearResident) {
+    limitations.push("Part-year or multi-state allocation is unsupported. State and local estimates omitted.");
+    stateMod = null;
+  } else if (stateMod?.id === "NY" && (agi > 107650 || earnings > (input.year === 2025 ? 50000 : 150000))) {
+    limitations.push("NY/NYC omitted: income recapture or metropolitan commuter tax requires additional worksheets.");
+    stateMod = null;
+  } else if (stateMod?.id === "CA" && input.year === 2026 && agi > caCreditLimit2025[status]) {
+    limitations.push("CA omitted: above the last reviewed exemption threshold, the 2026 phaseout requires confirmation.");
+    stateMod = null;
+  }
   let stateResult = null as ReturnType<
     NonNullable<typeof stateMod>["compute"]
   > | null;
@@ -843,13 +896,15 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
       federalAgi: agi,
       federalTaxableIncome: fedTaxable,
       qbiDeduction,
-      priorYearStateTax: payments.priorYearStateTax,
-      priorYearLocalTax: payments.priorYearLocalTax,
-      estimatedPaymentsState: payments.estimatedPaymentsState,
-      estimatedPaymentsLocal: payments.estimatedPaymentsLocal,
-      withholdingState: payments.withholdingState,
-      withholdingLocal: payments.withholdingLocal,
-      safeHarborMultiplier: mult,
+      priorYearStateTax: input.priorYearStateTax,
+      priorYearLocalTax: input.priorYearLocalTax,
+      estimatedPaymentsState: paid(stateMod.id, true, input.estimatedPaymentsState),
+      estimatedPaymentsLocal: paid("NYC", true, input.estimatedPaymentsLocal),
+      otherPaymentsState: paid(stateMod.id, false),
+      otherPaymentsLocal: paid("NYC", false),
+      withholdingState: input.withholdingState,
+      withholdingLocal: input.withholdingLocal,
+      priorYearAgi: stateMod.id === "CO" ? input.priorYearAgi : input.priorYearStateAgi,
       residentLocality,
     });
     limitations.push(...stateResult.limitations);
@@ -874,11 +929,17 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     fedRemaining + stateRemaining + localRemaining,
   );
 
-  const now = new Date();
-  const q = Math.floor(now.getMonth() / 3) + 1;
-  const quartersLeft = Math.max(1, 5 - q);
-  const nextPayment = money(combinedRemaining / quartersLeft);
-  const setAside = money(combinedTotal / 12);
+  const stateSummary = stateResult?.summary ?? null;
+  const localSummary = stateResult?.local?.summary ?? null;
+  const rows = [federal, stateSummary, localSummary].filter((r): r is JurisdictionSummary => !!r);
+  if (input.payments?.some(p => !rows.some(r => r.id === p.jurisdiction)) ||
+    (!stateSummary && input.withholdingState) || (!localSummary && input.withholdingLocal)) {
+    limitations.push("Payments or withholding outside modeled jurisdictions are excluded; review them separately.");
+  }
+  const planning = buildPlanning(input, rows, limitations);
+  const nextDate = planning.installments.find(i => i.remaining > 0)?.dueDate;
+  const nextPayment = money(planning.installments.reduce((s, i) => s + (i.dueDate === nextDate ? i.remaining : 0), 0));
+  const setAside = planning.totals!.monthlySetAside;
 
   steps.push({
     id: "totals",
@@ -909,22 +970,6 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
     ],
   });
 
-  const federal: JurisdictionSummary = {
-    agi: moneyOf(agi),
-    taxableIncome: moneyOf(fedTaxable),
-    incomeTax: moneyOf(federalIncomeTax),
-    seTax: moneyOf(seTax),
-    addlMedicare: moneyOf(addlMedicare),
-    niit: moneyOf(niit),
-    totalTax: moneyOf(federalTotal),
-    safeHarbor: moneyOf(fedSafe),
-    paidEstimates: moneyOf(fedPaid),
-    withholding: moneyOf(fedWh),
-    remaining: moneyOf(fedRemaining),
-  };
-
-  const stateSummary = stateResult?.summary ?? null;
-  const localSummary = stateResult?.local?.summary ?? null;
   const california: JurisdictionSummary =
     input.residentState === "CA" && stateSummary
       ? stateSummary
@@ -934,7 +979,7 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
   const gated = gateWorkpapersBySituations(workpapers, input, {
     scheduleC,
     interest,
-    ordinaryDiv,
+    ordinaryDiv: dividendsOrdinaryTotal,
     stcg,
     ltcg,
     rental,
@@ -945,12 +990,13 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
   const forms = rollupForms(gated);
 
   const notes = [
-    ...limitations,
-    `Safe harbor uses ${use110 ? "110%" : "100%"} of prior-year tax.`,
+    ...planning.assumptions,
+    ...planning.missingInputs,
     "Printable return PDFs are for review only — not e-filed.",
   ];
 
   return {
+    planning,
     year: input.year,
     filingStatus: status,
     residentState: input.residentState,
@@ -993,14 +1039,8 @@ export function computeTaxes(input: TaxComputeInput): TaxComputation {
           (stateSummary?.safeHarbor.usd ?? 0) +
           (localSummary?.safeHarbor.usd ?? 0),
       ),
-      paidEstimates: money(
-        fedPaid +
-          payments.estimatedPaymentsState +
-          payments.estimatedPaymentsLocal,
-      ),
-      withholding: money(
-        fedWh + payments.withholdingState + payments.withholdingLocal,
-      ),
+      paidEstimates: planning.totals!.paidEstimates,
+      withholding: planning.totals!.withholding,
       remaining: combinedRemaining,
       nextPaymentSuggestion: nextPayment,
       setAside,

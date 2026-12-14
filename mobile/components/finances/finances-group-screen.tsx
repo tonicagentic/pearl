@@ -13,6 +13,8 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { useFinancePush } from "@/components/finances/finance-navigation";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { ErrorState } from "@/components/ui/error-state";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { formatReportMoney as moneyLabel } from "@/lib/finance/report-policy";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
@@ -31,20 +33,13 @@ function monthLabel(year: number, month: number) {
   }).format(new Date(year, month - 1, 1));
 }
 
-function moneyLabel(amount: number) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  }).format(Math.abs(amount));
-}
-
 /** Group index: categories in a spend group for the selected month. */
 export function FinancesGroupScreen() {
   const openFinance = useFinancePush();
   const { offline } = useNetworkStatus();
   const params = useLocalSearchParams<{
     accountId?: string;
+    entityId?: string;
     year?: string;
     month?: string;
     groupId?: string;
@@ -61,11 +56,12 @@ export function FinancesGroupScreen() {
   const month = Number(firstParam(params.month)) || now.getMonth() + 1;
   const groupId = firstParam(params.groupId) ?? null;
   const accountId = firstParam(params.accountId);
+  const entityId = firstParam(params.entityId);
   const groupNameParam = firstParam(params.groupName) ?? null;
 
   const summaryQuery = useQuery({
-    queryKey: queryKeys.financesMonth(year, month, accountId),
-    queryFn: () => fetchMonthSpendSummary({ year, month, accountId }),
+    queryKey: queryKeys.financesMonth(year, month, accountId, entityId),
+    queryFn: () => fetchMonthSpendSummary({ year, month, accountId, entityId }),
     staleTime: 60_000,
   });
 
@@ -86,7 +82,6 @@ export function FinancesGroupScreen() {
     if (!summary) return [];
     return summary.categories
       .filter((c) => {
-        if (c.amount < 0.0001) return false;
         if (groupId) return c.groupId === groupId;
         if (groupNameParam) return c.groupName === groupNameParam;
         return false;
@@ -103,8 +98,12 @@ export function FinancesGroupScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: hubListContentBottom({ withFab: false }) }}
         contentInsetAdjustmentBehavior="automatic"
       >
+        <OfflineBanner compact className="px-0" />
+        {summary && !offline && summaryQuery.isError ? (
+          <RetryBanner message="Couldn’t refresh categories." onPress={() => void summaryQuery.refetch()} />
+        ) : null}
         <Text variant="secondary" tone="muted" className="mb-1 mt-2">
-          {monthLabel(year, month)}
+          {monthLabel(year, month)} · posted USD only
         </Text>
         {group ? (
           <Text variant="title" weight="semibold" className="mb-4">
@@ -152,7 +151,7 @@ export function FinancesGroupScreen() {
                         categoryId: cat.categoryId,
                         year,
                         month,
-                      }), accountId,
+                      }), accountId, entityId,
                     )
                   }
                   style={{

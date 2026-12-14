@@ -5,7 +5,8 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { useCSSVariable } from "uniwind";
 
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ export function FinancesAccountsPanel({
     | string
     | undefined;
 
+  const client = useQueryClient();
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
@@ -109,7 +111,7 @@ export function FinancesAccountsPanel({
               void createFinanceCategoryGroup({ name })
                 .then(() => {
                   setNewGroupName("");
-                  return categoriesQuery.refetch();
+                  return invalidateFinanceQueries(client);
                 })
                 .catch((err) =>
                   setError(
@@ -153,7 +155,7 @@ export function FinancesAccountsPanel({
                           delete next[`g:${group.id}`];
                           return next;
                         });
-                        return categoriesQuery.refetch();
+                        return invalidateFinanceQueries(client);
                       })
                       .catch((err) =>
                         setError(
@@ -204,7 +206,7 @@ export function FinancesAccountsPanel({
                                 delete next[`c:${cat.id}`];
                                 return next;
                               });
-                              return categoriesQuery.refetch();
+                              return invalidateFinanceQueries(client);
                             })
                             .catch((err) =>
                               setError(
@@ -225,7 +227,7 @@ export function FinancesAccountsPanel({
                       onPress={() => {
                         setBusy(`c:${cat.id}`);
                         void patchFinanceCategory(cat.id, { isArchived: true })
-                          .then(() => categoriesQuery.refetch())
+                          .then(() => invalidateFinanceQueries(client))
                           .catch((err) =>
                             setError(
                               err instanceof Error
@@ -262,7 +264,7 @@ export function FinancesAccountsPanel({
                   void createFinanceCategory({ name, groupId: group.id })
                     .then(() => {
                       setNewCategoryByGroup((d) => ({ ...d, [group.id]: "" }));
-                      return categoriesQuery.refetch();
+                      return invalidateFinanceQueries(client);
                     })
                     .catch((err) =>
                       setError(

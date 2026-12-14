@@ -11,6 +11,8 @@ export type FormBindings = Record<string, BindingValue>;
 
 export type YearFormBindings = {
   year: number;
+  /** Set per form only after verifying the official blank, fields and instructions together. */
+  verifiedSha256?: Record<string, string>;
   /** notes about mapping confidence */
   notes?: string[];
   forms: Record<string, FormBindings>;

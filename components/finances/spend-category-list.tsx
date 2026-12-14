@@ -3,16 +3,18 @@ import Link from "next/link";
 import {
   financesCategoryHref,
   financesGroupHref } from "@/lib/finance/report-period";
-import { formatMoney } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney } from "@/lib/finance/report-policy";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
 
 /** Grouped category rows under the Spend Sankey. */
 export function SpendCategoryList({
-  summary }: {
+  summary, accountId, entityId,
+}: {
   readonly summary: MonthSpendSummary;
+  readonly accountId?: string;
+  readonly entityId?: string;
 }) {
   const groups = summary.groups
-    .filter((g) => g.amount >= 0.0001)
     .slice()
     .sort((a, b) => b.amount - a.amount);
 
@@ -32,7 +34,6 @@ export function SpendCategoryList({
       {groups.map((group) => {
         const cats = summary.categories
           .filter((c) => {
-            if (c.amount < 0.0001) return false;
             if (group.groupId) return c.groupId === group.groupId;
             return c.groupName === group.name && c.groupId == null;
           })
@@ -42,6 +43,7 @@ export function SpendCategoryList({
  <div key={group.groupId ?? `name:${group.name}`} className="flex flex-col gap-2">
             <Link
               href={financesGroupHref({
+                accountId, entityId,
                 year: summary.year,
                 month: summary.month,
                 groupId: group.groupId,
@@ -59,6 +61,7 @@ export function SpendCategoryList({
  {index > 0 ? <div className="mx-4 h-px bg-border" /> : null}
                   <Link
                     href={financesCategoryHref({
+                      accountId, entityId,
                       categoryId: cat.categoryId,
                       year: summary.year,
                       month: summary.month })}

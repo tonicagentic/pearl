@@ -1,6 +1,3 @@
-import { redirect } from "next/navigation";
-
-/** Chart of accounts moved to Settings → Money. */
-export default function FinancesAccountsRedirect() {
-  redirect("/settings/money/chart-of-accounts");
-}
+/** Preserve the same register filters as legacy transaction links. */
+export const instant = false;
+export { default } from "../transactions/page";

@@ -5,10 +5,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { createBill, patchBill } from "@/components/finances/api";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
+import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
 
 const CADENCES = [
   { value: "monthly", label: "Monthly" },
   { value: "weekly", label: "Weekly" },
+  { value: "quarterly", label: "Quarterly" },
   { value: "semi_annual", label: "Semi-annual" },
   { value: "annual", label: "Annual" },
   { value: "one_time", label: "One-time" },
@@ -26,9 +28,7 @@ export function SpendBillsSection({
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState("monthly");
   const [nextDate, setNextDate] = useState("");
-  const [categoryId, setCategoryId] = useState(
-    summary.billCategoryOptions[0]?.id ?? "",
-  );
+  const [categoryId, setCategoryId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -36,8 +36,11 @@ export function SpendBillsSection({
 
   const onAdd = async () => {
     const trimmed = name.trim();
-    const amt = Number(amount);
-    if (!trimmed || !categoryId || !Number.isFinite(amt)) return;
+    const amt = parseDollarInput(amount);
+    if (!trimmed || !categoryId || !amt || !validBillDate(nextDate)) {
+      setError("Enter a name, positive amount, category and a valid date or leave the date blank.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -50,6 +53,7 @@ export function SpendBillsSection({
       });
       setName("");
       setAmount("");
+      setCategoryId("");
       setNextDate("");
       onChanged();
     } catch (err) {
@@ -92,8 +96,8 @@ export function SpendBillsSection({
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-medium text-muted-foreground">Bills</h2>
         <p className="text-sm tabular-nums text-muted-foreground">
-          {summary.billsMonthPaidLabel} paid · {summary.billsMonthlyBurnLabel}
-          /mo planned
+          {summary.billsMonthPaidLabel} paid in {summary.label} · {summary.billsMonthlyBurnLabel}
+          /mo recurring across all accounts
         </p>
       </div>
 
@@ -113,9 +117,9 @@ export function SpendBillsSection({
                 <span className="font-medium">{b.name}</span>
                 <span className="block text-xs text-muted-foreground">
                   {b.groupName} · {b.categoryName}
-                  {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : ""}
+                  {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : " · no due date"}
                 </span>
-                {editingId === b.id ? (
+                {!b.isActive ? <span className="text-xs text-muted-foreground">Archived</span> : editingId === b.id ? (
                   <span className="mt-1 flex items-center gap-2">
                     <input
                       type="date"
@@ -169,7 +173,7 @@ export function SpendBillsSection({
               <span className="shrink-0 text-right tabular-nums">
                 <span className="block font-medium">{b.monthPaidLabel}</span>
                 <span className="block text-xs text-muted-foreground">
-                  of {b.monthlyExpectedLabel}
+                  {b.cadence === "one_time" ? `${b.amountLabel} once` : `${b.monthlyExpectedLabel}/mo`}
                 </span>
               </span>
             </li>
@@ -229,23 +233,18 @@ export function SpendBillsSection({
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
           >
-            {summary.billCategoryOptions.length === 0 ? (
-              <option value="">No categories</option>
-            ) : (
-              summary.billCategoryOptions.map((c) => (
+            <option value="">{summary.billCategoryOptions.length ? "Select a category" : "No categories"}</option>
+            {summary.billCategoryOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>
-              ))
-            )}
+              ))}
           </select>
         </label>
         <Button
           type="button"
           size="sm"
-          disabled={
-            busy || !name.trim() || !categoryId || !Number.isFinite(Number(amount))
-          }
+          disabled={busy}
           onClick={() => void onAdd()}
         >
           {busy ? "Adding…" : "Add bill"}

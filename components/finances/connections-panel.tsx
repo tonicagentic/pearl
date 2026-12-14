@@ -1,25 +1,52 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { usePlaidLink } from "react-plaid-link";
 import { formatDistanceToNow } from "date-fns";
 import { Loader2Icon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
 import {
+  bankFeedState,
   createEntity,
   createLinkToken,
   exchangePlaid,
   fetchAccounts,
   fetchEntities,
+  isBankPending,
   removePlaidItem,
   sandboxLinkBank,
   syncPlaidItem,
+  type ArchivedAccount,
   type BankFeed,
   type FinanceAccount,
   type FinanceEntity,
 } from "@/components/finances/api";
-import { formatFeedCheckedLabel } from "@/lib/finance/plaid-freshness";
+import { formatFeedCheckedLabel, resolveItemSyncedAt } from "@/lib/finance/plaid-freshness";
+
+/** Mount per token: the Plaid hook can retain the previous instance's ready flag. */
+function BankLink({
+  options,
+  onError,
+}: {
+  options: Parameters<typeof usePlaidLink>[0];
+  onError: () => void;
+}) {
+  const { open, ready, error } = usePlaidLink(options);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    if (error) {
+      onError();
+    } else if (ready) {
+      opened.current = true;
+      open();
+    }
+  }, [ready, open, error, onError]);
+  return null;
+}
 
 export function ConnectionsPanel({
   onReconcileAccount,
@@ -30,7 +57,7 @@ export function ConnectionsPanel({
   description,
 }: {
   readonly onReconcileAccount?: (accountId: string) => void;
-  /** Fired after a successful new bank link (not reconnect/remove). */
+  /** Advance onboarding when the connection or its retry succeeds. */
   readonly onLinked?: () => void;
   /** @deprecated Xero removed from Finances connections; ignored. */
   readonly hideXero?: boolean;
@@ -39,11 +66,14 @@ export function ConnectionsPanel({
   readonly description?: string;
 } = {}) {
   void _hideXero;
+  const router = useRouter();
   const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [archived, setArchived] = useState<ArchivedAccount[]>([]);
   const [feeds, setFeeds] = useState<BankFeed[]>([]);
   const [entities, setEntities] = useState<FinanceEntity[]>([]);
   const [youId, setYouId] = useState<string | null>(null);
   const [entityId, setEntityId] = useState("");
+  const [relinkAccountId, setRelinkAccountId] = useState("");
   const [linkToken, setLinkToken] = useState<string | null>(null);
   const [sandbox, setSandbox] = useState(false);
   const [reconnectItemId, setReconnectItemId] = useState<string | null>(null);
@@ -52,11 +82,16 @@ export function ConnectionsPanel({
   const [error, setError] = useState<string | null>(null);
   const [newEntityName, setNewEntityName] = useState("");
 
-  const reload = useCallback(async () => {
-    setError(null);
-    const [acc, ent] = await Promise.all([fetchAccounts(), fetchEntities()]);
+  const showAccounts = useCallback((acc: Awaited<ReturnType<typeof fetchAccounts>>) => {
     setAccounts(acc.accounts);
+    setSandbox(acc.sandbox);
+    setArchived(acc.archivedAccounts ?? []);
     setFeeds(acc.feeds);
+  }, []);
+
+  const reload = useCallback(async () => {
+    const [acc, ent] = await Promise.all([fetchAccounts(), fetchEntities()]);
+    showAccounts(acc);
     setEntities(ent.entities);
     setYouId(ent.youId);
     setEntityId((prev) => {
@@ -67,7 +102,31 @@ export function ConnectionsPanel({
         ent.entities[0];
       return preferred?.id ?? "";
     });
-  }, []);
+  }, [showAccounts]);
+
+  const pending = feeds.some(isBankPending);
+  useEffect(() => {
+    if (!pending || busy || loading) return;
+    let cancelled = false;
+    let attempts = 0;
+    let timer: number;
+    const check = async () => {
+      if (!document.hidden) {
+        try {
+          const result = await fetchAccounts();
+          if (!cancelled) showAccounts(result);
+        } catch {
+          if (!cancelled) setError("Could not check import progress. Retry sync.");
+        }
+      }
+      if (!cancelled && ++attempts < 6) timer = window.setTimeout(check, 5000);
+    };
+    timer = window.setTimeout(check, 5000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pending, busy, loading, showAccounts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,12 +134,6 @@ export function ConnectionsPanel({
       setLoading(true);
       try {
         await reload();
-        const token = await createLinkToken();
-        if (!cancelled) {
-          setSandbox(Boolean(token.sandbox) || token.env === "sandbox");
-          if (token.linkToken) setLinkToken(token.linkToken);
-          if (token.error) setError(token.error);
-        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Could not load connections.");
@@ -99,47 +152,47 @@ export function ConnectionsPanel({
       publicToken: string | null,
       metadata: { institution?: { name?: string | null } | null },
     ) => {
-      if (!publicToken) {
+      setLinkToken(null);
+      if (!publicToken && !reconnectItemId) {
         setError("Plaid did not return a public token.");
+        setBusy(null);
         return;
       }
       if (!entityId && !reconnectItemId) {
         setError("Create or select an entity before linking a bank.");
+        setBusy(null);
         return;
       }
       setBusy("link");
       setError(null);
       try {
-        const wasReconnect = Boolean(reconnectItemId);
-        if (reconnectItemId) {
-          await exchangePlaid({ plaidItemId: reconnectItemId });
-        } else {
-          await exchangePlaid({
-            publicToken,
-            entityId,
-            institutionName: metadata.institution?.name ?? null,
-          });
-        }
+        const result = reconnectItemId
+          ? await exchangePlaid({ plaidItemId: reconnectItemId })
+          : await exchangePlaid({
+              publicToken: publicToken!,
+              entityId,
+              institutionName: metadata.institution?.name ?? null,
+              relinkAccountId: relinkAccountId || undefined,
+            });
+        setFeeds(result.feeds);
+        setRelinkAccountId("");
         setReconnectItemId(null);
         await reload();
-        const token = await createLinkToken();
-        if (token.linkToken) setLinkToken(token.linkToken);
-        if (!wasReconnect) onLinked?.();
+        if (!result.sync.ok) {
+          setError(result.sync.error ?? "Bank linked, but the import failed. Retry sync.");
+        } else {
+          onLinked?.();
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not link bank.");
       } finally {
         setBusy(null);
       }
     },
-    [entityId, reconnectItemId, reload, onLinked],
+    [entityId, reconnectItemId, relinkAccountId, reload, onLinked],
   );
 
-  const { open, ready } = usePlaidLink({
-    token: linkToken,
-    onSuccess,
-  });
-
-  const openLink = useCallback(
+  const startLink = useCallback(
     async (plaidItemId?: string) => {
       setBusy("token");
       setError(null);
@@ -151,35 +204,15 @@ export function ConnectionsPanel({
         }
         setReconnectItemId(plaidItemId ?? null);
         setLinkToken(token.linkToken);
+        setBusy("link");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not start Plaid Link.");
         setBusy(null);
         return;
       }
-      setBusy(null);
     },
     [],
   );
-
-  // Open Link once a freshly requested token is ready.
-  useEffect(() => {
-    if (linkToken && ready && (busy === null || busy === "token") && reconnectItemId !== undefined) {
-      // only auto-open after an explicit openLink that set reconnectItemId path
-    }
-  }, [linkToken, ready, busy, reconnectItemId]);
-
-  const [pendingOpen, setPendingOpen] = useState(false);
-  useEffect(() => {
-    if (pendingOpen && linkToken && ready) {
-      setPendingOpen(false);
-      open();
-    }
-  }, [pendingOpen, linkToken, ready, open]);
-
-  const startLink = async (plaidItemId?: string) => {
-    await openLink(plaidItemId);
-    setPendingOpen(true);
-  };
 
   const onSandboxLink = async () => {
     if (!entityId) {
@@ -189,9 +222,12 @@ export function ConnectionsPanel({
     setBusy("sandbox");
     setError(null);
     try {
-      await sandboxLinkBank(entityId);
+      const result = await sandboxLinkBank(entityId, relinkAccountId || undefined);
+      setFeeds(result.feeds);
+      setRelinkAccountId("");
       await reload();
-      onLinked?.();
+      if (result.sync.ok) onLinked?.();
+      else setError(result.sync.error ?? "Bank linked, but the import failed. Retry sync.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sandbox link failed.");
     } finally {
@@ -203,26 +239,35 @@ export function ConnectionsPanel({
     setBusy(`sync:${id}`);
     setError(null);
     try {
-      await syncPlaidItem(id);
-      await reload();
+      const result = await syncPlaidItem(id);
+      setFeeds(result.feeds);
+      if (result.refreshSkipped) {
+        setError("The bank could not refresh on demand. Pearl imported only the data already available.");
+      }
+      onLinked?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sync failed.");
     } finally {
+      // A failed sync can change the feed to retry or reconnect.
+      await reload().catch(() => setError("Could not reload bank status. Showing last available data."));
       setBusy(null);
     }
   };
 
   const onRemove = async (id: string) => {
-    if (!window.confirm("Remove this bank connection and its imported transactions?")) {
+    if (!window.confirm("Disconnect this bank? Syncing will stop and its accounts will be archived. Transaction history and reports will be kept.")) {
       return;
     }
     setBusy(`remove:${id}`);
     setError(null);
     try {
-      await removePlaidItem(id);
+      const result = await removePlaidItem(id);
       await reload();
+      if (!result.revoked) {
+        setError("Archived in Pearl. Bank access revocation was not confirmed. Check connected apps at your bank.");
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Remove failed.");
+      setError(err instanceof Error ? err.message : "Could not disconnect bank.");
     } finally {
       setBusy(null);
     }
@@ -262,6 +307,26 @@ export function ConnectionsPanel({
 
   return (
     <div className="flex flex-col gap-6">
+      {linkToken ? (
+        <BankLink
+          key={linkToken}
+          options={{
+            token: linkToken,
+            onSuccess,
+            onExit: (err) => {
+              setBusy(null);
+              setLinkToken(null);
+              setReconnectItemId(null);
+              if (err) setError(err.display_message || "Bank connection interrupted. Try again.");
+            },
+          }}
+          onError={() => {
+            setError("Could not open Plaid Link. Try again.");
+            setBusy(null);
+            setLinkToken(null);
+          }}
+        />
+      ) : null}
       {hideHeader ? null : (
         <header>
           <h1 className="text-lg font-semibold">
@@ -289,7 +354,11 @@ export function ConnectionsPanel({
           <select
             className="mt-3 h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm"
             value={entityId}
-            onChange={(e) => setEntityId(e.target.value)}
+            disabled={busy !== null}
+            onChange={(e) => {
+              setEntityId(e.target.value);
+              setRelinkAccountId("");
+            }}
           >
             {entities.map((e) => (
               <option key={e.id} value={e.id}>
@@ -314,6 +383,22 @@ export function ConnectionsPanel({
             </Button>
           </div>
         )}
+        {archived.some((a) => a.entityId === entityId) ? (
+          <label className="mt-3 block text-sm">
+            Restore archived history when linking
+            <select
+              className="mt-1 block h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm"
+              disabled={busy !== null}
+              value={relinkAccountId}
+              onChange={(e) => setRelinkAccountId(e.target.value)}
+            >
+              <option value="">Automatic match</option>
+              {archived.filter((a) => a.entityId === entityId).map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </section>
 
       <section className="rounded-lg border bg-card p-4">
@@ -347,7 +432,7 @@ export function ConnectionsPanel({
           </div>
         </div>
 
-        {feeds.length === 0 ? (
+        {feeds.length === 0 && !error ? (
           <p className="mt-4 text-sm text-muted-foreground">No banks linked yet.</p>
         ) : (
           <ul className="mt-4 divide-y">
@@ -360,41 +445,48 @@ export function ConnectionsPanel({
                   <div className="text-sm font-medium">{feed.institutionName}</div>
                   <div className="text-xs text-muted-foreground">
                     {feed.accountCount} account{feed.accountCount === 1 ? "" : "s"} ·{" "}
-                    {feed.status}
+                    {bankFeedState(feed)}
+                    {feed.newAccountsAvailable ? " · New accounts available" : null}
+                    {feed.reviewCount ? ` · ${feed.reviewCount} import issues to review` : null}
                     {(() => {
                       const checked = formatFeedCheckedLabel(feed, (date) =>
                         formatDistanceToNow(date, { addSuffix: true }),
                       );
-                      return checked ? ` · ${checked}` : "";
+                      const imported = resolveItemSyncedAt(feed);
+                      return ` · ${checked ? `Bank ${checked}` : "Bank check unknown"} · ${
+                        imported ? `Pearl last imported ${formatDistanceToNow(imported, { addSuffix: true })}` : "No import recorded"
+                      }`;
                     })()}
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {feed.status === "login_required" ? (
+                  {(bankFeedState(feed) === "Reconnect required" || feed.newAccountsAvailable) && (
                     <Button
                       size="xs"
                       variant="outline"
-                      disabled={busy !== null}
+                      disabled={busy !== null || bankFeedState(feed) === "Importing"}
                       onClick={() => void startLink(feed.id)}
                     >
-                      Reconnect
+                      {bankFeedState(feed) === "Reconnect required" ? "Reconnect" : "Choose accounts"}
                     </Button>
-                  ) : null}
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => void onSync(feed.id)}
-                  >
-                    {busy === `sync:${feed.id}` ? "Syncing…" : "Sync"}
-                  </Button>
+                  )}
+                  {bankFeedState(feed) !== "Reconnect required" && (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={busy !== null || bankFeedState(feed) === "Importing"}
+                      onClick={() => void onSync(feed.id)}
+                    >
+                      {busy === `sync:${feed.id}` ? "Syncing…" : bankFeedState(feed) === "Update failed" ? "Retry sync" : "Sync"}
+                    </Button>
+                  )}
                   <Button
                     size="xs"
                     variant="ghost"
                     disabled={busy !== null}
                     onClick={() => void onRemove(feed.id)}
                   >
-                    Remove
+                    Disconnect
                   </Button>
                 </div>
               </li>
@@ -405,8 +497,8 @@ export function ConnectionsPanel({
 
       <section className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-medium">Accounts</h2>
-        {accounts.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No accounts yet.</p>
+        {accounts.length === 0 && !error ? (
+          <p className="mt-2 text-sm text-muted-foreground">No active accounts.</p>
         ) : (
           <ul className="mt-3 divide-y">
             {accounts.map((a) => (
@@ -418,25 +510,24 @@ export function ConnectionsPanel({
                   <div className="text-sm font-medium">{a.name}</div>
                   <div className="text-xs text-muted-foreground">
                     {a.institutionName ?? a.sourceLabel} · {a.entityName}
-                    {a.needsReconcile
-                      ? ` · ${a.unclearedCount} uncleared`
+                    {a.unclearedCount > 0
+                      ? ` · ${a.unclearedCount} to review`
                       : ""}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <div className="text-right text-sm tabular-nums">
                     <div>{a.balanceLabel}</div>
-                    <div className="text-xs text-muted-foreground">
-                      books {a.booksBalanceLabel}
-                    </div>
                   </div>
-                  {a.needsReconcile ? (
+                  {a.unclearedCount > 0 ? (
                     <Button
                       size="xs"
                       variant="outline"
-                      onClick={() => onReconcileAccount?.(a.id)}
+                      onClick={() => onReconcileAccount
+                        ? onReconcileAccount(a.id)
+                        : router.push(`/finances?tab=review&accountId=${encodeURIComponent(a.id)}`)}
                     >
-                      Reconcile
+                      Review
                     </Button>
                   ) : null}
                 </div>
@@ -444,8 +535,17 @@ export function ConnectionsPanel({
             ))}
           </ul>
         )}
+        {archived.length > 0 ? (
+          <div className="mt-4 border-t pt-3 text-sm">
+            <h3 className="font-medium">Archived accounts · history only</h3>
+            {archived.map((a) => (
+              <Link key={a.id} className="mt-2 block underline" href={`/finances?tab=accounts&accountId=${encodeURIComponent(a.id)}`}>
+                {a.name} · {a.entityName}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </section>
-
     </div>
   );
 }

@@ -2,41 +2,78 @@ import type {
   Bracket,
   BracketStateTables,
   FilingStatus,
-  FlatStateTables,
+  TaxCharacter,
   YearTaxTables,
 } from "./types";
+import type { TaxPlanning } from "./planning-types";
 
-/** Approximate IRS/FTB/CO/NY tables for planning — replace with official pubs each year. */
-export function defaultTablesForYear(year: number): YearTaxTables {
-  if (year >= 2026) return tables2026();
-  return tables2025();
+export function hasPlanningRates(year: number): year is 2025 | 2026 {
+  return year === 2025 || year === 2026;
 }
 
-function caTables(): BracketStateTables {
+/** Sources for the modeled parameters, not certification of a return or penalty calculation. */
+export function planningSources(year: number): TaxPlanning["sources"] {
+  if (!hasPlanningRates(year)) return [];
+  const ny = `https://www.tax.ny.gov/pdf/${year}/inc/it2105i_${year}.pdf`;
+  const co = year === 2025 ? "DR0104EP_2025" : "DR_0104EP_2026";
+  return [
+    { jurisdiction: "federal", label: `${year} IRS Form 1040-ES`, url: `https://www.irs.gov/pub/irs-prior/f1040es--${year}.pdf` },
+    { jurisdiction: "federal", label: "IRS Rev. Proc. 2025-32 (including revised 2025 deductions)", url: "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf" },
+    ...(year === 2025 ? [{ jurisdiction: "federal" as const, label: "IRS Rev. Proc. 2024-40", url: "https://www.irs.gov/pub/irs-drop/rp-24-40.pdf" }] : []),
+    { jurisdiction: "federal", label: `${year} IRS Schedule SE`, url: year === 2025 ? "https://www.irs.gov/pub/irs-prior/f1040sse--2025.pdf" : "https://www.irs.gov/pub/irs-pdf/f1040sse.pdf" },
+    { jurisdiction: "CA", label: `${year} FTB Form 540-ES`, url: `https://www.ftb.ca.gov/forms/${year}/${year}-540-es-instructions.pdf` },
+    { jurisdiction: "CA", label: `${year} FTB resident rates`, url: `https://www.ftb.ca.gov/forms/${year}/${year}-540-tax-rate-schedules.pdf` },
+    { jurisdiction: "CA", label: `${year} FTB deduction and exemption`, url: `https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/${year}/10.html` },
+    { jurisdiction: "CO", label: `${year} Colorado DR 0104EP`, url: `https://tax.colorado.gov/sites/default/files/documents/${co}.pdf` },
+    { jurisdiction: "NY", label: `${year} NY IT-2105-I`, url: ny },
+    { jurisdiction: "NYC", label: `${year} NYC resident rates (IT-2105-I)`, url: ny },
+  ];
+}
+
+function schedule(bounds: number[], rates: number[], bases?: number[]): Bracket[] {
+  return rates.map((rate, i) => ({ upTo: bounds[i] ?? null, rate, baseTax: bases?.[i] }));
+}
+
+function caTables(year: 2025 | 2026): BracketStateTables {
+  const rates = [0.01, 0.02, 0.04, 0.06, 0.08, 0.093, 0.103, 0.113, 0.123];
+  const single = year === 2025
+    ? [11079, 26264, 41452, 57542, 72724, 371479, 445771, 742953]
+    : [11456, 27157, 42861, 59498, 75197, 384109, 460927, 768213];
+  const hoh = year === 2025
+    ? [22173, 52530, 67716, 83805, 98990, 505208, 606251, 1010417]
+    : [22927, 54316, 70018, 86654, 102356, 522385, 626864, 1044771];
+  const deduction = year === 2025 ? 5706 : 5900;
   return {
     standardDeduction: {
-      single: 5540,
-      mfs: 5540,
-      mfj: 11080,
-      hoh: 11080,
+      single: deduction, mfs: deduction, mfj: deduction * 2, hoh: deduction * 2,
     },
     brackets: {
-      single: caSingleBrackets(),
-      mfs: caSingleBrackets(),
-      mfj: caMfjBrackets(),
-      hoh: caHohBrackets(),
+      single: schedule(single, rates),
+      mfs: schedule(single, rates),
+      mfj: schedule(single.map(n => n * 2), rates),
+      hoh: schedule(hoh, rates),
     },
     mentalHealthRate: 0.01,
     mentalHealthThreshold: 1000000,
   };
 }
 
-function coTables(): FlatStateTables {
-  // Colorado flat rate (planning approx; confirm via tax:refresh-rates)
-  return { flatRate: 0.044 };
-}
-
-function nyTables(): BracketStateTables {
+function nyTables(year: 2025 | 2026): BracketStateTables {
+  const rates = [
+    ...(year === 2025 ? [0.04, 0.045, 0.0525, 0.055, 0.06] : [0.039, 0.044, 0.0515, 0.054, 0.059]),
+    0.0685, 0.0965, 0.103, 0.109,
+  ];
+  const single = [8500, 11700, 13900, 80650, 215400, 1077550, 5000000, 25000000];
+  // IT-201-I (2025) p. 33 and IT-2105-I (2026) p. 10.
+  const singleBases = year === 2025
+    ? [0, 340, 484, 600, 4271, 12356, 71413, 449929, 2509929]
+    : [0, 332, 473, 586, 4191, 12141, 71198, 449714, 2509714];
+  const jointBases = year === 2025
+    ? [0, 686, 976, 1202, 8553, 18252, 143754, 418263, 2478263]
+    : [0, 669, 953, 1174, 8391, 17928, 143430, 417939, 2477939];
+  const headBases = year === 2025
+    ? [0, 512, 730, 901, 5672, 15371, 107651, 434163, 2494163]
+    : [0, 499, 712, 879, 5564, 15101, 107381, 433894, 2493894];
   return {
     standardDeduction: {
       single: 8000,
@@ -45,16 +82,16 @@ function nyTables(): BracketStateTables {
       hoh: 11200,
     },
     brackets: {
-      single: nySingleBrackets(),
-      mfs: nySingleBrackets(),
-      mfj: nyMfjBrackets(),
-      hoh: nyHohBrackets(),
+      single: schedule(single, rates, singleBases),
+      mfs: schedule(single, rates, singleBases),
+      mfj: schedule([17150, 23600, 27900, 161550, 323200, 2155350, 5000000, 25000000], rates, jointBases),
+      hoh: schedule([12800, 17650, 20900, 107650, 269300, 1616450, 5000000, 25000000], rates, headBases),
     },
   };
 }
 
 function nycTables(): BracketStateTables {
-  // NYC resident tax — approximate brackets for planning
+  const rates = [0.03078, 0.03762, 0.03819, 0.03876];
   return {
     standardDeduction: {
       single: 0,
@@ -63,45 +100,31 @@ function nycTables(): BracketStateTables {
       hoh: 0,
     },
     brackets: {
-      single: [
-        { upTo: 12000, rate: 0.03078 },
-        { upTo: 25000, rate: 0.03762 },
-        { upTo: 50000, rate: 0.03819 },
-        { upTo: null, rate: 0.03876 },
-      ],
-      mfs: [
-        { upTo: 12000, rate: 0.03078 },
-        { upTo: 25000, rate: 0.03762 },
-        { upTo: 50000, rate: 0.03819 },
-        { upTo: null, rate: 0.03876 },
-      ],
-      mfj: [
-        { upTo: 21600, rate: 0.03078 },
-        { upTo: 45000, rate: 0.03762 },
-        { upTo: 90000, rate: 0.03819 },
-        { upTo: null, rate: 0.03876 },
-      ],
-      hoh: [
-        { upTo: 14400, rate: 0.03078 },
-        { upTo: 30000, rate: 0.03762 },
-        { upTo: 60000, rate: 0.03819 },
-        { upTo: null, rate: 0.03876 },
-      ],
+      single: schedule([12000, 25000, 50000], rates, [0, 369, 858, 1813]),
+      mfs: schedule([12000, 25000, 50000], rates, [0, 369, 858, 1813]),
+      mfj: schedule([21600, 45000, 90000], rates, [0, 665, 1545, 3264]),
+      hoh: schedule([14400, 30000, 60000], rates, [0, 443, 1030, 2176]),
     },
   };
 }
 
-function tables2025(): YearTaxTables {
-  const ca = caTables();
+export function defaultTablesForYear(year: number): YearTaxTables {
+  if (!hasPlanningRates(year)) throw new RangeError(`No reviewed planning rates for ${year}.`);
+  const ca = caTables(year);
+  const ordinary = [0.1, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37];
+  const gains = [0, 0.15, 0.2];
   return {
+    year,
     federal: {
-      standardDeduction: {
-        single: 15000,
-        mfs: 15000,
-        mfj: 30000,
-        hoh: 22500,
-      },
-      brackets: {
+      standardDeduction: year === 2025
+        ? {single: 15750, mfs: 15750, mfj: 31500, hoh: 23625}
+        : {single: 16100, mfs: 16100, mfj: 32200, hoh: 24150},
+      brackets: year === 2026 ? {
+        single: schedule([12400, 50400, 105700, 201775, 256225, 640600], ordinary),
+        mfs: schedule([12400, 50400, 105700, 201775, 256225, 384350], ordinary),
+        mfj: schedule([24800, 100800, 211400, 403550, 512450, 768700], ordinary),
+        hoh: schedule([17700, 67450, 105700, 201750, 256200, 640600], ordinary),
+      } : {
         single: [
           { upTo: 11925, rate: 0.1 },
           { upTo: 48475, rate: 0.12 },
@@ -117,7 +140,7 @@ function tables2025(): YearTaxTables {
           { upTo: 103350, rate: 0.22 },
           { upTo: 197300, rate: 0.24 },
           { upTo: 250525, rate: 0.32 },
-          { upTo: 313175, rate: 0.35 },
+          { upTo: 375800, rate: 0.35 },
           { upTo: null, rate: 0.37 },
         ],
         mfj: [
@@ -139,15 +162,20 @@ function tables2025(): YearTaxTables {
           { upTo: null, rate: 0.37 },
         ],
       },
-      ltcgBrackets: {
+      ltcgBrackets: year === 2026 ? {
+        single: schedule([49450, 545500], gains),
+        mfs: schedule([49450, 306850], gains),
+        mfj: schedule([98900, 613700], gains),
+        hoh: schedule([66200, 579600], gains),
+      } : {
         single: [
           { upTo: 48350, rate: 0 },
           { upTo: 533400, rate: 0.15 },
           { upTo: null, rate: 0.2 },
         ],
         mfs: [
-          { upTo: 24175, rate: 0 },
-          { upTo: 266700, rate: 0.15 },
+          { upTo: 48350, rate: 0 },
+          { upTo: 300000, rate: 0.15 },
           { upTo: null, rate: 0.2 },
         ],
         mfj: [
@@ -161,7 +189,11 @@ function tables2025(): YearTaxTables {
           { upTo: null, rate: 0.2 },
         ],
       },
-      qbi: {
+      qbi: year === 2026 ? {
+        rate: 0.2,
+        threshold: { single: 201750, mfs: 201775, mfj: 403500, hoh: 201750 },
+        phaseoutWidth: { single: 75000, mfs: 75000, mfj: 150000, hoh: 75000 },
+      } : {
         rate: 0.2,
         threshold: { single: 197300, mfs: 197300, mfj: 394600, hoh: 197300 },
         phaseoutWidth: { single: 50000, mfs: 50000, mfj: 100000, hoh: 50000 },
@@ -182,14 +214,14 @@ function tables2025(): YearTaxTables {
     ca,
     states: {
       CA: ca,
-      CO: coTables(),
-      NY: nyTables(),
+      CO: { flatRate: 0.044 },
+      NY: nyTables(year),
     },
     localities: {
       NYC: nycTables(),
     },
     se: {
-      ssWageBase: 176100,
+      ssWageBase: year === 2025 ? 176100 : 184500,
       ssRate: 0.124,
       medicareRate: 0.029,
       addlMedicareRate: 0.009,
@@ -202,200 +234,29 @@ function tables2025(): YearTaxTables {
   };
 }
 
-function tables2026(): YearTaxTables {
-  const t = tables2025();
-  t.federal.standardDeduction = {
-    single: 15750,
-    mfs: 15750,
-    mfj: 31500,
-    hoh: 23625,
-  };
-  t.se.ssWageBase = 184500;
-  t.federal.qbi.threshold = {
-    single: 201975,
-    mfs: 201975,
-    mfj: 403950,
-    hoh: 201975,
-  };
-  return t;
-}
-
-function caSingleBrackets(): Bracket[] {
-  return [
-    { upTo: 10756, rate: 0.01 },
-    { upTo: 25499, rate: 0.02 },
-    { upTo: 40245, rate: 0.04 },
-    { upTo: 55866, rate: 0.06 },
-    { upTo: 70606, rate: 0.08 },
-    { upTo: 360659, rate: 0.093 },
-    { upTo: 432787, rate: 0.103 },
-    { upTo: 721314, rate: 0.113 },
-    { upTo: null, rate: 0.123 },
-  ];
-}
-
-function caMfjBrackets(): Bracket[] {
-  return [
-    { upTo: 21512, rate: 0.01 },
-    { upTo: 50998, rate: 0.02 },
-    { upTo: 80490, rate: 0.04 },
-    { upTo: 111732, rate: 0.06 },
-    { upTo: 141212, rate: 0.08 },
-    { upTo: 721318, rate: 0.093 },
-    { upTo: 865574, rate: 0.103 },
-    { upTo: 1442628, rate: 0.113 },
-    { upTo: null, rate: 0.123 },
-  ];
-}
-
-function caHohBrackets(): Bracket[] {
-  return [
-    { upTo: 21527, rate: 0.01 },
-    { upTo: 51000, rate: 0.02 },
-    { upTo: 65750, rate: 0.04 },
-    { upTo: 81400, rate: 0.06 },
-    { upTo: 96550, rate: 0.08 },
-    { upTo: 490985, rate: 0.093 },
-    { upTo: 589185, rate: 0.103 },
-    { upTo: 981785, rate: 0.113 },
-    { upTo: null, rate: 0.123 },
-  ];
-}
-
-function nySingleBrackets(): Bracket[] {
-  return [
-    { upTo: 8500, rate: 0.04 },
-    { upTo: 11700, rate: 0.045 },
-    { upTo: 13900, rate: 0.0525 },
-    { upTo: 80650, rate: 0.055 },
-    { upTo: 215400, rate: 0.06 },
-    { upTo: 1077550, rate: 0.0685 },
-    { upTo: 5000000, rate: 0.0965 },
-    { upTo: 25000000, rate: 0.103 },
-    { upTo: null, rate: 0.109 },
-  ];
-}
-
-function nyMfjBrackets(): Bracket[] {
-  return [
-    { upTo: 17150, rate: 0.04 },
-    { upTo: 23600, rate: 0.045 },
-    { upTo: 27900, rate: 0.0525 },
-    { upTo: 161550, rate: 0.055 },
-    { upTo: 323200, rate: 0.06 },
-    { upTo: 2155350, rate: 0.0685 },
-    { upTo: 5000000, rate: 0.0965 },
-    { upTo: 25000000, rate: 0.103 },
-    { upTo: null, rate: 0.109 },
-  ];
-}
-
-function nyHohBrackets(): Bracket[] {
-  return [
-    { upTo: 12800, rate: 0.04 },
-    { upTo: 17650, rate: 0.045 },
-    { upTo: 20900, rate: 0.0525 },
-    { upTo: 107650, rate: 0.055 },
-    { upTo: 269300, rate: 0.06 },
-    { upTo: 1616450, rate: 0.0685 },
-    { upTo: 5000000, rate: 0.0965 },
-    { upTo: 25000000, rate: 0.103 },
-    { upTo: null, rate: 0.109 },
-  ];
-}
-
+/** Legacy rows lack reliable provenance; never mix unreviewed scalars into the planning tables. */
 export function parseTablesJson(
-  raw: string | null | undefined,
+  _raw: string | null | undefined,
   year: number,
-  fallback: {
-    standardDeduction: number;
-    ssWageBase: number;
-    seSocialSecurityRate: number;
-    seMedicareRate: number;
-    federalBracketsJson: string;
-    caBracketsJson: string;
-    caMentalHealthRate: number;
-    caMentalHealthThreshold: number;
-    qbiSimpleRate: number;
-  },
+  _fallback: unknown,
 ): YearTaxTables {
-  const base = defaultTablesForYear(year);
-  if (raw && raw !== "{}") {
-    try {
-      const parsed = JSON.parse(raw) as Partial<YearTaxTables> & {
-        ca?: BracketStateTables;
-      };
-      return normalizeTables(deepMergeTables(base, parsed));
-    } catch {
-      /* fall through */
-    }
-  }
-  try {
-    const fed = JSON.parse(fallback.federalBracketsJson) as Bracket[];
-    const ca = JSON.parse(fallback.caBracketsJson) as Bracket[];
-    base.federal.brackets.single = fed;
-    base.ca.brackets.single = ca;
-    base.states.CA.brackets.single = ca;
-  } catch {
-    /* keep defaults */
-  }
-  base.federal.standardDeduction.single = fallback.standardDeduction;
-  base.se.ssWageBase = fallback.ssWageBase;
-  base.se.ssRate = fallback.seSocialSecurityRate;
-  base.se.medicareRate = fallback.seMedicareRate;
-  base.ca.mentalHealthRate = fallback.caMentalHealthRate;
-  base.ca.mentalHealthThreshold = fallback.caMentalHealthThreshold;
-  base.states.CA.mentalHealthRate = fallback.caMentalHealthRate;
-  base.states.CA.mentalHealthThreshold = fallback.caMentalHealthThreshold;
-  base.federal.qbi.rate = fallback.qbiSimpleRate;
-  return normalizeTables(base);
+  return defaultTablesForYear(year);
 }
 
-/** Ensure states/localities present and ca mirrors states.CA. */
 export function normalizeTables(tables: YearTaxTables): YearTaxTables {
-  const defaults = defaultTablesForYear(2025);
-  const ca = tables.states?.CA ?? tables.ca ?? defaults.states.CA;
-  return {
-    ...tables,
-    ca,
-    states: {
-      CA: ca,
-      CO: tables.states?.CO ?? defaults.states.CO,
-      NY: tables.states?.NY ?? defaults.states.NY,
-    },
-    localities: {
-      NYC: tables.localities?.NYC ?? defaults.localities.NYC,
-    },
-  };
+  if (!tables.states?.CA || !tables.states.CO || !tables.states.NY || !tables.localities?.NYC)
+    throw new Error("Incomplete rate tables");
+  return { ...tables, ca: tables.states.CA };
 }
 
-function deepMergeTables(
-  base: YearTaxTables,
-  patch: Partial<YearTaxTables>,
-): YearTaxTables {
-  return {
-    ...base,
-    ...patch,
-    federal: { ...base.federal, ...(patch.federal ?? {}) },
-    ca: { ...base.ca, ...(patch.ca ?? {}) },
-    states: {
-      CA: { ...base.states.CA, ...(patch.states?.CA ?? patch.ca ?? {}) },
-      CO: { ...base.states.CO, ...(patch.states?.CO ?? {}) },
-      NY: { ...base.states.NY, ...(patch.states?.NY ?? {}) },
-    },
-    localities: {
-      NYC: { ...base.localities.NYC, ...(patch.localities?.NYC ?? {}) },
-    },
-    se: { ...base.se, ...(patch.se ?? {}) },
-    safeHarbor: { ...base.safeHarbor, ...(patch.safeHarbor ?? {}) },
-  };
-}
+const characters: TaxCharacter[] = ["w2_wages", "schedule_c", "k1_ordinary", "k1_qbi", "rental", "interest", "ordinary_dividends", "qualified_dividend", "ltcg", "stcg", "tax_exempt"];
 
 export function formTypeToCharacter(
   formType: string,
   taxCharacter?: string | null,
-): import("./types").TaxCharacter {
-  if (taxCharacter) return taxCharacter as import("./types").TaxCharacter;
+): TaxCharacter {
+  if (taxCharacter && characters.includes(taxCharacter as TaxCharacter)) return taxCharacter as TaxCharacter;
+  if (taxCharacter) throw new Error("Unrecognized tax character.");
   switch (formType) {
     case "w2":
       return "w2_wages";
@@ -405,16 +266,19 @@ export function formTypeToCharacter(
       return "k1_ordinary";
     case "schedule_e":
       return "rental";
-    case "investments":
-      return "ordinary_dividends";
     default:
-      return "schedule_c";
+      throw new Error("Specify the income type for this activity.");
   }
 }
 
-export function statusOrSingle(
+export function parseFilingStatus(
   status: string | null | undefined,
-): FilingStatus {
-  if (status === "mfj" || status === "mfs" || status === "hoh") return status;
-  return "single";
+): FilingStatus | null {
+  if (status === "single" || status === "mfj" || status === "mfs" || status === "hoh") return status;
+  return null;
+}
+
+/** @deprecated Only use for display controls, never to prepare an estimate. */
+export function statusOrSingle(status: string | null | undefined): FilingStatus {
+  return parseFilingStatus(status) ?? "single";
 }

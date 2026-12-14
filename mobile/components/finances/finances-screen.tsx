@@ -34,7 +34,7 @@ export function FinancesScreen({
         icon: EllipsisIcon,
         items: [
           {
-            label: "Reconcile",
+            label: "Review & statements",
             systemImage: "checkmark.circle",
             onPress: () => openFinance("/finances/reconcile"),
           },

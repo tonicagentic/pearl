@@ -23,7 +23,9 @@ export type StateComputeContext = {
   estimatedPaymentsLocal: number;
   withholdingState: number;
   withholdingLocal: number;
-  safeHarborMultiplier: number;
+  priorYearAgi?: number | null;
+  otherPaymentsState: number;
+  otherPaymentsLocal: number;
   residentLocality: string | null;
 };
 

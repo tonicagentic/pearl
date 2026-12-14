@@ -1,4 +1,4 @@
-import { moneyNum } from "./money";
+import { inboxWhere, postedRunningBalances, spendWhere } from "./report-policy";
 import { prisma, type ModelRow, type WhereInput } from "./prisma";
 import {
   resolveStatus,
@@ -20,6 +20,8 @@ export type TransactionListFilters = {
   categoryIds?: string[];
   tripId?: string;
   inboxOnly?: boolean;
+  /** Explicit Spend drilldown only; normal registers must retain pending rows. */
+  spendOnly?: boolean;
   q?: string;
   from?: Date;
   to?: Date;
@@ -29,7 +31,7 @@ export type TransactionListFilters = {
 };
 
 export type TransactionListItem = ModelRow<"transaction"> & {
-  account: Pick<ModelRow<"account">, "id" | "name" | "type">;
+  account: Pick<ModelRow<"account">, "id" | "name" | "type" | "currency">;
   counterpartyAccount: Pick<
     ModelRow<"account">,
     "id" | "name" | "type"
@@ -54,23 +56,15 @@ async function computeAccountRunningBalances(
   const [account, rows] = await Promise.all([
     prisma.account.findUnique({
       where: { id: accountId },
-      select: { balance: true },
+      select: { balance: true, type: true },
     }),
     prisma.transaction.findMany({
       where: { accountId },
-      select: { id: true, date: true, amount: true },
-      orderBy: [{ date: "asc" }, { id: "asc" }],
+      select: { id: true, amount: true, pending: true },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
     }),
   ]);
-  const tipBalance = moneyNum(account?.balance);
-  const sum = rows.reduce((s, r) => s + moneyNum(r.amount), 0);
-  let running = tipBalance - sum;
-  const map = new Map<string, number>();
-  for (const r of rows) {
-    running += moneyNum(r.amount);
-    map.set(r.id, running);
-  }
-  return map;
+  return account ? postedRunningBalances(account, rows) : new Map();
 }
 
 function decodeCursor(cursor?: string): { date: Date; id: string } | null {
@@ -94,7 +88,7 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
 
   if (filters.accountId) where.accountId = filters.accountId;
   if (filters.entityId) where.entityId = filters.entityId;
-  if (filters.categoryIds?.length) {
+  if (filters.categoryIds) {
     where.categoryId = { in: filters.categoryIds };
   } else if (filters.categoryId) {
     where.categoryId = filters.categoryId;
@@ -109,31 +103,26 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
     if (filters.from) where.date.gte = filters.from;
     if (filters.to) where.date.lt = filters.to;
   }
-  if (filters.inboxOnly) {
-    const inbox = await prisma.category.findUnique({
-      where: { slug: "uncategorized" },
-      select: { id: true },
-    });
-    where.OR = [{ categoryId: null }, ...(inbox ? [{ categoryId: inbox.id }] : [])];
-  }
+  const conditions: WhereInput[] = [];
+  if (filters.spendOnly) conditions.push(spendWhere(filters.inboxOnly));
+  else if (filters.inboxOnly) conditions.push(inboxWhere);
 
   if (cursor) {
-    where.AND = [
-      {
-        OR: [
-          { date: { lt: cursor.date } },
-          { date: cursor.date, id: { lt: cursor.id } },
-        ],
-      },
-    ];
+    conditions.push({
+      OR: [
+        { date: { lt: cursor.date } },
+        { date: cursor.date, id: { lt: cursor.id } },
+      ],
+    });
   }
+  if (conditions.length) where.AND = conditions;
 
   const rows = await prisma.transaction.findMany({
     where,
     orderBy: [{ date: "desc" }, { id: "desc" }],
     take: limit + 1,
     include: {
-      account: { select: { id: true, name: true, type: true } },
+      account: { select: { id: true, name: true, type: true, currency: true } },
       counterpartyAccount: { select: { id: true, name: true, type: true } },
       category: {
         select: {
@@ -171,22 +160,13 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
 }
 
 export async function countInbox() {
-  const inbox = await prisma.category.findUnique({
-    where: { slug: "uncategorized" },
-    select: { id: true },
-  });
-  return prisma.transaction.count({
-    where: {
-      OR: [{ categoryId: null }, ...(inbox ? [{ categoryId: inbox.id }] : [])],
-    },
-  });
+  return prisma.transaction.count({ where: inboxWhere });
 }
 
 export async function getRegisterFilterOptions() {
   const [accounts, entities, categories, bills] = await Promise.all([
     prisma.account.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, type: true, entityId: true, entity: { select: { name: true } } },
+      select: { id: true, name: true, type: true, isActive: true, currency: true, entityId: true, entity: { select: { name: true } } },
       orderBy: [{ entity: { name: "asc" } }, { name: "asc" }],
     }),
     prisma.entity.findMany({
@@ -229,6 +209,7 @@ export type RegisterLedgerRow = {
   entityId: string;
   accountName: string;
   accountType: string;
+  currency: string;
   categoryName: string | null;
   categorySlug: string | null;
   tripName: string | null;
@@ -248,10 +229,9 @@ export async function listLedgerForRegister(): Promise<{
       select: { id: true },
     }),
     prisma.transaction.findMany({
-      where: { account: { isActive: true } },
       orderBy: [{ date: "desc" }, { id: "desc" }],
       include: {
-        account: { select: { id: true, name: true, type: true, balance: true } },
+        account: { select: { id: true, name: true, type: true, currency: true, balance: true } },
         category: { select: { id: true, name: true, slug: true } },
         trip: { select: { id: true, name: true } },
       },
@@ -267,18 +247,9 @@ export async function listLedgerForRegister(): Promise<{
   }
 
   const balanceAfterById = new Map<string, number>();
-  for (const [, accountRows] of byAccount) {
-    const tipBalance = accountRows[0]?.account.balance ?? 0;
-    const sum = accountRows.reduce((s, r) => s + r.amount, 0);
-    let running = tipBalance - sum;
-    const chronological = [...accountRows].sort((a, b) => {
-      const d = a.date.getTime() - b.date.getTime();
-      if (d !== 0) return d;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-    for (const r of chronological) {
-      running += r.amount;
-      balanceAfterById.set(r.id, running);
+  for (const accountRows of byAccount.values()) {
+    for (const [id, balance] of postedRunningBalances(accountRows[0]!.account, accountRows)) {
+      balanceAfterById.set(id, balance);
     }
   }
 
@@ -298,6 +269,7 @@ export async function listLedgerForRegister(): Promise<{
     entityId: r.entityId,
     accountName: r.account.name,
     accountType: r.account.type,
+    currency: r.account.currency,
     categoryName: r.category?.name ?? null,
     categorySlug: r.category?.slug ?? null,
     tripName: r.trip?.name ?? null,

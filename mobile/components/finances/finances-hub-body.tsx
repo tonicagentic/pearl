@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
@@ -30,6 +30,9 @@ import {
   type BankFeed,
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { useBankProgress } from "@/src/use-bank-progress";
+import { bankSummary } from "@/src/bank-progress";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import {
   queryErrorMessage,
   queryKeys,
@@ -67,12 +70,14 @@ export function FinancesHubBody({
 } = {}) {
   const now = useMemo(() => currentYearMonth(), []);
   const { offline } = useNetworkStatus();
+  const queryClient = useQueryClient();
   const openFinance = useFinancePush();
   const params = useLocalSearchParams<{
     tab?: string | string[];
     from?: string | string[];
     to?: string | string[];
     accountId?: string | string[];
+    entityId?: string | string[];
     year?: string | string[];
     month?: string | string[];
   }>();
@@ -80,7 +85,8 @@ export function FinancesHubBody({
     ["taxes", "tax", "income"].includes(paramOne(params.tab) ?? "") ? "taxes" : initialTab,
   );
   const [syncing, setSyncing] = useState(false);
-  const [syncFailed, setSyncFailed] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
   const appliedDeepLink = useRef(false);
   const openSyncAtRef = useRef(0);
   const backgroundColor = useCSSVariable("--color-background") as
@@ -94,9 +100,10 @@ export function FinancesHubBody({
     const from = paramOne(params.from);
     const to = paramOne(params.to);
     const accountId = paramOne(params.accountId);
+    const entityId = paramOne(params.entityId);
     const yearParam = paramOne(params.year);
     const monthParam = paramOne(params.month);
-    if (!tabParam && !from && !to && !accountId) return;
+    if (!tabParam && !from && !to && !accountId && !entityId) return;
     appliedDeepLink.current = true;
 
     if (tabParam === "taxes" || tabParam === "tax" || tabParam === "income") {
@@ -106,7 +113,7 @@ export function FinancesHubBody({
       openFinance("/finances/bills");
       return;
     }
-    if (tabParam === "reconcile") {
+    if (tabParam === "reconcile" || tabParam === "review") {
       openFinance("/finances/reconcile", accountId);
       return;
     }
@@ -115,14 +122,15 @@ export function FinancesHubBody({
       if (yearParam) qs.set("year", yearParam);
       if (monthParam) qs.set("month", monthParam);
       const query = qs.toString();
-      openFinance(`/finances/spend${query ? `?${query}` : ""}`, accountId);
+      openFinance(`/finances/spend${query ? `?${query}` : ""}`, accountId, entityId);
       return;
     }
-    if (tabParam === "accounts" || from || to || accountId) {
+    if (tabParam === "accounts" || from || to || accountId || entityId) {
       const qs = new URLSearchParams();
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
       if (accountId) qs.set("accountId", accountId);
+      if (entityId) qs.set("entityId", entityId);
       if (yearParam) qs.set("year", yearParam);
       if (monthParam) qs.set("month", monthParam);
       const query = qs.toString();
@@ -138,6 +146,9 @@ export function FinancesHubBody({
   const accounts = useMemo(() => accountsQuery.data?.accounts ?? [], [accountsQuery.data]);
   const feeds = useMemo(() => accountsQuery.data?.feeds ?? [], [accountsQuery.data]);
   const effectiveHasFeeds = accountsQuery.data ? feeds.length > 0 : null;
+  const hasLedger = effectiveHasFeeds !== false || accounts.length > 0 ||
+    !!accountsQuery.data?.archivedAccounts?.length;
+  useBankProgress(feeds, offline || onboarding);
   const freshness = useMemo(() => feeds.length ? buildPlaidFeedsFreshness(feeds) : null, [feeds]);
 
   // Fetch current-month spend summary and recent transactions in parallel with
@@ -151,7 +162,7 @@ export function FinancesHubBody({
       }),
     placeholderData: keepPreviousData,
     staleTime: FINANCES_STALE_MS,
-    enabled: tab === "overview" && effectiveHasFeeds !== false,
+    enabled: tab === "overview" && hasLedger,
   });
 
   const recentTxnsQuery = useQuery({
@@ -160,7 +171,7 @@ export function FinancesHubBody({
       fetchFinancesTransactions(new URLSearchParams(RECENT_TXNS_PARAMS)),
     placeholderData: keepPreviousData,
     staleTime: FINANCES_STALE_MS,
-    enabled: tab === "overview" && effectiveHasFeeds !== false,
+    enabled: tab === "overview" && hasLedger,
   });
 
   const scheduleOpenSync = useCallback(
@@ -170,37 +181,33 @@ export function FinancesHubBody({
       if (nowMs - openSyncAtRef.current < PLAID_OPEN_SYNC_DEBOUNCE_MS) return;
       openSyncAtRef.current = nowMs;
       void syncAllPlaidFeeds({ allowRefresh: false })
-        .then(() => {
-          void accountsQuery.refetch();
-          void summaryQuery.refetch();
-          void recentTxnsQuery.refetch();
+        .then(({ failCount }) => {
+          setSyncError(failCount ? "Some banks couldn’t update. Check Connected banks." : null);
+          void invalidateFinanceQueries(queryClient);
         })
         .catch(() => {
-          // Silent catch-up — keep cached figures visible.
+          setSyncError("Couldn’t check for new activity. Showing saved data.");
         });
     },
-    [accountsQuery, recentTxnsQuery, summaryQuery],
+    [queryClient],
   );
 
   const handleManualSync = useCallback(() => {
     if (offline || syncing || feeds.length === 0) return;
-    setSyncFailed(false);
+    setSyncError(null);
     setSyncing(true);
     void syncAllPlaidFeeds({ allowRefresh: true })
-      .then(() => {
-        return Promise.all([
-          accountsQuery.refetch({ throwOnError: true }),
-          summaryQuery.refetch({ throwOnError: true }),
-          recentTxnsQuery.refetch({ throwOnError: true }),
-        ]);
+      .then(({ failCount }) => {
+        if (failCount) setSyncError("Some banks couldn’t update. Check Connected banks.");
+        return invalidateFinanceQueries(queryClient);
       })
       .catch(() => {
-        setSyncFailed(true);
+        setSyncError("Couldn’t update banks. Showing saved data.");
       })
       .finally(() => {
         setSyncing(false);
       });
-  }, [accountsQuery, feeds.length, offline, recentTxnsQuery, summaryQuery, syncing]);
+  }, [queryClient, feeds.length, offline, syncing]);
 
   useEffect(() => {
     if (offline || effectiveHasFeeds !== true) return;
@@ -212,6 +219,18 @@ export function FinancesHubBody({
   }, [effectiveHasFeeds, offline]);
 
   const summary = summaryQuery.data;
+  const openMonthInbox = () => {
+    if (!summary) return;
+    const qs = new URLSearchParams({
+      from: summary.from.slice(0, 10),
+      to: summary.to.slice(0, 10),
+      year: String(summary.year),
+      month: String(summary.month),
+      inboxOnly: "1",
+      spendOnly: "1",
+    });
+    openFinance(`/finances/transactions?${qs.toString()}`);
+  };
   const recentTransactions = useMemo(
     () => (recentTxnsQuery.data?.items ?? []).slice(0, 5),
     [recentTxnsQuery.data],
@@ -233,7 +252,7 @@ export function FinancesHubBody({
 
   const accountsOfflineEmpty =
     offline &&
-    ((!accountsQuery.data && !summary) || effectiveHasFeeds === false) &&
+    !accountsQuery.data && !summary &&
     !accountsQuery.isFetching;
 
   if (accountsOfflineEmpty) {
@@ -259,10 +278,13 @@ export function FinancesHubBody({
     return offlineBody;
   }
 
-  if (effectiveHasFeeds === false) {
+  if (tab === "overview" && (onboarding || !hasLedger)) {
     const onboard = (
       <FinancesOnboarding
+        onStart={() => setOnboarding(true)}
+        onTaxes={() => { setOnboarding(false); setTab("taxes"); }}
         onComplete={() => {
+          setOnboarding(false);
           void accountsQuery.refetch().then((result) => {
             const nextFeeds = result.data?.feeds ?? [];
             if (nextFeeds.length > 0) {
@@ -309,13 +331,20 @@ export function FinancesHubBody({
           {effectiveHasFeeds && !offline ? (
             <FinancesSyncBar
               freshness={freshness}
+              status={bankSummary(feeds)}
               syncing={syncing}
               onSyncNow={handleManualSync}
-              onManageBanks={() => router.push("/settings/money" as never)}
+              onManageBanks={() => router.push("/settings/money/bank-feeds" as never)}
             />
           ) : null}
-          {syncFailed && !offline ? (
-            <RetryBanner message="Couldn’t sync banks." onPress={handleManualSync} />
+          {syncError && !offline && feeds.length ? (
+            <RetryBanner message={syncError} onPress={handleManualSync} />
+          ) : null}
+          {!offline && (effectiveHasFeeds === false || feeds.some(f => f.reviewCount)) ? (
+            <RetryBanner
+              message={feeds.length ? "Bank changes need review. Open Connected banks." : "No active bank feeds. Manage connections."}
+              onPress={() => router.push("/settings/money/bank-feeds" as never)}
+            />
           ) : null}
           {summary ? (
             <>
@@ -324,7 +353,7 @@ export function FinancesHubBody({
                 accounts={accounts}
                 onOpenSpending={() => openFinance("/finances/spend")}
                 onOpenAccounts={() => openFinance("/finances/accounts")}
-                onOpenInbox={() => openFinance("/finances/transactions?inboxOnly=1")}
+                onOpenInbox={openMonthInbox}
                 onOpenPlan={() => openFinance("/finances/bills")}
               />
 
@@ -336,7 +365,7 @@ export function FinancesHubBody({
                 onOpenBanks={() =>
                   router.push("/settings/money/bank-feeds" as never)
                 }
-                onOpenInbox={() => openFinance("/finances/transactions?inboxOnly=1")}
+                onOpenInbox={openMonthInbox}
                 onOpenReconcile={() => openFinance("/finances/reconcile")}
               />
 
@@ -371,7 +400,11 @@ export function FinancesHubBody({
           )}
         </View>
       ) : (
-        <FinancesIncomePanel />
+        <FinancesIncomePanel
+          initialYear={Number(paramOne(params.year))}
+          accountId={paramOne(params.tab) === "income" ? paramOne(params.accountId) : undefined}
+          entityId={paramOne(params.tab) === "income" ? paramOne(params.entityId) : undefined}
+        />
       )}
     </>
   );

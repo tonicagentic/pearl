@@ -1,8 +1,9 @@
-import { runClassifyAfterLedgerChange } from "@/lib/finance/agent-coach";
+import { sql } from "drizzle-orm";
+import { deferPlaidClassification } from "@/lib/finance/plaid-after";
 import { withUserDb } from "@/lib/finance/db";
 import { findUserIdForPlaidItem } from "@/lib/finance/plaid-item-index";
 import { plaidConfigured } from "@/lib/finance/plaid";
-import { syncPlaidItem } from "@/lib/finance/plaid-sync";
+import { ensurePlaidItemFresh, plaidItemStatusFromError } from "@/lib/finance/plaid-sync";
 import { verifyPlaidWebhookRequest } from "@/lib/finance/plaid-webhook";
 import { prisma } from "@/lib/finance/prisma";
 
@@ -12,6 +13,7 @@ type PlaidWebhookBody = {
   webhook_type?: string;
   webhook_code?: string;
   item_id?: string;
+  error?: { error_code?: string };
 };
 
 export async function POST(request: Request) {
@@ -39,14 +41,15 @@ export async function POST(request: Request) {
   const webhookCode = (body.webhook_code ?? "").toUpperCase();
   const plaidItemId = body.item_id?.trim();
 
-  // Ack anything we don't need; only TRANSACTIONS sync codes pull data.
-  if (
-    webhookType !== "TRANSACTIONS" ||
-    (webhookCode !== "SYNC_UPDATES_AVAILABLE" &&
-      webhookCode !== "DEFAULT_UPDATE" &&
-      webhookCode !== "INITIAL_UPDATE" &&
-      webhookCode !== "HISTORICAL_UPDATE")
-  ) {
+  const itemEvent = webhookType === "ITEM" && [
+    "ERROR", "PENDING_EXPIRATION", "PENDING_DISCONNECT", "USER_PERMISSION_REVOKED",
+    "USER_ACCOUNT_REVOKED", "LOGIN_REPAIRED", "NEW_ACCOUNTS_AVAILABLE",
+  ].includes(webhookCode);
+  const transactions = webhookType === "TRANSACTIONS" && [
+    "SYNC_UPDATES_AVAILABLE", "DEFAULT_UPDATE", "INITIAL_UPDATE", "HISTORICAL_UPDATE",
+    "TRANSACTIONS_REMOVED",
+  ].includes(webhookCode);
+  if (!itemEvent && !transactions) {
     return Response.json({ ok: true, ignored: true });
   }
 
@@ -56,30 +59,48 @@ export async function POST(request: Request) {
 
   const userId = await findUserIdForPlaidItem(plaidItemId);
   if (!userId) {
-    console.error("[plaid/webhook] no user mapped for item", plaidItemId);
     return Response.json({ error: "Unknown Plaid item" }, { status: 404 });
   }
 
   try {
-    const result = await withUserDb(userId, async () => {
+    const result = await withUserDb(userId, async (tx) => {
       const item = await prisma.plaidItem.findFirst({
         where: { itemId: plaidItemId },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!item) {
         return { found: false as const };
       }
-      const sync = await syncPlaidItem(item.id);
-      const classify = await runClassifyAfterLedgerChange(sync);
-      return { found: true as const, id: item.id, ...sync, classify };
+      if (itemEvent && webhookCode === "NEW_ACCOUNTS_AVAILABLE") {
+        // Account selection is optional: existing access remains valid.
+        await tx.execute(sql`
+          UPDATE finance.plaid_items SET new_accounts_available = true
+          WHERE id = ${item.id} AND user_id = ${userId}
+        `);
+        return { found: true as const, id: item.id, status: item.status };
+      }
+      if (itemEvent && webhookCode !== "LOGIN_REPAIRED") {
+        const status = plaidItemStatusFromError(webhookCode === "ERROR" ? body.error : webhookCode);
+        await tx.execute(sql`
+          UPDATE finance.plaid_items SET status = ${status}, updated_at = now(), sync_run_id = NULL
+          WHERE id = ${item.id} AND user_id = ${userId}
+        `);
+        return { found: true as const, id: item.id, status };
+      }
+      return { found: true as const, id: item.id };
     });
-
-    return Response.json({ ok: true, webhookCode, ...result });
-  } catch (err) {
-    console.error("[plaid/webhook]", err);
-    return Response.json(
-      { error: err instanceof Error ? err.message : "Webhook sync failed" },
-      { status: 500 },
-    );
+    if (!result.found || result.status) return Response.json({ ok: true, webhookCode, ...result });
+    const sync = await ensurePlaidItemFresh(result.id, {
+      // A repaired login does not mean the user has chosen the new accounts.
+      allowRefresh: false, recovery: webhookCode === "LOGIN_REPAIRED" ? "login_repaired" : undefined,
+    }, userId);
+    // A notification arriving during the final page could otherwise be lost.
+    // Let Plaid retry once the current owner has released its lease.
+    const retry = sync.status === "importing" || sync.status === "error";
+    const classificationQueued = deferPlaidClassification(userId, sync);
+    return Response.json({ webhookCode, ...result, ...sync, classify: null, classificationQueued },
+      { status: retry ? 503 : 200 });
+  } catch {
+    return Response.json({ error: "Webhook sync failed" }, { status: 500 });
   }
 }

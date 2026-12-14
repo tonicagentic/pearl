@@ -1,3 +1,6 @@
+import { reviewBlocker } from "@/lib/finance/transaction-status";
+import type { TaxPlanning } from "@/lib/finance/tax/planning-types";
+
 export type FinanceAccount = {
   id: string;
   name: string;
@@ -7,14 +10,16 @@ export type FinanceAccount = {
   currency: string;
   balance: number;
   balanceLabel: string;
-  booksBalance: number;
-  booksBalanceLabel: string;
-  balanceAsOf: string;
+  balanceAsOf: string | null;
+  entityId?: string;
   entityName: string;
   inboxCount: number;
   unclearedCount: number;
-  needsReconcile: boolean;
   institutionName: string | null;
+};
+
+export type ArchivedAccount = Pick<FinanceAccount, "id" | "name" | "entityName"> & {
+  entityId: string;
 };
 
 export type BankFeed = {
@@ -22,19 +27,69 @@ export type BankFeed = {
   institutionName: string;
   status: string;
   accountCount: number;
-  updatedAt: string;
+  reviewCount?: number;
+  newAccountsAvailable?: boolean;
   lastSyncedAt: string | null;
   lastRefreshedAt: string | null;
   lastSuccessfulUpdate: string | null;
 };
 
-export type PlaidFeedsFreshness = {
-  asOf: string | null;
-  lastRefreshedAt: string | null;
-  staleItemCount: number;
-  needsReconnectCount: number;
-  itemCount: number;
-};
+export type PlaidFeedsFreshness = import("@/lib/finance/plaid-freshness").PlaidFeedsFreshness;
+
+export function bankFeedState(feed: BankFeed) {
+  switch (feed.status) {
+    case "error":
+    case "retry":
+      return "Update failed";
+    case "login_required":
+    case "reconnect":
+      return "Reconnect required";
+    case "importing":
+    case "syncing":
+      return "Importing";
+    case "awaiting_bank":
+      return "Waiting for bank";
+    case "linked":
+      return "Linked";
+    case "active":
+      if (feed.lastRefreshedAt && (!feed.lastSuccessfulUpdate ||
+        Date.parse(feed.lastRefreshedAt) > Date.parse(feed.lastSuccessfulUpdate))) {
+        return "Waiting for bank";
+      }
+      return feed.lastSyncedAt ? "Connected" : "Linked";
+    default:
+      return "Check connection";
+  }
+}
+
+export function bankSyncNotice(feeds: BankFeed[], failCount = 0) {
+  const states = feeds.map(bankFeedState);
+  const messages: string[] = [];
+  if (failCount > 0) {
+    messages.push(`${failCount} bank update${failCount === 1 ? "" : "s"} failed. Showing last available data.`);
+  } else if (states.includes("Update failed")) {
+    messages.push("Bank update failed. Showing last available data.");
+  }
+  if (states.includes("Reconnect required")) messages.push("Reconnect required.");
+  if (states.includes("Check connection")) messages.push("Check bank connection.");
+  if (states.includes("Waiting for bank")) messages.push("Waiting for bank updates.");
+  if (states.includes("Importing")) messages.push("Importing transactions…");
+  if (states.includes("Linked")) messages.push("Linked, awaiting first import.");
+  if (feeds.some((feed) => feed.reviewCount)) messages.push("Some imported entries need attention.");
+  return messages.join(" ");
+}
+
+export function isBankPending(feed: BankFeed) {
+  return ["Waiting for bank", "Importing", "Linked"].includes(bankFeedState(feed));
+}
+
+export function hasFinanceHistory(
+  accounts: readonly Pick<FinanceAccount, "id">[],
+  feeds: readonly BankFeed[],
+  archivedAccounts: readonly ArchivedAccount[] = [],
+) {
+  return Boolean(accounts.length || feeds.length || archivedAccounts.length);
+}
 
 export type FinanceEntity = {
   id: string;
@@ -73,6 +128,7 @@ export type CategoryGroup = {
 
 export type RegisterTransaction = {
   id: string;
+  plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
   amount: number;
@@ -136,7 +192,9 @@ export type FinanceBankRule = {
 
 export type TransactionFilters = {
   q?: string;
+  spendOnly?: boolean;
   accountId?: string;
+  entityId?: string;
   categoryId?: string;
   inboxOnly?: boolean;
   groupId?: string;
@@ -182,7 +240,12 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 export async function fetchAccounts() {
-  return readJson<{ accounts: FinanceAccount[]; feeds: BankFeed[] }>(
+  return readJson<{
+    accounts: FinanceAccount[];
+    feeds: BankFeed[];
+    archivedAccounts: ArchivedAccount[];
+    sandbox: boolean;
+  }>(
     await fetch("/api/v1/accounts", { cache: "no-store" }),
   );
 }
@@ -291,12 +354,14 @@ export async function fetchSpendSummary(
   year: number,
   month: number,
   accountId?: string,
+  entityId?: string,
 ) {
   const p = new URLSearchParams({
     year: String(year),
     month: String(month),
   });
   if (accountId) p.set("accountId", accountId);
+  if (entityId) p.set("entityId", entityId);
   return readJson<import("@/lib/finance/spend-summary").MonthSpendSummary>(
     await fetch(`/api/v1/finances/spend-summary?${p.toString()}`, {
       cache: "no-store",
@@ -657,6 +722,8 @@ export async function reorderBankRules(orderedIds: string[]) {
 
 export type UnclearedItem = {
   id: string;
+  pending?: boolean;
+  plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
   amount: number;
@@ -672,12 +739,31 @@ export type UnclearedItem = {
   ruleMatch?: { id: string; name: string; sortOrder: number } | null;
 };
 
-export async function fetchUncleared(accountId: string) {
+/** Both the register and the review queue use the legacy clear flag for review only. */
+export function reviewBlockReason(row: {
+  pending?: boolean;
+  plaidReviewReason?: string | null;
+  status?: RegisterTransaction["status"];
+  category: { id: string; slug?: string } | null;
+}): string | null {
+  return reviewBlocker({
+    pending: Boolean(row.pending || row.status === "pending"),
+    plaidReviewReason: row.plaidReviewReason,
+    categoryId: row.status === "inbox" ? null : row.category?.id ?? null,
+    categorySlug: row.category?.slug ?? null,
+    uncategorizedId: null,
+  });
+}
+
+export async function fetchUncleared(accountId: string, cursor?: string | null) {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
   return readJson<{
     accountId: string;
     items: UnclearedItem[];
+    nextCursor: string | null;
+    total: number;
   }>(
-    await fetch(`/api/v1/accounts/${accountId}/uncleared`, {
+    await fetch(`/api/v1/accounts/${encodeURIComponent(accountId)}/uncleared${query}`, {
       cache: "no-store",
     }),
   );
@@ -686,10 +772,10 @@ export async function fetchUncleared(accountId: string) {
 export async function runFinanceClassify() {
   return readJson<{
     runId: string;
-    dedupe?: { checked: number; collapsedCount: number };
+    dedupe?: { checked: number; collapsedCount: number; flaggedCount: number };
     categorize: { inboxCount: number; appliedCount: number };
     billMatch?: { checked: number; matchedCount: number };
-    transfers?: { checked: number; pairedCount: number };
+    transfers?: { checked: number; pairedCount: number; flaggedCount: number };
     reconcile: { checked: number; clearedCount: number };
   }>(
     await fetch("/api/v1/finances/run-classify", {
@@ -708,6 +794,7 @@ export async function reconcileAccount(
   return readJson<{
     accountId: string;
     updated: number;
+    skipped: number;
     accountIds: string[];
   }>(
     await fetch(`/api/v1/accounts/${accountId}/reconcile`, {
@@ -733,13 +820,21 @@ export async function createLinkToken(plaidItemId?: string) {
   );
 }
 
+type BankLinkResult = {
+  itemId: string;
+  feeds: BankFeed[];
+  sync: { ok: boolean; status: string; error?: string };
+  classificationQueued: boolean;
+};
+
 export async function exchangePlaid(input: {
   publicToken?: string;
   entityId?: string;
   institutionName?: string | null;
   plaidItemId?: string;
+  relinkAccountId?: string;
 }) {
-  return readJson<{ itemId: string; feeds: BankFeed[] }>(
+  return readJson<BankLinkResult>(
     await fetch("/api/v1/plaid/exchange", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -748,22 +843,18 @@ export async function exchangePlaid(input: {
   );
 }
 
-export async function sandboxLinkBank(entityId: string) {
-  return readJson<{
-    itemId: string;
-    feeds: BankFeed[];
-    accounts: FinanceAccount[];
-  }>(
+export async function sandboxLinkBank(entityId: string, relinkAccountId?: string) {
+  return readJson<BankLinkResult>(
     await fetch("/api/v1/plaid/sandbox-link", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ entityId }),
+      body: JSON.stringify({ entityId, relinkAccountId }),
     }),
   );
 }
 
 export async function syncPlaidItem(id: string) {
-  return readJson<{ added?: number; modified?: number; removed?: number }>(
+  return readJson<{ feeds: BankFeed[]; classificationQueued: boolean; refreshSkipped?: string | null }>(
     await fetch(`/api/v1/plaid/items/${id}/sync`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -781,6 +872,7 @@ export async function syncAllPlaidFeeds(opts?: {
     itemCount: number;
     okCount: number;
     failCount: number;
+    classificationQueued: boolean;
     feeds: BankFeed[];
     freshness: PlaidFeedsFreshness;
   }>(
@@ -796,7 +888,7 @@ export async function syncAllPlaidFeeds(opts?: {
 }
 
 export async function removePlaidItem(id: string) {
-  return readJson<{ ok: boolean }>(
+  return readJson<{ ok: boolean; archived: boolean; revoked: boolean }>(
     await fetch(`/api/v1/plaid/items/${id}`, { method: "DELETE" }),
   );
 }
@@ -1190,56 +1282,8 @@ export type IncomeStatementPayload = {
 
 export type TaxSummaryPayload = {
   year: number;
-  years: number[];
-  hasParams: boolean;
-  paramsHint: string | null;
-  liability: {
-    federal: number;
-    state: number;
-    local: number;
-    total: number;
-    federalLabel: string;
-    stateLabel: string;
-    localLabel: string;
-    totalLabel: string;
-    safeHarborFederal: number;
-    safeHarborFederalLabel: string;
-  } | null;
-  quarterly: {
-    federal: number;
-    state: number;
-    total: number;
-    federalLabel: string;
-    stateLabel: string;
-    totalLabel: string;
-  } | null;
-  remaining: {
-    federal: number;
-    state: number;
-    total: number;
-    federalLabel: string;
-    stateLabel: string;
-    totalLabel: string;
-  } | null;
-  fileDue: string;
-  fileDueLabel: string;
-  extensionDue: string;
-  extensionDueLabel: string;
-  dues: {
-    quarter: number;
-    label: string;
-    federal: string;
-    state: string;
-    federalLabel: string;
-    stateLabel: string;
-  }[];
+  planning?: TaxPlanning | null;
   returnFiledAt: string | null;
-  yearProfile: {
-    year: number;
-    filingStatus: string;
-    residentState: string;
-    returnFiledAt: string | null;
-  };
   activities: {
     id: string;
     label: string;
@@ -1250,23 +1294,8 @@ export type TaxSummaryPayload = {
     entityName: string | null;
   }[];
   limitations: string[];
-  notes: string[];
-  filer: {
-    filingStatus: string;
-    residentState: string;
-  };
   byKind?: {
     kind: string;
-    label: string;
-    income: number;
-    incomeLabel: string;
-    tax: number;
-    taxLabel: string;
-  }[];
-  byCharacter?: {
-    character: string;
-    kind: string;
-    kindLabel: string;
     label: string;
     income: number;
     incomeLabel: string;
@@ -1287,22 +1316,35 @@ export type TaxSummaryPayload = {
   }[];
 };
 
-export async function fetchIncomeStatement(year: number) {
+export function taxPlanForYear(tax: Pick<TaxSummaryPayload, "year" | "planning">, year: number) {
+  const plan = tax.planning;
+  if (tax.year !== year || plan?.year !== year) return null;
+  if (plan.status !== "estimate" && plan.status !== "partial") {
+    return { ...plan, totals: null };
+  }
+  return plan;
+}
+
+export async function fetchIncomeStatement(year: number, accountId?: string, entityId?: string) {
   const params = new URLSearchParams({
     period: "ytd",
     year: String(year),
   });
+  if (accountId) params.set("accountId", accountId);
+  if (entityId) params.set("entityId", entityId);
   return readJson<IncomeStatementPayload>(
     await fetch(`/api/v1/income-statement?${params}`, { cache: "no-store" }),
   );
 }
 
-export async function fetchIncomeStatementMonth(year: number, month: number) {
+export async function fetchIncomeStatementMonth(year: number, month: number, accountId?: string, entityId?: string) {
   const params = new URLSearchParams({
     period: "month",
     year: String(year),
     month: String(month),
   });
+  if (accountId) params.set("accountId", accountId);
+  if (entityId) params.set("entityId", entityId);
   return readJson<IncomeStatementPayload>(
     await fetch(`/api/v1/income-statement?${params}`, { cache: "no-store" }),
   );

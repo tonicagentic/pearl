@@ -12,7 +12,7 @@ export const coModule: StateTaxModule = {
   label: "Colorado",
   compute(ctx: StateComputeContext): StateComputeResult {
     const limitations: string[] = [
-      "Colorado uses a flat rate on federal taxable income; state modifications are not modeled.",
+      "Colorado uses 4.4% for planning, with high-income deduction addbacks only. State credits and other modifications are excluded.",
       "Colorado does not apply federal preferential capital gains rates — gains are in the flat-rate base.",
     ];
     if (ctx.residentLocality) {
@@ -22,7 +22,13 @@ export const coModule: StateTaxModule = {
     }
 
     const rate = ctx.tables.states.CO.flatRate;
-    const taxable = money(Math.max(0, ctx.federalTaxableIncome));
+    // https://tax.colorado.gov/individual-income-tax-guide (Part 2: additions)
+    const joint = ctx.status === "mfj";
+    const cap = ctx.year === 2025 ? (joint ? 16000 : 12000) : (joint ? 2000 : 1000);
+    const deductionAddback = ctx.federalAgi > 300000
+      ? Math.max(0, ctx.tables.federal.standardDeduction[ctx.status] - cap) : 0;
+    const qbiAddback = ctx.federalAgi > (joint ? 1000000 : 500000) ? ctx.qbiDeduction : 0;
+    const taxable = money(Math.max(0, ctx.federalTaxableIncome + deductionAddback + qbiAddback));
     const incomeTax = money(taxable * rate);
     const totalTax = incomeTax;
 
@@ -62,7 +68,10 @@ export const coModule: StateTaxModule = {
       priorYearTax: ctx.priorYearStateTax,
       estimatedPayments: ctx.estimatedPaymentsState,
       withholding: ctx.withholdingState,
-      safeHarborMultiplier: ctx.safeHarborMultiplier,
+      jurisdiction: "CO",
+      status: ctx.status,
+      priorYearAgi: ctx.priorYearAgi,
+      otherPayments: ctx.otherPaymentsState,
     });
 
     pushWp(
@@ -101,6 +110,7 @@ export const coModule: StateTaxModule = {
               label: "Starts from federal taxable income",
               amountCents: toCents(ctx.federalTaxableIncome),
             },
+            { label: "Deduction addbacks", amountCents: toCents(deductionAddback + qbiAddback) },
           ],
         },
         {

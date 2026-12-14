@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
-import { monthBounds } from "./money";
+import { reportMonth, sumMoney } from "./report-policy";
+import { incomeStatement } from "./reports";
 
 export type CategoryActuals = {
   categoryId: string;
@@ -35,14 +36,14 @@ export type MonthLifestyle = {
 export async function computeMonthLifestyle(
   year: number,
   month: number,
+  scope: { entityId?: string; accountId?: string } = {},
 ): Promise<MonthLifestyle> {
-  const { start, end } = monthBounds(year, month);
+  const { start, end } = reportMonth(year, month);
 
   const groups = await prisma.categoryGroup.findMany({
     orderBy: { sortOrder: "asc" },
     include: {
       categories: {
-        where: { isArchived: false },
         orderBy: { sortOrder: "asc" },
       },
     },
@@ -54,32 +55,19 @@ export async function computeMonthLifestyle(
   });
   const planByCat = new Map(budget?.lines.map((l) => [l.categoryId, l]) ?? []);
 
-  const you = await prisma.entity.findFirst({
-    where: { OR: [{ slug: "you" }, { taxClass: "individual" }] },
-  });
-
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      date: { gte: start, lt: end },
-      ...(you ? { entityId: you.id } : {}),
-    },
-  });
+  const pnl = await incomeStatement({ from: start, to: end, ...scope });
+  const expenseByCategory = new Map(pnl.expenses.map((line) => [line.categoryId, line.amount]));
+  const taxByCategory = new Map(pnl.taxes.map((line) => [line.categoryId, line.amount]));
 
   const rows: CategoryActuals[] = [];
-  let lifestyleCost = 0;
-  let cashPaid = 0;
-  let taxCash = 0;
-
   for (const g of groups) {
     if (g.kind === "inbox") continue;
     for (const c of g.categories) {
-      const catTxns = transactions.filter((t) => t.categoryId === c.id);
-      const expenseCash = catTxns
-        .filter((t) => t.type === "expense" || t.type === "tax_payment")
-        .reduce((s, t) => s + Math.abs(Math.min(t.amount, 0)), 0);
-
-      const lifestyle = g.kind === "lifestyle" ? expenseCash : 0;
+      if (["transfers", "credit-card-payments", "uncategorized"].includes(c.slug)) continue;
+      const expenseCash = (g.slug === "taxes" ? taxByCategory : expenseByCategory).get(c.id) ?? 0;
+      const lifestyle = g.kind === "lifestyle" && g.slug !== "taxes" ? expenseCash : 0;
       const line = planByCat.get(c.id);
+      if (c.isArchived && !line && !expenseCash) continue;
       const row: CategoryActuals = {
         categoryId: c.id,
         categoryName: c.name,
@@ -95,19 +83,11 @@ export async function computeMonthLifestyle(
       };
       rows.push(row);
 
-      if (g.kind === "lifestyle") {
-        lifestyleCost += row.lifestyleActual;
-        cashPaid += row.cashActual;
-      }
-      if (g.slug === "taxes") {
-        taxCash += expenseCash;
-      }
     }
   }
 
-  const incomeCash = transactions
-    .filter((t) => (t.type === "income" || t.type === "distribution") && t.amount > 0)
-    .reduce((s, t) => s + t.amount, 0);
+  const lifestyleCost = sumMoney(rows.map((row) => row.lifestyleActual));
+  const { totalIncome: incomeCash, totalTaxes: taxCash, totalExpenses: cashPaid } = pnl;
 
   const savingsRateCash =
     incomeCash > 0 ? (incomeCash - cashPaid - taxCash) / incomeCash : null;

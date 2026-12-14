@@ -1,12 +1,11 @@
-import { format } from "date-fns";
-
 import { listPendingBillSuggestions } from "@/lib/finance/bill-suggestions";
 import { buildFuturePayload } from "@/lib/finance/future";
 import {
   computeMonthLifestyle,
   type MonthLifestyle,
 } from "@/lib/finance/lifestyle";
-import { currentYearMonth, formatMoney } from "@/lib/finance/money";
+import { currentYearMonth } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney, postedCashWhere, reportMonth, sumMoney } from "@/lib/finance/report-policy";
 import { listMoneyGoals } from "@/lib/finance/money-goals";
 import { prisma } from "@/lib/finance/prisma";
 
@@ -61,31 +60,31 @@ export type PlanSummaryPayload = {
   lifestyle: MonthLifestyle;
 };
 
-function startOfToday() {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
 /** One-fetch Plan tab payload. */
 export async function buildPlanSummaryPayload(opts?: {
   year?: number;
   month?: number;
+  entityId?: string;
+  accountId?: string;
 }): Promise<PlanSummaryPayload> {
   const now = currentYearMonth();
   const year = opts?.year ?? now.year;
   const month = opts?.month ?? now.month;
+  const { start, end } = reportMonth(year, month);
+  const scope = { entityId: opts?.entityId?.trim() || undefined, accountId: opts?.accountId?.trim() || undefined };
 
   const [future, lifestyle, goals, billSuggestions, recentLinked] =
     await Promise.all([
       buildFuturePayload(),
-      computeMonthLifestyle(year, month),
+      computeMonthLifestyle(year, month, scope),
       listMoneyGoals({ activeOnly: true }),
       listPendingBillSuggestions(),
       prisma.transaction.findMany({
         where: {
+          ...postedCashWhere,
+          ...scope,
+          date: { gte: start, lt: end },
           billId: { not: null },
-          pending: false,
-          type: { in: ["expense", "tax_payment"] },
         },
         include: { bill: { select: { id: true, name: true } } },
         orderBy: [{ date: "desc" }],
@@ -93,25 +92,50 @@ export async function buildPlanSummaryPayload(opts?: {
       }),
     ]);
 
-  const today = startOfToday().getTime();
-  const in90 = today + 90 * 24 * 60 * 60 * 1000;
-  const upcoming90 = future.upcoming.filter((item) => {
-    if (!item.date) return false;
-    const t = new Date(item.date).getTime();
-    return t >= today && t <= in90;
-  });
-  const upcoming90Total = upcoming90.reduce(
-    (s, i) => s + (i.amount ?? 0),
-    0,
-  );
+  return {
+    year,
+    month,
+    monthLabel: new Intl.DateTimeFormat("en-US", {
+      month: "long",
+      year: "numeric",
+    }).format(new Date(year, month - 1, 1)),
+    upcoming: future.upcoming,
+    upcomingNext30Days: future.upcomingNext30Days,
+    upcomingNext90Days: future.upcomingNext90Days,
+    ...planActuals(lifestyle, goals),
+    goals: goals.map((goal) => ({
+      ...goal,
+      targetAmountLabel: formatMoney(goal.targetAmount),
+      fundedAmountLabel: formatMoney(goal.fundedAmount),
+      monthlySetAsideLabel: formatMoney(goal.monthlySetAside),
+    })),
+    billSuggestions,
+    recentBillLinks: recentLinked
+      .filter((t) => t.bill)
+      .map((t) => ({
+        transactionId: t.id,
+        memo: t.memo,
+        amount: -t.amount,
+        amountLabel: formatMoney(-t.amount),
+        dateLabel: t.date.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }),
+        billId: t.bill!.id,
+        billName: t.bill!.name,
+      })),
+    future,
+    lifestyle,
+  };
+}
 
+export function planActuals(
+  lifestyle: MonthLifestyle,
+  goals: Pick<PlanSummaryPayload["goals"][number], "targetAmount" | "fundedAmount" | "monthlySetAside">[],
+) {
   const lifestyleRows = lifestyle.rows.filter(
-    (r) =>
-      r.groupKind === "lifestyle" &&
-      (r.cashPlan > 0 || r.cashActual > 0),
+    (r) => r.groupKind === "lifestyle" && r.groupSlug !== "taxes" &&
+      (r.cashPlan > 0 || r.cashActual !== 0),
   );
   const envelopes: PlanEnvelopeRow[] = lifestyleRows.map((r) => {
-    const remaining = r.cashPlan - r.cashActual;
+    const remaining = sumMoney([r.cashPlan, -r.cashActual]);
     return {
       categoryId: r.categoryId,
       label: r.categoryName,
@@ -124,25 +148,13 @@ export async function buildPlanSummaryPayload(opts?: {
       remainingLabel: formatMoney(remaining),
     };
   });
-
-  const planned = envelopes.reduce((s, e) => s + e.cashPlan, 0);
-  const actual = envelopes.reduce((s, e) => s + e.cashActual, 0);
-  const goalsSetAside = goals.reduce((s, g) => s + g.monthlySetAside, 0);
-
+  const planned = sumMoney(envelopes.map((e) => e.cashPlan));
+  const actual = sumMoney(envelopes.map((e) => e.cashActual));
+  const goalsSetAside = sumMoney(goals.map((g) =>
+    Math.max(0, Math.min(g.monthlySetAside, g.targetAmount - g.fundedAmount)),
+  ));
+  const reserved = sumMoney([planned, goalsSetAside]);
   return {
-    year,
-    month,
-    monthLabel: new Intl.DateTimeFormat("en-US", {
-      month: "long",
-      year: "numeric",
-    }).format(new Date(year, month - 1, 1)),
-    upcoming: future.upcoming,
-    upcomingNext30Days: future.upcomingNext30Days,
-    upcomingNext90Days: {
-      count: upcoming90.length,
-      total: upcoming90Total,
-      totalLabel: formatMoney(upcoming90Total),
-    },
     envelopes,
     envelopeTotals: {
       planned,
@@ -151,24 +163,9 @@ export async function buildPlanSummaryPayload(opts?: {
       actualLabel: formatMoney(actual),
       goalsSetAside,
       goalsSetAsideLabel: formatMoney(goalsSetAside),
-      reserved: planned + goalsSetAside,
-      reservedLabel: formatMoney(planned + goalsSetAside),
+      reserved,
+      reservedLabel: formatMoney(reserved),
     },
-    goals,
-    billSuggestions,
-    recentBillLinks: recentLinked
-      .filter((t) => t.bill)
-      .map((t) => ({
-        transactionId: t.id,
-        memo: t.memo,
-        amount: Math.abs(t.amount),
-        amountLabel: formatMoney(Math.abs(t.amount)),
-        dateLabel: format(t.date, "MMM d"),
-        billId: t.bill!.id,
-        billName: t.bill!.name,
-      })),
-    future,
-    lifestyle,
   };
 }
 
@@ -178,8 +175,11 @@ export async function upsertBudgetLineCashPlan(input: {
   categoryId: string;
   cashPlan: number;
 }) {
-  const cashPlan = Math.max(0, Number(input.cashPlan));
-  if (!Number.isFinite(cashPlan)) throw new Error("cashPlan required");
+  reportMonth(input.year, input.month);
+  const cashPlan = input.cashPlan;
+  if (!Number.isFinite(cashPlan) || cashPlan < 0 || sumMoney([cashPlan]) !== cashPlan) {
+    throw new Error("Enter a non-negative cash plan in dollars and cents.");
+  }
   const categoryId = input.categoryId.trim();
   if (!categoryId) throw new Error("categoryId required");
 

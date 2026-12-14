@@ -1,4 +1,5 @@
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
+import { HttpError } from "./http";
 import { sessionInvalid } from "./session-store";
 
 export type MonthSpendCategory = {
@@ -54,6 +55,7 @@ export type MonthSpendSummary = {
 
 export type FinancesTransaction = {
   id: string;
+  plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
   amount: number;
@@ -139,11 +141,11 @@ export type FinanceAccount = {
   id: string;
   name: string;
   type: string;
+  currency: string;
   sourceLabel: string;
   balance?: number;
   balanceLabel: string;
-  booksBalance?: number;
-  booksBalanceLabel: string;
+  entityId?: string;
   entityName: string;
   inboxCount: number;
   unclearedCount: number;
@@ -156,6 +158,8 @@ export type BankFeed = {
   institutionName: string;
   status: string;
   accountCount: number;
+  reviewCount?: number;
+  newAccountsAvailable?: boolean;
   updatedAt: string;
   lastSyncedAt: string | null;
   lastRefreshedAt: string | null;
@@ -218,21 +222,24 @@ async function readJson<T>(response: Response): Promise<T> {
     | (T & { error?: string })
     | null;
   if (!response.ok) {
-    throw new Error(json?.error ?? `Request failed (${response.status})`);
+    throw new HttpError(json?.error ?? `Request failed (${response.status})`, response.status, null);
   }
-  return json as T;
+  if (json == null) throw new HttpError("Incomplete finance response. Retry.", 502, null);
+  return json;
 }
 
 export async function fetchMonthSpendSummary(input: {
   year: number;
   month: number;
   accountId?: string;
+  entityId?: string;
 }): Promise<MonthSpendSummary> {
   const params = new URLSearchParams({
     year: String(input.year),
     month: String(input.month),
   });
   if (input.accountId) params.set("accountId", input.accountId);
+  if (input.entityId) params.set("entityId", input.entityId);
   const response = await fetch(
     `${AGENT_URL}/api/v1/finances/spend-summary?${params}`,
     { headers: authHeaders() },
@@ -721,7 +728,12 @@ export async function fetchFinanceAccounts() {
   const response = await fetch(`${AGENT_URL}/api/v1/accounts`, {
     headers: authHeaders(),
   });
-  return readJson<{ accounts: FinanceAccount[]; feeds: BankFeed[] }>(response);
+  return readJson<{
+    accounts: FinanceAccount[];
+    feeds: BankFeed[];
+    archivedAccounts?: { id: string; name: string; entityId: string; entityName: string; currency: string }[];
+    sandbox?: boolean;
+  }>(response);
 }
 
 export async function fetchFinanceEntities() {
@@ -828,6 +840,7 @@ export async function patchFinanceCategoryGroup(
 
 export type UnclearedItem = {
   id: string;
+  plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
   amountLabel: string;
@@ -843,13 +856,16 @@ export type UnclearedItem = {
   ruleMatch?: { id: string; name: string; sortOrder: number } | null;
 };
 
-export async function fetchUncleared(accountId: string) {
+export async function fetchUncleared(accountId: string, cursor?: string | null) {
+  const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
   const response = await fetch(
-    `${AGENT_URL}/api/v1/accounts/${accountId}/uncleared`,
+    `${AGENT_URL}/api/v1/accounts/${accountId}/uncleared${suffix}`,
     { headers: authHeaders() },
   );
   return readJson<{
     items: UnclearedItem[];
+    total: number;
+    nextCursor: string | null;
   }>(response);
 }
 
@@ -881,7 +897,12 @@ export async function reconcileFinanceAccount(
       body: JSON.stringify({ transactionIds, reconciled: true }),
     },
   );
-  return readJson<{ updated: number }>(response);
+  return readJson<{
+    updated: number;
+    skipped: number;
+    reasons?: Record<string, number>;
+    skippedRows?: { id: string; reason: string }[];
+  }>(response);
 }
 
 export async function createPlaidLinkToken(plaidItemId?: string) {
@@ -903,13 +924,19 @@ export async function exchangePlaidToken(input: {
   entityId?: string;
   institutionName?: string | null;
   plaidItemId?: string;
+  relinkAccountId?: string;
 }) {
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/exchange`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(input),
   });
-  return readJson<{ itemId: string; feeds: BankFeed[] }>(response);
+  return readJson<{
+    itemId: string;
+    feeds: BankFeed[];
+    sync?: { syncError?: string; ok?: boolean };
+    syncError?: string;
+  }>(response);
 }
 
 export async function sandboxLinkFinanceBank(entityId: string) {
@@ -925,11 +952,11 @@ export async function sandboxLinkFinanceBank(entityId: string) {
   }>(response);
 }
 
-export async function syncFinancePlaidItem(id: string) {
+export async function syncFinancePlaidItem(id: string, allowRefresh = true) {
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/items/${id}/sync`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({}),
+    body: JSON.stringify({ allowRefresh }),
   });
   return readJson<{ ok?: boolean }>(response);
 }
@@ -961,7 +988,7 @@ export async function removeFinancePlaidItem(id: string) {
     method: "DELETE",
     headers: authHeaders(),
   });
-  return readJson<{ ok: boolean }>(response);
+  return readJson<{ ok: boolean; revoked: boolean }>(response);
 }
 
 export type TaxProfile = {
@@ -1243,6 +1270,7 @@ export type IncomeStatementPayload = {
 };
 
 export type TaxSummaryPayload = {
+  planning?: import("../../lib/finance/tax/planning-types").TaxPlanning | null;
   year: number;
   years: number[];
   hasParams: boolean;
@@ -1343,11 +1371,15 @@ export type TaxSummaryPayload = {
 
 export async function fetchIncomeStatement(
   year: number,
+  accountId?: string,
+  entityId?: string,
 ): Promise<IncomeStatementPayload> {
   const params = new URLSearchParams({
     period: "ytd",
     year: String(year),
   });
+  if (accountId) params.set("accountId", accountId);
+  if (entityId) params.set("entityId", entityId);
   const response = await fetch(
     `${AGENT_URL}/api/v1/income-statement?${params}`,
     { headers: authHeaders() },
@@ -1358,12 +1390,16 @@ export async function fetchIncomeStatement(
 export async function fetchIncomeStatementMonth(
   year: number,
   month: number,
+  accountId?: string,
+  entityId?: string,
 ): Promise<IncomeStatementPayload> {
   const params = new URLSearchParams({
     period: "month",
     year: String(year),
     month: String(month),
   });
+  if (accountId) params.set("accountId", accountId);
+  if (entityId) params.set("entityId", entityId);
   const response = await fetch(
     `${AGENT_URL}/api/v1/income-statement?${params}`,
     { headers: authHeaders() },

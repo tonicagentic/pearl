@@ -5,7 +5,6 @@ import { getMonthSpendSummary } from "@/lib/finance/spend-summary";
 import { currentYearMonth } from "@/lib/finance/money";
 
 import {
-  CONNECT_FINANCES_HINT,
   countFinanceAccounts,
   withFinanceUserRead,
 } from "../lib/finance-tool-helpers.ts";
@@ -14,10 +13,10 @@ import {
 export default defineTool({
   description:
     "Summarize the user's lifestyle spend for a calendar month from Pearl " +
-    "Finances (linked banks via Plaid). Returns categorized totals, groups, " +
-    "and bills. Use for spend reviews, 'where am I overspending', and Money " +
-    "rows in briefs. Never invent figures — if nothing is linked, tell them " +
-    "to connect in Finances → Connections.",
+    "Finances. Posted USD lifestyle spend net of credits, excluding pending, " +
+    "transfers, tax and inbox. Report inbox separately. Bill plans are not " +
+    "payments. Never infer tax, statement verification or live bank freshness. " +
+    "Use list_finance_accounts for feed status and stored balances.",
   inputSchema: z.object({
     year: z
       .number()
@@ -37,6 +36,7 @@ export default defineTool({
       .string()
       .nullish()
       .describe("Optional finance account id to scope the summary."),
+    entityId: z.string().nullish().describe("Optional entity id from list_finance_accounts."),
   }),
   async execute(input, ctx) {
     const now = currentYearMonth();
@@ -55,10 +55,14 @@ export default defineTool({
           year,
           month,
           accountId: input.accountId ?? null,
+          entityId: input.entityId ?? null,
         });
         return {
           needsConnect: false as const,
           summary: {
+            accountId: input.accountId ?? null,
+            entityId: input.entityId ?? null,
+            scope: "Posted USD lifestyle spend net of credits. Inbox is separate. The end date is exclusive.",
             year: summary.year,
             month: summary.month,
             label: summary.label,
@@ -77,18 +81,23 @@ export default defineTool({
               groupName: c.groupName,
               amount: c.amount,
             })),
+            categoriesTruncated: summary.categories.length > 25,
+            billScope: "Monthly burn is planned across accounts. Month paid is net posted bill activity in the selected scope.",
             billsMonthlyBurn: summary.billsMonthlyBurn,
             billsMonthlyBurnLabel: summary.billsMonthlyBurnLabel,
             billsMonthPaid: summary.billsMonthPaid,
             billsMonthPaidLabel: summary.billsMonthPaidLabel,
             topBills: summary.bills.slice(0, 12).map((b) => ({
               name: b.name,
+              isActive: b.isActive,
               amountLabel: b.amountLabel,
               monthlyExpectedLabel: b.monthlyExpectedLabel,
+              monthPaidLabel: b.monthPaidLabel,
               cadence: b.cadence,
               nextDateLabel: b.nextDateLabel,
               categoryName: b.categoryName,
             })),
+            billsTruncated: summary.bills.length > 12,
           },
         };
       },
@@ -100,7 +109,7 @@ export default defineTool({
     if (result.data.needsConnect) {
       return {
         status: "needs_connect" as const,
-        error: CONNECT_FINANCES_HINT,
+        error: "No finance accounts found. Connect a bank in Settings → Money → Bank feeds (/settings/money/bank-feeds). Do not invent totals.",
       };
     }
     return { status: "ok" as const, ...result.data.summary };

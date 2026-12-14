@@ -7,7 +7,8 @@ import {
 } from "@/lib/finance/agent-coach";
 import { planOverlapsYear, premiumInYear } from "@/lib/finance/health-plans";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
-import { currentYearMonth, formatMoney, monthBounds } from "@/lib/finance/money";
+import { currentYearMonth, monthBounds } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney, postedCashWhere, sumMoney } from "@/lib/finance/report-policy";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prescriptionMonthlyEquivalent } from "@/lib/finance/prescriptions";
 import { prisma } from "@/lib/finance/prisma";
@@ -43,11 +44,13 @@ export async function buildIncomeStatementPayload(
   const sp = Object.fromEntries(searchParams.entries());
   const period = parseReportPeriod(sp);
   const bounds = periodBounds(period);
-  const entity = entityId ?? sp.entityId;
+  const entity = entityId?.trim() || sp.entityId?.trim() || undefined;
+  const accountId = sp.accountId?.trim() || undefined;
   const pnl = await incomeStatement({
     from: bounds.from,
     to: bounds.to,
     entityId: entity,
+    accountId,
   });
 
   const line = (
@@ -65,7 +68,7 @@ export async function buildIncomeStatementPayload(
   const expenseByGroup = new Map<string, number>();
   for (const e of pnl.expenses) {
     const key = e.groupName ?? "Other";
-    expenseByGroup.set(key, (expenseByGroup.get(key) ?? 0) + e.amount);
+    expenseByGroup.set(key, sumMoney([expenseByGroup.get(key) ?? 0, e.amount]));
   }
   const expenseGroups = [...expenseByGroup.entries()]
     .map(([name, amount]) => ({
@@ -77,7 +80,7 @@ export async function buildIncomeStatementPayload(
 
   const months =
     period.kind === "ytd"
-      ? await incomeMonthsForYear(period.year, entity ?? undefined)
+      ? await incomeMonthsForYear(period.year, entity, accountId)
       : undefined;
 
   return {
@@ -192,7 +195,10 @@ export async function buildLifestylePayload(searchParams: URLSearchParams) {
   const month = Number(searchParams.get("month") ?? now.month);
 
   const [lifestyle, homes, vehicles, trips] = await Promise.all([
-    computeMonthLifestyle(year, month),
+    computeMonthLifestyle(year, month, {
+      entityId: searchParams.get("entityId")?.trim() || undefined,
+      accountId: searchParams.get("accountId")?.trim() || undefined,
+    }),
     prisma.home.findMany({
       include: { lines: { orderBy: { sortOrder: "asc" } } },
       orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
@@ -409,13 +415,13 @@ async function tripActuals(tripIds: string[]) {
   }
   const rows = await prisma.transaction.groupBy({
     by: ["tripId"],
-    where: { tripId: { in: tripIds }, type: "expense" },
+    where: { ...postedCashWhere, tripId: { in: tripIds }, type: { in: ["expense", "income", "refund"] } },
     _sum: { amount: true },
   });
   return new Map(
     rows
       .filter((r) => r.tripId)
-      .map((r) => [r.tripId!, Math.abs(r._sum.amount ?? 0)]),
+      .map((r) => [r.tripId!, -(r._sum.amount ?? 0)]),
   );
 }
 
@@ -476,15 +482,7 @@ export async function buildTripDetailPayload(idOrSlug: string) {
 
   if (!trip) return null;
 
-  const actualRows = await prisma.transaction.groupBy({
-    by: ["categoryId"],
-    where: { tripId: trip.id, type: "expense" },
-    _sum: { amount: true },
-  });
-  const actualTotal = actualRows.reduce(
-    (s, r) => s + Math.abs(r._sum.amount ?? 0),
-    0,
-  );
+  const actualTotal = (await tripActuals([trip.id])).get(trip.id) ?? 0;
   const planned = plannedTotal(trip.lines);
 
   return {

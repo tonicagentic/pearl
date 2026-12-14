@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
 import { plaidItemIndex } from "@/lib/db/schema";
@@ -14,14 +14,17 @@ export async function upsertPlaidItemIndex(input: {
       itemId: input.itemId,
       userId: input.userId,
     })
-    .onConflictDoUpdate({
-      target: plaidItemIndex.itemId,
-      set: { userId: input.userId },
-    });
+    .onConflictDoNothing({ target: plaidItemIndex.itemId });
+  if (await findUserIdForPlaidItem(input.itemId) !== input.userId) {
+    throw new Error("Could not register bank connection");
+  }
 }
 
-export async function deletePlaidItemIndex(itemId: string) {
-  await db.delete(plaidItemIndex).where(eq(plaidItemIndex.itemId, itemId));
+export async function deletePlaidItemIndex(itemId: string, userId?: string) {
+  await db.delete(plaidItemIndex).where(and(
+    eq(plaidItemIndex.itemId, itemId),
+    userId ? eq(plaidItemIndex.userId, userId) : undefined,
+  ));
 }
 
 export async function findUserIdForPlaidItem(

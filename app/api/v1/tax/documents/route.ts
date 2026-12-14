@@ -1,52 +1,30 @@
-import { buildTaxDocumentsPayload } from "@/lib/finance/api-v1-tax";
-import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
-import { createTaxDocumentFromUpload } from "@/lib/finance/tax";
-import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { withUserDb } from "@/lib/finance/db";
+import { documentApi } from "@/lib/finance/tax/document-api";
+import { createTaxDocumentFromUpload, intake, runTaxDocumentExtract } from "@/lib/finance/tax/document-ingest";
+import { check, taxYear } from "@/lib/finance/tax/document-review";
+import { filingReview } from "@/lib/finance/tax/document-service";
 
 export async function GET(request: Request) {
-  const session = await requirePearlSession(request);
-  if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    const year = new URL(request.url).searchParams.get("year");
-    const payload = await buildTaxDocumentsPayload(year);
-    return Response.json(payload);
+  return documentApi(request, (userId) => {
+    const year = taxYear.parse(new URL(request.url).searchParams.get("year"));
+    return withUserDb(userId, () => filingReview(year));
   });
 }
 
 export async function POST(request: Request) {
-  const session = await requirePearlSession(request);
-  if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    try {
-      const form = await request.formData();
-      const yearRaw = form.get("year");
-      const year = Number(yearRaw);
-      if (!Number.isFinite(year)) {
-        return Response.json({ error: "year is required" }, { status: 400 });
-      }
-      const file = form.get("file");
-      if (!(file instanceof File) || file.size === 0) {
-        return Response.json(
-          { error: "Choose a PDF or CSV file" },
-          { status: 400 },
-        );
-      }
-      const id = await createTaxDocumentFromUpload({
-        year,
-        file,
-        accountId: String(form.get("accountId") || "") || null,
-        payerName: String(form.get("payerName") || "") || null,
-        formKind: String(form.get("formKind") || "") || null,
-      });
-      revalidatePath("/taxes");
-      revalidatePath(`/taxes?year=${year}`);
-      return Response.json({ ok: true, id });
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Upload failed" },
-        { status: 400 },
-      );
+  return documentApi(request, async (userId) => {
+    if (request.headers.get("content-type")?.includes("application/json")) {
+      const manual = intake.extend({ requestId: z.uuid() }).parse(await request.json());
+      return withUserDb(userId, () => createTaxDocumentFromUpload(manual));
     }
+    check(Number(request.headers.get("content-length")) < 4_100_000, "Choose a file up to 4 MB.");
+    const form = await request.formData();
+    const file = form.get("file");
+    check(file instanceof File && form.get("extract") === "true", "Select a PDF or CSV and confirm AI extraction.");
+    const fields = intake.parse(Object.fromEntries(form));
+    const result = await withUserDb(userId, () => createTaxDocumentFromUpload({ ...fields, file }));
+    if (!result.duplicate) await runTaxDocumentExtract(userId, result.id, fields.year, 0);
+    return { ok: true, ...result };
   });
 }

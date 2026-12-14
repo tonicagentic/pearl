@@ -25,6 +25,8 @@ export function FinancesTransactionsScreen() {
     groupName?: string | string[];
     accountId?: string | string[];
     inboxOnly?: string | string[];
+    spendOnly?: string | string[];
+    entityId?: string | string[];
     q?: string | string[];
   }>();
 
@@ -38,6 +40,8 @@ export function FinancesTransactionsScreen() {
     groupName: paramOne(params.groupName),
     accountId: paramOne(params.accountId),
     inboxOnly: paramOne(params.inboxOnly),
+    spendOnly: paramOne(params.spendOnly),
+    entityId: paramOne(params.entityId),
     q: paramOne(params.q),
   };
   return <TransactionRegister key={JSON.stringify(initial)} initial={initial} />;

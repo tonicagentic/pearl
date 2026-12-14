@@ -21,7 +21,7 @@ export default function FinancesStackLayout() {
         <Stack.Screen name="index" options={{ title: "Finances" }} />
         <Stack.Screen name="spend" options={{ title: "Spending" }} />
         <Stack.Screen name="bills" options={{ title: "Bills & Plan" }} />
-        <Stack.Screen name="reconcile" options={{ title: "Reconcile" }} />
+        <Stack.Screen name="reconcile" options={{ title: "Review & statements" }} />
         <Stack.Screen name="transactions" options={{ title: "Transactions" }} />
         <Stack.Screen name="categories/[id]" options={{ title: "Category" }} />
         <Stack.Screen name="group" options={{ title: "Group" }} />

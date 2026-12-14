@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 
-import { getUserId } from "@/lib/finance/db";
-import { moneyNum } from "@/lib/finance/money";
+import { getDb, getUserId } from "@/lib/finance/db";
+import {
+  applyClassification, classification, flagCandidates, loadReviewRows, ReviewConflict,
+  type Candidate, type ReviewRow,
+} from "@/lib/finance/classification-review";
 import { prisma } from "@/lib/finance/prisma";
 import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
 import {
   TRANSFER_PAIR_DATE_WINDOW_DAYS,
   categorySlugForAccounts,
-  matchTransferPairs,
+  transferCandidates,
   scoreTransferPair,
-  type TransferPairCandidate,
 } from "@/lib/finance/transfer-pair-match";
 
 export {
@@ -24,54 +27,39 @@ export {
 
 export const TRANSFER_PAIR_LOOKBACK_DAYS = 90;
 
-async function categoryIdBySlug(
-  slug: "transfers" | "credit-card-payments",
-): Promise<string | null> {
-  const cat = await prisma.category.findUnique({
-    where: { slug },
-    select: { id: true },
-  });
-  return cat?.id ?? null;
+function canPair(row: ReviewRow) {
+  if (row.reviewed || row.bankReview || row.transferPairId || row.billId || row.tripId) return false;
+  const inbox = !row.categoryId || row.categorySlug === "uncategorized";
+  if (row.type === "transfer") {
+    return inbox || row.categorySlug === "transfers" || row.categorySlug === "credit-card-payments";
+  }
+  return inbox && row.revision === 0 && !row.contactId && !row.merchantId && !row.why &&
+    !row.counterpartyAccountId && row.type === (row.amount > 0 ? "income" : "expense");
 }
 
-function formatPairWhy(otherAccountName: string, otherDate: Date): string {
-  const day = otherDate.toISOString().slice(0, 10);
-  return `Paired with ${otherAccountName} (${day})`;
-}
-
-async function applyPair(opts: {
-  outflow: TransferPairCandidate;
-  inflow: TransferPairCandidate;
-  categorySlug: "transfers" | "credit-card-payments";
-}): Promise<string> {
+/** Both legs must be locked. Never rewrite an intentional transfer's category or Why. */
+export async function confirmTransfer(out: ReviewRow, incoming: ReviewRow, automatic = false) {
+  if (scoreTransferPair(out, incoming) == null || !canPair(out) || !canPair(incoming)) {
+    throw new ReviewConflict("Check the classifications in the register before pairing.");
+  }
   const pairId = randomUUID();
-  const categoryId = await categoryIdBySlug(opts.categorySlug);
-  const outWhy = formatPairWhy(opts.inflow.accountName, opts.inflow.date);
-  const inWhy = formatPairWhy(opts.outflow.accountName, opts.outflow.date);
-
-  await prisma.$transaction([
-    prisma.transaction.update({
-      where: { id: opts.outflow.id },
-      data: {
-        transferPairId: pairId,
-        type: "transfer",
-        counterpartyAccountId: opts.inflow.accountId,
-        ...(categoryId ? { categoryId } : {}),
-        why: outWhy,
+  const slug = categorySlugForAccounts(out.accountType, incoming.accountType);
+  const category = await prisma.category.findUnique({ where: { slug } });
+  const change = (row: ReviewRow, other: ReviewRow) => {
+    const setCategory = row.revision === 0 &&
+      (!row.categoryId || row.categorySlug === "uncategorized") && category && !category.isArchived;
+    return {
+      row,
+      next: {
+        ...classification(row), type: "transfer", transferPairId: pairId,
+        counterpartyAccountId: other.accountId,
+        categoryId: setCategory ? category.id : row.categoryId,
       },
-    }),
-    prisma.transaction.update({
-      where: { id: opts.inflow.id },
-      data: {
-        transferPairId: pairId,
-        type: "transfer",
-        counterpartyAccountId: opts.outflow.accountId,
-        ...(categoryId ? { categoryId } : {}),
-        why: inWhy,
-      },
-    }),
-  ]);
-
+      description: `${row.categoryName ?? row.type} → ${setCategory ? category.name : "transfer"} · Paired with ${other.accountName}`,
+    };
+  };
+  await applyClassification("pair", [change(out, incoming), change(incoming, out)],
+    automatic ? "Marked transfer with one matching opposite entry." : "Transfer confirmed in Review.");
   return pairId;
 }
 
@@ -79,74 +67,79 @@ export type PairTransferLegsResult = {
   checked: number;
   pairedCount: number;
   pairIds: string[];
+  flaggedCount: number;
 };
 
-/** Load unpaired legs and apply 1:1 transfer pairs. */
+/** Scan the full matching window so a truncated list cannot make a match look unique. */
 export async function pairTransferLegs(opts?: {
   readonly lookbackDays?: number;
+  readonly transactionId?: string;
+  readonly counterpartyAccountId?: string;
 }): Promise<PairTransferLegsResult> {
-  const lookback = opts?.lookbackDays ?? TRANSFER_PAIR_LOOKBACK_DAYS;
+  const days = TRANSFER_PAIR_DATE_WINDOW_DAYS;
   const since = new Date();
   since.setHours(0, 0, 0, 0);
-  since.setDate(since.getDate() - lookback);
-
-  const rows = await prisma.transaction.findMany({
-    where: {
-      pending: false,
-      transferPairId: null,
-      date: { gte: since },
-      account: { isActive: true },
-    },
-    select: {
-      id: true,
-      accountId: true,
-      entityId: true,
-      date: true,
-      amount: true,
-      counterpartyAccountId: true,
-      account: { select: { id: true, name: true, type: true, isActive: true } },
-    },
-    orderBy: [{ date: "asc" }, { id: "asc" }],
-    take: 4000,
-  });
-
-  const candidates: TransferPairCandidate[] = rows.map((r) => ({
-    id: r.id,
-    accountId: r.accountId,
-    accountType: r.account.type,
-    accountName: r.account.name,
-    entityId: r.entityId,
-    date: r.date,
-    amount: moneyNum(r.amount),
-    counterpartyAccountId: r.counterpartyAccountId,
-  }));
-
-  const matches = matchTransferPairs(candidates);
-  const byId = new Map(candidates.map((c) => [c.id, c]));
+  since.setDate(since.getDate() - (opts?.lookbackDays ?? TRANSFER_PAIR_LOOKBACK_DAYS));
+  const scope = opts?.transactionId
+    ? sql`EXISTS (
+        SELECT 1 FROM finance.transactions s WHERE s.user_id = t.user_id
+        AND s.id = ${opts.transactionId} AND s.counterparty_account_id = ${opts.counterpartyAccountId}
+        AND abs(s.amount) = abs(t.amount) AND abs(s.date::date - t.date::date) <= ${2 * days})`
+    : sql`t.date >= ${since}::timestamp - ${days} * interval '1 day'`;
+  const rows = await loadReviewRows(sql`t.transfer_pair_id IS NULL AND ${scope}`);
+  const held = await getDb().execute<{ first: string; second: string }>(sql`
+    SELECT transaction_id AS first, peer_id AS second FROM finance.classification_reviews
+    WHERE user_id = ${getUserId()} AND (
+      (kind = 'pair' AND resolution = 'undone') OR
+      (kind = 'possible_transfer' AND resolution = 'kept') OR
+      (kind = 'duplicate' AND resolution IS NULL)
+    )
+  `);
+  const onHold = new Set(held.rows.flatMap(({ first, second }) => [first, second]));
+  const byId = new Map(rows.map((c) => [c.id, c]));
   const pairIds: string[] = [];
   const dates: Date[] = [];
-
-  for (const m of matches) {
-    const outflow = byId.get(m.outflowId);
-    const inflow = byId.get(m.inflowId);
-    if (!outflow || !inflow) continue;
-    const pairId = await applyPair({
-      outflow,
-      inflow,
-      categorySlug: m.categorySlug,
-    });
-    pairIds.push(pairId);
-    dates.push(outflow.date, inflow.date);
+  const issues: Candidate[] = [];
+  for (const m of transferCandidates(rows)) {
+    const first = byId.get(m.outflowId)!;
+    const second = byId.get(m.inflowId)!;
+    if (opts?.transactionId) {
+      if (![first.id, second.id].includes(opts.transactionId)) continue;
+    } else if (first.date < since || second.date < since) continue;
+    const marked = first.counterpartyAccountId || second.counterpartyAccountId ||
+      (first.type === "transfer" && second.type === "transfer");
+    const protectedLeg = !canPair(first) || !canPair(second);
+    const heldForReview = onHold.has(first.id) || onHold.has(second.id);
+    if (!marked || m.ambiguous || protectedLeg || heldForReview) {
+      if (first.reviewed && second.reviewed) continue;
+      issues.push({
+        kind: "possible_transfer", first, second, canPair: !protectedLeg,
+        reason: protectedLeg ? "Existing classification or review protected. Check the register."
+          : heldForReview ? "Another possible match or a previous decision needs your confirmation."
+          : m.ambiguous ? "Several opposite entries match. Check both accounts."
+          : "Equal opposite amounts within three days. No transfer was marked.",
+      });
+      continue;
+    }
+    const locked = await loadReviewRows(sql`t.id IN (${first.id}, ${second.id})`, { lock: true });
+    const out = locked.find((r) => r.id === first.id);
+    const incoming = locked.find((r) => r.id === second.id);
+    if (!out || !incoming || out.revision !== first.revision || incoming.revision !== second.revision ||
+      !canPair(out) || !canPair(incoming) || scoreTransferPair(out, incoming) == null) continue;
+    pairIds.push(await confirmTransfer(out, incoming, true));
+    dates.push(out.date, incoming.date);
   }
 
+  const flaggedCount = await flagCandidates(issues);
   if (pairIds.length > 0) {
     revalidateFinanceSpend(getUserId(), dates);
   }
 
   return {
-    checked: candidates.length,
+    checked: rows.length,
     pairedCount: pairIds.length,
     pairIds,
+    flaggedCount,
   };
 }
 
@@ -158,99 +151,8 @@ export async function pairTransactionWithCounterparty(opts: {
   readonly transactionId: string;
   readonly counterpartyAccountId: string;
 }): Promise<{ paired: boolean; pairId: string | null }> {
-  const txn = await prisma.transaction.findUnique({
-    where: { id: opts.transactionId },
-    select: {
-      id: true,
-      accountId: true,
-      entityId: true,
-      date: true,
-      amount: true,
-      transferPairId: true,
-      counterpartyAccountId: true,
-      account: { select: { name: true, type: true } },
-    },
-  });
-  if (!txn || txn.transferPairId) {
-    return { paired: false, pairId: txn?.transferPairId ?? null };
-  }
-
-  const amount = moneyNum(txn.amount);
-  const windowMs = TRANSFER_PAIR_DATE_WINDOW_DAYS * 86_400_000;
-  const from = new Date(txn.date.getTime() - windowMs);
-  const to = new Date(txn.date.getTime() + windowMs);
-
-  const oppositeSignWanted = amount < 0 ? "inflow" : "outflow";
-  const peers = await prisma.transaction.findMany({
-    where: {
-      accountId: opts.counterpartyAccountId,
-      pending: false,
-      transferPairId: null,
-      date: { gte: from, lte: to },
-    },
-    select: {
-      id: true,
-      accountId: true,
-      entityId: true,
-      date: true,
-      amount: true,
-      counterpartyAccountId: true,
-      account: { select: { name: true, type: true } },
-    },
-  });
-
-  const self: TransferPairCandidate = {
-    id: txn.id,
-    accountId: txn.accountId,
-    accountType: txn.account.type,
-    accountName: txn.account.name,
-    entityId: txn.entityId,
-    date: txn.date,
-    amount,
-    counterpartyAccountId: opts.counterpartyAccountId,
-  };
-
-  type Scored = { peer: TransferPairCandidate; score: number };
-  const scored: Scored[] = [];
-  for (const p of peers) {
-    const peerAmount = moneyNum(p.amount);
-    if (oppositeSignWanted === "inflow" && peerAmount <= 0) continue;
-    if (oppositeSignWanted === "outflow" && peerAmount >= 0) continue;
-    const peer: TransferPairCandidate = {
-      id: p.id,
-      accountId: p.accountId,
-      accountType: p.account.type,
-      accountName: p.account.name,
-      entityId: p.entityId,
-      date: p.date,
-      amount: peerAmount,
-      counterpartyAccountId: p.counterpartyAccountId,
-    };
-    const outflow = amount < 0 ? self : peer;
-    const inflow = amount < 0 ? peer : self;
-    const score = scoreTransferPair(outflow, inflow);
-    if (score == null) continue;
-    scored.push({ peer, score });
-  }
-  if (scored.length === 0) return { paired: false, pairId: null };
-  scored.sort((a, b) => a.score - b.score || a.peer.id.localeCompare(b.peer.id));
-  const best = scored[0]!;
-  if (scored[1] && Math.abs(scored[1].score - best.score) < 1e-9) {
-    return { paired: false, pairId: null };
-  }
-
-  const outflow = amount < 0 ? self : best.peer;
-  const inflow = amount < 0 ? best.peer : self;
-  const pairId = await applyPair({
-    outflow,
-    inflow,
-    categorySlug: categorySlugForAccounts(
-      outflow.accountType,
-      inflow.accountType,
-    ),
-  });
-  revalidateFinanceSpend(getUserId(), [outflow.date, inflow.date]);
-  return { paired: true, pairId };
+  const { pairIds } = await pairTransferLegs(opts);
+  return { paired: pairIds.length > 0, pairId: pairIds[0] ?? null };
 }
 
 /** Clear transferPairId on both legs when unmarking a transfer. */

@@ -16,6 +16,7 @@ export const nyModule: StateTaxModule = {
     const limitations: string[] = [
       "NY starts from federal AGI with simplified standard deduction; full IT-201 additions/subtractions not modeled.",
       "New York taxes capital gains as ordinary state income (no federal preferential CG rates).",
+      "No household, refundable or business credits modeled. NY and NYC estimates are allocated separately; both are filed on IT-201.",
     ];
 
     const tables = ctx.tables.states.NY;
@@ -50,7 +51,10 @@ export const nyModule: StateTaxModule = {
       priorYearTax: ctx.priorYearStateTax,
       estimatedPayments: ctx.estimatedPaymentsState,
       withholding: ctx.withholdingState,
-      safeHarborMultiplier: ctx.safeHarborMultiplier,
+      jurisdiction: "NY",
+      status: ctx.status,
+      priorYearAgi: ctx.priorYearAgi,
+      otherPayments: ctx.otherPaymentsState,
     });
 
     pushWp(
@@ -85,6 +89,15 @@ export const nyModule: StateTaxModule = {
       limitations.push(
         `Locality ${ctx.residentLocality} is not a modeled NY local income tax (only NYC is).`,
       );
+    }
+
+    // IT-2105-I line 28: no voucher if *all* applicable balances are below $300.
+    const summaries = local ? [pay.summary, local.summary] : [pay.summary];
+    if (summaries.every(r => r.safeHarbor.cents - r.withholding.cents < 30000)) {
+      for (const summary of summaries) {
+        summary.safeHarbor = { cents: 0, usd: 0 };
+        summary.safeHarborBasis = "below_threshold";
+      }
     }
 
     return {

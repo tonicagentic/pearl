@@ -1,4 +1,4 @@
-/** Register workflow status. Cleared = reconciledAt set (bank line accepted into books). */
+/** Legacy "cleared" is a row review, never a closed bank statement. */
 export type RegisterStatus = "pending" | "inbox" | "categorized" | "cleared";
 
 /** Map legacy URL/filter values onto current statuses. */
@@ -29,6 +29,19 @@ export function isInboxCategory(opts: {
     opts.categoryId === opts.uncategorizedId ||
     opts.categorySlug === "uncategorized"
   );
+}
+
+export function reviewBlocker(row: {
+  pending: boolean;
+  plaidReviewReason?: string | null;
+  categoryId: string | null;
+  categorySlug: string | null;
+  uncategorizedId: string | null;
+}) {
+  if (row.pending) return "Wait for the bank to post this transaction.";
+  if (row.plaidReviewReason) return "Resolve the bank change in Connected banks before review.";
+  if (isInboxCategory(row)) return "Choose a category before marking this transaction reviewed.";
+  return null;
 }
 
 export function resolveStatus(opts: {

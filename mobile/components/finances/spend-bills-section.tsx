@@ -4,6 +4,8 @@ import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
+import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
+import { useNetworkStatus } from "@/src/network-status";
 import {
   createFinanceBill,
   patchFinanceBill,
@@ -13,6 +15,7 @@ import {
 const CADENCES = [
   { value: "monthly", label: "Monthly" },
   { value: "weekly", label: "Weekly" },
+  { value: "quarterly", label: "Quarterly" },
   { value: "semi_annual", label: "Semi-annual" },
   { value: "annual", label: "Annual" },
   { value: "one_time", label: "One-time" },
@@ -33,38 +36,38 @@ export function SpendBillsSection({
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
-  const backgroundColor = useCSSVariable("--color-background") as
-    | string
-    | undefined;
-
-  const bills = summary.bills ?? [];
+  const { offline } = useNetworkStatus();
+  const bills = summary.bills;
   const options = summary.billCategoryOptions ?? [];
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [cadence, setCadence] = useState("monthly");
   const [nextDate, setNextDate] = useState("");
-  const [categoryId, setCategoryId] = useState(options[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
 
   const onAdd = async () => {
     const trimmed = name.trim();
-    const amt = Number(amount);
-    const cat = categoryId || options[0]?.id;
-    if (!trimmed || !cat || !Number.isFinite(amt)) return;
+    const amt = parseDollarInput(amount);
+    if (!trimmed || !categoryId || !amt || !validBillDate(nextDate)) {
+      setError("Enter a name, positive amount, category and a valid date or leave the date blank.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       await createFinanceBill({
         name: trimmed,
-        categoryId: cat,
+        categoryId,
         amount: amt,
         cadence,
         nextDate: nextDate || null,
       });
       setName("");
       setAmount("");
+      setCategoryId("");
       setNextDate("");
       setShowAdd(false);
       onChanged();
@@ -88,6 +91,8 @@ export function SpendBillsSection({
     }
   };
 
+  if (!bills) return <Text variant="secondary" tone="muted">Bill data unavailable.</Text>;
+
   return (
     <View className="border-border/50 bg-card gap-3 rounded-[24px] border p-4">
       <View className="flex-row items-baseline justify-between gap-3">
@@ -95,8 +100,8 @@ export function SpendBillsSection({
           Bills
         </Text>
         <Text variant="caption" style={{ color: mutedColor }}>
-          {summary.billsMonthPaidLabel ?? "$0"} paid ·{" "}
-          {summary.billsMonthlyBurnLabel ?? "$0"}/mo
+          {summary.billsMonthPaidLabel ?? "—"} paid ·{" "}
+          {summary.billsMonthlyBurnLabel ?? "—"}/mo
         </Text>
       </View>
 
@@ -126,16 +131,18 @@ export function SpendBillsSection({
                 </Text>
                 <Text variant="caption" style={{ color: mutedColor }}>
                   {b.groupName} · {b.categoryName}
-                  {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : ""}
+                  {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : " · no due date"}
                 </Text>
-                <Pressable
-                  disabled={busy}
+                {"isActive" in b && b.isActive === false ? (
+                  <Text variant="caption" tone="muted">Archived</Text>
+                ) : <Pressable
+                  disabled={busy || offline}
                   onPress={() => void onArchive(b.id)}
                 >
                   <Text variant="caption" style={{ color: mutedColor }}>
                     Archive
                   </Text>
-                </Pressable>
+                </Pressable>}
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text
@@ -146,7 +153,7 @@ export function SpendBillsSection({
                   {b.monthPaidLabel}
                 </Text>
                 <Text variant="caption" style={{ color: mutedColor }}>
-                  of {b.monthlyExpectedLabel}
+                  {b.cadence === "one_time" ? `${b.amountLabel} once` : `${b.monthlyExpectedLabel}/mo`}
                 </Text>
               </View>
             </View>
@@ -195,7 +202,7 @@ export function SpendBillsSection({
                 onPress={() => setCadence(c.value)}
               >
                 <Text variant="caption" weight="medium">
-                  {c.label}
+                  {cadence === c.value ? "✓ " : ""}{c.label}
                 </Text>
               </Pressable>
             ))}
@@ -207,28 +214,15 @@ export function SpendBillsSection({
                 onPress={() => setCategoryId(c.id)}
               >
                 <Text variant="caption" weight="medium">
-                  {c.label}
+                  {categoryId === c.id ? "✓ " : ""}{c.label}
                 </Text>
               </Pressable>
             ))}
           </View>
           <Pressable
             onPress={() => void onAdd()}
-            disabled={
-              busy ||
-              !name.trim() ||
-              !(categoryId || options[0]?.id) ||
-              !Number.isFinite(Number(amount))
-            }
-            style={{
-              opacity:
-                busy ||
-                !name.trim() ||
-                !(categoryId || options[0]?.id) ||
-                !Number.isFinite(Number(amount))
-                  ? 0.45
-                  : 1,
-            }}
+            disabled={busy || offline}
+            style={{ opacity: busy || offline ? 0.45 : 1 }}
           >
             <Text variant="body" weight="semibold">
               {busy ? "Adding…" : "Save bill"}
@@ -241,7 +235,7 @@ export function SpendBillsSection({
           </Pressable>
         </View>
       ) : (
-        <Pressable onPress={() => setShowAdd(true)}>
+        <Pressable disabled={offline} onPress={() => setShowAdd(true)}>
           <Text variant="body" weight="medium">
             Add bill
           </Text>

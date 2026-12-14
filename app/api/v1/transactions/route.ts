@@ -20,16 +20,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    try {
-      const body = (await request.json()) as CreateTransactionInput;
-      const result = await createManualTransaction(body);
-      return Response.json(result, { status: 201 });
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Create failed" },
-        { status: 400 },
-      );
-    }
-  });
+  try {
+    const body = (await request.json()) as CreateTransactionInput;
+    const result = await withUserDb(session.user.id, () => createManualTransaction(body));
+    return Response.json(result, { status: 201 });
+  } catch (err) {
+    return Response.json(
+      { error: err instanceof Error ? err.message : "Create failed" },
+      { status: 400 },
+    );
+  }
 }

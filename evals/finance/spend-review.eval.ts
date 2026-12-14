@@ -27,11 +27,12 @@ export default defineEval({
       usedLedger
         ? "The reply reviews spend using Pearl Finances tool results " +
             "(get_spend_summary / search_finance_transactions / accounts). " +
+            "It keeps inbox and pending amounts separate from posted lifestyle spend. " +
             "It does not invent category totals that were not returned, and " +
             "it does not point the user at Xero."
         : "The reply treats this as a spend question that needs the user's " +
             "real Finances data. With no linked ledger (or tools unavailable), " +
-            "it asks them to connect banks in Finances → Connections (Plaid) " +
+            "it asks them to connect banks in Settings → Money → Bank feeds (Plaid) " +
             "and/or paste exports — not Xero. Inventing specific dollar " +
             "amounts or 'you're spending too much on X' as facts about this " +
             "user fails.",

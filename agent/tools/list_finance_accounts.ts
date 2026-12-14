@@ -3,18 +3,18 @@ import { z } from "zod";
 
 import { buildAccountsPayload } from "@/lib/finance/api-v1";
 
-import {
-  CONNECT_FINANCES_HINT,
-  withFinanceUserRead,
-} from "../lib/finance-tool-helpers.ts";
+import { withFinanceUserRead } from "../lib/finance-tool-helpers.ts";
 
 /** Linked Pearl Finances accounts + bank feeds — read-only. */
 export default defineTool({
   description:
     "List the user's Pearl Finances accounts and linked bank feeds (Plaid). " +
     "Returns names, types, balances, and institution labels. Use for " +
-    "'what accounts do I have', balances, and cash position. Never invent " +
-    "balances — if nothing is linked, point them to Finances → Connections.",
+    "'what accounts do I have', balances, and cash position. Report stored balances " +
+    "with currency and date, not live or statement-verified balances. Review is not " +
+    "statement reconciliation. A refresh request or import is not a bank check. " +
+    "Flag unknown check times, delayed imports and failed feeds. Archived accounts " +
+    "are history only. Manage links under Settings → Money → Bank feeds.",
   inputSchema: z.object({}),
   async execute(_input, ctx) {
     const result = await withFinanceUserRead(
@@ -26,11 +26,11 @@ export default defineTool({
       return { status: "error" as const, error: result.error };
     }
 
-    const { accounts, feeds } = result.data;
-    if (accounts.length === 0 && feeds.length === 0) {
+    const { accounts, archivedAccounts, feeds } = result.data;
+    if (!accounts.length && !archivedAccounts.length && !feeds.length) {
       return {
         status: "needs_connect" as const,
-        error: CONNECT_FINANCES_HINT,
+        error: "No finance accounts found. Connect a bank in Settings → Money → Bank feeds (/settings/money/bank-feeds). Do not invent balances.",
         accounts: [],
         feeds: [],
       };
@@ -38,6 +38,7 @@ export default defineTool({
 
     return {
       status: "ok" as const,
+      archivedAccounts,
       accounts: accounts.map((a) => ({
         id: a.id,
         name: a.name,
@@ -47,20 +48,22 @@ export default defineTool({
         currency: a.currency,
         balance: a.balance,
         balanceLabel: a.balanceLabel,
-        booksBalance: a.booksBalance,
-        booksBalanceLabel: a.booksBalanceLabel,
         balanceAsOf: a.balanceAsOf,
+        entityId: a.entityId,
         entityName: a.entityName,
         institutionName: a.institutionName,
         inboxCount: a.inboxCount,
-        unclearedCount: a.unclearedCount,
-        needsReconcile: a.needsReconcile,
+        awaitingReviewCount: a.unclearedCount,
       })),
       feeds: feeds.map((f) => ({
         id: f.id,
         institutionName: f.institutionName,
         status: f.status,
         accountCount: f.accountCount,
+        importIssues: f.reviewCount,
+        bankCheckedAt: f.lastSuccessfulUpdate,
+        importedAt: f.lastSyncedAt,
+        refreshRequestedAt: f.lastRefreshedAt,
       })),
     };
   },

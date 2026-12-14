@@ -18,6 +18,7 @@ import type {
   PlaidFeedsFreshness,
 } from "@/src/finances-client";
 import { financesGroupHref } from "@/src/spend-sankey";
+import { formatReportMoney, sumMoney } from "@/lib/finance/report-policy";
 
 export const SPEND_PALETTE = [
   "#34A853",
@@ -52,19 +53,14 @@ export function moneyWhole(amount: number): string {
 export function computeNetBalance(
   accounts: readonly FinanceAccount[],
 ): number | null {
-  let hasNumeric = false;
-  let assets = 0;
-  let liabilities = 0;
+  const balances: number[] = [];
   for (const a of accounts) {
-    if (typeof a.balance !== "number" || !Number.isFinite(a.balance)) continue;
-    hasNumeric = true;
-    if (a.type === "credit" || a.type === "loan") {
-      liabilities += a.balance;
-    } else {
-      assets += a.balance;
-    }
+    if ("isActive" in a && a.isActive === false) continue;
+    if ("currency" in a && a.currency !== "USD") continue;
+    if (typeof a.balance !== "number" || !Number.isFinite(a.balance)) return null;
+    balances.push(a.type === "credit" || a.type === "loan" ? -a.balance : a.balance);
   }
-  return hasNumeric ? assets - liabilities : null;
+  return balances.length ? sumMoney(balances) : null;
 }
 
 function shortDateLabel(iso: string): string {
@@ -93,16 +89,19 @@ function formatRelativeSync(iso: string | null | undefined): string {
 /** Quiet Rocket Money–style sync freshness strip with direct Settings/Money bridge. */
 export function FinancesSyncBar({
   freshness,
+  status,
   syncing,
   onSyncNow,
   onManageBanks,
 }: {
   readonly freshness: PlaidFeedsFreshness | null;
+  readonly status?: string;
   readonly syncing: boolean;
   readonly onSyncNow: () => void;
   readonly onManageBanks: () => void;
 }) {
-  const needsAttention = (freshness?.needsReconnectCount ?? 0) > 0;
+  const needsAttention = (freshness?.needsReconnectCount ?? 0) > 0 ||
+    Boolean(status && !status.startsWith("Checked "));
   const stale = (freshness?.staleItemCount ?? 0) > 0;
   const dotClass = needsAttention
     ? "bg-amber-500"
@@ -111,9 +110,9 @@ export function FinancesSyncBar({
       : "bg-emerald-500";
   const statusLabel = syncing
     ? "Syncing banks…"
-    : needsAttention
+    : status ?? (needsAttention
       ? `${freshness?.needsReconnectCount} ${freshness?.needsReconnectCount === 1 ? "bank needs" : "banks need"} login`
-      : formatRelativeSync(freshness?.lastRefreshedAt ?? freshness?.asOf);
+      : formatRelativeSync(freshness?.asOf));
 
   return (
     <View className="flex-row items-center justify-between gap-2 px-1">
@@ -152,12 +151,12 @@ export function FinancesSyncBar({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Banks and rules settings"
+        accessibilityLabel="Connected banks"
         onPress={onManageBanks}
         className="shrink-0 flex-row items-center gap-0.5 active:opacity-70"
       >
         <Text variant="caption" weight="medium" tone="default">
-          Banks &amp; rules
+          Banks
         </Text>
         <Icon
           as={ChevronRightIcon}
@@ -192,19 +191,17 @@ export function FinancesBentoGrid({
   const totalGroupSpend = sortedGroups.reduce((sum, g) => sum + g.amount, 0);
 
   const bills = summary.bills ?? [];
-  const topBills = bills.slice(0, 2);
+  const topBills = bills.filter((b) => b.monthlyExpected > 0).slice(0, 2);
   const netBalance = computeNetBalance(accounts);
   const inboxSpent = summary.inboxSpent ?? 0;
-  const hasInbox = inboxSpent > 0.0001;
+  const hasInbox = inboxSpent !== 0;
 
   const billsExpected = summary.billsMonthlyBurn ?? 0;
   const billsPaid = summary.billsMonthPaid ?? 0;
   const paidRatio =
     billsExpected > 0
-      ? Math.max(0.04, Math.min(1, billsPaid / billsExpected))
-      : sortedGroups.length > 0
-        ? 1
-        : 0;
+      ? Math.max(0, Math.min(1, billsPaid / billsExpected))
+      : 0;
 
   const today = new Date();
   const isCurrentMonth =
@@ -240,7 +237,7 @@ export function FinancesBentoGrid({
               adjustsFontSizeToFit
               className="text-[24px] leading-[30px]"
             >
-              {summary.billsMonthlyBurnLabel ?? "$0"}
+              {summary.billsMonthlyBurnLabel ?? "—"}
             </Text>
           </View>
 
@@ -293,7 +290,7 @@ export function FinancesBentoGrid({
                 numberOfLines={2}
                 className="text-[12px] leading-[16px]"
               >
-                No recurring bills yet
+                {summary.bills ? "No recurring bills yet" : "Bills unavailable"}
               </Text>
             )}
           </View>
@@ -387,13 +384,13 @@ export function FinancesBentoGrid({
                     weight="medium"
                     className="text-[12px]"
                   >
-                    {moneyWhole(group.amount)}
+                    {formatReportMoney(group.amount)}
                   </Text>
                 </View>
               ))}
               {sortedGroups.length === 0 ? (
                 <Text variant="caption" tone="muted" className="text-[12px]">
-                  No spend yet
+                  {summary.totalSpent < 0 ? "Net refund" : "No net spend yet"}
                 </Text>
               ) : null}
             </View>
@@ -405,14 +402,14 @@ export function FinancesBentoGrid({
       <View className="flex-row gap-3">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Net worth and accounts"
+          accessibilityLabel="Net account balance in USD"
           onPress={onOpenAccounts}
           className="border-border/50 bg-card flex-1 justify-between rounded-[24px] border p-4 active:opacity-80"
           style={{ minHeight: 158 }}
         >
           <View className="gap-0.5">
             <Text variant="secondary" tone="muted" className="text-[14px]">
-              Net worth
+              Net accounts · USD
             </Text>
             <Text
               variant="title"
@@ -425,7 +422,7 @@ export function FinancesBentoGrid({
                   : "text-[24px] leading-[30px]"
               }
             >
-              {netBalance !== null ? moneyCompact(netBalance) : "—"}
+              {netBalance !== null ? formatReportMoney(netBalance) : "—"}
             </Text>
           </View>
 
@@ -459,12 +456,12 @@ export function FinancesBentoGrid({
             >
               {hasInbox
                 ? (summary.inboxSpentLabel ?? moneyWhole(inboxSpent))
-                : (summary.billsMonthPaidLabel ?? "$0")}
+                : (summary.billsMonthPaidLabel ?? "—")}
             </Text>
           </View>
 
           <View className="bg-muted/70 mt-3 gap-2 rounded-2xl p-2.5">
-            <GradientGaugeBar progress={hasInbox ? 0.35 : paidRatio} />
+            {!hasInbox && billsExpected > 0 ? <GradientGaugeBar progress={paidRatio} /> : null}
             <View className="flex-row items-center justify-between">
               <Text
                 variant="caption"
@@ -485,7 +482,7 @@ export function FinancesBentoGrid({
                   : billsExpected > 0
                     ? (summary.billsMonthlyBurnLabel ??
                       moneyWhole(billsExpected))
-                    : "All clear"}
+                    : "No monthly plan"}
               </Text>
             </View>
           </View>
@@ -513,14 +510,14 @@ export function NeedsAttentionCard({
   readonly onOpenInbox: () => void;
   readonly onOpenReconcile: () => void;
 }) {
-  const rows: Array<{
+  const rows: {
     key: string;
     label: string;
     detail: string;
     icon: typeof AlertCircleIcon;
     toneClass: string;
     onPress: () => void;
-  }> = [];
+  }[] = [];
 
   if (needsReconnectCount > 0) {
     rows.push({
@@ -532,7 +529,7 @@ export function NeedsAttentionCard({
       onPress: onOpenBanks,
     });
   }
-  if (inboxSpent > 0.0001) {
+  if (inboxSpent !== 0) {
     rows.push({
       key: "inbox",
       label: "Categorize inbox",
@@ -545,8 +542,8 @@ export function NeedsAttentionCard({
   if (reconcileAccountCount > 0) {
     rows.push({
       key: "reconcile",
-      label: "Reconcile accounts",
-      detail: `${reconcileAccountCount} ${reconcileAccountCount === 1 ? "account has" : "accounts have"} uncleared items`,
+      label: "Review transactions",
+      detail: `${reconcileAccountCount} ${reconcileAccountCount === 1 ? "account has" : "accounts have"} items to review`,
       icon: CheckCircle2Icon,
       toneClass: "text-emerald-600 dark:text-emerald-400",
       onPress: onOpenReconcile,
@@ -722,20 +719,22 @@ export function RecentTransactionsCard({
 export function SpendBreakdownCard({
   summary,
   accountId,
+  entityId,
 }: {
   readonly summary: MonthSpendSummary;
   readonly accountId?: string;
+  readonly entityId?: string;
 }) {
   const openFinance = useFinancePush();
   const groups = summary.groups
-    .filter((g) => g.amount >= 0.0001)
     .slice()
     .sort((a, b) => b.amount - a.amount);
 
   if (groups.length === 0) return null;
 
-  const total = groups.reduce((sum, g) => sum + g.amount, 0);
-  const maxAmount = groups[0]?.amount ?? 1;
+  const total = summary.totalSpent;
+  const showShares = total > 0 && groups.every(group => group.amount >= 0);
+  const maxAmount = Math.max(0.01, ...groups.map((group) => Math.abs(group.amount)));
 
   return (
     <View className="border-border/50 bg-card gap-3 rounded-[24px] border p-4">
@@ -750,18 +749,15 @@ export function SpendBreakdownCard({
 
       <View className="gap-3">
         {groups.map((group, idx) => {
-          const pct = total > 0 ? Math.round((group.amount / total) * 100) : 0;
-          const widthPct = Math.max(
-            8,
-            Math.round((group.amount / maxAmount) * 100),
-          );
+          const pct = showShares ? `${Math.round((group.amount / total) * 100)}%` : "";
+          const widthPct = Math.round((Math.abs(group.amount) / maxAmount) * 100);
           const color = SPEND_PALETTE[idx % SPEND_PALETTE.length];
 
           return (
             <Pressable
               key={group.groupId ?? `group:${group.name}`}
               accessibilityRole="button"
-              accessibilityLabel={`${group.name}, ${moneyWhole(group.amount)}`}
+              accessibilityLabel={`${group.name}, ${formatReportMoney(group.amount)}`}
               onPress={() =>
                 openFinance(
                   financesGroupHref({
@@ -769,7 +765,7 @@ export function SpendBreakdownCard({
                     month: summary.month,
                     groupId: group.groupId,
                     groupName: group.groupId ? undefined : group.name,
-                  }), accountId,
+                  }), accountId, entityId,
                 )
               }
               className="min-h-11 justify-center gap-1.5 active:opacity-70"
@@ -791,14 +787,14 @@ export function SpendBreakdownCard({
                 </View>
                 <View className="flex-row items-baseline gap-2">
                   <Text variant="caption" tone="muted">
-                    {pct}%
+                    {group.amount < 0 ? "Refund" : pct}
                   </Text>
                   <Text
                     variant="body"
                     weight="semibold"
                     className="min-w-16 text-right text-[15px] tabular-nums"
                   >
-                    {moneyWhole(group.amount)}
+                    {formatReportMoney(group.amount)}
                   </Text>
                 </View>
               </View>

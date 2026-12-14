@@ -1,7 +1,16 @@
-import { getUserId } from "@/lib/finance/db";
+import { getDb, getUserId } from "@/lib/finance/db";
+import {
+  classificationHistory,
+  classifyInbox,
+  inboxForClassification,
+  resolveClassificationReview,
+  ReviewConflict,
+  type ClassificationUpdate,
+} from "@/lib/finance/classification-review";
 import { prisma } from "@/lib/finance/prisma";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
-import { currentYearMonth, monthBounds } from "@/lib/finance/money";
+import { currentYearMonth } from "@/lib/finance/money";
+import { formatReportMoney, reportMonth, spendWhere } from "@/lib/finance/report-policy";
 import { money, moneyOf, moneyFields, toolPayload } from "@/lib/finance/agent-money";
 import type { Money } from "@/lib/finance/agent-money";
 import {
@@ -168,26 +177,26 @@ export async function undoAgentCategorize(insightId: string) {
   ) {
     return { ok: false as const, error: "Nothing to undo" };
   }
-  const payload = safeJson(insight.payload) as {
-    previousCategories?: { transactionId: string; previousCategoryId: string | null }[];
-  };
-  const previous = payload.previousCategories ?? [];
-  if (previous.length === 0) {
-    return { ok: false as const, error: "Missing previous categories in insight" };
+  const { reviewIds } = safeJson(insight.payload);
+  if (!Array.isArray(reviewIds) || !reviewIds.length) {
+    return { ok: false as const, error: "No safe restore point. Check the register." };
   }
 
-  for (const row of previous) {
-    await prisma.transaction.update({
-      where: { id: row.transactionId },
-      data: { categoryId: row.previousCategoryId },
+  try {
+    // Roll back the whole batch if even one row has since been edited.
+    await getDb().transaction(async () => {
+      for (const id of reviewIds) await resolveClassificationReview(id, "undo");
     });
+  } catch (error) {
+    if (error instanceof ReviewConflict) return { ok: false as const, error: error.message };
+    throw error;
   }
   await prisma.agentInsight.update({
     where: { id: insightId },
     data: { status: "dismissed" },
   });
   revalidateFinanceSpend(getUserId());
-  return { ok: true as const, restored: previous.length };
+  return { ok: true as const, restored: reviewIds.length };
 }
 
 function safeJson(raw: string): Record<string, unknown> {
@@ -786,124 +795,16 @@ export async function upsertBudgetPlanWithConfidence(input: {
 }
 
 export async function categorizeWithConfidence(input: {
-  updates: Array<{
-    transactionId: string;
-    categoryId?: string | null;
-    contactId?: string | null;
-    merchantId?: string | null;
-    why?: string | null;
-  }>;
+  updates: ClassificationUpdate[];
   confidence: number;
   reason: string;
   runId?: string;
 }) {
-  const uncategorized = await prisma.category.findUnique({
-    where: { slug: "uncategorized" },
-    select: { id: true },
-  });
   const apply = input.confidence >= CONFIDENCE_AUTO;
-  const appliedIds: string[] = [];
-  const skipped: string[] = [];
-  const previousCategories: {
-    transactionId: string;
-    previousCategoryId: string | null;
-  }[] = [];
-  const appliedDetails: {
-    transactionId: string;
-    categoryId: string;
-    categoryName: string;
-  }[] = [];
-
-  for (const u of input.updates) {
-    const txn = await prisma.transaction.findUnique({
-      where: { id: u.transactionId },
-      include: { category: { select: { slug: true } } },
-    });
-    if (!txn) {
-      skipped.push(u.transactionId);
-      continue;
-    }
-    const isInbox =
-      !txn.categoryId ||
-      txn.categoryId === uncategorized?.id ||
-      txn.category?.slug === "uncategorized";
-    const onlyWhoWhy =
-      !u.categoryId &&
-      (u.contactId !== undefined ||
-        u.merchantId !== undefined ||
-        u.why !== undefined);
-    if (!isInbox && !onlyWhoWhy) {
-      skipped.push(u.transactionId);
-      continue;
-    }
-    if (apply) {
-      previousCategories.push({
-        transactionId: txn.id,
-        previousCategoryId: txn.categoryId,
-      });
-      const nextCategoryId =
-        u.categoryId === undefined ? undefined : u.categoryId;
-      let nextMerchantId =
-        u.merchantId === undefined ? undefined : u.merchantId;
-      if (nextCategoryId || u.contactId || nextMerchantId) {
-        const { learnMerchantFromTxn } = await import(
-          "@/lib/finance/api-v1-classify"
-        );
-        const learned = await learnMerchantFromTxn({
-          memo: txn.memo,
-          categoryId: nextCategoryId ?? undefined,
-          contactId: u.contactId ?? undefined,
-          merchantId: nextMerchantId ?? undefined,
-          forceDefaults: false,
-        });
-        if (learned) nextMerchantId = learned;
-      }
-      await prisma.transaction.update({
-        where: { id: txn.id },
-        data: {
-          ...(nextCategoryId !== undefined
-            ? { categoryId: nextCategoryId }
-            : {}),
-          ...(u.contactId !== undefined ? { contactId: u.contactId } : {}),
-          ...(nextMerchantId !== undefined
-            ? { merchantId: nextMerchantId }
-            : {}),
-          ...(u.why !== undefined ? { why: u.why } : {}),
-        },
-      });
-      appliedIds.push(txn.id);
-      if (nextCategoryId) {
-        const cat = await prisma.category.findUnique({
-          where: { id: nextCategoryId },
-          select: { id: true, name: true },
-        });
-        if (cat) {
-          appliedDetails.push({
-            transactionId: txn.id,
-            categoryId: cat.id,
-            categoryName: cat.name,
-          });
-        }
-        const fp = fingerprintMemo(txn.memo);
-        await prisma.agentCategoryMemory.upsert({
-          where: { fingerprint: fp },
-          create: {
-            fingerprint: fp,
-            categoryId: nextCategoryId,
-            hitCount: 1,
-            lastConfidence: input.confidence,
-            sampleMemo: txn.memo,
-          },
-          update: {
-            categoryId: nextCategoryId,
-            hitCount: { increment: 1 },
-            lastConfidence: input.confidence,
-            sampleMemo: txn.memo,
-          },
-        });
-      }
-    }
-  }
+  // Do not learn merchant defaults or move keys based on unconfirmed guesses.
+  const { appliedIds, appliedDetails, skipped, reviewIds } = apply
+    ? await classifyInbox(input.updates, input.reason)
+    : { appliedIds: [], appliedDetails: [], skipped: [], reviewIds: [] };
 
   const insight = await createInsight({
     kind: "category_suggest",
@@ -915,10 +816,10 @@ export async function categorizeWithConfidence(input: {
     status: apply ? "applied" : "proposed",
     runId: input.runId,
     payload: {
-      updates: input.updates,
+      updates: input.updates.map(({ expectedMemo: _memo, ...update }) => update),
       appliedIds,
       skipped,
-      previousCategories,
+      reviewIds,
       applied: apply,
     },
   });
@@ -942,26 +843,20 @@ export async function categorizeWithConfidence(input: {
  * so daily passes learn from Xero/history without waiting for manual edits.
  */
 export async function rebuildCategoryMemoryFromHistory() {
-  const uncategorized = await prisma.category.findUnique({
-    where: { slug: "uncategorized" },
-    select: { id: true },
+  return rebuildCategoryMemory(await classificationHistory());
+}
+
+async function rebuildCategoryMemory(rows: Awaited<ReturnType<typeof classificationHistory>>) {
+  const explicit = await prisma.agentCategoryMemory.findMany({
+    where: { lastConfidence: 1 }, select: { fingerprint: true },
   });
-  const rows = await prisma.transaction.findMany({
-    where: {
-      pending: false,
-      categoryId: { not: null },
-      ...(uncategorized
-        ? { NOT: { categoryId: uncategorized.id } }
-        : {}),
-    },
-    select: { memo: true, categoryId: true },
-  });
+  const protectedKeys = new Set(explicit.map((m) => m.fingerprint));
 
   let upserted = 0;
   const exactTallies = new Map<string, Map<string, number>>();
   for (const r of rows) {
     const fp = fingerprintMemo(r.memo);
-    if (!fp || fp === "unknown" || !r.categoryId) continue;
+    if (!fp || fp === "unknown" || protectedKeys.has(fp)) continue;
     let m = exactTallies.get(fp);
     if (!m) {
       m = new Map();
@@ -1014,33 +909,11 @@ export async function runDailyCategorizePass(
   // merchant rules resolve by slug, so seed missing defaults first.
   await ensureDefaultChartOfAccounts();
 
-  if (opts?.rebuildMemory !== false) {
-    await rebuildCategoryMemoryFromHistory();
-  }
-
-  const uncategorized = await prisma.category.findUnique({
-    where: { slug: "uncategorized" },
-    select: { id: true },
-  });
+  const historyRows = await classificationHistory();
+  if (opts?.rebuildMemory !== false) await rebuildCategoryMemory(historyRows);
 
   const limit = opts?.limit ?? 500;
-  const inboxRows = await prisma.transaction.findMany({
-    where: {
-      pending: false,
-      OR: [
-        { categoryId: null },
-        ...(uncategorized ? [{ categoryId: uncategorized.id }] : []),
-      ],
-    },
-    select: {
-      id: true,
-      memo: true,
-      type: true,
-      categoryId: true,
-    },
-    orderBy: [{ date: "desc" }, { id: "desc" }],
-    take: limit,
-  });
+  const inboxRows = await inboxForClassification(limit);
 
   const categories = await prisma.category.findMany({
     where: { isArchived: false },
@@ -1048,49 +921,17 @@ export async function runDailyCategorizePass(
       id: true,
       slug: true,
       name: true,
-      group: { select: { slug: true, kind: true } },
     },
   });
   const slugToId = new Map(categories.map((c) => [c.slug, c.id]));
   const idToSlug = new Map(categories.map((c) => [c.id, c.slug]));
-  const idToMeta = new Map(
-    categories.map((c) => [
-      c.id,
-      {
-        slug: c.slug,
-        groupSlug: c.group.slug,
-        groupKind: c.group.kind,
-      },
-    ]),
-  );
   const transfersId = slugToId.get("transfers");
   const ccPaymentsId = slugToId.get("credit-card-payments");
   const transferCategoryIds = new Set(
     [transfersId, ccPaymentsId].filter(Boolean) as string[],
   );
 
-  // Don't let Transfers poison merchant history (e.g. Target → Transfers).
-  // Transfer matching still comes from explicit merchant rules.
-  const historyExcludeIds = [
-    ...(uncategorized ? [uncategorized.id] : []),
-    ...transferCategoryIds,
-  ];
-  const historyRows = await prisma.transaction.findMany({
-    where: {
-      pending: false,
-      categoryId:
-        historyExcludeIds.length > 0
-          ? { notIn: historyExcludeIds }
-          : { not: null },
-    },
-    select: { memo: true, categoryId: true },
-  });
-  const history = buildMerchantHistoryIndex(
-    historyRows.map((r) => ({
-      memo: r.memo,
-      categoryId: r.categoryId!,
-    })),
-  );
+  const history = buildMerchantHistoryIndex(historyRows);
 
   const memory = await prisma.agentCategoryMemory.findMany();
   const byFp = new Map(memory.map((m) => [m.fingerprint, m]));
@@ -1135,15 +976,8 @@ export async function runDailyCategorizePass(
     defaultCategoryId: k.merchant.defaultCategoryId,
   }));
 
-  type ClassifyUpdate = {
-    transactionId: string;
-    categoryId?: string | null;
-    contactId?: string | null;
-    merchantId?: string | null;
-    why?: string | null;
-  };
-  const byTxn = new Map<string, ClassifyUpdate>();
-  const setUpdate = (partial: ClassifyUpdate) => {
+  const byTxn = new Map<string, ClassificationUpdate>();
+  const setUpdate = (partial: ClassificationUpdate) => {
     const cur = byTxn.get(partial.transactionId) ?? {
       transactionId: partial.transactionId,
     };
@@ -1154,7 +988,6 @@ export async function runDailyCategorizePass(
       ),
     });
   };
-  const typeUpdates: { transactionId: string; type: string }[] = [];
   let confidence = 1;
   const reasons: string[] = [];
 
@@ -1169,22 +1002,23 @@ export async function runDailyCategorizePass(
         contactId: ruleHit.contactId ?? undefined,
         merchantId: ruleHit.merchantId ?? undefined,
         why: ruleHit.why ?? undefined,
+        reason: `${ruleHit.ruleName}: ${ruleHit.reason}`,
       });
       confidence = Math.min(confidence, 1);
       if (reasons.length < 8) reasons.push(ruleHit.reason);
-      if (ruleHit.categoryId) {
-        matchedIds.add(t.id);
-        continue;
-      }
+      // A contact-only rule must not silently pick up a category or merchant.
+      matchedIds.add(t.id);
+      continue;
     }
 
     const merchantHit = matchMerchantDefaults(t.memo, merchantDefaults);
-    if (merchantHit) {
+    if (merchantHit && !(merchantHit.categoryId && transferCategoryIds.has(merchantHit.categoryId))) {
       setUpdate({
         transactionId: t.id,
         categoryId: merchantHit.categoryId ?? undefined,
         contactId: merchantHit.contactId ?? undefined,
         merchantId: merchantHit.merchantId ?? undefined,
+        reason: merchantHit.reason,
       });
       confidence = Math.min(confidence, 1);
       if (reasons.length < 8) reasons.push(merchantHit.reason);
@@ -1194,6 +1028,11 @@ export async function runDailyCategorizePass(
       }
     }
 
+    // A payment-like memo alone is not enough to exclude an entry from spend.
+    if (looksLikeTransferMemo(t.memo)) {
+      matchedIds.add(t.id);
+      continue;
+    }
     const fp = fingerprintMemo(t.memo);
     const mem = byFp.get(fp);
     if (mem && mem.hitCount >= 1 && mem.lastConfidence >= CONFIDENCE_AUTO) {
@@ -1202,10 +1041,11 @@ export async function runDailyCategorizePass(
         transferCategoryIds.has(mem.categoryId) ||
         memSlug === "transfers" ||
         memSlug === "credit-card-payments";
-      if (!transferMem || looksLikeTransferMemo(t.memo)) {
+      if (!transferMem && memSlug) {
         setUpdate({
           transactionId: t.id,
           categoryId: mem.categoryId,
+          reason: `Matched ${mem.hitCount} previous ${mem.hitCount === 1 ? "entry" : "entries"} for “${fp}”.`,
         });
         matchedIds.add(t.id);
         confidence = Math.min(confidence, mem.lastConfidence);
@@ -1221,22 +1061,19 @@ export async function runDailyCategorizePass(
     });
     if (
       matched?.categoryId &&
+      !transferCategoryIds.has(matched.categoryId) &&
       matched.confidence >= CONFIDENCE_AUTO
     ) {
       setUpdate({
         transactionId: t.id,
         categoryId: matched.categoryId,
+        reason: matched.reason,
       });
       matchedIds.add(t.id);
       confidence = Math.min(confidence, matched.confidence);
-      if (matched.type && matched.type !== t.type) {
-        typeUpdates.push({ transactionId: t.id, type: matched.type });
-      }
       if (reasons.length < 8) reasons.push(matched.reason);
     }
   }
-
-  const updates = [...byTxn.values()];
 
   // Cheap LLM fallback for leftover unique merchants (one batched call).
   const leftover = inboxRows.filter((t) => !matchedIds.has(t.id));
@@ -1268,13 +1105,7 @@ export async function runDailyCategorizePass(
     });
     if (llm.ok) {
       for (const s of llm.suggestions) {
-        // Real categories need ≥0.85; miscellaneous long-tail may clear at ≥0.6
-        // so obscure one-off merchants (e.g. foreign person-name charges) don't stall reconcile.
-        const ok =
-          s.confidence >= CONFIDENCE_AUTO ||
-          (s.categorySlug === "miscellaneous" && s.confidence >= 0.6) ||
-          s.confidence >= 0.8;
-        if (!ok) continue;
+        if (!(s.confidence >= CONFIDENCE_AUTO)) continue;
         if (
           s.categorySlug === "transfers" ||
           s.categorySlug === "credit-card-payments"
@@ -1287,13 +1118,13 @@ export async function runDailyCategorizePass(
         if (!group) continue;
         for (const id of group.ids) {
           if (matchedIds.has(id)) continue;
-          updates.push({ transactionId: id, categoryId });
+          setUpdate({
+            transactionId: id, categoryId,
+            reason: `Model suggestion for “${s.key}” (${Math.round(s.confidence * 100)}% confidence).`,
+          });
           matchedIds.add(id);
         }
-        confidence = Math.min(
-          confidence,
-          Math.max(s.confidence, CONFIDENCE_AUTO),
-        );
+        confidence = Math.min(confidence, s.confidence);
         if (reasons.length < 8) {
           reasons.push(
             `LLM mapped "${s.key}" → ${s.categorySlug} (${s.confidence}).`,
@@ -1305,6 +1136,10 @@ export async function runDailyCategorizePass(
     }
   }
 
+  const updates = inboxRows.flatMap((row) => {
+    const update = byTxn.get(row.id);
+    return update ? [{ ...update, expectedMemo: row.memo }] : [];
+  });
   if (updates.length === 0) {
     const insight = await createInsight({
       kind: "run_summary",
@@ -1320,37 +1155,13 @@ export async function runDailyCategorizePass(
 
   const result = await categorizeWithConfidence({
     updates,
-    confidence: Math.max(confidence, CONFIDENCE_AUTO),
+    confidence,
     reason:
       reasons.length > 0
         ? reasons.join(" ")
         : "Matched merchant keys from category memory / prior history / rules.",
     runId,
   });
-
-  const { txnTypeForCategoryMeta } = await import(
-    "@/lib/finance/txn-type-for-category"
-  );
-  const typeByTxn = new Map(typeUpdates.map((u) => [u.transactionId, u.type]));
-  for (const d of result.appliedDetails) {
-    const meta = idToMeta.get(d.categoryId);
-    const coerced = meta
-      ? txnTypeForCategoryMeta({
-          categorySlug: meta.slug,
-          groupSlug: meta.groupSlug,
-          groupKind: meta.groupKind,
-        })
-      : null;
-    const hinted = typeByTxn.get(d.transactionId);
-    const nextType = coerced ?? hinted ?? null;
-    if (!nextType) continue;
-    const row = inboxRows.find((t) => t.id === d.transactionId);
-    if (row && row.type === nextType) continue;
-    await prisma.transaction.update({
-      where: { id: d.transactionId },
-      data: { type: nextType },
-    });
-  }
 
   return {
     inboxCount: inboxRows.length,
@@ -1369,63 +1180,42 @@ export async function runWeeklyBudgetReview(runId?: string) {
   }
 
   const monthlyByCat = new Map<string, number[]>();
-  const names = new Map<string, string>();
 
   for (const m of months) {
-    const { start, end } = monthBounds(m.year, m.month);
-    const txns = await prisma.transaction.findMany({
-      where: {
-        date: { gte: start, lt: end },
-        type: { in: ["expense", "tax_payment"] },
-        categoryId: { not: null },
-      },
-      include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            group: { select: { kind: true } },
-          },
-        },
-      },
+    const { start, end } = reportMonth(m.year, m.month);
+    const totals = await prisma.transaction.groupBy({
+      by: ["categoryId"],
+      where: { ...spendWhere(), date: { gte: start, lt: end } },
+      _sum: { amount: true },
     });
-    const totals = new Map<string, number>();
-    for (const t of txns) {
-      if (!t.category || t.category.slug === "uncategorized") continue;
-      if (t.category.group.kind !== "lifestyle") continue;
-      const amt = Math.abs(Math.min(t.amount, 0));
-      totals.set(t.categoryId!, (totals.get(t.categoryId!) ?? 0) + amt);
-      names.set(t.categoryId!, t.category.name);
-    }
-    for (const [catId, total] of totals) {
-      const list = monthlyByCat.get(catId) ?? [];
-      list.push(total);
-      monthlyByCat.set(catId, list);
+    for (const { categoryId, _sum } of totals) {
+      if (!categoryId) continue;
+      const list = monthlyByCat.get(categoryId) ?? [];
+      list.push(-Number(_sum.amount ?? 0));
+      monthlyByCat.set(categoryId, list);
     }
   }
 
   const lifestyle = await computeMonthLifestyle(year, month);
-  const planByCat = new Map(lifestyle.rows.map((r) => [r.categoryId, r.cashPlan]));
 
   let applied = 0;
   let proposed = 0;
   const details: string[] = [];
 
-  for (const [categoryId, amounts] of monthlyByCat) {
-    if (amounts.length < 3) continue;
+  for (const { categoryId, categoryName: name, cashPlan } of lifestyle.rows) {
+    const amounts = monthlyByCat.get(categoryId);
+    if (!amounts || amounts.length < 3) continue;
     const med = median(amounts);
     if (med <= 0) continue;
     const cv = Math.sqrt(variance(amounts)) / med;
     const confidence =
       cv <= 0.25 ? 0.92 : cv <= 0.4 ? 0.8 : 0.65;
     const rounded = money(Math.round(med));
-    const current = money(planByCat.get(categoryId) ?? 0);
+    const current = money(cashPlan);
     if (Math.abs(current - rounded) < 5) continue;
 
-    const name = names.get(categoryId) ?? categoryId;
-    const reason = `3-month median spend $${rounded} (months: ${amounts
-      .map((a) => `$${Math.round(a)}`)
+    const reason = `3-month median spend ${formatReportMoney(med)} (months: ${amounts
+      .map((a) => formatReportMoney(a))
       .join(", ")}). Coefficient of variation ${cv.toFixed(2)}.`;
 
     const result = await upsertBudgetPlanWithConfidence({
@@ -1482,22 +1272,23 @@ export async function runWeeklyBudgetReview(runId?: string) {
 
 /** Sync every linked Plaid item; per-item failures are collected, not thrown. */
 export async function syncAllPlaidItems(opts?: {
-  /** When true (default for API/manual), soft-refresh then sync. Cron passes false. */
   allowRefresh?: boolean;
   forceRefresh?: boolean;
-}) {
-  const { ensurePlaidItemFresh, syncPlaidItem } = await import(
-    "@/lib/finance/plaid-sync"
-  );
-  const allowRefresh = opts?.allowRefresh !== false;
-  const items = await prisma.plaidItem.findMany({
+}, userId = getUserId()) {
+  const { ensurePlaidItemFresh } = await import("@/lib/finance/plaid-sync");
+  const { withUserDb, inUserDb } = await import("@/lib/finance/db");
+  const items = await withUserDb(userId, () => prisma.plaidItem.findMany({
+    where: { status: { not: "archived" } },
     select: { id: true, institutionName: true },
     orderBy: { createdAt: "asc" },
-  });
+  }));
   const results: {
     id: string;
     institutionName: string;
     ok: boolean;
+    status: string;
+    coalesced?: boolean;
+    flagged?: number;
     added?: number;
     modified?: number;
     removed?: number;
@@ -1506,186 +1297,69 @@ export async function syncAllPlaidItems(opts?: {
     error?: string;
   }[] = [];
 
-  for (const item of items) {
+  const syncOne = async (item: (typeof items)[number]) => {
+    const bank = { id: item.id, institutionName: item.institutionName ?? "Unknown" };
     try {
-      const sync = allowRefresh
-        ? await ensurePlaidItemFresh(item.id, {
-            forceRefresh: opts?.forceRefresh,
-            allowRefresh: true,
-          })
-        : await syncPlaidItem(item.id);
-      results.push({
-        id: item.id,
-        institutionName: item.institutionName ?? "Unknown",
-        ok: true,
-        ...sync,
-      });
-    } catch (err) {
-      // syncPlaidItem / ensure already sets plaid_items.status (login_required / error)
-      results.push({
-        id: item.id,
-        institutionName: item.institutionName ?? "Unknown",
-        ok: false,
-        error: err instanceof Error ? err.message : String(err),
-      });
+      return { ...bank, ...await ensurePlaidItemFresh(item.id, opts, userId) };
+    } catch {
+      return { ...bank, ok: false, status: "error", error: "Bank sync failed. Retry." };
     }
+  };
+  // Never interleave savepoints on an existing transaction.
+  const concurrency = inUserDb() ? 1 : 3;
+  for (let i = 0; i < items.length; i += concurrency) {
+    results.push(...await Promise.all(items.slice(i, i + concurrency).map(syncOne)));
   }
 
   return {
     itemCount: items.length,
     okCount: results.filter((r) => r.ok).length,
     failCount: results.filter((r) => !r.ok).length,
+    pendingCount: results.filter((r) => r.status === "importing" || r.status === "awaiting_bank").length,
     results,
   };
 }
 
-/**
- * Auto-clear high-confidence uncleared lines (categorized + trust signal).
- * Does not invent categories; never clears inbox/pending.
- */
+/** Classification is not user review or independent statement verification. */
 export async function runDailyReconcilePass(
   runId?: string,
   opts?: { limit?: number },
 ) {
-  const {
-    isAutoClearEligible,
-    setTransactionsReconciled,
-    AUTO_CLEAR_CONFIDENCE,
-  } = await import("@/lib/finance/reconcile-clear");
-
-  const limit = opts?.limit ?? 500;
-  const now = new Date();
-  const uncategorized = await prisma.category.findUnique({
-    where: { slug: "uncategorized" },
-    select: { id: true },
-  });
-  const uncategorizedId = uncategorized?.id ?? null;
-
   const candidates = await prisma.transaction.findMany({
     where: {
       pending: false,
       reconciledAt: null,
       account: { isActive: true, type: { in: ["bank", "credit"] } },
     },
-    select: {
-      id: true,
-      accountId: true,
-      date: true,
-      amount: true,
-      type: true,
-      plaidTxnId: true,
-      categoryId: true,
-      billId: true,
-      category: { select: { slug: true } },
-      account: { select: { name: true } },
-    },
+    select: { id: true },
     orderBy: [{ date: "asc" }, { id: "asc" }],
-    take: limit,
+    take: opts?.limit ?? 500,
   });
-
-  const eligibleIds = candidates
-    .filter((t) =>
-      isAutoClearEligible({
-        pending: false,
-        reconciledAt: null,
-        categoryId: t.categoryId,
-        categorySlug: t.category?.slug ?? null,
-        uncategorizedId,
-        type: t.type,
-        plaidTxnId: t.plaidTxnId,
-        billId: t.billId,
-        date: t.date,
-        now,
-      }),
-    )
-    .map((t) => t.id);
-
-  const { updated: clearedCount } = await setTransactionsReconciled(
-    eligibleIds,
-    true,
-    { requireCategorized: true },
-  );
-
-  const wallets = await prisma.account.findMany({
-    where: { isActive: true, type: { in: ["bank", "credit"] } },
-    select: { id: true, name: true, balance: true },
-  });
-
-  const varianceInsights: {
-    accountId: string;
-    name: string;
-    variance: number;
-    unclearedCount: number;
-    insightId: string;
-  }[] = [];
-
-  for (const wallet of wallets) {
-    const uncleared = await prisma.transaction.findMany({
-      where: {
-        accountId: wallet.id,
-        pending: false,
-        reconciledAt: null,
-      },
-      select: { amount: true },
-    });
-    const variance = uncleared.reduce((s, t) => s + t.amount, 0);
-    if (Math.abs(variance) <= 1) continue;
-
-    const insight = await createInsight({
-      kind: "category_suggest",
-      title: `Reconcile review · ${wallet.name}`,
-      body: `${wallet.name} still has ${uncleared.length} uncleared line(s); books variance vs statement is ${variance.toFixed(2)} (statement ${wallet.balance.toFixed(2)}). Review on the wallet Reconcile screen.`,
-      confidence: AUTO_CLEAR_CONFIDENCE,
-      status: "proposed",
-      runId,
-      payload: {
-        accountId: wallet.id,
-        accountName: wallet.name,
-        variance,
-        unclearedCount: uncleared.length,
-        statementBalance: wallet.balance,
-      },
-    });
-    varianceInsights.push({
-      accountId: wallet.id,
-      name: wallet.name,
-      variance,
-      unclearedCount: uncleared.length,
-      insightId: insight.id,
-    });
-  }
-
   const summary = await createInsight({
     kind: "run_summary",
-    title: "Daily reconcile: auto-clear",
-    body: `Checked ${candidates.length} uncleared line(s); cleared ${clearedCount}. ${varianceInsights.length} wallet(s) still need review.`,
+    title: "Daily transaction review",
+    body: `Checked ${candidates.length} posted transaction(s) awaiting review. Nothing was automatically marked reviewed.`,
     confidence: 1,
     status: "applied",
     runId,
     payload: {
       checked: candidates.length,
-      clearedCount,
-      skipped: candidates.length - eligibleIds.length,
-      varianceWallets: varianceInsights.map((v) => ({
-        accountId: v.accountId,
-        name: v.name,
-        variance: v.variance,
-        unclearedCount: v.unclearedCount,
-      })),
+      clearedCount: 0,
+      skipped: candidates.length,
     },
   });
 
   return {
     checked: candidates.length,
-    clearedCount,
-    skipped: candidates.length - eligibleIds.length,
-    varianceInsights,
+    clearedCount: 0,
+    skipped: candidates.length,
+    varianceInsights: [],
     insightId: summary.id,
   };
 }
 
 /**
- * Categorize + bill-match + auto-clear after a ledger-changing sync.
+ * Check for conflicts before applying classifications after a ledger change.
  * Use `force` after Link so the first Spend view is categorized even when
  * the initial sync returned zero rows (Plaid still warming up).
  */
@@ -1702,19 +1376,20 @@ export async function runClassifyAfterLedgerChange(
     "@/lib/finance/txn-dedupe"
   );
   const dedupe = await collapseImportPlaidDuplicates();
+  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
+  const transfers = await pairTransferLegs();
   const categorize = await runDailyCategorizePass(runId);
   const { runBillDetectPass } = await import("@/lib/finance/bill-detect");
   const billDetect = await runBillDetectPass();
   const { runBillMatchPass } = await import("@/lib/finance/bill-match");
   const billMatch = await runBillMatchPass();
-  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
-  const transfers = await pairTransferLegs();
   const reconcile = await runDailyReconcilePass(runId);
   return {
     runId,
     dedupe: {
       checked: dedupe.checked,
       collapsedCount: dedupe.collapsedCount,
+      flaggedCount: dedupe.flaggedCount,
     },
     categorize: {
       inboxCount: categorize.inboxCount,
@@ -1731,6 +1406,7 @@ export async function runClassifyAfterLedgerChange(
     transfers: {
       checked: transfers.checked,
       pairedCount: transfers.pairedCount,
+      flaggedCount: transfers.flaggedCount,
     },
     reconcile: {
       checked: reconcile.checked,
@@ -1739,30 +1415,20 @@ export async function runClassifyAfterLedgerChange(
   };
 }
 
-/** Sync Plaid → categorize inbox → auto-clear high-confidence lines. */
+/** Classify committed imports and leave review to the user. Never run bank I/O in this transaction. */
 export async function runDailyBooksPass(
-  runId?: string,
-  opts?: { reconcileLimit?: number; skipPlaidSync?: boolean },
+  imports: Awaited<ReturnType<typeof syncAllPlaidItems>>,
+  opts?: { runId?: string; reconcileLimit?: number },
 ) {
-  const id = runId ?? `books-${Date.now()}`;
-  const sync = opts?.skipPlaidSync
-    ? {
-        itemCount: 0,
-        okCount: 0,
-        failCount: 0,
-        results: [] as Awaited<ReturnType<typeof syncAllPlaidItems>>["results"],
-        skipped: true as const,
-      }
-    : {
-        // Cron asks the bank when last successful update is older than ~6h.
-        ...(await syncAllPlaidItems({ allowRefresh: true })),
-        skipped: false as const,
-      };
+  const id = opts?.runId ?? `books-${Date.now()}`;
+  const sync = { ...imports, skipped: false };
 
   const { collapseImportPlaidDuplicates } = await import(
     "@/lib/finance/txn-dedupe"
   );
   const dedupe = await collapseImportPlaidDuplicates();
+  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
+  const transfers = await pairTransferLegs();
   const categorize = await runDailyCategorizePass(id, {
     limit: opts?.reconcileLimit ?? 500,
     rebuildMemory: true,
@@ -1773,8 +1439,6 @@ export async function runDailyBooksPass(
   const billMatch = await runBillMatchPass({
     limit: opts?.reconcileLimit ?? 500,
   });
-  const { pairTransferLegs } = await import("@/lib/finance/transfer-pair");
-  const transfers = await pairTransferLegs();
   const reconcile = await runDailyReconcilePass(id, {
     limit: opts?.reconcileLimit ?? 500,
   });
@@ -1783,15 +1447,13 @@ export async function runDailyBooksPass(
     kind: "run_summary",
     title: "Daily books pass",
     body: [
-      sync.skipped
-        ? "Plaid sync skipped."
-        : `Plaid: ${sync.okCount}/${sync.itemCount} item(s) ok.`,
-      `Dedupe: collapsed ${dedupe.collapsedCount} of ${dedupe.checked} legs.`,
+      `Bank imports: ${sync.okCount - sync.pendingCount} complete, ${sync.pendingCount} pending, ${sync.failCount} failed.`,
+      `Duplicates: flagged ${dedupe.flaggedCount} possible matches; both entries kept.`,
       `Categorize: applied ${categorize.appliedCount} of ${categorize.inboxCount} inbox.`,
       `Bill detect: ${billDetect.suggestedCount} suggestion(s).`,
       `Bills: matched ${billMatch.matchedCount} of ${billMatch.checked}.`,
-      `Transfers: paired ${transfers.pairedCount} of ${transfers.checked} legs.`,
-      `Reconcile: cleared ${reconcile.clearedCount} of ${reconcile.checked} uncleared.`,
+      `Transfers: paired ${transfers.pairedCount}; flagged ${transfers.flaggedCount} for review.`,
+      `Review: checked ${reconcile.checked} unreviewed entries. No automatic clearing.`,
     ].join(" "),
     confidence: 1,
     status: "applied",

@@ -10,6 +10,7 @@ export type TransferPairCandidate = {
   date: Date;
   amount: number;
   counterpartyAccountId: string | null;
+  currency?: string;
 };
 
 export type TransferPairMatch = {
@@ -45,6 +46,9 @@ export function scoreTransferPair(
   inflow: TransferPairCandidate,
 ): number | null {
   if (outflow.accountId === inflow.accountId) return null;
+  if (outflow.currency !== inflow.currency) return null;
+  if (outflow.counterpartyAccountId && outflow.counterpartyAccountId !== inflow.accountId) return null;
+  if (inflow.counterpartyAccountId && inflow.counterpartyAccountId !== outflow.accountId) return null;
   if (outflow.amount >= 0 || inflow.amount <= 0) return null;
   if (!amountsOppositeEqual(outflow.amount, inflow.amount)) return null;
   const gap = dateGapDays(outflow.date, inflow.date);
@@ -66,58 +70,37 @@ export function scoreTransferPair(
   return score;
 }
 
-/**
- * Pure 1:1 greedy matcher. Skips an outflow when two inflows tie for best score.
- */
-export function matchTransferPairs(
-  candidates: TransferPairCandidate[],
-): TransferPairMatch[] {
-  const outflows = candidates
-    .filter((c) => c.amount < -TRANSFER_PAIR_AMOUNT_EPS)
-    .slice()
-    .sort(
-      (a, b) => a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id),
-    );
-  const inflows = candidates
-    .filter((c) => c.amount > TRANSFER_PAIR_AMOUNT_EPS)
-    .slice()
-    .sort(
-      (a, b) => a.date.getTime() - b.date.getTime() || a.id.localeCompare(b.id),
-    );
-
-  const usedIn = new Set<string>();
+/** A lower score is not evidence of identity. Check uniqueness in both directions. */
+export function transferCandidates(candidates: TransferPairCandidate[]) {
+  const inflows = new Map<number, TransferPairCandidate[]>();
+  for (const row of candidates) {
+    if (row.amount <= TRANSFER_PAIR_AMOUNT_EPS) continue;
+    const key = Math.round(row.amount * 100);
+    const bucket = inflows.get(key) ?? [];
+    bucket.push(row);
+    inflows.set(key, bucket);
+  }
+  const count = new Map<string, number>();
   const pairs: TransferPairMatch[] = [];
-
-  for (const out of outflows) {
-    type Scored = { inflow: TransferPairCandidate; score: number };
-    const scored: Scored[] = [];
-    for (const inn of inflows) {
-      if (usedIn.has(inn.id)) continue;
+  for (const out of candidates) {
+    if (out.amount >= -TRANSFER_PAIR_AMOUNT_EPS) continue;
+    for (const inn of inflows.get(Math.round(-out.amount * 100)) ?? []) {
       const score = scoreTransferPair(out, inn);
       if (score == null) continue;
-      scored.push({ inflow: inn, score });
+      count.set(out.id, (count.get(out.id) ?? 0) + 1);
+      count.set(inn.id, (count.get(inn.id) ?? 0) + 1);
+      pairs.push({
+        outflowId: out.id, inflowId: inn.id, score,
+        categorySlug: categorySlugForAccounts(out.accountType, inn.accountType),
+      });
     }
-    if (scored.length === 0) continue;
-    scored.sort(
-      (a, b) => a.score - b.score || a.inflow.id.localeCompare(b.inflow.id),
-    );
-    const best = scored[0]!;
-    const second = scored[1];
-    if (second && Math.abs(second.score - best.score) < 1e-9) {
-      // Ambiguous — do not guess.
-      continue;
-    }
-    usedIn.add(best.inflow.id);
-    pairs.push({
-      outflowId: out.id,
-      inflowId: best.inflow.id,
-      score: best.score,
-      categorySlug: categorySlugForAccounts(
-        out.accountType,
-        best.inflow.accountType,
-      ),
-    });
   }
+  return pairs.map((p) => ({
+    ...p, ambiguous: count.get(p.outflowId) !== 1 || count.get(p.inflowId) !== 1,
+  }));
+}
 
-  return pairs;
+/** Candidate matches only; the writer also requires explicit transfer intent. */
+export function matchTransferPairs(candidates: TransferPairCandidate[]): TransferPairMatch[] {
+  return transferCandidates(candidates).filter((p) => !p.ambiguous);
 }

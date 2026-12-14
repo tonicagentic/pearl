@@ -20,7 +20,7 @@ export function FinancesReconcileScreen() {
     | undefined;
 
   return (
-    <ScreenChrome title="Reconcile" leading="back">
+    <ScreenChrome title="Review & statements" leading="back">
       <ScrollView
         style={{ flex: 1, backgroundColor }}
         contentContainerStyle={{

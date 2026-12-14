@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/finance/prisma";
-import { isInboxCategory } from "@/lib/finance/transaction-status";
+import { reviewBlocker } from "@/lib/finance/transaction-status";
 
 export const AUTO_CLEAR_SETTLE_DAYS = 2;
 export const AUTO_CLEAR_CONFIDENCE = 0.85;
 
 export type AutoClearEligibilityInput = {
   pending: boolean;
+  plaidReviewReason?: string | null;
   reconciledAt: Date | null;
   categoryId: string | null;
   categorySlug: string | null;
@@ -67,17 +68,7 @@ export function hasAutoClearTrustSignal(input: {
  * Never clears inbox or pending.
  */
 export function isAutoClearEligible(input: AutoClearEligibilityInput): boolean {
-  if (input.pending) return false;
-  if (input.reconciledAt) return false;
-  if (
-    isInboxCategory({
-      categoryId: input.categoryId,
-      categorySlug: input.categorySlug,
-      uncategorizedId: input.uncategorizedId,
-    })
-  ) {
-    return false;
-  }
+  if (input.reconciledAt || reviewBlocker(input)) return false;
   return hasAutoClearTrustSignal({
     type: input.type,
     categorySlug: input.categorySlug,
@@ -91,16 +82,16 @@ export function isAutoClearEligible(input: AutoClearEligibilityInput): boolean {
 
 /**
  * Set reconciledAt on transactions.
- * When clearing: always skips pending. When `requireCategorized`, also skips inbox.
+ * Never accept an inbox or pending row, including automated callers.
  */
 export async function setTransactionsReconciled(
   ids: string[],
   reconciled: boolean,
-  opts?: { requireCategorized?: boolean },
+  _opts?: { requireCategorized?: boolean },
 ): Promise<{ updated: number; accountIds: string[] }> {
   if (ids.length === 0) return { updated: 0, accountIds: [] };
 
-  const uncategorized = opts?.requireCategorized
+  const uncategorized = reconciled
     ? await prisma.category.findUnique({
         where: { slug: "uncategorized" },
         select: { id: true },
@@ -108,9 +99,9 @@ export async function setTransactionsReconciled(
     : null;
 
   let targetIds = ids;
-  if (reconciled && opts?.requireCategorized) {
+  if (reconciled) {
     const rows = await prisma.transaction.findMany({
-      where: { id: { in: ids }, pending: false },
+      where: { id: { in: ids }, pending: false, plaidReviewReason: null },
       select: {
         id: true,
         categoryId: true,
@@ -121,7 +112,8 @@ export async function setTransactionsReconciled(
     targetIds = rows
       .filter(
         (r) =>
-          !isInboxCategory({
+          !reviewBlocker({
+            pending: false,
             categoryId: r.categoryId,
             categorySlug: r.category?.slug ?? null,
             uncategorizedId,
@@ -134,7 +126,7 @@ export async function setTransactionsReconciled(
   const sample = await prisma.transaction.findMany({
     where: {
       id: { in: targetIds },
-      ...(reconciled ? { pending: false } : {}),
+      ...(reconciled ? { pending: false, reconciledAt: null } : {}),
     },
     select: { accountId: true },
     distinct: ["accountId"],
@@ -143,7 +135,12 @@ export async function setTransactionsReconciled(
   const result = await prisma.transaction.updateMany({
     where: {
       id: { in: targetIds },
-      ...(reconciled ? { pending: false } : {}),
+      ...(reconciled ? {
+        pending: false,
+        plaidReviewReason: null,
+        reconciledAt: null,
+        categoryId: uncategorized ? { not: uncategorized.id } : { not: null },
+      } : {}),
     },
     data: { reconciledAt: reconciled ? new Date() : null },
   });

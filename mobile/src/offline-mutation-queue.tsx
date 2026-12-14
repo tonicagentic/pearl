@@ -23,6 +23,7 @@ import {
   updateAutomationRequest,
 } from "./automations-client";
 import { patchFinanceTransaction } from "./finances-client";
+import { invalidateFinanceQueries } from "./finance-invalidation";
 import {
   createGoalRequest,
   deleteGoalRequest,
@@ -686,9 +687,7 @@ async function executeQueuedOp(
     }
     case "finance-txn:patch": {
       await patchFinanceTransaction(op.id, op.payload as never);
-      void queryClient.invalidateQueries({
-        queryKey: ["finances-transactions"],
-      });
+      void invalidateFinanceQueries(queryClient);
       return {};
     }
     case "profile:update": {
@@ -757,9 +756,7 @@ function invalidateForFailedOp(op: OfflineMutationOp, queryClient: QueryClient) 
       void queryClient.invalidateQueries({ queryKey: queryKeys.automations });
       break;
     case "finance-txn":
-      void queryClient.invalidateQueries({
-        queryKey: ["finances-transactions"],
-      });
+      void invalidateFinanceQueries(queryClient);
       break;
     case "profile":
       void queryClient.invalidateQueries({ queryKey: queryKeys.profile });
@@ -846,6 +843,9 @@ export function OfflineMutationProvider({
           const result = await executeQueuedOp(head.op, queryClient);
           if (accountRef.current !== activeAccount) break;
           reportNetworkSuccess();
+          // A second edit may have merged into the in-flight patch. Replay
+          // the newer payload instead of discarding it with the old response.
+          if (head.op.kind === "finance-txn:patch" && queueRef.current[0] !== head) continue;
           let rest: readonly QueuedOfflineMutation[] = queueRef.current.slice(1);
           if (result.replaced) {
             rest = rewriteQueuedTempId(
@@ -859,6 +859,7 @@ export function OfflineMutationProvider({
           setLastSyncError(null);
         } catch (cause) {
           if (accountRef.current !== activeAccount) break;
+          if (head.op.kind === "finance-txn:patch" && queueRef.current[0] !== head) continue;
           if (isRetryableMutationError(cause)) {
             if (isTransportFailure(cause)) {
               reportNetworkFailure();
@@ -888,6 +889,8 @@ export function OfflineMutationProvider({
   // Hydrate persisted outbox whenever accountKey changes.
   useEffect(() => {
     let cancelled = false;
+    // Clear the prior account immediately, even when signed out or storage fails.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setQueue([]);
     queueRef.current = [];
     setLastSyncError(null);

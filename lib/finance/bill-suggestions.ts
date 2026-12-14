@@ -1,8 +1,8 @@
 import { format } from "date-fns";
 
 import { parseSampleIds } from "@/lib/finance/bill-detect-core";
-import { createBillRecord } from "@/lib/finance/api-v1-ledger";
-import { formatMoney } from "@/lib/finance/money";
+import { getDb } from "@/lib/finance/db";
+import { billPaymentWhere, formatReportMoney as formatMoney } from "@/lib/finance/report-policy";
 import { prisma } from "@/lib/finance/prisma";
 
 export type BillSuggestionPayload = {
@@ -64,19 +64,43 @@ export async function listPendingBillSuggestions() {
     where: { status: "pending" },
     include: { category: true },
     orderBy: [{ hitCount: "desc" }, { lastSeenAt: "desc" }],
-    take: 40,
   });
-  return rows.map(toPayload);
+  const suggestions = rows.map(toPayload);
+  const ids = suggestions.flatMap((s) => s.sampleTxnIds);
+  if (!ids.length) return [];
+  const eligible = await prisma.transaction.findMany({
+    where: { ...billPaymentWhere, billId: null, id: { in: ids } },
+    select: { id: true },
+  });
+  const eligibleIds = new Set(eligible.map((t) => t.id));
+  return suggestions.filter((s) =>
+    s.amount > 0 && s.sampleTxnIds.length > 0 && s.sampleTxnIds.every((id) => eligibleIds.has(id)),
+  ).slice(0, 40);
 }
 
 /** Accept a suggestion: create bill, link sample txns, mark accepted. */
 export async function acceptBillSuggestion(id: string) {
+  // The API catches errors inside withUserDb. Roll back the entire acceptance
+  // to a savepoint before that catch can commit a partially linked bill.
+  return getDb().transaction(() => acceptPendingSuggestion(id));
+}
+
+async function acceptPendingSuggestion(id: string) {
+  const { createBillRecord } = await import("@/lib/finance/api-v1-ledger");
   const row = await prisma.billSuggestion.findUnique({
     where: { id },
     include: { category: true },
   });
   if (!row) throw new Error("Suggestion not found");
   if (row.status !== "pending") throw new Error("Suggestion is not pending");
+  const sampleIds = [...new Set(parseSampleIds(row.sampleTxnIds))];
+  const eligible = { ...billPaymentWhere, id: { in: sampleIds }, billId: null };
+  if (
+    !(row.amount > 0) || !sampleIds.length ||
+    (await prisma.transaction.count({ where: eligible })) !== sampleIds.length
+  ) {
+    throw new Error("The suggested charges changed. Refresh and review them again.");
+  }
 
   let categoryId = row.categoryId;
   if (!categoryId) {
@@ -92,6 +116,11 @@ export async function acceptBillSuggestion(id: string) {
   }
   if (!categoryId) throw new Error("No category available for bill");
 
+  const claimed = await prisma.billSuggestion.updateMany({
+    where: { id, status: "pending" },
+    data: { status: "accepted" },
+  });
+  if (!claimed.count) throw new Error("Suggestion is not pending");
   const bill = await createBillRecord({
     name: row.name,
     categoryId,
@@ -101,27 +130,25 @@ export async function acceptBillSuggestion(id: string) {
     notes: `Detected from recurring charges (${row.hitCount} hits)`,
   });
 
-  const sampleIds = parseSampleIds(row.sampleTxnIds);
-  if (sampleIds.length > 0) {
-    await prisma.transaction.updateMany({
-      where: { id: { in: sampleIds }, billId: null },
-      data: { billId: bill.id },
-    });
-  }
+  const linked = await prisma.transaction.updateMany({
+    where: eligible,
+    data: { billId: bill.id },
+  });
+  if (linked.count !== sampleIds.length) throw new Error("The suggested charges changed.");
 
   await prisma.billSuggestion.update({
     where: { id },
-    data: { status: "accepted", billId: bill.id },
+    data: { billId: bill.id },
   });
 
-  return { billId: bill.id, suggestionId: id, linkedCount: sampleIds.length };
+  return { billId: bill.id, suggestionId: id, linkedCount: linked.count };
 }
 
 export async function dismissBillSuggestion(id: string) {
   const row = await prisma.billSuggestion.findUnique({ where: { id } });
   if (!row) throw new Error("Suggestion not found");
   await prisma.billSuggestion.update({
-    where: { id },
+    where: { id, status: "pending" },
     data: { status: "dismissed" },
   });
   return { id };

@@ -1,4 +1,4 @@
-import { formatMoney } from "@/lib/finance/money";
+import { formatReportMoney as formatMoney } from "@/lib/finance/report-policy";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
 import {
   financesGroupHref,
@@ -40,19 +40,21 @@ export function buildSpendSankeyGraph(
     readonly categoriesBasePath?: string;
     readonly groupBasePath?: string;
     readonly accountId?: string | null;
+    readonly entityId?: string;
   },
 ): SpendSankeyGraph {
   const from = new Date(summary.from);
   const to = new Date(summary.to);
   const basePath = opts?.transactionsBasePath;
-  const accountId = opts?.accountId?.trim() || null;
+  const accountId = opts?.accountId?.trim() || undefined;
+  const entityId = opts?.entityId;
 
   if (summary.totalSpent < 0.0001) {
     return {
       nodes: [],
       links: [],
-      totalSpent: 0,
-      totalSpentLabel: formatMoney(0),
+      totalSpent: summary.totalSpent,
+      totalSpentLabel: summary.totalSpentLabel,
       label: summary.label,
     };
   }
@@ -70,6 +72,8 @@ export function buildSpendSankeyGraph(
         year: summary.year,
         month: summary.month,
         accountId,
+        entityId,
+        spendOnly: true,
         basePath,
       }),
     },
@@ -87,6 +91,8 @@ export function buildSpendSankeyGraph(
       amountLabel: formatMoney(g.amount),
       kind: "group",
       href: financesGroupHref({
+        accountId,
+        entityId,
         year: summary.year,
         month: summary.month,
         groupId: g.groupId ?? undefined,

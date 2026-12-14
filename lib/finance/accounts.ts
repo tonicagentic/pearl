@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { getDb, getUserId, serial } from "./db";
 import { prisma } from "./prisma";
 import { isInboxCategory } from "./transaction-status";
 
@@ -10,8 +12,6 @@ export type AccountRegisterRow = {
   currency: string;
   /** Bank/statement balance (Plaid current or manual override). */
   balance: number;
-  /** Cleared books position: statement minus uncleared activity. */
-  booksBalance: number;
   balanceAsOf: string;
   entityId: string;
   entityName: string;
@@ -31,11 +31,47 @@ export type BankFeedItem = {
   institutionName: string;
   status: string;
   accountCount: number;
+  reviewCount: number;
+  newAccountsAvailable: boolean;
   updatedAt: string;
   lastSyncedAt: string | null;
   lastRefreshedAt: string | null;
   lastSuccessfulUpdate: string | null;
 };
+
+export async function listPlaidFeeds(): Promise<BankFeedItem[]> {
+  const items = await prisma.plaidItem.findMany({
+    where: { status: { not: "archived" } },
+    include: { _count: { select: { accounts: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!items.length) return [];
+  const counts = await serial(() => getDb().execute<{ id: string; count: number; available: boolean }>(sql`
+    SELECT p.id, p.new_accounts_available AS available, count(r.account_id)::int AS count
+    FROM finance.plaid_items p
+    LEFT JOIN finance.accounts a ON a.plaid_item_id = p.id AND a.user_id = p.user_id
+    LEFT JOIN (
+      SELECT account_id FROM finance.transactions
+        WHERE user_id = ${getUserId()} AND plaid_review_reason IS NOT NULL
+      UNION ALL
+      SELECT account_id FROM finance.plaid_import_conflicts WHERE user_id = ${getUserId()}
+    ) r ON r.account_id = a.id
+    WHERE p.user_id = ${getUserId()} GROUP BY p.id
+  `));
+  const details = new Map(counts.rows.map((r) => [r.id, r]));
+  return items.map((p) => ({
+    id: p.id,
+    institutionName: p.institutionName ?? "Bank",
+    status: p.status,
+    accountCount: p._count.accounts,
+    reviewCount: details.get(p.id)?.count ?? 0,
+    newAccountsAvailable: details.get(p.id)?.available ?? false,
+    updatedAt: p.updatedAt.toISOString(),
+    lastSyncedAt: p.lastSyncedAt?.toISOString() ?? null,
+    lastRefreshedAt: p.lastRefreshedAt?.toISOString() ?? null,
+    lastSuccessfulUpdate: p.lastSuccessfulUpdate?.toISOString() ?? null,
+  }));
+}
 
 function sourceLabel(source: string): AccountRegisterRow["sourceLabel"] {
   if (source === "plaid") return "Plaid";
@@ -47,7 +83,7 @@ export async function listAccountsForRegister(): Promise<{
   entities: { id: string; name: string }[];
   feeds: BankFeedItem[];
 }> {
-  const [accounts, unclearedTxns, plaidItems, uncategorized] = await Promise.all([
+  const [accounts, unclearedTxns, feeds, uncategorized] = await Promise.all([
     prisma.account.findMany({
       where: { isActive: true },
       include: {
@@ -76,10 +112,7 @@ export async function listAccountsForRegister(): Promise<{
         category: { select: { slug: true } },
       },
     }),
-    prisma.plaidItem.findMany({
-      include: { _count: { select: { accounts: true } } },
-      orderBy: { createdAt: "desc" },
-    }),
+    listPlaidFeeds(),
     prisma.category.findUnique({
       where: { slug: "uncategorized" },
       select: { id: true },
@@ -125,7 +158,6 @@ export async function listAccountsForRegister(): Promise<{
       sourceLabel: sourceLabel(a.source),
       currency: a.currency,
       balance: a.balance,
-      booksBalance: a.balance - stats.sum,
       balanceAsOf: (a.balanceAsOf ?? a.updatedAt).toISOString(),
       entityId: a.entityId,
       entityName: a.entity.name,
@@ -147,19 +179,7 @@ export async function listAccountsForRegister(): Promise<{
         accounts.map((a) => [a.entity.id, { id: a.entity.id, name: a.entity.name }]),
       ).values(),
     ].sort((a, b) => a.name.localeCompare(b.name)),
-    feeds: plaidItems.map((p) => {
-      const synced = p.lastSyncedAt ?? p.updatedAt;
-      return {
-        id: p.id,
-        institutionName: p.institutionName ?? "Bank",
-        status: p.status,
-        accountCount: p._count.accounts,
-        updatedAt: p.updatedAt.toISOString(),
-        lastSyncedAt: synced ? synced.toISOString() : null,
-        lastRefreshedAt: p.lastRefreshedAt?.toISOString() ?? null,
-        lastSuccessfulUpdate: p.lastSuccessfulUpdate?.toISOString() ?? null,
-      };
-    }),
+    feeds,
   };
 }
 
@@ -173,10 +193,8 @@ export type AccountReconcileSummary = {
     source: string;
     institutionName: string | null;
   };
-  statementBalance: number;
-  statementAsOf: string;
-  booksBalance: number;
-  variance: number;
+  accountBalance: number;
+  balanceAsOf: string;
   unclearedCount: number;
   inboxCount: number;
   clearedCount: number;
@@ -270,9 +288,6 @@ export async function getAccountReconcileView(accountId: string): Promise<{
     };
   });
 
-  const statementBalance = account.balance;
-  const booksBalance = statementBalance - unclearedSum;
-
   return {
     summary: {
       account: {
@@ -284,10 +299,8 @@ export async function getAccountReconcileView(accountId: string): Promise<{
         source: account.source,
         institutionName: account.plaidItem?.institutionName ?? null,
       },
-      statementBalance,
-      statementAsOf: (account.balanceAsOf ?? account.updatedAt).toISOString(),
-      booksBalance,
-      variance: statementBalance - booksBalance,
+      accountBalance: account.balance,
+      balanceAsOf: (account.balanceAsOf ?? account.updatedAt).toISOString(),
       unclearedCount: uncleared.length,
       inboxCount,
       clearedCount,

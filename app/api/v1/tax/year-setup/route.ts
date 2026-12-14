@@ -1,115 +1,74 @@
-import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
-import { prisma } from "@/lib/finance/prisma";
-import { resolveTaxYear, upsertTaxYearProfile } from "@/lib/finance/tax";
-import { revalidatePath } from "next/cache";
-import { withUserDb } from "@/lib/finance/db";
+import { z } from "zod";
+import { cents, check, taxYear } from "@/lib/finance/tax/document-review";
+import { taxDate, taxDay } from "@/lib/finance/tax/year";
+import { upsertTaxYearProfile } from "@/lib/finance/tax/year-profile";
+import { agiSupported, filingStatus, forEdit, money, positive, readInputs, revision, stateCode, taxRequest } from "./inputs";
 
-function parseTriState(v: unknown): boolean | null {
-  if (v === true || v === "yes") return true;
-  if (v === false || v === "no") return false;
-  return null;
+const yesNo = z.union([z.boolean(), z.enum(["yes", "no"]).transform((s) => s === "yes")]);
+const answer = yesNo.nullable().optional();
+const setup = revision.extend({
+  filingStatus: filingStatus.optional(),
+  residentState: stateCode.optional(),
+  residentLocality: z.enum(["NYC", ""]).nullable().optional(),
+  partYearResident: yesNo.optional(), hasDependents: yesNo.optional(),
+  hasW2: answer, hasSelfEmployment: answer, hasInvestments: answer, hasRental: answer, hasK1: answer,
+  deductionMethod: z.enum(["standard", "itemize"]).optional(),
+  priorYearAgi: money.nullable().optional(), priorYearStateAgi: money.nullable().optional(),
+  priorYearFederalTax: positive.optional(), priorYearStateTax: positive.optional(), priorYearLocalTax: positive.optional(),
+  withholdingFederalYtd: positive.optional(), withholdingStateYtd: positive.optional(), withholdingLocalYtd: positive.optional(),
+  priorYearCaTax: positive.optional(), withholdingCaYtd: positive.optional(),
+});
+
+export function GET(request: Request) {
+  return taxRequest(request, () => readInputs(taxYear.parse(new URL(request.url).searchParams.get("year"))));
 }
 
-export async function PUT(request: Request) {
-  const session = await requirePearlSession(request);
-  if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    try {
-      const body = (await request.json()) as Record<string, unknown>;
-      const year = resolveTaxYear(body.year as string | number | undefined);
-
-      // Profile (identity) fields — same as saveTaxYearSetup
-      const { encryptSecret } = await import("@/lib/finance/crypto");
-      const existing = await prisma.taxProfile.findFirst();
-      const ssnRaw = String(body.ssn ?? "").replace(/\D/g, "");
-      const spouseSsnRaw = String(body.spouseSsn ?? "").replace(/\D/g, "");
-
-      const profileData: {
-        filingStatus: string;
-        residentState: string;
-        legalName: string | null;
-        occupation: string | null;
-        addressLine1: string | null;
-        addressLine2: string | null;
-        city: string | null;
-        state: string | null;
-        zip: string | null;
-        phone: string | null;
-        spouseLegalName: string | null;
-        notes: string | null;
-        ssnEnc?: string | null;
-        spouseSsnEnc?: string | null;
-      } = {
-        filingStatus: String(body.filingStatus || "single"),
-        residentState: String(body.residentState || "CA"),
-        legalName: (body.legalName as string) || null,
-        occupation: (body.occupation as string) || null,
-        addressLine1: (body.addressLine1 as string) || null,
-        addressLine2: (body.addressLine2 as string) || null,
-        city: (body.city as string) || null,
-        state: (body.state as string) || null,
-        zip: (body.zip as string) || null,
-        phone: (body.phone as string) || null,
-        spouseLegalName: (body.spouseLegalName as string) || null,
-        notes: (body.notes as string) || null,
-      };
-
-      if (ssnRaw.length === 9) profileData.ssnEnc = encryptSecret(ssnRaw);
-      else if (body.clearSsn) profileData.ssnEnc = null;
-      if (spouseSsnRaw.length === 9) {
-        profileData.spouseSsnEnc = encryptSecret(spouseSsnRaw);
-      } else if (body.clearSpouseSsn) {
-        profileData.spouseSsnEnc = null;
-      }
-
-      if (existing) {
-        await prisma.taxProfile.update({
-          where: { id: existing.id },
-          data: profileData,
-        });
-      } else {
-        await prisma.taxProfile.create({ data: profileData });
-      }
-
-      const priorState =
-        body.priorYearStateTax != null && body.priorYearStateTax !== ""
-          ? Number(body.priorYearStateTax)
-          : Number(body.priorYearCaTax ?? 0);
-      const whState =
-        body.withholdingStateYtd != null && body.withholdingStateYtd !== ""
-          ? Number(body.withholdingStateYtd)
-          : Number(body.withholdingCaYtd ?? 0);
-
-      await upsertTaxYearProfile({
-        year,
-        filingStatus: String(body.filingStatus || "") || null,
-        residentState: String(body.residentState || "") || null,
-        residentLocality: String(body.residentLocality || "") || null,
-        partYearResident: body.partYearResident === true || body.partYearResident === "yes",
-        hasW2: parseTriState(body.hasW2),
-        hasSelfEmployment: parseTriState(body.hasSelfEmployment),
-        hasInvestments: parseTriState(body.hasInvestments),
-        hasRental: parseTriState(body.hasRental),
-        hasK1: parseTriState(body.hasK1),
-        hasDependents: body.hasDependents === true || body.hasDependents === "yes",
-        deductionMethod: String(body.deductionMethod || "standard"),
-        priorYearFederalTax: Number(body.priorYearFederalTax) || 0,
-        priorYearStateTax: priorState || 0,
-        priorYearLocalTax: Number(body.priorYearLocalTax) || 0,
-        withholdingFederalYtd: Number(body.withholdingFederalYtd) || 0,
-        withholdingStateYtd: whState || 0,
-        withholdingLocalYtd: Number(body.withholdingLocalYtd) || 0,
-      });
-
-      revalidatePath("/taxes");
-      revalidatePath(`/taxes?year=${year}`);
-      revalidatePath("/");
-      return Response.json({ ok: true, year });
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Save failed" },
-        { status: 400 },
-      );
+export function PUT(request: Request) {
+  return taxRequest(request, async () => {
+    // Only the profile endpoint writes identity. A prior return must not change
+    // today's demographics, and omitted annual answers must survive partial edits.
+    const { priorYearCaTax, withholdingCaYtd, ...input } = setup.parse(await request.json());
+    const { profile, withholding } = await forEdit(input, "setup");
+    if (priorYearCaTax !== undefined || withholdingCaYtd !== undefined) {
+      check((input.residentState ?? profile.residentState) === "CA", "Confirm California residency before entering CA amounts.");
+      if (priorYearCaTax !== undefined) input.priorYearStateTax ??= priorYearCaTax;
+      if (withholdingCaYtd !== undefined) input.withholdingStateYtd ??= withholdingCaYtd;
     }
+    if (profile.residentState && input.residentState && profile.residentState !== input.residentState) {
+      check((!profile.withholdingStateYtd || input.withholdingStateYtd !== undefined) &&
+        (!profile.priorYearStateTax || input.priorYearStateTax !== undefined) &&
+        (profile.priorYearStateAgi == null || input.priorYearStateAgi !== undefined),
+      "Review state tax, AGI and withholding before changing states.");
+    }
+    const next = { ...profile, ...input };
+    check(next.residentState && next.filingStatus, "Choose filing status and state for this year.");
+    check(!next.residentLocality || next.residentState === "NY", "NYC requires NY residence.");
+    check(next.residentLocality || (!next.withholdingLocalYtd && !next.priorYearLocalTax),
+      "Review local tax and withholding before removing NYC.");
+    check(agiSupported || (input.priorYearAgi === undefined && input.priorYearStateAgi === undefined),
+      "Prior AGI storage is unavailable.");
+    for (const [code, amount] of Object.entries(withholding)) {
+      const total = code === "federal" ? next.withholdingFederalYtd
+        : code === next.residentState ? next.withholdingStateYtd
+        : code === next.residentLocality ? next.withholdingLocalYtd : null;
+      check(total !== null && cents(total) >= cents(amount),
+        `Review posted ${code} withholding in Documents first. Include it in the total only once.`);
+    }
+    await upsertTaxYearProfile(input);
+    return { ok: true, year: input.year };
+  });
+}
+
+const filing = revision.extend({ returnFiledAt: z.iso.date().nullable() }).strict();
+
+export function PATCH(request: Request) {
+  return taxRequest(request, async () => {
+    const input = filing.parse(await request.json());
+    const { profile } = await forEdit(input, "file");
+    const { year, returnFiledAt } = input;
+    check(!returnFiledAt || (returnFiledAt > `${year}-12-31` && returnFiledAt <= taxDay(new Date(), profile.residentState)),
+      `Enter the actual filing date after ${year} and no later than today.`);
+    await upsertTaxYearProfile({ year, returnFiledAt: returnFiledAt ? taxDate(returnFiledAt) : null });
+    return { ok: true, year };
   });
 }

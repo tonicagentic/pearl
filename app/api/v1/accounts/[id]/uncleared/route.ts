@@ -9,7 +9,14 @@ export async function GET(request: Request, context: RouteContext) {
   if (!isPearlSession(session)) return session;
   return withUserDb(session.user.id, async () => {
     const { id } = await context.params;
-    const payload = await buildUnclearedTransactionsPayload(id);
-    return Response.json(payload);
+    const cursor = new URL(request.url).searchParams.get("cursor");
+    try {
+      return Response.json(await buildUnclearedTransactionsPayload(id, cursor));
+    } catch (error) {
+      if (error instanceof Error && error.message === "Invalid review cursor") {
+        return Response.json({ error: error.message }, { status: 400 });
+      }
+      throw error;
+    }
   });
 }

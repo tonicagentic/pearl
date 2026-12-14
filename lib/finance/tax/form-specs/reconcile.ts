@@ -18,13 +18,11 @@ export type ReconcileResult = {
   failures: ReconcileFailure[];
 };
 
-const TOLERANCE_CENTS = 1;
-
 function key(form: string, lineId: string) {
   return `${form}::${lineId}`;
 }
 
-/** Index workpaper amounts; duplicate lines last-write-wins. */
+/** Duplicates in this index invalidate reconciliation below. */
 export function indexWorkpapers(
   workpapers: WorkpaperLine[],
 ): Map<string, number> {
@@ -58,7 +56,7 @@ function shouldCheck(
 
 /**
  * Check sum / diff / carry spine specs against workpaper amounts.
- * Missing source lines count as $0. Tolerance: 1¢.
+ * Do not infer missing amounts, including zero, or tolerate cent discrepancies.
  */
 export function reconcileWorkpapers(
   workpapers: WorkpaperLine[],
@@ -67,6 +65,15 @@ export function reconcileWorkpapers(
   const map = indexWorkpapers(workpapers);
   const failures: ReconcileFailure[] = [];
   let checked = 0;
+  const seen = new Set<string>();
+  for (const line of workpapers) {
+    const id = key(line.form, line.line);
+    if (seen.has(id) || !Number.isSafeInteger(line.amountCents)) {
+      failures.push({ form: line.form, lineId: line.line, kind: "input", expectedCents: 0,
+        actualCents: line.amountCents, deltaCents: 0, message: `Duplicate or invalid amount: ${id}` });
+    }
+    seen.add(id);
+  }
 
   for (const spec of pack.lines) {
     if (spec.kind !== "sum" && spec.kind !== "diff" && spec.kind !== "carry") {
@@ -81,6 +88,11 @@ export function reconcileWorkpapers(
     const sourceForm = spec.sourceForm ?? spec.form;
     const anySource = sources.some((s) => map.has(key(sourceForm, s)));
     if (!targetPresent && !anySource) continue;
+    if (!targetPresent || !sources.length || sources.some((id) => !map.has(key(sourceForm, id)))) {
+      failures.push({ form: spec.form, lineId: spec.lineId, kind: spec.kind, expectedCents: 0,
+        actualCents: actual, deltaCents: 0, message: `${spec.form} line ${spec.lineId}: missing target or source` });
+      continue;
+    }
 
     let expected = 0;
     if (spec.kind === "sum") {
@@ -98,7 +110,7 @@ export function reconcileWorkpapers(
 
     checked += 1;
     const delta = actual - expected;
-    if (Math.abs(delta) > TOLERANCE_CENTS) {
+    if (delta !== 0) {
       failures.push({
         form: spec.form,
         lineId: spec.lineId,
@@ -112,5 +124,5 @@ export function reconcileWorkpapers(
     }
   }
 
-  return { ok: failures.length === 0, checked, failures };
+  return { ok: checked > 0 && failures.length === 0, checked, failures };
 }

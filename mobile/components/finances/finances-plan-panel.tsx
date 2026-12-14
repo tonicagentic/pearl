@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
+import { ActivityIndicator, Alert, Pressable, View } from "react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
-import { IconButton } from "@/components/ui/icon-button";
+import { useFinancePush } from "@/components/finances/finance-navigation";
+import { formatReportMoney, parseDollarInput, sumMoney } from "@/lib/finance/report-policy";
+import { invalidateFinanceQueries } from "@/src/finance-invalidation";
+import { financesCategoryHref } from "@/src/spend-sankey";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
@@ -27,16 +29,17 @@ import {
 } from "@/src/query-client";
 
 /** Forward-looking cash plan for mobile Finances. */
-export function FinancesPlanPanel() {
+export function FinancesPlanPanel({ year, month }: { year: number; month: number }) {
+  const queryClient = useQueryClient();
+  const openFinance = useFinancePush();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const currentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
   const [horizon, setHorizon] = useState<"30" | "90">("30");
   const [busy, setBusy] = useState(false);
   const [goalName, setGoalName] = useState("");
   const [goalTarget, setGoalTarget] = useState("");
   const [goalSetAside, setGoalSetAside] = useState("");
-  const [contribution, setContribution] = useState("");
+  const [contribution, setContribution] = useState<string | null>(null);
   const { offline } = useNetworkStatus();
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
@@ -52,7 +55,6 @@ export function FinancesPlanPanel() {
   const query = useQuery({
     queryKey: queryKeys.financesPlanSummary(year, month),
     queryFn: () => fetchPlanSummary(year, month),
-    placeholderData: keepPreviousData,
     enabled: !offline,
   });
 
@@ -62,10 +64,17 @@ export function FinancesPlanPanel() {
     : null;
   const showErrorBanner = showQueryErrorBanner(offline, query.error);
 
-  const shiftMonth = (delta: number) => {
-    const d = new Date(year, month - 1 + delta, 1);
-    setYear(d.getFullYear());
-    setMonth(d.getMonth() + 1);
+  const save = async (write: () => Promise<unknown>) => {
+    if (offline || busy) return;
+    setBusy(true);
+    try {
+      await write();
+      await invalidateFinanceQueries(queryClient);
+    } catch (cause) {
+      Alert.alert("Couldn’t save", queryErrorMessage(cause, "Check your connection and try again."));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const refresh = () => query.refetch();
@@ -100,21 +109,10 @@ export function FinancesPlanPanel() {
 
   if (!data) return null;
 
-  if (!contribution && data.future.plan.monthlyContribution) {
-    // sync once when data arrives
-  }
-
+  const contributionText = contribution ?? String(data.future.plan.monthlyContribution);
   const due =
     horizon === "30" ? data.upcomingNext30Days : data.upcomingNext90Days;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const end =
-    today.getTime() + (horizon === "30" ? 30 : 90) * 24 * 60 * 60 * 1000;
-  const upcomingItems = data.upcoming.filter((item) => {
-    if (!item.date) return horizon === "90";
-    const t = new Date(item.date).getTime();
-    return t >= today.getTime() && t <= end;
-  });
+  const upcomingItems = data.upcoming.filter((item) => item.date).slice(0, due.count);
 
   return (
     <View style={{ gap: 20 }}>
@@ -133,6 +131,7 @@ export function FinancesPlanPanel() {
         </Text>
         <Text variant="caption" style={{ color: mutedColor }}>
           next {horizon} days · {due.count} items
+          {due.count > upcomingItems.length ? ` · showing first ${upcomingItems.length}` : ""}
         </Text>
         <View style={{ flexDirection: "row", gap: 8 }}>
           {(["30", "90"] as const).map((h) => (
@@ -210,25 +209,15 @@ export function FinancesPlanPanel() {
                   label="Dismiss"
                   variant="ghost"
                   size="sm"
-                  disabled={busy}
-                  onPress={() => {
-                    setBusy(true);
-                    void resolveBillSuggestion(s.id, "dismiss")
-                      .then(() => refresh())
-                      .finally(() => setBusy(false));
-                  }}
+                  disabled={busy || offline}
+                  onPress={() => void save(() => resolveBillSuggestion(s.id, "dismiss"))}
                 />
                 <Button
                   label="Add bill"
                   variant="secondary"
                   size="sm"
-                  disabled={busy}
-                  onPress={() => {
-                    setBusy(true);
-                    void resolveBillSuggestion(s.id, "accept")
-                      .then(() => refresh())
-                      .finally(() => setBusy(false));
-                  }}
+                  disabled={busy || offline}
+                  onPress={() => void save(() => resolveBillSuggestion(s.id, "accept"))}
                 />
               </View>
             </View>
@@ -244,41 +233,16 @@ export function FinancesPlanPanel() {
             justifyContent: "space-between",
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <IconButton
-              label="Previous month"
-              icon={ChevronLeftIcon}
-              iconSize={16}
-              size="sm"
-              onPress={() => shiftMonth(-1)}
-            />
-            <Text variant="body" style={{ color: foregroundColor }}>
-              {data.monthLabel}
-            </Text>
-            <IconButton
-              label="Next month"
-              icon={ChevronRightIcon}
-              iconSize={16}
-              size="sm"
-              onPress={() => shiftMonth(1)}
-            />
-          </View>
-          <Button
+          <Text variant="body" style={{ color: foregroundColor }}>
+            {data.monthLabel}
+          </Text>
+          {currentMonth ? <Button
             label="Apply median"
             variant="ghost"
             size="sm"
-            disabled={busy}
-            onPress={() => {
-              setBusy(true);
-              void postPlanSummaryAction({
-                action: "apply_median_budget",
-                year,
-                month,
-              })
-                .then(() => refresh())
-                .finally(() => setBusy(false));
-            }}
-          />
+            disabled={busy || offline}
+            onPress={() => void save(() => postPlanSummaryAction({ action: "apply_median_budget", year, month }))}
+          /> : null}
         </View>
         <Text variant="caption" style={{ color: mutedColor }}>
           Planned {data.envelopeTotals.plannedLabel} · spent{" "}
@@ -292,8 +256,9 @@ export function FinancesPlanPanel() {
           items={data.envelopes.map((e) => ({
             id: e.categoryId,
             label: `${e.groupName} · ${e.label}`,
-            value: Math.max(e.cashPlan, e.cashActual),
+            value: Math.max(e.cashPlan, Math.abs(e.cashActual)),
             valueLabel: `${e.cashActualLabel} / ${e.cashPlanLabel}`,
+            onSelect: () => openFinance(financesCategoryHref({ year, month, categoryId: e.categoryId })),
           }))}
         />
       </View>
@@ -318,7 +283,7 @@ export function FinancesPlanPanel() {
                 variant="caption"
                 style={{ color: mutedColor, fontVariant: ["tabular-nums"] }}
               >
-                {g.fundedAmountLabel} / {g.targetAmountLabel}
+                {formatReportMoney(g.fundedAmount)} / {formatReportMoney(g.targetAmount)}
               </Text>
             </View>
             <View
@@ -338,18 +303,14 @@ export function FinancesPlanPanel() {
               />
             </View>
             <Button
-              label="+$100 funded"
+              label={g.fundedAmount >= g.targetAmount ? "Funded" :
+                `+${formatReportMoney(Math.min(100, g.targetAmount - g.fundedAmount))} funded`}
               variant="secondary"
               size="sm"
-              disabled={busy}
-              onPress={() => {
-                setBusy(true);
-                void patchMoneyGoal(g.id, {
-                  fundedAmount: g.fundedAmount + 100,
-                })
-                  .then(() => refresh())
-                  .finally(() => setBusy(false));
-              }}
+              disabled={busy || offline || g.fundedAmount >= g.targetAmount}
+              onPress={() => void save(() => patchMoneyGoal(g.id, {
+                fundedAmount: Math.min(g.targetAmount, sumMoney([g.fundedAmount, 100])),
+              }))}
             />
           </View>
         ))}
@@ -382,22 +343,20 @@ export function FinancesPlanPanel() {
           variant="primary"
           size="inline"
           loading={busy}
+          disabled={offline || busy}
           onPress={() => {
-            const target = Number(goalTarget);
-            if (!goalName.trim() || !Number.isFinite(target)) return;
-            setBusy(true);
-            void createMoneyGoal({
-              name: goalName.trim(),
-              targetAmount: target,
-              monthlySetAside: Number(goalSetAside) || 0,
-            })
-              .then(() => {
-                setGoalName("");
-                setGoalTarget("");
-                setGoalSetAside("");
-                return refresh();
-              })
-              .finally(() => setBusy(false));
+            const target = parseDollarInput(goalTarget);
+            const monthlySetAside = parseDollarInput(goalSetAside.trim() || "0");
+            if (!goalName.trim() || !target || monthlySetAside == null) {
+              Alert.alert("Check goal", "Enter a name, positive target and valid monthly amount.");
+              return;
+            }
+            void save(async () => {
+              await createMoneyGoal({ name: goalName.trim(), targetAmount: target, monthlySetAside });
+              setGoalName("");
+              setGoalTarget("");
+              setGoalSetAside("");
+            });
           }}
         />
       </View>
@@ -417,27 +376,25 @@ export function FinancesPlanPanel() {
           size="compact"
           placeholder="Monthly contribute"
           keyboardType="decimal-pad"
-          value={contribution}
+          value={contributionText}
           onChangeText={setContribution}
-          onFocus={() => {
-            if (!contribution) {
-              setContribution(String(data.future.plan.monthlyContribution || ""));
-            }
-          }}
         />
         <Button
           label="Save projection"
           variant="primary"
           size="inline"
           loading={busy}
+          disabled={offline || busy}
           onPress={() => {
-            setBusy(true);
-            void upsertFuturePlan({
-              monthlyContribution: Number(contribution) || 0,
-              strategyKey: data.future.plan.strategyKey,
-            })
-              .then(() => refresh())
-              .finally(() => setBusy(false));
+            const monthlyContribution = parseDollarInput(contributionText);
+            if (monthlyContribution == null) {
+              Alert.alert("Check contribution", "Enter a non-negative monthly contribution.");
+              return;
+            }
+            void save(async () => {
+              await upsertFuturePlan({ monthlyContribution, strategyKey: data.future.plan.strategyKey });
+              setContribution(null);
+            });
           }}
         />
       </View>

@@ -1,4 +1,4 @@
-/** Pure fingerprint rules for import↔Plaid twin collapse. */
+/** Fingerprints identify review candidates only. Never use one as provider identity. */
 
 export const TXN_FINGERPRINT_DATE_WINDOW_DAYS = 1;
 export const TXN_FINGERPRINT_AMOUNT_EPS = 0.005;
@@ -55,8 +55,7 @@ export function memosEqual(a: string, b: string): boolean {
 }
 
 /**
- * Whether `existing` can absorb `incoming` as the same bank movement.
- * Import stubs match without exact memo; non-import requires exact memo.
+ * Whether two rows merit comparison. An import may have a different memo.
  */
 export function isFingerprintTwin(
   incoming: IncomingFingerprint,
@@ -73,45 +72,44 @@ export function isFingerprintTwin(
 }
 
 /**
- * Pick the best twin among candidates for a new Plaid upsert.
- * Prefer import: stubs; else exact-memo non-null plaidTxnId. Skip ties.
+ * Legacy display helper only. Never select a bank transaction for an upsert
+ * based on its memo, amount or date, even when the match is unique.
  */
 export function pickFingerprintTwin(
   incoming: IncomingFingerprint,
   candidates: FingerprintTxn[],
 ): FingerprintTxn | null {
-  const matches = candidates
-    .filter((c) => isFingerprintTwin(incoming, c))
-    .slice()
-    .sort((a, b) => {
-      const aImport = isImportPlaidTxnId(a.plaidTxnId) ? 0 : 1;
-      const bImport = isImportPlaidTxnId(b.plaidTxnId) ? 0 : 1;
-      if (aImport !== bImport) return aImport - bImport;
-      const gap =
-        dateGapDays(a.date, incoming.date) - dateGapDays(b.date, incoming.date);
-      if (gap !== 0) return gap;
-      return a.id.localeCompare(b.id);
-    });
+  const imports = candidates.filter((c) =>
+    isImportPlaidTxnId(c.plaidTxnId) && isFingerprintTwin(incoming, c));
+  return imports.length === 1 ? imports[0]! : null;
+}
 
-  if (matches.length === 0) return null;
-
-  const best = matches[0]!;
-  const second = matches[1];
-  if (second) {
-    const bestImport = isImportPlaidTxnId(best.plaidTxnId);
-    const secondImport = isImportPlaidTxnId(second.plaidTxnId);
-    // Ambiguous: two equally preferred import stubs or two memo twins.
-    if (bestImport === secondImport) {
-      const bestGap = dateGapDays(best.date, incoming.date);
-      const secondGap = dateGapDays(second.date, incoming.date);
-      if (bestGap === secondGap) return null;
+/** Include repeated purchases and many-to-one candidates, without picking winners. */
+export function duplicateCandidates<T extends Omit<FingerprintTxn, "memo"> & { memo: string | null }>(
+  rows: T[],
+): Array<[T, T]> {
+  const buckets = new Map<string, T[]>();
+  const pairs: Array<[T, T]> = [];
+  for (const row of rows) {
+    if (!row.plaidTxnId) continue;
+    const key = `${row.accountId}:${Math.round(row.amount * 100)}`;
+    const bucket = buckets.get(key) ?? [];
+    for (const other of bucket) {
+      if (other.id === row.id || other.plaidTxnId === row.plaidTxnId ||
+        dateGapDays(other.date, row.date) > TXN_FINGERPRINT_DATE_WINDOW_DAYS) continue;
+      const crossSource = isImportPlaidTxnId(other.plaidTxnId) !== isImportPlaidTxnId(row.plaidTxnId);
+      if (crossSource || (row.memo?.trim() && memosEqual(other.memo ?? "", row.memo))) {
+        pairs.push([other, row]);
+      }
     }
+    bucket.push(row);
+    buckets.set(key, bucket);
   }
-  return best;
+  return pairs;
 }
 
 /**
- * Pair existing import: rows with a unique real-Plaid twin (cleanup).
+ * Legacy unique candidate format. Neither id establishes which entry is valid.
  * Skips groups with 3+ legs or multiple real Plaid ids in the window.
  */
 export function matchImportPlaidDuplicatePairs(

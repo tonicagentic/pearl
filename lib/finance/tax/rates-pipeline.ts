@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/finance/prisma";
-import { defaultTablesForYear, normalizeTables } from "./params";
+import { defaultTablesForYear, normalizeTables, planningSources } from "./params";
 import type { YearTaxTables } from "./types";
 import { defaultTaxYear } from "./year";
 
@@ -30,49 +30,6 @@ export type RatesRefreshResult = {
   hasProposed: boolean;
   summaryLines: string[];
 };
-
-const SOURCES: {
-  id: string;
-  jurisdiction: RateSourceProbe["jurisdiction"];
-  label: string;
-  urlForYear: (year: number) => string;
-}[] = [
-  {
-    id: "irs-rev-proc",
-    jurisdiction: "federal",
-    label: "IRS inflation adjustments / Rev. Proc. search",
-    urlForYear: (y) =>
-      `https://www.irs.gov/newsroom/irs-provides-tax-inflation-adjustments-for-tax-year-${y}`,
-  },
-  {
-    id: "ftb-brackets",
-    jurisdiction: "CA",
-    label: "FTB California tax rates / brackets",
-    urlForYear: (y) =>
-      `https://www.ftb.ca.gov/forms/${y}/${y}-540-booklet.html`,
-  },
-  {
-    id: "co-book104",
-    jurisdiction: "CO",
-    label: "Colorado Book 104 / income tax rate",
-    urlForYear: (y) =>
-      `https://tax.colorado.gov/sites/default/files/documents/Book104_${y}.pdf`,
-  },
-  {
-    id: "ny-it201",
-    jurisdiction: "NY",
-    label: "NY IT-201 instructions / rates",
-    urlForYear: () =>
-      "https://www.tax.ny.gov/forms/current-forms/it201.htm",
-  },
-  {
-    id: "nyc-rates",
-    jurisdiction: "NYC",
-    label: "NYC resident tax rates (via NY Tax)",
-    urlForYear: () =>
-      "https://www.tax.ny.gov/pit/file/tax_tables.htm",
-  },
-];
 
 async function probeUrl(url: string): Promise<{
   ok: boolean;
@@ -124,12 +81,13 @@ export async function runRatesRefresh(opts?: {
   }
 
   const sources: RateSourceProbe[] = [];
-  for (const src of SOURCES) {
-    const url = src.urlForYear(year);
+  for (const src of planningSources(year)) {
+    const { url } = src;
+    const id = `${src.jurisdiction}-${hashSnippet(url)}`;
     const probed = await probeUrl(url);
     if (!probed.ok) {
       sources.push({
-        id: src.id,
+        id,
         jurisdiction: src.jurisdiction,
         label: src.label,
         url,
@@ -142,7 +100,7 @@ export async function runRatesRefresh(opts?: {
     const excerptHash = hashSnippet(probed.bodySnippet);
     // We do not auto-parse PDF/HTML into brackets yet — flag for manual apply.
     sources.push({
-      id: src.id,
+      id,
       jurisdiction: src.jurisdiction,
       label: src.label,
       url,
@@ -153,20 +111,7 @@ export async function runRatesRefresh(opts?: {
     });
   }
 
-  const tablesDiffer =
-    current != null &&
-    JSON.stringify(current.federal.standardDeduction) !==
-      JSON.stringify(candidate.federal.standardDeduction);
-
-  const hasProposed = sources.some(
-    (s) => s.status === "available_unparsed" || s.status === "proposed",
-  );
-
-  if (tablesDiffer) {
-    for (const s of sources) {
-      if (s.status === "available_unparsed") s.status = "proposed";
-    }
-  }
+  const tablesDiffer = JSON.stringify(current) !== JSON.stringify(candidate);
 
   const summaryLines = [
     `Tax year ${year} rates probe`,
@@ -175,8 +120,8 @@ export async function runRatesRefresh(opts?: {
         `${s.jurisdiction}: ${s.status}${s.httpStatus ? ` (HTTP ${s.httpStatus})` : ""} — ${s.url}`,
     ),
     tablesDiffer
-      ? "Code defaults differ from TaxYearParams — candidate ready to apply after review."
-      : "TaxYearParams match code defaults (or missing) — still confirm official pubs.",
+      ? "Stored rates missing or different from planning tables. Review sources manually."
+      : "Stored rates match planning tables. Source availability does not verify rates.",
   ];
 
   return {
@@ -184,14 +129,16 @@ export async function runRatesRefresh(opts?: {
     sources,
     candidate,
     current,
-    hasProposed: hasProposed || tablesDiffer,
+    hasProposed: tablesDiffer,
     summaryLines,
   };
 }
 
 /** Persist candidate tables into TaxYearParams (human --apply gate). */
 export async function applyRatesCandidate(year: number, tables?: YearTaxTables) {
-  const candidate = normalizeTables(tables ?? defaultTablesForYear(year));
+  const candidate = defaultTablesForYear(year);
+  if (tables && JSON.stringify(tables) !== JSON.stringify(candidate))
+    throw new Error("Update the reviewed year-specific planning tables first.");
   const existing = await prisma.taxYearParams.findUnique({ where: { year } });
   const data = {
     standardDeduction: candidate.federal.standardDeduction.single,
