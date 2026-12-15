@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
+import { checkVersionMiss, createOnce, deleteVersioned, versionGuard } from "@/lib/db/offline-mutations";
 import {
   chat,
   issue,
@@ -224,6 +225,7 @@ export async function createProject(
     readonly iconKey?: string | null;
     readonly color?: string | null;
   },
+  key?: string,
 ): Promise<Project> {
   const name = requireName(input.name);
   const instructions = (input.instructions ?? "").slice(0, MAX_INSTRUCTIONS);
@@ -241,8 +243,7 @@ export async function createProject(
         : targetDateRaw;
   const iconKey = normalizeIconKey(input.iconKey);
   const color = normalizeColor(input.color);
-  // No transaction: neon-http (production) does not support BEGIN/COMMIT.
-  const [row] = await db
+  const insert = db
     .insert(project)
     .values({
       userId,
@@ -254,8 +255,9 @@ export async function createProject(
       targetDate,
       iconKey: iconKey === undefined ? null : iconKey,
       color: color === undefined ? null : color,
-    })
-    .returning();
+    });
+  if (key) return createOnce(userId, "project", key, insert.returning({ id: project.id }), getProject);
+  const [row] = await insert.returning();
   if (!row) throw new Error("Failed to create project.");
   return row;
 }
@@ -297,6 +299,7 @@ export async function updateProject(
     readonly iconKey?: string | null;
     readonly color?: string | null;
   },
+  version?: number,
 ): Promise<Project | null> {
   const existing = await getProject(userId, projectId);
   if (!existing) return null;
@@ -328,6 +331,7 @@ export async function updateProject(
   const iconKey = iconKeyRaw === undefined ? existing.iconKey : iconKeyRaw;
   const color = colorRaw === undefined ? existing.color : colorRaw;
 
+  const scope = and(eq(project.userId, userId), eq(project.id, projectId));
   const [row] = await db
     .update(project)
     .set({
@@ -341,20 +345,18 @@ export async function updateProject(
       color,
       updatedAt: new Date(),
     })
-    .where(and(eq(project.userId, userId), eq(project.id, projectId)))
+    .where(and(scope, versionGuard(project, version)))
     .returning();
+  if (!row) await checkVersionMiss(project, scope, version);
   return row ?? null;
 }
 
 export async function deleteProject(
   userId: string,
   projectId: string,
+  version?: number,
 ): Promise<boolean> {
-  const deleted = await db
-    .delete(project)
-    .where(and(eq(project.userId, userId), eq(project.id, projectId)))
-    .returning({ id: project.id });
-  return deleted.length > 0;
+  return deleteVersioned(project, and(eq(project.userId, userId), eq(project.id, projectId)), version);
 }
 
 export async function listProjectChats(

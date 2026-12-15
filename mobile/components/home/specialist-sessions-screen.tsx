@@ -26,6 +26,8 @@ import { Icon } from "@/components/ui/icon";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { useActiveChat, useChatList } from "@/src/chat-context";
+import { useNetworkStatus } from "@/src/network-status";
+import { savedHistory, subscribeHistory } from "@/src/offline/history";
 import { createChat, listChats, type ChatListItem } from "@/src/chats-client";
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
 import {
@@ -49,6 +51,7 @@ export function SpecialistSessionsScreen({
   const insets = useSafeAreaInsets();
   const { selectChat } = useActiveChat();
   const { deleteChat } = useChatList();
+  const { offline } = useNetworkStatus();
   const specialist = isBuiltinSpecialistSlug(slug)
     ? builtinSpecialistBySlug(slug)
     : null;
@@ -62,6 +65,10 @@ export function SpecialistSessionsScreen({
 
   const reload = useCallback(async () => {
     if (!specialist) return;
+    if (offline) {
+      setChats(savedHistory(specialist.slug));
+      return;
+    }
     setReloading(true);
     try {
       const page = await listChats(null, {
@@ -76,10 +83,18 @@ export function SpecialistSessionsScreen({
     } finally {
       setReloading(false);
     }
-  }, [specialist]);
+  }, [specialist, offline]);
 
   useEffect(() => {
     if (!specialist) return;
+    if (offline) {
+      const showSaved = () => {
+        setChats(savedHistory(specialist.slug));
+        setLoadError(null);
+      };
+      showSaved();
+      return subscribeHistory(showSaved);
+    }
     let cancelled = false;
     void listChats(null, { builtinSpecialistKey: specialist.slug })
       .then((page) => {
@@ -96,7 +111,7 @@ export function SpecialistSessionsScreen({
     return () => {
       cancelled = true;
     };
-  }, [specialist]);
+  }, [specialist, offline]);
 
   const openSpecialistChat = useCallback(
     async (chatId: string) => {

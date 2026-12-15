@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -209,7 +210,8 @@ export function StatementPanel({ accountId }: { accountId: string }) {
     client.invalidateQueries({ queryKey: ["finances-statements", accountId] }), [accountId, client]);
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
   const failed = list.error || detail.error;
-  const disabled = saving || offline || Boolean(failed) || detail.isFetching;
+  const { pending } = useFinanceState();
+  const disabled = saving || offline || pending || Boolean(failed) || detail.isFetching;
 
   async function save(action: StatementAction) {
     if (disabled) return;
@@ -237,6 +239,7 @@ export function StatementPanel({ accountId }: { accountId: string }) {
   return (
     <View className="gap-3">
       {offline && <Text tone="muted">Offline. Reconnect to check posted activity or save changes.</Text>}
+      {!offline && pending && <Text tone="muted">Finish syncing financial edits before reconciling.</Text>}
       {failed && <Text tone="destructive">{failed.message}</Text>}
       {error ? <Text tone="destructive">{error}</Text> : null}
       {(saving || (!offline && (list.isPending || (id && detail.isPending)))) ? <ActivityIndicator /> : null}

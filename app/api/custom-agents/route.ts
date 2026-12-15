@@ -47,6 +47,7 @@ export async function POST(request: Request) {
   });
 
   const body = (await request.json().catch(() => ({}))) as {
+    readonly mutationId?: string;
     readonly projectId?: string;
     readonly name?: string;
     readonly instructions?: string;
@@ -59,6 +60,7 @@ export async function POST(request: Request) {
 
   try {
     const agent = await createCustomAgent(viewer.id, {
+      mutationId: body.mutationId,
       projectId: body.projectId ?? "",
       name: body.name ?? "",
       instructions: body.instructions,

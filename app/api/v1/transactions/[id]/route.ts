@@ -4,6 +4,7 @@ import {
 } from "@/lib/finance/api-v1-ledger";
 import { formatReportMoney } from "@/lib/finance/report-policy";
 import { resolveStatus } from "@/lib/finance/transaction-status";
+import { transactionRevision } from "@/lib/finance/transactions";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { prisma } from "@/lib/finance/prisma";
 import { withUserDb } from "@/lib/finance/db";
@@ -30,7 +31,7 @@ export async function PATCH(request: Request, context: RouteContext) {
               name: true,
               code: true,
               slug: true,
-              group: { select: { name: true } },
+              group: { select: { name: true, id: true, kind: true, slug: true } },
             },
           },
           contact: { select: { id: true, name: true, kind: true } },
@@ -45,6 +46,10 @@ export async function PATCH(request: Request, context: RouteContext) {
 
       const item = {
         id: t.id,
+        revision: transactionRevision(t),
+        manual: !t.plaidTxnId,
+        currency: t.account.currency,
+        entityId: t.entityId,
         date: t.date.toISOString(),
         memo: t.memo,
         amount: t.amount,
@@ -69,6 +74,9 @@ export async function PATCH(request: Request, context: RouteContext) {
               code: t.category.code,
               slug: t.category.slug,
               groupName: t.category.group?.name ?? null,
+              groupId: t.category.group?.id,
+              groupKind: t.category.group?.kind,
+              groupSlug: t.category.group?.slug,
             }
           : null,
         contact: t.contact

@@ -74,7 +74,12 @@ beforeEach(() => {
 });
 
 async function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: mockOffline ? Infinity : 0 } } });
+  if (mockOffline) {
+    client.setQueryData(["finances-accounts"], { accounts: [{ id: "card", name: "My card", entityName: "Home", unclearedCount: 152 }] });
+    client.setQueryData(["finances-statements", "card"], { statements: [draft], liability: true, currency: "USD" });
+    client.setQueryData(["finances-statements", "card", "s"], draft);
+  }
   await render(<QueryClientProvider client={client}><FinancesReconcilePanel /></QueryClientProvider>);
   await screen.findByText("Statements");
 }
@@ -197,5 +202,7 @@ test("offline statement access never queues a close or creates a draft", async (
   await screen.findByText("Close statement");
   expect(screen.getByRole("button", { name: "Close statement" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Edit statement details" })).toBeDisabled();
+  expect(mockPage).not.toHaveBeenCalled();
+  expect(mockStatement).not.toHaveBeenCalled();
   expect(mockSave).not.toHaveBeenCalled();
 });

@@ -10,7 +10,7 @@ import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { readonly params: Promise<{ readonly id: string }> },
 ) {
   const setupStatus = await getSetupStatus();
@@ -19,7 +19,7 @@ export async function GET(
     return NextResponse.json({ chat: null }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ chat: null }, { status: 401 });
@@ -46,7 +46,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Unavailable." }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
@@ -164,7 +164,7 @@ export async function DELETE(
     return NextResponse.json({ ok: false }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer) {
     return NextResponse.json({ ok: false }, { status: 401 });

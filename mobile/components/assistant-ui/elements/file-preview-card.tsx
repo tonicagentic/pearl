@@ -24,6 +24,7 @@ import {
   previewKindLabel,
 } from "../../../../lib/design/file-preview";
 import { fetchChatFileContent } from "@/src/chat-files";
+import { useNetworkStatus } from "@/src/network-status";
 import { useWorkspaceOptional } from "@/src/workspace-context";
 import {
   stepEnter,
@@ -62,6 +63,7 @@ export function FilePreviewCard({
   ) => void | Promise<void>;
 }) {
   const workspace = useWorkspaceOptional();
+  const { offline } = useNetworkStatus();
   const chatId = workspace?.chatId ?? null;
   const [content, setContent] = useState<string | null>(contentProp ?? null);
   const [loading, setLoading] = useState(
@@ -93,7 +95,7 @@ export function FilePreviewCard({
     return () => {
       cancelled = true;
     };
-  }, [chatId, contentProp, path]);
+  }, [chatId, contentProp, offline, path]);
 
   const imageSrc =
     content && kind === "image" && isContentUrl(content)
@@ -141,6 +143,7 @@ export function FilePreviewCard({
       >
         {imageSrc ? (
           <Image
+            cachePolicy="memory"
             source={{ uri: imageSrc }}
             accessibilityIgnoresInvertColors
             className="bg-muted h-36 w-full"
@@ -156,7 +159,7 @@ export function FilePreviewCard({
               {name}
             </Text>
             <Text className="text-muted-foreground mt-0.5 text-xs">
-              {loading ? "Loading…" : label}
+              {loading ? "Loading…" : offline && content === null ? "Not available offline" : label}
             </Text>
             {snippet ? (
               <Text

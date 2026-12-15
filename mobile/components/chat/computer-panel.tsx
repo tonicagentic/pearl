@@ -36,7 +36,9 @@ import {
   type ComputerState } from "@/src/chats-client";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { useEveEvents } from "@/src/chat/eve-events";
+import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { fetchChatFileContent } from "@/src/chat-files";
+import { FILE_UNAVAILABLE } from "@/src/offline/file-cache";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import {
   formatUsd,
@@ -169,6 +171,7 @@ export function ComputerPanel({
   readonly onOpenEditableFile?: (file: ComputerEditableOpen) => void;
 }) {
   const { setChatProject } = useChatList();
+  const { getBlock, refresh } = usePaidActionGate();
   const {
     activeChatId,
     activeProjectId,
@@ -382,6 +385,7 @@ export function ComputerPanel({
     let cancelled = false;
 
     const beat = async () => {
+      if (getBlock()) return;
       try {
         const res = await fetch(
           `${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/browser`,
@@ -390,6 +394,7 @@ export function ComputerPanel({
             headers: authHeaders(),
             body: JSON.stringify({ op: "heartbeat" }) },
         );
+        if (res.status === 402) void refresh("denied");
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
           controlMode?: "agent" | "user";
@@ -425,6 +430,8 @@ export function ComputerPanel({
     browserActive,
     chatId,
     ensureViewUrl,
+    getBlock,
+    refresh,
     openBrowserPages,
     setControlMode,
     visible ]);
@@ -440,7 +447,11 @@ export function ComputerPanel({
           if (text === undefined) {
             if (chatId) {
               const fetched = await fetchChatFileContent(chatId, path);
-              text = fetched ?? tab?.content ?? "";
+              if (fetched === null) {
+                Alert.alert("File unavailable", FILE_UNAVAILABLE);
+                return;
+              }
+              text = fetched;
             } else {
               text = tab?.content ?? "";
             }

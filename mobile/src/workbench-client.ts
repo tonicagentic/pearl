@@ -43,12 +43,13 @@ async function parseJson<T>(response: Response): Promise<T> {
   return body;
 }
 
-export async function fetchWorkbenchPins(): Promise<{
+export async function fetchWorkbenchPins(source?: { signal?: AbortSignal }): Promise<{
   readonly pins: readonly WorkbenchPinDto[];
   readonly suggested: SuggestedPinDto | null;
 }> {
   const response = await fetch(`${AGENT_URL}/api/workbench/pins`, {
     headers: authHeaders(),
+    signal: source?.signal,
   });
   return parseJson(response);
 }

@@ -32,6 +32,7 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
 import { WikiChildLinks } from "@/components/wiki/wiki-tree";
 import { WikiHistorySheet } from "@/components/wiki/wiki-history-sheet";
@@ -43,19 +44,18 @@ import {
 } from "@/src/keyboard-controller";
 import { useNetworkStatus } from "@/src/network-status";
 import {
-  isRetryableMutationError,
+  isTempId,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
 import {
   queryErrorMessage,
   queryKeys,
 } from "@/src/query-client";
+import { readWikiPage } from "@/src/offline/workspace";
+import { cacheWikiPage, movePage, newPage, parentChoices, setPageTrash } from "@/src/offline/wiki";
+import { useWorkspaceId, writeLocal } from "@/src/offline/workspace-cache";
 import {
-  createWikiPage,
-  deleteWikiPage,
   fetchWikiBootstrap,
-  fetchWikiPage,
-  saveWikiPage,
   type WikiPageDto,
   type WikiPageMetaDto,
 } from "@/src/wiki-client";
@@ -67,7 +67,7 @@ const KEYBOARD_CONTROLLER_NATIVE = isKeyboardControllerAvailable();
 
 /** Wiki page editor with versioned autosave, history, and trash. */
 export function WikiEditorScreen({
-  pageId,
+  pageId: routeId,
 }: {
   readonly pageId: string;
 }) {
@@ -75,100 +75,67 @@ export function WikiEditorScreen({
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const offlineRef = useRef(offline);
-  useEffect(() => {
-    offlineRef.current = offline;
-  }, [offline]);
+  const pageId = useWorkspaceId(routeId);
   const insets = useSafeAreaInsets();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
   const [title, setTitle] = useState("");
-  const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [styleState, setStyleState] = useState<StyleState | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [hydratedId, setHydratedId] = useState<string | null>(null);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
   const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
   const pageRef = useRef<WikiPageDto | null>(null);
   const titleRef = useRef(title);
-  const markdownRef = useRef(markdown);
-  const versionRef = useRef(1);
+  const markdownRef = useRef("");
   const keyboardHeight = useSharedValue(0);
 
   const pageQuery = useQuery({
     queryKey: queryKeys.wikiPage(pageId),
-    queryFn: () => fetchWikiPage(pageId),
+    enabled: !offline && !isTempId(pageId),
+    queryFn: ({ signal }) => readWikiPage(queryClient, pageId, signal),
     staleTime: 60_000,
   });
 
   const treeQuery = useQuery({
     queryKey: queryKeys.wiki,
-    queryFn: async () => {
-      const bootstrap = await fetchWikiBootstrap();
+    enabled: !offline,
+    queryFn: async (source) => {
+      const bootstrap = await fetchWikiBootstrap(source);
       return bootstrap.pages;
     },
     staleTime: 30_000,
   });
 
-  const page = pageQuery.data ?? null;
+  const page = typeof pageQuery.data?.markdown === "string" && !pageQuery.data.deletedAt ? pageQuery.data : null;
   const pages: readonly WikiPageMetaDto[] = treeQuery.data ?? [];
-
-  useEffect(() => {
-    pageRef.current = page;
-    if (page) versionRef.current = page.version;
-  }, [page]);
-  useEffect(() => {
-    titleRef.current = title;
-  }, [title]);
-  useEffect(() => {
-    markdownRef.current = markdown;
-  }, [markdown]);
-
-  useEffect(() => {
-    if (!page || hydratedId === page.id) return;
-    setTitle(page.title);
-    setMarkdown(page.markdown);
-    titleRef.current = page.title;
-    markdownRef.current = page.markdown;
-    pageRef.current = page;
-    versionRef.current = page.version;
-    setHydratedId(page.id);
+  const applyPage = useCallback((row: WikiPageDto) => {
+    const prior = pageRef.current;
+    if (prior && prior.markdown !== row.markdown) setEditorEpoch((value) => value + 1);
+    pageRef.current = row;
+    titleRef.current = row.title;
+    markdownRef.current = row.markdown;
+    setTitle(row.title);
     setError(null);
-    setStatus(`v${page.version}`);
-  }, [hydratedId, page]);
+    setStatus(`v${row.version}`);
+  }, []);
 
-  const applyPage = useCallback(
-    (row: WikiPageDto) => {
-      pageRef.current = row;
-      versionRef.current = row.version;
-      queryClient.setQueryData(queryKeys.wikiPage(row.id), row);
-      queryClient.setQueryData<readonly WikiPageMetaDto[]>(
-        queryKeys.wiki,
-        (current) => {
-          if (!current) return current;
-          return current.map((item) =>
-            item.id === row.id
-              ? {
-                  ...item,
-                  title: row.title,
-                  version: row.version,
-                  updatedAt: row.updatedAt,
-                }
-              : item,
-          );
-        },
-      );
-    },
-    [queryClient],
-  );
+  useEffect(() => {
+    const prior = pageRef.current;
+    if (prior && ((titleRef.current.trim() || "Untitled") !== prior.title ||
+      markdownRef.current !== prior.markdown)) return;
+    // Synchronize a clean native editor with a remotely refreshed body.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (page) applyPage(page);
+  }, [applyPage, page]);
 
   const isPageDirty = useCallback(() => {
     const current = pageRef.current;
@@ -181,10 +148,9 @@ export function WikiEditorScreen({
     saving,
     scheduleSave,
     flushNow: flushPendingSave,
-    cancelPending: cancelPendingSave,
     hasPendingTimer,
   } = useAutosaveDocument({
-    documentKey: pageId,
+    documentKey: routeId,
     debounceMs: SAVE_DEBOUNCE_MS,
     isDirty: isPageDirty,
     onSave: async ({ isCurrent }) => {
@@ -192,140 +158,22 @@ export function WikiEditorScreen({
       if (!current) return true;
       const sentTitle = titleRef.current.trim() || "Untitled";
       const sentMarkdown = markdownRef.current;
-      const expectedVersion = versionRef.current;
-
-      const enqueueOfflineSave = () => {
-        const optimisticPage: WikiPageDto = {
-          ...current,
-          title: sentTitle,
-          markdown: sentMarkdown,
-          updatedAt: new Date().toISOString(),
-        };
-        applyPage(optimisticPage);
-        enqueueMutation({
-          kind: "wiki:update",
-          id: pageId,
-          payload: {
-            title: sentTitle,
-            markdown: sentMarkdown,
-            expectedVersion,
-          },
-        });
-        if (isCurrent()) {
-          setError(null);
-          setStatus("Saved offline");
-        }
-      };
-
-      if (offlineRef.current) {
-        enqueueOfflineSave();
-        return true;
-      }
-
-      if (isCurrent()) {
-        setError(null);
-        setStatus("Saving…");
-      }
+      const row = { ...current, id: pageId, title: sentTitle, markdown: sentMarkdown, updatedAt: new Date().toISOString() };
       try {
-        const result = await saveWikiPage(pageId, {
-          title: sentTitle,
-          markdown: sentMarkdown,
-          expectedVersion,
+        writeLocal(() => {
+          enqueueMutation({
+            kind: "wiki:update", id: pageId,
+            payload: { title: sentTitle, markdown: sentMarkdown, expectedVersion: current.version },
+          });
+          cacheWikiPage(queryClient, row);
         });
-        if (!isCurrent()) return true;
-
-        if (!result.ok) {
-          setError("This page changed elsewhere. Reloaded.");
-          setTitle(result.page.title);
-          setMarkdown(result.page.markdown);
-          titleRef.current = result.page.title;
-          markdownRef.current = result.page.markdown;
-          applyPage(result.page);
-          setHydratedId(result.page.id);
-          setEditorEpoch((value) => value + 1);
-          setStatus(`v${result.page.version}`);
-          return false;
-        }
-
-        applyPage(result.page);
-        if (
-          (titleRef.current.trim() || "Untitled") === sentTitle &&
-          markdownRef.current === sentMarkdown
-        ) {
-          setTitle(result.page.title);
-          setMarkdown(result.page.markdown);
-          titleRef.current = result.page.title;
-          markdownRef.current = result.page.markdown;
-        }
-        setStatus("Saved");
+        pageRef.current = row;
+        if (isCurrent()) setError(null);
         return true;
       } catch (cause) {
-        if (isRetryableMutationError(cause)) {
-          enqueueOfflineSave();
-          return true;
-        }
-        if (isCurrent()) {
-          setError(
-            cause instanceof Error ? cause.message : "Could not save page.",
-          );
-          setStatus(null);
-        }
+        if (isCurrent()) setError(cause instanceof Error ? cause.message : "Could not save page.");
         return false;
       }
-    },
-    onUnmountSave: () => {
-      const current = pageRef.current;
-      if (!current) return;
-      const sentTitle = titleRef.current.trim() || "Untitled";
-      const sentMarkdown = markdownRef.current;
-      const expectedVersion = versionRef.current;
-      const optimisticPage: WikiPageDto = {
-        ...current,
-        title: sentTitle,
-        markdown: sentMarkdown,
-        updatedAt: new Date().toISOString(),
-      };
-      if (offlineRef.current) {
-        applyPage(optimisticPage);
-        enqueueMutation({
-          kind: "wiki:update",
-          id: pageId,
-          payload: {
-            title: sentTitle,
-            markdown: sentMarkdown,
-            expectedVersion,
-          },
-        });
-        return;
-      }
-      void saveWikiPage(pageId, {
-        title: sentTitle,
-        markdown: sentMarkdown,
-        expectedVersion,
-      })
-        .then((result) => {
-          if (result.ok) {
-            queryClient.setQueryData(
-              queryKeys.wikiPage(result.page.id),
-              result.page,
-            );
-            void queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
-          }
-        })
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            applyPage(optimisticPage);
-            enqueueMutation({
-              kind: "wiki:update",
-              id: pageId,
-              payload: {
-                title: sentTitle,
-                markdown: sentMarkdown,
-                expectedVersion,
-              },
-            });
-          }
-        });
     },
   });
 
@@ -353,8 +201,8 @@ export function WikiEditorScreen({
       if (!dirty) return;
 
       event.preventDefault();
-      void flushPendingSave().finally(() => {
-        nav.dispatch(event.data.action);
+      void flushPendingSave().then((saved) => {
+        if (saved) nav.dispatch(event.data.action);
       });
     });
     return unsub;
@@ -366,7 +214,7 @@ export function WikiEditorScreen({
 
   const applyKeyboardHeight = useCallback(
     (height: number) => {
-      keyboardHeight.value = Math.max(0, height);
+      keyboardHeight.set(Math.max(0, height));
       syncKeyboardOpen(height > 0);
     },
     [keyboardHeight, syncKeyboardOpen],
@@ -376,21 +224,21 @@ export function WikiEditorScreen({
     onStart: (event) => {
       "worklet";
       const height = Math.max(0, event.height);
-      keyboardHeight.value = height;
+      keyboardHeight.set(height);
       runOnJS(syncKeyboardOpen)(height > 0);
     },
     onMove: (event) => {
       "worklet";
-      keyboardHeight.value = Math.max(0, event.height);
+      keyboardHeight.set(Math.max(0, event.height));
     },
     onInteractive: (event) => {
       "worklet";
-      keyboardHeight.value = Math.max(0, event.height);
+      keyboardHeight.set(Math.max(0, event.height));
     },
     onEnd: (event) => {
       "worklet";
       const height = Math.max(0, event.height);
-      keyboardHeight.value = height;
+      keyboardHeight.set(height);
       runOnJS(syncKeyboardOpen)(height > 0);
     },
   });
@@ -419,7 +267,7 @@ export function WikiEditorScreen({
   const accessoryPad = useSharedValue(0);
 
   useEffect(() => {
-    accessoryPad.value = showAccessory ? ACCESSORY_BAR_HEIGHT : 0;
+    accessoryPad.set(showAccessory ? ACCESSORY_BAR_HEIGHT : 0);
   }, [accessoryPad, showAccessory]);
 
   const editorPadStyle = useAnimatedStyle(() => {
@@ -453,7 +301,6 @@ export function WikiEditorScreen({
 
   const onChangeMarkdown = useCallback(
     (next: string) => {
-      setMarkdown(next);
       markdownRef.current = next;
       scheduleSave();
     },
@@ -468,13 +315,10 @@ export function WikiEditorScreen({
         text: "Move to trash",
         style: "destructive",
         onPress: () => {
-          cancelPendingSave();
-          void deleteWikiPage(pageId)
-            .then(() => {
-              queryClient.removeQueries({
-                queryKey: queryKeys.wikiPage(pageId),
-              });
-              void queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
+          void flushPendingSave().then(async (saved) => {
+              if (!saved) return;
+              await setPageTrash(queryClient, pageId, false);
+              pageRef.current = null;
               if (router.canGoBack()) router.back();
               else router.replace("/wiki");
             })
@@ -488,18 +332,13 @@ export function WikiEditorScreen({
         },
       },
     ]);
-  }, [page?.title, pageId, queryClient]);
+  }, [flushPendingSave, page?.title, pageId, queryClient]);
 
   const createChild = useCallback(
     async (parentId: string) => {
       try {
-        await flushPendingSave();
-        const created = await createWikiPage({
-          parentId,
-          title: "Untitled",
-          markdown: "",
-        });
-        await queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
+        if (!await flushPendingSave()) return;
+        const created = await newPage(queryClient, parentId);
         router.push(`/wiki/${created.id}`);
       } catch (cause) {
         setError(
@@ -512,42 +351,25 @@ export function WikiEditorScreen({
 
   const openChild = useCallback(
     async (id: string) => {
-      await flushPendingSave();
+      if (!await flushPendingSave()) return;
       router.push(`/wiki/${id}`);
     },
     [flushPendingSave],
   );
 
-  const reloadAfterHistory = useCallback(() => {
-    void (async () => {
-      try {
-        const next = await fetchWikiPage(pageId);
-        applyPage(next);
-        setTitle(next.title);
-        setMarkdown(next.markdown);
-        titleRef.current = next.title;
-        markdownRef.current = next.markdown;
-        setHydratedId(next.id);
-        setEditorEpoch((value) => value + 1);
-        setStatus(`v${next.version}`);
-        setError(null);
-        void queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
-      } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not reload page after restore.",
-        );
-      }
-    })();
-  }, [applyPage, pageId, queryClient]);
-
-  const sharePage = useCallback(() => {
+  const sharePage = useCallback((): void => {
     const shareTitle = titleRef.current.trim() || "Wiki page";
     const body = markdownRef.current.trim();
     const message = body ? `# ${shareTitle}\n\n${body}` : shareTitle;
     void Share.share({ message, title: shareTitle }).catch(() => {});
   }, []);
+
+  const chooseParent = (parentId: string | null) => {
+    setMoving(false);
+    void movePage(queryClient, pageId, parentId).catch((cause) => {
+      setError(queryErrorMessage(cause, "Could not move page."));
+    });
+  };
 
   const headerActions = useMemo(
     () => [
@@ -555,7 +377,7 @@ export function WikiEditorScreen({
         label: "History",
         systemImage: "clock.arrow.circlepath" as const,
         icon: HistoryIcon,
-        onPress: () => setHistoryOpen(true),
+        onPress: () => void flushPendingSave().then((ok) => { if (ok) setHistoryOpen(true); }),
       },
       {
         type: "menu" as const,
@@ -570,6 +392,11 @@ export function WikiEditorScreen({
             onPress: sharePage,
           },
           {
+            label: "Move page",
+            systemImage: "folder" as const,
+            onPress: (): void => { void flushPendingSave().then((ok) => { if (ok) setMoving(true); }); },
+          },
+          {
             label: "Move to trash",
             systemImage: "trash" as const,
             destructive: true,
@@ -578,7 +405,7 @@ export function WikiEditorScreen({
         ],
       },
     ],
-    [confirmDelete, sharePage],
+    [confirmDelete, flushPendingSave, sharePage],
   );
 
   const statusLabel = error
@@ -694,7 +521,7 @@ export function WikiEditorScreen({
             </View>
 
             <MarkdownRichEditor
-              key={`${loadedPage.id}:${editorEpoch}`}
+              key={`${routeId}:${editorEpoch}`}
               className="min-h-[40vh] px-5"
               defaultValue={loadedPage.markdown}
               editorRef={editorRef}
@@ -741,11 +568,24 @@ export function WikiEditorScreen({
         ) : null}
       </View>
 
+      <PlatformSheet open={moving} onClose={() => setMoving(false)} title="Move page" snapPoints={["half", "full"]}>
+        <View>
+          <Pressable accessibilityRole="button" className="min-h-11 justify-center" onPress={() => chooseParent(null)}>
+            <Text>Top level</Text>
+          </Pressable>
+          {moving && parentChoices(pages, pageId).map((row) => (
+            <Pressable key={row.id} accessibilityRole="button" className="min-h-11 justify-center"
+              onPress={() => chooseParent(row.id)}>
+              <Text>{row.title}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </PlatformSheet>
       <WikiHistorySheet
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         pageId={loadedPage.id}
-        onRestored={reloadAfterHistory}
+        onRestored={applyPage}
       />
     </ScreenChrome>
   );

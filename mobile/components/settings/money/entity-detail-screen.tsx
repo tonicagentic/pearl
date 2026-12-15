@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useRouter } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
+import { financeId } from "@/src/offline/finance";
 
 import {
   SettingsButton,
@@ -44,7 +46,7 @@ function MoneyEntityDetailScreenInner({
       const res = await fetchFinanceEntities();
       return {
         youId: res.youId,
-        entity: res.entities.find((e) => e.id === entityId) ?? null,
+        entity: res.entities.find((e) => e.id === financeId(entityId)) ?? null,
       };
     },
   });

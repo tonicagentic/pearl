@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { randomUUID } from "expo-crypto";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -36,8 +36,8 @@ function Entities({ entities, value, choose, disabled }: {
   );
 }
 
-function DocumentReview({ doc, entities, busy, run }: {
-  doc: FilingDocument; entities: FilingReview["entities"]; busy: boolean; run: Run;
+function DocumentReview({ doc, entities, busy, connected, run }: {
+  doc: FilingDocument; entities: FilingReview["entities"]; busy: boolean; connected: boolean; run: Run;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const entity = entities.find((e) => e.id === doc.entityId);
@@ -67,7 +67,7 @@ function DocumentReview({ doc, entities, busy, run }: {
       {posted ? (
         <>
           {doc.lines.filter((l) => l.status === "committed").map((line) => <BoxSummary key={line.id} line={line} />)}
-          {doc.canReopen && (
+          {connected && doc.canReopen && (
             <Button disabled={busy} label="Correct posted form" variant="secondary" onPress={() =>
               confirm("Reopen for correction?", "Pearl will reverse this form’s unchanged postings and restore previous withholding. Review and post the corrected boxes again.",
                 "Reopen", () => run(async () => { await updateDocument(doc, "DELETE", "/commit"); }))} />
@@ -112,14 +112,14 @@ function DocumentReview({ doc, entities, busy, run }: {
             <Button disabled={locked || !entity || mismatch} label="Add box manually" variant="secondary" onPress={() => setEditing("new")} />
           )}
           {withholding ? <Text variant="secondary">Replace year withholding with all posted forms, including this one. Manual amounts are not added. Reject boxes if year totals already cover them.{"\n"}{withholding}</Text> : null}
-          {canCommit && (
+          {connected && canCommit && (
             <Button disabled={locked} label={`Post ${accepted.length} accepted ${accepted.length === 1 ? "box" : "boxes"}`}
               onPress={() => confirm(`Post to ${entity.name} · ${doc.year}?`,
                 `Verify the year, amounts and entity against the original. Exclude income already in year setup. This does not file your return.${withholding ? `\nReplace year withholding:\n${withholding}` : ""}`,
                 "Post", () => commit(false))} />
           )}
           <View className="flex-row flex-wrap gap-2">
-            {!doc.manual && (
+            {connected && !doc.manual && (
               <Button variant="secondary" size="sm" disabled={locked} label="Retry extraction" onPress={() =>
                 confirm("Replace draft boxes?", `${privacy} A successful retry replaces your unposted edits.`, "Retry", () =>
                   run(async () => { await updateDocument(doc, "POST", "/reextract", { extract: true, replaceDraft: true }); }))} />
@@ -152,14 +152,16 @@ function FilingYear({ year, onChange }: Props) {
     queryFn: () => fetchFilingReview(year),
     enabled: !offline, staleTime: 0, gcTime: 0,
   });
-  const busy = offline || working || review.isError;
+  const { pending, ready } = useFinanceState();
+  const connected = !offline && !pending && !review.isFetching;
+  const busy = (offline && !ready) || working || review.isError;
   const run: Run = async (job, refresh = true) => {
     if (busy) return;
     setWorking(true);
     setMessage("");
     try {
       await job();
-      if (refresh) {
+      if (refresh && !offline) {
         await review.refetch();
         onChange();
       }
@@ -167,7 +169,7 @@ function FilingYear({ year, onChange }: Props) {
       const reason = error instanceof Error ? error.message : "Could not complete this action.";
       setMessage(reason);
       Alert.alert("Check tax documents", reason);
-      if (refresh) await review.refetch();
+      if (refresh && !offline) await review.refetch();
     } finally {
       setWorking(false);
     }
@@ -176,7 +178,7 @@ function FilingYear({ year, onChange }: Props) {
   return (
     <View className="gap-3">
       <Text weight="medium">{year} filing checklist</Text>
-      {offline && <Text>Offline. Reconnect before making changes or exporting.</Text>}
+      {(offline || pending) && <Text>Manual drafts stay on this device until synced. Connect and sync before uploading, posting or exporting.</Text>}
       {review.isError && <Text accessibilityRole="alert">Could not refresh. Any displayed records may be outdated.</Text>}
       {(review.isFetching || working) && <ActivityIndicator />}
       <Button variant="ghost" size="sm" label="Refresh checklist" disabled={offline || working} onPress={() => void review.refetch()} />
@@ -187,7 +189,7 @@ function FilingYear({ year, onChange }: Props) {
           <Text variant="secondary" tone="muted">Check all payers, cost basis, deductions and payments. This checklist can’t verify that a return is complete.</Text>
           <Text weight="medium">Add W-2 or 1099 · choose recipient</Text>
           <Entities entities={data.entities} value={entityId} choose={choose} disabled={busy} />
-          <Button disabled={busy || !entityId} label="Upload PDF or CSV" variant="secondary" onPress={() =>
+          <Button disabled={busy || !connected || !entityId} label="Upload PDF or CSV" variant="secondary" onPress={() =>
             confirm(`Extract ${year} boxes?`, `${privacy} Maximum 4 MB.`, "Choose file", () => run(async () => {
               const result = await uploadDocument(year, entityId);
               if (result?.duplicate) setMessage("This file is already here. Review the existing form.");
@@ -208,11 +210,11 @@ function FilingYear({ year, onChange }: Props) {
             </View>
           ) : <Button disabled={busy || !entityId} label="Enter form manually" variant="secondary" onPress={() => setManual(randomUUID())} />}
           {data.documents.map((doc) => (
-            <DocumentReview key={`${doc.id}:${doc.revision}`} doc={doc} entities={data.entities} busy={busy} run={run} />
+            <DocumentReview key={`${doc.id}:${doc.revision}`} doc={doc} entities={data.entities} busy={busy} connected={connected} run={run} />
           ))}
           <Text weight="medium">Accountant handoff</Text>
           <Text variant="secondary" tone="muted">Workpapers only. Draft PDFs require verified year-specific forms and reconciled lines. Pearl doesn’t file or pay taxes.</Text>
-          <Button disabled={busy} variant="secondary" label="Share private workpapers" onPress={() =>
+          <Button disabled={busy || !connected} variant="secondary" label="Share private workpapers" onPress={() =>
             confirm(`Share ${year} workpapers?`, "Contains private payer names, amounts, deductions, payments and unresolved items. Original files are excluded. Choose a trusted recipient or save privately.",
               "Continue", () => run(() => shareWorkpapers(year), false))} />
         </>

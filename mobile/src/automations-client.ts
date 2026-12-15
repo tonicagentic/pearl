@@ -27,7 +27,7 @@ export async function fetchAutomations(): Promise<readonly AutomationDto[]> {
 }
 
 export async function createAutomationRequest(
-  input: AutomationWriteBody,
+  input: AutomationWriteBody & { readonly mutationId?: string },
 ): Promise<AutomationDto> {
   const data = await authedJson<{ automation: AutomationDto }>(
     "/api/automations",

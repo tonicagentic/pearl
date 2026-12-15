@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
 import { Button } from "@/components/ui/button";
@@ -11,16 +12,15 @@ import {
   type AgentIntegrationId,
 } from "../../../lib/custom-agents/integrations";
 import type { CustomAgentConfigBundle } from "../../../lib/custom-agents/template-types";
+import { setCustomAgentIntegrationsRequest } from "@/src/agent-templates-client";
+import { useNetworkStatus } from "@/src/network-status";
+import { isTempId } from "@/src/offline-mutation-queue";
+import { subscribeLocal } from "@/src/offline/store";
 import {
-  addCustomAgentMemoryRequest,
-  deleteCustomAgentMemoryRequest,
-  deleteCustomAgentRoutineRequest,
-  deleteCustomAgentSkillRequest,
-  fetchCustomAgentConfig,
-  setCustomAgentIntegrationsRequest,
-  upsertCustomAgentRoutineRequest,
-  upsertCustomAgentSkillRequest,
-} from "@/src/agent-templates-client";
+  changeAgentConfig, configKey, emptyConfig, routinePending, syncAgentConfig,
+} from "@/src/offline/agent-config";
+
+type Save = (change: Parameters<typeof changeAgentConfig>[2], done?: () => void) => void;
 
 type Section = "memories" | "skills" | "routines" | "integrations" | null;
 
@@ -41,32 +41,40 @@ export function AgentConfigSections({
   readonly agentId: string;
 }) {
   const [section, setSection] = useState<Section>(null);
-  const [config, setConfig] = useState<CustomAgentConfigBundle | null>(null);
+  const client = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const { data: config } = useQuery({
+    queryKey: configKey(agentId),
+    queryFn: () => emptyConfig,
+    enabled: false,
+    placeholderData: emptyConfig,
+  });
+  const [integrations, setIntegrations] = useState<CustomAgentConfigBundle["integrations"]>();
+  const pending = useSyncExternalStore(subscribeLocal, () => routinePending(agentId), () => false);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = () => {
-    void fetchCustomAgentConfig(agentId)
-      .then((next) => {
-        setConfig(next);
-        setError(null);
-      })
-      .catch((cause) => {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load config.",
-        );
-      });
+  const handleError = (cause: unknown) => {
+    setError(cause instanceof Error ? cause.message : "Could not save configuration.");
+  };
+  const save: Save = (change, done) => {
+    setError(null);
+    void changeAgentConfig(client, agentId, change).then(done).catch(handleError);
   };
 
   useEffect(() => {
-    reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentId]);
+    if (offline || isTempId(agentId)) return;
+    const controller = new AbortController();
+    void syncAgentConfig(client, agentId, controller.signal)
+      .then((rows) => { if (rows) setIntegrations(rows); })
+      .catch((cause) => { if (!controller.signal.aborted) handleError(cause); });
+    return () => controller.abort();
+  }, [agentId, client, offline]);
 
   const counts = {
     memories: config?.memories.length ?? 0,
     skills: config?.skills.length ?? 0,
     routines: config?.routines.length ?? 0,
-    integrations: config?.integrations.length ?? 0,
+    integrations: integrations?.length ?? 0,
   };
 
   return (
@@ -74,6 +82,11 @@ export function AgentConfigSections({
       <Text variant="label" weight="semibold">
         Configuration
       </Text>
+      {pending && (
+        <Text variant="secondary" tone="muted">
+          Routine changes pending sync. Existing routines may still run on the server.
+        </Text>
+      )}
       {(Object.keys(META) as Exclude<Section, null>[]).map((key) => {
         const open = section === key;
         return (
@@ -101,27 +114,28 @@ export function AgentConfigSections({
                   <ActivityIndicator />
                 ) : key === "memories" ? (
                   <Memories
-                    agentId={agentId}
                     memories={config.memories}
-                    onChange={reload}
+                    save={save}
                   />
                 ) : key === "skills" ? (
                   <Skills
-                    agentId={agentId}
                     skills={config.skills}
-                    onChange={reload}
+                    save={save}
                   />
                 ) : key === "routines" ? (
                   <Routines
-                    agentId={agentId}
                     routines={config.routines}
-                    onChange={reload}
+                    save={save}
                   />
+                ) : offline || isTempId(agentId) || !integrations ? (
+                  <Text variant="secondary" tone="muted">Connect and sync this agent to manage app access.</Text>
                 ) : (
                   <Integrations
+                    key={integrations.map((row) => row.connectionId).join(":")}
                     agentId={agentId}
-                    selected={config.integrations.map((row) => row.connectionId)}
-                    onChange={reload}
+                    selected={integrations.map((row) => row.connectionId)}
+                    onChange={setIntegrations}
+                    onError={handleError}
                   />
                 )}
               </View>
@@ -139,13 +153,11 @@ export function AgentConfigSections({
 }
 
 function Memories({
-  agentId,
   memories,
-  onChange,
+  save,
 }: {
-  readonly agentId: string;
   readonly memories: CustomAgentConfigBundle["memories"];
-  readonly onChange: () => void;
+  readonly save: Save;
 }) {
   const [text, setText] = useState("");
   return (
@@ -160,7 +172,7 @@ function Memories({
             variant="ghost"
             size="sm"
             onPress={() => {
-              void deleteCustomAgentMemoryRequest(agentId, row.id).then(onChange);
+              save({ section: "memories", remove: row.id });
             }}
           />
         </View>
@@ -176,10 +188,7 @@ function Memories({
         size="sm"
         disabled={!text.trim()}
         onPress={() => {
-          void addCustomAgentMemoryRequest(agentId, text).then(() => {
-            setText("");
-            onChange();
-          });
+          save({ section: "memories", text: text.trim() }, () => setText(""));
         }}
       />
     </View>
@@ -187,13 +196,11 @@ function Memories({
 }
 
 function Skills({
-  agentId,
   skills,
-  onChange,
+  save,
 }: {
-  readonly agentId: string;
   readonly skills: CustomAgentConfigBundle["skills"];
-  readonly onChange: () => void;
+  readonly save: Save;
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -214,7 +221,7 @@ function Skills({
               variant="ghost"
               size="sm"
               onPress={() => {
-                void deleteCustomAgentSkillRequest(agentId, row.id).then(onChange);
+                save({ section: "skills", remove: row.id });
               }}
             />
           </View>
@@ -245,16 +252,15 @@ function Skills({
         size="sm"
         disabled={!title.trim() || !description.trim() || !markdown.trim()}
         onPress={() => {
-          void upsertCustomAgentSkillRequest(agentId, {
-            slug: title,
+          save({
+            section: "skills",
             title,
             description,
             markdown,
-          }).then(() => {
+          }, () => {
             setTitle("");
             setDescription("");
             setMarkdown("");
-            onChange();
           });
         }}
       />
@@ -263,13 +269,11 @@ function Skills({
 }
 
 function Routines({
-  agentId,
   routines,
-  onChange,
+  save,
 }: {
-  readonly agentId: string;
   readonly routines: CustomAgentConfigBundle["routines"];
-  readonly onChange: () => void;
+  readonly save: Save;
 }) {
   const [name, setName] = useState("");
   const [cron, setCron] = useState("0 9 * * 1-5");
@@ -290,9 +294,7 @@ function Routines({
               variant="ghost"
               size="sm"
               onPress={() => {
-                void deleteCustomAgentRoutineRequest(agentId, row.id).then(
-                  onChange,
-                );
+                save({ section: "routines", remove: row.id });
               }}
             />
           </View>
@@ -323,14 +325,14 @@ function Routines({
         size="sm"
         disabled={!name.trim() || !cron.trim() || !prompt.trim()}
         onPress={() => {
-          void upsertCustomAgentRoutineRequest(agentId, {
+          save({
+            section: "routines",
             name,
             cron,
             prompt,
-          }).then(() => {
+          }, () => {
             setName("");
             setPrompt("");
-            onChange();
           });
         }}
       />
@@ -342,15 +344,14 @@ function Integrations({
   agentId,
   selected,
   onChange,
+  onError,
 }: {
   readonly agentId: string;
   readonly selected: readonly AgentIntegrationId[];
-  readonly onChange: () => void;
+  readonly onChange: (rows: CustomAgentConfigBundle["integrations"]) => void;
+  readonly onError: (error: unknown) => void;
 }) {
   const [local, setLocal] = useState(selected);
-  useEffect(() => {
-    setLocal(selected);
-  }, [selected]);
 
   return (
     <View className="gap-2">
@@ -377,7 +378,7 @@ function Integrations({
         label="Save apps"
         size="sm"
         onPress={() => {
-          void setCustomAgentIntegrationsRequest(agentId, local).then(onChange);
+          void setCustomAgentIntegrationsRequest(agentId, local).then(onChange).catch(onError);
         }}
       />
     </View>

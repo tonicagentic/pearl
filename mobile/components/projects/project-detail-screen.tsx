@@ -1,10 +1,7 @@
 import {
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   Alert,
@@ -14,12 +11,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { BottomSheet, RNHostView } from "@expo/ui";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import {
-  CheckIcon,
   FolderIcon,
   MoreHorizontalIcon,
   PlusIcon,
@@ -52,8 +48,10 @@ import {
   HorizontalPillSubnav,
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
-import { Icon } from "@/components/ui/icon";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
+import { AttachNoteSheet } from "@/components/notes/attach-note-sheet";
+import type { NoteSummaryDto } from "@/src/notes-client";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
@@ -63,20 +61,22 @@ import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { useAuth } from "@/src/auth";
 import { useChats } from "@/src/chat-context";
 import {
-  attachChatToProject,
   type ChatListItem,
 } from "@/src/chats-client";
-import { updateGoalRequest } from "@/src/goals-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import {
-  deleteIssueRequest,
   type IssueDto,
 } from "@/src/issues-client";
-import { createNoteRequest } from "@/src/notes-client";
+import { readProject } from "@/src/offline/workspace";
+import { changeProject, createFile as addFile, postUpdate as addUpdate } from "@/src/offline/workspace-actions";
+import {
+  cacheProject, cacheTask, createNote as addNote, deleteTask,
+  deleteWorkspace, editGoal, labelsKey, linkNote, pinsKey, seedProject, useWorkspaceId, writeLocal,
+} from "@/src/offline/workspace-cache";
+import { ErrorState } from "@/components/ui/error-state";
 import { openWebUrl } from "@/src/open-web-url";
 import { ProjectLabelChip } from "@/components/projects/project-label-chip";
 import { ProjectChatsTab } from "@/components/projects/project-detail/chats-tab";
-import { ProjectGoalsTab } from "@/components/projects/project-detail/goals-tab";
 import { ProjectNotesTab } from "@/components/projects/project-detail/notes-tab";
 import {
   EmptyRow,
@@ -85,26 +85,10 @@ import {
 } from "@/components/projects/project-detail/shared";
 import { ProjectTasksTab } from "@/components/projects/project-detail/tasks-tab";
 import {
-  createProjectFileRequest,
-  createProjectLabelRequest,
-  createProjectLinkRequest,
-  deleteProjectGoalRequest,
-  deleteProjectLinkRequest,
-  deleteProjectRequest,
   fetchProjectLabels,
-  fetchProjectWorkspace,
-  linkProjectArtifactRequest,
-  linkProjectPinRequest,
-  setProjectLabelsRequest,
-  unlinkProjectArtifactRequest,
-  unlinkProjectPinRequest,
-  updateProjectLinkRequest,
-  updateProjectRequest,
   type ProjectDto,
   type ProjectGoalDto,
-  type ProjectLabelDto,
   type ProjectLinkDto,
-  type ProjectLabelColor,
   type ProjectPriority,
   type ProjectStatus,
   type ProjectWorkspaceDto,
@@ -112,7 +96,7 @@ import {
 import { useNetworkStatus } from "@/src/network-status";
 import { useWorkspaceTaskResolution } from "@/components/tasks/use-workspace-task-resolution";
 import {
-  isRetryableMutationError,
+  createTempId,
   isTempId,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
@@ -123,7 +107,6 @@ import {
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
-import { createProjectUpdateRequest } from "@/src/updates-client";
 import { fetchWorkbenchPins } from "@/src/workbench-client";
 
 export type { ProjectEntryFrom };
@@ -172,7 +155,7 @@ export function ProjectDetailScreen(props: {
 }
 
 function ProjectDetailScreenInner({
-  projectId,
+  projectId: routeId,
   entryFrom,
 }: {
   readonly projectId: string;
@@ -182,7 +165,7 @@ function ProjectDetailScreenInner({
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const offlineRef = useRef(offline);
+  const projectId = useWorkspaceId(routeId);
   const {
     chats,
     activeChatId,
@@ -192,55 +175,30 @@ function ProjectDetailScreenInner({
   } = useChats();
   const { isAnonymous } = useAuth();
   const drawer = usePearlDrawerOptional();
-  const seededProject = useMemo(
-    () =>
-      queryClient
-        .getQueryData<readonly ProjectDto[]>(queryKeys.projects)
-        ?.find((row) => row.id === projectId) ?? null,
-    [projectId, queryClient],
-  );
-  const [workspace, setWorkspace] = useState<ProjectWorkspaceDto | null>(() =>
-    seededProject
-      ? {
-          project: seededProject,
-          plans: [],
-          agents: [],
-          chats: [],
-          pins: [],
-          issues: [],
-          artifacts: [],
-          goals: [],
-          notes: [],
-          links: [],
-          updates: [],
-        }
-      : null,
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState(() => seededProject?.name ?? "");
-  const [instructions, setInstructions] = useState(
-    () => seededProject?.instructions ?? "",
-  );
-  const workspaceRef = useRef(workspace);
-  const nameRef = useRef(name);
-  const instructionsRef = useRef(instructions);
-  useEffect(() => {
-    offlineRef.current = offline;
-  }, [offline]);
-  useEffect(() => {
-    workspaceRef.current = workspace;
-  }, [workspace]);
-  useEffect(() => {
-    nameRef.current = name;
-  }, [name]);
-  useEffect(() => {
-    instructionsRef.current = instructions;
-  }, [instructions]);
-  const [saving, setSaving] = useState(false);
-  const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
+  const query = useQuery({
+    queryKey: queryKeys.project(projectId),
+    queryFn: ({ signal }) => readProject(queryClient, projectId, signal),
+    enabled: !offline && !isTempId(projectId),
+    initialData: () => {
+      const project = queryClient.getQueryData<ProjectDto[]>(queryKeys.projects)?.find((p) => p.id === projectId);
+      return project && seedProject(queryClient, project);
+    },
+    initialDataUpdatedAt: 0,
+  });
+  const workspace = query.data;
+  const [actionError, setError] = useState<string | null>(null);
+  const error = actionError ?? (!offline && query.error ? query.error.message : null);
+  const [nameDraft, setName] = useState<string | null>(null);
+  const [instructionsDraft, setInstructions] = useState<string | null>(null);
+  const name = nameDraft ?? workspace?.project.name ?? "";
+  const instructions = instructionsDraft ?? workspace?.project.instructions ?? "";
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [createGoalOpen, setCreateGoalOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
+  const [attachNoteOpen, setAttachNoteOpen] = useState(false);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState<{ id?: string; title: string; url: string } | null>(null);
+  const linkId = useWorkspaceId(linkDraft?.id ?? "");
   const [workSection, setWorkSection] = useState<"tasks" | "updates">("tasks");
   const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
     useEntityDetailChrome<ProjectTab>("overview");
@@ -292,163 +250,28 @@ function ProjectDetailScreenInner({
     );
   }, [chats, projectId, workspace?.chats]);
 
-  const applyWorkspace = useCallback((data: ProjectWorkspaceDto) => {
-    const currentWorkspace = workspaceRef.current;
-    const sameProject =
-      currentWorkspace !== null &&
-      currentWorkspace.project.id === data.project.id;
-    const headerDirty =
-      sameProject &&
-      (nameRef.current.trim() !== currentWorkspace.project.name ||
-        instructionsRef.current !== currentWorkspace.project.instructions);
-    if (headerDirty && currentWorkspace) {
-      setWorkspace({ ...data, project: currentWorkspace.project });
-    } else {
-      setWorkspace(data);
-      setName(data.project.name);
-      setInstructions(data.project.instructions);
-    }
-  }, []);
+  const reload = useCallback(() => {
+    setError(null);
+    if (!offline && !isTempId(projectId)) void query.refetch();
+  }, [offline, projectId, query]);
 
-  const invalidateProject = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: queryKeys.project(projectId),
+  const edit = useCallback((payload: Partial<ProjectDto>) => {
+    const current = queryClient.getQueryData<ProjectWorkspaceDto>(queryKeys.project(projectId));
+    if (!current) return;
+    writeLocal(() => {
+      enqueueMutation({ kind: "project:update", id: projectId, payload });
+      cacheProject(queryClient, { ...current.project, ...payload, updatedAt: new Date().toISOString() });
     });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-  }, [projectId, queryClient]);
-
-  const patchProjectInList = useCallback(
-    (updated: ProjectDto) => {
-      queryClient.setQueryData<readonly ProjectDto[]>(
-        queryKeys.projects,
-        (current) =>
-          current
-            ? current.map((row) =>
-                row.id === updated.id ? { ...row, ...updated } : row,
-              )
-            : current,
-      );
-    },
-    [queryClient],
-  );
-
-  const reload = useCallback(async () => {
-    if (isTempId(projectId)) return;
-    try {
-      setError(null);
-      const data = await fetchProjectWorkspace(projectId);
-      applyWorkspace(data);
-      invalidateProject();
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Failed to load project.",
-      );
-    }
-  }, [applyWorkspace, invalidateProject, projectId]);
-
-  useEffect(() => {
-    if (isTempId(projectId)) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const data = await fetchProjectWorkspace(projectId);
-        if (!cancelled) {
-          applyWorkspace(data);
-          setError(null);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          if (
-            workspaceRef.current !== null &&
-            (offlineRef.current || isRetryableMutationError(cause))
-          ) {
-            return;
-          }
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Failed to load project.",
-          );
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [applyWorkspace, projectId]);
-
-  const dirty =
-    workspace !== null &&
-    (name.trim() !== workspace.project.name ||
-      instructions !== workspace.project.instructions);
+  }, [enqueueMutation, projectId, queryClient]);
 
   const saveIfDirty = useCallback(() => {
-    if (!workspace || !dirty || saving || !name.trim()) return;
-    setError(null);
-    const previousProject = workspace.project;
-    const sentName = name.trim();
-    const sentInstructions = instructions;
-    const payload = {
-      name: sentName,
-      instructions: sentInstructions,
-    };
-    const optimisticProject: ProjectDto = {
-      ...previousProject,
-      name: sentName,
-      instructions: sentInstructions,
-      updatedAt: new Date().toISOString(),
-    };
-
-    setWorkspace((current) =>
-      current ? { ...current, project: optimisticProject } : current,
-    );
-    patchProjectInList(optimisticProject);
-
-    if (offline || isTempId(projectId)) {
-      enqueueMutation({ kind: "project:update", id: projectId, payload });
-      return;
+    if (!workspace || !name.trim()) return;
+    if (name.trim() !== workspace.project.name || instructions !== workspace.project.instructions) {
+      edit({ name: name.trim(), instructions });
     }
-
-    setSaving(true);
-    void updateProjectRequest(projectId, payload)
-      .then((project) => {
-        setWorkspace((current) =>
-          current ? { ...current, project } : current,
-        );
-        patchProjectInList(project);
-        invalidateProject();
-        const draftUnchanged =
-          nameRef.current.trim() === sentName &&
-          instructionsRef.current === sentInstructions;
-        if (draftUnchanged) {
-          setName(project.name);
-          setInstructions(project.instructions);
-        }
-      })
-      .catch((cause) => {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({ kind: "project:update", id: projectId, payload });
-          return;
-        }
-        setWorkspace((current) =>
-          current ? { ...current, project: previousProject } : current,
-        );
-        patchProjectInList(previousProject);
-        setError(cause instanceof Error ? cause.message : "Could not save.");
-      })
-      .finally(() => setSaving(false));
-  }, [
-    dirty,
-    enqueueMutation,
-    instructions,
-    invalidateProject,
-    name,
-    offline,
-    patchProjectInList,
-    projectId,
-    saving,
-    workspace,
-  ]);
+    setName(null);
+    setInstructions(null);
+  }, [edit, instructions, name, workspace]);
 
   const openChatCompose = useCallback(() => {
     if (isAnonymous) {
@@ -505,29 +328,20 @@ function ProjectDetailScreenInner({
   const confirmDelete = useCallback(() => {
     Alert.alert(
       "Delete project?",
-      "Files, goals, and documents on this project are removed. Chats keep their history.",
+      "Project resources are unlinked. Tasks, goals, documents, and chats are kept.",
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            void deleteProjectRequest(projectId)
-              .then(() => {
-                leaveProject();
-              })
-              .catch((cause) => {
-                setError(
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not delete.",
-                );
-              });
+            deleteWorkspace(queryClient, enqueueMutation, "project", projectId);
+            leaveProject();
           },
         },
       ],
     );
-  }, [leaveProject, projectId]);
+  }, [enqueueMutation, leaveProject, projectId, queryClient]);
 
   const openCreateGoal = useCallback(() => {
     if (isAnonymous) {
@@ -563,9 +377,8 @@ function ProjectDetailScreenInner({
   );
 
   const createNote = useCallback(() => {
-    void createNoteRequest({ projectId })
+    void addNote(queryClient, enqueueMutation, { projectId })
       .then((note) => {
-        invalidateProject();
         router.push(documentHref(note.id) as never);
       })
       .catch((cause) => {
@@ -575,15 +388,11 @@ function ProjectDetailScreenInner({
             : "Could not create document.",
         );
       });
-  }, [documentHref, invalidateProject, projectId]);
+  }, [documentHref, enqueueMutation, projectId, queryClient]);
 
   const postUpdate = useCallback(
-    async (body: string) => {
-      await createProjectUpdateRequest(projectId, body);
-      await reload();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
-    },
-    [projectId, queryClient, reload],
+    (body: string) => addUpdate(queryClient, projectId, null, body),
+    [projectId, queryClient],
   );
 
   const promptNewUpdate = useCallback(() => {
@@ -600,10 +409,7 @@ function ProjectDetailScreenInner({
   }, [postUpdate, promptUpdate]);
 
   const createFile = useCallback(() => {
-    void createProjectFileRequest(projectId, {
-      title: "Untitled",
-      markdown: "# Untitled\n\n",
-    })
+    void addFile(queryClient, projectId, "Untitled", "# Untitled\n\n")
       .then((artifact) => {
         router.push(
           `/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(artifact.id)}`,
@@ -614,12 +420,16 @@ function ProjectDetailScreenInner({
           cause instanceof Error ? cause.message : "Could not create file.",
         );
       });
-  }, [projectId]);
+  }, [projectId, queryClient]);
 
   const linkLibraryArtifact = useCallback(() => {
     setError(null);
+    if (offline && !queryClient.getQueryData(queryKeys.library)) {
+      setError("Reconnect to load your library.");
+      return;
+    }
     void queryClient
-      .fetchQuery({
+      .ensureQueryData({
         queryKey: queryKeys.library,
         queryFn: listArtifacts,
         staleTime: 60_000,
@@ -642,13 +452,12 @@ function ProjectDetailScreenInner({
           ...available.slice(0, 6).map((row) => ({
             text: row.basename,
             onPress: () => {
-              void linkProjectArtifactRequest(projectId, row.pathname)
-                .then(() => {
-                  void queryClient.invalidateQueries({
-                    queryKey: queryKeys.library,
-                  });
-                  return reload();
-                })
+              void changeProject(queryClient, projectId, {
+                type: "artifact", row: {
+                  id: createTempId(), projectId, title: row.basename, pathname: row.pathname,
+                  sortOrder: 0, createdAt: new Date().toISOString(),
+                },
+              })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -666,10 +475,14 @@ function ProjectDetailScreenInner({
           cause instanceof Error ? cause.message : "Could not load library.",
         );
       });
-  }, [projectId, queryClient, reload, workspace?.artifacts]);
+  }, [offline, projectId, queryClient, workspace?.artifacts]);
 
   const linkExistingPin = useCallback(() => {
-    void fetchWorkbenchPins()
+    if (offline && !queryClient.getQueryData(pinsKey)) {
+      setError("Reconnect to load Workbench pins.");
+      return;
+    }
+    void queryClient.ensureQueryData({ queryKey: pinsKey, queryFn: fetchWorkbenchPins })
       .then(({ pins }) => {
         const linkedIds = new Set((workspace?.pins ?? []).map((pin) => pin.id));
         const available = pins.filter((pin) => !linkedIds.has(pin.id));
@@ -684,8 +497,7 @@ function ProjectDetailScreenInner({
           ...available.slice(0, 6).map((pin) => ({
             text: pin.fullName,
             onPress: () => {
-              void linkProjectPinRequest(projectId, { pinId: pin.id })
-                .then(() => reload())
+              void changeProject(queryClient, projectId, { type: "pin", row: pin, create: false })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -703,7 +515,7 @@ function ProjectDetailScreenInner({
           cause instanceof Error ? cause.message : "Could not load pins.",
         );
       });
-  }, [projectId, reload, workspace?.pins]);
+  }, [offline, projectId, queryClient, workspace?.pins]);
 
   const addRepoByName = useCallback(() => {
     if (Platform.OS === "ios") {
@@ -717,12 +529,14 @@ function ProjectDetailScreenInner({
             setError("Use owner/name, e.g. vercel/next.js");
             return;
           }
-          void linkProjectPinRequest(projectId, {
-            owner: owner.trim(),
-            name: repoName.trim(),
-            fullName: trimmed,
+          const now = new Date().toISOString();
+          void changeProject(queryClient, projectId, {
+            type: "pin", create: true, row: {
+              id: createTempId(), userId: "", owner: owner.trim(), name: repoName.trim(), fullName: trimmed,
+              createdAt: now, updatedAt: now, vercelProjectId: null, vercelTeamId: null,
+              expoProjectId: null, expoUpdateChannel: null,
+            },
           })
-            .then(() => reload())
             .catch((cause) => {
               setError(
                 cause instanceof Error
@@ -739,7 +553,7 @@ function ProjectDetailScreenInner({
       { text: "Pick pin", onPress: linkExistingPin },
       { text: "Cancel", style: "cancel" },
     ]);
-  }, [linkExistingPin, projectId, reload]);
+  }, [linkExistingPin, projectId, queryClient]);
 
   const attachExistingChat = useCallback(() => {
     const linkedIds = new Set((workspace?.chats ?? []).map((chat) => chat.id));
@@ -757,8 +571,7 @@ function ProjectDetailScreenInner({
       ...available.slice(0, 6).map((chat) => ({
         text: chat.title || "Untitled",
         onPress: () => {
-          void attachChatToProject(chat.id, projectId)
-            .then(() => reload())
+          void changeProject(queryClient, projectId, { type: "chat", row: chat })
             .catch((cause) => {
               setError(
                 cause instanceof Error
@@ -770,7 +583,7 @@ function ProjectDetailScreenInner({
       })),
       { text: "Cancel", style: "cancel" as const },
     ]);
-  }, [chats, projectId, reload, workspace?.chats]);
+  }, [chats, projectId, queryClient, workspace?.chats]);
 
   const openOverflow = useCallback(() => {
     Alert.alert(name.trim() || "Project", undefined, [
@@ -812,65 +625,18 @@ function ProjectDetailScreenInner({
   const toggleGoal = useCallback(
     (goal: ProjectGoalDto) => {
       const next = goal.status === "done" ? "active" : "done";
-      void updateGoalRequest(goal.id, { status: next })
-        .then((updated) => {
-          invalidateProject();
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  goals: current.goals.map((row) =>
-                    row.id === updated.id ? { ...row, ...updated } : row,
-                  ),
-                }
-              : current,
-          );
-        })
-        .catch((cause) => {
-          setError(
-            cause instanceof Error ? cause.message : "Could not update goal.",
-          );
-        });
+      editGoal(queryClient, enqueueMutation, { ...goal, projectName: goal.projectName ?? name }, { status: next });
     },
-    [invalidateProject],
+    [enqueueMutation, name, queryClient],
   );
 
   const updateIssue = useCallback((updated: IssueDto) => {
-    setWorkspace((current) =>
-      current
-        ? {
-            ...current,
-            issues: current.issues.map((row) =>
-              row.id === updated.id ? { ...row, ...updated } : row,
-            ),
-          }
-        : current,
-    );
-  }, []);
-
+    cacheTask(queryClient, updated.id, updated);
+  }, [queryClient]);
   const resolveIssue = useWorkspaceTaskResolution(updateIssue, setError);
-
   const deleteIssue = useCallback((issue: IssueDto) => {
-    setBusyIssueId(issue.id);
-    void deleteIssueRequest(issue.id)
-      .then(() => {
-        invalidateProject();
-        setWorkspace((current) =>
-          current
-            ? {
-                ...current,
-                issues: current.issues.filter((row) => row.id !== issue.id),
-              }
-            : current,
-        );
-      })
-      .catch((cause) => {
-        setError(
-          cause instanceof Error ? cause.message : "Could not delete task.",
-        );
-      })
-      .finally(() => setBusyIssueId(null));
-  }, [invalidateProject]);
+    deleteTask(queryClient, enqueueMutation, issue.id);
+  }, [enqueueMutation, queryClient]);
 
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     if (!workspace && !error) return [];
@@ -913,91 +679,7 @@ function ProjectDetailScreenInner({
     ];
   }, [confirmDelete, error, openOverflow, projectAddItems, workspace]);
 
-  const patchProjectFields = useCallback(
-    (
-      input: {
-        readonly status?: ProjectStatus;
-        readonly priority?: ProjectPriority;
-        readonly startDate?: string | null;
-        readonly targetDate?: string | null;
-        readonly iconKey?: string | null;
-        readonly color?: ProjectLabelColor | null;
-      },
-    ) => {
-      const previousProject = workspaceRef.current?.project ?? null;
-      setError(null);
-      if (previousProject) {
-        const optimisticProject: ProjectDto = {
-          ...previousProject,
-          status: input.status ?? previousProject.status,
-          priority: input.priority ?? previousProject.priority,
-          startDate:
-            input.startDate !== undefined
-              ? input.startDate
-              : previousProject.startDate,
-          targetDate:
-            input.targetDate !== undefined
-              ? input.targetDate
-              : previousProject.targetDate,
-          iconKey:
-            input.iconKey !== undefined
-              ? input.iconKey
-              : previousProject.iconKey,
-          color:
-            input.color !== undefined ? input.color : previousProject.color,
-          updatedAt: new Date().toISOString(),
-        };
-        setWorkspace((current) =>
-          current ? { ...current, project: optimisticProject } : current,
-        );
-        patchProjectInList(optimisticProject);
-      }
-
-      if (offline || isTempId(projectId)) {
-        enqueueMutation({
-          kind: "project:update",
-          id: projectId,
-          payload: input,
-        });
-        return;
-      }
-
-      void updateProjectRequest(projectId, input)
-        .then((project) => {
-          setWorkspace((current) =>
-            current ? { ...current, project } : current,
-          );
-          patchProjectInList(project);
-          invalidateProject();
-        })
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            enqueueMutation({
-              kind: "project:update",
-              id: projectId,
-              payload: input,
-            });
-            return;
-          }
-          if (previousProject) {
-            setWorkspace((current) =>
-              current ? { ...current, project: previousProject } : current,
-            );
-            patchProjectInList(previousProject);
-          }
-          setError(
-            cause instanceof Error ? cause.message : "Could not save.",
-          );
-        });
-    },
-    [
-      enqueueMutation,
-      invalidateProject,
-      offline,
-      patchProjectInList,
-      projectId,
-    ],
-  );
+  const patchProjectFields = edit;
 
   const selectStatus = useCallback(
     (next: ProjectStatus) => {
@@ -1017,19 +699,6 @@ function ProjectDetailScreenInner({
     [patchProjectFields],
   );
 
-  const applyLabels = useCallback(
-    (labels: readonly ProjectLabelDto[]) => {
-      setWorkspace((current) =>
-        current
-          ? { ...current, project: { ...current.project, labels } }
-          : current,
-      );
-      invalidateProject();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-    },
-    [invalidateProject, queryClient],
-  );
-
   const pickLabels = useCallback(() => {
     const assigned = workspace?.project.labels ?? [];
     const assignedIds = new Set(assigned.map((label) => label.id));
@@ -1041,11 +710,10 @@ function ProjectDetailScreenInner({
         (name) => {
           const trimmed = name?.trim() ?? "";
           if (!trimmed) return;
-          void createProjectLabelRequest({ name: trimmed, color: "blue" })
-            .then((label) =>
-              setProjectLabelsRequest(projectId, { addLabelId: label.id }),
-            )
-            .then(applyLabels)
+          void changeProject(queryClient, projectId, {
+            type: "label", mode: "create",
+            row: { id: createTempId(), name: trimmed, color: "blue", createdAt: new Date().toISOString() },
+          })
             .catch((cause) => {
               setError(
                 cause instanceof Error
@@ -1058,7 +726,7 @@ function ProjectDetailScreenInner({
       );
     };
 
-    void fetchProjectLabels()
+    void queryClient.ensureQueryData({ queryKey: labelsKey, queryFn: fetchProjectLabels, initialData: offline ? assigned : undefined })
       .then((catalog) => {
         const available = catalog.filter((label) => !assignedIds.has(label.id));
         Alert.alert("Labels", undefined, [
@@ -1066,10 +734,7 @@ function ProjectDetailScreenInner({
             text: `Remove “${label.name}”`,
             style: "destructive" as const,
             onPress: () => {
-              void setProjectLabelsRequest(projectId, {
-                removeLabelId: label.id,
-              })
-                .then(applyLabels)
+              void changeProject(queryClient, projectId, { type: "label", mode: "remove", row: label })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -1082,10 +747,7 @@ function ProjectDetailScreenInner({
           ...available.slice(0, 6).map((label) => ({
             text: label.name,
             onPress: () => {
-              void setProjectLabelsRequest(projectId, {
-                addLabelId: label.id,
-              })
-                .then(applyLabels)
+              void changeProject(queryClient, projectId, { type: "label", mode: "add", row: label })
                 .catch((cause) => {
                   setError(
                     cause instanceof Error
@@ -1104,7 +766,7 @@ function ProjectDetailScreenInner({
           cause instanceof Error ? cause.message : "Could not load labels.",
         );
       });
-  }, [applyLabels, projectId, workspace?.project.labels]);
+  }, [offline, projectId, queryClient, workspace?.project.labels]);
 
   const openDatesSheet = useCallback(() => {
     const start = workspace?.project.startDate ?? "";
@@ -1179,109 +841,37 @@ function ProjectDetailScreenInner({
     : new Date();
   const datesOngoing = workspace?.project.status === "ongoing";
 
-  const promptAddUrl = useCallback(() => {
-    const create = (title: string, url: string) => {
-      const trimmedTitle = title.trim() || "Link";
-      const trimmedUrl = url.trim();
-      if (!trimmedUrl) {
-        setError("A link needs a URL.");
-        return;
-      }
-      void createProjectLinkRequest(projectId, {
-        title: trimmedTitle,
-        url: trimmedUrl,
-      })
-        .then(() => reload())
-        .catch((cause) => {
-          setError(
-            cause instanceof Error ? cause.message : "Could not add link.",
-          );
-        });
-    };
-
-    if (Platform.OS === "ios") {
-      Alert.prompt("Link title", undefined, (titleValue) => {
-        const title = titleValue?.trim() || "Link";
-        Alert.prompt("URL", "https://…", (urlValue) => {
-          create(title, urlValue ?? "");
-        }, "plain-text");
-      }, "plain-text");
+  const promptAddUrl = useCallback(() => setLinkDraft({ title: "", url: "" }), []);
+  const saveLink = () => {
+    if (!linkDraft) return;
+    const title = linkDraft.title.trim() || "Link";
+    let url: string;
+    try {
+      const parsed = new URL(linkDraft.url.trim());
+      if (!["https:", "http:"].includes(parsed.protocol)) throw new Error();
+      url = parsed.toString();
+    } catch {
+      Alert.alert("Enter a valid http or https URL.");
       return;
     }
-    Alert.alert("Add URL", "Enter an https URL to attach.", [
-      {
-        text: "Add example.com",
-        onPress: () => create("Link", "https://example.com"),
-      },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [projectId, reload]);
+    void changeProject(queryClient, projectId, linkId
+      ? { type: "edit-link", id: linkId, patch: { title, url } }
+      : { type: "link", row: {
+        id: createTempId(), title, url, projectId, sortOrder: 0, createdAt: new Date().toISOString(),
+      } })
+      .then(() => setLinkDraft(null))
+      .catch((cause) => Alert.alert("Could not save link", cause.message));
+  };
 
   const editUrlLink = useCallback(
     (link: ProjectLinkDto) => {
       Alert.alert(link.title, link.url, [
-        {
-          text: "Edit title",
-          onPress: () => {
-            if (Platform.OS === "ios") {
-              Alert.prompt(
-                "Title",
-                undefined,
-                (value) => {
-                  const title = value?.trim();
-                  if (!title) return;
-                  void updateProjectLinkRequest(projectId, link.id, { title })
-                    .then(() => reload())
-                    .catch((cause) => {
-                      setError(
-                        cause instanceof Error
-                          ? cause.message
-                          : "Could not update link.",
-                      );
-                    });
-                },
-                "plain-text",
-                link.title,
-              );
-              return;
-            }
-            Alert.alert("Edit on iOS", "Title editing uses the prompt sheet.");
-          },
-        },
-        {
-          text: "Edit URL",
-          onPress: () => {
-            if (Platform.OS === "ios") {
-              Alert.prompt(
-                "URL",
-                undefined,
-                (value) => {
-                  const url = value?.trim();
-                  if (!url) return;
-                  void updateProjectLinkRequest(projectId, link.id, { url })
-                    .then(() => reload())
-                    .catch((cause) => {
-                      setError(
-                        cause instanceof Error
-                          ? cause.message
-                          : "Could not update link.",
-                      );
-                    });
-                },
-                "plain-text",
-                link.url,
-              );
-              return;
-            }
-            Alert.alert("Edit on iOS", "URL editing uses the prompt sheet.");
-          },
-        },
+        { text: "Edit link", onPress: () => setLinkDraft(link) },
         {
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            void deleteProjectLinkRequest(projectId, link.id)
-              .then(() => reload())
+            void changeProject(queryClient, projectId, { type: "remove-link", id: link.id })
               .catch((cause) => {
                 setError(
                   cause instanceof Error
@@ -1294,11 +884,10 @@ function ProjectDetailScreenInner({
         { text: "Cancel", style: "cancel" },
       ]);
     },
-    [projectId, reload],
+    [projectId, queryClient],
   );
 
-  const openResourcesMenu = useCallback(() => {
-    Alert.alert("Add resource", undefined, [
+  const resourceActions = [
       { text: "New file", onPress: createFile },
       { text: "Link from Library", onPress: linkLibraryArtifact },
       { text: "Add URL", onPress: promptAddUrl },
@@ -1312,26 +901,21 @@ function ProjectDetailScreenInner({
           ]);
         },
       },
+      ...(!offline && !isTempId(projectId) ? [{ text: "Start chat", onPress: openChatCompose }] : []),
       { text: "Attach chat", onPress: attachExistingChat },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [
-    addRepoByName,
-    attachExistingChat,
-    createFile,
-    linkExistingPin,
-    linkLibraryArtifact,
-    promptAddUrl,
-  ]);
+  ];
 
-  if (!workspace && !error) {
+  if (!workspace) {
     return (
       <ScreenChrome
         title="Project"
         leading={chromeLeading}
         contentPaddingTop={0}
       >
-        <LoadingCenter />
+        {offline || error ? (
+          <ErrorState variant={offline ? "offline" : undefined}
+            message={offline ? "Reconnect to load this project." : error ?? undefined} onBack={leaveProject} onRetry={reload} />
+        ) : <LoadingCenter />}
       </ScreenChrome>
     );
   }
@@ -1441,7 +1025,7 @@ function ProjectDetailScreenInner({
             {workSection === "tasks" ? (
               <ProjectTasksTab
                 issues={issues as readonly IssueDto[]}
-                busyIssueId={busyIssueId}
+                busyIssueId={null}
                 onResolve={resolveIssue}
                 onDelete={deleteIssue}
                 onUpdated={updateIssue}
@@ -1476,7 +1060,15 @@ function ProjectDetailScreenInner({
         {tab === "files" ? (
           <ProjectNotesTab
             notes={notes}
-            onAdd={createNote}
+            onAdd={() => setAttachNoteOpen(true)}
+            onDetach={(id) => {
+              const note = queryClient.getQueryData<NoteSummaryDto[]>(queryKeys.notes)?.find((row) => row.id === id);
+              if (!note) return setError("Reconnect to load this document.");
+              Alert.alert("Detach document?", "The document will stay in Library.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Detach", onPress: () => linkNote(queryClient, enqueueMutation, note, { projectId: null, projectName: null }) },
+              ]);
+            }}
             contentBottom={contentBottom}
             documentHref={documentHref}
           />
@@ -1488,6 +1080,13 @@ function ProjectDetailScreenInner({
             activeChatId={activeChatId}
             mutedDot={mutedDot}
             contentBottom={contentBottom}
+            onDetach={(id) => Alert.alert("Detach chat?", "The chat will stay in History.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Detach", onPress: () => {
+                void changeProject(queryClient, projectId, { type: "remove-chat", id })
+                  .catch((cause) => setError(cause.message));
+              } },
+            ])}
             onSelect={(chatId) => {
               setActiveProjectId(projectId);
               revealChatThread({
@@ -1561,7 +1160,6 @@ function ProjectDetailScreenInner({
                 textAlignVertical="top"
                 value={instructions}
               />
-              {saving ? <Text variant="caption">Saving…</Text> : null}
             </View>
 
             <View className="gap-2">
@@ -1602,7 +1200,7 @@ function ProjectDetailScreenInner({
             <View className="gap-2">
               <View className="flex-row items-center justify-between">
                 <SectionLabel>Sources & resources</SectionLabel>
-                <Pressable onPress={openResourcesMenu}>
+                <Pressable onPress={() => setResourcesOpen(true)}>
                   <Text variant="secondary" tone="muted">
                     + Add…
                   </Text>
@@ -1638,16 +1236,7 @@ function ProjectDetailScreenInner({
                               text: "Unlink",
                               style: "destructive",
                               onPress: () => {
-                                void unlinkProjectArtifactRequest(
-                                  projectId,
-                                  file.id,
-                                )
-                                  .then(() => {
-                                    void queryClient.invalidateQueries({
-                                      queryKey: queryKeys.library,
-                                    });
-                                    return reload();
-                                  })
+                                void changeProject(queryClient, projectId, { type: "remove-artifact", id: file.id })
                                   .catch((cause) => {
                                     setError(
                                       cause instanceof Error
@@ -1689,8 +1278,7 @@ function ProjectDetailScreenInner({
                               text: "Unlink",
                               style: "destructive",
                               onPress: () => {
-                                void unlinkProjectPinRequest(projectId, pin.id)
-                                  .then(() => reload())
+                                void changeProject(queryClient, projectId, { type: "remove-pin", id: pin.id })
                                   .catch((cause) => {
                                     setError(
                                       cause instanceof Error
@@ -1721,7 +1309,6 @@ function ProjectDetailScreenInner({
         onClose={() => setCreateTaskOpen(false)}
         onCreated={() => {
           setCreateTaskOpen(false);
-          void reload();
         }}
         open={createTaskOpen}
         projectId={projectId}
@@ -1733,32 +1320,6 @@ function ProjectDetailScreenInner({
         projectId={projectId}
         projectName={workspace?.project.name ?? (name || null)}
         onPlanWithPearl={planGoalWithPearl}
-        onCreated={(created) => {
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  goals: [
-                    {
-                      id: created.id,
-                      projectId: created.projectId ?? projectId,
-                      title: created.title,
-                      status: created.status,
-                      progressStatus: created.progressStatus,
-                      targetDate: created.targetDate,
-                      notes: created.notes,
-                      createdAt: created.createdAt,
-                      updatedAt: created.updatedAt,
-                    },
-                    ...current.goals.filter((row) => row.id !== created.id),
-                  ],
-                }
-              : current,
-          );
-          if (!isTempId(created.id)) {
-            void reload();
-          }
-        }}
       />
 
       <EntityChatComposeSheet
@@ -1867,6 +1428,34 @@ function ProjectDetailScreenInner({
           </RNHostView>
         </BottomSheet>
       ) : null}
+
+      <PlatformSheet open={resourcesOpen} onClose={() => setResourcesOpen(false)} title="Add resource">
+        {resourceActions.map((action) => (
+          <Pressable key={action.text} accessibilityRole="button" className="min-h-11 justify-center"
+            onPress={() => {
+              setResourcesOpen(false);
+              action.onPress();
+            }}>
+            <Text>{action.text}</Text>
+          </Pressable>
+        ))}
+      </PlatformSheet>
+      {attachNoteOpen && (
+        <AttachNoteSheet linked={notes} projectId={projectId} projectName={workspace.project.name}
+          onClose={() => setAttachNoteOpen(false)} onCreate={createNote} />
+      )}
+      <PlatformSheet open={!!linkDraft} onClose={() => setLinkDraft(null)} title={linkId ? "Edit link" : "Add link"}
+        headerRight={<Pressable accessibilityRole="button" onPress={saveLink}><Text>Save</Text></Pressable>}>
+        {linkDraft && (
+          <View className="gap-2">
+            <TextInput className="min-h-11 text-foreground" placeholder="Title" accessibilityLabel="Link title"
+              maxLength={200} value={linkDraft.title} onChangeText={(title) => setLinkDraft({ ...linkDraft, title })} />
+            <TextInput className="min-h-11 text-foreground" placeholder="https://…" accessibilityLabel="URL"
+              autoCapitalize="none" autoCorrect={false} keyboardType="url" maxLength={2000} value={linkDraft.url}
+              onChangeText={(url) => setLinkDraft({ ...linkDraft, url })} onSubmitEditing={saveLink} />
+          </View>
+        )}
+      </PlatformSheet>
 
       <ProjectIconSheet
         open={iconSheetOpen}

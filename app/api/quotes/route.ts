@@ -8,9 +8,9 @@ import {
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
-async function requireViewer() {
+async function requireViewer(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
   if (!viewer || setupStatus.storageMode !== "database") {
     return null;
   }
@@ -18,7 +18,7 @@ async function requireViewer() {
 }
 
 export async function GET(request: Request) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!viewer) {
     return NextResponse.json(
       { error: "Sign in with durable storage configured." },
@@ -43,13 +43,21 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => ({}))) as {
+    readonly id?: string;
     readonly text?: string;
     readonly chatId?: string | null;
     readonly messageId?: string | null;
   };
 
+  if (!body || (body.id !== undefined && (
+    typeof body.id !== "string" ||
+    !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(body.id)
+  ))) {
+    return NextResponse.json({ error: "Invalid quote id." }, { status: 400 });
+  }
   try {
     const quote = await createLibraryQuote(viewer.id, {
+      id: body.id,
       text: typeof body.text === "string" ? body.text : "",
       chatId: body.chatId,
       messageId: body.messageId,

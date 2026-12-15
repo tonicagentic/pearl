@@ -16,6 +16,7 @@ import { useKeyboardCovered } from "@/src/keyboard-motion";
 import { usePearlCardBackground } from "@/src/navigation-theme";
 import { useCSSVariable } from "uniwind";
 import { File } from "@/components/assistant-ui/elements/file";
+import { useIsFocused } from "expo-router";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
 import {
@@ -211,6 +212,8 @@ export type ThreadProps = {
   history?: ThreadHistory | undefined;
   /** Recovery belongs in the transcript, never in a bar that shifts the viewport. */
   notice?: ThreadFooterNotice | null;
+  /** Keep access notices next to the editable draft, independent of scroll. */
+  composerNotice?: ReactNode;
   /**
    * HITL pause that morphs the composer shell into the response surface:
    * authorization banner, approval buttons, choice options, or free-text.
@@ -346,15 +349,12 @@ const copyToClipboard = async (text: string) => {
 };
 
 /**
- * Goals (and similar) queue a first message before navigating to Pearl.
- * Send it once the empty composer is ready.
- *
- * Take the seed only when actually sending — clearing it in the effect body
- * lost the message when `newChat()` swapped the store and re-ran this effect
- * before the timeout fired.
+ * Goals and Job handoffs prefill a draft. Only the focused screen may consume
+ * it: the embedded Home runtime can stay mounted underneath a pushed Job.
  */
 const SeedMessageBridge: FC = () => {
   const aui = useAui();
+  const focused = useIsFocused();
   const { newChatEntry, activeChatId } = useActiveChat();
   const messageCount = useAuiState((s) => s.thread.messages.length);
   const isRunning = useAuiState((s) => s.thread.isRunning);
@@ -365,25 +365,23 @@ const SeedMessageBridge: FC = () => {
   );
 
   useEffect(() => {
-    if (!seed) return;
-    // Only fire on a brand-new empty Pearl thread.
+    if (!seed || !focused) return;
     if (activeChatId != null) return;
     if (messageCount > 0 || isRunning) return;
 
     let cancelled = false;
     const timer = setTimeout(() => {
-      if (cancelled) return;
+      if (cancelled || !aui.composer.getState().isEmpty) return;
       const text = takePendingSeedMessage();
       if (!text) return;
       aui.composer.setText(text);
-      aui.composer.send();
     }, 120);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [seed, newChatEntry, activeChatId, messageCount, isRunning, aui]);
+  }, [seed, focused, newChatEntry, activeChatId, messageCount, isRunning, aui]);
 
   return null;
 };
@@ -530,6 +528,7 @@ export const Thread: FC<ThreadProps> = ({
   components = EMPTY_THREAD_COMPONENTS,
   history,
   notice,
+  composerNotice,
   waitingAction,
   textReplyPending = false,
   signupBlocked = false,
@@ -1046,7 +1045,7 @@ export const Thread: FC<ThreadProps> = ({
             pointerEvents="box-none"
             onLayout={floatsComposer ? measureComposerOverlay : undefined}
           >
-            <ThreadFollowupSuggestions />
+            {composerNotice ?? <ThreadFollowupSuggestions />}
             <View className="relative" pointerEvents="box-none">
               {!dockedJump && <ThreadScrollToBottom />}
               <WalkthroughHost id="composer">

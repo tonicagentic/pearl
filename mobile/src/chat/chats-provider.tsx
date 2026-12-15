@@ -11,26 +11,32 @@ import { useQueryClient } from "@tanstack/react-query";
 import { SessionStore } from "eve/client";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { getAuthCookie } from "../eve-transport";
+import { authedVoid } from "../http";
+import { enqueueOnBinding } from "./persist-queue";
 import { fetchAllGoals } from "../goals-client";
 import { fetchProjects } from "../projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "../query-client";
 import { fetchIssues } from "../issues-client";
+import { setRemoteAgentSelection } from "../remote-agent-selection";
 import {
-  getRemoteAgentSelection,
-  setRemoteAgentSelection,
-} from "../remote-agent-selection";
-import { setEphemeralMode } from "../ephemeral-mode";
+  queueHistoryEdit,
+  readHistory,
+  reconcileHistory,
+  refreshHistory,
+  savedHistory,
+  subscribeHistory,
+} from "../offline/history";
+import { hasStore } from "../offline/store";
+import { getEphemeralMode, setEphemeralMode } from "../ephemeral-mode";
 import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
-import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
+import { toSpokenTurns, type LiveSpokenDraft, type SpokenTurn } from "../../../lib/chat/spoken-turns";
 import {
-  attachChatToProject,
   createChat,
   deleteChat as deleteChatRequest,
   getChat,
   listChats,
   markChatRead,
-  markPendingChatMessage,
   renameChat as renameChatRequest,
   saveSpokenTurns as saveSpokenTurnsRequest,
   setChatProject as setChatProjectRequest,
@@ -86,9 +92,13 @@ import { runActiveStoreEffect } from "./store-callbacks";
 /** A store keeps its own chat identity even while another chat is selected. */
 export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const { signedIn } = useAuth();
+  const queryClient = useQueryClient();
   const { offline, reportNetworkFailure, reportNetworkSuccess } =
     useNetworkStatus();
   const wasOfflineRef = useRef(offline);
+  const historyController = useRef(new AbortController());
+  const readerRef = useRef<SessionStore | null>(null);
+  const [savedTranscript, setSavedTranscript] = useState<readonly SpokenTurn[] | null>(null);
   const activeChatIdRef = useRef<string | null>(null);
   const selectionGeneration = useRef(0);
   const listGeneration = useRef(0);
@@ -113,7 +123,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const activeBuiltinSpecialistKeyRef = useRef<string | null>(null);
   const [newChatEntry, setNewChatEntry] = useState(0);
   const [activeTitle, setActiveTitle] = useState("New chat");
-  const [chats, setChats] = useState<readonly ChatListItem[]>([]);
+  const [chats, setChats] = useState<readonly ChatListItem[]>(() => signedIn ? savedHistory() : []);
   const [cursor, setCursor] = useState<string | null>(null);
   const [chatsLoading, setChatsLoading] = useState(false);
   const [chatsReady, setChatsReady] = useState(false);
@@ -181,6 +191,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const reloadChats = useCallback(async (options?: { readonly silent?: boolean }) => {
+    if (wasOfflineRef.current || historyController.current.signal.aborted) return;
     const silent = options?.silent === true;
     const stamp = ++listGeneration.current;
     if (!silent) setChatsLoading(true);
@@ -188,6 +199,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     try {
       const page = await listChats(null);
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
+      refreshHistory(page.chats, historyController.current.signal);
       setChats((current) =>
         applyChatListPage({
           current,
@@ -204,6 +216,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       setChatsError(null);
     } catch {
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
+      const local = savedHistory();
+      if (local.length) setChats(local);
       // Preserve the last successful list but expose the offline state.
       setChatsError("Could not load history. Check your connection and retry.");
     } finally {
@@ -217,7 +231,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const loadMoreChats = useCallback(async () => {
-    if (!cursor || loadMoreInFlight.current) {
+    if (wasOfflineRef.current || !cursor || loadMoreInFlight.current) {
       return;
     }
 
@@ -238,7 +252,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, [cursor]);
 
   // One store per active chat; rebuilt only when the selection changes.
-  const [store, setStore] = useState(() => buildStore(null));
+  const [store, setStore] = useState(() =>
+    buildStoreFromChat({ chat: null, bindings, touchRetained: () => {} }),
+  );
 
   /** After switching away from a store, only trim the LRU if over capacity. */
   const pruneIdleStore = useCallback((_prior: SessionStore | null) => {
@@ -263,6 +279,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       chatId: string,
       meta: { readonly title?: string; readonly updatedAt?: string },
     ) => {
+      refreshHistory([{ id: chatId, updatedAt: meta.updatedAt }], historyController.current.signal);
       if (meta.title && activeChatIdRef.current === chatId) {
         setActiveTitle(meta.title);
       }
@@ -284,6 +301,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       const active = activeStoreRef.current;
       const binding = active ? bindings.get(active) : undefined;
       const updatedAt = meta?.updatedAt ?? new Date().toISOString();
+      refreshHistory([{ id: chatId, updatedAt }], historyController.current.signal);
       const title = meta?.title?.trim() || "New chat";
       if (binding) {
         binding.id = chatId;
@@ -322,6 +340,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const markActiveChatRead = useCallback((chatId: string) => {
+    if (wasOfflineRef.current) return;
     // Optimistic: opening clears unread; waiting/working stay visible.
     // Callers with a live session wait until resume() settles so the unseen
     // message has painted before the row loses its unread mark.
@@ -346,6 +365,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   // Each callback closes over its own binding. A stream finishing after a chat
   // switch must NEVER write its events into the newly selected chat.
   useEffect(() => {
+    if (readerRef.current === store) return;
     return runActiveStoreEffect({
       store,
       bindings,
@@ -466,11 +486,39 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       const switchToChatTab = options?.switchToChatTab ?? true;
       setEphemeralMode(false);
       const generation = ++selectionGeneration.current;
-      if (chatId === activeChatIdRef.current) {
+      const openSaved = () => {
+        const saved = readHistory(chatId);
+        if (!saved) return false;
+        // The archive has no runtime cursor, authorizations, or pending sends.
+        // Its empty placeholder never enters the writer LRU or receives callbacks.
+        const reader = buildStore(null);
+        readerRef.current = reader;
+        activeStoreRef.current = reader;
+        activeChatIdRef.current = chatId;
+        setActiveChatId(chatId);
+        setActiveTitle(saved.row.title);
+        activeProjectIdRef.current = saved.row.projectId;
+        setActiveProjectIdState(saved.row.projectId);
+        activeCustomAgentRef.current = null;
+        setActiveCustomAgentState(null);
+        activeBuiltinSpecialistKeyRef.current = saved.row.builtinSpecialistKey;
+        setActiveBuiltinSpecialistKeyState(saved.row.builtinSpecialistKey);
+        setRemoteAgentSelection(null);
+        setSpokenTurns([]);
+        setQuickTurns([]);
+        setPendingMessage(null);
+        setPersistenceError(null);
+        setConnectionError(null);
+        setSavedTranscript(saved.turns);
+        setStore(reader);
+        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
+        return true;
+      };
+      if (chatId === activeChatIdRef.current && (!readerRef.current || offline)) {
         const active = activeStoreRef.current;
-        const binding = active ? bindings.get(active) : undefined;
         // Specialist threads open on Home with the thread visible.
         if (switchToChatTab) setHomeOverviewPage("chat", "tap");
+        if (offline) return true;
         if (active?.snapshot.session) {
           // Reconnect flushes catch-up; mark read after the gap has painted.
           void reconnect(active).then((ok) => {
@@ -484,8 +532,15 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         return true;
       }
       setSelectionError(null);
+      if (offline) {
+        if (openSaved()) return true;
+        setSelectionError("This conversation hasn’t been saved on this device yet.");
+        return false;
+      }
       const retained = retainedStores.get(chatId);
       if (retained) {
+        readerRef.current = null;
+        setSavedTranscript(null);
         const prior = activeStoreRef.current;
         const binding = bindings.get(retained)!;
         activeStoreRef.current = retained;
@@ -539,16 +594,21 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
               fresh.builtinSpecialistKey ?? null,
             );
           }
+        }).catch(() => {
+          // A reconnect can race another outage. Keep the retained session.
         });
         return true;
       }
       try {
-        const chat = await getChat(chatId);
+        const remote = await getChat(chatId);
         if (generation !== selectionGeneration.current) return false;
+        const chat = remote && reconcileHistory([remote])[0];
         if (!chat) {
           setSelectionError("Conversation not found. Reload history and try again.");
           return false;
         }
+        readerRef.current = null;
+        setSavedTranscript(null);
         const nextStore = buildStore(chat);
         // Empty carry-out chats auto-send. A pending marker with history is
         // an unconfirmed send after a force-quit — keep it for the retry ladder
@@ -589,6 +649,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         return true;
       } catch {
         if (generation === selectionGeneration.current) {
+          if (openSaved()) return true;
           setSelectionError("Could not open conversation. Check your connection and try again.");
         }
         return false;
@@ -602,6 +663,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       pruneIdleStore,
       markActiveChatRead,
       reconnect,
+      offline,
     ],
   );
 
@@ -610,6 +672,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     // store.end() — the prior server session may still be useful in Recents.
     const priorChatId = activeChatIdRef.current;
     ++selectionGeneration.current;
+    readerRef.current = null;
+    setSavedTranscript(null);
     activeChatIdRef.current = null;
     setActiveChatId(null);
     activeProjectIdRef.current = null;
@@ -640,7 +704,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     pruneIdleStore(prior);
     // Prewarm the empty writer once auth is present (signed-in effect also
     // prewarms; this covers in-session New Chat).
-    if (getAuthCookie()) {
+    if (!wasOfflineRef.current && getAuthCookie()) {
       void nextStore.prewarm().catch(() => {});
     }
   }, [buildStore, pruneIdleStore]);
@@ -656,6 +720,10 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const saveSpokenTurns = useCallback(
     async (drafts: readonly LiveSpokenDraft[]) => {
+      if (getEphemeralMode()) {
+        setSpokenTurns(toSpokenTurns("temporary", drafts));
+        return;
+      }
       const store = activeStoreRef.current;
       if (!store) throw new Error("Could not save the live conversation to this chat.");
       const binding = bindings.get(store);
@@ -695,6 +763,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       }
 
       const saved = await saveSpokenTurnsRequest(chatId, drafts);
+      refreshHistory([{ id: chatId }], historyController.current.signal);
       // A switch mid-save must not paint this transcript onto another thread.
       if (activeChatIdRef.current !== chatId) {
         void reloadChats({ silent: true });
@@ -713,29 +782,37 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
 
   const deleteChat = useCallback(
     async (chatId: string) => {
+      const queued = hasStore();
+      if (queued) queueHistoryEdit(chatId, { kind: "delete" }, undefined, queryClient);
       // Retire the server session when we still hold a writer, then drop Pearl
       // persistence. New Chat must not end(); delete must.
       const retained = retainedStores.get(chatId);
       if (retained) {
         const binding = bindings.get(retained);
         releaseObservation(binding ?? { stopObserving: null });
-        if (retained.snapshot.session) {
-          await retained.end().catch(() => {});
+        if (!wasOfflineRef.current && retained.snapshot.session) {
+          void retained.end().catch(() => {});
         }
         retainedStores.delete(chatId);
       }
-      await deleteChatRequest(chatId);
+      if (!queued) await deleteChatRequest(chatId);
       setChats((current) => current.filter((chat) => chat.id !== chatId));
       if (activeChatIdRef.current === chatId) {
         newChat();
       }
     },
-    [bindings, newChat, retainedStores],
+    [bindings, newChat, retainedStores, queryClient],
   );
 
   const renameChat = useCallback(
     async (chatId: string, title: string) => {
-      const renamed = await renameChatRequest(chatId, title);
+      const normalized = title.replace(/\s+/g, " ").trim();
+      if (!normalized) throw new Error("Title cannot be empty.");
+      const next = normalized.length > 72 ? `${normalized.slice(0, 69).trimEnd()}...` : normalized;
+      const renamed = hasStore()
+        ? { title: next, updatedAt: queueHistoryEdit(chatId, { kind: "rename", title: next },
+            chats.find((row) => row.id === chatId), queryClient) }
+        : await renameChatRequest(chatId, next);
       setChats((current) =>
         current.map((chat) =>
           chat.id === chatId
@@ -752,12 +829,16 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveTitle(renamed.title);
       }
     },
-    [bindings, retainedStores],
+    [bindings, retainedStores, chats, queryClient],
   );
 
   const setChatProject = useCallback(
     async (chatId: string, projectId: string | null) => {
-      await setChatProjectRequest(chatId, projectId);
+      if (hasStore()) {
+        queueHistoryEdit(chatId, { kind: "move", projectId }, chats.find((row) => row.id === chatId), queryClient);
+      } else {
+        await setChatProjectRequest(chatId, projectId);
+      }
       setChats((current) =>
         current.map((chat) =>
           chat.id === chatId ? { ...chat, projectId } : chat,
@@ -773,7 +854,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveProjectIdState(projectId);
       }
     },
-    [bindings, retainedStores],
+    [bindings, retainedStores, chats, queryClient],
   );
 
   const wasSendPrepared = useCallback(
@@ -782,9 +863,21 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const clearPendingMessage = useCallback(
-    (source: SessionStore) => {
+    (source: SessionStore, reason?: "denied") => {
       const binding = bindings.get(source);
       if (!binding) return;
+      const { id, pendingMessage } = binding;
+      if (reason === "denied" && id && pendingMessage && binding.sendPrepared) {
+        // Follow the pending marker's write on this chat's ordered queue.
+        // A timeout is ambiguous and must leave the recovery marker intact.
+        const credential = getAuthCookie();
+        enqueueOnBinding(binding, async () => {
+          if (!credential || credential !== getAuthCookie()) return;
+          await authedVoid(`/api/chats/${encodeURIComponent(id)}/sync`, {
+            method: "POST", json: { deniedPendingMessage: pendingMessage },
+          });
+        });
+      }
       binding.pendingMessage = null;
       if (activeStoreRef.current === source) setPendingMessage(null);
     },
@@ -916,7 +1009,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     if (!signedIn || offline) return;
     const active = activeStoreRef.current;
-    if (!active || active.snapshot.session) return;
+    if (!active || active === readerRef.current || active.snapshot.session) return;
     if (active.snapshot.status === "resuming") return;
     void active.prewarm().catch(() => {});
   }, [signedIn, offline, store]);
@@ -931,8 +1024,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     warmAgentConnection(hooks);
     return startAgentConnectionWarmOnAppState(hooks);
   }, [signedIn, offline, reportNetworkFailure, reportNetworkSuccess]);
-
-  const queryClient = useQueryClient();
 
   // Warm projects/goals/tasks shortly after boot so cold-launch chat loading
   // and TLS prewarm get uncontested bandwidth.
@@ -958,6 +1049,12 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [signedIn, offline, queryClient]);
 
+  const cancelHistory = useCallback(() => {
+    historyController.current.abort();
+    ++selectionGeneration.current;
+    ++listGeneration.current;
+  }, []);
+
   // The auth provider restores the bearer asynchronously; load when signed in.
   // On sign-out (or provider remount via accountKey), stop streams so a stale
   // bearer cannot keep writing after sessionInvalid().
@@ -966,13 +1063,29 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       detachAllStores();
       return;
     }
+    historyController.current = new AbortController();
     let cancelled = false;
     Promise.resolve().then(() => { if (!cancelled) void reloadChats(); });
     return () => {
       cancelled = true;
+      cancelHistory();
       detachAllStores();
     };
-  }, [signedIn, reloadChats, detachAllStores]);
+  }, [signedIn, reloadChats, detachAllStores, cancelHistory]);
+
+  useEffect(() => {
+    if (!signedIn || !offline) return;
+    ++listGeneration.current;
+    const showSaved = () => {
+      setChats(savedHistory());
+      setCursor(null);
+      setChatsReady(true);
+      setChatsLoading(false);
+      setChatsError(null);
+    };
+    showSaved();
+    return subscribeHistory(showSaved);
+  }, [signedIn, offline]);
 
   // Presence backstop while the app is active. Fast when any row is
   // working/waiting/unread; idle lists back off and rely on push + foreground.
@@ -1011,10 +1124,12 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setConnectionError(null);
     void reloadChats({ silent: true });
     const active = activeStoreRef.current;
-    if (active?.snapshot.session) {
+    if (readerRef.current && activeChatIdRef.current) {
+      void selectChat(activeChatIdRef.current, { switchToChatTab: false });
+    } else if (active?.snapshot.session) {
       void reconnect(active);
     }
-  }, [offline, signedIn, reloadChats, reconnect]);
+  }, [offline, signedIn, reloadChats, reconnect, selectChat]);
 
   const getActiveStore = useCallback(() => {
     const current = activeStoreRef.current;
@@ -1092,6 +1207,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       recoverDeadSession,
       newChat,
       startNewChatWithMessage,
+      savedTranscript,
       spokenTurns,
       saveSpokenTurns,
       quickTurns,
@@ -1126,6 +1242,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       recoverDeadSession,
       newChat,
       startNewChatWithMessage,
+      savedTranscript,
       spokenTurns,
       saveSpokenTurns,
       quickTurns,

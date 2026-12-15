@@ -5,7 +5,7 @@ import { useCSSVariable } from "uniwind";
 import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
-import { useNetworkStatus } from "@/src/network-status";
+import { useFinanceState } from "@/src/offline/finance-query";
 import {
   createFinanceBill,
   patchFinanceBill,
@@ -36,7 +36,8 @@ export function SpendBillsSection({
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
-  const { offline } = useNetworkStatus();
+  const { offline, ready } = useFinanceState();
+  const unavailable = offline && !ready;
   const bills = summary.bills;
   const options = summary.billCategoryOptions ?? [];
   const [name, setName] = useState("");
@@ -47,6 +48,17 @@ export function SpendBillsSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+
+  function closeForm() {
+    setName("");
+    setAmount("");
+    setCategoryId("");
+    setNextDate("");
+    setCadence("monthly");
+    setEditing(null);
+    setShowAdd(false);
+  }
 
   const onAdd = async () => {
     const trimmed = name.trim();
@@ -58,21 +70,19 @@ export function SpendBillsSection({
     setBusy(true);
     setError(null);
     try {
-      await createFinanceBill({
+      const values = {
         name: trimmed,
         categoryId,
         amount: amt,
         cadence,
         nextDate: nextDate || null,
-      });
-      setName("");
-      setAmount("");
-      setCategoryId("");
-      setNextDate("");
-      setShowAdd(false);
+      };
+      if (editing) await patchFinanceBill(editing, values);
+      else await createFinanceBill(values);
+      closeForm();
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add bill.");
+      setError(err instanceof Error ? err.message : "Could not save bill.");
     } finally {
       setBusy(false);
     }
@@ -135,14 +145,28 @@ export function SpendBillsSection({
                 </Text>
                 {"isActive" in b && b.isActive === false ? (
                   <Text variant="caption" tone="muted">Archived</Text>
-                ) : <Pressable
-                  disabled={busy || offline}
+                ) : <View className="flex-row gap-4">
+                  <Pressable disabled={showAdd || busy || unavailable} onPress={() => {
+                    setEditing(b.id);
+                    setName(b.name);
+                    setAmount(String(b.amount));
+                    setCategoryId(b.categoryId);
+                    setCadence(b.cadence);
+                    setNextDate(b.nextDate?.slice(0, 10) ?? "");
+                    setError(null);
+                    setShowAdd(true);
+                  }}>
+                    <Text variant="caption" style={{ color: mutedColor }}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                  disabled={showAdd || busy || unavailable}
                   onPress={() => void onArchive(b.id)}
                 >
                   <Text variant="caption" style={{ color: mutedColor }}>
                     Archive
                   </Text>
-                </Pressable>}
+                  </Pressable>
+                </View>}
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text
@@ -221,21 +245,21 @@ export function SpendBillsSection({
           </View>
           <Pressable
             onPress={() => void onAdd()}
-            disabled={busy || offline}
-            style={{ opacity: busy || offline ? 0.45 : 1 }}
+            disabled={busy || unavailable}
+            style={{ opacity: busy || unavailable ? 0.45 : 1 }}
           >
             <Text variant="body" weight="semibold">
-              {busy ? "Adding…" : "Save bill"}
+              {busy ? "Saving…" : "Save bill"}
             </Text>
           </Pressable>
-          <Pressable onPress={() => setShowAdd(false)}>
+          <Pressable disabled={busy} onPress={closeForm}>
             <Text variant="secondary" style={{ color: mutedColor }}>
               Cancel
             </Text>
           </Pressable>
         </View>
       ) : (
-        <Pressable disabled={offline} onPress={() => setShowAdd(true)}>
+        <Pressable disabled={unavailable} onPress={() => setShowAdd(true)}>
           <Text variant="body" weight="medium">
             Add bill
           </Text>

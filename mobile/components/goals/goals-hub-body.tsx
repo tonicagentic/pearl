@@ -17,7 +17,6 @@ import {
   SparklesIcon,
 } from "@/components/ui/icons";
 import {
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -34,14 +33,12 @@ import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import {
-  deleteGoalRequest,
   fetchAllGoals,
-  updateGoalRequest,
   type GoalDto,
 } from "@/src/goals-client";
+import { editGoal, deleteWorkspace } from "@/src/offline/workspace-cache";
 import { useNetworkStatus } from "@/src/network-status";
 import {
-  isRetryableMutationError,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
 import {
@@ -91,7 +88,6 @@ export function GoalsHubBody({
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
@@ -118,133 +114,21 @@ export function GoalsHubBody({
   const showLoadError = showQueryErrorBanner(offline, loadError);
   const showActionError = showQueryErrorBanner(offline, actionError);
 
-  const invalidateGoalsAndProjects = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-  }, [queryClient]);
+  const toggleDone = useCallback((goal: GoalDto) => {
+    try {
+      editGoal(queryClient, enqueueMutation, goal, { status: goal.status === "done" ? "active" : "done" });
+    } catch (cause) {
+      setActionError(queryErrorMessage(cause, "Could not update goal."));
+    }
+  }, [enqueueMutation, queryClient]);
 
-  const patchGoal = useCallback(
-    (updated: GoalDto) => {
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current
-          ? current.map((row) => (row.id === updated.id ? updated : row))
-          : current,
-      );
-    },
-    [queryClient],
-  );
-
-  const removeGoal = useCallback(
-    (id: string) => {
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current ? current.filter((row) => row.id !== id) : current,
-      );
-    },
-    [queryClient],
-  );
-
-  const updateMutation = useMutation({
-    mutationFn: ({
-      goalId,
-      input,
-    }: {
-      goalId: string;
-      input: Parameters<typeof updateGoalRequest>[1];
-    }) => updateGoalRequest(goalId, input),
-    onSuccess: (updated) => {
-      patchGoal(updated);
-      invalidateGoalsAndProjects();
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: deleteGoalRequest,
-    onSuccess: () => {
-      invalidateGoalsAndProjects();
-    },
-  });
-
-  const toggleDone = useCallback(
-    async (goal: GoalDto) => {
-      setBusyId(goal.id);
-      setActionError(null);
-      const nextStatus = goal.status === "done" ? "active" : "done";
-      const optimistic: GoalDto = {
-        ...goal,
-        status: nextStatus,
-        updatedAt: new Date().toISOString(),
-      };
-      patchGoal(optimistic);
-      if (offline) {
-        enqueueMutation({
-          kind: "goal:update",
-          id: goal.id,
-          payload: { status: nextStatus },
-        });
-        setBusyId(null);
-        return;
-      }
-      try {
-        await updateMutation.mutateAsync({
-          goalId: goal.id,
-          input: { status: nextStatus },
-        });
-      } catch (cause) {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({
-            kind: "goal:update",
-            id: goal.id,
-            payload: { status: nextStatus },
-          });
-          return;
-        }
-        patchGoal(goal);
-        if (showQueryErrorBanner(offline, cause)) {
-          setActionError(
-            queryErrorMessage(cause, "Failed to update the goal."),
-          );
-        }
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [enqueueMutation, offline, patchGoal, updateMutation],
-  );
-
-  const deleteGoal = useCallback(
-    async (goal: GoalDto) => {
-      setBusyId(goal.id);
-      setActionError(null);
-      const snapshot = queryClient.getQueryData<readonly GoalDto[]>(
-        queryKeys.goals,
-      );
-      removeGoal(goal.id);
-      if (offline) {
-        enqueueMutation({ kind: "goal:delete", id: goal.id });
-        setBusyId(null);
-        return;
-      }
-      try {
-        await deleteMutation.mutateAsync(goal.id);
-      } catch (cause) {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({ kind: "goal:delete", id: goal.id });
-          return;
-        }
-        if (snapshot) {
-          queryClient.setQueryData(queryKeys.goals, snapshot);
-        }
-        if (showQueryErrorBanner(offline, cause)) {
-          setActionError(
-            queryErrorMessage(cause, "Failed to delete the goal."),
-          );
-        }
-      } finally {
-        setBusyId(null);
-      }
-    },
-    [deleteMutation, enqueueMutation, offline, queryClient, removeGoal],
-  );
+  const deleteGoal = useCallback((goal: GoalDto) => {
+    try {
+      deleteWorkspace(queryClient, enqueueMutation, "goal", goal.id);
+    } catch (cause) {
+      setActionError(queryErrorMessage(cause, "Could not delete goal."));
+    }
+  }, [enqueueMutation, queryClient]);
 
   const confirmDelete = useCallback(
     (goal: GoalDto) => {
@@ -389,7 +273,7 @@ export function GoalsHubBody({
             >
               <GoalRow
                 goal={item.goal}
-                busy={busyId === item.goal.id}
+                busy={false}
                 onOpen={handleOpenGoal}
                 onToggleDone={(g) => {
                   void Haptics.impactAsync(
@@ -409,7 +293,7 @@ export function GoalsHubBody({
           return null;
       }
     },
-    [busyId, goalsQuery, handleOpenGoal, openGoalMenu, toggleDone],
+    [goalsQuery, handleOpenGoal, openGoalMenu, toggleDone],
   );
 
   const showOfflineEmpty = offline && goals === null && !goalsQuery.isFetching;

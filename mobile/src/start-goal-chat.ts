@@ -1,9 +1,6 @@
 import { router } from "expo-router";
 
-import {
-  SET_NEW_GOAL_MESSAGE,
-  setPendingSeedMessage,
-} from "@/src/pending-seed-message";
+import { SET_NEW_GOAL_MESSAGE } from "@/src/pending-seed-message";
 
 type StartGoalChatDeps = {
   readonly isAnonymous: boolean;
@@ -25,7 +22,7 @@ function goalSeedMessage(area?: string): string {
 }
 
 /**
- * Open a new Pearl chat and auto-send the Goals walkthrough opener.
+ * Open a new Pearl chat and prefill the Goals walkthrough draft.
  * Guests are sent to sign-in first (same as drawer New chat).
  */
 export function startGoalChat(deps: StartGoalChatDeps): void {

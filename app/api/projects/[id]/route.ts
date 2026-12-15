@@ -16,6 +16,7 @@ import { listProjectNotes } from "@/lib/db/project-notes";
 import { listProjectUpdates } from "@/lib/db/project-updates";
 import { listProjectPins } from "@/lib/db/workbench-pins";
 import { issueState, todayIso } from "@/lib/issues";
+import { deleteResponse, expectedVersion, mutationFailure } from "@/lib/offline-http";
 import { backfillPlansToProjectFiles } from "@/lib/project-files";
 import { serializeProject } from "@/lib/projects/serialize";
 import type { ProjectPriority, ProjectStatus } from "@/lib/db/schema";
@@ -116,6 +117,7 @@ export async function GET(
       dueDate: row.dueDate,
       reviewDate: row.reviewDate,
       createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
       areaId: row.areaId,
       areaName: row.areaName,
@@ -160,20 +162,14 @@ export async function PATCH(
   };
 
   try {
-    const project = await updateProject(viewer.id, id, body);
+    const project = await updateProject(viewer.id, id, body, expectedVersion(request));
     if (!project) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
     const labels = await listLabelsForProject(viewer.id, id);
     return NextResponse.json({ project: serializeProject(project, labels) });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to update project.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to update project.");
   }
 }
 
@@ -190,9 +186,5 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const deleted = await deleteProject(viewer.id, id);
-  if (!deleted) {
-    return NextResponse.json({ error: "Project not found." }, { status: 404 });
-  }
-  return NextResponse.json({ ok: true });
+  return deleteResponse(request, "Project", (version) => deleteProject(viewer.id, id, version));
 }

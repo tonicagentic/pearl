@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { after, NextResponse } from "next/server";
+import { z } from "zod";
 
 import { PEARL_QUICK_MODEL } from "@/agent/model-router";
 import { resolveClientModelKey } from "@/agent/model-selection";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
+import { getChatMessageLengthError, MAX_CHAT_MESSAGE_CHARS } from "@/lib/chat/limits";
 import { createLocalChatTools } from "@/lib/chat/local-chat-tools";
 import {
   runQuickPathTurn,
@@ -33,6 +35,20 @@ import { getSetupStatus } from "@/lib/setup";
 export const maxDuration = 60;
 
 const MEMORY_PRELOAD_TIMEOUT_MS = 600;
+const SAVED_CHAT_ONLY_TOOLS = new Set([
+  "list_memories", "add_memory", "update_memory", "remove_memory",
+  "start_eve_session", "propose_job_handoff",
+]);
+
+// A separate envelope keeps old servers from treating a temporary send as a
+// normal first message. Only plain text from the live thread is accepted.
+const temporaryTurn = z.object({
+  message: z.string().trim().min(1).refine(text => !getChatMessageLengthError(text)),
+  history: z.array(z.object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().max(MAX_CHAT_MESSAGE_CHARS * 2),
+  })).max(QUICK_PATH_MODEL_HISTORY_TURNS),
+});
 
 async function preloadQuickMemories(
   authMode: string,
@@ -69,6 +85,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     readonly chatId?: string | null;
     readonly message?: string;
+    readonly temporary?: unknown;
     readonly historyTurns?: number;
     readonly model?: string | null;
   } | null;
@@ -76,7 +93,12 @@ export async function POST(request: Request) {
   const pinnedModel = resolveClientModelKey(body?.model);
   const quickModelId = pinnedModel?.model ?? PEARL_QUICK_MODEL;
 
-  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  const parsed = body?.temporary === undefined ? null : temporaryTurn.safeParse(body.temporary);
+  if (parsed && (!parsed.success || body?.chatId != null || body?.message !== undefined)) {
+    return NextResponse.json({ error: "Invalid temporary chat." }, { status: 400 });
+  }
+  const temporary = parsed?.data;
+  const message = temporary?.message ?? (typeof body?.message === "string" ? body.message.trim() : "");
   if (!message) {
     return NextResponse.json({ error: "Provide a message." }, { status: 400 });
   }
@@ -137,16 +159,18 @@ export async function POST(request: Request) {
       userId: viewer.id,
       reason: "quick-path",
     }),
-    requestedChatId
-      ? getChatForUser(requestedChatId, viewer.id)
-      : createChat(viewer.id),
-    preloadQuickMemories(setupStatus.authMode, viewer.id),
+    temporary
+      ? null
+      : requestedChatId
+        ? getChatForUser(requestedChatId, viewer.id)
+        : createChat(viewer.id),
+    temporary ? [] : preloadQuickMemories(setupStatus.authMode, viewer.id),
   ]);
   rateLimitResult = rl;
   gate = spendGate;
   if (requestedChatId) {
     existingChat = chatRow as Awaited<ReturnType<typeof getChatForUser>>;
-  } else {
+  } else if (!temporary) {
     createdChat = chatRow as Awaited<ReturnType<typeof createChat>>;
   }
 
@@ -203,19 +227,20 @@ export async function POST(request: Request) {
     }
     existingTurns = [...existingChat.quickTurns];
     chatProjectId = existingChat.projectId ?? null;
-  } else {
+  } else if (!temporary) {
     // Session-free quick answers must not set pendingUserMessage — that marker
-    // is for Carry-out / Eve auto-send and would re-send the same turn after
+    // is for Carry-out / eve auto-send and would re-send the same turn after
     // selectChat, duplicating the quick pair in the thread.
     chatId = createdChat!.id;
   }
 
   // Full quickTurns stay stored; only a trailing window goes to the mini model.
-  const modelHistory = existingTurns.slice(-historyWindow);
-  const historyMessages: QuickHistoryMessage[] = modelHistory.map((turn) => ({
-    role: turn.role,
-    content: turn.text,
-  }));
+  const historyMessages: QuickHistoryMessage[] = temporary
+    ? temporary.history.slice(-historyWindow)
+    : existingTurns.slice(-historyWindow).map((turn) => ({
+        role: turn.role,
+        content: turn.text,
+      }));
   historyMessages.push({ role: "user", content: message });
 
   type PostStreamWork = {
@@ -240,7 +265,7 @@ export async function POST(request: Request) {
     const work = await postStreamPromise;
     if (!work) return;
     await Promise.allSettled([
-      maybeUpgradeChatTitle({
+      !temporary && maybeUpgradeChatTitle({
         chatId: work.chatId,
         userId: viewer.id,
         firstUserText: work.firstUserText,
@@ -264,7 +289,7 @@ export async function POST(request: Request) {
             modelId: quickModelId,
             inputTokens: usageRecord?.inputTokens ?? null,
             outputTokens: usageRecord?.outputTokens ?? null,
-            chatId: work.chatId,
+            ...(!temporary ? { chatId: work.chatId } : {}),
           },
         });
       }),
@@ -276,17 +301,21 @@ export async function POST(request: Request) {
       const runId = randomUUID();
 
       try {
+        const tools = createLocalChatTools({
+          userId: viewer.id,
+          authMode: setupStatus.authMode,
+          chatProjectId,
+        });
         const turnResult = await runQuickPathTurn({
           messages: historyMessages,
           latestUserMessage: message,
           modelKey: body?.model ?? null,
           memories: preloadedMemories,
           abortSignal: request.signal,
-          tools: createLocalChatTools({
-            userId: viewer.id,
-            authMode: setupStatus.authMode,
-            chatProjectId,
-          }),
+          // Do not let a temporary turn save memories or start a saved job.
+          tools: temporary
+            ? Object.fromEntries(Object.entries(tools).filter(([name]) => !SAVED_CHAT_ONLY_TOOLS.has(name)))
+            : tools,
           callbacks: {
             onTextDelta: (delta) => {
               controller.enqueue(encodeEvent({ type: "text-delta", delta }));
@@ -355,7 +384,7 @@ export async function POST(request: Request) {
         }
 
         const appended = toQuickTurns(
-          chatId,
+          temporary ? runId : chatId,
           [
             { role: "user", text: message },
             {
@@ -369,16 +398,18 @@ export async function POST(request: Request) {
           existingTurns.length,
         );
         const nextTurns = [...existingTurns, ...appended];
-        await saveQuickTurnsForUser({
-          chatId,
-          userId: viewer.id,
-          turns: nextTurns,
-        });
+        if (!temporary) {
+          await saveQuickTurnsForUser({
+            chatId,
+            userId: viewer.id,
+            turns: nextTurns,
+          });
+        }
 
         const firstUserText =
           nextTurns.find((turn) => turn.role === "user")?.text ?? message;
         const immediateTitle =
-          existingTurns.length === 0 ? createFallbackTitle(firstUserText) : undefined;
+          !temporary && existingTurns.length === 0 ? createFallbackTitle(firstUserText) : undefined;
 
         controller.enqueue(
           encodeEvent({
@@ -406,7 +437,7 @@ export async function POST(request: Request) {
           }
           return;
         }
-        console.error("[quick-path]", error);
+        if (!temporary) console.error("[quick-path]", error);
         controller.enqueue(
           encodeEvent({
             type: "error",

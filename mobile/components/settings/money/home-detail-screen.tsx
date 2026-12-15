@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 
 import {
   SettingsButton,

@@ -9,6 +9,8 @@ import { Icon } from "@/components/ui/icon";
 import { TEXT_METRICS, Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { createGoalRequest, type GoalDto } from "@/src/goals-client";
+import { cacheGoal, writeLocal } from "@/src/offline/workspace-cache";
+import { hasStore } from "@/src/offline/store";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   createTempId,
@@ -80,9 +82,7 @@ function CreateGoalModalForm({
     null;
 
   const commitCreated = (goal: GoalDto) => {
-    queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-      current ? [goal, ...current.filter((row) => row.id !== goal.id)] : [goal],
-    );
+    cacheGoal(queryClient, goal);
     if (!isTempId(goal.id)) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
@@ -119,20 +119,24 @@ function CreateGoalModalForm({
         createdAt: now,
         updatedAt: now,
       };
-      enqueueMutation({
-        kind: "goal:create",
-        tempId,
-        payload: {
-          title: trimmedTitle,
-          projectId: resolvedProjectId,
-          targetDate: resolvedDate,
-          notes: trimmedNotes,
-        },
+      writeLocal(() => {
+        enqueueMutation({
+          kind: "goal:create",
+          tempId,
+          payload: {
+            title: trimmedTitle,
+            projectId: resolvedProjectId,
+            targetDate: resolvedDate,
+            notes: trimmedNotes,
+          },
+        });
+        cacheGoal(queryClient, optimistic);
       });
-      commitCreated(optimistic);
+      onCreated?.(optimistic);
+      onClose();
     };
 
-    if (offline) {
+    if (offline || hasStore()) {
       enqueueOfflineGoal();
       return;
     }

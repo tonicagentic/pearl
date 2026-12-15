@@ -1,6 +1,7 @@
 import type { SessionStore } from "eve/client";
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
 import { reconnectSession } from "./chat/session-reconnect";
+import { isBillingDenial, paidActionMessage, type PaidActionGate } from "./chat/paid-action";
 import { shouldRestoreUnsentDraft } from "./send-feedback";
 import type { ExpectedReply } from "../../lib/chat/empty-turn";
 
@@ -13,30 +14,18 @@ export type SendRetryContext = {
   readonly wasSendPrepared: (source: SessionStore) => boolean;
   readonly recoverDeadSession: (source: SessionStore) => boolean;
   readonly clearSessionRecovery: (source: SessionStore) => void;
-  readonly clearPendingMessage: (source: SessionStore) => void;
+  readonly clearPendingMessage: (source: SessionStore, reason?: "denied") => void;
   readonly offline: boolean;
-  readonly waitWhileOffline?: () => Promise<void>;
+  readonly gate: PaidActionGate;
 };
 
 export type SendRetryResult =
   | { readonly outcome: "accepted"; readonly deliveryId?: string }
-  | { readonly outcome: "failed"; readonly message: string; readonly uncertain: boolean };
+  | { readonly outcome: "failed"; readonly message: string; readonly uncertain: boolean; readonly blocked?: boolean };
 
-function isRetryableClientError(error: unknown): boolean {
-  if (error && typeof error === "object") {
-    const code = (error as { readonly code?: unknown }).code;
-    const retryable = (error as { readonly retryable?: unknown }).retryable;
-    if (code === "session_not_ready" || retryable === true) return true;
-  }
-  if (error instanceof Error) {
-    const message = error.message.toLowerCase();
-    return (
-      message.includes("network") ||
-      message.includes("timeout") ||
-      message.includes("failed to fetch")
-    );
-  }
-  return false;
+function isSessionNotReady(error: unknown): boolean {
+  // A transport error after prepare is ambiguous, even when marked retryable.
+  return (error as { code?: unknown } | null)?.code === "session_not_ready";
 }
 
 function sleep(ms: number): Promise<void> {
@@ -81,21 +70,34 @@ export async function sendWithRetry(
   let attempt = 0;
   let recovered = false;
 
-  while (attempt <= SEND_BACKOFF_MS.length) {
-    if (ctx.offline) {
-      await ctx.waitWhileOffline?.();
-    }
+  const denied = (): SendRetryResult => {
+    ctx.clearPendingMessage(store, "denied");
+    void ctx.gate.refresh("denied");
+    return { outcome: "failed", message: paidActionMessage.billing, uncertain: false, blocked: true };
+  };
 
+  while (attempt <= SEND_BACKOFF_MS.length) {
     if (attempt > 0) {
       await sleep(SEND_BACKOFF_MS[attempt - 1] ?? SEND_BACKOFF_MS.at(-1)!);
     }
 
+    const block = ctx.offline ? "offline" : ctx.gate.getBlock();
+    if (block) {
+      // There is no offline outbox for turns. Never wait here for a reconnect.
+      return { outcome: "failed", message: paidActionMessage[block], uncertain: false, blocked: true };
+    }
+
+    const priorError = store.snapshot.error;
+    const hasNewDenial = () =>
+      store.snapshot.error !== priorError && isBillingDenial(store.snapshot.error);
     try {
       // Never cancel() to clear orphan busy — that reopens the stream and
       // restarts AgentStreamFollower. Observation release handles idle.
       const delivery = await store.send(payload);
 
+      if (!delivery?.deliveryId && hasNewDenial()) return denied();
       if (
+        !delivery?.deliveryId &&
         shouldRestoreUnsentDraft(
           store.snapshot.error,
           ctx.wasSendPrepared(store),
@@ -106,6 +108,7 @@ export async function sendWithRetry(
       }
 
       if (
+        !delivery?.deliveryId &&
         isEveSessionInactive(store.snapshot.error) &&
         !recovered &&
         ctx.recoverDeadSession(store)
@@ -136,7 +139,7 @@ export async function sendWithRetry(
           deliveryId,
         );
         if (!consumed) {
-          await reconnectSession(store, { offline: ctx.offline });
+          await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" });
           const afterResume = await waitForDeliveryConsumed(
             store,
             options.eventBaseline,
@@ -157,7 +160,7 @@ export async function sendWithRetry(
       }
 
       // No deliveryId — may still have been accepted; reconnect and wait.
-      await reconnectSession(store, { offline: ctx.offline });
+      await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" });
       const consumed = await waitForDeliveryConsumed(
         store,
         options.eventBaseline,
@@ -169,7 +172,7 @@ export async function sendWithRetry(
         return { outcome: "accepted" };
       }
 
-      if (!ctx.wasSendPrepared(store) || isRetryableClientError(store.snapshot.error)) {
+      if (!ctx.wasSendPrepared(store) || isSessionNotReady(store.snapshot.error)) {
         attempt += 1;
         continue;
       }
@@ -180,6 +183,7 @@ export async function sendWithRetry(
         message: "Couldn't confirm delivery. Your message is still here.",
       };
     } catch (cause) {
+      if (isBillingDenial(cause) || hasNewDenial()) return denied();
       if (
         (isEveSessionInactive(cause) ||
           isEveSessionInactive(store.snapshot.error)) &&
@@ -191,7 +195,7 @@ export async function sendWithRetry(
         continue;
       }
 
-      if (!ctx.wasSendPrepared(store) || isRetryableClientError(cause)) {
+      if (!ctx.wasSendPrepared(store) || isSessionNotReady(cause)) {
         attempt += 1;
         continue;
       }
@@ -209,7 +213,7 @@ export async function sendWithRetry(
 
   return {
     outcome: "failed",
-    uncertain: !ctx.wasSendPrepared(store) ? false : true,
+    uncertain: ctx.wasSendPrepared(store),
     message: "Couldn't reach Pearl. Your message is still here.",
   };
 }

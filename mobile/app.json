@@ -3,7 +3,7 @@
     "name": "Pearl",
     "slug": "pearl",
     "owner": "tonicagentic",
-    "version": "0.1.11",
+    "version": "0.1.12",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -64,6 +64,8 @@
     "plugins": [
       "expo-router",
       "expo-dev-client",
+      ["expo-sqlite", { "useSQLCipher": true, "enableFTS": true }],
+      "./plugins/with-offline-storage.js",
       [
         "expo-build-properties",
         {

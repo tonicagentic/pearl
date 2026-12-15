@@ -1,72 +1,52 @@
 import { QueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/src/query-client";
+import { attachEncryptedQueries } from "@/src/offline/query-cache";
+import { currentStore, listLocal } from "@/src/offline/store";
 
-import { hydrateDomainQueries, queryKeys } from "@/src/query-client";
+jest.mock("@/src/offline/store", () => ({
+  currentStore: jest.fn(),
+  listLocal: jest.fn(),
+}));
 
-describe("hydrateDomainQueries", () => {
-  it("does not overwrite fresher network data with a slower disk snapshot", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { gcTime: Infinity } },
-    });
-    const networkProjects = [{ id: "p-fresh", name: "Fresh" }];
-    client.setQueryData(queryKeys.projects, networkProjects);
-
-    let resolveDisk: ((value: unknown) => void) | null = null;
-    const diskPromise = new Promise((resolve) => {
-      resolveDisk = resolve;
-    });
-
-    const hydration = hydrateDomainQueries(client, "account:a@example.com", {
-      readSnapshot: (async (_account, kind) => {
-        if (kind === "projects") {
-          return diskPromise as never;
-        }
-        return {
-          version: 1,
-          fetchedAt: "2026-01-01T00:00:00.000Z",
-          items: [{ id: "g-disk", title: "Disk goal" }],
-        } as never;
-      }) as never,
-    });
-
-    resolveDisk!({
-      version: 1,
-      fetchedAt: "2025-12-01T00:00:00.000Z",
-      items: [{ id: "p-stale", name: "Stale" }],
-    });
-
-    await hydration;
-
-    expect(client.getQueryData(queryKeys.projects)).toEqual(networkProjects);
-    expect(client.getQueryData(queryKeys.goals)).toEqual([
-      { id: "g-disk", title: "Disk goal" },
+describe("encrypted query hydration", () => {
+  beforeEach(() => {
+    jest
+      .mocked(currentStore)
+      .mockReturnValue({ scope: "test" } as ReturnType<typeof currentStore>);
+    jest.mocked(listLocal).mockReturnValue([
+      {
+        key: 'query:["projects"]',
+        value: { data: [{ id: "p-stale" }], updatedAt: 1 },
+      },
+      {
+        key: 'query:["goals"]',
+        value: { data: [{ id: "g-disk" }], updatedAt: 1 },
+      },
+      {
+        key: 'query:["credential-connections"]',
+        value: { data: ["excluded"], updatedAt: 1 },
+      },
     ]);
   });
 
-  it("aborts cleanly when cancelled during an account switch", async () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { gcTime: Infinity } },
-    });
-    let cancelled = false;
-    let resolveDisk: ((value: unknown) => void) | null = null;
-    const diskPromise = new Promise((resolve) => {
-      resolveDisk = resolve;
-    });
+  it("hydrates missing records without overwriting newer data or loading credentials", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const networkProjects = [{ id: "p-fresh", name: "Fresh" }];
+    client.setQueryData(queryKeys.projects, networkProjects);
+    attachEncryptedQueries(client);
+    expect(client.getQueryData(["credential-connections"])).toBeUndefined();
+    expect(client.getQueryData(queryKeys.projects)).toEqual(networkProjects);
+    expect(client.getQueryData(queryKeys.goals)).toEqual([{ id: "g-disk" }]);
+  });
 
-    const hydration = hydrateDomainQueries(client, "account:a@example.com", {
-      isCancelled: () => cancelled,
-      readSnapshot: (async () => diskPromise as never) as never,
-    });
-
-    // Simulate switching to account B before account A's disk read resolves.
-    cancelled = true;
-    resolveDisk!({
-      version: 1,
-      fetchedAt: "2026-01-01T00:00:00.000Z",
-      items: [{ id: "p-account-a", name: "Account A" }],
-    });
-
-    await hydration;
-
+  it("aborts cleanly on an account switch", () => {
+    const client = new QueryClient();
+    jest
+      .mocked(currentStore)
+      .mockReturnValueOnce({ scope: "prior" } as ReturnType<
+        typeof currentStore
+      >);
+    attachEncryptedQueries(client);
     expect(client.getQueryData(queryKeys.projects)).toBeUndefined();
     expect(client.getQueryData(queryKeys.goals)).toBeUndefined();
   });

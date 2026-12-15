@@ -53,12 +53,14 @@ export async function POST(
 
   const { id: projectId } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
+    readonly mutationId?: string;
     readonly title?: string;
     readonly url?: string;
   };
 
   try {
     const link = await createProjectLink(viewer.id, projectId, {
+      mutationId: body.mutationId,
       title: typeof body.title === "string" ? body.title : "",
       url: typeof body.url === "string" ? body.url : "",
     });

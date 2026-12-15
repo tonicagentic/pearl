@@ -42,7 +42,9 @@ import {
   MATRIX_DOT_LOADER_SIZE,
   MatrixDotLoader,
 } from "@/components/ui/matrix-dot-loader";
-import { SearchField } from "@/components/ui/text-field";
+import { SearchField, TextField } from "@/components/ui/text-field";
+import { Button } from "@/components/ui/button";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
 import { isDurableChatListItem } from "@/src/chat/chat-lane";
@@ -107,7 +109,7 @@ export function ChatHistoryContent({
     event: NativeSyntheticEvent<NativeScrollEvent>,
   ) => void;
 }) {
-  const { chats, deleteChat, renameChat, setChatProject, reloadChats } = useChatList();
+  const { deleteChat, renameChat, setChatProject, reloadChats } = useChatList();
   const { offline } = useNetworkStatus();
   const inlineSearch = useStackSearch();
   const search = externalSearch ?? inlineSearch;
@@ -119,8 +121,10 @@ export function ChatHistoryContent({
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [projectTargetId, setProjectTargetId] = useState<string | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ChatListItem | null>(null);
+  const [newTitle, setNewTitle] = useState("");
   const { hits: searchHits, loading: searchLoading, failed } = useChatSearch(
-    offline ? "" : search.trimmed,
+    search.trimmed,
     SEARCH_DEBOUNCE_MS,
   );
   const searchError = failed ? "Could not search. Check your connection." : null;
@@ -153,12 +157,9 @@ export function ChatHistoryContent({
       active: search.active,
       loading: searchLoading,
       error: searchError,
-      hits: offline && search.active
-        ? chats.filter((chat) => `${chat.title} ${chat.lastMessagePreview ?? ""}`
-            .toLowerCase().includes(search.trimmed.toLowerCase()))
-        : searchHits,
+      hits: searchHits,
     }),
-    [chats, offline, search.active, search.trimmed, searchLoading, searchError, searchHits],
+    [search.active, searchLoading, searchError, searchHits],
   );
 
   const promptRename = useCallback(
@@ -188,7 +189,8 @@ export function ChatHistoryContent({
         );
         return;
       }
-      Alert.alert("Rename", "Renaming is available on iOS.");
+      setRenameTarget(chat);
+      setNewTitle(chat.title);
     },
     [renameChat],
   );
@@ -318,6 +320,28 @@ export function ChatHistoryContent({
           onScroll={onScroll}
         />
       )}
+      {renameTarget ? (
+        <PlatformSheet open title="Rename chat" onClose={() => setRenameTarget(null)}>
+          <View className="gap-4">
+            <TextField
+              accessibilityLabel="Chat title"
+              autoFocus
+              value={newTitle}
+              onChangeText={setNewTitle}
+              maxLength={72}
+            />
+            <Button
+              label="Save"
+              disabled={!newTitle.trim()}
+              onPress={() => {
+                void renameChat(renameTarget.id, newTitle)
+                  .then(() => setRenameTarget(null))
+                  .catch(() => Alert.alert("Could not save the new title."));
+              }}
+            />
+          </View>
+        </PlatformSheet>
+      ) : null}
       <ThreadCostDrawer
         open={costOpen}
         events={costEvents}
@@ -543,7 +567,7 @@ export function ChatHistoryListAndroid({
         ListHeaderComponent={
           <>
             {listHeader}
-            {!search.active && selectionError && !offline ? (
+            {selectionError ? (
               <Text
                 className="px-3 py-2 text-sm text-destructive"
                 accessibilityRole="alert"

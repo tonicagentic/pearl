@@ -5,6 +5,7 @@ import {
   createProjectGoal,
   listProjectGoals,
 } from "@/lib/db/project-goals";
+import { createKey, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -63,18 +64,12 @@ export async function POST(
       title: typeof body.title === "string" ? body.title : "",
       targetDate: body.targetDate,
       notes: body.notes,
-    });
+    }, createKey(request));
     if (!goal) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
     return NextResponse.json({ goal });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to create goal.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to create goal.");
   }
 }

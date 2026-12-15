@@ -33,14 +33,12 @@ import { deleteTempFileSafe } from "@/src/local-data-wipe";
 import { useNetworkStatus } from "@/src/network-status";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import {
-  createWikiPage,
-  deleteWikiPage,
   downloadWikiExportZip,
   fetchWikiBootstrap,
   listWikiPages,
-  restoreWikiPageFromTrash,
   type WikiPageMetaDto,
 } from "@/src/wiki-client";
+import { newPage, setPageTrash } from "@/src/offline/wiki";
 import { WikiTree } from "@/components/wiki/wiki-tree";
 
 /** Wiki hub: nested pages, trash, create, and export. */
@@ -58,9 +56,10 @@ export function WikiScreen({
 
   const listQuery = useQuery({
     queryKey: trashMode ? queryKeys.wikiTrash : queryKeys.wiki,
-    queryFn: async (): Promise<readonly WikiPageMetaDto[]> => {
-      if (trashMode) return listWikiPages({ trash: true });
-      const bootstrap = await fetchWikiBootstrap();
+    enabled: !offline,
+    queryFn: async (source): Promise<readonly WikiPageMetaDto[]> => {
+      if (trashMode) return listWikiPages({ ...source, trash: true });
+      const bootstrap = await fetchWikiBootstrap(source);
       return bootstrap.pages;
     },
     staleTime: 30_000,
@@ -74,11 +73,6 @@ export function WikiScreen({
       ? queryErrorMessage(listQuery.error, "Could not load wiki.")
       : null;
 
-  const refresh = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
-    await queryClient.invalidateQueries({ queryKey: queryKeys.wikiTrash });
-  }, [queryClient]);
-
   const openPage = useCallback((id: string) => {
     router.push(`/wiki/${id}`);
   }, []);
@@ -89,12 +83,7 @@ export function WikiScreen({
       setBusy(true);
       setActionError(null);
       try {
-        const page = await createWikiPage({
-          parentId,
-          title: "Untitled",
-          markdown: "",
-        });
-        await refresh();
+        const page = await newPage(queryClient, parentId);
         openPage(page.id);
       } catch (cause) {
         setActionError(
@@ -104,7 +93,7 @@ export function WikiScreen({
         setBusy(false);
       }
     },
-    [busy, openPage, refresh],
+    [busy, openPage, queryClient],
   );
 
   const confirmDelete = useCallback(
@@ -116,8 +105,7 @@ export function WikiScreen({
           setBusy(true);
           setActionError(null);
           try {
-            await deleteWikiPage(id);
-            await refresh();
+            await setPageTrash(queryClient, id, false);
           } catch (cause) {
             setActionError(
               cause instanceof Error
@@ -143,7 +131,7 @@ export function WikiScreen({
         { text: "Move to trash", style: "destructive", onPress: run },
       ]);
     },
-    [pages, refresh],
+    [pages, queryClient],
   );
 
   const restore = useCallback(
@@ -152,10 +140,9 @@ export function WikiScreen({
       setBusy(true);
       setActionError(null);
       try {
-        const page = await restoreWikiPageFromTrash(id);
+        await setPageTrash(queryClient, id, true);
         setTrashMode(false);
-        await refresh();
-        openPage(page.id);
+        openPage(id);
       } catch (cause) {
         setActionError(
           cause instanceof Error ? cause.message : "Could not restore page.",
@@ -164,7 +151,7 @@ export function WikiScreen({
         setBusy(false);
       }
     },
-    [busy, openPage, refresh],
+    [busy, openPage, queryClient],
   );
 
   const exportZip = useCallback(async () => {
@@ -232,7 +219,7 @@ export function WikiScreen({
           systemImage: "plus",
           icon: PlusIcon,
           onPress: () => void createPage(null),
-          disabled: busy || offline || trashMode,
+          disabled: busy || trashMode,
         },
       ]}
     >
@@ -284,7 +271,7 @@ export function WikiScreen({
           ) : (
             <WikiTree
               pages={pages}
-              readOnly={offline || busy}
+              readOnly={busy}
               trashMode={trashMode}
               onSelect={openPage}
               onCreateChild={(parentId) => void createPage(parentId)}

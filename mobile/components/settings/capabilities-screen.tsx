@@ -13,11 +13,10 @@ import {
 } from "@/components/ui/settings-form";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { capabilities } from "@/src/offline/settings";
+import { createTempId } from "@/src/offline-mutation-queue";
+import { useNetworkStatus } from "@/src/network-status";
 import {
-  archiveCapability,
-  fetchCapabilities,
-  saveCapability,
-  updateCapability,
   type CapabilityDto,
   type CapabilityKind,
   type CapabilityStatus,
@@ -91,13 +90,11 @@ function confirm(
  */
 export function CapabilitiesScreen() {
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
   const [showArchived, setShowArchived] = useState(false);
-  const queryKey = showArchived
-    ? ([...queryKeys.capabilities, "archived"] as const)
-    : queryKeys.capabilities;
   const capabilitiesQuery = useQuery({
-    queryKey,
-    queryFn: () => fetchCapabilities(showArchived),
+    queryKey: queryKeys.capabilities,
+    queryFn: capabilities.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const rows = capabilitiesQuery.data ?? null;
@@ -117,39 +114,16 @@ export function CapabilitiesScreen() {
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm);
 
-  const reload = useCallback(
-    async (includeArchived = showArchived) => {
-      const next = await fetchCapabilities(includeArchived);
-      queryClient.setQueryData(
-        includeArchived
-          ? ([...queryKeys.capabilities, "archived"] as const)
-          : queryKeys.capabilities,
-        next,
-      );
-      if (includeArchived) {
-        queryClient.setQueryData(
-          queryKeys.capabilities,
-          next.filter((row) => row.status !== "archived"),
-        );
-      }
-      setMutationError(null);
-      return next;
-    },
-    [queryClient, showArchived],
-  );
-
   const loadCapabilities = useCallback(async () => {
     setMutationError(null);
     await capabilitiesQuery.refetch();
   }, [capabilitiesQuery]);
 
-  const run = async (action: () => Promise<CapabilityDto>) => {
+  const run = async (change: Parameters<typeof capabilities.write>[1]) => {
     setBusy(true);
     setError(null);
     try {
-      const row = await action();
-      await reload();
-      return row;
+      return await capabilities.write(queryClient, change);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -217,7 +191,7 @@ export function CapabilitiesScreen() {
             label={busy ? "Saving…" : "Save"}
             onPress={() => {
               void (async () => {
-                const row = await run(() => saveCapability(payload()));
+                const row = await run({ id: createTempId(), body: payload() });
                 if (row) {
                   setCreating(false);
                   setForm(emptyForm());
@@ -228,7 +202,9 @@ export function CapabilitiesScreen() {
         </SettingsSection>
       ) : null}
 
-      {rows === null && !error ? (
+      {rows === null && offline && !error ? (
+        <SettingsFormText tone="secondary">No capabilities saved on this device yet.</SettingsFormText>
+      ) : rows === null && !error ? (
         <LoadingCenter />
       ) : rows === null ? (
         <ErrorState
@@ -259,9 +235,7 @@ export function CapabilitiesScreen() {
                     label={busy ? "Saving…" : "Save"}
                     onPress={() => {
                       void (async () => {
-                        const next = await run(() =>
-                          updateCapability(row.id, payload()),
-                        );
+                        const next = await run({ id: row.id, body: payload() });
                         if (next) {
                           setEditingId(null);
                           setForm(emptyForm());
@@ -313,7 +287,7 @@ export function CapabilitiesScreen() {
                               "Archive",
                             );
                             if (!ok) return;
-                            await run(() => archiveCapability(row.id));
+                            await run({ id: row.id, archive: true });
                           })();
                         }}
                       />

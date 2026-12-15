@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, getUserId, withUserDb } from "@/lib/finance/db";
 import { prisma } from "@/lib/finance/prisma";
+import { canRunOptionalAi } from "@/lib/optional-ai";
 import { extractTaxDocumentContent } from "./document-extract";
 import { advance, documentLines, ensureCurrent, lockDocument, posted, saveLine, verifyEntity } from "./document-records";
 import { check, formKind, lineFields, ReviewError, taxYear } from "./document-review";
@@ -69,6 +70,7 @@ export async function createTaxDocumentFromUpload(input: z.infer<typeof intake> 
 /** Do not hold the user's connection during a model call. A newer revision wins. */
 export async function runTaxDocumentExtract(userId: string, id: string, year: number, revision: number,
   replaceDraft = false, extract = extractTaxDocumentContent) {
+  const allowed = await canRunOptionalAi(userId);
   const source = await withUserDb(userId, async () => {
     const doc = await lockDocument(id, year);
     ensureCurrent(doc, revision);
@@ -77,9 +79,18 @@ export async function runTaxDocumentExtract(userId: string, id: string, year: nu
     check(!lines.length || replaceDraft, "Confirm replacement of the current draft.");
     const stored = await prisma.taxDocument.findUnique({ where: { id } });
     check(stored?.blobUrl, "Manual entries have no file to extract.");
+    if (!allowed) {
+      // Upload already committed. Never replace a reviewed draft or its warnings
+      // just because a retry cannot run.
+      const message = "AI extraction is unavailable. Enter boxes manually or retry later.";
+      if (doc.status !== "uploaded") throw new ReviewError(message);
+      await advance(doc, "ready", message);
+      return null;
+    }
     await advance(doc, "extracting");
     return stored;
   });
+  if (!source) return;
   const result = await extract(source).catch(() => null);
   await withUserDb(userId, async () => {
     const doc = await lockDocument(id, year);

@@ -24,8 +24,19 @@ function context(events = []) {
     clearSessionRecovery: () => calls.push("clearRecovery"),
     clearPendingMessage: () => calls.push("clearPending"),
     offline: false,
+    gate: { block: null, getBlock: () => null, refresh: async () => {} },
   };
 }
+
+test("neither capped nor offline follow-ups are sent or scheduled for later", async () => {
+  for (const reason of ["billing", "offline"]) {
+    const ctx = context();
+    ctx.gate.getBlock = () => reason;
+    const result = await sendWithRetry(ctx, { message: "draft", turnPolicy: "queue" });
+    assert.equal(result.blocked, true);
+    assert.deepEqual(ctx.calls, []);
+  }
+});
 
 test("queued receipts are accepted immediately, without waiting for the prior turn", async () => {
   const ctx = context();

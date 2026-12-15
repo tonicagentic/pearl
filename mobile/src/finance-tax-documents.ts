@@ -6,6 +6,7 @@ import { randomUUID } from "expo-crypto";
 import type { Fields, Line, WithholdingChange } from "@/lib/finance/tax/document-review";
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
+import { financeReady, saveFinance } from "./offline/finance";
 
 export type { Fields, Line };
 export type FilingDocument = {
@@ -63,6 +64,10 @@ export async function fetchFilingReview(year: number): Promise<FilingReview> {
 }
 
 export async function createManualDocument(year: number, entityId: string, payerName: string, formKind: string, requestId: string): Promise<Intake> {
+  if (financeReady()) {
+    const { id } = saveFinance("form.create", { year, entityId, payerName, formKind, requestId });
+    return { id, duplicate: false };
+  }
   return (await request("documents", "POST", { year, entityId, payerName, formKind, requestId })).json();
 }
 
@@ -93,6 +98,17 @@ export async function uploadDocument(year: number, entityId: string): Promise<In
 
 export async function updateDocument(doc: FilingDocument, method: "POST" | "PATCH" | "DELETE",
   route: "" | "/lines" | "/commit" | "/reextract", fields: object = {}): Promise<{ confirmSeparateIncome?: boolean }> {
+  if (financeReady() && (route === "" || route === "/lines")) {
+    const action = route === "" ? method === "DELETE" ? "reject" : "assign" : method === "POST" ? "add" : "edit";
+    const { entityId, lineId, status, ...box } = fields as Partial<Fields> & {
+      entityId?: string; lineId?: string; status?: string;
+    };
+    saveFinance("form.edit", {
+      year: doc.year, action, entityId, status, lineId: action === "add" ? `temp:${randomUUID()}` : lineId,
+      fields: status === "accepted" ? box : undefined,
+    }, doc.id, undefined, String(doc.revision));
+    return {};
+  }
   const response = await request(`documents/${encodeURIComponent(doc.id)}${route}`, method, {
     ...fields, year: doc.year, revision: doc.revision,
   });

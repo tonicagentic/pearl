@@ -59,6 +59,7 @@ export default defineTool({
     },
   },
   inputSchema: z.object({
+    mirrorId: z.string().uuid().optional(),
     name: z.string().min(1).max(120).describe("Human-readable automation title."),
     instructions: z
       .string()
@@ -165,6 +166,7 @@ export default defineTool({
       }
 
       const automation = await insertAutomationMirror({
+        id: isTrustedAutomationUiAuth(ctx.session.auth.current) ? input.mirrorId : undefined,
         userId: auth.userId,
         fields,
         eveScheduleName: record.name,

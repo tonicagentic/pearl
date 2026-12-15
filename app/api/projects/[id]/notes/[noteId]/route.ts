@@ -6,6 +6,7 @@ import {
   getProjectNote,
   updateProjectNote,
 } from "@/lib/db/project-notes";
+import { deleteResponse, expectedVersion, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -72,19 +73,13 @@ export async function PATCH(
   };
 
   try {
-    const note = await updateProjectNote(viewer.id, projectId, noteId, body);
+    const note = await updateProjectNote(viewer.id, projectId, noteId, body, expectedVersion(request));
     if (!note) {
       return NextResponse.json({ error: "Note not found." }, { status: 404 });
     }
     return NextResponse.json({ note });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to update note.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to update note.");
   }
 }
 
@@ -111,9 +106,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
-  const ok = await deleteProjectNote(viewer.id, projectId, noteId);
-  if (!ok) {
-    return NextResponse.json({ error: "Note not found." }, { status: 404 });
-  }
-  return NextResponse.json({ ok: true });
+  return deleteResponse(request, "Note", (version) =>
+    deleteProjectNote(viewer.id, projectId, noteId, version),
+  );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +22,8 @@ import { useChatSearch } from "@/components/history/use-chat-search";
 import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { JobsList } from "@/components/jobs/jobs-list";
+import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
+import { Button } from "@/components/ui/button";
 import type { JobsListActionHandlers } from "@/components/jobs/jobs-list-types";
 import { JobsIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
@@ -30,9 +32,11 @@ import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { useNetworkStatus } from "@/src/network-status";
 import { Text } from "@/components/ui/text";
-import { SearchField } from "@/components/ui/text-field";
+import { SearchField, TextField } from "@/components/ui/text-field";
 import { useAuth } from "@/src/auth";
-import { fetchAutomations } from "@/src/automations-client";
+import { schedules } from "@/src/offline/settings";
+import { reconcileHistory, savedHistory, subscribeHistory } from "@/src/offline/history";
+import { hasStore } from "@/src/offline/store";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   listChats,
@@ -69,15 +73,24 @@ export function JobsHubBody({
 
   const [projects, setProjects] = useState<
     readonly { readonly id: string; readonly name: string }[] | null
-  >(null);
+  >(() => queryClient.getQueryData<Awaited<ReturnType<typeof fetchProjects>>>(queryKeys.projects) ?? null);
+  const [saved, setSaved] = useState<ChatListItem[]>([]);
+  useEffect(() => {
+    if (!offline || !signedIn || isAnonymous) return;
+    const refresh = () => setSaved(savedHistory().filter((row) => row.mode === "durable"));
+    refresh();
+    return subscribeHistory(refresh);
+  }, [offline, signedIn, isAnonymous]);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<ChatListItem | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
   const [projectTargetId, setProjectTargetId] = useState<string | null>(null);
   const [emptyRefreshing, setEmptyRefreshing] = useState(false);
   const [segment, setSegment] = useState<"active" | "scheduled">("active");
 
   const automationsCountQuery = useQuery({
     queryKey: queryKeys.automations,
-    queryFn: fetchAutomations,
+    queryFn: schedules.read,
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: signedIn && !isAnonymous,
   });
@@ -92,7 +105,7 @@ export function JobsHubBody({
   const trimmedQuery = searchQuery.trim();
   const searchActive = trimmedQuery.length > 0;
   const { hits: remoteSearchHits, loading: searchLoading, failed: searchFailed } = useChatSearch(
-    signedIn && !isAnonymous && !offline && segment === "active" ? trimmedQuery : "",
+    signedIn && !isAnonymous && segment === "active" ? trimmedQuery : "",
     SEARCH_DEBOUNCE_MS,
   );
 
@@ -106,8 +119,10 @@ export function JobsHubBody({
 
   const jobsQuery = useInfiniteQuery({
     queryKey: queryKeys.jobs,
-    queryFn: ({ pageParam }) =>
-      listChats(pageParam ?? null, { mode: "durable" }),
+    queryFn: async ({ pageParam }) => {
+      const page = await listChats(pageParam ?? null, { mode: "durable" });
+      return { ...page, chats: reconcileHistory(page.chats) };
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: signedIn && !isAnonymous && !offline,
@@ -158,7 +173,8 @@ export function JobsHubBody({
   const jobs = useMemo(() => {
     const seen = new Set<string>();
     const out: ChatListItem[] = [];
-    for (const page of jobsQuery.data?.pages ?? []) {
+    const pages = jobsQuery.data?.pages ?? [];
+    for (const page of offline ? [...pages, { chats: saved }] : pages) {
       for (const item of page.chats) {
         if (item.mode === "quick") continue;
         if (seen.has(item.id)) continue;
@@ -177,8 +193,8 @@ export function JobsHubBody({
         );
       }
     }
-    return out;
-  }, [jobsQuery.data, liveById]);
+    return reconcileHistory(out);
+  }, [jobsQuery.data, liveById, offline, saved]);
 
   const displayedJobs = useMemo(() => {
     if (!searchActive) return jobs;
@@ -205,7 +221,7 @@ export function JobsHubBody({
       seen.add(hit.id);
       merged.push(jobsById.get(hit.id) ?? hit);
     }
-    return merged;
+    return reconcileHistory(merged);
   }, [archivedIds, jobs, projectNames, remoteSearchHits, searchActive, trimmedQuery]);
 
   const { refetch: refetchJobs } = jobsQuery;
@@ -266,6 +282,8 @@ export function JobsHubBody({
       const previous = queryClient.getQueryData<JobsInfiniteData>(
         queryKeys.jobs,
       );
+      // On native the history writer patches jobs and enqueues atomically.
+      if (hasStore()) return previous;
       queryClient.setQueryData<JobsInfiniteData>(queryKeys.jobs, (current) => {
         if (!current) return current;
         return {
@@ -376,6 +394,23 @@ export function JobsHubBody({
     [applyProjectLink],
   );
 
+  const saveName = useCallback(
+    (job: ChatListItem, value?: string) => {
+      const next = value?.trim();
+      if (!next || next === job.title) return;
+      const previous = updateJobInCache(job.id, (chat) => ({ ...chat, title: next }));
+      void renameChat(job.id, next)
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+        })
+        .catch(() => {
+          if (previous) queryClient.setQueryData(queryKeys.jobs, previous);
+          Alert.alert("Could not rename job", "Please try again.");
+        });
+    },
+    [queryClient, renameChat, updateJobInCache],
+  );
+
   const handleRename = useCallback(
     (job: ChatListItem) => {
       if (Platform.OS === "ios" && typeof Alert.prompt === "function") {
@@ -386,29 +421,7 @@ export function JobsHubBody({
             { text: "Cancel", style: "cancel" },
             {
               text: "Save",
-              onPress: (value?: string) => {
-                const next = value?.trim();
-                if (!next || next === job.title) return;
-                const previous = updateJobInCache(job.id, (chat) => ({
-                  ...chat,
-                  title: next,
-                }));
-                void renameChat(job.id, next)
-                  .then(() => {
-                    void queryClient.invalidateQueries({
-                      queryKey: queryKeys.jobs,
-                    });
-                  })
-                  .catch(() => {
-                    if (previous) {
-                      queryClient.setQueryData(queryKeys.jobs, previous);
-                    }
-                    Alert.alert(
-                      "Could not rename job",
-                      "Check your connection and try again.",
-                    );
-                  });
-              },
+              onPress: (value?: string) => saveName(job, value),
             },
           ],
           "plain-text",
@@ -416,9 +429,10 @@ export function JobsHubBody({
         );
         return;
       }
-      Alert.alert("Rename", "Renaming is available on iOS.");
+      setRenameTitle(job.title);
+      setRenameTarget(job);
     },
-    [queryClient, renameChat, updateJobInCache],
+    [saveName],
   );
 
   const actions = useMemo<JobsListActionHandlers>(
@@ -591,6 +605,19 @@ export function JobsHubBody({
         </>
       )}
 
+      {renameTarget && (
+        <SettingsEditSheet open title="Rename job" onClose={() => setRenameTarget(null)}>
+          <TextField autoFocus accessibilityLabel="Job title" value={renameTitle} onChangeText={setRenameTitle} />
+          <Button
+            label="Save"
+            disabled={!renameTitle.trim()}
+            onPress={() => {
+              saveName(renameTarget, renameTitle);
+              setRenameTarget(null);
+            }}
+          />
+        </SettingsEditSheet>
+      )}
       <ProjectPickerModal
         open={projectPickerOpen}
         description="Pick an existing project or create a new one to link this job."

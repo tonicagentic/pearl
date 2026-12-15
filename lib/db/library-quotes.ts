@@ -71,6 +71,7 @@ export async function listLibraryQuotesForChat(
 export async function createLibraryQuote(
   userId: string,
   input: {
+    readonly id?: string;
     readonly text: string;
     readonly chatId?: string | null;
     readonly messageId?: string | null;
@@ -105,15 +106,39 @@ export async function createLibraryQuote(
   const [row] = await db
     .insert(libraryQuote)
     .values({
+      id: input.id,
       userId,
       text,
       chatId,
       messageId,
     })
+    .onConflictDoNothing()
     .returning();
-  if (!row) throw new Error("Failed to save quote.");
+  if (row) return toDto(row, chatTitle);
 
-  return toDto(row, chatTitle);
+  // A retry after a lost response must not duplicate or revert an edited quote.
+  if (input.id) {
+    const [existing] = await db
+      .select({ quote: libraryQuote, chatTitle: chat.title })
+      .from(libraryQuote)
+      .leftJoin(chat, eq(libraryQuote.chatId, chat.id))
+      .where(and(eq(libraryQuote.id, input.id), eq(libraryQuote.userId, userId)));
+    if (existing) return toDto(existing.quote, existing.chatTitle);
+  }
+  throw new Error("Failed to save quote.");
+}
+
+export async function updateLibraryQuote(
+  userId: string,
+  quoteId: string,
+  text: string,
+): Promise<boolean> {
+  const [updated] = await db
+    .update(libraryQuote)
+    .set({ text: requireQuoteText(text) })
+    .where(and(eq(libraryQuote.id, quoteId), eq(libraryQuote.userId, userId)))
+    .returning({ id: libraryQuote.id });
+  return Boolean(updated);
 }
 
 export async function deleteLibraryQuote(

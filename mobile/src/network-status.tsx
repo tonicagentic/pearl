@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import * as Network from "expo-network";
+import { AppState } from "react-native";
 import { onlineManager } from "@tanstack/react-query";
 
 type NetworkStatusValue = {
@@ -34,7 +35,7 @@ export function NetworkStatusProvider({
 }: {
   readonly children: ReactNode;
 }) {
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(true);
   const [slowLink, setSlowLink] = useState(false);
 
   useEffect(() => {
@@ -47,26 +48,38 @@ export function NetworkStatusProvider({
         state.type === Network.NetworkStateType.CELLULAR;
       setSlowLink(!connected || cellular);
     };
-    void Network.getNetworkStateAsync()
-      .then((state) => {
-        if (cancelled) return;
-        apply(state);
-      })
-      .catch(() => {
-        // Keep the last known value when the probe fails.
-      });
+    const probe = () => void Network.getNetworkStateAsync()
+      .then(state => { if (!cancelled) apply(state); })
+      .catch(() => { /* keep the last radio state */ });
+    probe();
+    const foreground = AppState.addEventListener("change", state => {
+      if (state === "active") probe();
+    });
 
     const subscription = Network.addNetworkStateListener((state) => {
       apply(state);
     });
     return () => {
       cancelled = true;
+      foreground.remove();
       subscription.remove();
     };
   }, []);
 
   useEffect(() => {
     onlineManager.setOnline(!offline);
+    // A DNS failure can recover without a radio transition.
+    if (!offline) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== "active") return;
+      void Network.getNetworkStateAsync().then(state => {
+        if (state.isConnected && state.isInternetReachable !== false) {
+          setSlowLink(state.type === Network.NetworkStateType.CELLULAR);
+          setOffline(false);
+        }
+      }).catch(() => {});
+    }, 30_000);
+    return () => clearInterval(timer);
   }, [offline]);
 
   const reportNetworkFailure = useCallback(() => {

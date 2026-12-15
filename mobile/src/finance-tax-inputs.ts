@@ -109,5 +109,18 @@ export type InputChange = {
 };
 
 export async function saveTaxInputs({ year, revision }: TaxInputs, change: InputChange) {
+  // Amount parsing is also used outside React Native.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { financeReady, saveFinance } = require("./offline/finance") as typeof import("./offline/finance");
+  if (financeReady() && change.method !== "PATCH") {
+    const { path, method, values } = change;
+    const intent = path === "year-setup" ? "setup" : path === "activity" ? method === "DELETE" ? "removeIncome" : "income"
+      : path === "capital-gains" ? method === "DELETE" ? "removeGain" : "gain"
+        : path === "business-expenses" ? "expenses" : "review";
+    const id = "id" in values && typeof values.id === "string" ? values.id : undefined;
+    const creates = !id && (intent === "income" || intent === "gain");
+    saveFinance("tax.edit", { year, intent, values }, creates ? undefined : id ?? String(year), undefined, revision);
+    return;
+  }
   await request(change.path, change.method, { ...change.values, year, revision });
 }

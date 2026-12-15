@@ -10,6 +10,7 @@ import {
   wrapWikiDataKey,
 } from "@/lib/crypto/wiki";
 import { db } from "@/lib/db/client";
+import { workspaceCreateId } from "@/lib/db/workspace-create-id";
 import {
   user,
   wikiPage,
@@ -224,6 +225,7 @@ export async function listWikiPages(
 export async function getWikiPage(
   userId: string,
   pageId: string,
+  options?: { readonly includeDeleted?: boolean },
 ): Promise<WikiPageDto | null> {
   await requireNonAnonymousUser(userId);
   const dataKey = await getOrCreateWikiDataKey(userId);
@@ -232,7 +234,7 @@ export async function getWikiPage(
     .from(wikiPage)
     .where(and(eq(wikiPage.id, pageId), eq(wikiPage.userId, userId)))
     .limit(1);
-  if (!row || row.deletedAt) return null;
+  if (!row || (row.deletedAt && !options?.includeDeleted)) return null;
   return decryptPage(row, dataKey);
 }
 
@@ -264,6 +266,7 @@ export async function ensureWikiBootstrap(userId: string): Promise<{
 export async function createWikiPage(
   userId: string,
   input: {
+    readonly mutationId?: string;
     readonly title?: string;
     readonly markdown?: string;
     readonly parentId?: string | null;
@@ -308,7 +311,7 @@ export async function createWikiPage(
       ),
     );
 
-  const id = randomUUID();
+  const id = workspaceCreateId(userId, "wiki", input.mutationId) ?? randomUUID();
   const revisionId = randomUUID();
   const titleCiphertext = encryptWikiField(title, dataKey);
   const bodyCiphertext = encryptWikiField(markdown, dataKey);
@@ -317,7 +320,7 @@ export async function createWikiPage(
 
   // Two inserts: page then revision. neon-http cannot wrap them interactively;
   // page-without-revision is recoverable on next save. Creation is rare.
-  await db.insert(wikiPage).values({
+  const insertPage = db.insert(wikiPage).values({
     id,
     userId,
     parentId,
@@ -329,7 +332,10 @@ export async function createWikiPage(
     updatedAt: now,
   });
 
-  await db.insert(wikiPageRevision).values({
+  if (input.mutationId) await insertPage.onConflictDoNothing({ target: wikiPage.id });
+  else await insertPage;
+
+  const insertRevision = db.insert(wikiPageRevision).values({
     id: revisionId,
     pageId: id,
     userId,
@@ -339,6 +345,14 @@ export async function createWikiPage(
     actor,
     createdAt: now,
   });
+  if (input.mutationId) {
+    // Repair a missing initial revision if the first request stopped between inserts.
+    await insertRevision.onConflictDoNothing({ target: [wikiPageRevision.pageId, wikiPageRevision.version] });
+    const saved = await getWikiPage(userId, id);
+    if (!saved) throw new WikiError("Page already deleted.", 409);
+    return saved;
+  }
+  await insertRevision;
 
   return {
     id,
@@ -805,6 +819,7 @@ export async function restoreWikiRevision(
   userId: string,
   pageId: string,
   revisionId: string,
+  expectedVersion?: number,
 ): Promise<WikiPageDto> {
   await requireNonAnonymousUser(userId);
   const dataKey = await getOrCreateWikiDataKey(userId);
@@ -845,7 +860,7 @@ export async function restoreWikiRevision(
   const result = await saveWikiPage(userId, pageId, {
     title,
     markdown,
-    expectedVersion: page.version,
+    expectedVersion: expectedVersion ?? page.version,
     actor: "user",
     forceNewRevision: true,
   });

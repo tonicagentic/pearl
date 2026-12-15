@@ -22,7 +22,9 @@ export async function GET(request: Request, context: RouteContext) {
 
   try {
     const { id } = await context.params;
-    const page = await getWikiPage(viewer.id, id);
+    const page = await getWikiPage(viewer.id, id, {
+      includeDeleted: new URL(request.url).searchParams.get("trash") === "1",
+    });
     if (!page) {
       return NextResponse.json({ error: "Page not found." }, { status: 404 });
     }

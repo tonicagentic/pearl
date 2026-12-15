@@ -11,7 +11,7 @@ function notify() {
   for (const listener of listeners) listener();
 }
 
-/** Queue a message to auto-send on the next empty composer. */
+/** Prefill the next empty composer. The user must press Send. */
 export function setPendingSeedMessage(text: string): void {
   const trimmed = text.trim();
   pendingSeedMessage = trimmed.length > 0 ? trimmed : null;

@@ -9,6 +9,7 @@ import { incomeStatement, periodBounds } from "@/lib/finance/reports";
 import {
   listTransactions,
   resolveStatus,
+  transactionRevision,
   type TransactionListFilters,
 } from "@/lib/finance/transactions";
 import { isUpcomingTrip, plannedTotal } from "@/lib/finance/trips";
@@ -134,6 +135,10 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
   return {
     items: result.items.map((t) => ({
       id: t.id,
+      revision: transactionRevision(t),
+      manual: !t.plaidTxnId,
+      currency: t.account?.currency,
+      entityId: t.entityId,
       date: t.date.toISOString(),
       memo: t.memo,
       amount: t.amount,
@@ -152,6 +157,9 @@ export async function buildTransactionsPayload(opts?: TransactionListFilters) {
             code: t.category.code,
             slug: t.category.slug,
             groupName: t.category.group?.name ?? null,
+            groupId: t.category.group?.id,
+            groupKind: t.category.group?.kind,
+            groupSlug: t.category.group?.slug,
           }
         : null,
       contact: t.contact

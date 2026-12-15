@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
+import { saveFinance } from "@/src/offline/finance";
 
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -87,6 +89,8 @@ function Choices({ options, disabled, choose }: {
 
 function ReviewQueue({ accountId }: { accountId: string }) {
   const { offline } = useNetworkStatus();
+  const { ready, pending } = useFinanceState();
+  const local = useFinanceRegister(`accountId=${encodeURIComponent(accountId)}`);
   const client = useQueryClient();
   const [selected, setSelected] = useState(new Set<string>());
   const [busy, setBusy] = useState(false);
@@ -98,26 +102,32 @@ function ReviewQueue({ accountId }: { accountId: string }) {
   const categories = useQuery({ queryKey: queryKeys.financesCategories, queryFn: fetchFinanceCategories });
   const bills = useQuery({ queryKey: queryKeys.financesBills, queryFn: fetchFinanceBills });
   const queue = useInfiniteQuery({
+    enabled: !offline,
     queryKey: [...queryKeys.financesUncleared(accountId), "pages"],
     queryFn: ({ pageParam }) => fetchUncleared(accountId, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
   });
   useFocusEffect(useCallback(() => {
-    void client.refetchQueries({ queryKey: queryKeys.financesUncleared(accountId), stale: true });
-  }, [accountId, client]));
+    if (!offline) void client.refetchQueries({ queryKey: queryKeys.financesUncleared(accountId), stale: true });
+  }, [accountId, client, offline]));
   const items = useMemo(() => {
+    if (local) return local.items.filter(r => !r.pending && !r.reconciledAt).map((row): UnclearedItem => ({
+      ...row, amountLabel: row.amountLabel ?? String(row.amount),
+      category: row.category ? { ...row.category, slug: row.category.slug ?? "" } : null,
+    }));
     const byId = new Map<string, UnclearedItem>();
     for (const page of queue.data?.pages ?? []) {
       for (const row of page.items) byId.set(row.id, row);
     }
     return [...byId.values()];
-  }, [queue.data]);
+  }, [queue.data, local]);
   const groups = useMemo(() => groupByRule(items), [items]);
   const eligible = items.filter((row) => !blocker(row));
   const selectedIds = eligible.filter((i) => selected.has(i.id)).map((i) => i.id);
-  const total = queue.data?.pages[0]?.total ?? 0;
-  const blocked = offline || busy || queue.isFetching;
+  const total = local ? items.length : queue.data?.pages[0]?.total ?? 0;
+  const blocked = offline || pending || busy || queue.isFetching;
+  const manualBlocked = (offline && !ready) || busy || queue.isFetching;
   const queryError = queue.error || categories.error || bills.error;
   const categoryOptions = (categories.data?.groups ?? []).flatMap((g) =>
     g.categories.map((c) => ({ id: c.id, label: `${g.name} · ${c.name}` })),
@@ -129,8 +139,8 @@ function ReviewQueue({ accountId }: { accountId: string }) {
     })),
   ];
 
-  async function write(operation: () => Promise<string>) {
-    if (blocked) return;
+  async function write(operation: () => Promise<string>, manual = false) {
+    if (manual ? manualBlocked : blocked) return;
     setBusy(true);
     setMessage("");
     setSkipDetails("");
@@ -185,7 +195,7 @@ function ReviewQueue({ accountId }: { accountId: string }) {
       ) : null}
       {showSkipped && <Text variant="secondary">{skipDetails}</Text>}
       {(error || queryError) && <Text tone="destructive">{error || queryError?.message}</Text>}
-      {offline && <Text tone="muted">Offline. The review list may be incomplete. Reconnect to save changes.</Text>}
+      {(offline || pending) && <Text tone="muted">You can edit categories and bills. Connect and sync before marking entries reviewed.</Text>}
       {queryError && <Button label="Retry" variant="secondary" disabled={offline || busy} onPress={() => void invalidateFinanceQueries(client)} />}
       {(busy || (queue.isFetching && !queue.data)) && <ActivityIndicator />}
       {queue.data && items.length === 0 && !queue.error && !offline && <Text>No posted transactions awaiting review.</Text>}
@@ -241,14 +251,14 @@ function ReviewQueue({ accountId }: { accountId: string }) {
                     label={open === "category" ? "Hide categories" : row.category?.name ?? "Choose category"}
                     variant="secondary"
                     size="sm"
-                    disabled={blocked || !categories.data}
+                    disabled={manualBlocked || !categories.data}
                     onPress={() => setPicker(open === "category" ? null : { row: row.id, kind: "category" })}
                   />
                   <Button
                     label={open === "bill" ? "Hide bills" : row.bill?.name ?? "Link bill"}
                     variant="secondary"
                     size="sm"
-                    disabled={blocked || !bills.data}
+                    disabled={manualBlocked || !bills.data}
                     onPress={() => setPicker(open === "bill" ? null : { row: row.id, kind: "bill" })}
                   />
                 </View>
@@ -256,11 +266,13 @@ function ReviewQueue({ accountId }: { accountId: string }) {
                   <Choices
                     key={open}
                     options={open === "category" ? categoryOptions : billOptions}
-                    disabled={blocked}
+                    disabled={manualBlocked}
                     choose={(id) => void write(async () => {
-                      await patchFinanceTransaction(row.id, open === "category" ? { categoryId: id } : { billId: id || null });
+                      const fields = open === "category" ? { categoryId: id } : { billId: id || null };
+                      if (ready) saveFinance("transaction.patch", fields, row.id);
+                      else await patchFinanceTransaction(row.id, fields);
                       return open === "category" ? "Category saved." : id ? "Bill linked." : "Bill unlinked.";
-                    })}
+                    }, true)}
                   />
                 )}
               </View>
@@ -268,7 +280,7 @@ function ReviewQueue({ accountId }: { accountId: string }) {
           })}
         </View>
       ))}
-      {queue.hasNextPage && (
+      {!local && queue.hasNextPage && (
         <Button label={`Load more (${items.length} of ${total})`} variant="secondary" loading={queue.isFetchingNextPage} disabled={blocked} onPress={() => void queue.fetchNextPage()} />
       )}
     </View>

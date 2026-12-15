@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useProfileEditor } from "@/components/settings/use-profile-editor";
 
 import {
   SettingsButton,
@@ -15,73 +15,14 @@ import {
   parseMeasurements,
   type MeasurementParts,
 } from "@/src/profile-physical";
-import { useNetworkStatus } from "@/src/network-status";
-import {
-  isRetryableMutationError,
-  useOfflineSyncStatus,
-} from "@/src/offline-mutation-queue";
-import {
-  fetchProfile,
-  saveProfile,
-  type ProfileDto,
-  type ProfileFormInput,
-} from "@/src/profile-client";
-import { queryErrorMessage, queryKeys } from "@/src/query-client";
-
-const OFFLINE_SAVED_HINT = "Saved offline — will sync when online.";
-
-function mergeProfileCache(
-  current: ProfileDto | null | undefined,
-  patch: ProfileFormInput,
-): ProfileDto {
-  const base: ProfileDto = current ?? {
-    displayName: null,
-    birthdate: null,
-    ageYears: null,
-    nationality: null,
-    height: null,
-    eyeColor: null,
-    hairColor: null,
-    skinTone: null,
-    weight: null,
-    build: null,
-    gender: null,
-    measurements: null,
-    healthNotes: null,
-    primaryResidence: null,
-    additionalHomes: null,
-    planPreferences: null,
-    updatedAt: null,
-  };
-  return {
-    ...base,
-    ...patch,
-    updatedAt: new Date().toISOString(),
-  };
-}
 
 /**
  * Profile → Shop. Clothing sizes are stored on the same profile
  * measurements Pearl already uses for fit.
  */
 export function ShopScreen() {
-  const queryClient = useQueryClient();
-  const { offline } = useNetworkStatus();
-  const { enqueueMutation } = useOfflineSyncStatus();
-  const query = useQuery({
-    queryKey: queryKeys.profile,
-    queryFn: fetchProfile,
-  });
+  const { query, saving, savedHint, setSavedHint, save, loadError, error } = useProfileEditor();
   const [draft, setDraft] = useState<MeasurementParts | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [savedHint, setSavedHint] = useState<string | null>(null);
-
-  const loadError =
-    query.isError && query.data === undefined
-      ? queryErrorMessage(query.error, "Failed to load clothing sizes.")
-      : null;
-  const error = actionError ?? loadError;
 
   const baseForm = useMemo<MeasurementParts | null>(() => {
     if (query.data !== undefined) {
@@ -99,50 +40,10 @@ export function ShopScreen() {
 
   const onSave = () => {
     if (!form || saving) return;
-    setActionError(null);
-    setSavedHint(null);
-    const payload: ProfileFormInput = {
-      measurements: formatMeasurements(form) || null,
-    };
-    const previous = queryClient.getQueryData<ProfileDto | null>(
-      queryKeys.profile,
-    );
-    queryClient.setQueryData<ProfileDto | null>(queryKeys.profile, (current) =>
-      mergeProfileCache(current, payload),
-    );
-
-    if (offline) {
-      enqueueMutation({ kind: "profile:update", payload });
-      setDraft(null);
-      setSavedHint(OFFLINE_SAVED_HINT);
-      return;
-    }
-
-    setSaving(true);
-    void saveProfile(payload)
-      .then((dto) => {
-        queryClient.setQueryData(queryKeys.profile, dto);
-        setDraft(null);
-        setSavedHint("Saved.");
-      })
-      .catch((cause: unknown) => {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({ kind: "profile:update", payload });
-          setDraft(null);
-          setSavedHint(OFFLINE_SAVED_HINT);
-          return;
-        }
-        if (previous !== undefined) {
-          queryClient.setQueryData(queryKeys.profile, previous);
-        }
-        setActionError(
-          cause instanceof Error ? cause.message : "Could not save clothing sizes.",
-        );
-      })
-      .finally(() => setSaving(false));
+    void save({ measurements: formatMeasurements(form) || null }, () => setDraft(null));
   };
 
-  if (query.isError && query.data === undefined) {
+  if (loadError) {
     return (
       <SettingsForm>
         <ErrorState

@@ -56,6 +56,7 @@ export async function POST(
 
   const { id: projectId } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
+    readonly mutationId?: string;
     readonly body?: string;
   };
 
@@ -64,11 +65,12 @@ export async function POST(
       viewer.id,
       projectId,
       typeof body.body === "string" ? body.body : "",
+      body.mutationId,
     );
     if (!update) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
-    await bumpProjectUpdatedAt(viewer.id, projectId);
+    if (!update.parentVersions) await bumpProjectUpdatedAt(viewer.id, projectId);
     return NextResponse.json({ update });
   } catch (error) {
     return NextResponse.json(

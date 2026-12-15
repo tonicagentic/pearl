@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesPlanPanel } from "@/components/finances/finances-plan-panel";

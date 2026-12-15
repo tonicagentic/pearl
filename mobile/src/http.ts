@@ -80,6 +80,7 @@ export async function authedFetch(
   if (isAbsolute && !isAllowedAgentOrigin(url)) {
     throw new Error("Refused to send authenticated request to an untrusted origin.");
   }
+  const credential = getAuthCookie();
   const response = await fetch(url, {
     ...rest,
     headers: authHeaders(
@@ -91,6 +92,9 @@ export async function authedFetch(
     ),
     body: json !== undefined ? JSON.stringify(json) : body,
   });
+  // An in-flight download from a previous account must not invalidate the
+  // current session or be published under the newly unlocked account.
+  if (credential !== getAuthCookie()) throw new Error("Account changed.");
   if (!response.ok) {
     handleAuth(response);
   }

@@ -1,6 +1,13 @@
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { HttpError } from "./http";
 import { sessionInvalid } from "./session-store";
+import { financeId, financeReady, localFinanceQuery, saveFinance } from "./offline/finance";
+import { rowById } from "./offline/finance-book";
+import { onlineManager } from "@tanstack/react-query";
+
+function requireConnection() {
+  if (!onlineManager.isOnline()) throw new Error("Reconnect to continue.");
+}
 
 export type MonthSpendCategory = {
   categoryId: string | null;
@@ -55,6 +62,11 @@ export type MonthSpendSummary = {
 
 export type FinancesTransaction = {
   id: string;
+  revision?: string;
+  manual?: boolean;
+  localPending?: boolean;
+  entityId?: string;
+  currency?: string;
   plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
@@ -74,6 +86,9 @@ export type FinancesTransaction = {
     slug?: string;
     code?: string | null;
     groupName?: string | null;
+    groupId?: string;
+    groupSlug?: string;
+    groupKind?: string;
   } | null;
   contact?: { id: string; name: string; kind?: string } | null;
   merchant?: { id: string; name: string } | null;
@@ -139,6 +154,7 @@ export type FinancesTransactionsPayload = {
 
 export type FinanceAccount = {
   id: string;
+  source?: string;
   name: string;
   type: string;
   currency: string;
@@ -278,6 +294,10 @@ export async function createFinanceBill(input: {
   notes?: string | null;
   nextDate?: string | null;
 }) {
+  if (financeReady()) {
+    const { id } = saveFinance("bill.create", input);
+    return { ...localFinanceQuery(["finances-bills"]) as Awaited<ReturnType<typeof fetchFinanceBills>>, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/bills`, {
     method: "POST",
     headers: authHeaders(),
@@ -302,6 +322,10 @@ export async function patchFinanceBill(
     isActive?: boolean;
   },
 ) {
+  if (financeReady()) {
+    saveFinance("bill.patch", input, id);
+    return localFinanceQuery(["finances-bills"]) as Awaited<ReturnType<typeof fetchFinanceBills>>;
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/bills/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -432,6 +456,10 @@ export async function createMoneyGoal(input: {
   fundedAmount?: number;
   monthlySetAside?: number;
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("goal.create", input);
+    return { goals: book.plan!.goals, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/money-goals`, {
     method: "POST",
     headers: authHeaders(),
@@ -450,6 +478,10 @@ export async function patchMoneyGoal(
     monthlySetAside?: number;
   },
 ) {
+  if (financeReady()) {
+    const result = saveFinance("goal.patch", input, id);
+    return { goal: rowById(result.book.plan!.goals, result.id) };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/money-goals/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -474,6 +506,7 @@ export async function upsertFuturePlan(input: {
   monthlyContribution?: number;
   strategyKey?: string;
 }) {
+  if (financeReady()) return saveFinance("future.patch", input, "default").book.plan!.future;
   const response = await fetch(`${AGENT_URL}/api/v1/future`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -490,35 +523,7 @@ export async function fetchFinancesTransactions(
     { headers: authHeaders() },
   );
   const payload = await readJson<{
-    items?: Array<{
-      id: string;
-      date: string;
-      memo: string | null;
-      amount: number | string;
-      amountLabel?: string;
-      type: string;
-      balanceAfter?: number;
-      balanceAfterLabel?: string;
-      why?: string | null;
-      pending?: boolean;
-      reconciledAt?: string | null;
-      status?: FinancesTransaction["status"];
-      account?: { id: string; name: string; type: string } | null;
-      category?: {
-        id: string;
-        name: string;
-        slug?: string;
-        code?: string | null;
-        groupName?: string | null;
-      } | null;
-      contact?: { id: string; name: string; kind?: string } | null;
-      merchant?: { id: string; name: string } | null;
-      counterpartyAccount?: {
-        id: string;
-        name: string;
-        type: string;
-      } | null;
-    }>;
+    items?: FinancesTransaction[];
     nextCursor?: string | null;
     hasMore?: boolean;
     filterOptions?: FinancesTransactionsPayload["filterOptions"];
@@ -526,9 +531,7 @@ export async function fetchFinancesTransactions(
 
   return {
     items: (payload.items ?? []).map((row) => ({
-      id: row.id,
-      date: row.date,
-      memo: row.memo,
+      ...row,
       amount: Number(row.amount),
       amountLabel: row.amountLabel,
       type: row.type,
@@ -563,7 +566,23 @@ export async function patchFinanceTransaction(
     counterpartyAccountId?: string | null;
     reconcile?: boolean;
   },
+  original?: FinancesTransaction,
 ) {
+  if (input.reconcile !== undefined) {
+    throw new HttpError("Confirm this review again while connected.", 409, null);
+  }
+  if (financeReady() && original) {
+    return { item: saveFinance("transaction.patch", input, id, original).row! };
+  }
+  return sendTransactionPatch(id, input);
+}
+
+export function reviewFinanceTransaction(id: string, reconcile: boolean) {
+  requireConnection();
+  return sendTransactionPatch(id, { reconcile });
+}
+
+async function sendTransactionPatch(id: string, input: object) {
   const response = await fetch(`${AGENT_URL}/api/v1/transactions/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -584,6 +603,10 @@ export async function createFinanceContact(input: {
   kind?: string;
   notes?: string | null;
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("contact.create", input);
+    return { contacts: book.contacts, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts`, {
     method: "POST",
     headers: authHeaders(),
@@ -596,6 +619,7 @@ export async function patchFinanceContact(
   id: string,
   input: { name?: string; kind?: string; notes?: string | null },
 ) {
+  if (financeReady()) return { contacts: saveFinance("contact.patch", input, id).book.contacts };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -605,6 +629,7 @@ export async function patchFinanceContact(
 }
 
 export async function deleteFinanceContact(id: string) {
+  if (financeReady()) return { contacts: saveFinance("contact.delete", {}, id).book.contacts };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/contacts/${id}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -625,6 +650,10 @@ export async function createFinanceMerchant(input: {
   defaultCategoryId?: string | null;
   keys?: string[];
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("merchant.create", input);
+    return { merchants: book.merchants, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants`, {
     method: "POST",
     headers: authHeaders(),
@@ -644,6 +673,7 @@ export async function patchFinanceMerchant(
     keys?: string[];
   },
 ) {
+  if (financeReady()) return { merchants: saveFinance("merchant.patch", input, id).book.merchants };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -653,6 +683,7 @@ export async function patchFinanceMerchant(
 }
 
 export async function deleteFinanceMerchant(id: string) {
+  if (financeReady()) return { merchants: saveFinance("merchant.delete", {}, id).book.merchants };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/merchants/${id}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -677,6 +708,10 @@ export async function createFinanceBankRule(input: {
   why?: string | null;
   enabled?: boolean;
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("rule.create", input);
+    return { rules: book.rules, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules`, {
     method: "POST",
     headers: authHeaders(),
@@ -699,6 +734,7 @@ export async function patchFinanceBankRule(
     sortOrder?: number;
   },
 ) {
+  if (financeReady()) return { rules: saveFinance("rule.patch", input, id).book.rules };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -708,6 +744,7 @@ export async function patchFinanceBankRule(
 }
 
 export async function deleteFinanceBankRule(id: string) {
+  if (financeReady()) return { rules: saveFinance("rule.delete", {}, id).book.rules };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules/${id}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -716,6 +753,7 @@ export async function deleteFinanceBankRule(id: string) {
 }
 
 export async function reorderFinanceBankRules(orderedIds: string[]) {
+  if (financeReady()) return { rules: saveFinance("rules.reorder", { orderedIds }, "all").book.rules };
   const response = await fetch(`${AGENT_URL}/api/v1/finances/bank-rules`, {
     method: "POST",
     headers: authHeaders(),
@@ -752,6 +790,10 @@ export async function createFinanceEntity(input: {
   ownerId?: string | null;
   percent?: number;
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("entity.create", input);
+    return { ...book.entities, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/entities`, {
     method: "POST",
     headers: authHeaders(),
@@ -773,6 +815,7 @@ export async function patchFinanceEntity(
     notes?: string | null;
   },
 ) {
+  if (financeReady()) return saveFinance("entity.patch", input, id).book.entities;
   const response = await fetch(`${AGENT_URL}/api/v1/entities/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -797,6 +840,10 @@ export async function createFinanceCategory(input: {
   name: string;
   groupId: string;
 }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("category.create", input);
+    return { groups: book.groups, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/categories`, {
     method: "POST",
     headers: authHeaders(),
@@ -809,6 +856,7 @@ export async function patchFinanceCategory(
   id: string,
   input: { name?: string; isArchived?: boolean },
 ) {
+  if (financeReady()) return { groups: saveFinance("category.patch", input, id).book.groups };
   const response = await fetch(`${AGENT_URL}/api/v1/categories/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -818,6 +866,10 @@ export async function patchFinanceCategory(
 }
 
 export async function createFinanceCategoryGroup(input: { name: string }) {
+  if (financeReady()) {
+    const { book, id } = saveFinance("group.create", input);
+    return { groups: book.groups, createdId: id };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/categories/groups`, {
     method: "POST",
     headers: authHeaders(),
@@ -830,6 +882,7 @@ export async function patchFinanceCategoryGroup(
   id: string,
   input: { name?: string; code?: string | null },
 ) {
+  if (financeReady()) return { groups: saveFinance("group.patch", input, id).book.groups };
   const response = await fetch(`${AGENT_URL}/api/v1/categories/groups/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -870,6 +923,7 @@ export async function fetchUncleared(accountId: string, cursor?: string | null) 
 }
 
 export async function runFinanceClassify() {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/finances/run-classify`, {
     method: "POST",
     headers: authHeaders(),
@@ -889,6 +943,7 @@ export async function reconcileFinanceAccount(
   accountId: string,
   transactionIds: string[],
 ) {
+  requireConnection();
   const response = await fetch(
     `${AGENT_URL}/api/v1/accounts/${accountId}/reconcile`,
     {
@@ -906,6 +961,7 @@ export async function reconcileFinanceAccount(
 }
 
 export async function createPlaidLinkToken(plaidItemId?: string) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/link-token`, {
     method: "POST",
     headers: authHeaders(),
@@ -926,6 +982,7 @@ export async function exchangePlaidToken(input: {
   plaidItemId?: string;
   relinkAccountId?: string;
 }) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/exchange`, {
     method: "POST",
     headers: authHeaders(),
@@ -940,6 +997,7 @@ export async function exchangePlaidToken(input: {
 }
 
 export async function sandboxLinkFinanceBank(entityId: string) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/sandbox-link`, {
     method: "POST",
     headers: authHeaders(),
@@ -953,6 +1011,7 @@ export async function sandboxLinkFinanceBank(entityId: string) {
 }
 
 export async function syncFinancePlaidItem(id: string, allowRefresh = true) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/items/${id}/sync`, {
     method: "POST",
     headers: authHeaders(),
@@ -966,6 +1025,7 @@ export async function syncAllPlaidFeeds(opts?: {
   allowRefresh?: boolean;
   forceRefresh?: boolean;
 }) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/sync-all`, {
     method: "POST",
     headers: authHeaders(),
@@ -984,6 +1044,7 @@ export async function syncAllPlaidFeeds(opts?: {
 }
 
 export async function removeFinancePlaidItem(id: string) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/plaid/items/${id}`, {
     method: "DELETE",
     headers: authHeaders(),
@@ -1018,6 +1079,11 @@ export async function fetchTaxProfile() {
 }
 
 export async function putTaxProfile(input: Record<string, unknown>) {
+  if (financeReady() && !("ssn" in input || "spouseSsn" in input || "clearSsn" in input || "clearSpouseSsn" in input)) {
+    saveFinance("profile.patch", input, "default");
+    return { ok: true };
+  }
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/tax/profile`, {
     method: "PUT",
     headers: authHeaders(),
@@ -1071,6 +1137,7 @@ export async function fetchFinanceHomes() {
 }
 
 export async function fetchFinanceHome(id: string) {
+  id = financeId(id);
   const response = await fetch(`${AGENT_URL}/api/v1/homes/${id}`, {
     headers: authHeaders(),
   });
@@ -1078,6 +1145,10 @@ export async function fetchFinanceHome(id: string) {
 }
 
 export async function createFinanceHome(input: Record<string, unknown>) {
+  if (financeReady()) {
+    const { id, book } = saveFinance("home.create", input);
+    return book.home[id];
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/homes`, {
     method: "POST",
     headers: authHeaders(),
@@ -1090,6 +1161,10 @@ export async function patchFinanceHome(
   id: string,
   input: Record<string, unknown>,
 ) {
+  if (financeReady()) {
+    const result = saveFinance("home.patch", input, id);
+    return result.book.home[result.id];
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/homes/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -1103,6 +1178,10 @@ export async function patchFinanceHomeLine(
   lineId: string,
   input: Record<string, unknown>,
 ) {
+  if (financeReady()) {
+    const key = financeId(homeId);
+    return saveFinance("line.patch", { ...input, homeId: key }, lineId).book.home[key];
+  }
   const response = await fetch(
     `${AGENT_URL}/api/v1/homes/${homeId}/lines/${lineId}`,
     {
@@ -1148,6 +1227,7 @@ export async function fetchFinanceVehicles() {
 }
 
 export async function fetchFinanceVehicle(id: string) {
+  id = financeId(id);
   const response = await fetch(`${AGENT_URL}/api/v1/vehicles/${id}`, {
     headers: authHeaders(),
   });
@@ -1155,6 +1235,10 @@ export async function fetchFinanceVehicle(id: string) {
 }
 
 export async function createFinanceVehicle(input: Record<string, unknown>) {
+  if (financeReady()) {
+    const { id, book } = saveFinance("vehicle.create", input);
+    return book.vehicle[id];
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/vehicles`, {
     method: "POST",
     headers: authHeaders(),
@@ -1167,6 +1251,10 @@ export async function patchFinanceVehicle(
   id: string,
   input: Record<string, unknown>,
 ) {
+  if (financeReady()) {
+    const result = saveFinance("vehicle.patch", input, id);
+    return result.book.vehicle[result.id];
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/vehicles/${id}`, {
     method: "PATCH",
     headers: authHeaders(),
@@ -1202,6 +1290,10 @@ export async function fetchFinanceHealth(year?: number) {
 }
 
 export async function createFinanceHealthPlan(input: Record<string, unknown>) {
+  if (financeReady()) {
+    const { id, book } = saveFinance("health.create", input);
+    return { plan: rowById(book.health!.plans, id) };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/health/plans`, {
     method: "POST",
     headers: authHeaders(),
@@ -1214,6 +1306,10 @@ export async function patchFinanceHealthPlan(
   id: string,
   input: Record<string, unknown>,
 ) {
+  if (financeReady()) {
+    const result = saveFinance("health.patch", input, id);
+    return { plan: rowById(result.book.health!.plans, result.id) };
+  }
   const response = await fetch(`${AGENT_URL}/api/v1/health/plans/${id}`, {
     method: "PATCH",
     headers: authHeaders(),

@@ -48,6 +48,7 @@ export async function POST(request: Request) {
   }
 
   const body = (await request.json().catch(() => ({}))) as {
+    readonly mutationId?: string;
     readonly title?: string;
     readonly markdown?: string;
     readonly parentId?: string | null;
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
 
   try {
     const page = await createWikiPage(viewer.id, {
+      mutationId: body.mutationId,
       title: typeof body.title === "string" ? body.title : undefined,
       markdown: typeof body.markdown === "string" ? body.markdown : undefined,
       parentId: body.parentId === undefined ? null : body.parentId,

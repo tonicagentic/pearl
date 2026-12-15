@@ -5,7 +5,8 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { useCSSVariable } from "uniwind";
 
@@ -65,10 +66,10 @@ export function FinancesAccountsPanel({
 
   useFocusEffect(
     useCallback(() => {
-      if (categoriesStaleRef.current) {
+      if (!offline && categoriesStaleRef.current) {
         void refetchCategories();
       }
-    }, [refetchCategories]),
+    }, [offline, refetchCategories]),
   );
 
   const groups = categoriesQuery.data?.groups ?? [];
@@ -102,6 +103,7 @@ export function FinancesAccountsPanel({
           />
           <Button
             label="Add group"
+            disabled={!categoriesQuery.data}
             loading={busy === "group"}
             onPress={() => {
               const name = newGroupName.trim();

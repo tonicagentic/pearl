@@ -906,9 +906,11 @@ export async function markChatPendingMessage({
 export async function clearChatPendingMessage({
   chatId,
   userId,
+  expectedMessage,
 }: {
   readonly chatId: string;
   readonly userId: string;
+  readonly expectedMessage?: string;
 }) {
   await db
     .update(chat)
@@ -916,7 +918,11 @@ export async function clearChatPendingMessage({
       pendingUserMessage: null,
       pendingUserMessageCreatedAt: null,
     })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
+    .where(and(
+      eq(chat.id, chatId),
+      eq(chat.userId, userId),
+      expectedMessage === undefined ? undefined : eq(chat.pendingUserMessage, expectedMessage.trim()),
+    ));
 }
 
 export async function skipChatAuthorization({

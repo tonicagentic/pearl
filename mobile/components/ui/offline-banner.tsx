@@ -1,9 +1,23 @@
-import { Pressable, View } from "react-native";
+import { useState } from "react";
+import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
 
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useNetworkStatus } from "@/src/network-status";
 import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+
+function describeChange(value: unknown): string {
+  if (value == null) return "Cleared";
+  if (typeof value !== "object") return String(value);
+  if (Array.isArray(value)) return value.map(describeChange).join("\n");
+  return Object.entries(value)
+    .filter(([key]) => !["version", "expectedVersion", "mutationId", "original"].includes(key))
+    .map(([key, field]) => {
+      const label = key.replace(/([A-Z])/g, " $1").replace(/^./, letter => letter.toUpperCase());
+      if (key === "markdown") return describeChange(field);
+      return `${label}: ${describeChange(field)}`;
+    }).join("\n");
+}
 
 /** Neutral offline + queued-sync status banner — one per surface, never noisy. */
 export function OfflineBanner({
@@ -14,10 +28,51 @@ export function OfflineBanner({
   readonly className?: string;
 }) {
   const { offline } = useNetworkStatus();
-  const { pendingCount, syncing, lastSyncError, flushNow } =
+  const { pendingCount, syncing, lastSyncError, flushNow, progress, failures, resolve } =
     useOfflineSyncStatus();
+  const [review, setReview] = useState(false);
+  const failed = failures?.[0];
+  if (failed) {
+    const close = () => setReview(false);
+    const choose = (choice: "retry" | "discard" | "overwrite") => {
+      close();
+      resolve(failed.queueId, choice);
+    };
+    const op = failed.op;
+    const remote = failed.failure?.remote;
+    return (
+      <Pressable accessibilityRole="button" onPress={() => setReview(true)} className="px-5 py-2">
+        <Text variant="caption" tone="destructive">
+          {failures.length} {failures.length === 1 ? "change needs" : "changes need"} review. Tap to resolve.
+        </Text>
+        <Modal visible={review} presentationStyle="pageSheet" onRequestClose={close}>
+          <View className="flex-1 gap-4 bg-background px-6 pb-10 pt-6">
+            <Pressable onPress={close} accessibilityRole="button"><Text>Close</Text></Pressable>
+            <Text>{failed.failure?.message}</Text>
+            <ScrollView className="flex-1">
+              <Text variant="secondary">Your saved change</Text>
+              <Text selectable>{describeChange("payload" in op ? op.payload : op)}</Text>
+              {remote != null && <>
+                <Text variant="secondary">Server version</Text>
+                <Text selectable>{describeChange(remote)}</Text>
+              </>}
+            </ScrollView>
+            <Pressable accessibilityRole="button" onPress={() => choose("retry")}><Text>Retry sync</Text></Pressable>
+            {op.kind.endsWith(":update") && remote != null && (
+              <Pressable accessibilityRole="button" onPress={() => Alert.alert("Replace the server version?", "This will apply your changes to the version shown above.", [
+                {text:"Cancel",style:"cancel"}, {text:"Replace",style:"destructive",onPress:()=>choose("overwrite")},
+              ])}><Text>Use my version</Text></Pressable>
+            )}
+            <Pressable accessibilityRole="button" onPress={() => Alert.alert("Discard this change?", "Your local edit will no longer sync. This cannot be undone.", [
+              {text:"Cancel",style:"cancel"}, {text:"Discard",style:"destructive",onPress:()=>choose("discard")},
+            ])}><Text tone="destructive">Discard local change</Text></Pressable>
+          </View>
+        </Modal>
+      </Pressable>
+    );
+  }
 
-  if (!offline && !syncing && pendingCount === 0 && !lastSyncError) {
+  if (!offline && !syncing && pendingCount === 0 && !lastSyncError && !progress) {
     return null;
   }
 
@@ -29,9 +84,11 @@ export function OfflineBanner({
     message =
       pendingCount > 0
         ? `You're offline · ${pendingCount} change${pendingCount === 1 ? "" : "s"} waiting to sync.`
-        : "You're offline. Showing what was last saved.";
-  } else if (syncing || pendingCount > 0) {
+        : "You’re offline. Changes will sync when you reconnect.";
+  } else if (syncing || (pendingCount > 0 && !lastSyncError)) {
     message = `Syncing ${pendingCount} change${pendingCount === 1 ? "" : "s"}…`;
+  } else if (!lastSyncError && progress) {
+    message = progress;
   } else {
     message = `${lastSyncError} Tap to retry.`;
     tone = "destructive";

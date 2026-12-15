@@ -49,21 +49,11 @@ import {
   useKeyboardHandler,
 } from "@/src/keyboard-controller";
 import { useNetworkStatus } from "@/src/network-status";
-import {
-  deleteNoteRequest,
-  fetchNote,
-  updateNoteRequest,
-  type NoteDto,
-  type NoteSummaryDto,
-} from "@/src/notes-client";
-import {
-  defaultNoteTitle,
-  notePreviewFromMarkdown,
-} from "@/src/note-title";
-import {
-  isRetryableMutationError,
-  useOfflineSyncStatus,
-} from "@/src/offline-mutation-queue";
+import type { NoteDto } from "@/src/notes-client";
+import { defaultNoteTitle } from "@/src/note-title";
+import { isTempId, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+import { readNote } from "@/src/offline/workspace";
+import { cacheNote, deleteNote, useWorkspaceId, writeLocal } from "@/src/offline/workspace-cache";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 
 const SAVE_DEBOUNCE_MS = 800;
@@ -89,7 +79,7 @@ function formatNoteDate(iso: string): string {
 
 /** Canonical note editor — loads by noteId via GET /api/notes/[id]. */
 export function NoteEditorScreen({
-  noteId,
+  noteId: routeId,
 }: {
   readonly noteId: string;
 }) {
@@ -105,118 +95,50 @@ export function NoteEditorScreen({
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const offlineRef = useRef(offline);
-  useEffect(() => {
-    offlineRef.current = offline;
-  }, [offline]);
+  const noteId = useWorkspaceId(routeId);
   const insets = useSafeAreaInsets();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
-  const cachedSummary = useMemo(
-    () =>
-      queryClient
-        .getQueryData<readonly NoteSummaryDto[]>(queryKeys.notes)
-        ?.find((item) => item.id === noteId) ?? null,
-    [noteId, queryClient],
-  );
-
-  const [title, setTitle] = useState(() => cachedSummary?.title ?? "");
-  const [markdown, setMarkdown] = useState("");
+  const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [styleState, setStyleState] = useState<StyleState | null>(null);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [hydratedId, setHydratedId] = useState<string | null>(null);
+  const [editorEpoch, setEditorEpoch] = useState(0);
 
   const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
   const plainBodyRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
   const titleRef = useRef(title);
-  const markdownRef = useRef(markdown);
+  const markdownRef = useRef("");
   const keyboardHeight = useSharedValue(0);
   const accessoryPad = useSharedValue(0);
   const measuredAccessoryHeightRef = useRef(ACCESSORY_BAR_FALLBACK_HEIGHT);
 
   const noteQuery = useQuery({
     queryKey: queryKeys.note(noteId),
-    queryFn: () => fetchNote(noteId),
+    queryFn: ({ signal }) => readNote(queryClient, noteId, signal),
+    enabled: !offline && !isTempId(noteId),
     staleTime: 60_000,
-    placeholderData: () => {
-      const summary = queryClient
-        .getQueryData<readonly NoteSummaryDto[]>(queryKeys.notes)
-        ?.find((item) => item.id === noteId);
-      if (!summary) return undefined;
-      return {
-        id: summary.id,
-        projectId: summary.projectId,
-        projectName: summary.projectName,
-        goalId: summary.goalId,
-        title: summary.title,
-        markdown: "",
-        createdAt: summary.updatedAt,
-        updatedAt: summary.updatedAt,
-      } satisfies NoteDto;
-    },
   });
-
-  const note = noteQuery.data ?? null;
-  const isPlaceholder = noteQuery.isPlaceholderData;
-
-  useEffect(() => {
-    noteRef.current = isPlaceholder ? null : note;
-  }, [isPlaceholder, note]);
-  useEffect(() => {
-    titleRef.current = title;
-  }, [title]);
-  useEffect(() => {
-    markdownRef.current = markdown;
-  }, [markdown]);
+  const note = typeof noteQuery.data?.markdown === "string" ? noteQuery.data : null;
 
   useEffect(() => {
     if (!note) return;
-    if (isPlaceholder) {
-      if (hydratedId !== note.id && !titleRef.current) {
-        setTitle(note.title);
-        titleRef.current = note.title;
-      }
-      return;
-    }
-    if (hydratedId === note.id) return;
-    setTitle(note.title);
-    setMarkdown(note.markdown);
+    const prior = noteRef.current;
+    const dirty = prior && ((titleRef.current.trim() || prior.title) !== prior.title ||
+      markdownRef.current !== prior.markdown);
+    if (dirty) return;
+    if (prior && prior.markdown !== note.markdown) setEditorEpoch((value) => value + 1);
+    noteRef.current = note;
     titleRef.current = note.title;
     markdownRef.current = note.markdown;
-    noteRef.current = note;
-    setHydratedId(note.id);
+    setTitle(note.title);
     setError(null);
-  }, [hydratedId, isPlaceholder, note]);
-
-  const patchNoteCaches = useCallback(
-    (row: NoteDto) => {
-      queryClient.setQueryData(queryKeys.note(row.id), row);
-      queryClient.setQueryData<readonly NoteSummaryDto[]>(
-        queryKeys.notes,
-        (current) => {
-          if (!current) return current;
-          const summary: NoteSummaryDto = {
-            id: row.id,
-            projectId: row.projectId,
-            projectName: row.projectName,
-            goalId: row.goalId,
-            title: row.title,
-            preview: notePreviewFromMarkdown(row.markdown),
-            updatedAt: row.updatedAt,
-          };
-          const without = current.filter((item) => item.id !== row.id);
-          return [summary, ...without];
-        },
-      );
-    },
-    [queryClient],
-  );
+  }, [note]);
 
   const isNoteDirty = useCallback(() => {
     const current = noteRef.current;
@@ -235,7 +157,7 @@ export function NoteEditorScreen({
     cancelPending: cancelPendingSave,
     hasPendingTimer,
   } = useAutosaveDocument({
-    documentKey: noteId,
+    documentKey: routeId,
     debounceMs: SAVE_DEBOUNCE_MS,
     isDirty: isNoteDirty,
     onSave: async ({ isCurrent }) => {
@@ -246,106 +168,19 @@ export function NoteEditorScreen({
         noteRef.current?.title ||
         defaultNoteTitle();
       const sentMarkdown = markdownRef.current;
-      const optimisticRow: NoteDto = {
-        ...current,
-        title: sentTitle,
-        markdown: sentMarkdown,
-        updatedAt: new Date().toISOString(),
-      };
-      noteRef.current = optimisticRow;
-      patchNoteCaches(optimisticRow);
-
-      if (isCurrent()) setError(null);
-
-      if (offlineRef.current) {
-        enqueueMutation({
-          kind: "note:update",
-          id: noteId,
-          payload: { title: sentTitle, markdown: sentMarkdown },
-        });
-        return true;
-      }
-
+      const row = { ...current, id: noteId, title: sentTitle, markdown: sentMarkdown, updatedAt: new Date().toISOString() };
       try {
-        const row = await updateNoteRequest(noteId, {
-          title: sentTitle,
-          markdown: sentMarkdown,
+        writeLocal(() => {
+          enqueueMutation({ kind: "note:update", id: noteId, payload: { title: sentTitle, markdown: sentMarkdown } });
+          cacheNote(queryClient, row);
         });
-        if (isCurrent()) {
-          noteRef.current = row;
-          if (
-            (titleRef.current.trim() ||
-              noteRef.current?.title ||
-              defaultNoteTitle()) === sentTitle &&
-            markdownRef.current === sentMarkdown
-          ) {
-            setTitle(row.title);
-            setMarkdown(row.markdown);
-            titleRef.current = row.title;
-            markdownRef.current = row.markdown;
-          }
-          patchNoteCaches(row);
-        }
+        noteRef.current = row;
+        if (isCurrent()) setError(null);
         return true;
       } catch (cause) {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({
-            kind: "note:update",
-            id: noteId,
-            payload: { title: sentTitle, markdown: sentMarkdown },
-          });
-          return true;
-        }
-        if (isCurrent()) {
-          noteRef.current = current;
-          patchNoteCaches(current);
-          setError(
-            cause instanceof Error ? cause.message : "Could not save document.",
-          );
-        }
+        if (isCurrent()) setError(cause instanceof Error ? cause.message : "Could not save document.");
         return false;
       }
-    },
-    onUnmountSave: () => {
-      const current = noteRef.current;
-      if (!current) return;
-      const sentTitle =
-        titleRef.current.trim() ||
-        noteRef.current?.title ||
-        defaultNoteTitle();
-      const sentMarkdown = markdownRef.current;
-      const optimisticRow: NoteDto = {
-        ...current,
-        title: sentTitle,
-        markdown: sentMarkdown,
-        updatedAt: new Date().toISOString(),
-      };
-      patchNoteCaches(optimisticRow);
-      if (offlineRef.current) {
-        enqueueMutation({
-          kind: "note:update",
-          id: noteId,
-          payload: { title: sentTitle, markdown: sentMarkdown },
-        });
-        return;
-      }
-      void updateNoteRequest(noteId, {
-        title: sentTitle,
-        markdown: sentMarkdown,
-      })
-        .then((row) => {
-          queryClient.setQueryData(queryKeys.note(row.id), row);
-          void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-        })
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            enqueueMutation({
-              kind: "note:update",
-              id: noteId,
-              payload: { title: sentTitle, markdown: sentMarkdown },
-            });
-          }
-        });
     },
   });
 
@@ -377,8 +212,8 @@ export function NoteEditorScreen({
       if (!dirty) return;
 
       event.preventDefault();
-      void flushPendingSave().finally(() => {
-        nav.dispatch(event.data.action);
+      void flushPendingSave().then((saved) => {
+        if (saved) nav.dispatch(event.data.action);
       });
     });
     return unsub;
@@ -390,7 +225,7 @@ export function NoteEditorScreen({
 
   const applyKeyboardHeight = useCallback(
     (height: number) => {
-      keyboardHeight.value = Math.max(0, height);
+      keyboardHeight.set(Math.max(0, height));
       syncKeyboardOpen(height > 0);
     },
     [keyboardHeight, syncKeyboardOpen],
@@ -400,21 +235,21 @@ export function NoteEditorScreen({
     onStart: (event) => {
       "worklet";
       const height = Math.max(0, event.height);
-      keyboardHeight.value = height;
+      keyboardHeight.set(height);
       runOnJS(syncKeyboardOpen)(height > 0);
     },
     onMove: (event) => {
       "worklet";
-      keyboardHeight.value = Math.max(0, event.height);
+      keyboardHeight.set(Math.max(0, event.height));
     },
     onInteractive: (event) => {
       "worklet";
-      keyboardHeight.value = Math.max(0, event.height);
+      keyboardHeight.set(Math.max(0, event.height));
     },
     onEnd: (event) => {
       "worklet";
       const height = Math.max(0, event.height);
-      keyboardHeight.value = height;
+      keyboardHeight.set(height);
       runOnJS(syncKeyboardOpen)(height > 0);
     },
   });
@@ -446,9 +281,9 @@ export function NoteEditorScreen({
     showAccessory && ENRICHED_NATIVE && bodyFocused;
 
   useEffect(() => {
-    accessoryPad.value = showAccessory
+    accessoryPad.set(showAccessory
       ? measuredAccessoryHeightRef.current
-      : 0;
+      : 0);
   }, [accessoryPad, showAccessory, showFormatBar]);
 
   const onAccessoryLayout = useCallback(
@@ -457,7 +292,7 @@ export function NoteEditorScreen({
       if (height <= 0) return;
       measuredAccessoryHeightRef.current = height;
       if (showAccessory) {
-        accessoryPad.value = height;
+        accessoryPad.set(height);
       }
     },
     [accessoryPad, showAccessory],
@@ -504,7 +339,6 @@ export function NoteEditorScreen({
 
   const onChangeMarkdown = useCallback(
     (next: string) => {
-      setMarkdown(next);
       markdownRef.current = next;
       scheduleSave();
     },
@@ -522,31 +356,15 @@ export function NoteEditorScreen({
           style: "destructive",
           onPress: () => {
             cancelPendingSave();
-            void deleteNoteRequest(noteId)
-              .then(() => {
-                queryClient.removeQueries({ queryKey: queryKeys.note(noteId) });
-                queryClient.setQueryData<readonly NoteSummaryDto[]>(
-                  queryKeys.notes,
-                  (current) =>
-                    current
-                      ? current.filter((item) => item.id !== noteId)
-                      : current,
-                );
-                if (router.canGoBack()) router.back();
-                else router.replace("/library?kind=notes");
-              })
-              .catch((cause) => {
-                setError(
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not delete document.",
-                );
-              });
+            deleteNote(queryClient, enqueueMutation, noteId);
+            noteRef.current = null;
+            if (router.canGoBack()) router.back();
+            else router.replace("/library?kind=notes");
           },
         },
       ],
     );
-  }, [noteId, queryClient]);
+  }, [cancelPendingSave, enqueueMutation, note?.title, noteId, queryClient]);
 
   const shareNote = useCallback(() => {
     const shareTitle =
@@ -554,7 +372,7 @@ export function NoteEditorScreen({
     const body = markdownRef.current.trim();
     const message = body ? `${shareTitle}\n\n${body}` : shareTitle;
     void Share.share({ message, title: shareTitle }).catch(() => {});
-  }, []);
+  }, [note?.title]);
 
   const headerActions = useMemo((): readonly ScreenChromeAction[] => {
     const actions: ScreenChromeAction[] = [
@@ -581,13 +399,13 @@ export function NoteEditorScreen({
       },
     ];
     if (keyboardOpen && (titleFocused || bodyFocused)) {
-      actions.push({
+      return [...actions, {
         label: "Done",
         systemImage: "checkmark",
         icon: CheckIcon,
         onPress: dismissEditorKeyboard,
         separateBackground: true,
-      });
+      }];
     }
     return actions;
   }, [
@@ -615,7 +433,7 @@ export function NoteEditorScreen({
     else router.replace("/library?kind=notes");
   }, [returnTo]);
 
-  if (!note || (offline && isPlaceholder)) {
+  if (!note) {
     return (
       <ScreenChrome
         title="Document"
@@ -693,7 +511,6 @@ export function NoteEditorScreen({
                 />
                 <TextInput
                   accessibilityLabel="Document title"
-                  editable={!isPlaceholder}
                   blurOnSubmit={false}
                   className="min-h-10 flex-1 text-foreground text-[28px] font-bold leading-9"
                   onBlur={() => {
@@ -737,16 +554,13 @@ export function NoteEditorScreen({
             </View>
           </View>
 
-          {isPlaceholder ? (
-            <LoadingCenter />
-          ) : (
             <Pressable
               accessibilityLabel="Document body"
               className="min-h-0 flex-1"
               onPress={focusBody}
             >
               <MarkdownRichEditor
-                key={`${loadedNote.id}:${hydratedId ?? "init"}`}
+                key={`${routeId}:${editorEpoch}`}
                 className="flex-1"
                 defaultValue={loadedNote.markdown}
                 editorRef={editorRef}
@@ -762,7 +576,6 @@ export function NoteEditorScreen({
                 variant="document"
               />
             </Pressable>
-          )}
         </Animated.View>
 
         {showAccessory ? (

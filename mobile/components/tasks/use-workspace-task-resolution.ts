@@ -8,6 +8,8 @@ import {
   isTempId,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
+import { hasStore } from "@/src/offline/store";
+import { resolveTask } from "@/src/offline/workspace-cache";
 import { queryKeys } from "@/src/query-client";
 
 type Resolution = { task: IssueDto; queued: boolean };
@@ -25,6 +27,10 @@ export function useWorkspaceTaskResolution(
   return useCallback((task: IssueDto, resolved: boolean) => {
     const { id } = task;
     onError(null);
+    if (hasStore()) {
+      resolveTask(client, enqueueMutation, task, resolved);
+      return;
+    }
     const optimistic: IssueDto = {
       ...task,
       status: resolved ? "resolved" : "open",

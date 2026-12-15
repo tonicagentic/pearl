@@ -2,14 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Platform,
   ScrollView,
-  Share,
   View,
 } from "react-native";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import * as Sharing from "expo-sharing";
 import { EllipsisIcon, FileIcon, ShareIcon } from "@/components/ui/icons";
 
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
@@ -24,13 +21,16 @@ import { Text } from "@/components/ui/text";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
   deleteArtifact,
-  downloadArtifactToCache,
+  shareArtifact,
   fetchArtifactText,
-  listArtifacts,
+  isTextArtifact,
+  localLibrary,
   saveArtifactText,
+  type ArtifactsPayload,
   type ProjectArtifactLinkDto,
 } from "@/src/artifacts-client";
 import { queryKeys } from "@/src/query-client";
+import { currentStore } from "@/src/offline/store";
 
 const SAVE_DEBOUNCE_MS = 800;
 
@@ -41,13 +41,14 @@ export function LibraryArtifactEditor({
   readonly pathname: string;
 }) {
   const queryClient = useQueryClient();
+  const [store] = useState(currentStore);
 
   const basename = useMemo(() => {
     const parts = pathname.split("/");
     return parts[parts.length - 1] || pathname;
   }, [pathname]);
 
-  const editable = isEditableCanvasPath(basename);
+  const editable = isTextArtifact(basename) && isEditableCanvasPath(basename);
   const isMarkdown = useMemo(
     () => /\.(md|markdown)$/i.test(basename) || basename.includes("/docs/plans/"),
     [basename],
@@ -82,14 +83,9 @@ export function LibraryArtifactEditor({
           setError("This file type opens via share, not the in-app editor.");
           return;
         }
-        const [text, library] = await Promise.all([
-          fetchArtifactText(pathname),
-          queryClient.fetchQuery({
-            queryKey: queryKeys.library,
-            queryFn: listArtifacts,
-            staleTime: 60_000,
-          }),
-        ]);
+        const text = await fetchArtifactText(pathname);
+        // An offline React Query fetch can remain paused until reconnect.
+        const library = queryClient.getQueryData<ArtifactsPayload>(queryKeys.library) ?? localLibrary();
         if (loadSeqRef.current !== seq) return;
         setContent(text);
         setBaseline(text);
@@ -131,12 +127,13 @@ export function LibraryArtifactEditor({
   const isArtifactDirty = useCallback(
     () =>
       editable &&
+      store === currentStore() &&
       baselineRef.current !== null &&
       contentRef.current !== baselineRef.current,
-    [editable],
+    [editable, store],
   );
 
-  const { saving, scheduleSave } = useAutosaveDocument({
+  const { saving, scheduleSave, flushNow, cancelPending } = useAutosaveDocument({
     documentKey: pathname,
     debounceMs: SAVE_DEBOUNCE_MS,
     isDirty: isArtifactDirty,
@@ -149,7 +146,8 @@ export function LibraryArtifactEditor({
           setBaseline(sent);
           baselineRef.current = sent;
         }
-        void queryClient.invalidateQueries({ queryKey: queryKeys.library });
+        if (store && store === currentStore()) queryClient.setQueryData(queryKeys.library, localLibrary());
+        else if (!store) void queryClient.invalidateQueries({ queryKey: queryKeys.library });
         return true;
       } catch (cause) {
         if (isCurrent()) {
@@ -163,7 +161,8 @@ export function LibraryArtifactEditor({
     onUnmountSave: () => {
       void saveArtifactText(pathname, contentRef.current)
         .then(() => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.library });
+          if (store && store === currentStore()) queryClient.setQueryData(queryKeys.library, localLibrary());
+          else if (!store) void queryClient.invalidateQueries({ queryKey: queryKeys.library });
         })
         .catch(() => {});
     },
@@ -180,23 +179,14 @@ export function LibraryArtifactEditor({
 
   const shareFile = useCallback(async () => {
     try {
-      const file = await downloadArtifactToCache({ pathname, basename });
-      if (Platform.OS === "ios") {
-        await Share.share({ url: file.uri, title: basename });
-        return;
-      }
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(file.uri, { dialogTitle: basename });
-        return;
-      }
-      await Share.share({ message: basename, title: basename });
+      if (await flushNow()) await shareArtifact({ pathname, basename });
     } catch (cause) {
       Alert.alert(
         "Could not share",
         cause instanceof Error ? cause.message : "Try again.",
       );
     }
-  }, [basename, pathname]);
+  }, [basename, flushNow, pathname]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete from library?", basename, [
@@ -205,8 +195,14 @@ export function LibraryArtifactEditor({
         text: "Delete",
         style: "destructive",
         onPress: () => {
+          cancelPending();
           void deleteArtifact(pathname)
             .then(() => {
+              baselineRef.current = null;
+              queryClient.setQueryData<ArtifactsPayload>(queryKeys.library, (current) => store ? localLibrary() : current && ({
+                artifacts: current.artifacts.filter((row) => row.pathname !== pathname),
+                projectLinks: current.projectLinks.filter((row) => row.pathname !== pathname),
+              }));
               void queryClient.invalidateQueries({
                 queryKey: queryKeys.library,
               });
@@ -223,7 +219,7 @@ export function LibraryArtifactEditor({
         },
       },
     ]);
-  }, [basename, pathname, queryClient]);
+  }, [basename, cancelPending, pathname, queryClient, store]);
 
   const openProject = useCallback(
     (projectId: string) => {
@@ -310,7 +306,7 @@ export function LibraryArtifactEditor({
             {statusLabel}
           </Text>
         ) : null}
-        {error && !editable ? (
+        {error ? (
           <Text variant="caption" tone="destructive">
             {error}
           </Text>

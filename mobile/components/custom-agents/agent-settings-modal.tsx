@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import { CheckIcon } from "@/components/ui/icons";
 
@@ -10,59 +10,37 @@ import { Text, TEXT_METRICS, textVariants } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import type { CustomAgentRef } from "@/src/chats-client";
-import {
-  deleteCustomAgentRequest,
-  updateCustomAgentRequest,
-} from "@/src/custom-agents-client";
+import { useQueryClient } from "@tanstack/react-query";
+import { agents } from "@/src/offline/settings";
+import { useWorkspaceId } from "@/src/offline/workspace-cache";
 
 export function AgentSettingsModal({
   open,
   agent,
   onClose,
-  onSaved,
-  onDeleted,
 }: {
   readonly open: boolean;
   readonly agent: CustomAgentRef | null;
   readonly onClose: () => void;
-  readonly onSaved: (agent: CustomAgentRef) => void;
-  readonly onDeleted?: (agentId: string) => void;
 }) {
+  const queryClient = useQueryClient();
+  const agentId = useWorkspaceId(agent?.id ?? "");
   const [name, setName] = useState(agent?.name ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canSubmit = Boolean(agent) && name.trim().length > 0 && !busy;
 
-  useEffect(() => {
-    if (!open || !agent) return;
-    setName(agent.name);
-    setInstructions(agent.instructions);
-    setError(null);
-    setBusy(false);
-  }, [open, agent]);
-
   const submit = () => {
     if (!canSubmit || !agent) return;
     setBusy(true);
     setError(null);
-    void updateCustomAgentRequest(agent.id, {
-      name: name.trim(),
-      instructions,
+    void agents.write(queryClient, {
+      op: "edit",
+      id: agentId,
+      body: { name: name.trim(), instructions },
     })
-      .then((row) => {
-        onSaved({
-          id: row.id,
-          name: row.name,
-          accent: row.accent,
-          markShape: row.markShape,
-          markTalk: row.markTalk,
-          markBrows: row.markBrows,
-          markGaze: row.markGaze,
-          instructions: row.instructions,
-        });
-        onClose();
-      })
+      .then(onClose)
       .catch((cause) => {
         setError(
           cause instanceof Error
@@ -86,11 +64,8 @@ export function AgentSettingsModal({
           onPress: () => {
             setBusy(true);
             setError(null);
-            void deleteCustomAgentRequest(agent.id)
-              .then(() => {
-                onDeleted?.(agent.id);
-                onClose();
-              })
+            void agents.write(queryClient, { op: "delete", id: agentId })
+              .then(onClose)
               .catch((cause) => {
                 setError(
                   cause instanceof Error
@@ -165,7 +140,7 @@ export function AgentSettingsModal({
           placeholder="Standing instructions…"
           value={instructions}
         />
-        {agent ? <AgentConfigSections agentId={agent.id} /> : null}
+        {agent ? <AgentConfigSections agentId={agentId} /> : null}
 
         <Button
           variant="destructive"

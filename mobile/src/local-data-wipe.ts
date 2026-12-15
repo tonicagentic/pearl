@@ -2,7 +2,6 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { Platform } from "react-native";
 
-const DOMAIN_DIR_NAME = "pearl-domain";
 const TEMP_FILE_PATTERNS = [
   /^pearl-export-.*\.zip$/i,
   /^pearl-wiki-.*\.zip$/i,
@@ -12,7 +11,6 @@ const TEMP_FILE_PATTERNS = [
 ];
 
 const accountSlugCache = new Map<string, string>();
-let legacyDocumentMigrated = false;
 
 /**
  * Deterministic SHA-256 directory slug so raw email addresses never appear
@@ -52,35 +50,6 @@ export async function accountStorageSlug(accountKey: string): Promise<string> {
   const slug = `acct_${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`;
   accountSlugCache.set(normalized, slug);
   return slug;
-}
-
-/**
- * Cache-backed root directory for domain snapshots and offline outboxes.
- * Lives in `Paths.cache` so iOS never uploads plaintext snapshots to iCloud Backup.
- */
-export function domainCacheRootDirectory(): Directory {
-  const root = new Directory(Paths.cache, DOMAIN_DIR_NAME);
-  if (!root.exists) {
-    root.create({ intermediates: true, idempotent: true });
-  }
-  return root;
-}
-
-/**
- * One-time migration cleanup: delete legacy plaintext `Documents/pearl-domain`
- * so iOS iCloud Backup no longer holds old snapshots or outboxes.
- */
-export function removeLegacyDocumentDomainDir(): void {
-  if (Platform.OS === "web" || legacyDocumentMigrated) return;
-  legacyDocumentMigrated = true;
-  try {
-    const legacy = new Directory(Paths.document, DOMAIN_DIR_NAME);
-    if (legacy.exists) {
-      legacy.delete();
-    }
-  } catch {
-    // Best-effort cleanup.
-  }
 }
 
 /** Delete a temporary cache file safely (never throws). */
@@ -140,31 +109,13 @@ async function clearExpoImageCaches(): Promise<void> {
 }
 
 /**
- * Full on-device data wipe called on sign-out and account deletion so no
- * cached snapshots, offline queues, media attachments, or exports survive.
+ * Clear transient media. The active encrypted workspace is closed separately:
+ * 401s must not discard pending writes, including unmigrated legacy outboxes.
  */
 export async function wipeLocalAccountData(
   clearMediaCache?: () => void,
 ): Promise<void> {
   if (Platform.OS === "web") return;
-
-  try {
-    const legacy = new Directory(Paths.document, DOMAIN_DIR_NAME);
-    if (legacy.exists) {
-      legacy.delete();
-    }
-  } catch {
-    // ignore
-  }
-
-  try {
-    const domainCache = new Directory(Paths.cache, DOMAIN_DIR_NAME);
-    if (domainCache.exists) {
-      domainCache.delete();
-    }
-  } catch {
-    // ignore
-  }
 
   try {
     clearMediaCache?.();

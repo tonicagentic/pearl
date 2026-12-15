@@ -1,6 +1,8 @@
 import { generateText, Output } from "ai";
 import { gateway } from "@ai-sdk/gateway";
 import { z } from "zod";
+import { getUserId } from "@/lib/finance/db";
+import { canRunOptionalAi } from "@/lib/optional-ai";
 
 function aiConfigured() {
   return Boolean(
@@ -41,6 +43,9 @@ export async function suggestCategoriesWithLlm(opts: {
       skippedReason: "AI Gateway not configured",
       suggestions: [],
     };
+  }
+  if (!(await canRunOptionalAi(getUserId()))) {
+    return { ok: false, skippedReason: "AI unavailable", suggestions: [] };
   }
 
   const catalog = opts.categories

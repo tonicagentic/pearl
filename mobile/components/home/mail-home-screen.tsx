@@ -44,7 +44,7 @@ import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
-import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
+import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import {
@@ -78,13 +78,8 @@ export function MailHomeScreen() {
     | string
     | undefined;
   const queryClient = useQueryClient();
-  const {
-    authHandOff,
-    billingReady,
-    completeAuthHandOff,
-    isAnonymous,
-    markBillingReady,
-  } = useAuth();
+  const { authHandOff, completeAuthHandOff, isAnonymous } = useAuth();
+  const gate = usePaidActionGate();
   const { page: overviewPage } = useHomeOverview();
   const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
@@ -108,18 +103,10 @@ export function MailHomeScreen() {
   const [projectLabel, setProjectLabel] = useState<string | null>(null);
   const [liveOpen, setLiveOpen] = useState(false);
   const [createGoalOpen, setCreateGoalOpen] = useState(false);
-  const homeFocusedRef = useRef(false);
-  const billingReadyRef = useRef(billingReady);
-  billingReadyRef.current = billingReady;
   const reloadChatsRef = useRef(reloadChats);
-  reloadChatsRef.current = reloadChats;
-  const newChatRef = useRef(newChat);
-  newChatRef.current = newChat;
-  const activeChatIdRef = useRef(activeChatId);
-  activeChatIdRef.current = activeChatId;
-  // Fresh compose + keyboard. Armed while the draft is live so callback
-  // identity churn does not wipe mid-compose.
-  const pearlComposeArmedRef = useRef(false);
+  useEffect(() => {
+    reloadChatsRef.current = reloadChats;
+  }, [reloadChats]);
 
   // Thread chrome on the chat tab. Jobs / Goals / More replace it.
   // Hide Temporary chat / Voice and show New chat immediately once a quick turn
@@ -129,17 +116,6 @@ export function MailHomeScreen() {
   const showPearlThreadChrome = hasVisibleChat;
   const showPersistedThreadMenu =
     overviewPage === "chat" && activeChatId != null;
-
-  const armPearlCompose = useCallback(() => {
-    if (pearlComposeArmedRef.current) return;
-    // Keep a thread selected from the history drawer (don't wipe with newChat).
-    if (activeChatIdRef.current != null) {
-      pearlComposeArmedRef.current = true;
-      return;
-    }
-    pearlComposeArmedRef.current = true;
-    newChatRef.current();
-  }, []);
 
   useEffect(() => {
     // Drawer / project hops still notify home; Overview tab is gone.
@@ -155,28 +131,13 @@ export function MailHomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      homeFocusedRef.current = true;
+      // Returning from Billing must not reset the draft store or attachments.
       void reloadChatsRef.current({ silent: true });
-      // Fresh draft only when nothing is selected (history picks keep their chat).
-      if (billingReadyRef.current && activeChatIdRef.current == null) {
-        pearlComposeArmedRef.current = false;
-        armPearlCompose();
-      }
-      return () => {
-        homeFocusedRef.current = false;
-        pearlComposeArmedRef.current = false;
-      };
-    }, [armPearlCompose]),
+    }, []),
   );
 
-  useEffect(() => {
-    if (!billingReady) {
-      pearlComposeArmedRef.current = false;
-      return;
-    }
-    if (!homeFocusedRef.current) return;
-    armPearlCompose();
-  }, [armPearlCompose, billingReady]);
+  // Drop the open request as well as the modal: reconnect must not reopen it.
+  if (liveOpen && gate.block) setLiveOpen(false);
 
   const guestHasThread = isAnonymous && chats.length > 0;
 
@@ -442,17 +403,15 @@ export function MailHomeScreen() {
     VOICE_MODE_ENABLED &&
     onChatTab &&
     !hasVisibleChat &&
-    billingReady;
-  const showTemporaryChatAction =
-    onChatTab &&
-    !hasVisibleChat &&
-    billingReady;
+    !gate.block;
+  const showTemporaryChatAction = onChatTab && !hasVisibleChat;
 
   const openLiveVoice = useCallback(() => {
+    if (gate.getBlock()) return;
     dismissKeyboard();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     setLiveOpen(true);
-  }, []);
+  }, [gate]);
 
   const toggleTemporaryChat = useCallback(() => {
     void Haptics.selectionAsync().catch(() => {});
@@ -578,47 +537,30 @@ export function MailHomeScreen() {
           actions={chromeActions}
         >
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
-            {!billingReady ? (
-              <BillingGateScreen onReady={markBillingReady} />
-            ) : (
-              <>
-                <View
-                  style={{
-                    flex: 1,
-                    display:
-                      onJobsTab || onGoalsTab || onMoreTab ? "none" : "flex",
-                  }}
-                >
-                  <ChatScreen embedded lane="quick" />
-                </View>
-                {onJobsTab || onGoalsTab ? (
-                  <Animated.View
-                    key={onJobsTab ? "jobs" : "goals"}
-                    entering={hubEntering}
-                    style={{ flex: 1 }}
-                  >
-                    <HomeOverviewHub
-                      page={onJobsTab ? "jobs" : "goals"}
-                      onStartNewJob={openNewJob}
-                      onCreateGoal={openCreateGoal}
-                      onPlanGoalWithPearl={planGoalWithPearl}
-                    />
-                  </Animated.View>
-                ) : onMoreTab ? (
-                  <Animated.View
-                    key="more"
-                    entering={hubEntering}
-                    style={{ flex: 1 }}
-                  >
-                    <HomeMoreView />
-                  </Animated.View>
-                ) : null}
-              </>
-            )}
+            <View style={{ flex: 1, display: onChatTab ? "flex" : "none" }}>
+              <ChatScreen embedded lane="quick" />
+            </View>
+            {onJobsTab || onGoalsTab ? (
+              <Animated.View
+                key={onJobsTab ? "jobs" : "goals"}
+                entering={hubEntering}
+                style={{ flex: 1 }}
+              >
+                <HomeOverviewHub
+                  page={onJobsTab ? "jobs" : "goals"}
+                  onStartNewJob={openNewJob}
+                  onCreateGoal={openCreateGoal}
+                  onPlanGoalWithPearl={planGoalWithPearl}
+                />
+              </Animated.View>
+            ) : onMoreTab ? (
+              <Animated.View key="more" entering={hubEntering} style={{ flex: 1 }}>
+                <HomeMoreView />
+              </Animated.View>
+            ) : null}
           </View>
 
-          {billingReady &&
-          guestHasThread &&
+          {guestHasThread &&
           !onJobsTab &&
           !onGoalsTab &&
           !onMoreTab ? (
@@ -656,8 +598,8 @@ export function MailHomeScreen() {
             onPlanWithPearl={planGoalWithPearl}
           />
         </ScreenChrome>
-        {liveOpen ? (
-          <LiveSession onClose={() => setLiveOpen(false)} />
+        {liveOpen && !gate.block ? (
+          <LiveSession gate={gate} onClose={() => setLiveOpen(false)} />
         ) : null}
       </View>
     </HomeOverviewProvider>

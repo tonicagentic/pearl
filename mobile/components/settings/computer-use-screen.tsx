@@ -1,6 +1,9 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { sandbox } from "@/src/offline/settings";
+import { useNetworkStatus } from "@/src/network-status";
 
 import {
   SettingsForm,
@@ -15,9 +18,6 @@ import {
   BROWSER_TIMEOUT_MINUTES,
   CODER_TIMEOUT_MINUTES,
   SANDBOX_VCPU_OPTIONS,
-  fetchSandboxSettings,
-  updateSandboxSettings,
-  type SandboxSettings,
   type SandboxSettingsPatch,
 } from "@/src/sandbox-settings-client";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
@@ -41,32 +41,18 @@ function vcpuLabel(vcpus: number): string {
  * browser or coder sandbox starts.
  */
 export function ComputerUseScreen() {
-  const [settings, setSettings] = useState<SandboxSettings | null>(null);
+  const client = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const query = useQuery({
+    queryKey: ["sandbox-preferences"],
+    queryFn: sandbox.read,
+    initialData: () => sandbox.cached(client),
+    initialDataUpdatedAt: 0,
+  });
+  const settings = query.data;
   const [sites, setSites] = useState<readonly SavedSite[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [retrying, setRetrying] = useState(false);
-  const loadSeqRef = useRef(0);
-
-  const loadSettings = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
-    setRetrying(true);
-    try {
-      const next = await fetchSandboxSettings();
-      if (loadSeqRef.current !== seq) return;
-      setSettings(next);
-      setError(null);
-    } catch (cause) {
-      if (loadSeqRef.current !== seq) return;
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Could not load sandbox settings.",
-      );
-    } finally {
-      if (loadSeqRef.current === seq) setRetrying(false);
-    }
-  }, []);
 
   const loadSites = useCallback(async () => {
     try {
@@ -101,12 +87,8 @@ export function ComputerUseScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void loadSettings();
-      void loadSites();
-      return () => {
-        loadSeqRef.current += 1;
-      };
-    }, [loadSettings, loadSites]),
+      if (!offline) void loadSites();
+    }, [offline, loadSites]),
   );
 
   const save = async (patch: SandboxSettingsPatch) => {
@@ -114,7 +96,7 @@ export function ComputerUseScreen() {
     setBusy(true);
     setError(null);
     try {
-      setSettings(await updateSandboxSettings(patch));
+      await sandbox.write(client, patch);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -139,14 +121,16 @@ export function ComputerUseScreen() {
         <SettingsFormText tone="destructive">{error}</SettingsFormText>
       ) : null}
 
-      {settings == null && error == null ? (
+      {settings == null && offline ? (
+        <ErrorState variant="offline" />
+      ) : settings == null && query.isPending ? (
         <LoadingCenter />
       ) : settings == null ? (
         <ErrorState
           title="Could not load sandbox settings"
-          message={error ?? "Could not load sandbox settings."}
-          onRetry={() => void loadSettings()}
-          retrying={retrying}
+          message={query.error?.message ?? "Could not load sandbox settings."}
+          onRetry={() => void query.refetch()}
+          retrying={query.isRefetching}
         />
       ) : null}
 
@@ -217,7 +201,9 @@ export function ComputerUseScreen() {
           </SettingsSection>
 
           <SettingsSection title="Saved site logins">
-            {sites.length === 0 ? (
+            {offline ? (
+              <SettingsFormText tone="secondary">Reconnect to manage saved logins.</SettingsFormText>
+            ) : sites.length === 0 ? (
               <SettingsFormText tone="secondary">
                 No saved logins yet. Take over in the live browser, sign in, then
                 save the session.

@@ -263,6 +263,10 @@ export async function refreshStaleOwnedAssetValues(): Promise<OwnedValueRefreshR
         region: home.region,
         postalCode: home.postalCode,
       });
+      if (!estimate) {
+        result.skipped += 1;
+        continue;
+      }
       const updated = await prisma.home.update({
         where: { id: home.id },
         data: {
@@ -303,6 +307,10 @@ export async function refreshStaleOwnedAssetValues(): Promise<OwnedValueRefreshR
         city: vehicle.registeredCity,
         region: vehicle.registeredRegion,
       });
+      if (!estimate) {
+        result.skipped += 1;
+        continue;
+      }
       const updated = await prisma.vehicle.update({
         where: { id: vehicle.id },
         data: {
@@ -366,6 +374,10 @@ export async function refreshAllOwnedAssetValues(): Promise<OwnedValueRefreshRes
         region: home.region,
         postalCode: home.postalCode,
       });
+      if (!estimate) {
+        result.skipped += 1;
+        continue;
+      }
       const updated = await prisma.home.update({
         where: { id: home.id },
         data: {
@@ -399,6 +411,10 @@ export async function refreshAllOwnedAssetValues(): Promise<OwnedValueRefreshRes
         city: vehicle.registeredCity,
         region: vehicle.registeredRegion,
       });
+      if (!estimate) {
+        result.skipped += 1;
+        continue;
+      }
       const updated = await prisma.vehicle.update({
         where: { id: vehicle.id },
         data: {
@@ -443,6 +459,7 @@ export async function maybeEstimateOwnedHomeValue(homeId: string) {
       region: home.region,
       postalCode: home.postalCode,
     });
+    if (!estimate) return;
     const updated = await prisma.home.update({
       where: { id: home.id },
       data: {
@@ -477,6 +494,7 @@ export async function maybeEstimateOwnedVehicleValue(vehicleId: string) {
       city: vehicle.registeredCity,
       region: vehicle.registeredRegion,
     });
+    if (!estimate) return;
     const updated = await prisma.vehicle.update({
       where: { id: vehicle.id },
       data: {

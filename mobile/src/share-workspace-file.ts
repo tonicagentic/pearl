@@ -1,6 +1,8 @@
 import { Platform, Share } from "react-native";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { mediaBytes } from "./media-disk-cache";
+import { previewKindForPath } from "../../lib/design/preview-kind";
 
 function basename(path: string): string {
   return path.split("/").pop() || "file.txt";
@@ -24,10 +26,13 @@ export async function shareWorkspaceFile(args: {
     Paths.cache,
     `pearl-share-${Date.now()}-${name}`,
   );
-  file.create({ overwrite: true });
-  file.write(args.content);
-
   try {
+    const kind = previewKindForPath(args.path);
+    const content = (kind === "image" || kind === "pdf") && /^https?:/i.test(args.content.trim())
+      ? await mediaBytes(args.content.trim())
+      : args.content;
+    file.create({ overwrite: true });
+    await file.write(content);
     if (Platform.OS === "android" && (await Sharing.isAvailableAsync())) {
       await Sharing.shareAsync(file.uri, { dialogTitle: name });
       return;

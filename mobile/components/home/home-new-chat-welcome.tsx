@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useContext, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import { Icon } from "@/components/ui/icon";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
+import { ChatActionContext } from "@/src/chat/paid-action";
 import { useActiveChat } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { firstNameFrom, overviewGreeting } from "@/src/overview-ui";
@@ -207,12 +208,14 @@ export function JobExamplesWelcome({
 } = {}) {
   const { isAnonymous } = useAuth();
   const { startNewChatWithMessage } = useActiveChat();
+  const gate = useContext(ChatActionContext);
   const queryClient = useQueryClient();
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
 
   const startJobPrompt = useCallback(
     (prompt: string) => {
+      if (gate?.getBlock()) return;
       if (isAnonymous) {
         router.push("/sign-in");
         return;
@@ -224,7 +227,7 @@ export function JobExamplesWelcome({
       }
       startNewChatWithMessage?.(prompt);
     },
-    [isAnonymous, onSendPrompt, queryClient, startNewChatWithMessage],
+    [gate, isAnonymous, onSendPrompt, queryClient, startNewChatWithMessage],
   );
 
   return (
@@ -253,7 +256,7 @@ export function JobExamplesWelcome({
             <View className="min-w-0 flex-1">
               <Text variant="label">Jobs (persistent threads)</Text>
               <Text variant="caption" tone="muted">
-                Tap any example to start a background job with Pearl
+                {gate?.block ? "Example background jobs" : "Tap any example to start a background job with Pearl"}
               </Text>
             </View>
           </View>
@@ -266,6 +269,7 @@ export function JobExamplesWelcome({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Start job: ${prompt}`}
+                disabled={Boolean(gate?.block)}
                 onPress={() => startJobPrompt(prompt)}
                 className="flex-row items-start gap-2.5 px-4 py-3 active:bg-muted/50"
               >

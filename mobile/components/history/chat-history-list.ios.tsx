@@ -189,7 +189,7 @@ export function ChatHistoryListIOS({
           ]}
         >
           <Section>
-            {!search.active && selectionError && !offline ? (
+            {selectionError ? (
               <SwiftText
                 modifiers={[
                   foregroundStyle("#FF453A"),

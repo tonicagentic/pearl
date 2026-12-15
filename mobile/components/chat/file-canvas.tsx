@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { fileBasename } from "../../../lib/design/file-preview";
 import { previewKindForPath } from "../../../lib/design/preview-kind";
 import { shareWorkspaceFile } from "@/src/share-workspace-file";
+import { ChatActionContext } from "@/src/chat/paid-action";
 import {
   useWorkspace,
   type CanvasOrigin,
@@ -111,6 +112,7 @@ export function FileCanvas() {
   } = useWorkspace();
 
   const aui = useAui();
+  const gate = useContext(ChatActionContext);
   const threadRunning = useAuiState((s) => s.thread.isRunning);
 
   const path = activeFile?.path ?? "";
@@ -323,15 +325,16 @@ export function FileCanvas() {
 
   const forceSaveThenSend = useCallback(async () => {
     const text = askText.trim();
-    if (!text || threadRunning) return;
+    if (!text || threadRunning || !gate || gate.getBlock()) return;
     if (dirty || activeFile?.dirty) {
       await flushCanvasSave();
     }
+    if (gate.getBlock()) return;
     aui.composer.setText(text);
     setAskText("");
     aui.composer.send();
     void KeyboardController.dismiss();
-  }, [askText, threadRunning, dirty, activeFile?.dirty, flushCanvasSave, aui]);
+  }, [askText, threadRunning, dirty, activeFile?.dirty, flushCanvasSave, aui, gate]);
 
   const kind = useMemo(
     () => (path ? previewKindForPath(path) : "text"),
@@ -532,7 +535,7 @@ export function FileCanvas() {
                 <TextInput
                   value={askText}
                   onChangeText={setAskText}
-                  placeholder="Ask Pearl"
+                  placeholder={gate?.block ? "Sending paused" : "Ask Pearl"}
                   placeholderTextColor={muted}
                   multiline
                   className="text-foreground max-h-28 min-h-10 flex-1 px-2 py-2 text-base"
@@ -546,11 +549,11 @@ export function FileCanvas() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Send"
-                  disabled={threadRunning || askText.trim().length === 0}
+                  disabled={Boolean(gate?.block) || threadRunning || askText.trim().length === 0}
                   className="bg-foreground mb-0.5 h-9 w-9 items-center justify-center rounded-full"
                   style={{
                     opacity:
-                      threadRunning || askText.trim().length === 0 ? 0.4 : 1,
+                      gate?.block || threadRunning || askText.trim().length === 0 ? 0.4 : 1,
                   }}
                   onPress={() => {
                     void forceSaveThenSend();

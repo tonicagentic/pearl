@@ -11,6 +11,7 @@ import { listGoalUpdates } from "@/lib/db/project-updates";
 import { listGoalChats } from "@/lib/db/projects";
 import type { ProjectGoalStatus } from "@/lib/db/schema";
 import { issueState, todayIso } from "@/lib/issues";
+import { deleteResponse, expectedVersion, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -59,6 +60,7 @@ export async function GET(
       dueDate: row.dueDate,
       reviewDate: row.reviewDate,
       createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
       areaId: row.areaId,
       areaName: row.areaName,
@@ -102,19 +104,13 @@ export async function PATCH(
   };
 
   try {
-    const goal = await updateGoal(viewer.id, id, body);
+    const goal = await updateGoal(viewer.id, id, body, expectedVersion(request));
     if (!goal) {
       return NextResponse.json({ error: "Goal not found." }, { status: 404 });
     }
     return NextResponse.json({ goal });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to update goal.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to update goal.");
   }
 }
 
@@ -131,9 +127,5 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const ok = await deleteGoal(viewer.id, id);
-  if (!ok) {
-    return NextResponse.json({ error: "Goal not found." }, { status: 404 });
-  }
-  return NextResponse.json({ ok: true });
+  return deleteResponse(request, "Goal", (version) => deleteGoal(viewer.id, id, version));
 }

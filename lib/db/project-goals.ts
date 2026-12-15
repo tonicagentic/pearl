@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
+import { checkVersionMiss, createOnce, deleteVersioned, MutationConflict, versionGuard } from "@/lib/db/offline-mutations";
 import { getProject } from "@/lib/db/projects";
 import {
   project,
@@ -153,6 +154,7 @@ export async function createGoal(
     readonly targetDate?: string | null;
     readonly notes?: string | null;
   },
+  key?: string,
 ): Promise<ProjectGoalDto> {
   const projectId = await resolveOptionalProjectId(userId, input.projectId);
   const title = requireTitle(input.title);
@@ -162,7 +164,7 @@ export async function createGoal(
       ? null
       : input.notes.slice(0, MAX_NOTES);
 
-  const [row] = await db
+  const insert = db
     .insert(projectGoal)
     .values({
       userId,
@@ -170,8 +172,9 @@ export async function createGoal(
       title,
       targetDate,
       notes,
-    })
-    .returning();
+    });
+  if (key) return createOnce(userId, "goal", key, insert.returning({ id: projectGoal.id }), getGoal);
+  const [row] = await insert.returning();
   if (!row) throw new Error("Failed to create goal.");
 
   let projectName: string | null = null;
@@ -190,10 +193,21 @@ export async function createProjectGoal(
     readonly targetDate?: string | null;
     readonly notes?: string | null;
   },
+  key?: string,
 ): Promise<ProjectGoalDto | null> {
   const owned = await getProject(userId, projectId);
   if (!owned) return null;
-  return createGoal(userId, { ...input, projectId });
+  const goal = await createGoal(userId, { ...input, projectId }, key);
+  if (goal.projectId !== projectId) throw new MutationConflict("Goal belongs to a different project.");
+  return goal;
+}
+
+function goalScope(userId: string, goalId: string, projectId?: string) {
+  return and(
+    eq(projectGoal.id, goalId),
+    eq(projectGoal.userId, userId),
+    projectId === undefined ? undefined : eq(projectGoal.projectId, projectId),
+  );
 }
 
 export async function updateGoal(
@@ -206,9 +220,11 @@ export async function updateGoal(
     readonly notes?: string | null;
     readonly projectId?: string | null;
   },
+  version?: number,
+  withinProject?: string,
 ): Promise<ProjectGoalDto | null> {
   const existing = await getGoal(userId, goalId);
-  if (!existing) return null;
+  if (!existing || (withinProject !== undefined && existing.projectId !== withinProject)) return null;
 
   const title =
     input.title !== undefined ? requireTitle(input.title) : existing.title;
@@ -233,6 +249,7 @@ export async function updateGoal(
       ? await resolveOptionalProjectId(userId, input.projectId)
       : existing.projectId;
 
+  const scope = goalScope(userId, goalId, withinProject);
   const [row] = await db
     .update(projectGoal)
     .set({
@@ -243,9 +260,12 @@ export async function updateGoal(
       projectId,
       updatedAt: new Date(),
     })
-    .where(and(eq(projectGoal.id, goalId), eq(projectGoal.userId, userId)))
+    .where(and(scope, versionGuard(projectGoal, version)))
     .returning();
-  if (!row) return null;
+  if (!row) {
+    await checkVersionMiss(projectGoal, scope, version);
+    return null;
+  }
 
   let projectName: string | null = null;
   if (row.projectId) {
@@ -265,29 +285,24 @@ export async function updateProjectGoal(
     readonly targetDate?: string | null;
     readonly notes?: string | null;
   },
+  version?: number,
 ): Promise<ProjectGoalDto | null> {
-  const existing = await getProjectGoal(userId, projectId, goalId);
-  if (!existing) return null;
-  return updateGoal(userId, goalId, input);
+  return updateGoal(userId, goalId, input, version, projectId);
 }
 
 export async function deleteGoal(
   userId: string,
   goalId: string,
+  version?: number,
 ): Promise<boolean> {
-  const deleted = await db
-    .delete(projectGoal)
-    .where(and(eq(projectGoal.id, goalId), eq(projectGoal.userId, userId)))
-    .returning({ id: projectGoal.id });
-  return deleted.length > 0;
+  return deleteVersioned(projectGoal, goalScope(userId, goalId), version);
 }
 
 export async function deleteProjectGoal(
   userId: string,
   projectId: string,
   goalId: string,
+  version?: number,
 ): Promise<boolean> {
-  const existing = await getProjectGoal(userId, projectId, goalId);
-  if (!existing) return false;
-  return deleteGoal(userId, goalId);
+  return deleteVersioned(projectGoal, goalScope(userId, goalId, projectId), version);
 }

@@ -6,6 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Alert } from "react-native";
+import { FILE_UNAVAILABLE } from "./offline/file-cache";
 
 import {
   activeFileTab,
@@ -29,6 +31,7 @@ import { isEditableCanvasPath } from "../../lib/design/file-preview";
 import { fetchChatFileContent, saveChatFile } from "./chat-files";
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { previewWorkspaceFile } from "./preview-workspace-file";
+import { usePaidActionGate } from "./chat/use-paid-action-gate";
 
 /** Screen-space rect of the Writing card used to expand into the canvas. */
 export type CanvasOrigin = {
@@ -143,6 +146,7 @@ function fileTabByPath(
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const { getBlock, refresh } = usePaidActionGate();
   const [workspace, setWorkspace] = useState<WorkspaceState>(emptyWorkspace);
   const [controlMode, setControlMode] = useState<BrowserControlMode>("agent");
   const [viewUrl, setViewUrl] = useState<string | null>(null);
@@ -297,7 +301,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (text === undefined) {
         if (!chatId) return false;
         const fetched = await fetchChatFileContent(chatId, path);
-        if (fetched == null) return false;
+        if (fetched == null) {
+          Alert.alert("File unavailable", FILE_UNAVAILABLE);
+          return false;
+        }
         text = fetched;
       }
 
@@ -408,34 +415,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const ensureViewUrl = useCallback(async () => {
-    if (!chatId || viewUrl) return;
+    if (!chatId || viewUrl || getBlock()) return;
     try {
       const res = await fetch(
         `${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/browser`,
         { headers: authHeaders() },
       );
+      if (res.status === 402) void refresh("denied");
       if (!res.ok) return;
       const data = (await res.json()) as { viewUrl?: string };
       if (data.viewUrl) setViewUrl(data.viewUrl);
     } catch {
       // Leave viewUrl null; the workspace shows a starting state.
     }
-  }, [chatId, viewUrl]);
+  }, [chatId, viewUrl, getBlock, refresh]);
 
   const ensureDesktopViewUrl = useCallback(async () => {
-    if (!chatId || desktopViewUrl) return;
+    if (!chatId || desktopViewUrl || getBlock()) return;
     try {
       const res = await fetch(
         `${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/desktop`,
         { headers: authHeaders() },
       );
+      if (res.status === 402) void refresh("denied");
       if (!res.ok) return;
       const data = (await res.json()) as { viewUrl?: string };
       if (data.viewUrl) setDesktopViewUrl(data.viewUrl);
     } catch {
       // Leave desktopViewUrl null; the workspace shows a starting state.
     }
-  }, [chatId, desktopViewUrl]);
+  }, [chatId, desktopViewUrl, getBlock, refresh]);
 
   const activeFile = useMemo(() => activeFileTab(workspace), [workspace]);
 

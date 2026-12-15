@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { inboxWhere, postedRunningBalances, spendWhere } from "./report-policy";
 import { prisma, type ModelRow, type WhereInput } from "./prisma";
 import {
@@ -38,7 +39,7 @@ export type TransactionListItem = ModelRow<"transaction"> & {
   > | null;
   category:
     | (Pick<ModelRow<"category">, "id" | "name" | "code" | "slug"> & {
-        group: Pick<ModelRow<"categoryGroup">, "id" | "name" | "kind" | "code">;
+        group: Pick<ModelRow<"categoryGroup">, "id" | "name" | "kind" | "slug" | "code">;
       })
     | null;
   contact: Pick<ModelRow<"contact">, "id" | "name" | "kind"> | null;
@@ -130,7 +131,7 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
           name: true,
           code: true,
           slug: true,
-          group: { select: { id: true, name: true, kind: true, code: true } },
+          group: { select: { id: true, name: true, slug: true, kind: true, code: true } },
         },
       },
       contact: { select: { id: true, name: true, kind: true } },
@@ -157,6 +158,16 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
   }));
 
   return { items, nextCursor, hasMore };
+}
+
+// Include bank corrections and review state even when the writer didn't
+// advance updated_at. Do not send Plaid transaction identifiers to mobile.
+export function transactionRevision(t: ModelRow<"transaction">) {
+  return createHash("sha256").update(JSON.stringify([
+    t.id, t.updatedAt, t.accountId, t.entityId, t.date, t.amount, t.memo, t.type,
+    t.categoryId, t.contactId, t.merchantId, t.why, t.billId, t.tripId, t.transferPairId,
+    t.counterpartyAccountId, t.plaidTxnId, t.plaidReviewReason, t.pending, t.reconciledAt,
+  ])).digest("hex");
 }
 
 export async function countInbox() {

@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
+import { useQueryClient } from "@tanstack/react-query";
+import { removeUpdate } from "@/src/offline/workspace-actions";
 
 import { Button } from "@/components/ui/button";
 import { TEXT_METRICS, Text } from "@/components/ui/text";
@@ -55,6 +57,18 @@ export function ActivityUpdatesSection({
     useState<GoalProgressStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const client = useQueryClient();
+  const confirmDelete = (row: ProjectUpdateDto) => {
+    Alert.alert("Delete update?", row.body, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete", style: "destructive",
+        onPress: () => void removeUpdate(client, row).catch((cause) => {
+          setError(cause instanceof Error ? cause.message : "Could not delete update.");
+        }),
+      },
+    ]);
+  };
 
   const submit = useCallback(() => {
     const body = draft.trim();
@@ -169,8 +183,10 @@ export function ActivityUpdatesSection({
           {updates.map((row, index) => {
             const statusLabel = progressStatusLabel(row.progressStatus);
             return (
-              <View
+              <Pressable
                 key={row.id}
+                accessibilityHint="Long press to delete this update"
+                onLongPress={() => confirmDelete(row)}
                 className={cn(
                   "min-h-11 justify-center px-3.5 py-3.5",
                   index === 0 ? undefined : "border-t border-border/40",
@@ -186,7 +202,7 @@ export function ActivityUpdatesSection({
                     .filter(Boolean)
                     .join(" · ")}
                 </Text>
-              </View>
+              </Pressable>
             );
           })}
         </View>

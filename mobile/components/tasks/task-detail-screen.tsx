@@ -18,20 +18,22 @@ import { Icon } from "@/components/ui/icon";
 import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { cn } from "@/lib/utils";
 import {
-  deleteIssueRequest,
   fetchIssueRequest,
-  setIssueResolvedRequest,
-  updateIssueRequest,
   type IssueDto,
   type IssuesPayload,
 } from "@/src/issues-client";
+import { hasPendingCore } from "@/src/offline/actions";
+import { guardedRead, mergePending } from "@/src/offline/workspace-read";
+import { fetchAllGoals } from "@/src/goals-client";
+import { fetchProjects } from "@/src/projects-client";
+import { cacheTask, deleteTask, resolveTask, useWorkspaceId, writeLocal } from "@/src/offline/workspace-cache";
 import { useNetworkStatus } from "@/src/network-status";
 import {
-  isRetryableMutationError,
   isTempId,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
@@ -63,7 +65,7 @@ export function TaskDetailScreen(props: {
 }
 
 function TaskDetailScreenInner({
-  issueId,
+  issueId: routeId,
   returnTo,
 }: {
   readonly issueId: string;
@@ -78,6 +80,7 @@ function TaskDetailScreenInner({
     else router.replace("/");
   }, [returnTo]);
   const queryClient = useQueryClient();
+  const issueId = useWorkspaceId(routeId);
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
   const seededIssue = useMemo(
@@ -91,7 +94,10 @@ function TaskDetailScreenInner({
     queryKey: queryKeys.task(issueId),
     queryFn: async () => {
       try {
-        return await fetchIssueRequest(issueId);
+        return await guardedRead(queryClient, queryKeys.task(issueId), () => hasPendingCore("task", issueId), async () => {
+          const task = await fetchIssueRequest(issueId);
+          return mergePending("task", [task], undefined)[0] ?? task;
+        });
       } catch (cause) {
         if (isNotFound(cause)) goBack();
         throw cause;
@@ -101,10 +107,29 @@ function TaskDetailScreenInner({
     initialDataUpdatedAt: seededIssue
       ? queryClient.getQueryState(queryKeys.tasks)?.dataUpdatedAt
       : undefined,
-    enabled: !isTempId(issueId),
+    enabled: !offline && !isTempId(issueId),
     retry: (failureCount, cause) => !isNotFound(cause) && failureCount < 1,
   });
   const issue: IssueDto | null = query.data ?? null;
+  const [picker, setPicker] = useState<"project" | "goal" | null>(null);
+  const projects = useQuery({
+    queryKey: queryKeys.projects, queryFn: fetchProjects, enabled: picker === "project" && !offline,
+  });
+  const goals = useQuery({
+    queryKey: queryKeys.goals, queryFn: fetchAllGoals, enabled: picker === "goal" && !offline,
+  });
+  const currentLink = picker === "project" ? issue?.projectId : issue?.goalId;
+  const choices = picker === "project" ? projects : goals;
+  const changeLink = (id: string | null) => {
+    const current = queryClient.getQueryData<IssueDto>(queryKeys.task(issueId));
+    if (!current || !picker) return;
+    const payload = picker === "project" ? { projectId: id } : { goalId: id };
+    writeLocal(() => {
+      enqueueMutation({ kind: "task:update", id: issueId, payload });
+      cacheTask(queryClient, issueId, { ...current, ...payload });
+    });
+    setPicker(null);
+  };
   const [actionError, setError] = useState<string | null>(null);
   const error =
     actionError ??
@@ -118,38 +143,6 @@ function TaskDetailScreenInner({
   const description = descriptionDraft ?? issue?.description ?? "";
   const dueDate = dueDateDraft ?? issue?.dueDate ?? "";
   const reviewDate = reviewDateDraft ?? issue?.reviewDate ?? "";
-  const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const patchTaskCaches = useCallback(
-    (row: IssueDto) => {
-      queryClient.setQueryData(queryKeys.task(issueId), row);
-      queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
-        current
-          ? {
-              ...current,
-              issues: current.issues.map((item) =>
-                item.id === row.id ? { ...item, ...row } : item,
-              ),
-            }
-          : current,
-      );
-    },
-    [issueId, queryClient],
-  );
-
-  const applyIssue = useCallback(
-    (row: IssueDto) => {
-      patchTaskCaches(row);
-      if (!isTempId(row.id)) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-        if (row.projectId) void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-        if (row.goalId) void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
-      }
-    },
-    [patchTaskCaches, queryClient],
-  );
-
   const reload = useCallback(async () => {
     setError(null);
     await query.refetch();
@@ -174,14 +167,6 @@ function TaskDetailScreenInner({
         nextReview !== (issue.reviewDate ?? null);
       if (!changed) return;
 
-      const previous = issue;
-      const optimistic: IssueDto = {
-        ...issue,
-        title: nextTitle,
-        description: nextDescription,
-        dueDate: nextDue,
-        reviewDate: nextReview,
-      };
       const payload = {
         title: nextTitle,
         description: nextDescription,
@@ -190,33 +175,21 @@ function TaskDetailScreenInner({
       };
 
       setError(null);
-      patchTaskCaches(optimistic);
+      writeLocal(() => {
+        enqueueMutation({ kind: "task:update", id: issueId, payload });
+        cacheTask(queryClient, issueId, {
+          ...issue, ...payload,
+          state: issue.status === "resolved" ? "resolved" :
+            nextReview && nextReview > new Date().toISOString().slice(0, 10) ? "dormant" : "active",
+        });
+      });
       setTitle(null);
       setDescription(null);
       setDueDate(null);
       setReviewDate(null);
 
-      if (offline || isTempId(issueId)) {
-        enqueueMutation({ kind: "task:update", id: issueId, payload });
-        return;
-      }
-
-      setSaving(true);
-      void updateIssueRequest(issueId, payload)
-        .then(applyIssue)
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            enqueueMutation({ kind: "task:update", id: issueId, payload });
-            return;
-          }
-          patchTaskCaches(previous);
-          setError(
-            cause instanceof Error ? cause.message : "Could not save.",
-          );
-        })
-        .finally(() => setSaving(false));
     },
-    [applyIssue, enqueueMutation, issue, issueId, offline, patchTaskCaches],
+    [enqueueMutation, issue, issueId, queryClient],
   );
 
   const saveIfDirty = useCallback(() => {
@@ -240,46 +213,8 @@ function TaskDetailScreenInner({
   );
 
   const toggleResolved = useCallback(() => {
-    if (!issue || busy) return;
-    const nextResolved = issue.status !== "resolved";
-    const previous = issue;
-    const optimistic: IssueDto = {
-      ...issue,
-      status: nextResolved ? "resolved" : "open",
-      state: nextResolved ? "resolved" : "active",
-      resolvedAt: nextResolved ? new Date().toISOString() : null,
-    };
-    setError(null);
-    patchTaskCaches(optimistic);
-    if (offline || isTempId(issueId)) {
-      enqueueMutation({
-        kind: "task:resolve",
-        id: issueId,
-        resolved: nextResolved,
-      });
-      return;
-    }
-    setBusy(true);
-    void setIssueResolvedRequest(issueId, nextResolved)
-      .then(applyIssue)
-      .catch((cause) => {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({
-            kind: "task:resolve",
-            id: issueId,
-            resolved: nextResolved,
-          });
-          return;
-        }
-        patchTaskCaches(previous);
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not update the task.",
-        );
-      })
-      .finally(() => setBusy(false));
-  }, [applyIssue, busy, enqueueMutation, issue, issueId, offline, patchTaskCaches]);
+    if (issue) resolveTask(queryClient, enqueueMutation, issue, issue.status !== "resolved");
+  }, [enqueueMutation, issue, queryClient]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete task?", "This cannot be undone.", [
@@ -288,41 +223,12 @@ function TaskDetailScreenInner({
         text: "Delete",
         style: "destructive",
         onPress: () => {
-          queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
-            current
-              ? {
-                  ...current,
-                  issues: current.issues.filter((row) => row.id !== issueId),
-                }
-              : current,
-          );
-          if (offline || isTempId(issueId)) {
-            enqueueMutation({ kind: "task:delete", id: issueId });
-            goBack();
-            return;
-          }
-          void deleteIssueRequest(issueId)
-            .then(() => {
-              queryClient.removeQueries({ queryKey: queryKeys.task(issueId) });
-              goBack();
-            })
-            .catch((cause) => {
-              if (isRetryableMutationError(cause)) {
-                enqueueMutation({ kind: "task:delete", id: issueId });
-                goBack();
-                return;
-              }
-              void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not delete.",
-              );
-            });
+          deleteTask(queryClient, enqueueMutation, issueId);
+          goBack();
         },
       },
     ]);
-  }, [enqueueMutation, goBack, issueId, offline, queryClient]);
+  }, [enqueueMutation, goBack, issueId, queryClient]);
 
   const openOverflow = useCallback(() => {
     Alert.alert(title.trim() || "Task", undefined, [
@@ -451,26 +357,14 @@ function TaskDetailScreenInner({
                 </Text>
               </View>
             ) : null}
-            {issue?.projectId ? (
-              <PropertyPill
-                label="Project"
-                onPress={() =>
-                  router.push(
-                    `/projects/${encodeURIComponent(issue.projectId!)}` as never,
-                  )
-                }
-              />
-            ) : null}
-            {issue?.goalId ? (
-              <PropertyPill
-                label="Goal"
-                onPress={() =>
-                  router.push(
-                    `/goals/${encodeURIComponent(issue.goalId!)}` as never,
-                  )
-                }
-              />
-            ) : null}
+            <PropertyPill
+              label={projects.data?.find((row) => row.id === issue.projectId)?.name ?? (issue.projectId ? "Project" : "Add project")}
+              onPress={() => setPicker("project")}
+            />
+            <PropertyPill
+              label={goals.data?.find((row) => row.id === issue.goalId)?.title ?? (issue.goalId ? "Goal" : "Add goal")}
+              onPress={() => setPicker("goal")}
+            />
           </View>
 
           <View className="flex-row gap-2">
@@ -499,11 +393,6 @@ function TaskDetailScreenInner({
               placeholder="Add description…"
               value={description}
             />
-            {saving ? (
-              <Text variant="caption" tone="muted">
-                Saving…
-              </Text>
-            ) : null}
           </View>
 
           {activity.length > 0 ? (
@@ -535,6 +424,32 @@ function TaskDetailScreenInner({
             </View>
           ) : null}
         </ScrollView>
+      )}
+      {picker && (
+        <PlatformSheet open onClose={() => setPicker(null)} title={picker === "project" ? "Project" : "Goal"} snapPoints={["half", "full"]}>
+          {currentLink && (
+            <>
+              <Pressable accessibilityRole="button" className="min-h-11 justify-center" onPress={() => {
+                setPicker(null);
+                router.push(`/${picker}s/${encodeURIComponent(currentLink)}` as never);
+              }}>
+                <Text>Open {picker}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" className="min-h-11 justify-center" onPress={() => changeLink(null)}>
+                <Text>Detach {picker}</Text>
+              </Pressable>
+            </>
+          )}
+          {!choices.data?.length && (
+            <Text tone="muted">{offline ? `No saved ${picker}s.` : choices.isLoading ? "Loading…" : choices.error?.message ?? `No ${picker}s yet.`}</Text>
+          )}
+          {choices.data?.map((row) => (
+            <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: row.id === currentLink }}
+              className="min-h-11 justify-center" onPress={() => changeLink(row.id)}>
+              <Text numberOfLines={1}>{row.id === currentLink ? "✓ " : ""}{"name" in row ? row.name : row.title}</Text>
+            </Pressable>
+          ))}
+        </PlatformSheet>
       )}
     </ScreenChrome>
   );

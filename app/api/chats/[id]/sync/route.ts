@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   appendChatEventsAction,
+  clearChatPendingMessageAction,
   markChatPendingMessageAction,
   markChatReadAction,
   saveChatSessionStateAction,
@@ -22,6 +23,7 @@ export async function POST(
     readonly events?: readonly unknown[];
     readonly append?: readonly { readonly event: unknown; readonly eventIndex: number }[];
     readonly pendingUserMessage?: string;
+    readonly deniedPendingMessage?: string;
     readonly session?: unknown;
     readonly markRead?: boolean;
     readonly upgradeTitleFrom?: string;
@@ -63,6 +65,13 @@ export async function POST(
         return NextResponse.json(titled);
       }
       return NextResponse.json({ ok: true });
+    }
+
+    if (body.deniedPendingMessage !== undefined) {
+      if (typeof body.deniedPendingMessage !== "string" || !body.deniedPendingMessage.trim()) {
+        return NextResponse.json({ error: "Invalid pending message." }, { status: 400 });
+      }
+      return NextResponse.json(await clearChatPendingMessageAction(chatId, body.deniedPendingMessage));
     }
 
     if (body.pendingUserMessage !== undefined) {

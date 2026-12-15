@@ -7,6 +7,7 @@ import {
   updateProjectGoal,
 } from "@/lib/db/project-goals";
 import type { ProjectGoalStatus } from "@/lib/db/schema";
+import { deleteResponse, expectedVersion, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -75,19 +76,13 @@ export async function PATCH(
   };
 
   try {
-    const goal = await updateProjectGoal(viewer.id, projectId, goalId, body);
+    const goal = await updateProjectGoal(viewer.id, projectId, goalId, body, expectedVersion(request));
     if (!goal) {
       return NextResponse.json({ error: "Goal not found." }, { status: 404 });
     }
     return NextResponse.json({ goal });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to update goal.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to update goal.");
   }
 }
 
@@ -114,9 +109,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Project not found." }, { status: 404 });
   }
 
-  const ok = await deleteProjectGoal(viewer.id, projectId, goalId);
-  if (!ok) {
-    return NextResponse.json({ error: "Goal not found." }, { status: 404 });
-  }
-  return NextResponse.json({ ok: true });
+  return deleteResponse(request, "Goal", (version) =>
+    deleteProjectGoal(viewer.id, projectId, goalId, version),
+  );
 }

@@ -20,6 +20,7 @@ import {
   listProfileMemory,
   MemoryUnavailableError,
 } from "@/lib/memory/profile-document";
+import { canRunOptionalAi } from "@/lib/optional-ai";
 
 const suggestionSchema = z.object({
   prompts: z.array(
@@ -38,13 +39,9 @@ function aiConfigured() {
   );
 }
 
-export async function generateSuggestedPromptsWithLlm(
+async function generateSuggestedPromptsWithLlm(
   pack: SuggestedPromptContextPack,
 ): Promise<SuggestedPrompt[]> {
-  if (isSuggestedPromptContextEmpty(pack) || !aiConfigured()) {
-    return [];
-  }
-
   try {
     const result = await generateText({
       model: gateway("openai/gpt-5-mini"),
@@ -84,10 +81,14 @@ async function cachedSuggestedPrompts(
   pack: SuggestedPromptContextPack,
 ): Promise<SuggestedPrompt[]> {
   "use cache: remote";
-  cacheLife("hours");
   cacheTag(suggestedPromptsUserTag(userId));
   // userId + fingerprint key the remote cache entry; pack supplies the model input.
   void fingerprint;
+  if (!aiConfigured() || !(await canRunOptionalAi(userId))) {
+    cacheLife("seconds");
+    return [];
+  }
+  cacheLife("hours");
   return generateSuggestedPromptsWithLlm(pack);
 }
 

@@ -4,12 +4,14 @@
 export type StoredSession = {
   readonly cookie: string;
   readonly email: string;
+  readonly userId: string;
+  readonly server: string;
 };
 
 let session: StoredSession | null = null;
 
-export async function saveSession(cookie: string, email: string) {
-  session = { cookie, email };
+export async function saveSession(cookie: string, email: string, userId: string, server: string) {
+  session = { cookie, email, userId, server };
 }
 
 export async function loadSession(): Promise<StoredSession | null> {

@@ -11,6 +11,7 @@ import {
   setAutomationLastChat,
 } from "@/lib/automations";
 import { toScheduleExpression } from "@/lib/automations/schedule";
+import { claimScheduleCreate } from "@/lib/automations/store";
 import { createChat, saveChatSessionState } from "@/lib/db/queries";
 import { ensureUserForPrincipal } from "@/lib/db/issues";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
@@ -77,9 +78,22 @@ export default defineChannel({
           fields.timezone,
         );
 
+        let mirrorId: string | undefined;
+        if (body.mutationId !== undefined) {
+          if (typeof body.mutationId !== "string" || !/^[\w:-]{1,128}$/.test(body.mutationId)) {
+            return badRequest("Invalid schedule operation.");
+          }
+          const claim = await claimScheduleCreate(auth.principalId, body.mutationId);
+          if ("existing" in claim) {
+            return claim.existing ? Response.json({automation:claim.existing})
+              : Response.json({error:"Schedule already requested. Check Jobs before creating another."},{status:409});
+          }
+          mirrorId = claim.id;
+        }
         const result = await invokeTool(
           "create_pearl_automation",
           {
+            ...(mirrorId ? { mirrorId } : {}),
             name: fields.name,
             instructions: fields.instructions,
             triggerKind: fields.triggerKind,

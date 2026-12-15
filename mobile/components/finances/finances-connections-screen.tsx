@@ -7,7 +7,8 @@ import {
   View,
 } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import {
   CheckIcon,
   ChevronDownIcon,

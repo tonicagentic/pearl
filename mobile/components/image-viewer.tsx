@@ -529,15 +529,18 @@ function ZoomableImagePage({
             imageStyle,
           ]}
         >
-          <Image
-            source={{
-              uri: item.uri,
-              ...(item.headers ? { headers: item.headers } : {}),
-            }}
-            style={{ width, height }}
-            contentFit="contain"
-            accessibilityLabel={item.title}
-          />
+          {item.uri ? (
+            <Image
+              cachePolicy="memory"
+              source={{
+                uri: item.uri,
+                ...(item.headers ? { headers: item.headers } : {}),
+              }}
+              style={{ width, height }}
+              contentFit="contain"
+              accessibilityLabel={item.title}
+            />
+          ) : <ActivityIndicator color="white" />}
         </Animated.View>
       </GestureDetector>
     </View>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { HttpError } from "@/src/http";
 import { OfflineMutationProvider, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { useBankProgress } from "@/src/use-bank-progress";
@@ -17,15 +17,6 @@ jest.mock("@/src/finances-client", () => ({
   fetchFinanceAccounts: () => mockAccounts(),
   syncFinancePlaidItem: (...args: unknown[]) => mockCatchUp(...args),
   patchFinanceTransaction: (...args: unknown[]) => mockPatch(...args),
-}));
-jest.mock("@/src/local-data-wipe", () => ({
-  removeLegacyDocumentDomainDir: () => {},
-  domainCacheRootDirectory: () => "fixture",
-  accountStorageSlug: async () => "sample",
-}));
-jest.mock("expo-file-system", () => ({
-  Directory: class { exists = true; },
-  File: class { exists = false; create() {} write() {} },
 }));
 
 const feed = {
@@ -103,7 +94,9 @@ test("late webhook catch-up is foreground only, bounded, and never requests anot
   await hook.unmount();
 });
 
-test("offline edits merge, retry transient failures, and refetch after a permanent review conflict", async () => {
+test("legacy manual edits merge, retry transient failures, and retain a permanent review conflict", async () => {
+  // Exercise the in-memory fallback; native offline saves require an unlocked database.
+  jest.replaceProperty(Platform, "OS", "web");
   const client = cache();
   mockNetwork.offline = true;
   const hook = await renderHook(useOfflineSyncStatus, {
@@ -114,7 +107,7 @@ test("offline edits merge, retry transient failures, and refetch after a permane
     ),
   });
   await act(async () => {
-    for (const payload of [{ categoryId: "food" }, { reconcile: true }]) {
+    for (const payload of [{ categoryId: "food" }, { why: "Dinner" }]) {
       hook.result.current.enqueueMutation({ kind: "finance-txn:patch", id: "cafe", payload });
     }
   });
@@ -127,9 +120,11 @@ test("offline edits merge, retry transient failures, and refetch after a permane
   await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(1));
   expect(hook.result.current.pendingCount).toBe(1);
   await act(async () => hook.result.current.flushNow());
-  expect(mockPatch).toHaveBeenCalledWith("cafe", { categoryId: "food", reconcile: true });
+  expect(mockPatch).toHaveBeenCalledWith("cafe", { categoryId: "food", why: "Dinner" });
   expect(hook.result.current.pendingCount).toBe(0);
   expect(hook.result.current.lastSyncError).toBe("Bank entry changed");
+  expect(hook.result.current.failures[0].op).toEqual({ kind: "finance-txn:patch", id: "cafe",
+    payload: { categoryId: "food", why: "Dinner" } });
   expect(client.getQueryState(report)?.isInvalidated).toBe(true);
   await hook.unmount();
 });

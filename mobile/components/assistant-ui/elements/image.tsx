@@ -117,6 +117,7 @@ function ImagePreview({
         </View>
       )}
       <ExpoImage
+        cachePolicy="memory"
         source={{ uri: displaySrc }}
         accessibilityLabel={alt}
         contentFit="contain"
@@ -226,6 +227,7 @@ function ImageZoom({
           onPress={close}
         >
           <ExpoImage
+            cachePolicy="memory"
             source={{ uri: displaySrc }}
             accessibilityLabel={alt}
             contentFit="contain"

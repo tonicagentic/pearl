@@ -9,16 +9,17 @@ import {
 } from "react";
 import {
   Alert,
-  Platform,
   Pressable,
-  Share,
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { router, usePathname } from "expo-router";
-import * as Sharing from "expo-sharing";
+import { LibraryQuoteEditor } from "./library-quote-editor";
+import { LibraryUpload } from "./library-upload";
+import { KeepOfflineButton } from "./keep-offline-button";
 import {
   BookmarkIcon,
+  EllipsisIcon,
   FileIcon,
   FileTextIcon,
   Trash2Icon,
@@ -49,15 +50,17 @@ import { Text } from "@/components/ui/text";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
   deleteArtifact,
-  downloadArtifactToCache,
+  isTextArtifact,
+  shareArtifact,
   listArtifacts,
   type ArtifactDto,
   type ProjectArtifactLinkDto,
 } from "@/src/artifacts-client";
+import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+import { createNote as addNote } from "@/src/offline/workspace-cache";
 import { fetchAllGoals } from "@/src/goals-client";
 import { usePearlMutedBackground } from "@/src/navigation-theme";
 import {
-  createNoteRequest,
   fetchAllNotes,
   type NoteSummaryDto,
 } from "@/src/notes-client";
@@ -71,6 +74,7 @@ import {
 import {
   deleteQuote,
   listQuotes,
+  publishQuotes,
   type QuoteDto,
 } from "@/src/quotes-client";
 import { setPendingQuoteScroll } from "@/src/pending-quote-scroll";
@@ -109,6 +113,7 @@ export function LibraryHubBody({
   searchActive = false,
   searchQuery = "",
   initialKind = "all",
+  initialItem,
   onCreateNoteBind,
   contentBottom,
 }: {
@@ -116,6 +121,7 @@ export function LibraryHubBody({
   readonly searchActive?: boolean;
   readonly searchQuery?: string;
   readonly initialKind?: KindFilter;
+  readonly initialItem?: string;
   readonly onCreateNoteBind?: (bind: LibraryCreateNoteBind) => void;
   readonly contentBottom?: number;
 } = {}) {
@@ -127,6 +133,7 @@ export function LibraryHubBody({
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [busyQuoteId, setBusyQuoteId] = useState<string | null>(null);
+  const [editingQuote, setEditingQuote] = useState<QuoteDto | null>();
   const [creatingNote, setCreatingNote] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [viewerOrigin, setViewerOrigin] = useState<ViewerOrigin | null>(null);
@@ -223,7 +230,9 @@ export function LibraryHubBody({
     }
   })();
   const pending = (() => {
-    if (offlineEmpty) return false;
+    // A paused query with no data remains pending until the radio returns.
+    // Show the rows we do have, including newly added files and quotes.
+    if (offline || offlineEmpty) return false;
     switch (filter) {
       case "templates":
         return false;
@@ -255,6 +264,7 @@ export function LibraryHubBody({
   })();
 
   const deleteMutation = useMutation({
+    networkMode: "always",
     mutationFn: deleteArtifact,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.library });
@@ -262,8 +272,10 @@ export function LibraryHubBody({
   });
 
   const deleteQuoteMutation = useMutation({
+    networkMode: "always",
     mutationFn: deleteQuote,
     onSuccess: () => {
+      publishQuotes(queryClient, queryClient.getQueryData<QuoteDto[]>(queryKeys.quotes) ?? []);
       void queryClient.invalidateQueries({ queryKey: queryKeys.quotes });
     },
   });
@@ -362,9 +374,10 @@ export function LibraryHubBody({
         if (!pathnamesForScope.has(item.pathname)) return false;
       }
       return matchesSearch(item.basename);
-    });
+    }).sort((a, b) => Number(b.pathname === initialItem) - Number(a.pathname === initialItem));
   }, [
     items,
+    initialItem,
     filter,
     scopeFilter,
     linkedPathnames,
@@ -383,8 +396,9 @@ export function LibraryHubBody({
       return [];
     }
     const rows = quotes ?? [];
-    return rows.filter((quote) => matchesSearch(quote.text, quote.chatTitle));
-  }, [quotes, filter, scopeFilter, matchesSearch]);
+    return rows.filter((quote) => matchesSearch(quote.text, quote.chatTitle))
+      .sort((a, b) => Number(b.id === initialItem) - Number(a.id === initialItem));
+  }, [quotes, filter, scopeFilter, matchesSearch, initialItem]);
 
   const showTemplates = filter === "templates" && scopeFilter === "all";
 
@@ -399,7 +413,7 @@ export function LibraryHubBody({
 
   const openFile = useCallback((item: ArtifactDto) => {
     if (item.kind === "image") return;
-    if (isEditableCanvasPath(item.basename)) {
+    if (isTextArtifact(item.basename) && isEditableCanvasPath(item.basename)) {
       router.push({
         pathname: "/library/file",
         params: { pathname: item.pathname },
@@ -409,16 +423,7 @@ export function LibraryHubBody({
     void (async () => {
       setBusyPath(item.pathname);
       try {
-        const file = await downloadArtifactToCache(item);
-        if (Platform.OS === "ios") {
-          await Share.share({ url: file.uri, title: item.basename });
-          return;
-        }
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(file.uri, { dialogTitle: item.basename });
-          return;
-        }
-        await Share.share({ message: item.basename, title: item.basename });
+        await shareArtifact(item);
       } catch (cause) {
         Alert.alert(
           "Could not open",
@@ -436,8 +441,9 @@ export function LibraryHubBody({
       : { pathname: "/notes/[id]", params: { id, returnTo: "/library" } });
   }, [fromMore]);
 
+  const { enqueueMutation } = useOfflineSyncStatus();
   const createNote = useCallback(() => {
-    if (creatingNote || offline) return;
+    if (creatingNote) return;
     setCreatingNote(true);
     const projectId =
       typeof scopeFilter === "object" && "projectId" in scopeFilter
@@ -447,12 +453,11 @@ export function LibraryHubBody({
       typeof scopeFilter === "object" && "goalId" in scopeFilter
         ? scopeFilter.goalId
         : undefined;
-    void createNoteRequest({
+    void addNote(queryClient, enqueueMutation, {
       ...(projectId ? { projectId } : {}),
       ...(goalId ? { goalId } : {}),
     })
       .then((created) => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
         openNote(created);
       })
       .catch((cause) => {
@@ -462,7 +467,7 @@ export function LibraryHubBody({
         );
       })
       .finally(() => setCreatingNote(false));
-  }, [creatingNote, offline, openNote, queryClient, scopeFilter]);
+  }, [creatingNote, enqueueMutation, openNote, queryClient, scopeFilter]);
 
   useEffect(() => {
     onCreateNoteBind?.({ createNote, creatingNote });
@@ -630,6 +635,14 @@ export function LibraryHubBody({
     [deleteQuoteMutation, queryClient, quotesQuery.data],
   );
 
+  const quoteMenu = useCallback((quote: QuoteDto) => {
+    Alert.alert("Quote", quote.text, [
+      { text: "Edit", onPress: () => setEditingQuote(quote) },
+      { text: "Delete", style: "destructive", onPress: () => confirmDeleteQuote(quote) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  }, [confirmDeleteQuote]);
+
   const openQuoteChat = useCallback(
     (quote: QuoteDto) => {
       if (!quote.chatId) return;
@@ -789,8 +802,9 @@ export function LibraryHubBody({
                 .join(" · ")}
               onPress={() => {
                 if (item.quote.chatId) openQuoteChat(item.quote);
+                else setEditingQuote(item.quote);
               }}
-              onLongPress={() => confirmDeleteQuote(item.quote)}
+              onLongPress={() => quoteMenu(item.quote)}
               busy={busyQuoteId === item.quote.id}
               icon={
                 <Icon
@@ -802,13 +816,13 @@ export function LibraryHubBody({
                 busyQuoteId === item.quote.id ? undefined : (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Delete quote"
+                    accessibilityLabel="Quote options"
                     hitSlop={8}
-                    onPress={() => confirmDeleteQuote(item.quote)}
+                    onPress={() => quoteMenu(item.quote)}
                     className="p-1"
                   >
                     <Icon
-                      as={Trash2Icon}
+                      as={EllipsisIcon}
                       className="size-4 text-muted-foreground"
                     />
                   </Pressable>
@@ -831,9 +845,11 @@ export function LibraryHubBody({
                 icon={
                   <LibraryImageThumb
                     pathname={item.item.pathname}
+                    version={item.item.uploadedAt}
                     mutedColor={mutedColor}
                   />
                 }
+                trailing={!isTextArtifact(item.item.basename) && <KeepOfflineButton pathname={item.item.pathname} />}
               />
             </View>
           );
@@ -850,18 +866,21 @@ export function LibraryHubBody({
               }
               trailing={
                 busyPath === item.item.pathname ? undefined : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Delete"
-                    hitSlop={8}
-                    onPress={() => confirmDelete(item.item)}
-                    className="p-2"
-                  >
-                    <Icon
-                      as={Trash2Icon}
-                      className="size-4 text-muted-foreground"
-                    />
-                  </Pressable>
+                  <>
+                    {!isTextArtifact(item.item.basename) && <KeepOfflineButton pathname={item.item.pathname} />}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Delete"
+                      hitSlop={8}
+                      onPress={() => confirmDelete(item.item)}
+                      className="p-2"
+                    >
+                      <Icon
+                        as={Trash2Icon}
+                        className="size-4 text-muted-foreground"
+                      />
+                    </Pressable>
+                  </>
                 )
               }
             />
@@ -874,7 +893,7 @@ export function LibraryHubBody({
       busyPath,
       busyQuoteId,
       confirmDelete,
-      confirmDeleteQuote,
+      quoteMenu,
       filter,
       items?.length,
       mutedColor,
@@ -946,15 +965,20 @@ export function LibraryHubBody({
           }}
         />
         {filter !== "quotes" ? (
-          <View className="mb-2 flex-row">
+          <View className="mb-2 flex-row gap-2">
             <PillChip
               label={scopeChipLabel}
               accessibilityLabel={`Filter: ${scopeChipLabel}`}
               selected={filter === "templates" || scopeFilter !== "all"}
               onPress={openScopeMenu}
             />
+            {scopeFilter === "all" && (filter === "files" || filter === "all") ? <LibraryUpload /> : null}
           </View>
-        ) : null}
+        ) : (
+          <View className="mb-2 flex-row">
+            <PillChip label="New quote" selected={false} onPress={() => setEditingQuote(null)} />
+          </View>
+        )}
       </View>
 
       {!offlineEmpty ? <OfflineBanner compact className={scrollable ? undefined : "px-0"} /> : null}
@@ -983,6 +1007,9 @@ export function LibraryHubBody({
         list
       )}
 
+      {editingQuote !== undefined ? (
+        <LibraryQuoteEditor quote={editingQuote} onClose={() => setEditingQuote(undefined)} />
+      ) : null}
       {viewerIndex != null ? (
         <LibraryImageViewer
           images={images}

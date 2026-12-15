@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
+import { checkVersionMiss, createOnce, deleteVersioned, versionGuard } from "@/lib/db/offline-mutations";
 import { issue, area, taskList, user } from "@/lib/db/schema";
 import type { Area } from "@/lib/db/schema";
 
@@ -237,6 +238,16 @@ export async function createArea(
   return row;
 }
 
+/** Simultaneous retries may both be the first capture in this area. */
+export async function ensureIssueArea(userId: string, name: string): Promise<Area> {
+  const existing = await findAreaByName(userId, name);
+  if (existing) return existing;
+  const [created] = await db.insert(area).values({ userId, name }).onConflictDoNothing().returning();
+  const found = created ?? await findAreaByName(userId, name);
+  if (!found) throw new Error("Failed to create area.");
+  return found;
+}
+
 export async function renameArea(
   userId: string,
   id: string,
@@ -417,6 +428,7 @@ export type IssueWithArea = {
   readonly dueDate: string | null;
   readonly reviewDate: string | null;
   readonly createdAt: Date;
+  readonly updatedAt: Date;
   readonly resolvedAt: Date | null;
   readonly areaId: string;
   readonly areaName: string;
@@ -436,6 +448,7 @@ const issueSelection = {
   dueDate: issue.dueDate,
   reviewDate: issue.reviewDate,
   createdAt: issue.createdAt,
+  updatedAt: issue.updatedAt,
   resolvedAt: issue.resolvedAt,
   areaId: issue.areaId,
   areaName: area.name,
@@ -449,22 +462,8 @@ const issueSelection = {
 
 /** Hub lists omit body text — detail routes still use `issueSelection`. */
 const issueHubSelection = {
-  id: issue.id,
-  title: issue.title,
+  ...issueSelection,
   description: sql<string | null>`null`.as("description"),
-  status: issue.status,
-  dueDate: issue.dueDate,
-  reviewDate: issue.reviewDate,
-  createdAt: issue.createdAt,
-  resolvedAt: issue.resolvedAt,
-  areaId: issue.areaId,
-  areaName: area.name,
-  projectId: issue.projectId,
-  goalId: issue.goalId,
-  listId: issue.listId,
-  listItemId: issue.listItemId,
-  listOccurrence: issue.listOccurrence,
-  listName: taskList.name,
 };
 
 function issuesWithAreaQuery() {
@@ -544,6 +543,61 @@ export async function listRecentlyResolvedIssues(
     .limit(20);
 }
 
+type HistoryCursor = { createdAt: string; id: string };
+
+export function issueHistoryOptions(params: URLSearchParams) {
+  const size = params.get("limit") ?? "200";
+  if (!/^\d+$/.test(size) || Number(size) < 1 || Number(size) > 500) return null;
+  const encoded = params.get("cursor");
+  let cursor: HistoryCursor | undefined;
+  if (encoded !== null) {
+    if (!/^[\w-]{1,1024}$/.test(encoded)) return null;
+    try {
+      const { createdAt, id } = JSON.parse(Buffer.from(encoded, "base64url").toString());
+      if (
+        typeof id !== "string" || !id || id.includes("\0") ||
+        typeof createdAt !== "string" ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}$/.test(createdAt) ||
+        new Date(`${createdAt}Z`).toISOString() !== `${createdAt.slice(0, 23)}Z`
+      ) return null;
+      cursor = { createdAt, id };
+    } catch {
+      return null;
+    }
+  }
+  return { limit: Number(size), cursor };
+}
+
+/** Immutable ordering; preserve microseconds so a page boundary never skips
+ * tasks created within the same millisecond. Includes full offline bodies. */
+export async function listIssueHistory(
+  userId: string,
+  { cursor, limit }: { cursor?: HistoryCursor; limit: number },
+) {
+  const rows = await db
+    .select({
+      ...issueSelection,
+      cursorTime: sql<string>`to_char(${issue.createdAt}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`,
+    })
+    .from(issue)
+    .innerJoin(area, eq(issue.areaId, area.id))
+    .leftJoin(taskList, eq(issue.listId, taskList.id))
+    .where(and(
+      eq(issue.userId, userId),
+      cursor && sql`(${issue.createdAt}, ${issue.id}) < (${cursor.createdAt}::timestamp, ${cursor.id})`,
+    ))
+    .orderBy(desc(issue.createdAt), desc(issue.id))
+    .limit(limit + 1);
+  const last = rows[limit - 1];
+  const nextCursor = rows.length > limit
+    ? Buffer.from(JSON.stringify({ createdAt: last.cursorTime, id: last.id })).toString("base64url")
+    : null;
+  return {
+    issues: rows.slice(0, limit).map(({ cursorTime: _, ...row }) => row),
+    nextCursor,
+  };
+}
+
 export async function getIssue(
   userId: string,
   id: string,
@@ -571,8 +625,9 @@ export type CreateIssueInput = {
 export async function createIssue(
   userId: string,
   input: CreateIssueInput,
+  key?: string,
 ): Promise<IssueWithArea> {
-  const [row] = await db
+  const insert = db
     .insert(issue)
     .values({
       userId,
@@ -589,6 +644,8 @@ export async function createIssue(
     })
     .returning({ id: issue.id });
 
+  if (key) return createOnce(userId, "issue", key, insert, getIssue);
+  const [row] = await insert;
   if (!row) {
     throw new Error("Failed to create issue.");
   }
@@ -616,10 +673,13 @@ export async function updateIssue(
   userId: string,
   id: string,
   input: UpdateIssueInput,
+  version?: number,
 ) {
-  await db
+  const scope = and(eq(issue.userId, userId), eq(issue.id, id));
+  const [row] = await db
     .update(issue)
     .set({
+      updatedAt: new Date(),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined
         ? { description: input.description }
@@ -636,30 +696,32 @@ export async function updateIssue(
         ? { reviewDate: input.reviewDate }
         : {}),
     })
-    .where(and(eq(issue.userId, userId), eq(issue.id, id)));
-}
-
-export async function resolveIssue(userId: string, id: string) {
-  await db
-    .update(issue)
-    .set({ status: "resolved", resolvedAt: new Date() })
-    .where(
-      and(eq(issue.userId, userId), eq(issue.id, id), isNull(issue.resolvedAt)),
-    );
-}
-
-export async function reopenIssue(userId: string, id: string) {
-  await db
-    .update(issue)
-    .set({ status: "open", resolvedAt: null })
-    .where(and(eq(issue.userId, userId), eq(issue.id, id)));
-}
-
-export async function deleteIssue(userId: string, id: string): Promise<boolean> {
-  const deleted = await db
-    .delete(issue)
-    .where(and(eq(issue.userId, userId), eq(issue.id, id)))
+    .where(and(scope, versionGuard(issue, version)))
     .returning({ id: issue.id });
+  if (!row) await checkVersionMiss(issue, scope, version);
+  return Boolean(row);
+}
 
-  return deleted.length > 0;
+export async function resolveIssue(userId: string, id: string, version?: number) {
+  const scope = and(eq(issue.userId, userId), eq(issue.id, id));
+  const [row] = await db
+    .update(issue)
+    .set({ status: "resolved", resolvedAt: new Date(), updatedAt: new Date() })
+    .where(and(scope, isNull(issue.resolvedAt), versionGuard(issue, version)))
+    .returning({ id: issue.id });
+  if (!row) await checkVersionMiss(issue, scope, version);
+}
+
+export async function reopenIssue(userId: string, id: string, version?: number) {
+  const scope = and(eq(issue.userId, userId), eq(issue.id, id));
+  const [row] = await db
+    .update(issue)
+    .set({ status: "open", resolvedAt: null, updatedAt: new Date() })
+    .where(and(scope, versionGuard(issue, version)))
+    .returning({ id: issue.id });
+  if (!row) await checkVersionMiss(issue, scope, version);
+}
+
+export async function deleteIssue(userId: string, id: string, version?: number): Promise<boolean> {
+  return deleteVersioned(issue, and(eq(issue.userId, userId), eq(issue.id, id)), version);
 }

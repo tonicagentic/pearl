@@ -1,12 +1,16 @@
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
+import { randomUUID } from "expo-crypto";
+import { onlineManager } from "@tanstack/react-query";
 import * as Sharing from "expo-sharing";
-import { Platform, Share } from "react-native";
+import { Alert, Platform, Share } from "react-native";
 
 import { mimeTypeForPath } from "../../lib/design/file-preview";
 import {
-  ensureMediaCached,
+  mediaBytes,
   mediaCacheKeyFromUrl,
 } from "./media-disk-cache";
+import { deleteTempFileSafe } from "./local-data-wipe";
+import { FILE_UNAVAILABLE } from "./offline/file-cache";
 
 function sanitizeName(name: string): string {
   const cleaned = name.replace(/[/\\?%*:|"<>]/g, "_").trim();
@@ -22,16 +26,17 @@ async function localMediaFile(args: {
     args.cacheKey?.trim() ||
     mediaCacheKeyFromUrl(args.url) ||
     sanitizeName(args.filename);
+  if (Platform.OS === "web" || !/^https?:/i.test(args.url)) return null;
+  let file: File | undefined;
   try {
-    const uri = await ensureMediaCached({ key, url: args.url });
-    if (!uri || /^(https?:|data:)/i.test(uri)) {
-      // Web / failed download — no local file to preview or share.
-      return null;
-    }
-    const file = new File(uri);
-    if (!file.exists) return null;
+    const bytes = await mediaBytes(args.url, key);
+    file = new File(Paths.cache, `pearl-preview-${randomUUID()}-${sanitizeName(args.filename)}`);
+    file.create();
+    file.writeSync(bytes);
     return file;
   } catch {
+    deleteTempFileSafe(file);
+    if (!onlineManager.isOnline()) Alert.alert("File unavailable", FILE_UNAVAILABLE);
     return null;
   }
 }
@@ -56,6 +61,8 @@ export async function previewRemoteMedia(args: {
     return true;
   } catch {
     return false;
+  } finally {
+    deleteTempFileSafe(file);
   }
 }
 
@@ -87,6 +94,7 @@ export async function shareRemoteMedia(args: {
         return;
       }
     }
+    if (!onlineManager.isOnline()) return;
     await Share.share(
       Platform.OS === "ios"
         ? { url: args.url, title: name }
@@ -94,6 +102,8 @@ export async function shareRemoteMedia(args: {
     );
   } catch {
     // User cancelled or share unavailable.
+  } finally {
+    deleteTempFileSafe(file);
   }
 }
 
@@ -120,8 +130,10 @@ export async function downloadRemoteMedia(args: {
       });
       return;
     }
-    await shareRemoteMedia(args);
+    if (onlineManager.isOnline()) await shareRemoteMedia(args);
   } catch {
     // User cancelled or share unavailable.
+  } finally {
+    deleteTempFileSafe(file);
   }
 }

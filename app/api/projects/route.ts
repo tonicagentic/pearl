@@ -6,6 +6,7 @@ import {
   listProjectIssueCounts,
   listProjects,
 } from "@/lib/db/projects";
+import { createKey, mutationFailure } from "@/lib/offline-http";
 import { serializeProject } from "@/lib/projects/serialize";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -63,15 +64,9 @@ export async function POST(request: Request) {
       instructions: body.instructions,
       iconKey: body.iconKey,
       color: body.color,
-    });
+    }, createKey(request));
     return NextResponse.json({ project: serializeProject(project) });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to create project.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to create project.");
   }
 }

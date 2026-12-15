@@ -83,7 +83,7 @@ export const ComposerTrailingControls: FC<{
   const motion = useMotion();
   const animate = !isIos || motion;
   const Control = isIos ? GesturePressable : Pressable;
-  const disabled = !showCancel && (preparingAttachment || (isIos && !canSend));
+  const disabled = !showCancel && (preparingAttachment || !canSend);
   const targetOpacity = !showCancel && (disabled || isEmpty) ? 0.35 : 1;
   const opacity = useSharedValue(targetOpacity);
   const pressed = useSharedValue(0);

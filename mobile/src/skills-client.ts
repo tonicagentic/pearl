@@ -95,7 +95,7 @@ export async function fetchSkills(): Promise<SkillsPayload> {
 }
 
 export async function createSkillRequest(
-  input: SkillFormInput,
+  input: SkillFormInput & { readonly mutationId?: string },
 ): Promise<SkillDto> {
   const data = await postOp<{ skill: SkillDto }>({ op: "create", ...input });
   return data.skill;

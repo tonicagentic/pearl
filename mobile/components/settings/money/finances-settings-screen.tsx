@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import {
   BriefcaseIcon,
   Building2Icon,

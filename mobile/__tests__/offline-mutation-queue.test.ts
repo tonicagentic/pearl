@@ -117,10 +117,78 @@ describe("offline-mutation-queue", () => {
     });
   });
 
+  it("unfiles children when their unsynced parent is deleted", () => {
+    const tempId = "temp:parent";
+    let rows = enqueueCoalescedMutation([], {
+      kind: "project:create",
+      tempId,
+      payload: { name: "Trips" },
+    });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "task:create",
+      tempId: "temp:task",
+      payload: { projectId: tempId, title: "Book" },
+    });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "note:update",
+      id: "existing",
+      payload: { projectId: tempId, markdown: "Keep this edit" },
+    });
+    expect(
+      rewriteQueuedTempId(rows.slice(1), "project", tempId, "real")[0]?.op,
+    ).toMatchObject({ payload: { projectId: "real" } });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "project:delete",
+      id: tempId,
+    });
+    expect(rows.map((row) => row.op)).toEqual([
+      {
+        kind: "task:create",
+        tempId: "temp:task",
+        payload: { projectId: null, title: "Book" },
+      },
+      {
+        kind: "note:update",
+        id: "existing",
+        payload: { projectId: null, markdown: "Keep this edit" },
+      },
+    ]);
+  });
+
+  it("doesn't fold PATCH-only fields or references to later parents into a create", () => {
+    const tempId = "temp:goal";
+    let rows = enqueueCoalescedMutation([], {
+      kind: "goal:create",
+      tempId,
+      payload: { title: "Trip" },
+    });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "goal:update",
+      id: tempId,
+      payload: { status: "done" },
+    });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "project:create",
+      tempId: "temp:p",
+      payload: { name: "Trips" },
+    });
+    rows = enqueueCoalescedMutation(rows, {
+      kind: "goal:update",
+      id: tempId,
+      payload: { projectId: "temp:p" },
+    });
+    expect(rows.map((row) => row.op.kind)).toEqual([
+      "goal:create",
+      "goal:update",
+      "project:create",
+      "goal:update",
+    ]);
+  });
+
   it("classifies transport/5xx errors as retryable and 4xx as permanent", () => {
-    expect(isRetryableMutationError(new TypeError("Network request failed"))).toBe(
-      true,
-    );
+    expect(
+      isRetryableMutationError(new TypeError("Network request failed")),
+    ).toBe(true);
     expect(
       isRetryableMutationError(new HttpError("Server down", 503, null)),
     ).toBe(true);
@@ -130,8 +198,8 @@ describe("offline-mutation-queue", () => {
     expect(
       isRetryableMutationError(new HttpError("Not found", 404, null)),
     ).toBe(false);
-    expect(
-      isRetryableMutationError(new HttpError("Conflict", 409, null)),
-    ).toBe(false);
+    expect(isRetryableMutationError(new HttpError("Conflict", 409, null))).toBe(
+      false,
+    );
   });
 });

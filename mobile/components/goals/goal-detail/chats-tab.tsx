@@ -11,6 +11,7 @@ export function GoalChatsTab({
   chats,
   onAdd,
   onSelect,
+  onDetach,
   contentBottom,
 }: {
   readonly chats: readonly {
@@ -20,6 +21,7 @@ export function GoalChatsTab({
   }[];
   readonly onAdd: () => void;
   readonly onSelect: (chatId: string) => void;
+  readonly onDetach: (chatId: string) => void;
   readonly contentBottom: number;
 }) {
   return (
@@ -42,6 +44,7 @@ export function GoalChatsTab({
                 title={chat.title || "Untitled"}
                 subtitle={new Date(chat.updatedAt).toLocaleDateString()}
                 onPress={() => onSelect(chat.id)}
+                onLongPress={() => onDetach(chat.id)}
               />
             )}
           />

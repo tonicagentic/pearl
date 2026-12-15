@@ -147,11 +147,13 @@ export async function markChatPendingMessageAction(input: {
   });
 }
 
-export async function clearChatPendingMessageAction(chatId: string) {
+export async function clearChatPendingMessageAction(chatId: string, expectedMessage?: string) {
   const viewer = await requireViewer();
+  if (expectedMessage !== undefined) assertChatMessageLength(expectedMessage);
 
   await clearChatPendingMessage({
     chatId,
+    expectedMessage,
     userId: viewer.id,
   });
 

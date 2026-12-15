@@ -96,7 +96,7 @@ describe("ComposerTrailingControls", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it("does not call onSend when the composer cannot send", async () => {
+  it("does not submit or dismiss a blocked Android draft", async () => {
     const originalOs = Platform.OS;
     Object.defineProperty(Platform, "OS", {
       value: "android",
@@ -105,7 +105,7 @@ describe("ComposerTrailingControls", () => {
     mockAuiState = {
       ...mockAuiState,
       composer: {
-        isEmpty: true,
+        isEmpty: false,
         canSend: false,
         submission: undefined,
       },
@@ -122,6 +122,7 @@ describe("ComposerTrailingControls", () => {
       const button = screen.getByRole("button", { name: "Send message" });
       await fireEvent.press(button);
 
+      expect(mockSend).not.toHaveBeenCalled();
       expect(onSend).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(Platform, "OS", {

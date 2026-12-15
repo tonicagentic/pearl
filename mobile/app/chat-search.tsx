@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import {
@@ -20,7 +20,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import { useNetworkStatus } from "@/src/network-status";
+import { subscribeLocal } from "@/src/offline/store";
 import {
+  searchSavedWorkspace,
   searchWorkspace,
   type GlobalSearchHit,
   type GlobalSearchKind,
@@ -38,6 +41,7 @@ const KIND_META: Record<
   goal: { label: "Goal", icon: TargetIcon },
   task: { label: "Task", icon: ListTodoIcon },
   note: { label: "Document", icon: FileTextIcon },
+  file: { label: "File", icon: FileTextIcon },
   wiki: { label: "Wiki", icon: BookOpenIcon },
   quote: { label: "Quote", icon: QuoteIcon },
 };
@@ -50,13 +54,20 @@ export default function ChatSearchScreen() {
   const insets = useSafeAreaInsets();
   const backgroundColor = usePearlScreenBackground();
   const { closeDrawer, onSelectChatFromDrawer } = usePearlDrawer();
+  const { offline } = useNetworkStatus();
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<readonly GlobalSearchHit[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const searchGen = useRef(0);
+  const [result, setResult] = useState<{
+    query: string;
+    hits: readonly GlobalSearchHit[];
+    loading?: boolean;
+    error?: string;
+  }>();
   const trimmed = query.trim();
   const active = trimmed.length > 0;
+  const current = result?.query === trimmed ? result : undefined;
+  const hits = current?.hits;
+  const loading = !current || current.loading;
+  const error = current?.error;
 
   const dismiss = useCallback(() => {
     setQuery("");
@@ -72,7 +83,7 @@ export default function ChatSearchScreen() {
       dismiss();
       requestAnimationFrame(() => {
         if (hit.kind === "chat") {
-          void onSelectChatFromDrawer(hit.id);
+          void onSelectChatFromDrawer(hit.id, { mode: hit.mode });
           return;
         }
         closeDrawer();
@@ -83,36 +94,37 @@ export default function ChatSearchScreen() {
   );
 
   useEffect(() => {
-    if (!active) {
-      searchGen.current += 1;
-      setHits(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    const gen = ++searchGen.current;
-    setLoading(true);
-    const timer = setTimeout(() => {
+    if (!active) return;
+    let cancelled = false;
+    const search = () => {
+      const local = searchSavedWorkspace(trimmed);
+      setResult({ query: trimmed, hits: local, loading: !offline });
+      if (offline) return;
       void searchWorkspace(trimmed)
         .then((next) => {
-          if (gen !== searchGen.current) return;
-          setHits(next);
-          setError(null);
+          if (cancelled) return;
+          const merged = new Map(local.map((hit) => [`${hit.kind}:${hit.id}`, hit]));
+          for (const hit of next) {
+            const key = `${hit.kind}:${hit.id}`;
+            if (!merged.has(key)) merged.set(key, hit);
+          }
+          setResult({ query: trimmed, hits: [...merged.values()] });
         })
         .catch(() => {
-          if (gen !== searchGen.current) return;
-          setHits([]);
-          setError("Could not search. Check your connection.");
-        })
-        .finally(() => {
-          if (gen !== searchGen.current) return;
-          setLoading(false);
+          if (cancelled) return;
+          setResult({ query: trimmed, hits: local,
+            error: local.length ? undefined : "Could not search. Check your connection." });
         });
-    }, SEARCH_DEBOUNCE_MS);
+    };
+    const timer = setTimeout(search, offline ? 0 : SEARCH_DEBOUNCE_MS);
+    const unsubscribe = offline ? subscribeLocal(search) : undefined;
 
-    return () => clearTimeout(timer);
-  }, [active, trimmed]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      unsubscribe?.();
+    };
+  }, [active, trimmed, offline]);
 
   return (
     <View className="flex-1" style={{ backgroundColor }}>
@@ -126,7 +138,9 @@ export default function ChatSearchScreen() {
           <EmptyState
             icon={SearchIcon}
             title="Search Pearl"
-            description="Chats, projects, goals, tasks, documents, wiki, and quotes."
+            description={offline
+              ? "Search saved chats, projects, goals, tasks, documents, wiki, files, and quotes."
+              : "Chats, projects, goals, tasks, documents, wiki, files, and quotes."}
             variant="fullscreen"
             className="pb-32"
           />

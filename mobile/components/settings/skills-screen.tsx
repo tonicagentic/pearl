@@ -30,15 +30,13 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
+import { skills as skillResource } from "@/src/offline/settings";
+import { createTempId } from "@/src/offline-mutation-queue";
+import { useNetworkStatus } from "@/src/network-status";
 import {
-  createSkillRequest,
-  deleteSkillRequest,
-  fetchSkills,
   installPublishedSkillRequest,
   previewPublishedSkillRequest,
   searchPublishedSkillsRequest,
-  setSkillEnabledRequest,
-  updateSkillRequest,
   type RegistrySearchHit,
   type RegistrySkillPackage,
   type SkillDto,
@@ -66,9 +64,10 @@ function slugFromTitle(title: string): string {
 export function SkillsScreen() {
   const chrome = useSettingsModalChromeOptional();
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
   const query = useQuery({
     queryKey: queryKeys.skills,
-    queryFn: fetchSkills,
+    queryFn: skillResource.read,
   });
   const skills: readonly SkillDto[] | null = query.data?.skills ?? null;
 
@@ -107,6 +106,7 @@ export function SkillsScreen() {
   );
 
   const onRefresh = useCallback(async () => {
+    if (offline) return;
     setRefreshing(true);
     setError(null);
     try {
@@ -114,7 +114,7 @@ export function SkillsScreen() {
     } finally {
       setRefreshing(false);
     }
-  }, [query]);
+  }, [offline, query]);
 
   const updateLocal = (
     update: (list: readonly SkillDto[]) => readonly SkillDto[],
@@ -132,10 +132,6 @@ export function SkillsScreen() {
     ]);
   };
 
-  const removeLocal = (id: string) => {
-    updateLocal((list) => list.filter((skill) => skill.id !== id));
-  };
-
   const sorted = useMemo(
     () =>
       [...(skills ?? [])].sort((a, b) => a.title.localeCompare(b.title)),
@@ -145,12 +141,9 @@ export function SkillsScreen() {
   const toggleEnabled = async (skill: SkillDto, nextEnabled: boolean) => {
     setTogglingId(skill.id);
     setError(null);
-    upsertLocal({ ...skill, enabled: nextEnabled });
     try {
-      const row = await setSkillEnabledRequest(skill.id, nextEnabled);
-      upsertLocal(row);
+      await skillResource.write(queryClient, { op: "toggle", id: skill.id, enabled: nextEnabled });
     } catch (cause) {
-      upsertLocal(skill);
       setError(
         cause instanceof Error ? cause.message : "Could not update skill.",
       );
@@ -164,8 +157,7 @@ export function SkillsScreen() {
       setBusy(true);
       setError(null);
       try {
-        await deleteSkillRequest(skill.id);
-        removeLocal(skill.id);
+        await skillResource.write(queryClient, { op: "delete", id: skill.id });
         if (editor.kind === "edit" && editor.skill.id === skill.id) {
           setEditor({ kind: "closed" });
         }
@@ -202,11 +194,9 @@ export function SkillsScreen() {
     setBusy(true);
     setError(null);
     try {
-      const row =
-        editor.kind === "edit"
-          ? await updateSkillRequest(editor.skill.id, input)
-          : await createSkillRequest(input);
-      upsertLocal(row);
+      await skillResource.write(queryClient, {
+        op: "save", id: editor.kind === "edit" ? editor.skill.id : createTempId(), body: input,
+      });
       setEditor({ kind: "closed" });
     } catch (cause) {
       setError(
@@ -231,7 +221,9 @@ export function SkillsScreen() {
           </View>
         ) : null}
 
-        {skills === null ? (
+        {skills === null && offline ? (
+          <Text variant="secondary" tone="muted">No skills saved on this device yet. Tap + to create one.</Text>
+        ) : skills === null ? (
           <LoadingCenter />
         ) : sorted.length === 0 ? (
           <SettingsCard>
@@ -281,17 +273,17 @@ export function SkillsScreen() {
             </Section>
             <Text variant="caption" tone="muted" className="px-2 leading-4">
               Pearl reads each skill’s description to decide when to load its
-              instructions. Changes apply on the next message.
+              instructions. Changes apply after sync.
             </Text>
           </View>
         )}
 
-        <PublishedSkillsSection
+        {!offline && <PublishedSkillsSection
           busy={busy}
           onBusy={setBusy}
           onError={setError}
           onInstalled={upsertLocal}
-        />
+        />}
       </SheetScaffold>
 
       <SkillEditorModal

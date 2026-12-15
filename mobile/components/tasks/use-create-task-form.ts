@@ -2,9 +2,13 @@ import { useCallback, useState } from "react";
 
 import {
   createIssueRequest,
+  DEFAULT_TASK_AREA,
   type CreateIssueInput,
   type IssueDto,
 } from "@/src/issues-client";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheTask, writeLocal } from "@/src/offline/workspace-cache";
+import { hasStore } from "@/src/offline/store";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   createTempId,
@@ -33,6 +37,7 @@ export function useCreateTaskForm({
   extra,
   onCreated,
 }: UseCreateTaskFormOptions) {
+  const client = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
   const [title, setTitle] = useState("");
@@ -61,31 +66,40 @@ export function useCreateTaskForm({
       title: trimmedTitle,
       description: description.trim() || null,
       status: "open",
-      state: "active",
+      state: reviewDate && reviewDate > new Date().toISOString().slice(0, 10) ? "dormant" : "active",
       dueDate: dueDate.trim() || null,
       reviewDate: reviewDate.trim() || null,
       resolvedAt: null,
       createdAt: new Date().toISOString(),
-      areaName: extra?.areaName ?? null,
+      areaId: "",
+      areaName: extra?.areaName ?? DEFAULT_TASK_AREA,
       projectId: extra?.projectId ?? null,
       goalId: extra?.goalId ?? null,
-    } as IssueDto);
+    });
 
-    if (offline) {
+    const queue = () => {
       const tempId = createTempId();
-      enqueueMutation({ kind: "task:create", tempId, payload: input });
-      onCreated(buildOptimisticIssue(tempId));
+      const task = buildOptimisticIssue(tempId);
+      writeLocal(() => {
+        enqueueMutation({ kind: "task:create", tempId, payload: input });
+        cacheTask(client, tempId, task);
+      });
+      onCreated(task);
+    };
+    if (offline || hasStore()) {
+      queue();
       return;
     }
 
     setBusy(true);
     void createIssueRequest(input)
-      .then(onCreated)
+      .then((task) => {
+        cacheTask(client, task.id, task);
+        onCreated(task);
+      })
       .catch((cause) => {
         if (isRetryableMutationError(cause)) {
-          const tempId = createTempId();
-          enqueueMutation({ kind: "task:create", tempId, payload: input });
-          onCreated(buildOptimisticIssue(tempId));
+          queue();
           return;
         }
         setError(
@@ -97,6 +111,7 @@ export function useCreateTaskForm({
       });
   }, [
     busy,
+    client,
     description,
     dueDate,
     enqueueMutation,

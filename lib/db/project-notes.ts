@@ -7,6 +7,7 @@ import {
   getUserDataKeyIfPresent,
 } from "@/lib/crypto/user-envelope";
 import { db } from "@/lib/db/client";
+import { checkVersionMiss, createOnce, deleteVersioned, MutationConflict, versionGuard } from "@/lib/db/offline-mutations";
 import { getGoal } from "@/lib/db/project-goals";
 import { getProject } from "@/lib/db/projects";
 import { project, projectNote, type ProjectNote } from "@/lib/db/schema";
@@ -224,6 +225,7 @@ export async function createNote(
     readonly projectId?: string | null;
     readonly goalId?: string | null;
   },
+  key?: string,
 ): Promise<ProjectNoteDto> {
   const projectId = await resolveOptionalProjectId(userId, input.projectId);
   const goalId = await resolveOptionalGoalId(userId, input.goalId);
@@ -232,7 +234,7 @@ export async function createNote(
   const dataKey = await getOrCreateUserDataKey(userId);
   const storedMarkdown = encryptUserField(markdown, dataKey);
 
-  const [row] = await db
+  const insert = db
     .insert(projectNote)
     .values({
       userId,
@@ -240,8 +242,9 @@ export async function createNote(
       goalId,
       title,
       markdown: storedMarkdown,
-    })
-    .returning();
+    });
+  if (key) return createOnce(userId, "note", key, insert.returning({ id: projectNote.id }), getNote);
+  const [row] = await insert.returning();
   if (!row) throw new Error("Failed to create note.");
 
   let projectName: string | null = null;
@@ -259,10 +262,21 @@ export async function createProjectNote(
     readonly title?: string;
     readonly markdown?: string;
   },
+  key?: string,
 ): Promise<ProjectNoteDto | null> {
   const owned = await getProject(userId, projectId);
   if (!owned) return null;
-  return createNote(userId, { ...input, projectId });
+  const note = await createNote(userId, { ...input, projectId }, key);
+  if (note.projectId !== projectId) throw new MutationConflict("Note belongs to a different project.");
+  return note;
+}
+
+function noteScope(userId: string, noteId: string, projectId?: string) {
+  return and(
+    eq(projectNote.id, noteId),
+    eq(projectNote.userId, userId),
+    projectId === undefined ? undefined : eq(projectNote.projectId, projectId),
+  );
 }
 
 export async function updateNote(
@@ -274,9 +288,11 @@ export async function updateNote(
     readonly projectId?: string | null;
     readonly goalId?: string | null;
   },
+  version?: number,
+  withinProject?: string,
 ): Promise<ProjectNoteDto | null> {
   const existing = await getNote(userId, noteId);
-  if (!existing) return null;
+  if (!existing || (withinProject !== undefined && existing.projectId !== withinProject)) return null;
 
   const title =
     input.title !== undefined ? requireTitle(input.title) : existing.title;
@@ -296,6 +312,7 @@ export async function updateNote(
   const dataKey = await getOrCreateUserDataKey(userId);
   const storedMarkdown = encryptUserField(markdown, dataKey);
 
+  const scope = noteScope(userId, noteId, withinProject);
   const [row] = await db
     .update(projectNote)
     .set({
@@ -305,9 +322,12 @@ export async function updateNote(
       goalId,
       updatedAt: new Date(),
     })
-    .where(and(eq(projectNote.id, noteId), eq(projectNote.userId, userId)))
+    .where(and(scope, versionGuard(projectNote, version)))
     .returning();
-  if (!row) return null;
+  if (!row) {
+    await checkVersionMiss(projectNote, scope, version);
+    return null;
+  }
 
   let projectName: string | null = null;
   if (row.projectId) {
@@ -325,29 +345,24 @@ export async function updateProjectNote(
     readonly title?: string;
     readonly markdown?: string;
   },
+  version?: number,
 ): Promise<ProjectNoteDto | null> {
-  const existing = await getProjectNote(userId, projectId, noteId);
-  if (!existing) return null;
-  return updateNote(userId, noteId, input);
+  return updateNote(userId, noteId, input, version, projectId);
 }
 
 export async function deleteNote(
   userId: string,
   noteId: string,
+  version?: number,
 ): Promise<boolean> {
-  const deleted = await db
-    .delete(projectNote)
-    .where(and(eq(projectNote.id, noteId), eq(projectNote.userId, userId)))
-    .returning({ id: projectNote.id });
-  return deleted.length > 0;
+  return deleteVersioned(projectNote, noteScope(userId, noteId), version);
 }
 
 export async function deleteProjectNote(
   userId: string,
   projectId: string,
   noteId: string,
+  version?: number,
 ): Promise<boolean> {
-  const existing = await getProjectNote(userId, projectId, noteId);
-  if (!existing) return false;
-  return deleteNote(userId, noteId);
+  return deleteVersioned(projectNote, noteScope(userId, noteId, projectId), version);
 }

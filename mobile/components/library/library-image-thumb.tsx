@@ -1,20 +1,24 @@
 import { View } from "react-native";
 import { Image } from "@/components/ui/image";
+import { Icon } from "@/components/ui/icon";
+import { ImageIcon } from "@/components/ui/icons";
 import {
   artifactAuthHeaders,
-  artifactContentUrl,
   useArtifactImageUri,
 } from "@/src/artifacts-client";
 
 /** 40×40 thumb for Space-style image list rows. */
 export function LibraryImageThumb({
   pathname,
+  version,
   mutedColor,
 }: {
   readonly pathname: string;
+  readonly version: string;
   readonly mutedColor: string;
 }) {
-  const uri = useArtifactImageUri(pathname);
+  const uri = useArtifactImageUri(pathname, version);
+  if (!uri) return <Icon as={ImageIcon} className="size-5 text-muted-foreground" />;
   return (
     <View
       style={{
@@ -26,11 +30,12 @@ export function LibraryImageThumb({
       }}
     >
       <Image
+        cachePolicy="memory"
         source={
-          uri.startsWith("file:")
+          uri.startsWith("data:")
             ? { uri }
             : {
-                uri: artifactContentUrl(pathname),
+                uri,
                 headers: artifactAuthHeaders(),
               }
         }

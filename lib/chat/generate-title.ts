@@ -11,6 +11,7 @@ import {
 import { db } from "@/lib/db/client";
 import { updateChatTitleForUser } from "@/lib/db/queries";
 import { chat } from "@/lib/db/schema";
+import { canRunOptionalAi } from "@/lib/optional-ai";
 
 function aiConfigured() {
   return Boolean(
@@ -68,11 +69,11 @@ export function firstUserTextFromEvents(
   return null;
 }
 
-export async function generateChatTitleFromMessage(
-  text: string,
+async function generateChatTitleFromMessage(
+  userId: string,
+  seed: string,
 ): Promise<string | null> {
-  const seed = text.trim();
-  if (!seed || !aiConfigured()) return null;
+  if (!(await canRunOptionalAi(userId))) return null;
 
   try {
     const result = await generateText({
@@ -120,7 +121,7 @@ export async function maybeUpgradeChatTitle(input: {
 
     if (!row || !isAutoTitle(row.title, seed)) return undefined;
 
-    const generated = await generateChatTitleFromMessage(seed);
+    const generated = await generateChatTitleFromMessage(input.userId, seed);
     if (!generated || generated === row.title) return undefined;
 
     // Re-check ownership gate right before write in case the user renamed mid-flight.

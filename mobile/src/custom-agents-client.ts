@@ -72,6 +72,7 @@ export async function fetchCustomAgents(options?: {
 }
 
 export async function createCustomAgentRequest(input: {
+  readonly mutationId?: string;
   readonly projectId: string;
   readonly name: string;
   readonly instructions?: string;

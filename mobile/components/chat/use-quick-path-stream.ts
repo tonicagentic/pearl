@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Haptics from "expo-haptics";
+import { MessageNotSentError } from "@assistant-ui/react-native";
 
 import type { ActiveChatContextValue } from "@/src/chat-context";
+import { isBillingDenial, paidActionMessage, type PaidActionGate } from "@/src/chat/paid-action";
 import { useNetworkStatus } from "@/src/network-status";
 import { beginStreamTrace, traceStream } from "@/src/stream-trace";
 import { DEFAULT_MODEL_KEY, getModelSelection } from "@/src/model-selection";
 import { getRemoteAgentSelection } from "@/src/remote-agent-selection";
+import { getEphemeralMode } from "@/src/ephemeral-mode";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import type { toEveTurn } from "@/src/attachment-content";
 import { readQuickPathStream } from "../../../lib/chat/quick-path-stream";
 import { TextDeltaCoalescer } from "../../../lib/stream-coalescer";
 import {
   canUseQuickPath,
+  QUICK_PATH_MODEL_HISTORY_TURNS,
   QUICK_PATH_MODEL_HISTORY_TURNS_SLOW,
 } from "../../../lib/pearl-lane";
 import { scheduleConnectingLateLabel } from "../../../lib/chat/quick-path-ui";
@@ -23,6 +27,7 @@ type NetworkStatus = ReturnType<typeof useNetworkStatus>;
  * Captured by `onNew` before any awaits, exactly like the original inline block.
  */
 export type QuickPathSendContext = {
+  readonly gate: PaidActionGate;
   readonly store: ActiveChatContextValue["store"];
   readonly activeChatId: ActiveChatContextValue["activeChatId"];
   readonly activeCustomAgentId: string | null;
@@ -162,6 +167,8 @@ export function useQuickPathStream({
       projectIdForTurn,
       preserveOptimisticOnFallthrough = false,
     }: RunQuickPathInput): Promise<RunQuickPathOutcome> => {
+      const block = ctx.gate.getBlock();
+      if (block) throw new MessageNotSentError(paidActionMessage[block]);
       const activeStore = ctx.store;
       const hasEveSession = Boolean(activeStore.snapshot.session);
       const selectedModel = getModelSelection();
@@ -183,6 +190,8 @@ export function useQuickPathStream({
       const originStore = activeStore;
       const originChatId = ctx.activeChatId;
       const priorQuick = ctx.quickTurns;
+      const temporary = getEphemeralMode();
+      const historyWindow = ctx.slowLink ? QUICK_PATH_MODEL_HISTORY_TURNS_SLOW : QUICK_PATH_MODEL_HISTORY_TURNS;
       const optimistic = {
         id: `quick:pending:${Date.now()}`,
         role: "user" as const,
@@ -192,6 +201,7 @@ export function useQuickPathStream({
         latestRef.current.store === originStore &&
         quickStreamOwnerRef.current === originStore;
       ctx.setQuickTurns([...priorQuick, optimistic]);
+      quickStreamOwnerRef.current = originStore;
       setQuickStreamOwner(originStore);
       setQuickStreaming(true);
       setQuickStreamingText("");
@@ -202,6 +212,7 @@ export function useQuickPathStream({
       abortControllerRef.current?.abort();
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
+      let unsent: string | null = null;
       try {
         const credential = getAuthCookie();
         const response = await fetch(`${AGENT_URL}/api/chat/quick`, {
@@ -212,12 +223,14 @@ export function useQuickPathStream({
             ...(credential ? { authorization: `Bearer ${credential}` } : {}),
           },
           body: JSON.stringify({
-            chatId: originChatId,
-            message: turn.text.trim(),
+            ...(temporary ? {
+              temporary: {
+                message: optimistic.text,
+                history: priorQuick.slice(-historyWindow).map(({ role, text }) => ({ role, content: text })),
+              },
+            } : { chatId: originChatId, message: optimistic.text }),
             ...(pinned ? { model: selectedModel } : {}),
-            ...(ctx.slowLink
-              ? { historyTurns: QUICK_PATH_MODEL_HISTORY_TURNS_SLOW }
-              : {}),
+            ...(ctx.slowLink ? { historyTurns: historyWindow } : {}),
           }),
         });
         if (response.ok) {
@@ -226,7 +239,16 @@ export function useQuickPathStream({
         } else if (response.status >= 500) {
           ctx.reportNetworkFailure();
         }
-        if (response.status !== 409) {
+        if (response.status === 402) {
+          void ctx.gate.refresh("denied");
+          unsent = paidActionMessage.billing;
+          traceStream("settled");
+        } else if (temporary && !response.ok && response.status !== 409) {
+          // A server predating the temporary envelope must never receive a
+          // second request through the ordinary saved-chat path.
+          unsent = "Temporary chat is unavailable. Try again later.";
+          traceStream("settled");
+        } else if (response.status !== 409) {
           const result = await readQuickPathStream(response, {
             onTextDelta: (delta) => {
               traceStream("delta", delta.length);
@@ -252,13 +274,13 @@ export function useQuickPathStream({
             }
             if (stillOrigin()) {
               clearQuickConnectingLate();
-              ctx.setQuickTurns([...result.turns]);
+              ctx.setQuickTurns(temporary ? [...priorQuick, ...result.turns] : [...result.turns]);
               setQuickStreaming(false);
               setQuickStreamingText("");
               setQuickToolStatus(null);
               setQuickStreamOwner(null);
             }
-            if (result.chatId) {
+            if (!temporary && result.chatId) {
               const meta = {
                 updatedAt: new Date().toISOString(),
                 ...(result.title ? { title: result.title } : {}),
@@ -279,7 +301,10 @@ export function useQuickPathStream({
             }
             return "answered";
           }
-          // escalate / error — fall through to eve; close this quick trace.
+          if (result.outcome === "error" && isBillingDenial(result.message)) {
+            void ctx.gate.refresh("denied");
+            unsent = paidActionMessage.billing;
+          }
           traceStream("settled");
         } else {
           traceStream("settled");
@@ -303,7 +328,7 @@ export function useQuickPathStream({
         }
         latestRef.current.reportNetworkFailure();
         traceStream("settled");
-        // Fall through to eve.
+        unsent = paidActionMessage.offline;
       } finally {
         if (abortControllerRef.current === abortController) {
           abortControllerRef.current = null;
@@ -312,7 +337,7 @@ export function useQuickPathStream({
       quickTextCoalescerRef.current?.flushNow();
       if (stillOrigin()) {
         clearQuickConnectingLate();
-        if (!preserveOptimisticOnFallthrough) {
+        if (unsent || !preserveOptimisticOnFallthrough) {
           ctx.setQuickTurns(priorQuick);
         }
         setQuickStreaming(false);
@@ -320,6 +345,7 @@ export function useQuickPathStream({
         setQuickToolStatus(null);
         setQuickStreamOwner(null);
       }
+      if (unsent) throw new MessageNotSentError(unsent);
       return "fallthrough";
     },
     [clearQuickConnectingLate, startQuickConnectingLate],

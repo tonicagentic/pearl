@@ -21,11 +21,9 @@ import { TaskMagicPlusFab } from "@/components/tasks/task-magic-plus-fab";
 import { Text } from "@/components/ui/text";
 import { useActiveChatActions } from "@/src/chat-context";
 import type { CustomAgentRef } from "@/src/chats-client";
-import {
-  createCustomAgentRequest,
-  fetchCustomAgents,
-  type CustomAgentDto,
-} from "@/src/custom-agents-client";
+import type { CustomAgentDto } from "@/src/custom-agents-client";
+import { agents as agentResource } from "@/src/offline/settings";
+import { createTempId } from "@/src/offline-mutation-queue";
 import {
   addAgentFromTemplateRequest,
   fetchAgentTemplates,
@@ -78,7 +76,7 @@ export function AgentsHubBody({
   const { selectChat } = useActiveChatActions();
   const { offline } = useNetworkStatus();
   const queryClient = useQueryClient();
-  const [projectId, setProjectId] = useState("");
+  const [selectedProjectId, setProjectId] = useState("");
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [sheetError, setSheetError] = useState<string | null>(null);
@@ -91,7 +89,7 @@ export function AgentsHubBody({
 
   const agentsQuery = useQuery({
     queryKey: queryKeys.customAgents,
-    queryFn: () => fetchCustomAgents(),
+    queryFn: agentResource.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const templatesQuery = useQuery({
@@ -108,18 +106,14 @@ export function AgentsHubBody({
 
   const agents = agentsQuery.data ?? null;
   const templates = templatesQuery.data ?? null;
-  const projects = projectsQuery.data ?? [];
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const projectId = projects.some((row) => row.id === selectedProjectId)
+    ? selectedProjectId
+    : projects[0]?.id ?? "";
   const loading = agentsQuery.isPending || agentsQuery.isFetching;
   const error = agentsQuery.error
     ? queryErrorMessage(agentsQuery.error, "Could not load agents.")
     : null;
-
-  useEffect(() => {
-    const firstId = projects[0]?.id;
-    if (firstId) {
-      setProjectId((current) => current || firstId);
-    }
-  }, [projects]);
 
   const reload = useCallback(async () => {
     await Promise.all([
@@ -201,16 +195,20 @@ export function AgentsHubBody({
     setBusy(true);
     setSheetError(null);
     try {
-      const row = await createCustomAgentRequest({
-        projectId,
-        name: name.trim(),
-        instructions: instructions.trim() || undefined,
+      const result = await agentResource.write(queryClient, {
+        op: "create",
+        id: createTempId(),
+        body: {
+          projectId,
+          name: name.trim(),
+          instructions: instructions.trim() || undefined,
+        },
+        projectName: projects.find((project) => project.id === projectId)?.name ?? null,
       });
       setName("");
       setInstructions("");
-      await reload();
       closeAdd();
-      await openAgent(row.chatId);
+      if (result[0]?.chatId) await openAgent(result[0].chatId);
     } catch (cause) {
       setSheetError(
         cause instanceof Error ? cause.message : "Could not create agent.",
@@ -218,7 +216,7 @@ export function AgentsHubBody({
     } finally {
       setBusy(false);
     }
-  }, [closeAdd, instructions, name, openAgent, projectId, reload]);
+  }, [closeAdd, instructions, name, openAgent, projectId, projects, queryClient]);
 
   const bottom =
     contentBottom ??
@@ -310,7 +308,13 @@ export function AgentsHubBody({
               <Pressable
                 accessibilityRole="button"
                 className="min-w-0 flex-1 flex-row items-center gap-3 px-3 py-3 active:opacity-80"
-                onPress={() => void openAgent(row.chatId)}
+                onPress={() => {
+                  if (row.chatId) void openAgent(row.chatId);
+                  else {
+                    setSettingsAgent(toCustomAgentRef(row));
+                    setSettingsOpen(true);
+                  }
+                }}
               >
                 <Icon as={BotIcon} className="size-4 text-muted-foreground" />
                 <View className="min-w-0 flex-1">
@@ -318,7 +322,7 @@ export function AgentsHubBody({
                     {row.name}
                   </Text>
                   <Text variant="secondary" tone="muted" numberOfLines={1}>
-                    {row.projectName ?? "Project"}
+                    {row.chatId ? row.projectName ?? "Project" : "Pending sync · Chat available after sync"}
                   </Text>
                 </View>
               </Pressable>
@@ -349,8 +353,8 @@ export function AgentsHubBody({
       <AgentsAddSheet
         open={addOpen}
         onClose={closeAdd}
-        featured={featured}
-        templatesLoading={templates === null && templatesQuery.isPending}
+        featured={offline ? [] : featured}
+        templatesLoading={!offline && templates === null && templatesQuery.isPending}
         projects={projects}
         projectId={projectId}
         onProjectIdChange={setProjectId}
@@ -364,38 +368,11 @@ export function AgentsHubBody({
         onCreate={() => void createAgent()}
       />
       <AgentSettingsModal
+        key={settingsAgent?.id ?? "closed"}
         open={settingsOpen}
         agent={settingsAgent}
         onClose={() => {
           setSettingsOpen(false);
-          setSettingsAgent(null);
-        }}
-        onSaved={(agent) => {
-          setSettingsAgent(agent);
-          queryClient.setQueryData<readonly CustomAgentDto[]>(
-            queryKeys.customAgents,
-            (current) =>
-              (current ?? []).map((row) =>
-                row.id === agent.id
-                  ? {
-                      ...row,
-                      name: agent.name,
-                      instructions: agent.instructions,
-                      accent: agent.accent,
-                      markShape: agent.markShape,
-                      markTalk: agent.markTalk,
-                      markBrows: agent.markBrows,
-                      markGaze: agent.markGaze,
-                    }
-                  : row,
-              ),
-          );
-        }}
-        onDeleted={(agentId) => {
-          queryClient.setQueryData<readonly CustomAgentDto[]>(
-            queryKeys.customAgents,
-            (current) => (current ?? []).filter((row) => row.id !== agentId),
-          );
           setSettingsAgent(null);
         }}
       />

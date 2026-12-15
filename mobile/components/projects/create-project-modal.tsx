@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ProjectMark } from "@/components/project-mark";
 import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
 import { AddComposer } from "@/components/ui/add-composer";
 import { TEXT_METRICS } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
+import { useQueryClient } from "@tanstack/react-query";
+import { cacheProject, writeLocal } from "@/src/offline/workspace-cache";
+import { hasStore } from "@/src/offline/store";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   createTempId,
@@ -20,15 +23,18 @@ import {
 type Step = 0 | 1;
 
 /** New-project wizard: Name → Summary (+ optional icon). */
-export function CreateProjectModal({
-  open,
-  onClose,
-  onCreated,
-}: {
+type CreateProjectProps = {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly onCreated: (project: ProjectDto) => void;
-}) {
+};
+
+export function CreateProjectModal(props: CreateProjectProps) {
+  return <CreateProjectForm key={String(props.open)} {...props} />;
+}
+
+function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
+  const client = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
   const [step, setStep] = useState<Step>(0);
@@ -39,18 +45,6 @@ export function CreateProjectModal({
   const [iconSheetOpen, setIconSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setStep(0);
-    setName("");
-    setInstructions("");
-    setIconKey(null);
-    setColor(null);
-    setIconSheetOpen(false);
-    setError(null);
-    setBusy(false);
-  }, [open]);
 
   const create = () => {
     if (busy || name.trim().length === 0) return;
@@ -79,20 +73,23 @@ export function CreateProjectModal({
         createdAt: now,
         updatedAt: now,
       };
-      enqueueMutation({
-        kind: "project:create",
-        tempId,
-        payload: {
-          name: trimmedName,
-          instructions: trimmedInstructions || undefined,
-          icon: iconKey,
-          color,
-        },
+      writeLocal(() => {
+        enqueueMutation({
+          kind: "project:create",
+          tempId,
+          payload: {
+            name: trimmedName,
+            instructions: trimmedInstructions || undefined,
+            icon: iconKey,
+            color,
+          },
+        });
+        cacheProject(client, optimistic);
       });
       onCreated(optimistic);
     };
 
-    if (offline) {
+    if (offline || hasStore()) {
       enqueueOfflineProject();
       return;
     }

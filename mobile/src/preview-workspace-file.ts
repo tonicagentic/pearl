@@ -1,4 +1,8 @@
 import { File, Paths } from "expo-file-system";
+import { Alert } from "react-native";
+import { mediaBytes } from "./media-disk-cache";
+import { FILE_UNAVAILABLE } from "./offline/file-cache";
+import { deleteTempFileSafe } from "./local-data-wipe";
 
 import {
   fileBasename,
@@ -21,6 +25,7 @@ async function writePreviewFile(args: {
   const kind = previewKindForPath(args.path);
   const trimmed = args.content.trim();
 
+  let file: File | undefined;
   try {
     // Image/PDF bodies are often a remote or data URL — download or decode
     // into a real cache file so Quick Look / Android can open them.
@@ -29,13 +34,14 @@ async function writePreviewFile(args: {
       isContentUrl(trimmed) &&
       /^https?:\/\//i.test(trimmed)
     ) {
-      const destination = new File(
+      const bytes = await mediaBytes(trimmed);
+      file = new File(
         Paths.cache,
         `pearl-preview-${Date.now()}-${name}`,
       );
-      return await File.downloadFileAsync(trimmed, destination, {
-        idempotent: true,
-      });
+      file.create();
+      file.writeSync(bytes);
+      return file;
     }
 
     if (
@@ -46,7 +52,7 @@ async function writePreviewFile(args: {
       if (comma < 0) return null;
       const meta = trimmed.slice(0, comma);
       const payload = trimmed.slice(comma + 1);
-      const file = new File(
+      file = new File(
         Paths.cache,
         `pearl-preview-${Date.now()}-${name}`,
       );
@@ -64,14 +70,18 @@ async function writePreviewFile(args: {
       return file;
     }
 
-    const file = new File(
+    file = new File(
       Paths.cache,
       `pearl-preview-${Date.now()}-${name}`,
     );
     file.create({ overwrite: true });
     file.writeSync(args.content);
     return file;
-  } catch {
+  } catch (cause) {
+    deleteTempFileSafe(file);
+    if (cause instanceof Error && cause.message === FILE_UNAVAILABLE) {
+      Alert.alert("File unavailable", FILE_UNAVAILABLE);
+    }
     return null;
   }
 }

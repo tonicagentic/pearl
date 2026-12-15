@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createNote, listAllNotes } from "@/lib/db/project-notes";
+import { createKey, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -48,15 +49,9 @@ export async function POST(request: Request) {
       markdown: typeof body.markdown === "string" ? body.markdown : undefined,
       projectId: body.projectId,
       goalId: body.goalId,
-    });
+    }, createKey(request));
     return NextResponse.json({ note });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to create note.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to create note.");
   }
 }

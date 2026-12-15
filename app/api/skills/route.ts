@@ -20,9 +20,9 @@ import { getSetupStatus } from "@/lib/setup";
  * field (create / update / setEnabled / delete / search / preview / install).
  */
 
-async function requireViewer() {
+async function requireViewer(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer || setupStatus.storageMode !== "database") {
     return null;
@@ -52,8 +52,8 @@ function skillDto(row: Awaited<ReturnType<typeof listUserSkills>>[number]) {
   };
 }
 
-export async function GET() {
-  const viewer = await requireViewer();
+export async function GET(request: Request) {
+  const viewer = await requireViewer(request);
 
   if (!viewer) {
     return NextResponse.json(
@@ -71,7 +71,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
 
   if (!viewer) {
     return NextResponse.json(
@@ -99,7 +99,7 @@ export async function POST(request: Request) {
           typeof body.description === "string" ? body.description : undefined,
         markdown: typeof body.markdown === "string" ? body.markdown : undefined,
         enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
-      });
+      }, body.mutationId);
       return NextResponse.json({ skill: skillDto(skill) });
     }
 

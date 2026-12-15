@@ -9,12 +9,11 @@ import type {
   ActiveChat,
   ChatListItem,
   ChatListMode,
-  ChatPresence,
   ChatSearchHit,
-  CustomAgentRef,
 } from '../../lib/chat/shared-client-types';
 import { AGENT_URL, getAuthCookie } from './eve-transport';
 import { sessionInvalid } from './session-store';
+import { reconcileHistory, searchHistory } from "./offline/history";
 
 export type {
   ActiveChat,
@@ -97,19 +96,34 @@ export async function listChats(
     throw new Error('Failed to load chats (unexpected response).');
   }
 
-  return (await response.json()) as {
+  const page = (await response.json()) as {
     chats: ChatListItem[];
     nextCursor: string | null;
   };
+  return { ...page, chats: reconcileHistory(page.chats) };
 }
 
 /** Search all chats by title or message/event text. */
 export async function searchChats(
   query: string,
+  offline = false,
 ): Promise<readonly ChatSearchHit[]> {
   const q = query.trim();
   if (!q) return [];
+  const local = searchHistory(q);
+  if (offline) return local;
+  const remote = await searchRemoteChats(q).catch((error) => {
+    if (!local.length) throw error;
+    return [];
+  });
+  const combined = new Map(local.map((hit) => [hit.id, hit]));
+  for (const hit of reconcileHistory(remote)) {
+    if (!combined.has(hit.id)) combined.set(hit.id, hit);
+  }
+  return [...combined.values()];
+}
 
+async function searchRemoteChats(q: string): Promise<readonly ChatSearchHit[]> {
   const response = await fetch(
     `${AGENT_URL}/api/chats/search?q=${encodeURIComponent(q)}`,
     {

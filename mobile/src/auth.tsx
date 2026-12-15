@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -22,10 +23,10 @@ import {
   saveSession,
 } from "./session-store";
 import {
-  removeLegacyDocumentDomainDir,
   sweepTempCacheFiles,
   wipeLocalAccountData,
 } from "./local-data-wipe";
+import { currentStore, eraseStore, lockStore } from "./offline/store";
 import {
   clearMediaDiskCache,
   setMediaCacheAccountScope,
@@ -57,6 +58,7 @@ export type AuthHandOff = {
 
 type AuthContextValue = {
   readonly signedIn: boolean;
+  readonly viewerId: string | null;
   /** True while the session belongs to a better-auth anonymous guest. */
   readonly isAnonymous: boolean;
   /**
@@ -78,9 +80,8 @@ type AuthContextValue = {
   /** True while the Keychain session is being restored on cold start. */
   readonly restoring: boolean;
   /**
-   * False until billing status says the user may chat (free pass, active
-   * subscription, friend trial, or billing disabled on the deployment).
-   * Guests stay ready so the signup card can own the stop.
+   * False after a known denial until a successful status check or upgrade.
+   * This never gates access to saved data.
    */
   readonly billingReady: boolean;
   /**
@@ -117,7 +118,7 @@ type AuthContextValue = {
    */
   readonly checkEmailExists: (email: string) => Promise<boolean | null>;
   /** Re-check guest message allowance after a send. */
-  readonly refreshGuestGate: () => Promise<void>;
+  readonly refreshGuestGate: (reason?: "denied") => Promise<void>;
   readonly completeAuthHandOff: () => void;
   readonly markBillingReady: () => void;
   /** Updates the cached display name after Account saves. */
@@ -142,10 +143,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  */
 type AuthTokenResult = {
   readonly credential: string | null;
+  readonly userId: string | null;
   readonly name: string | null;
   readonly image: string | null;
   readonly isAnonymous: boolean;
 };
+
+function idFromAuthUser(user: unknown) {
+  return user && typeof user === "object" && "id" in user && typeof user.id === "string"
+    ? user.id : null;
+}
 
 function nameFromAuthUser(user: unknown): string | null {
   if (!user || typeof user !== "object") return null;
@@ -166,6 +173,7 @@ function isAnonymousFromUser(user: unknown): boolean {
 
 export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
+  const [viewerId, setViewerId] = useState<string | null>(null);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [needsSignup, setNeedsSignup] = useState(false);
   const [viewerEmail, setViewerEmail] = useState<string | null>(null);
@@ -178,10 +186,16 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [signInState, setSignInState] = useState<SignInState>("idle");
   const [signInError, setSignInError] = useState<string | null>(null);
 
-  const refreshBillingGate = useCallback(async () => {
+  const billingGeneration = useRef(0);
+  const refreshBillingGate = useCallback(async (reason?: "denied") => {
+    const credential = getAuthCookie();
+    const generation = ++billingGeneration.current;
+    // A 402 is authoritative even if the status endpoint is unreachable.
+    if (reason === "denied") setBillingReady(false);
     try {
       const status = await fetchBillingStatus();
-      if (!status || !status.enabled) {
+      if (!status || credential !== getAuthCookie() || generation !== billingGeneration.current) return;
+      if (!status.enabled) {
         setBillingReady(true);
         setNeedsSignup(false);
         return;
@@ -195,18 +209,21 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
       setIsAnonymous(false);
       setNeedsSignup(false);
-      // Friend trial under the soft cap is ready; trial_cap_reached / any
-      // !allowed state must surface BillingGateScreen.
+      // This controls paid actions, never access to the workspace.
       setBillingReady(Boolean(status.exempt || status.allowed));
     } catch {
-      // If status cannot be loaded, let the server turn gate decide.
-      setBillingReady(true);
+      // Retain a known denial through a network failure. The server checks
+      // every turn even if this device has never received a billing status.
     }
   }, []);
 
-  const refreshGuestGate = useCallback(async () => {
-    await refreshBillingGate();
-  }, [refreshBillingGate]);
+  const activeCredential = signedIn ? getAuthCookie() : null;
+  const refreshGuestGate = useCallback(async (reason?: "denied") => {
+    // A response from a previous session must not block the new account.
+    if (!activeCredential || activeCredential !== getAuthCookie()) return;
+    if (reason === "denied" && isAnonymous) setNeedsSignup(true);
+    await refreshBillingGate(reason);
+  }, [activeCredential, isAnonymous, refreshBillingGate]);
 
   const readSessionUser = useCallback(async (credential: string) => {
     try {
@@ -281,8 +298,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   );
 
   useEffect(() => {
-    setMediaCacheAccountScope(signedIn ? viewerEmail : null);
-  }, [signedIn, viewerEmail]);
+    setMediaCacheAccountScope(signedIn && viewerId ? `${AGENT_URL}:${viewerId}` : null);
+  }, [signedIn, viewerId]);
 
   // Cold-start restore: agent URL first (so API calls hit the right host),
   // then the stored session. If Keychain has a credential, enter the app
@@ -290,7 +307,6 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   // Only clear the session when the server proves it’s dead (401 / anonymous).
   useEffect(() => {
     let cancelled = false;
-    removeLegacyDocumentDomainDir();
     sweepTempCacheFiles();
 
     void (async () => {
@@ -299,8 +315,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         if (cancelled) return;
         const session = await loadSession();
         if (cancelled) return;
-        if (session) {
+        if (session && (!session.server || session.server === AGENT_URL)) {
           setAuthCookie(session.cookie);
+          setViewerId(session.userId ?? null);
           setViewerEmail(session.email || null);
           setIsAnonymous(false);
           setSignedIn(true);
@@ -308,8 +325,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           if (!cancelled) setRestoring(false);
 
           const probe = await probeSession(session.cookie);
-          if (cancelled) return;
-          if (probe.status === "invalid") {
+          if (cancelled || getAuthCookie() !== session.cookie) return;
+          if (probe.status === "invalid" || (probe.status === "ok" && session.userId && session.userId !== idFromAuthUser(probe.user))) {
+            lockStore();
+            setViewerId(null);
             setAuthCookie(null);
             await clearSession();
             setViewerEmail(null);
@@ -320,6 +339,12 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
             return;
           }
           if (probe.status === "ok") {
+            const id = idFromAuthUser(probe.user);
+            if (id && !session.userId) {
+              await saveSession(session.cookie, session.email, id, AGENT_URL);
+              if (cancelled || getAuthCookie() !== session.cookie) return;
+              setViewerId(id);
+            }
             const name = nameFromAuthUser(probe.user);
             if (name) setViewerName(name);
             setViewerImage(imageFromAuthUser(probe.user));
@@ -351,8 +376,12 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       name?: string | null,
       anonymous = false,
       image?: string | null,
+      userId?: string | null,
     ) => {
-      await saveSession(credential, email);
+      const id = userId ?? idFromAuthUser(await readSessionUser(credential));
+      if (!id) throw new Error("Couldn't confirm your account. Reconnect to sign in.");
+      await saveSession(credential, email, id, AGENT_URL);
+      setViewerId(id);
       setAuthCookie(credential);
       setViewerEmail(anonymous ? null : email);
       setIsAnonymous(anonymous);
@@ -375,7 +404,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         void refreshViewerName(credential);
       }
       setSignInState("idle");
-      await refreshBillingGate();
+      void refreshBillingGate();
       // Interactive account sign-in/up only (cold restore never calls commitSession).
       // Frame may be missing for social — still set handoff so empty-home walkthrough arms.
       if (!anonymous) {
@@ -385,7 +414,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       }
       setSignedIn(true);
     },
-    [refreshBillingGate, refreshViewerName],
+    [readSessionUser, refreshBillingGate, refreshViewerName],
   );
 
   const parseAuthErrorBody = (body: {
@@ -443,6 +472,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
 
       return {
         credential,
+        userId: idFromAuthUser(body?.user),
         name: nameFromAuthUser(body?.user),
         image: imageFromAuthUser(body?.user),
         isAnonymous: isAnonymousFromUser(body?.user),
@@ -502,6 +532,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           : null;
       return {
         credential,
+        userId: idFromAuthUser(user),
         name: nameFromAuthUser(user),
         image: imageFromAuthUser(user),
         isAnonymous: isAnonymousFromUser(user),
@@ -532,6 +563,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.name,
           false,
           result.image,
+          result.userId,
         );
       } catch (cause) {
         setSignInState("error");
@@ -576,6 +608,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.name,
           false,
           result.image,
+          result.userId,
         );
       } catch (cause) {
         setSignInState("error");
@@ -611,6 +644,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.name ?? id.name,
           false,
           result.image,
+          result.userId,
         );
       } catch (cause) {
         setSignInState("error");
@@ -651,6 +685,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.name ?? id.name,
           false,
           result.image,
+          result.userId,
         );
         // Best-effort: store Apple refresh token for revoke-on-delete.
         if (id.authorizationCode) {
@@ -789,12 +824,14 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const markBillingReady = useCallback(() => {
+    billingGeneration.current++;
     setBillingReady(true);
   }, []);
 
-  const signOut = useCallback(() => {
+  const endSession = useCallback((explicit: boolean) => {
+    billingGeneration.current++;
     const credential = getAuthCookie();
-    if (credential) {
+    if (explicit && credential) {
       // Best-effort server-side session revocation before clearing local tokens.
       void fetch(`${AGENT_URL}/api/auth/sign-out`, {
         method: "POST",
@@ -810,7 +847,11 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setAuthCookie(null);
     setMediaCacheAccountScope(null);
     void clearSession();
+    const scope = currentStore()?.scope;
+    lockStore();
+    if (explicit && scope) eraseStore(scope);
     void wipeLocalAccountData(clearMediaDiskCache);
+    setViewerId(null);
     setViewerEmail(null);
     setViewerName(null);
     setViewerImage(null);
@@ -823,12 +864,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setBillingReady(true);
     setSignedIn(false);
   }, []);
-  // Keep the invalidation listener in sync without writing to a ref in render.
-  useEffect(() => onSessionInvalid(signOut), [signOut]);
+  const signOut = useCallback(() => endSession(true), [endSession]);
+  useEffect(() => onSessionInvalid(() => endSession(false)), [endSession]);
 
   const value = useMemo(
     () => ({
       signedIn,
+      viewerId,
       isAnonymous,
       needsSignup,
       viewerEmail,
@@ -857,6 +899,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     }),
     [
       signedIn,
+      viewerId,
       isAnonymous,
       needsSignup,
       viewerEmail,

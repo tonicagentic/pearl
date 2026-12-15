@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createGoal, listAllGoals } from "@/lib/db/project-goals";
+import { createKey, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -48,15 +49,9 @@ export async function POST(request: Request) {
       projectId: body.projectId,
       targetDate: body.targetDate,
       notes: body.notes,
-    });
+    }, createKey(request));
     return NextResponse.json({ goal });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to create goal.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to create goal.");
   }
 }

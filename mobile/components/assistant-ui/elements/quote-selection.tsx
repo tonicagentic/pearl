@@ -42,6 +42,8 @@ const QuoteSelectionContext = createContext<QuoteSelectionContextValue | null>(
 );
 
 function rememberChatQuote(queryClient: QueryClient, quote: QuoteDto): void {
+  queryClient.setQueryData<readonly QuoteDto[]>(queryKeys.quotes, (current) =>
+    [quote, ...(current ?? []).filter((row) => row.id !== quote.id)]);
   void queryClient.invalidateQueries({ queryKey: queryKeys.quotes });
   const chatId = quote.chatId?.trim();
   if (!chatId) return;

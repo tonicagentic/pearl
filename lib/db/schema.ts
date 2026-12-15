@@ -371,6 +371,22 @@ export const area = pgTable(
 
 export type Area = typeof area.$inferSelect;
 
+export const offlineCreate = pgTable(
+  "offline_create",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    resource: text("resource", { enum: ["issue", "project", "goal", "note", "automation", "activity"] }).notNull(),
+    operationKey: text("operation_key").notNull(),
+    resourceId: text("resource_id").notNull(),
+    parentVersions: jsonb("parent_versions").$type<readonly {
+      entity: string; before: number; after: number;
+    }[]>(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.resource, table.operationKey] }),
+  ],
+);
+
 // An Issue is an unresolved thing within an area that requires future
 // before it can be considered settled — not a task, not a project. Lifecycle
 // beyond open/resolved is derived from the two dates (see lib/issues.ts):
@@ -418,10 +434,12 @@ export const issue = pgTable(
     ),
     listOccurrence: date("list_occurrence"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
     resolvedAt: timestamp("resolved_at"),
   },
   (table) => [
     index("idx_issue_user_status").on(table.userId, table.status),
+    index("idx_issue_user_history").on(table.userId, table.createdAt, table.id),
     index("idx_issue_user_project").on(table.userId, table.projectId),
     index("idx_issue_user_goal").on(table.userId, table.goalId),
     index("idx_issue_list_item_open").on(table.listItemId, table.status),

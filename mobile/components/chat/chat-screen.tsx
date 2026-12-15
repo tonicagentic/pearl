@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { router, usePathname } from "expo-router";
-import { Platform } from "react-native";
+import { router, useIsFocused, usePathname } from "expo-router";
+import { AppState, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
@@ -17,9 +17,9 @@ import {
   isTextOnlyPendingQuestion,
   pendingWaitKind,
   showReplyInterruptedNotice,
-  type PendingApproval,
 } from "@/src/message-projection";
-import { buildTurnClientContext } from "@/src/turn-client-context";
+import { isBillingDenial } from "@/src/chat/paid-action";
+import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { formatEveClientError } from "@/src/chat/eve-error";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 import { classifyThreadNotice } from "@/src/chat/thread-notice";
@@ -31,7 +31,6 @@ import { useActiveChat, useChatList } from "@/src/chat-context";
 import { ChatScreenBody } from "@/components/chat/chat-screen-body";
 import { LiveReplyContext } from "@/src/live-reply-text";
 import { useNetworkStatus } from "@/src/network-status";
-import { usePendingMessageAutoSend } from "@/components/chat/use-pending-message-auto-send";
 import { useThreadMessageProjection } from "@/components/chat/use-thread-message-projection";
 import { useQuickPathStream } from "@/components/chat/use-quick-path-stream";
 import {
@@ -74,13 +73,10 @@ export function ChatScreen({
   // the list rests below the compose / … buttons from frame 1. Pushed /chat
   // keeps Thread's default because ScreenChrome already pads the body.
   const embeddedContentPaddingTop = embedded ? headerHeight + 16 : undefined;
-  const {
-    billingReady,
-    markBillingReady,
-    needsSignup,
-    isAnonymous,
-    refreshGuestGate,
-  } = useAuth();
+  const { isAnonymous } = useAuth();
+  const gate = usePaidActionGate();
+  const { refresh: refreshGuestGate } = gate;
+  const focused = useIsFocused();
   const { setChatProject, patchChatMeta } = useChatList();
   const {
     store,
@@ -112,12 +108,24 @@ export function ChatScreen({
   const { offline, slowLink, reportNetworkFailure, reportNetworkSuccess } =
     useNetworkStatus();
 
+  // Recheck when returning from Billing or external checkout, or reconnecting.
+  // The only side effect is refreshing access; drafts stay in the composer.
+  useEffect(() => {
+    if (!focused || offline) return;
+    void refreshGuestGate();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshGuestGate();
+    });
+    return () => subscription.remove();
+  }, [focused, offline, refreshGuestGate]);
+
   const [jobHandoff, setJobHandoff] = useState<JobHandoffRequest | null>(null);
   useEffect(() => {
     setJobHandoff(null);
   }, [activeChatId, newChatEntry, lane]);
 
   const handleOpenAsJob = useCallback(() => {
+    if (gate.getBlock()) return;
     const pending = jobHandoff;
     setJobHandoff(null);
     if (isAnonymous) {
@@ -135,7 +143,7 @@ export function ChatScreen({
       pathname: "/chat",
       params: { mode: "job" },
     });
-  }, [isAnonymous, jobHandoff, newChat, queryClient, startNewChatWithMessage]);
+  }, [gate, isAnonymous, jobHandoff, newChat, queryClient, startNewChatWithMessage]);
 
   const handleDurableTurnAccepted = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
@@ -178,7 +186,6 @@ export function ChatScreen({
   const sendState = useChatSendState({ store, snapshot });
   const {
     sendError,
-    setSendError,
     localSend,
     attachmentHolds,
     expectingAssistant,
@@ -188,6 +195,14 @@ export function ChatScreen({
   const status = snapshot.status;
   const storeError = snapshot.error;
   const events = snapshot.events;
+  // A billing hook can cancel an already accepted turn. Refresh at settlement,
+  // not on each token, and leave ongoing streams alone.
+  const settled = events.at(-1)?.type === "turn.settled";
+  useEffect(() => {
+    if (!focused || offline) return;
+    if (isBillingDenial(storeError)) void refreshGuestGate("denied");
+    else if (settled) void refreshGuestGate();
+  }, [focused, offline, refreshGuestGate, storeError, settled]);
   // Prefer activeTurn(view); message heuristics cover optimistic paint gaps.
   const isRunning = deriveTurnRunning({
     status,
@@ -234,122 +249,7 @@ export function ChatScreen({
     pendingApprovals.length > 0 &&
     pendingApprovals.every(isTextOnlyPendingQuestion);
   const unresolvedSend = hasUnresolvedSend(events, localSend, pendingMessage);
-  const sendPreparing =
-    unresolvedSend && localSend?.phase !== "uncertain";
-
-  const waitingAction = useMemo((): WaitingAction | null => {
-    const questions = composerWaitingQuestions(pendingApprovals);
-    if (questions.length > 0) {
-      const sendAnswer = async (
-        pending: PendingApproval,
-        response: { readonly optionId?: string; readonly text?: string },
-      ) => {
-        await store.send({
-          answers: [
-            {
-              interactionId: pending.requestId,
-              ...(response.optionId ? { optionId: response.optionId } : {}),
-              ...(response.text !== undefined ? { text: response.text } : {}),
-            },
-          ],
-          clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id, activeBuiltinSpecialistKey),
-        });
-      };
-      return {
-        kind: "questions",
-        items: questions.map((pending) => ({
-          id: pending.requestId,
-          prompt: pending.prompt,
-          ...(pending.detail ? { detail: pending.detail } : {}),
-          options: pending.options,
-          allowFreeform: pending.allowFreeform,
-          ...(pending.dismissible ? { dismissible: true } : {}),
-          ...(pending.skipOptionId
-            ? { skipOptionId: pending.skipOptionId }
-            : {}),
-        })),
-        onRespond: async (response) => {
-          const pending = questions.find(
-            (item) => item.requestId === response.interactionId,
-          );
-          if (!pending) return;
-          await sendAnswer(pending, response);
-        },
-        onSkip: async (itemId) => {
-          const pending = questions.find((item) => item.requestId === itemId);
-          if (!pending) return;
-          if (pending.skipOptionId) {
-            await sendAnswer(pending, { optionId: pending.skipOptionId });
-            return;
-          }
-          if (pending.dismissible && pending.allowFreeform) {
-            await sendAnswer(pending, { text: "" });
-          }
-        },
-      };
-    }
-
-    const approval = pendingApprovals.find(
-      (pending) => pending.kind === "approval",
-    );
-    if (approval) {
-      return {
-        kind: "approval",
-        title: "The agent is paused until you respond.",
-        prompt: approval.prompt,
-        detail: approval.detail,
-        options: approval.options,
-        onRespond: async (response) => {
-          await store.send({
-            answers: [
-              {
-                interactionId: approval.requestId,
-                ...(response.optionId ? { optionId: response.optionId } : {}),
-                ...(response.text !== undefined ? { text: response.text } : {}),
-              },
-            ],
-            clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgent?.id, activeBuiltinSpecialistKey),
-          });
-        },
-      };
-    }
-
-    if (waitKind === "authorization") {
-      return {
-        kind: "authorization",
-        title:
-          "The agent is paused on a question or approval above — reply to continue.",
-      };
-    }
-
-    return null;
-  }, [
-    pendingApprovals,
-    waitKind,
-    store,
-    activeProjectId,
-    activeChatId,
-    activeCustomAgent?.id,
-    activeBuiltinSpecialistKey,
-  ]);
-
-  usePendingMessageAutoSend({
-    store,
-    status,
-    pendingMessage,
-    activeChatId,
-    activeProjectId,
-    activeCustomAgentId: activeCustomAgent?.id,
-    activeBuiltinSpecialistKey,
-    quickTurns,
-    localSend,
-    offline,
-    wasSendPrepared,
-    recoverDeadSession,
-    clearSessionRecovery,
-    clearPendingMessage,
-    setSendError,
-  });
+  const sendPreparing = unresolvedSend && localSend?.phase === "preparing";
 
   const { adapter, answerInteraction, resendStoredMessage } =
     useChatSendPipeline({
@@ -365,9 +265,8 @@ export function ChatScreen({
       quickStreamActive: quick.quickStreamActive,
       cancelQuickStream: quick.cancelQuickStream,
       runQuickPathIfEligible: quick.runQuickPathIfEligible,
-      needsSignup,
+      gate,
       isAnonymous,
-      refreshGuestGate,
       setSignupOpen: chrome.setSignupOpen,
       pendingMessage,
       waitingForAction,
@@ -396,6 +295,52 @@ export function ChatScreen({
       reportNetworkSuccess,
     });
 
+  const waitingAction = useMemo((): WaitingAction | null => {
+    const questions = composerWaitingQuestions(pendingApprovals);
+    if (questions.length > 0) {
+      return {
+        kind: "questions",
+        items: questions.map((pending) => ({
+          id: pending.requestId,
+          prompt: pending.prompt,
+          ...(pending.detail ? { detail: pending.detail } : {}),
+          options: pending.options,
+          allowFreeform: pending.allowFreeform,
+          ...(pending.dismissible ? { dismissible: true } : {}),
+          ...(pending.skipOptionId ? { skipOptionId: pending.skipOptionId } : {}),
+        })),
+        onRespond: async (response) => {
+          if (questions.some((item) => item.requestId === response.interactionId)) {
+            await answerInteraction(response);
+          }
+        },
+        onSkip: async (interactionId) => {
+          const pending = questions.find((item) => item.requestId === interactionId);
+          if (pending?.skipOptionId) {
+            await answerInteraction({ interactionId, optionId: pending.skipOptionId });
+          } else if (pending?.dismissible && pending.allowFreeform) {
+            await answerInteraction({ interactionId, text: "" });
+          }
+        },
+      };
+    }
+    const approval = pendingApprovals.find((pending) => pending.kind === "approval");
+    if (approval) {
+      return {
+        kind: "approval",
+        title: "The agent is paused until you respond.",
+        prompt: approval.prompt,
+        detail: approval.detail,
+        options: approval.options,
+        onRespond: (response) => answerInteraction({ interactionId: approval.requestId, ...response }),
+      };
+    }
+    return waitKind === "authorization" ? {
+      kind: "authorization",
+      title: "The agent is paused on a question or approval above — reply to continue.",
+    } : null;
+  }, [answerInteraction, pendingApprovals, waitKind]);
+
   const runtime = useExternalStoreRuntime(adapter);
   const hasLoadedHistory =
     store.snapshot.events.length > 0 ||
@@ -413,6 +358,7 @@ export function ChatScreen({
   });
   const baseNotice = classifyThreadNotice({
     offline,
+    sendBlocked: Boolean(gate.block),
     connectionError,
     persistenceError,
     sendError: (sendError?.store === store ? sendError.message : null) ?? emptyReplyError,
@@ -431,6 +377,7 @@ export function ChatScreen({
     saveRetrying,
     onReconnect: () => {
       clearConnectionError();
+      void refreshGuestGate();
       void reconnect(store);
     },
     onRetrySave: () => {
@@ -438,10 +385,15 @@ export function ChatScreen({
       void retrySync().finally(() => setSaveRetrying(false));
     },
     onResend: () => void resendStoredMessage(),
+    onReviewPending: isRunning || status === "resuming" ? undefined : (text) => {
+      const composer = runtime.thread.composer;
+      const existing = composer.getState().text;
+      composer.setText(existing && existing !== text ? `${existing}\n${text}` : text);
+      clearPendingMessage(store);
+    },
   });
-  const notice =
-    baseNotice ??
-    (lane === "quick" && jobHandoff
+  const notice = baseNotice ??
+    (!gate.block && lane === "quick" && jobHandoff
       ? {
           kind: "job-handoff" as const,
           title: "This needs a durable Pearl job",
@@ -462,8 +414,7 @@ export function ChatScreen({
   const body = (
     <ChatScreenBody
       lane={lane}
-      billingReady={billingReady}
-      markBillingReady={markBillingReady}
+      gate={gate}
       events={events}
       conversation={conversation}
       waitKind={waitKind}
@@ -475,7 +426,6 @@ export function ChatScreen({
       notice={notice}
       waitingAction={waitingAction}
       onlyTextQuestionsPending={onlyTextQuestionsPending}
-      needsSignup={needsSignup}
       computerSheetRef={chrome.computerSheetRef}
       computerOpen={chrome.computerOpen}
       setComputerOpen={chrome.setComputerOpen}

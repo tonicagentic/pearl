@@ -5,7 +5,8 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
@@ -44,6 +45,8 @@ export function FinancesClassifyScreen({
   readonly initialSegment?: ClassifySegment;
 } = {}) {
   const { offline } = useNetworkStatus();
+  const { ready, pending } = useFinanceState();
+  const unavailable = offline && !ready;
   const client = useQueryClient();
   const [segment, setSegment] = useState<ClassifySegment>(initialSegment);
   const [busy, setBusy] = useState(false);
@@ -557,7 +560,7 @@ export function FinancesClassifyScreen({
           <FinanceTargetPicker label="Contact" value={contactId} onChange={setContactId} options={contacts} />
           <FinanceTargetPicker label="Merchant" value={merchantId} onChange={setMerchantId} options={merchants} />
           <TextField size="compact" value={why} onChangeText={setWhy} placeholder="Why (optional)" />
-          {offline ? <Text variant="secondary">Reconnect to preview or save a rule.</Text> : null}
+          {offline || pending ? <Text variant="secondary">New rules are saved disabled until you enable them. Reconnect to preview matches.</Text> : null}
           {currentPreview ? (
             <View className="rounded-xl border border-border p-3" style={{ gap: 6 }}>
               <Text weight="medium">{currentPreview.count} matches in {currentPreview.checked} eligible entries</Text>
@@ -581,17 +584,17 @@ export function FinancesClassifyScreen({
             </View>
           ) : null}
           <Pressable
-            disabled={busy || offline || !canPreview}
+            disabled={busy || unavailable || !canPreview}
             onPress={() => {
               void (async () => {
                 setBusy(true);
                 setError(null);
                 try {
-                  if (!currentPreview) {
+                  if (!currentPreview && !offline && !pending) {
                     setPreview({ key: previewKey, data: await previewRule(draft) });
                     return;
                   }
-                  await createFinanceBankRule(draft);
+                  await createFinanceBankRule({ ...draft, enabled: !offline && !pending });
                   setPreview(null);
                   setRuleName("");
                   setRulePattern("");
@@ -621,7 +624,7 @@ export function FinancesClassifyScreen({
             }}
           >
             <Text variant="body" weight="medium">
-              {busy ? "Working…" : currentPreview ? "Save and enable rule" : "Preview rule"}
+              {busy ? "Working…" : offline || pending ? "Save disabled rule" : currentPreview ? "Save and enable rule" : "Preview rule"}
             </Text>
           </Pressable>
           {rules.map((r, idx) => (
@@ -647,7 +650,7 @@ export function FinancesClassifyScreen({
               </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
                 <Pressable
-                  disabled={offline || busy || idx === 0}
+                  disabled={unavailable || busy || idx === 0}
                   onPress={() => {
                     const ids = rules.map((x) => x.id);
                     const i = ids.indexOf(r.id);
@@ -659,7 +662,7 @@ export function FinancesClassifyScreen({
                   <Text variant="caption">Up</Text>
                 </Pressable>
                 <Pressable
-                  disabled={offline || busy || idx === rules.length - 1}
+                  disabled={unavailable || busy || idx === rules.length - 1}
                   onPress={() => {
                     const ids = rules.map((x) => x.id);
                     const i = ids.indexOf(r.id);
@@ -671,7 +674,7 @@ export function FinancesClassifyScreen({
                   <Text variant="caption">Down</Text>
                 </Pressable>
                 <Pressable
-                  disabled={busy || offline}
+                  disabled={busy || unavailable}
                   onPress={() => void updateRule(() => patchFinanceBankRule(r.id, { enabled: !r.enabled }))}
                 >
                   <Text variant="caption">
@@ -679,7 +682,7 @@ export function FinancesClassifyScreen({
                   </Text>
                 </Pressable>
                 <Pressable
-                  disabled={busy || offline}
+                  disabled={busy || unavailable}
                   onPress={() => void updateRule(() => deleteFinanceBankRule(r.id))}
                 >
                   <Text variant="caption" tone="muted">

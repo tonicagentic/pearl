@@ -55,6 +55,9 @@ export type ClassifyThreadNoticeInput = {
   readonly onReconnect?: () => void;
   readonly onRetrySave?: () => void;
   readonly onResend?: () => void;
+  readonly onReviewPending?: (text: string) => void;
+  /** Access is already explained next to the composer. Keep draft/save recovery. */
+  readonly sendBlocked?: boolean;
   readonly onClearResumed?: () => void;
 };
 
@@ -65,6 +68,17 @@ export type ClassifyThreadNoticeInput = {
 export function classifyThreadNotice(
   input: ClassifyThreadNoticeInput,
 ): ThreadFooterNotice | null {
+  const { pendingMessage, onReviewPending } = input;
+  if (pendingMessage && !input.hasLocalSend && onReviewPending) {
+    return {
+      kind: "error",
+      title: "Delivery wasn’t confirmed.",
+      detail: "Review the message before sending it again.",
+      actionLabel: "Review draft",
+      onRetry: () => onReviewPending(pendingMessage),
+    };
+  }
+  if (input.sendBlocked && !input.persistenceError) return null;
   if (input.offline) {
     if (input.persistenceError) {
       return {

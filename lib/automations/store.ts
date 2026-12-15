@@ -13,6 +13,7 @@ import { isTriggerKind } from "@/lib/automations/types";
 import { db } from "@/lib/db/client";
 import {
   chat,
+  offlineCreate,
   pearlAutomation,
   type PearlAutomation,
   type PearlAutomationTriggerConfig,
@@ -217,7 +218,23 @@ export function normalizeWriteInput(
   };
 }
 
+// eve assigns a new schedule UUID on every create, even for identical names.
+// Claim before contacting the provider. A crash in between requires review,
+// never a second automatic create that might run a paid job twice.
+export async function claimScheduleCreate(userId:string, operationKey:string) {
+  const [claim] = await db.insert(offlineCreate).values({
+    userId, resource:"automation", operationKey, resourceId:randomUUID(),
+  }).onConflictDoNothing().returning({id:offlineCreate.resourceId});
+  if (claim) return { id:claim.id } as const;
+  const [receipt] = await db.select({id:offlineCreate.resourceId}).from(offlineCreate).where(and(
+    eq(offlineCreate.userId,userId),eq(offlineCreate.resource,"automation"),
+    eq(offlineCreate.operationKey,operationKey),
+  ));
+  return { existing: receipt ? await getAutomation(userId,receipt.id) : null } as const;
+}
+
 export async function insertAutomationMirror(input: {
+  readonly id?: string;
   readonly userId: string;
   readonly fields: NormalizedAutomationFields;
   readonly eveScheduleName: string;
@@ -226,7 +243,7 @@ export async function insertAutomationMirror(input: {
   const [row] = await db
     .insert(pearlAutomation)
     .values({
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       userId: input.userId,
       name: input.fields.name,
       instructions: input.fields.instructions,

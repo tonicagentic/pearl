@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 
 import {
   createIssue,
-  createArea,
   deleteIssue,
+  ensureIssueArea,
   ensureUserForPrincipal,
-  findAreaByName,
   flattenAreaOptions,
   getIssue,
+  issueHistoryOptions,
+  listIssueHistory,
   listOpenIssues,
   listRecentlyResolvedIssues,
   listAreas,
@@ -18,6 +19,7 @@ import {
 import { getGoal } from "@/lib/db/project-goals";
 import { getProject } from "@/lib/db/projects";
 import { issueState, todayIso } from "@/lib/issues";
+import { createKey, expectedVersion, mutationFailure } from "@/lib/offline-http";
 import { getSetupStatus } from "@/lib/setup";
 import { getServerViewer } from "@/lib/session";
 
@@ -93,9 +95,9 @@ function isoDateOrNull(value: unknown): string | null | undefined {
   return typeof value === "string" && ISO_DATE.test(value) ? value : undefined;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer || setupStatus.storageMode !== "database") {
     return NextResponse.json({ error: "Sign in with durable storage configured." }, { status: 401 });
@@ -108,18 +110,26 @@ export async function GET() {
     attributes: { name: viewer.name, email: viewer.email },
   });
 
-  const [openIssues, resolvedIssues, tree] = await Promise.all([
-    listOpenIssues(viewer.id),
-    listRecentlyResolvedIssues(
-      viewer.id,
-      new Date(Date.now() - 7 * 86_400_000).toISOString(),
-    ),
+  const params = new URL(request.url).searchParams;
+  const all = params.get("all") === "1";
+  const options = all ? issueHistoryOptions(params) : undefined;
+  if (options === null) {
+    return NextResponse.json({ error: "Invalid issue cursor or limit (1–500)." }, { status: 400 });
+  }
+  const [page, tree] = await Promise.all([
+    options
+      ? listIssueHistory(viewer.id, options)
+      : Promise.all([
+          listOpenIssues(viewer.id),
+          listRecentlyResolvedIssues(viewer.id, new Date(Date.now() - 7 * 86_400_000).toISOString()),
+        ]).then(([open, resolved]) => ({ issues: [...open, ...resolved] })),
     listAreas(viewer.id),
   ]);
 
   return NextResponse.json({
     viewer: { id: viewer.id, name: viewer.name, email: viewer.email },
-    issues: [...openIssues, ...resolvedIssues].map((row) => ({
+    ...("nextCursor" in page ? { nextCursor: page.nextCursor } : {}),
+    issues: page.issues.map((row) => ({
       ...row,
       state: issueState(row),
       dueSoon: row.status === "open" && row.dueDate !== null && row.dueDate <= todayIso(),
@@ -131,7 +141,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
   if (!viewer || setupStatus.storageMode !== "database") {
     return NextResponse.json({ error: "Sign in with durable storage configured." }, { status: 401 });
@@ -154,6 +164,7 @@ export async function POST(request: Request) {
 
   try {
     if (op === "create") {
+      const key = createKey(request);
       const title = typeof body.title === "string" ? body.title.trim() : "";
 
       if (!title) {
@@ -183,9 +194,7 @@ export async function POST(request: Request) {
 
       // The create_issue tool matches areas by name and creates
       // unknown ones — keep the same behavior here so capture never dead-ends.
-      const existing = await findAreaByName(viewer.id, areaName);
-      const area =
-        existing ?? (await createArea(viewer.id, areaName));
+      const area = await ensureIssueArea(viewer.id, areaName);
 
       const issue = await createIssue(viewer.id, {
         title,
@@ -196,7 +205,7 @@ export async function POST(request: Request) {
         goalId: goalId ?? null,
         dueDate,
         reviewDate,
-      });
+      }, key);
 
       return NextResponse.json({ issue: { ...issue, state: issueState(issue) } });
     }
@@ -229,19 +238,19 @@ export async function POST(request: Request) {
     if (op === "resolve" || op === "reopen") {
       const id = typeof body.id === "string" ? body.id : "";
 
-      if (!id || !(await getIssue(viewer.id, id))) {
+      if (!id) {
         return NextResponse.json({ error: "Issue not found." }, { status: 404 });
       }
 
       if (op === "resolve") {
-        await resolveIssue(viewer.id, id);
+        await resolveIssue(viewer.id, id, expectedVersion(request));
       } else {
-        await reopenIssue(viewer.id, id);
+        await reopenIssue(viewer.id, id, expectedVersion(request));
       }
 
       const issue = await getIssue(viewer.id, id);
-
-      return NextResponse.json({ issue: issue ? { ...issue, state: issueState(issue) } : null });
+      if (!issue) return NextResponse.json({ error: "Issue not found." }, { status: 404 });
+      return NextResponse.json({ issue: { ...issue, state: issueState(issue) } });
     }
 
     if (op === "update") {
@@ -268,7 +277,7 @@ export async function POST(request: Request) {
       const projectId = await ownedProjectIdOrNull(viewer.id, body.projectId);
       const goalId = await ownedGoalIdOrNull(viewer.id, body.goalId);
 
-      await updateIssue(viewer.id, id, {
+      const updated = await updateIssue(viewer.id, id, {
         ...(typeof body.title === "string" && body.title.trim()
           ? { title: body.title.trim() }
           : {}),
@@ -282,7 +291,8 @@ export async function POST(request: Request) {
         ...(goalId !== undefined ? { goalId } : {}),
         ...(dueDate !== undefined ? { dueDate } : {}),
         ...(reviewDate !== undefined ? { reviewDate } : {}),
-      });
+      }, expectedVersion(request));
+      if (!updated) return NextResponse.json({ error: "Issue not found." }, { status: 404 });
 
       const issue = await getIssue(viewer.id, id);
 
@@ -292,20 +302,15 @@ export async function POST(request: Request) {
     if (op === "delete") {
       const id = typeof body.id === "string" ? body.id : "";
 
-      if (!id || !(await getIssue(viewer.id, id))) {
+      if (!id || !(await deleteIssue(viewer.id, id, expectedVersion(request)))) {
         return NextResponse.json({ error: "Issue not found." }, { status: 404 });
       }
-
-      await deleteIssue(viewer.id, id);
 
       return NextResponse.json({ deleted: true, id });
     }
 
     return NextResponse.json({ error: `Unknown op: ${String(op)}` }, { status: 400 });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed." },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed.");
   }
 }

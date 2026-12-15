@@ -13,6 +13,7 @@ import { Text } from "@/components/ui/text";
 import { parseInlineSpec } from "../../../lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
 import { CardBusyContext } from "./card-actions";
+import { ChatActionContext } from "@/src/chat/paid-action";
 import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
 import { LiveReplyContext, useLivePartText } from "@/src/live-reply-text";
 import { traceLiveCommit } from "@/src/stream-trace";
@@ -174,7 +175,8 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   );
   const ownsDecision = useComposerOwnsHitl();
   const threadBusy = useAuiState((s) => s.thread.isRunning);
-  const blocked = messageRunning || threadBusy || ownsDecision;
+  const gate = useContext(ChatActionContext);
+  const blocked = messageRunning || threadBusy || ownsDecision || Boolean(gate?.block);
   const [submitting, setSubmitting] = useState(false);
   const lock = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -221,7 +223,7 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
             spec={segment.spec}
             loading={messageRunning}
             onReply={(message) => {
-              if (blocked || lock.current) return;
+              if (blocked || gate?.getBlock() || lock.current) return;
               // Cover the gap between a native tap and thread.isRunning.
               setSubmitting(true);
               lock.current = setTimeout(() => {

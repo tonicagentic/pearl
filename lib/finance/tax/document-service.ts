@@ -16,6 +16,7 @@ const edit = version.extend({
 
 export async function reviewDocument(id: string, input: unknown, action: "add" | "edit" | "accept" | "reject" | "assign") {
   const body = edit.parse(input);
+  let addedId: string | undefined;
   const doc = await lockDocument(id, body.year);
   ensureCurrent(doc, body.revision);
   const lines = await documentLines(doc.year, id);
@@ -55,11 +56,13 @@ export async function reviewDocument(id: string, input: unknown, action: "add" |
         proceeds: null, term: null, date: null, ...line, ...body,
       });
       if (body.status === "accepted") validateLine(fields, doc.year, profile, entity.taxClass);
-      await saveLine(doc, fields, body.status, { id: line?.id });
+      const savedId = await saveLine(doc, fields, body.status, { id: line?.id });
+      if (!line) addedId = savedId;
     }
   }
   await advance(doc, "ready", doc.status === "failed" && !doc.detectedYear
     ? "Check all manually reviewed boxes against the original." : doc.error);
+  if (addedId) return { lineId: addedId };
 }
 
 export async function filingReview(year: number, sources?: Awaited<ReturnType<typeof loadTaxPlanning>>) {

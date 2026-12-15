@@ -11,6 +11,7 @@ import {
 export function ProjectNotesTab({
   notes,
   onAdd,
+  onDetach,
   contentBottom,
   documentHref,
 }: {
@@ -20,6 +21,7 @@ export function ProjectNotesTab({
     readonly updatedAt: string;
   }[];
   readonly onAdd: () => void;
+  readonly onDetach: (id: string) => void;
   readonly contentBottom: number;
   /** Same-stack document path for native push. */
   readonly documentHref: (noteId: string) => string;
@@ -42,6 +44,7 @@ export function ProjectNotesTab({
             renderItem={({ item: note }) => (
               <LinkRow
                 onPress={() => router.push(documentHref(note.id) as never)}
+                onLongPress={() => onDetach(note.id)}
                 subtitle={new Date(note.updatedAt).toLocaleDateString()}
                 title={note.title}
               />

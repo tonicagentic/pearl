@@ -38,8 +38,9 @@ import { UserAvatar } from "@/components/ui/user-avatar";
 import { getAppVersionDetail } from "@/src/app-version";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
+import { queuedActions } from "@/src/offline/actions";
 import { fetchBillingStatus } from "@/src/billing-client";
-import { fetchCapabilities } from "@/src/capabilities-client";
+import { capabilities, memories, skills } from "@/src/offline/settings";
 import { getConnectionGrants } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
 import {
@@ -53,7 +54,6 @@ import {
   MODELS_ENABLED,
 } from "@/src/feature-flags";
 import { fetchFinanceAccounts } from "@/src/finances-client";
-import { fetchMemories } from "@/src/memory-client";
 import {
   COMPOSER_MODELS,
   getModelSelection,
@@ -65,7 +65,6 @@ import {
   requestPushNotificationPermission,
 } from "@/src/push-notifications";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
-import { fetchSkills } from "@/src/skills-client";
 import {
   getThemePreference,
   setThemePreference,
@@ -112,17 +111,18 @@ export function SettingsScreen() {
 
   const memoriesQuery = useQuery({
     queryKey: queryKeys.memories,
-    queryFn: fetchMemories,
+    queryFn: memories.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const skillsQuery = useQuery({
     queryKey: queryKeys.skills,
-    queryFn: fetchSkills,
+    queryFn: skills.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const capabilitiesQuery = useQuery({
     queryKey: queryKeys.capabilities,
-    queryFn: () => fetchCapabilities(false),
+    queryFn: capabilities.read,
+    select: (rows) => rows.filter((row) => row.status !== "archived"),
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: CAPABILITIES_ENABLED,
   });
@@ -273,7 +273,9 @@ export function SettingsScreen() {
     }
     Alert.alert(
       "Sign out of Pearl?",
-      "You can sign in again to access your chats.",
+      queuedActions().length
+        ? "Unsynced changes on this device will be permanently deleted. Cancel and sync first to keep them."
+        : "You can sign in again to access your chats.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Sign out", style: "destructive", onPress: complete },
@@ -343,6 +345,7 @@ export function SettingsScreen() {
     search.matches("Coder", "Build, PR, deploy", "Sandboxes", "Repos", "GitHub");
   const showModels = MODELS_ENABLED && search.matches("Models", selectedLabel);
   const showMemory = search.matches("Memory", memoryDetail);
+  const showProfile = search.matches("Personal profile", "Birthday", "Clothing sizes", "Travel preferences");
   const showCapabilities =
     CAPABILITIES_ENABLED &&
     search.matches(
@@ -386,7 +389,7 @@ export function SettingsScreen() {
   const showUsageSubscriptionSection = showUsage || showSubscription;
   const showPreferencesSection = showAppearance || showNotifications;
   const showPersonalizationAgentSection =
-    showMemory || showSkills || showModels || showCoder || showCapabilities;
+    showProfile || showMemory || showSkills || showModels || showCoder || showCapabilities;
   const showConnectedMoneySection = showConnections || showFinances;
   const showSecurityActivitySection = showActivity || showSignOut;
 
@@ -474,6 +477,15 @@ export function SettingsScreen() {
 
         {showPersonalizationAgentSection ? (
           <Section title="Personalization & agent">
+            {showProfile ? (
+              <SettingsRow
+                icon={<Icon as={NotebookPenIcon} className="size-5 text-foreground" />}
+                label="Personal profile"
+                detail="Birthday, travel, sizes"
+                onPress={() => router.push("/settings/identity")}
+                showSeparator={showMemory || showSkills || showModels || showCoder || showCapabilities}
+              />
+            ) : null}
             {showMemory ? (
               <SettingsRow
                 icon={

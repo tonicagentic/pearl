@@ -38,7 +38,7 @@ import {
   isDrawerHrefActive,
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
-import { fetchAutomations } from "@/src/automations-client";
+import { schedules } from "@/src/offline/settings";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
@@ -121,7 +121,7 @@ export function DrawerPanel({
   });
   const automationsQuery = useQuery({
     queryKey: queryKeys.automations,
-    queryFn: fetchAutomations,
+    queryFn: schedules.read,
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });

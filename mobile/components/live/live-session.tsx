@@ -73,6 +73,7 @@ import {
   type LiveVoiceMode,
 } from "@/src/live-media";
 import { fetchLiveToken } from "@/src/live-token-client";
+import type { PaidActionGate } from "@/src/chat/paid-action";
 import {
   nestedSubagentCards,
   type LiveWorkCardModel,
@@ -126,7 +127,10 @@ async function startMicStream(stream: { start: () => Promise<unknown> }) {
   await stream.start();
 }
 
-export function LiveSession({ onClose }: { readonly onClose: () => void }) {
+export function LiveSession({ gate, onClose }: {
+  readonly gate: PaidActionGate;
+  readonly onClose: () => void;
+}) {
   const {
     saveSpokenTurns,
     activeChatId,
@@ -225,6 +229,7 @@ export function LiveSession({ onClose }: { readonly onClose: () => void }) {
 
   const toolCtxRef = useRef<LiveToolExecContext | null>(null);
   toolCtxRef.current = {
+    gate,
     getStore: getActiveStore,
     getActiveChatId,
     activeProjectId,
@@ -348,7 +353,7 @@ export function LiveSession({ onClose }: { readonly onClose: () => void }) {
     }) => {
       toolQueueRef.current = toolQueueRef.current.then(async () => {
         const ctx = toolCtxRef.current;
-        if (!ctx) return;
+        if (!ctx || ctx.gate.getBlock() || closedRef.current) return;
 
         let taskMessage = "";
         try {
@@ -743,6 +748,7 @@ export function LiveSession({ onClose }: { readonly onClose: () => void }) {
     let sessionTimer: ReturnType<typeof setTimeout> | undefined;
     const connect = async () => {
       try {
+        if (gate.getBlock()) return;
         const permission = await requestRecordingPermissionsAsync();
         if (cancelled) return;
         if (!permission.granted) {
@@ -774,8 +780,9 @@ export function LiveSession({ onClose }: { readonly onClose: () => void }) {
             interruptionMode: "duckOthers",
           });
         }
-        const secret = await fetchLiveToken();
-        if (cancelled) return;
+        if (cancelled || closedRef.current) return;
+        const secret = await fetchLiveToken(gate);
+        if (cancelled || closedRef.current || gate.getBlock()) return;
         if (secret.expiresAt != null && Date.now() >= secret.expiresAt * 1000) {
           throw new Error("Could not start the live session.");
         }
@@ -959,6 +966,7 @@ export function LiveSession({ onClose }: { readonly onClose: () => void }) {
     clearDrainTail,
     clearPostToolAudioWait,
     enqueueWav,
+    gate,
     getActiveChatId,
     getActiveStore,
     handleFunctionCall,

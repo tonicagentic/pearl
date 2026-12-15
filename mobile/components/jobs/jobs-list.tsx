@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -16,6 +15,8 @@ import {
   type JobsListProps,
 } from "@/components/jobs/jobs-list-types";
 import { Icon } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
 import {
   chatListPresence,
@@ -57,34 +58,33 @@ export function JobsList({
     });
   }, [onRefresh]);
 
-  const openActionMenu = useCallback(
-    (job: ChatListItem) => {
-      const hasProject = Boolean(job.projectId);
-      Alert.alert(job.title, undefined, [
-        {
-          text: hasProject ? "Move to project" : "Link to project",
-          onPress: () => actions.onMoveToProject(job),
-        },
-        ...(hasProject
-          ? [
-              {
-                text: "Remove from project",
-                onPress: () => actions.onRemoveFromProject(job),
-              },
-            ]
-          : []),
-        {
-          text: "Archive",
-          style: "destructive" as const,
-          onPress: () => actions.onArchive(job),
-        },
-        { text: "Cancel", style: "cancel" as const },
-      ]);
-    },
-    [actions],
-  );
+  const [selected, openActionMenu] = useState<ChatListItem | null>(null);
+  const choose = (action: (job: ChatListItem) => void) => {
+    openActionMenu(null);
+    if (selected) action(selected);
+  };
 
   return (
+    <>
+    <PlatformSheet
+      open={!!selected}
+      title={selected?.title ?? "Job"}
+      onClose={() => openActionMenu(null)}
+      snapPoints={["half"]}
+    >
+      <View className="gap-2">
+        <Button label="Rename" variant="secondary" onPress={() => choose(actions.onRename)} />
+        <Button
+          label={selected?.projectId ? "Move to project" : "Link to project"}
+          variant="secondary"
+          onPress={() => choose(actions.onMoveToProject)}
+        />
+        {selected?.projectId && (
+          <Button label="Remove from project" variant="secondary" onPress={() => choose(actions.onRemoveFromProject)} />
+        )}
+        <Button label="Archive" variant="destructive" onPress={() => choose(actions.onArchive)} />
+      </View>
+    </PlatformSheet>
     <FlatList
       data={jobs}
       keyExtractor={(item) => item.id}
@@ -201,5 +201,6 @@ export function JobsList({
         );
       }}
     />
+    </>
   );
 }

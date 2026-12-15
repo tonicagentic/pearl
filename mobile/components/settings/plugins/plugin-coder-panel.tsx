@@ -9,6 +9,9 @@ import {
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { coder, sandbox } from "@/src/offline/settings";
+import { useNetworkStatus } from "@/src/network-status";
 import { ChevronRightIcon } from "@/components/ui/icons";
 
 import { CoderToolsList } from "@/components/settings/code-section";
@@ -19,7 +22,6 @@ import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import {
   DEFAULT_CODER_SETTINGS,
-  fetchCoderSettings,
   updateCoderSettings,
   type CoderModelMode,
   type CoderPrMode,
@@ -32,10 +34,6 @@ import {
   type ConnectionStatus,
 } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
-import {
-  fetchSandboxSettings,
-  type SandboxSettings,
-} from "@/src/sandbox-settings-client";
 import type { VaultCredentialStatus } from "../../../../lib/connections/credential-providers";
 
 const MODEL_LABELS: Record<CoderModelMode, string> = {
@@ -90,45 +88,34 @@ function openPicker<T extends string>({
 }
 
 export function CoderBehavior() {
-  const [settings, setSettings] = useState<CoderSettings>(
-    DEFAULT_CODER_SETTINGS,
-  );
-  const [loaded, setLoaded] = useState(false);
+  const client = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const query = useQuery({
+    queryKey: ["coder-preferences"],
+    queryFn: coder.read,
+    initialData: () => coder.cached(client),
+    initialDataUpdatedAt: 0,
+  });
+  const settings: CoderSettings = query.data ?? DEFAULT_CODER_SETTINGS;
+  const loaded = !!query.data || offline || query.isError;
   const [saving, setSaving] = useState(false);
   const [repoModalOpen, setRepoModalOpen] = useState(false);
   const [repoDraft, setRepoDraft] = useState("");
   const [repoError, setRepoError] = useState<string | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      void fetchCoderSettings()
-        .then((next) => {
-          if (!cancelled) {
-            setSettings(next);
-            setLoaded(true);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setLoaded(true);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, []),
-  );
-
   const applyPatch = useCallback(
     async (patch: CoderSettingsPatch): Promise<boolean> => {
-      const prev = settings;
-      setSettings((cur) => ({ ...cur, ...patch }));
       setSaving(true);
       try {
-        const updated = await updateCoderSettings(patch);
-        setSettings(updated);
+        if ("pushApproval" in patch) {
+          if (offline || coder.pending()) throw new Error("Reconnect and sync before changing push approvals.");
+          const updated = await updateCoderSettings({ pushApproval: patch.pushApproval });
+          client.setQueryData(["coder-preferences"], updated);
+        } else {
+          await coder.write(client, patch);
+        }
         return true;
       } catch (err) {
-        setSettings(prev);
         const message =
           err instanceof Error ? err.message : "Could not save Coder settings.";
         Alert.alert("Could not save", message);
@@ -137,7 +124,7 @@ export function CoderBehavior() {
         setSaving(false);
       }
     },
-    [settings],
+    [client, offline],
   );
 
   const pickModel = () =>
@@ -359,23 +346,13 @@ function BehaviorRow({
 
 /** Compact single-row link to Computer Use sandbox limits under Advanced. */
 export function CoderAdvanced() {
-  const [settings, setSettings] = useState<SandboxSettings | null>(null);
-
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      void fetchSandboxSettings()
-        .then((next) => {
-          if (!cancelled) setSettings(next);
-        })
-        .catch(() => {
-          if (!cancelled) setSettings(null);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, []),
-  );
+  const client = useQueryClient();
+  const { data: settings } = useQuery({
+    queryKey: ["sandbox-preferences"],
+    queryFn: sandbox.read,
+    initialData: () => sandbox.cached(client),
+    initialDataUpdatedAt: 0,
+  });
 
   const summary = settings
     ? `${settings.coderVcpus} vCPU${settings.coderVcpus === 1 ? "" : "s"} · ${settings.coderTimeoutMinutes} min`

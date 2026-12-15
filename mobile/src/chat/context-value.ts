@@ -96,9 +96,10 @@ export type ActiveChatContextValue = {
   /**
    * Drop the in-memory pending marker once send() returns a deliveryId (before
    * delivery.consumed). Matches the delivery.consumed clear so a follow-up
-   * send is not blocked by a stale pendingMessage.
+   * send is not blocked by a stale pendingMessage. A confirmed denial also
+   * clears the matching durable marker because no delivery will consume it.
    */
-  readonly clearPendingMessage: (source: SessionStore) => void;
+  readonly clearPendingMessage: (source: SessionStore, reason?: "denied") => void;
   /**
    * Archive Pearl events and call `newSession()` once when the eve session is
    * inactive. Returns false if recovery was already attempted for this store.
@@ -107,10 +108,12 @@ export type ActiveChatContextValue = {
   /** Drop the active chat and start fresh (the row is created on first send). */
   readonly newChat: () => void;
   /**
-   * Start a fresh Pearl chat and queue `text` to auto-send once the empty
-   * composer is ready (Goals create, etc.). Caller still navigates to `/`.
+   * Start a fresh Pearl chat and prefill `text` as an editable draft.
+   * The caller handles navigation and the user chooses when to send.
    */
   readonly startNewChatWithMessage: (text: string) => void;
+  /** Read-only text archive. Never overlay it into a live eve writer. */
+  readonly savedTranscript?: readonly SpokenTurn[] | null;
   /** Live voice lines shown until eve imports them on the next real send. */
   readonly spokenTurns: readonly SpokenTurn[];
   /** Persist a live call without starting a Pearl turn. */

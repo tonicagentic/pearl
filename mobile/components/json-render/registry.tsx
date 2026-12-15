@@ -55,6 +55,7 @@ import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
+import { ChatActionContext } from "@/src/chat/paid-action";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
 import { MailIcon, Volume2Icon } from "@/components/ui/icons";
 import { Pressable, View, ScrollView, StyleSheet } from "react-native";
@@ -438,6 +439,7 @@ function SpeakButton({
   label: string;
 }) {
   const url = httpsSrc(audioUrl);
+  const gate = useContext(ChatActionContext);
   const player = useAudioPlayer(url);
   const [busy, setBusy] = useState(false);
 
@@ -460,6 +462,10 @@ function SpeakButton({
               return;
             }
 
+            if (!gate || gate.getBlock()) {
+              speakText(text, lang);
+              return;
+            }
             const cookie = getAuthCookie();
             const speechUrl = await fetchAiSpeechUrl({
               text,
@@ -484,6 +490,8 @@ function SpeakButton({
               }
             }
 
+            // The shared audio helper returns null for all HTTP errors, including 402.
+            void gate.refresh();
             speakText(text, lang);
           } finally {
             setBusy(false);

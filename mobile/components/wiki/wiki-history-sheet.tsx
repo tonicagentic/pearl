@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/src/query-client";
+import { restoreRevision } from "@/src/offline/wiki";
+import { isTempId } from "@/src/offline-mutation-queue";
+import { useNetworkStatus } from "@/src/network-status";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { Text } from "@/components/ui/text";
 import {
   listWikiRevisions,
-  restoreWikiRevision,
-  type WikiRevisionDto,
+  type WikiPageDto,
 } from "@/src/wiki-client";
 
 function formatWhen(iso: string) {
@@ -56,43 +60,20 @@ export function WikiHistorySheet({
   readonly open: boolean;
   readonly onClose: () => void;
   readonly pageId: string | null;
-  readonly onRestored: () => void;
+  readonly onRestored: (page: WikiPageDto) => void;
 }) {
-  const [revisions, setRevisions] = useState<WikiRevisionDto[]>([]);
+  const client = useQueryClient();
+  const { offline } = useNetworkStatus();
+  const history = useQuery({
+    queryKey: queryKeys.wikiRevisions(pageId ?? ""),
+    queryFn: ({ signal }) => listWikiRevisions(pageId!, signal),
+    enabled: open && !!pageId && !offline && !isTempId(pageId),
+  });
+  const revisions = useMemo(() => history.data ?? [], [history.data]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(false);
-
-  useEffect(() => {
-    if (!open || !pageId) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void listWikiRevisions(pageId)
-      .then((list) => {
-        if (cancelled) return;
-        setRevisions([...list]);
-        setSelectedId(list[0]?.id ?? null);
-      })
-      .catch((cause) => {
-        if (cancelled) return;
-        setError(
-          cause instanceof Error ? cause.message : "Failed to load history.",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, pageId]);
-
-  const selected = useMemo(
-    () => revisions.find((row) => row.id === selectedId) ?? null,
-    [revisions, selectedId],
-  );
+  const selected = revisions.find((row) => row.id === selectedId) ?? revisions[0];
 
   const previous = useMemo(() => {
     if (!selected) return null;
@@ -118,8 +99,7 @@ export function WikiHistorySheet({
     setRestoring(true);
     setError(null);
     try {
-      await restoreWikiRevision(pageId, selected.id);
-      onRestored();
+      onRestored(await restoreRevision(client, pageId, selected));
       onClose();
     } catch (cause) {
       setError(
@@ -138,14 +118,14 @@ export function WikiHistorySheet({
       snapPoints={["half", "full"]}
     >
       <View className="gap-3">
-        {loading ? (
+        {history.isLoading ? (
           <ActivityIndicator />
         ) : error ? (
           <Text variant="secondary" tone="destructive" accessibilityRole="alert">
             {error}
           </Text>
         ) : revisions.length === 0 ? (
-          <EmptyState text="No revisions yet." className="px-0" />
+          <EmptyState text={!history.data && offline ? "Reconnect to load history." : history.error?.message ?? "No revisions yet."} className="px-0" />
         ) : (
           <>
             <View className="gap-1">

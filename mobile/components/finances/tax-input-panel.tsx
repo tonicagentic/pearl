@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
+import { sumMoney } from "@/lib/finance/report-policy";
 import {
   amount, fetchTaxInputs, incomeKinds, incomeType, itemization, saveTaxInputs, situations, totals,
   type Income, type InputChange, type Sale, type TaxInputs,
@@ -253,6 +254,7 @@ export function TaxInputPanel(props: Props) {
 
 function YearPanel({ year, onChange }: Props) {
   const { offline } = useNetworkStatus();
+  const { ready: downloaded, pending: syncing } = useFinanceState();
   const query = useQuery({
     queryKey: ["finances-tax-inputs", year], queryFn: () => fetchTaxInputs(year), staleTime: 0,
   });
@@ -276,10 +278,11 @@ function YearPanel({ year, onChange }: Props) {
     setEditor(next ? { ...next, snapshot: data } : null);
   };
   const save: Save = (build, confirmation, destructive) => {
-    if (pending.current || offline || stale) return;
+    if (pending.current || (offline && !downloaded) || stale) return;
     setError("");
     try {
       const change = build();
+      if (change.method === "PATCH" && (offline || syncing)) throw new Error("Connect and finish syncing before changing filed status.");
       const apply = async () => {
         if (pending.current) return;
         pending.current = true;
@@ -288,7 +291,7 @@ function YearPanel({ year, onChange }: Props) {
           await saveTaxInputs(data, change);
           open(null);
           onChange();
-          await query.refetch();
+          if (!offline) await query.refetch();
         } catch (err) {
           setError(err instanceof Error ? err.message : "Couldn’t save tax inputs.");
         } finally {
@@ -311,9 +314,9 @@ function YearPanel({ year, onChange }: Props) {
   return (
     <View className="gap-3 rounded-2xl border border-border p-4">
       <Text variant="label" weight="semibold">{year} tax inputs</Text>
-      {offline || stale ? <Text variant="secondary">{offline ? "Offline · saved inputs are read-only." : "Refresh to review the latest inputs."}</Text> : null}
+      {offline || stale ? <Text variant="secondary">{offline && downloaded ? "Manual changes sync when connected. Estimates refresh after sync." : "Refresh to review the latest inputs."}</Text> : null}
       {busy ? <Text variant="secondary">Saving…</Text> : null}
-      <View pointerEvents={busy || offline || stale ? "none" : "auto"} className="gap-3">
+      <View pointerEvents={busy || (offline && !downloaded) || stale ? "none" : "auto"} className="gap-3">
         {editor?.type === "setup" ? <Setup {...props} />
           : editor?.type === "income" ? <IncomeForm {...props} row={editor.row} />
           : editor?.type === "sale" ? <SaleForm {...props} row={editor.row} />
@@ -324,6 +327,14 @@ function YearPanel({ year, onChange }: Props) {
             {!filed ? <Button variant={ready ? "secondary" : "primary"} label={ready ? "Setup & withholding" : `Set up ${year}`} onPress={() => open({ type: "setup" })} /> : null}
             {ready ? <>
               <Text weight="medium">Income & deductions</Text>
+              {!!activities.length && <Text variant="secondary">
+                Income after recorded expenses · {dollars(sumMoney(activities.map(item => item.profit)))}
+              </Text>}
+              {!!(data.gains.length || data.sales.length) && <Text variant="secondary">
+                Net sales gain or loss · {dollars(sumMoney([
+                  ...data.gains.map(item => item.proceeds - item.basis), ...data.sales.map(item => item.amount),
+                ]))}
+              </Text>}
               {!activities.length && !data.gains.length && !data.sales.length ?
                 <Text variant="secondary">No income entered. Add a source or review a document.</Text> : null}
               {activities.map((row) => {
@@ -361,7 +372,7 @@ function YearPanel({ year, onChange }: Props) {
             </> : null}
             {ready || filed ? <>
               <Text weight="medium">{filed ? `Filed ${filed}` : "No filing date recorded"}</Text>
-              <Button variant="secondary" label={filed ? "Correct filed status" : "Record filed return"} onPress={() => open({ type: "file" })} />
+              <Button variant="secondary" disabled={offline || syncing} label={filed ? "Correct filed status" : "Record filed return"} onPress={() => open({ type: "file" })} />
             </> : null}
           </>
         )}

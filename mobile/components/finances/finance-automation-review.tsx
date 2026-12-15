@@ -44,6 +44,8 @@ export function FinanceAutomationReview() {
     enabled: !!correcting,
   });
   const mutation = useMutation({
+    networkMode: "always",
+    retry: false,
     mutationFn: resolveReview,
     onSuccess: () => {
       setCorrecting("");

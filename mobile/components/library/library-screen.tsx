@@ -8,7 +8,6 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { useStackSearch } from "@/src/use-stack-search";
-import { useNetworkStatus } from "@/src/network-status";
 
 /** Principal Library: documents, durable files/images, quotes, and templates. */
 export function LibraryScreen({
@@ -16,9 +15,8 @@ export function LibraryScreen({
 }: {
   readonly leading?: "drawer" | "back";
 } = {}) {
-  const params = useLocalSearchParams<{ kind?: string | string[] }>();
+  const params = useLocalSearchParams<{ kind?: string | string[]; item?: string }>();
   const search = useStackSearch();
-  const { offline } = useNetworkStatus();
   const backgroundColor = usePearlScreenBackground();
   const [createBind, setCreateBind] = useState<LibraryCreateNoteBind | null>(
     null,
@@ -38,7 +36,7 @@ export function LibraryScreen({
           systemImage: "plus",
           icon: PlusIcon,
           onPress: () => createBind?.createNote(),
-          disabled: offline || !createBind || createBind.creatingNote,
+          disabled: !createBind || createBind.creatingNote,
         },
       ]}
       search={{
@@ -51,6 +49,8 @@ export function LibraryScreen({
     >
       <View style={{ flex: 1, backgroundColor }}>
         <LibraryHubBody
+          key={params.item}
+          initialItem={params.item}
           scrollable
           searchActive={search.active}
           searchQuery={search.query}

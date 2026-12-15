@@ -15,6 +15,7 @@ import {
   pendingMessageLabel,
 } from "@/src/message-projection";
 import { resolveTurnPolicy } from "@/src/chat/prepare-send";
+import { paidActionMessage, type PaidActionGate } from "@/src/chat/paid-action";
 import {
   buildTextReplyAnswerPayload,
   oldestTextOnlyQuestion,
@@ -161,9 +162,8 @@ export type UseChatSendPipelineInput = {
   readonly runQuickPathIfEligible: UseQuickPathStreamResult["runQuickPathIfEligible"];
 
   // Auth / signup
-  readonly needsSignup: boolean;
+  readonly gate: PaidActionGate;
   readonly isAnonymous: boolean;
-  readonly refreshGuestGate: () => Promise<unknown> | unknown;
   readonly setSignupOpen: (open: boolean) => void;
 
   // HITL / composer state
@@ -241,9 +241,8 @@ export function useChatSendPipeline({
   quickStreamActive,
   cancelQuickStream,
   runQuickPathIfEligible,
-  needsSignup,
+  gate,
   isAnonymous,
-  refreshGuestGate,
   setSignupOpen,
   pendingMessage,
   waitingForAction,
@@ -281,13 +280,24 @@ export function useChatSendPipeline({
     forgetExpectedReply,
   } = sendState;
 
+  const requireAccess = useCallback(() => {
+    const block = gate.getBlock();
+    if (!block) return;
+    if (block === "signup") setSignupOpen(true);
+    throw new MessageNotSentError(paidActionMessage[block]);
+  }, [gate, setSignupOpen]);
+
   const answerInteraction = useCallback(
     async (response: {
       readonly interactionId: string;
       readonly optionId?: string;
       readonly text?: string;
     }) => {
-      await store.send({
+      requireAccess();
+      const result = await sendWithRetry({
+        store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
+        clearPendingMessage, offline, gate,
+      }, {
         answers: [
           {
             interactionId: response.interactionId,
@@ -296,9 +306,13 @@ export function useChatSendPipeline({
           },
         ],
         clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgentId, activeBuiltinSpecialistKey),
-      });
+      }, { eventBaseline: store.snapshot.events.length });
+      if (result.outcome === "failed") throw new MessageNotSentError(result.message);
+      if (isAnonymous) void gate.refresh();
     },
-    [store, activeProjectId],
+    [requireAccess, store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
+      clearPendingMessage, offline, gate, activeProjectId, activeChatId,
+      activeCustomAgentId, activeBuiltinSpecialistKey, isAnonymous],
   );
 
   // Callbacks read from this ref so the adapter object only rebuilds when
@@ -307,6 +321,7 @@ export function useChatSendPipeline({
   // so projectedMessages must still be a direct property (not a shared getter).
   const sendCtx = {
     lane,
+    gate,
     onQuickPathNeedsJob,
     onQuickPathAnswered,
     onDurableTurnAccepted,
@@ -354,21 +369,16 @@ export function useChatSendPipeline({
       // honors the per-message status it carries.
       convertMessage: (message: ThreadMessageLike) => message,
       isRunning: isRunning || quickStreamActive,
-      isDisabled: status === "resuming",
-      // In-flight prepare or unconfirmed prior turn — HITL no longer blocks send.
-      isSendDisabled: unresolvedSend || quickStreamActive,
+      // Keep text and chips editable even while reattaching a session.
+      isDisabled: false,
+      isSendDisabled: status === "resuming" || Boolean(gate.block) || unresolvedSend || quickStreamActive,
       // Allow send-while-busy via turnPolicy queue (composer checks capabilities.queue).
       capabilities: { cancel: true, queue: true },
       onNew: async (message: AppendMessage) => {
         const ctx = sendCtxRef.current;
         const { store: activeStore } = ctx;
+        requireAccess();
         setSendError(null);
-        if (needsSignup) {
-          setSignupOpen(true);
-          throw new MessageNotSentError(
-            "Sign up to continue chatting.",
-          );
-        }
         if (ctx.unresolvedSend) {
           const reason =
             ctx.localSend?.phase === "uncertain"
@@ -396,6 +406,7 @@ export function useChatSendPipeline({
             throw new MessageNotSentError(reason);
           }
         }
+        requireAccess();
         let turn: ReturnType<typeof toEveTurn>;
         try {
           turn = toEveTurn(message);
@@ -436,16 +447,17 @@ export function useChatSendPipeline({
                 clearSessionRecovery: ctx.clearSessionRecovery,
                 clearPendingMessage: ctx.clearPendingMessage,
                 offline: ctx.offline,
+                gate,
               },
               payload,
               { eventBaseline: activeStore.snapshot.events.length },
             );
             if (result.outcome === "accepted") {
               setSendError(null);
-              if (isAnonymous) void refreshGuestGate();
+              if (isAnonymous) void gate.refresh();
               return;
             }
-            setSendError({ store: activeStore, message: result.message });
+            if (!result.blocked) setSendError({ store: activeStore, message: result.message });
             throw new MessageNotSentError(result.message);
           }
         }
@@ -484,6 +496,7 @@ export function useChatSendPipeline({
           });
           if (quickOutcome === "answered") {
             ctx.onQuickPathAnswered?.();
+            if (isAnonymous) void gate.refresh();
             return;
           }
           if (shouldTriggerJobHandoff(ctx.lane, quickOutcome)) {
@@ -561,6 +574,7 @@ export function useChatSendPipeline({
             clearSessionRecovery: ctx.clearSessionRecovery,
             clearPendingMessage: ctx.clearPendingMessage,
             offline: ctx.offline,
+            gate,
           },
           sendPayload,
           {
@@ -578,7 +592,7 @@ export function useChatSendPipeline({
           });
           setSendError(null);
           ctx.onDurableTurnAccepted?.();
-          if (isAnonymous) void refreshGuestGate();
+          if (isAnonymous) void gate.refresh();
           void import("@/src/pending-attachments").then(
             ({ clearPendingAttachments, chatAttachmentKey }) => {
               clearPendingAttachments(chatAttachmentKey(ctx.activeChatId));
@@ -606,7 +620,7 @@ export function useChatSendPipeline({
             else next.set(activeStore, nextHolds);
             return next;
           });
-          setSendError({ store: activeStore, message: result.message });
+          if (!result.blocked) setSendError({ store: activeStore, message: result.message });
           throw new MessageNotSentError(result.message);
         }
         setLocalSends((current) => {
@@ -626,35 +640,13 @@ export function useChatSendPipeline({
         await sendCtxRef.current.store.cancel();
       },
       onRespondToToolApproval: async (response: { approvalId: string; optionId?: string; approved?: boolean; text?: string }) => {
-        const ctx = sendCtxRef.current;
         const hasDecision =
           response.optionId !== undefined || response.approved !== undefined;
         const optionId = hasDecision
           ? (response.optionId ??
             (response.approved ? "approve" : "cancel"))
           : undefined;
-        const payload = {
-          answers: [
-            {
-              interactionId: response.approvalId,
-              ...(optionId !== undefined ? { optionId } : {}),
-              ...(response.text !== undefined ? { text: response.text } : {}),
-            },
-          ],
-          clientContext: buildTurnClientContext(ctx.activeProjectId, ctx.activeChatId, ctx.activeCustomAgentId, ctx.activeBuiltinSpecialistKey),
-        };
-        await sendWithRetry(
-          {
-            store: ctx.store,
-            wasSendPrepared: ctx.wasSendPrepared,
-            recoverDeadSession: ctx.recoverDeadSession,
-            clearSessionRecovery: ctx.clearSessionRecovery,
-            clearPendingMessage: ctx.clearPendingMessage,
-            offline: ctx.offline,
-          },
-          payload,
-          { eventBaseline: ctx.store.snapshot.events.length },
-        );
+        await answerInteraction({ interactionId: response.approvalId, optionId, text: response.text });
       },
     }),
     // Rebuild only when the thread snapshot the runtime compares changes.
@@ -664,9 +656,10 @@ export function useChatSendPipeline({
       quickStreamActive,
       status,
       unresolvedSend,
-      needsSignup,
+      gate,
+      requireAccess,
+      answerInteraction,
       isAnonymous,
-      refreshGuestGate,
       beginExpectedReply,
       acceptExpectedReply,
       forgetExpectedReply,
@@ -674,7 +667,7 @@ export function useChatSendPipeline({
   );
 
   const resendStoredMessage = useCallback(async () => {
-    if (!localSend?.outgoing) return;
+    if (!localSend?.outgoing || gate.getBlock()) return;
     const pending = localSend;
     const payload = pending.outgoing;
     setSendError(null);
@@ -705,6 +698,7 @@ export function useChatSendPipeline({
         clearSessionRecovery,
         clearPendingMessage,
         offline,
+        gate,
       },
       {
         message: payload as never,
@@ -729,6 +723,7 @@ export function useChatSendPipeline({
         return next;
       });
       setSendError(null);
+      if (isAnonymous) void gate.refresh();
       return;
     }
     forgetExpectedReply(store, pending.preview);
@@ -750,6 +745,8 @@ export function useChatSendPipeline({
     clearSessionRecovery,
     clearPendingMessage,
     offline,
+    gate,
+    isAnonymous,
     beginExpectedReply,
     acceptExpectedReply,
     forgetExpectedReply,

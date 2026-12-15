@@ -17,15 +17,9 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
-import {
-  addMemory,
-  clearMemories,
-  fetchMemories,
-  removeMemory,
-  updateMemory,
-  type MemoryEntry,
-  type MemorySnapshot,
-} from "@/src/memory-client";
+import type { MemoryEntry } from "@/src/memory-client";
+import { memories } from "@/src/offline/settings";
+import { useNetworkStatus } from "@/src/network-status";
 import {
   DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
@@ -60,9 +54,10 @@ function confirm(
  */
 export function MemoryScreen() {
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
   const memoriesQuery = useQuery({
     queryKey: queryKeys.memories,
-    queryFn: fetchMemories,
+    queryFn: memories.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
   const snapshot = memoriesQuery.data ?? null;
@@ -83,13 +78,11 @@ export function MemoryScreen() {
     await memoriesQuery.refetch();
   }, [memoriesQuery]);
 
-  const run = async (action: () => Promise<MemorySnapshot>) => {
+  const run = async (change: Parameters<typeof memories.write>[1]) => {
     setBusy(true);
     setMutationError(null);
     try {
-      const next = await action();
-      queryClient.setQueryData(queryKeys.memories, next);
-      return next;
+      return await memories.write(queryClient, change);
     } catch (cause) {
       setMutationError(
         cause instanceof Error ? cause.message : "Could not update memory.",
@@ -103,7 +96,7 @@ export function MemoryScreen() {
   const remember = async () => {
     const text = draft.trim();
     if (!text) return;
-    const next = await run(() => addMemory(draft));
+    const next = await run({ op: { type: "add", text } });
     if (!next) return;
     if (next.notice === "duplicate") {
       setMutationError("That memory is already saved.");
@@ -113,7 +106,10 @@ export function MemoryScreen() {
   };
 
   const saveEdit = async (index: number) => {
-    const next = await run(() => updateMemory(index, editingText));
+    const next = await run({
+      op: { type: "update", index, text: editingText },
+      previousText: snapshot?.entries.find((entry) => entry.index === index)?.text,
+    });
     if (next) {
       setEditingIndex(null);
       setEditingText("");
@@ -123,11 +119,11 @@ export function MemoryScreen() {
   const forget = async (entry: MemoryEntry) => {
     const ok = await confirm(
       "Forget this memory?",
-      "Pearl stops using it on the next message.",
+      "Pearl stops using it after this change syncs.",
       "Forget",
     );
     if (!ok) return;
-    const next = await run(() => removeMemory(entry.index));
+    const next = await run({ op: { type: "remove", index: entry.index }, previousText: entry.text });
     if (next && editingIndex === entry.index) {
       setEditingIndex(null);
       setEditingText("");
@@ -141,7 +137,7 @@ export function MemoryScreen() {
       "Forget all",
     );
     if (!ok) return;
-    const next = await run(() => clearMemories());
+    const next = await run({ op: { type: "clear" }, expected: snapshot?.entries.map((entry) => entry.text) });
     if (next) {
       setEditingIndex(null);
       setEditingText("");
@@ -260,7 +256,9 @@ export function MemoryScreen() {
         </View>
       </Section>
 
-      {snapshot === null && !error ? (
+      {snapshot === null && offline && !error ? (
+        <Text variant="secondary" tone="muted">No memories saved on this device yet.</Text>
+      ) : snapshot === null && !error ? (
         <LoadingCenter />
       ) : snapshot === null ? (
         <ErrorState

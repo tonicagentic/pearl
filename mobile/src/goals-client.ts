@@ -1,4 +1,5 @@
 import { authedJson, authedVoid } from "./http";
+import { cached, mergePending, type QuerySource } from "./offline/workspace-read";
 import type { IssueDto } from "./issues-client";
 import type { ProjectUpdateDto } from "./updates-client";
 
@@ -44,16 +45,18 @@ export type GoalWorkspaceDto = {
   readonly updates: readonly ProjectUpdateDto[];
 };
 
-export async function fetchAllGoals(): Promise<readonly GoalDto[]> {
-  const data = await authedJson<{ goals: GoalDto[] }>("/api/goals");
-  return data.goals;
+export async function fetchAllGoals(source?: QuerySource): Promise<readonly GoalDto[]> {
+  const data = await authedJson<{ goals: GoalDto[] }>("/api/goals", { signal: source?.signal });
+  return mergePending("goal", data.goals, cached(source, ["goals"]));
 }
 
 export async function fetchGoalWorkspace(
   goalId: string,
+  signal?: AbortSignal,
 ): Promise<GoalWorkspaceDto> {
   const data = await authedJson<GoalWorkspaceDto>(
     `/api/goals/${encodeURIComponent(goalId)}`,
+    { signal },
   );
   return { ...data, updates: data.updates ?? [] };
 }
@@ -77,9 +80,10 @@ export async function createGoalRequest(input: {
   readonly projectId?: string | null;
   readonly targetDate?: string | null;
   readonly notes?: string | null;
-}): Promise<GoalDto> {
+}, headers?: Record<string,string>): Promise<GoalDto> {
   const data = await authedJson<{ goal: GoalDto }>("/api/goals", {
     method: "POST",
+    headers,
     json: input,
   });
   return data.goal;
@@ -94,16 +98,18 @@ export async function updateGoalRequest(
     readonly notes?: string | null;
     readonly projectId?: string | null;
   },
+  headers?: Record<string,string>,
 ): Promise<GoalDto> {
   const data = await authedJson<{ goal: GoalDto }>(
     `/api/goals/${encodeURIComponent(goalId)}`,
-    { method: "PATCH", json: input },
+    { method: "PATCH", json: input, headers },
   );
   return data.goal;
 }
 
-export async function deleteGoalRequest(goalId: string): Promise<void> {
+export async function deleteGoalRequest(goalId: string, headers?: Record<string,string>): Promise<void> {
   await authedVoid(`/api/goals/${encodeURIComponent(goalId)}`, {
     method: "DELETE",
+    headers,
   });
 }

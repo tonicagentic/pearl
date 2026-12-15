@@ -5,6 +5,7 @@ import {
   createProjectNote,
   listProjectNotes,
 } from "@/lib/db/project-notes";
+import { createKey, mutationFailure } from "@/lib/offline-http";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -61,18 +62,12 @@ export async function POST(
     const note = await createProjectNote(viewer.id, projectId, {
       title: typeof body.title === "string" ? body.title : "",
       markdown: typeof body.markdown === "string" ? body.markdown : undefined,
-    });
+    }, createKey(request));
     if (!note) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
     return NextResponse.json({ note });
   } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Failed to create note.",
-      },
-      { status: 400 },
-    );
+    return mutationFailure(error, "Failed to create note.");
   }
 }

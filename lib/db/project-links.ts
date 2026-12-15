@@ -1,6 +1,7 @@
 import { and, asc, eq, max } from "drizzle-orm";
 
 import { db } from "@/lib/db/client";
+import { workspaceCreateId } from "@/lib/db/workspace-create-id";
 import { getProject } from "@/lib/db/projects";
 import { projectLink, type ProjectLink } from "@/lib/db/schema";
 
@@ -97,7 +98,7 @@ export async function getProjectLink(
 export async function createProjectLink(
   userId: string,
   projectId: string,
-  input: { readonly title: string; readonly url: string },
+  input: { readonly title: string; readonly url: string; readonly mutationId?: string },
 ): Promise<ProjectLinkDto | null> {
   const owned = await getProject(userId, projectId);
   if (!owned) return null;
@@ -116,16 +117,19 @@ export async function createProjectLink(
     );
   const sortOrder = (agg?.maxOrder ?? -1) + 1;
 
-  const [row] = await db
+  const id = workspaceCreateId(userId, `link:${projectId}`, input.mutationId);
+  const insert = db
     .insert(projectLink)
     .values({
+      id,
       projectId,
       userId,
       title,
       url,
       sortOrder,
-    })
-    .returning();
+    });
+  const [row] = await (id ? insert.onConflictDoNothing({ target: projectLink.id }) : insert).returning();
+  if (!row && id) return getProjectLink(userId, projectId, id);
   if (!row) throw new Error("Failed to create link.");
   return toDto(row);
 }

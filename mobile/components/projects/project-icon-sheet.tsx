@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { CheckIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
@@ -56,27 +56,10 @@ export function ProjectIconSheet({
       (option) => PROJECT_MARK_COLOR_HEX[option.value] === resolved.color,
     )?.value ?? "orange");
 
-  const [draftIconKey, setDraftIconKey] = useState(resolved.iconKey);
-  const [draftColor, setDraftColor] =
-    useState<ProjectLabelColor>(initialColor);
+  // The parent publishes selections synchronously, including while offline.
+  const draftIconKey = resolved.iconKey;
+  const draftColor = initialColor;
   const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    const next = resolveProjectMark({
-      name,
-      iconKey,
-      colorHex: color ? PROJECT_MARK_COLOR_HEX[color] : null,
-    });
-    setDraftIconKey(next.iconKey);
-    setDraftColor(
-      color ??
-        (PROJECT_MARK_COLOR_OPTIONS.find(
-          (option) => PROJECT_MARK_COLOR_HEX[option.value] === next.color,
-        )?.value ?? "orange"),
-    );
-    setQuery("");
-  }, [open, name, iconKey, color]);
 
   const categories = useMemo(
     () => filterProjectIconCatalog(query),
@@ -85,19 +68,20 @@ export function ProjectIconSheet({
   const tint = PROJECT_MARK_COLOR_HEX[draftColor];
 
   const selectColor = (next: ProjectLabelColor) => {
-    setDraftColor(next);
     onChange({ iconKey: draftIconKey, color: next });
   };
 
   const selectIcon = (nextKey: string) => {
-    setDraftIconKey(nextKey);
     onChange({ iconKey: nextKey, color: draftColor });
   };
 
   return (
     <PlatformSheet
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        setQuery("");
+        onClose();
+      }}
       title="Project icon"
       snapPoints={["full"]}
     >

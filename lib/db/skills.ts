@@ -146,6 +146,7 @@ export async function assertCanEnableSkill(input: {
 export async function createUserSkill(
   userId: string,
   input: UserSkillInput,
+  id?: string,
 ): Promise<UserSkill> {
   const files = input.files ?? {};
   const enabled = input.enabled ?? true;
@@ -160,6 +161,7 @@ export async function createUserSkill(
   const [row] = await db
     .insert(userSkill)
     .values({
+      id,
       userId,
       slug: input.slug,
       title: input.title,

@@ -9,14 +9,25 @@ import {
   type ReactNode,
 } from "react";
 import { AppState, Platform, type AppStateStatus } from "react-native";
-import { Directory, File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  accountStorageSlug,
-  domainCacheRootDirectory,
-  removeLegacyDocumentDomainDir,
-} from "./local-data-wipe";
+  currentStore,
+  getLocal,
+  putLocal,
+  subscribeLocal,
+  transaction,
+} from "./offline/store";
+import {
+  actionEntity,
+  advanceActivityVersions,
+  executeAction,
+  queuedActions,
+  replaceReference,
+  type RegisteredAction,
+  type Replacement,
+} from "./offline/actions";
+import { remapQueries } from "./offline/query-cache";
 
 import {
   deleteAutomationRequest,
@@ -27,6 +38,7 @@ import { invalidateFinanceQueries } from "./finance-invalidation";
 import {
   createGoalRequest,
   deleteGoalRequest,
+  fetchGoalWorkspace,
   updateGoalRequest,
   type GoalDto,
 } from "./goals-client";
@@ -34,6 +46,7 @@ import { HttpError, isTransportFailure } from "./http";
 import {
   createIssueRequest,
   deleteIssueRequest,
+  fetchIssueRequest,
   setIssueResolvedRequest,
   updateIssueRequest,
   type CreateIssueInput,
@@ -44,6 +57,7 @@ import { useNetworkStatus } from "./network-status";
 import {
   createNoteRequest,
   deleteNoteRequest,
+  fetchNote,
   updateNoteRequest,
   type NoteDto,
   type NoteSummaryDto,
@@ -58,6 +72,7 @@ import { saveProfile, type ProfileFormInput } from "./profile-client";
 import {
   createProjectRequest,
   deleteProjectRequest,
+  fetchProjectWorkspace,
   updateProjectRequest,
   type ProjectDto,
 } from "./projects-client";
@@ -82,6 +97,7 @@ export function createTempId(): string {
 }
 
 export type OfflineMutationOp =
+  | RegisteredAction
   | {
       readonly kind: "task:create";
       readonly tempId: string;
@@ -91,6 +107,8 @@ export type OfflineMutationOp =
       readonly kind: "task:update";
       readonly id: string;
       readonly payload: {
+        readonly projectId?: string | null;
+        readonly goalId?: string | null;
         readonly title?: string;
         readonly description?: string | null;
         readonly areaName?: string;
@@ -222,6 +240,8 @@ export type QueuedOfflineMutation = {
   readonly enqueuedAt: string;
   readonly attempts: number;
   readonly op: OfflineMutationOp;
+  readonly version?: number;
+  readonly failure?: { message: string; remote?: unknown };
 };
 
 type EntityFamily =
@@ -306,6 +326,23 @@ export function enqueueCoalescedMutation(
     });
     // Created & deleted purely offline -> nothing to send to server.
     if (hasPendingCreate && isTempId(op.id)) {
+      // A deleted local parent never reaches the server. Unfile its children
+      // just as the server would, without dropping their independent edits.
+      if (family === "project" || family === "goal") {
+        const key = family === "project" ? "projectId" : "goalId";
+        return filtered.map((item) => {
+          if (!("payload" in item.op)) return item;
+          const payload = item.op.payload as Record<string, unknown> | null;
+          if (payload?.[key] !== op.id) return item;
+          return {
+            ...item,
+            op: {
+              ...item.op,
+              payload: { ...payload, [key]: null },
+            } as OfflineMutationOp,
+          };
+        });
+      }
       return filtered;
     }
     return [...filtered, nextItem];
@@ -326,7 +363,25 @@ export function enqueueCoalescedMutation(
         "tempId" in item.op &&
         item.op.tempId === op.id,
     );
-    if (createIdx >= 0) {
+    // A PATCH can contain fields the create endpoint doesn't accept, or a
+    // reference to a parent created later in the queue. Keep those in order.
+    const separate =
+      (op.kind === "goal:update" && op.payload.status !== undefined) ||
+      (op.kind === "project:update" &&
+        Object.keys(op.payload).some(
+          (k) => !["name", "instructions", "color"].includes(k),
+        )) ||
+      Object.values(op.payload).some(
+        (value) => typeof value === "string" && isTempId(value),
+      );
+    if (
+      createIdx >= 0 &&
+      !separate &&
+      !queue.some(
+        (item) =>
+          item.op.kind === op.kind && "id" in item.op && item.op.id === op.id,
+      )
+    ) {
       const existing = queue[createIdx]!;
       const existingCreate = existing.op as {
         readonly kind: string;
@@ -357,13 +412,13 @@ export function enqueueCoalescedMutation(
     op.kind === "wiki:update" ||
     op.kind === "finance-txn:patch"
   ) {
-    const idx = queue.findIndex(
-      (item) => item.op.kind === op.kind && "id" in item.op && item.op.id === op.id,
-    );
-    if (idx >= 0) {
+    const idx = queue.length - 1;
+    const last = queue[idx]?.op;
+    if (last?.kind === op.kind && "id" in last && last.id === op.id) {
       const existing = queue[idx]!;
-      const prevPayload = (existing.op as { readonly payload: Record<string, unknown> })
-        .payload;
+      const prevPayload = (
+        existing.op as { readonly payload: Record<string, unknown> }
+      ).payload;
       return queue.map((item, i) =>
         i === idx
           ? {
@@ -382,7 +437,8 @@ export function enqueueCoalescedMutation(
   // Keep latest boolean for task:resolve or automation:toggle.
   if (op.kind === "task:resolve" || op.kind === "automation:toggle") {
     const idx = queue.findIndex(
-      (item) => item.op.kind === op.kind && "id" in item.op && item.op.id === op.id,
+      (item) =>
+        item.op.kind === op.kind && "id" in item.op && item.op.id === op.id,
     );
     if (idx >= 0) {
       const existing = queue[idx]!;
@@ -398,45 +454,11 @@ export function enqueueCoalescedMutation(
 /** Rewrite all subsequent queued ops referencing `tempId` to use `serverId`. */
 export function rewriteQueuedTempId(
   queue: readonly QueuedOfflineMutation[],
-  family: "task" | "project" | "goal" | "note",
+  _family: "task" | "project" | "goal" | "note",
   tempId: string,
   serverId: string,
 ): readonly QueuedOfflineMutation[] {
-  return queue.map((item) => {
-    const op = item.op;
-    if (entityFamily(op) === family && "id" in op && op.id === tempId) {
-      return { ...item, op: { ...op, id: serverId } as OfflineMutationOp };
-    }
-    if (family === "project") {
-      if (
-        (op.kind === "goal:create" || op.kind === "goal:update" || op.kind === "note:create" || op.kind === "note:update") &&
-        op.payload.projectId === tempId
-      ) {
-        return {
-          ...item,
-          op: {
-            ...op,
-            payload: { ...op.payload, projectId: serverId },
-          } as OfflineMutationOp,
-        };
-      }
-    }
-    if (family === "goal") {
-      if (
-        (op.kind === "note:create" || op.kind === "note:update") &&
-        op.payload.goalId === tempId
-      ) {
-        return {
-          ...item,
-          op: {
-            ...op,
-            payload: { ...op.payload, goalId: serverId },
-          } as OfflineMutationOp,
-        };
-      }
-    }
-    return item;
-  });
+  return replaceReference(queue, tempId, serverId);
 }
 
 export function isRetryableMutationError(error: unknown): boolean {
@@ -447,132 +469,118 @@ export function isRetryableMutationError(error: unknown): boolean {
   return false;
 }
 
-async function outboxFile(accountKey: string): Promise<File> {
-  removeLegacyDocumentDomainDir();
-  const root = domainCacheRootDirectory();
-  const dir = new Directory(root, await accountStorageSlug(accountKey));
-  if (!dir.exists) {
-    dir.create({ intermediates: true, idempotent: true });
-  }
-  return new File(dir, "outbox.json");
-}
-
-async function readOutbox(
-  accountKey: string,
-): Promise<readonly QueuedOfflineMutation[]> {
-  if (Platform.OS === "web" || !accountKey || accountKey === "signed-out") {
-    return [];
-  }
-  try {
-    const file = await outboxFile(accountKey);
-    if (!file.exists) return [];
-    const parsed = JSON.parse(await file.text()) as unknown;
-    return Array.isArray(parsed) ? (parsed as QueuedOfflineMutation[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-async function writeOutbox(
-  accountKey: string,
-  queue: readonly QueuedOfflineMutation[],
-): Promise<void> {
-  if (Platform.OS === "web" || !accountKey || accountKey === "signed-out") {
-    return;
-  }
-  try {
-    const file = await outboxFile(accountKey);
-    if (file.exists) {
-      file.create({ overwrite: true });
-    } else {
-      file.create();
-    }
-    await file.write(JSON.stringify(queue));
-  } catch {
-    // Best-effort persistence.
-  }
-}
-
 async function executeQueuedOp(
-  op: OfflineMutationOp,
+  { op, queueId, version }: QueuedOfflineMutation,
   queryClient: QueryClient,
 ): Promise<{
-  readonly replaced?: {
-    readonly family: "task" | "project" | "goal" | "note";
-    readonly tempId: string;
-    readonly serverId: string;
+  readonly apply?: () => void;
+  readonly wikiVersion?: number;
+  readonly savedAt?: string;
+  readonly replaced?: Replacement & {
+    readonly family?: "task" | "project" | "goal" | "note";
   };
 }> {
+  const headers: Record<string, string> = { "Idempotency-Key": queueId };
+  if (version !== undefined)
+    headers["If-Unmodified-Since-Ms"] = String(version);
   switch (op.kind) {
+    case "registered": {
+      const result = await executeAction(op, queueId, queryClient);
+      return result ? { replaced: result } : {};
+    }
     case "task:create": {
-      const created = await createIssueRequest(op.payload);
-      queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) => {
-        if (!current) return current;
-        const exists = current.issues.some((row) => row.id === op.tempId);
-        return {
-          ...current,
-          issues: exists
-            ? current.issues.map((row) => (row.id === op.tempId ? created : row))
-            : [created, ...current.issues.filter((row) => row.id !== created.id)],
-        };
-      });
-      queryClient.setQueryData<IssueDto>(queryKeys.task(created.id), created);
-      queryClient.removeQueries({ queryKey: queryKeys.task(op.tempId) });
+      const created = await createIssueRequest(op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) => {
+          if (!current) return current;
+          const exists = current.issues.some((row) => row.id === op.tempId);
+          return {
+            ...current,
+            issues: exists
+              ? current.issues.map((row) =>
+                  row.id === op.tempId ? created : row,
+                )
+              : [
+                  created,
+                  ...current.issues.filter((row) => row.id !== created.id),
+                ],
+          };
+        });
+        queryClient.setQueryData<IssueDto>(queryKeys.task(created.id), created);
+        queryClient.removeQueries({ queryKey: queryKeys.task(op.tempId) });
+      };
       return {
+        apply,
+        savedAt: created.updatedAt,
         replaced: { family: "task", tempId: op.tempId, serverId: created.id },
       };
     }
     case "task:update": {
-      const updated = await updateIssueRequest(op.id, op.payload);
-      queryClient.setQueryData<IssueDto>(queryKeys.task(updated.id), updated);
-      queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
-        current
-          ? {
-              ...current,
-              issues: current.issues.map((row) =>
-                row.id === updated.id ? { ...row, ...updated } : row,
-              ),
-            }
-          : current,
-      );
-      return {};
+      const updated = await updateIssueRequest(op.id, op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<IssueDto>(queryKeys.task(updated.id), updated);
+        queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
+          current
+            ? {
+                ...current,
+                issues: current.issues.map((row) =>
+                  row.id === updated.id ? { ...row, ...updated } : row,
+                ),
+              }
+            : current,
+        );
+      };
+      return { apply, savedAt: updated.updatedAt };
     }
     case "task:resolve": {
-      const updated = await setIssueResolvedRequest(op.id, op.resolved);
-      queryClient.setQueryData<IssueDto>(queryKeys.task(updated.id), updated);
-      queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
-        current
-          ? {
-              ...current,
-              issues: current.issues.map((row) =>
-                row.id === updated.id ? { ...row, ...updated } : row,
-              ),
-            }
-          : current,
+      const updated = await setIssueResolvedRequest(
+        op.id,
+        op.resolved,
+        headers,
       );
-      return {};
+      const apply = () => {
+        queryClient.setQueryData<IssueDto>(queryKeys.task(updated.id), updated);
+        queryClient.setQueryData<IssuesPayload>(queryKeys.tasks, (current) =>
+          current
+            ? {
+                ...current,
+                issues: current.issues.map((row) =>
+                  row.id === updated.id ? { ...row, ...updated } : row,
+                ),
+              }
+            : current,
+        );
+      };
+      return { apply, savedAt: updated.updatedAt };
     }
     case "task:delete": {
-      await deleteIssueRequest(op.id);
+      await deleteIssueRequest(op.id, headers);
       queryClient.removeQueries({ queryKey: queryKeys.task(op.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       return {};
     }
     case "project:create": {
-      const created = await createProjectRequest({
-        name: op.payload.name,
-        instructions: op.payload.instructions,
-        iconKey: op.payload.icon,
-        color: op.payload.color as never,
-      });
-      queryClient.setQueryData<readonly ProjectDto[]>(
-        queryKeys.projects,
-        (current) =>
-          current
-            ? current.map((row) => (row.id === op.tempId ? created : row))
-            : [created],
+      const created = await createProjectRequest(
+        {
+          name: op.payload.name,
+          instructions: op.payload.instructions,
+          iconKey: op.payload.icon,
+          color: op.payload.color as never,
+        },
+        headers,
       );
+      const apply = () => {
+        queryClient.setQueryData<readonly ProjectDto[]>(
+          queryKeys.projects,
+          (current) =>
+            current
+              ? current.map((row) => (row.id === op.tempId ? created : row))
+              : [created],
+        );
+      };
       return {
+        apply,
+        savedAt: created.updatedAt,
         replaced: {
           family: "project",
           tempId: op.tempId,
@@ -581,99 +589,137 @@ async function executeQueuedOp(
       };
     }
     case "project:update": {
-      const updated = await updateProjectRequest(op.id, op.payload as never);
-      queryClient.setQueryData<readonly ProjectDto[]>(
-        queryKeys.projects,
-        (current) =>
-          current
-            ? current.map((row) =>
-                row.id === updated.id ? { ...row, ...updated } : row,
-              )
-            : current,
+      const updated = await updateProjectRequest(
+        op.id,
+        op.payload as never,
+        headers,
       );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.project(op.id) });
-      return {};
+      const apply = () => {
+        queryClient.setQueryData<readonly ProjectDto[]>(
+          queryKeys.projects,
+          (current) =>
+            current
+              ? current.map((row) =>
+                  row.id === updated.id ? { ...row, ...updated } : row,
+                )
+              : current,
+        );
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.project(op.id),
+        });
+      };
+      return { apply, savedAt: updated.updatedAt };
     }
     case "project:delete": {
-      await deleteProjectRequest(op.id);
+      await deleteProjectRequest(op.id, headers);
       queryClient.removeQueries({ queryKey: queryKeys.project(op.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
       return {};
     }
     case "goal:create": {
-      const created = await createGoalRequest(op.payload);
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current
-          ? current.map((row) => (row.id === op.tempId ? created : row))
-          : [created],
-      );
+      const created = await createGoalRequest(op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<readonly GoalDto[]>(
+          queryKeys.goals,
+          (current) =>
+            current
+              ? current.map((row) => (row.id === op.tempId ? created : row))
+              : [created],
+        );
+      };
       return {
+        apply,
+        savedAt: created.updatedAt,
         replaced: { family: "goal", tempId: op.tempId, serverId: created.id },
       };
     }
     case "goal:update": {
-      const updated = await updateGoalRequest(op.id, op.payload);
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current
-          ? current.map((row) =>
-              row.id === updated.id ? { ...row, ...updated } : row,
-            )
-          : current,
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.goal(op.id) });
-      return {};
+      const updated = await updateGoalRequest(op.id, op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<readonly GoalDto[]>(
+          queryKeys.goals,
+          (current) =>
+            current
+              ? current.map((row) =>
+                  row.id === updated.id ? { ...row, ...updated } : row,
+                )
+              : current,
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.goal(op.id) });
+      };
+      return { apply, savedAt: updated.updatedAt };
     }
     case "goal:delete": {
-      await deleteGoalRequest(op.id);
+      await deleteGoalRequest(op.id, headers);
       queryClient.removeQueries({ queryKey: queryKeys.goal(op.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
       return {};
     }
     case "note:create": {
-      const created = await createNoteRequest(op.payload);
-      queryClient.setQueryData<NoteDto>(queryKeys.note(created.id), created);
-      queryClient.setQueryData<readonly NoteSummaryDto[]>(
-        queryKeys.notes,
-        (current) =>
-          current
-            ? current.map((row) =>
-                row.id === op.tempId
-                  ? {
-                      ...row,
-                      id: created.id,
-                      title: created.title,
-                      updatedAt: created.updatedAt,
-                    }
-                  : row,
-              )
-            : current,
-      );
-      queryClient.removeQueries({ queryKey: queryKeys.note(op.tempId) });
+      const created = await createNoteRequest(op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<NoteDto>(queryKeys.note(created.id), created);
+        queryClient.setQueryData<readonly NoteSummaryDto[]>(
+          queryKeys.notes,
+          (current) =>
+            current
+              ? current.map((row) =>
+                  row.id === op.tempId
+                    ? {
+                        ...row,
+                        id: created.id,
+                        title: created.title,
+                        updatedAt: created.updatedAt,
+                      }
+                    : row,
+                )
+              : current,
+        );
+        queryClient.removeQueries({ queryKey: queryKeys.note(op.tempId) });
+      };
       return {
+        apply,
+        savedAt: created.updatedAt,
         replaced: { family: "note", tempId: op.tempId, serverId: created.id },
       };
     }
     case "note:update": {
-      const updated = await updateNoteRequest(op.id, op.payload);
-      queryClient.setQueryData<NoteDto>(queryKeys.note(updated.id), updated);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
-      return {};
+      const updated = await updateNoteRequest(op.id, op.payload, headers);
+      const apply = () => {
+        queryClient.setQueryData<NoteDto>(queryKeys.note(updated.id), updated);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
+      };
+      return { apply, savedAt: updated.updatedAt };
     }
     case "note:delete": {
-      await deleteNoteRequest(op.id);
+      await deleteNoteRequest(op.id, headers);
       queryClient.removeQueries({ queryKey: queryKeys.note(op.id) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.notes });
       return {};
     }
     case "wiki:update": {
       const result = await saveWikiPage(op.id, op.payload);
-      if (result.ok) {
-        queryClient.setQueryData(queryKeys.wikiPage(result.page.id), result.page);
-      } else {
-        queryClient.setQueryData(queryKeys.wikiPage(result.page.id), result.page);
+      if (
+        !result.ok &&
+        (result.page.markdown !== op.payload.markdown ||
+          result.page.title !== op.payload.title)
+      ) {
+        throw new HttpError(
+          "This wiki page changed on another device.",
+          409,
+          result.page,
+        );
       }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
-      return {};
+      return {
+        wikiVersion: result.page.version,
+        apply: () => {
+          queryClient.setQueryData(
+            queryKeys.wikiPage(result.page.id),
+            result.page,
+          );
+          void queryClient.invalidateQueries({ queryKey: queryKeys.wiki });
+        },
+      };
     }
     case "automation:toggle": {
       await updateAutomationRequest(op.id, { enabled: op.enabled });
@@ -692,8 +738,9 @@ async function executeQueuedOp(
     }
     case "profile:update": {
       const saved = await saveProfile(op.payload);
-      queryClient.setQueryData(queryKeys.profile, saved);
-      return {};
+      return {
+        apply: () => queryClient.setQueryData(queryKeys.profile, saved),
+      };
     }
     case "feed:card-patch": {
       await patchFeedCard(op.id, {
@@ -734,7 +781,37 @@ async function executeQueuedOp(
   }
 }
 
-function invalidateForFailedOp(op: OfflineMutationOp, queryClient: QueryClient) {
+function invalidateForFailedOp(
+  op: OfflineMutationOp,
+  queryClient: QueryClient,
+) {
+  if (op.kind === "registered") {
+    if (op.action.startsWith("finance:"))
+      void invalidateFinanceQueries(queryClient);
+    else
+      void queryClient.invalidateQueries({
+        refetchType: "active",
+        predicate: ({ queryKey }) =>
+          [
+            "notes",
+            "wiki",
+            "projects",
+            "goals",
+            "tasks",
+            "library",
+            "quotes",
+            "skills",
+            "memories",
+            "capabilities",
+            "custom-agents",
+            "automations",
+            "jobs",
+            "profile",
+            "feed",
+          ].includes(String(queryKey[0])),
+      });
+    return;
+  }
   const family = entityFamily(op);
   switch (family) {
     case "task":
@@ -767,8 +844,29 @@ function invalidateForFailedOp(op: OfflineMutationOp, queryClient: QueryClient) 
   }
 }
 
+async function conflictRecord(op: OfflineMutationOp) {
+  if (!("id" in op)) return;
+  switch (entityFamily(op)) {
+    case "note":
+      return fetchNote(op.id);
+    case "task":
+      return fetchIssueRequest(op.id);
+    case "goal":
+      return (await fetchGoalWorkspace(op.id)).goal;
+    case "project":
+      return (await fetchProjectWorkspace(op.id)).project;
+  }
+}
+
 export type OfflineSyncStatusValue = {
   readonly pendingCount: number;
+  readonly failures: readonly QueuedOfflineMutation[];
+  readonly resolve: (
+    queueId: string,
+    choice: "retry" | "discard" | "overwrite",
+  ) => void;
+  readonly progress: string | null;
+  readonly setProgress: (text: string | null) => void;
   readonly syncing: boolean;
   readonly lastSyncError: string | null;
   readonly enqueueMutation: (op: OfflineMutationOp) => void;
@@ -778,17 +876,46 @@ export type OfflineSyncStatusValue = {
 
 const OfflineSyncContext = createContext<OfflineSyncStatusValue | null>(null);
 
+/** A rejected parent blocks descendants, never unrelated records. */
+export function nextReplay(
+  queue: readonly QueuedOfflineMutation[],
+  deferred?: ReadonlySet<string>,
+) {
+  const blocked = new Set<string>();
+  const dependencies: string[] = [];
+  for (const item of queue) {
+    const entity = actionEntity(item);
+    if (
+      !item.failure &&
+      !deferred?.has(item.queueId) &&
+      !blocked.has(entity) &&
+      !dependencies.some((id) => JSON.stringify(item.op).includes(id))
+    ) {
+      return item;
+    }
+    blocked.add(entity);
+    if ("tempId" in item.op) dependencies.push(item.op.tempId);
+    else if (item.op.kind === "registered") {
+      dependencies.push(
+        ...(JSON.stringify(item.op).match(/temp:[\w-]+/g) ?? []),
+      );
+    }
+  }
+}
+
 export function OfflineMutationProvider({
   accountKey,
   children,
 }: {
   readonly accountKey: string;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   const { offline, reportNetworkFailure, reportNetworkSuccess } =
     useNetworkStatus();
-  const [queue, setQueue] = useState<readonly QueuedOfflineMutation[]>([]);
+  const [store] = useState(currentStore);
+  const [queue, setQueue] = useState(queuedActions);
+  const [progress, setProgress] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
 
@@ -798,149 +925,298 @@ export function OfflineMutationProvider({
   const accountRef = useRef(accountKey);
 
   useEffect(() => {
-    queueRef.current = queue;
-  }, [queue]);
-
-  useEffect(() => {
     offlineRef.current = offline;
   }, [offline]);
 
   useEffect(() => {
     accountRef.current = accountKey;
+    return () => {
+      accountRef.current = "signed-out";
+    };
   }, [accountKey]);
 
+  const read = useCallback(
+    () => (store ? queuedActions() : queueRef.current),
+    [store],
+  );
   const commitQueue = useCallback(
     (next: readonly QueuedOfflineMutation[]) => {
+      if (store && store !== currentStore()) return;
+      if (store) {
+        putLocal("outbox", next);
+        return;
+      }
       queueRef.current = next;
       setQueue(next);
-      void writeOutbox(accountRef.current, next);
     },
-    [],
+    [store],
   );
 
   const flushNow = useCallback(async () => {
     if (
       flushingRef.current ||
       offlineRef.current ||
-      accountRef.current === "signed-out"
+      accountRef.current === "signed-out" ||
+      currentStore() !== store
     ) {
       return;
     }
-    if (queueRef.current.length === 0) return;
+    if (!nextReplay(read())) return;
 
     flushingRef.current = true;
     setSyncing(true);
     const activeAccount = accountRef.current;
+    const deferred = new Set<string>();
 
     try {
       while (
-        queueRef.current.length > 0 &&
+        currentStore() === store &&
         !offlineRef.current &&
         accountRef.current === activeAccount
       ) {
-        const head = queueRef.current[0]!;
+        const head = nextReplay(read(), deferred);
+        if (!head) break;
+        // Freeze attempted payloads. A second edit during flight gets its own
+        // idempotency key and will use the first response's server version.
+        commitQueue(
+          read().map((item) =>
+            item.queueId === head.queueId
+              ? { ...item, attempts: item.attempts + 1 }
+              : item,
+          ),
+        );
         try {
-          const result = await executeQueuedOp(head.op, queryClient);
-          if (accountRef.current !== activeAccount) break;
+          const result = await executeQueuedOp(head, queryClient);
+          if (accountRef.current !== activeAccount || store !== currentStore())
+            break;
           reportNetworkSuccess();
-          // A second edit may have merged into the in-flight patch. Replay
-          // the newer payload instead of discarding it with the old response.
-          if (head.op.kind === "finance-txn:patch" && queueRef.current[0] !== head) continue;
-          let rest: readonly QueuedOfflineMutation[] = queueRef.current.slice(1);
-          if (result.replaced) {
-            rest = rewriteQueuedTempId(
-              rest,
-              result.replaced.family,
-              result.replaced.tempId,
-              result.replaced.serverId,
-            );
-          }
-          commitQueue(rest);
-          setLastSyncError(null);
+          const acknowledge = () => {
+            let rest = read().filter((item) => item.queueId !== head.queueId);
+            const sameEntity = (item: QueuedOfflineMutation) =>
+              actionEntity(item) === actionEntity(head);
+            // Commit a response with its receipt, never over a newer local edit.
+            if (!rest.some(sameEntity)) result.apply?.();
+            const wikiVersion = result.wikiVersion;
+            if (wikiVersion !== undefined) {
+              const next = rest.find(sameEntity);
+              if (next?.op.kind === "wiki:update") {
+                const op = {
+                  ...next.op,
+                  payload: { ...next.op.payload, expectedVersion: wikiVersion },
+                };
+                rest = rest.map((item) =>
+                  item === next ? { ...item, op } : item,
+                );
+              }
+            }
+            if (result.savedAt) {
+              const version = Date.parse(result.savedAt);
+              rest = rest.map((item) =>
+                actionEntity(item) === actionEntity(head)
+                  ? { ...item, version }
+                  : item,
+              );
+            }
+            if (result.replaced) {
+              const { tempId, serverId, parentVersions } = result.replaced;
+              rest = replaceReference(rest, tempId, serverId);
+              if (store) remapQueries(queryClient, tempId, serverId);
+              if (store && parentVersions) {
+                rest = advanceActivityVersions(rest, parentVersions);
+              }
+            }
+            // Remapping can publish a cached temporary row with a local
+            // timestamp. The server receipt owns the concurrency token.
+            if (store && result.savedAt) {
+              const id = result.replaced?.serverId ?? ("id" in head.op ? head.op.id : "");
+              putLocal(`version:${entityFamily(head.op)}:${id}`, Date.parse(result.savedAt));
+            }
+            commitQueue(rest);
+          };
+          if (store) transaction(acknowledge);
+          else acknowledge();
+          if (!deferred.size) setLastSyncError(null);
         } catch (cause) {
-          if (accountRef.current !== activeAccount) break;
-          if (head.op.kind === "finance-txn:patch" && queueRef.current[0] !== head) continue;
+          if (accountRef.current !== activeAccount || store !== currentStore())
+            break;
+          if (
+            cause instanceof HttpError &&
+            cause.status === 404 &&
+            head.op.kind.endsWith(":delete")
+          ) {
+            commitQueue(read().filter((item) => item.queueId !== head.queueId));
+            continue;
+          }
           if (isRetryableMutationError(cause)) {
+            setLastSyncError("Waiting to retry sync.");
             if (isTransportFailure(cause)) {
               reportNetworkFailure();
+              break;
             }
-            const bumped = queueRef.current.map((item, idx) =>
-              idx === 0 ? { ...item, attempts: item.attempts + 1 } : item,
-            );
-            commitQueue(bumped);
-            break;
+            if (cause instanceof HttpError && cause.status === 429) break;
+            // A single unavailable endpoint need not stall other resources.
+            deferred.add(head.queueId);
+            continue;
           }
-          // Permanent 4xx error — quarantine op and restore server truth.
-          commitQueue(queueRef.current.slice(1));
-          invalidateForFailedOp(head.op, queryClient);
-          setLastSyncError(
-            cause instanceof Error
-              ? cause.message
-              : "A queued change could not be synced.",
+          const message =
+            cause instanceof Error ? cause.message : "A change needs review.";
+          const remote =
+            cause instanceof HttpError && cause.status === 409
+              ? head.op.kind === "wiki:update"
+                ? cause.body
+                : await conflictRecord(head.op).catch(() => undefined)
+              : undefined;
+          if (accountRef.current !== activeAccount || store !== currentStore())
+            break;
+          const failure = { message, remote };
+          commitQueue(
+            read().map((item) =>
+              item.queueId === head.queueId ? { ...item, failure } : item,
+            ),
           );
+          if (head.op.kind === "finance-txn:patch")
+            invalidateForFailedOp(head.op, queryClient);
+          setLastSyncError(message);
         }
       }
     } finally {
       flushingRef.current = false;
       setSyncing(false);
     }
-  }, [commitQueue, queryClient, reportNetworkFailure, reportNetworkSuccess]);
+  }, [
+    commitQueue,
+    queryClient,
+    reportNetworkFailure,
+    reportNetworkSuccess,
+    read,
+    store,
+  ]);
 
-  // Hydrate persisted outbox whenever accountKey changes.
   useEffect(() => {
-    let cancelled = false;
-    // Clear the prior account immediately, even when signed out or storage fails.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setQueue([]);
-    queueRef.current = [];
-    setLastSyncError(null);
-    if (!accountKey || accountKey === "signed-out") return;
-    void readOutbox(accountKey).then((loaded) => {
-      if (cancelled) return;
+    if (!store) return;
+    return subscribeLocal(() => {
+      if (currentStore() !== store) return;
+      const loaded = read();
+      if (JSON.stringify(loaded) === JSON.stringify(queueRef.current)) return;
+      const prior = new Set(queueRef.current.map(item => item.queueId));
+      const added = loaded.some(item => !item.attempts && !item.failure && !prior.has(item.queueId));
       queueRef.current = loaded;
       setQueue(loaded);
-      if (loaded.length > 0 && !offlineRef.current) {
-        void flushNow();
-      }
+      if (added && !offlineRef.current && !flushingRef.current) void flushNow();
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [accountKey, flushNow]);
+  }, [read, store, flushNow]);
 
   // Replay FIFO when network comes back online.
   useEffect(() => {
-    if (!offline && queueRef.current.length > 0) {
-      void flushNow();
-    }
+    if (!offline) queueMicrotask(() => void flushNow());
   }, [offline, flushNow]);
+
+  useEffect(() => {
+    if (offline || syncing) return;
+    const next = nextReplay(queue);
+    if (!next?.attempts) return;
+    const timer = setTimeout(
+      () => void flushNow(),
+      Math.min(120_000, 2000 * 2 ** next.attempts),
+    );
+    return () => clearTimeout(timer);
+  }, [offline, syncing, queue, flushNow]);
 
   // Replay on app foreground.
   useEffect(() => {
-    const sub = AppState.addEventListener("change", (status: AppStateStatus) => {
-      if (status === "active" && !offlineRef.current && queueRef.current.length > 0) {
-        void flushNow();
-      }
-    });
+    const sub = AppState.addEventListener(
+      "change",
+      (status: AppStateStatus) => {
+        if (
+          status === "active" &&
+          !offlineRef.current &&
+          queueRef.current.length > 0
+        ) {
+          void flushNow();
+        }
+      },
+    );
     return () => sub.remove();
   }, [flushNow]);
 
   const enqueueMutation = useCallback(
     (op: OfflineMutationOp) => {
-      const next = enqueueCoalescedMutation(queueRef.current, op);
-      commitQueue(next);
-      if (!offlineRef.current) {
-        void flushNow();
+      if (Platform.OS !== "web" && !store && offlineRef.current) {
+        throw new Error(
+          "Encrypted storage is unavailable. Reconnect before saving.",
+        );
       }
+      if (store !== currentStore())
+        throw new Error("Unlock this workspace before saving.");
+      const old = read();
+      const barrier = old.reduce(
+        (n, item, index) =>
+          item.attempts || item.failure || item.op.kind === "registered"
+            ? index + 1
+            : n,
+        0,
+      );
+      const next = enqueueCoalescedMutation(old.slice(barrier), op);
+      const version =
+        "id" in op
+          ? getLocal<number>(`version:${entityFamily(op)}:${op.id}`)
+          : undefined;
+      commitQueue([
+        ...old.slice(0, barrier),
+        ...next.map((item) =>
+          version && item.op === op ? { ...item, version } : item,
+        ),
+      ]);
+      if (!store && !offlineRef.current) void flushNow();
     },
-    [commitQueue, flushNow],
+    [commitQueue, flushNow, read, store],
   );
 
   const clearSyncError = useCallback(() => setLastSyncError(null), []);
+  const resolve = useCallback<OfflineSyncStatusValue["resolve"]>(
+    (id, choice) => {
+      const item = read().find((item) => item.queueId === id);
+      if (!item?.failure) return;
+      const remote = item.failure.remote as
+        | { version?: number; updatedAt?: string }
+        | undefined;
+      const retry = {
+        ...item,
+        failure: undefined,
+        version:
+          choice === "overwrite" && remote?.updatedAt
+            ? Date.parse(remote.updatedAt)
+            : item.version,
+      };
+      if (
+        choice === "overwrite" &&
+        retry.op.kind === "wiki:update" &&
+        remote?.version
+      ) {
+        retry.op = {
+          ...retry.op,
+          payload: { ...retry.op.payload, expectedVersion: remote.version },
+        };
+      }
+      commitQueue(
+        read().flatMap((entry) =>
+          entry.queueId !== id ? [entry] : choice === "discard" ? [] : [retry],
+        ),
+      );
+      if (choice === "discard") invalidateForFailedOp(item.op, queryClient);
+      clearSyncError();
+      if (!offlineRef.current) void flushNow();
+    },
+    [read, commitQueue, flushNow, queryClient, clearSyncError],
+  );
 
   const value = useMemo<OfflineSyncStatusValue>(
     () => ({
-      pendingCount: queue.length,
+      pendingCount: queue.filter((item) => !item.failure).length,
+      failures: queue.filter((item) => item.failure),
+      progress,
+      setProgress,
+      resolve,
       syncing,
       lastSyncError,
       enqueueMutation,
@@ -948,7 +1224,9 @@ export function OfflineMutationProvider({
       clearSyncError,
     }),
     [
-      queue.length,
+      queue,
+      progress,
+      resolve,
       syncing,
       lastSyncError,
       enqueueMutation,
@@ -966,6 +1244,10 @@ export function OfflineMutationProvider({
 
 const NOOP_SYNC_STATUS: OfflineSyncStatusValue = {
   pendingCount: 0,
+  failures: [],
+  progress: null,
+  setProgress: () => {},
+  resolve: () => {},
   syncing: false,
   lastSyncError: null,
   enqueueMutation: () => {},

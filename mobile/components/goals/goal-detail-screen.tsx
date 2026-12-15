@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -6,7 +6,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { MoreHorizontalIcon, PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
@@ -29,44 +29,39 @@ import {
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
 import { LoadingCenter } from "@/components/ui/loading-center";
+import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useChats } from "@/src/chat-context";
 import {
-  goalReturnHref,
   type GoalEntryFrom,
 } from "@/src/overview-ui";
 import { createChat } from "@/src/chats-client";
 import {
-  deleteGoalRequest,
   fetchGoalStatusSummary,
-  fetchGoalWorkspace,
-  updateGoalRequest,
   type GoalDto,
   type GoalNoteSummaryDto,
-  type GoalWorkspaceDto,
 } from "@/src/goals-client";
 import {
-  deleteIssueRequest,
   type IssueDto,
 } from "@/src/issues-client";
-import {
-  createNoteRequest,
-  deleteNoteRequest,
-  fetchAllNotes,
-  updateNoteRequest,
-} from "@/src/notes-client";
+import { AttachNoteSheet } from "@/components/notes/attach-note-sheet";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { useNetworkStatus } from "@/src/network-status";
 import { useWorkspaceTaskResolution } from "@/components/tasks/use-workspace-task-resolution";
 import {
-  isRetryableMutationError,
   isTempId,
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
 import { queryKeys } from "@/src/query-client";
+import { ErrorState } from "@/components/ui/error-state";
+import { readGoal } from "@/src/offline/workspace";
+import { changeChatGoal, postUpdate as addUpdate } from "@/src/offline/workspace-actions";
 import {
-  createGoalUpdateRequest,
+  cacheTask, createNote as addNote, deleteNote as removeNote, deleteTask as removeTask,
+  deleteWorkspace, editGoal, linkNote, seedGoal, useWorkspaceId,
+} from "@/src/offline/workspace-cache";
+import {
   type GoalProgressStatus,
 } from "@/src/updates-client";
 
@@ -89,7 +84,7 @@ export function GoalDetailScreen(props: {
 }
 
 function GoalDetailScreenInner({
-  goalId,
+  goalId: routeId,
   entryFrom,
 }: {
   readonly goalId: string;
@@ -99,50 +94,40 @@ function GoalDetailScreenInner({
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const offlineRef = useRef(offline);
-  const { selectChat, setActiveProjectId } = useChats();
-  const seededGoal = useMemo(
-    () =>
-      queryClient
-        .getQueryData<readonly GoalDto[]>(queryKeys.goals)
-        ?.find((row) => row.id === goalId) ?? null,
-    [goalId, queryClient],
-  );
-  const [workspace, setWorkspace] = useState<GoalWorkspaceDto | null>(() =>
-    seededGoal
-      ? {
-          goal: seededGoal,
-          tasks: [],
-          chats: [],
-          notes: [],
-          updates: [],
-        }
-      : null,
-  );
-  const workspaceRef = useRef(workspace);
-  useEffect(() => {
-    offlineRef.current = offline;
-  }, [offline]);
-  useEffect(() => {
-    workspaceRef.current = workspace;
-  }, [workspace]);
-  const [error, setError] = useState<string | null>(null);
-  const [title, setTitle] = useState(() => seededGoal?.title ?? "");
-  const [notes, setNotes] = useState(() => seededGoal?.notes ?? "");
-  const [targetDate, setTargetDate] = useState(
-    () => seededGoal?.targetDate ?? "",
-  );
-  const [saving, setSaving] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const goalId = useWorkspaceId(routeId);
+  const { chats, selectChat, setActiveProjectId } = useChats();
+  const query = useQuery({
+    queryKey: queryKeys.goal(goalId),
+    queryFn: ({ signal }) => readGoal(queryClient, goalId, signal),
+    enabled: !offline && !isTempId(goalId),
+    initialData: () => {
+      const goal = queryClient.getQueryData<GoalDto[]>(queryKeys.goals)?.find((g) => g.id === goalId);
+      return goal && seedGoal(queryClient, goal);
+    },
+    initialDataUpdatedAt: 0,
+  });
+  const workspace = query.data;
+  const [actionError, setError] = useState<string | null>(null);
+  const error = actionError ?? (!offline && query.error ? query.error.message : null);
+  const [titleDraft, setTitle] = useState<string | null>(null);
+  const [notesDraft, setNotes] = useState<string | null>(null);
+  const [dateDraft, setTargetDate] = useState<string | null>(null);
+  const title = titleDraft ?? workspace?.goal.title ?? "";
+  const notes = notesDraft ?? workspace?.goal.notes ?? "";
+  const targetDate = dateDraft ?? workspace?.goal.targetDate ?? "";
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
+  const [attachChatOpen, setAttachChatOpen] = useState(false);
+  const [attachNoteOpen, setAttachNoteOpen] = useState(false);
   const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
     useEntityDetailChrome<GoalTab>("overview");
-  const [statusOverview, setStatusOverview] = useState("");
-  const [statusLoading, setStatusLoading] = useState(false);
-  const goalReturnTo = goalReturnHref(goalId, entryFrom);
+  const summary = useQuery({
+    queryKey: [...queryKeys.goal(goalId), "summary"],
+    queryFn: () => fetchGoalStatusSummary(goalId),
+    enabled: !!workspace && !offline && !isTempId(goalId),
+    staleTime: 60_000,
+  });
   const leaveGoal = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
@@ -159,97 +144,10 @@ function GoalDetailScreenInner({
     | string
     | undefined;
 
-  const applyWorkspace = useCallback((row: GoalWorkspaceDto) => {
-    setWorkspace(row);
-    setTitle(row.goal.title);
-    setNotes(row.goal.notes ?? "");
-    setTargetDate(row.goal.targetDate ?? "");
-  }, []);
-
-  const loadStatusSummary = useCallback(async () => {
-    setStatusLoading(true);
-    try {
-      const summary = await fetchGoalStatusSummary(goalId);
-      setStatusOverview(summary.overview);
-    } catch {
-      setStatusOverview("");
-    } finally {
-      setStatusLoading(false);
-    }
-  }, [goalId]);
-
-  const reload = useCallback(async () => {
-    try {
-      setError(null);
-      applyWorkspace(await fetchGoalWorkspace(goalId));
-      void loadStatusSummary();
-    } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "Failed to load goal.";
-      setError(message);
-      if (message.toLowerCase().includes("not found")) {
-        leaveGoal();
-      }
-    }
-  }, [applyWorkspace, goalId, leaveGoal, loadStatusSummary]);
-
-  useEffect(() => {
-    if (isTempId(goalId)) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const row = await fetchGoalWorkspace(goalId);
-        if (!cancelled) {
-          applyWorkspace(row);
-          setError(null);
-          void loadStatusSummary();
-        }
-      } catch (cause) {
-        if (cancelled) return;
-        if (
-          workspaceRef.current !== null &&
-          (offlineRef.current || isRetryableMutationError(cause))
-        ) {
-          return;
-        }
-        const message =
-          cause instanceof Error ? cause.message : "Failed to load goal.";
-        setError(message);
-        if (message.toLowerCase().includes("not found")) {
-          leaveGoal();
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [applyWorkspace, goalId, leaveGoal, loadStatusSummary]);
-
-  const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-  }, [queryClient]);
-
-  const patchGoalInList = useCallback(
-    (updated: GoalDto) => {
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current
-          ? current.map((row) => (row.id === updated.id ? updated : row))
-          : current,
-      );
-    },
-    [queryClient],
-  );
-
-  const removeGoalFromList = useCallback(
-    (id: string) => {
-      queryClient.setQueryData<readonly GoalDto[]>(queryKeys.goals, (current) =>
-        current ? current.filter((row) => row.id !== id) : current,
-      );
-    },
-    [queryClient],
-  );
+  const reload = useCallback(() => {
+    setError(null);
+    if (!offline && !isTempId(goalId)) return query.refetch();
+  }, [goalId, offline, query]);
 
   const persist = useCallback(
     (patch: {
@@ -257,7 +155,7 @@ function GoalDetailScreenInner({
       readonly notes: string;
       readonly targetDate: string;
     }) => {
-      if (!workspace || saving || !patch.title.trim()) return;
+      if (!workspace || !patch.title.trim()) return;
       const nextTitle = patch.title.trim();
       const nextNotes = patch.notes.trim() || null;
       const nextTarget = patch.targetDate.trim() || null;
@@ -267,62 +165,14 @@ function GoalDetailScreenInner({
         nextTarget !== (workspace.goal.targetDate ?? null);
       if (!changed) return;
 
-      const previousGoal = workspace.goal;
-      const payload = {
-        title: nextTitle,
-        notes: nextNotes,
-        targetDate: nextTarget,
-      };
-      const optimisticGoal: GoalDto = {
-        ...previousGoal,
-        ...payload,
-        updatedAt: new Date().toISOString(),
-      };
-
-      setWorkspace((current) =>
-        current ? { ...current, goal: optimisticGoal } : current,
-      );
-      patchGoalInList(optimisticGoal);
-      setError(null);
-
-      if (offline || isTempId(goalId)) {
-        enqueueMutation({ kind: "goal:update", id: goalId, payload });
-        return;
-      }
-
-      setSaving(true);
-      void updateGoalRequest(goalId, payload)
-        .then((goal) => {
-          setWorkspace((current) =>
-            current ? { ...current, goal } : current,
-          );
-          patchGoalInList(goal);
-          invalidate();
-        })
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            enqueueMutation({ kind: "goal:update", id: goalId, payload });
-            return;
-          }
-          setWorkspace((current) =>
-            current ? { ...current, goal: previousGoal } : current,
-          );
-          patchGoalInList(previousGoal);
-          setError(
-            cause instanceof Error ? cause.message : "Could not save.",
-          );
-        })
-        .finally(() => setSaving(false));
+      editGoal(queryClient, enqueueMutation, workspace.goal, {
+        title: nextTitle, notes: nextNotes, targetDate: nextTarget,
+      });
+      setTitle(null);
+      setNotes(null);
+      setTargetDate(null);
     },
-    [
-      enqueueMutation,
-      goalId,
-      invalidate,
-      offline,
-      patchGoalInList,
-      saving,
-      workspace,
-    ],
+    [enqueueMutation, queryClient, workspace],
   );
 
   const saveIfDirty = useCallback(() => {
@@ -338,225 +188,52 @@ function GoalDetailScreenInner({
   );
 
   const toggleDone = useCallback(() => {
-    if (!workspace || busy) return;
-    const previousGoal = workspace.goal;
-    const nextStatus = previousGoal.status === "done" ? "active" : "done";
-    const optimisticGoal: GoalDto = {
-      ...previousGoal,
-      status: nextStatus,
-      updatedAt: new Date().toISOString(),
-    };
-
-    setWorkspace((current) =>
-      current ? { ...current, goal: optimisticGoal } : current,
-    );
-    patchGoalInList(optimisticGoal);
-    setError(null);
-
-    if (offline || isTempId(goalId)) {
-      enqueueMutation({
-        kind: "goal:update",
-        id: goalId,
-        payload: { status: nextStatus },
-      });
-      return;
-    }
-
-    setBusy(true);
-    void updateGoalRequest(goalId, { status: nextStatus })
-      .then((goal) => {
-        setWorkspace((current) =>
-          current ? { ...current, goal } : current,
-        );
-        patchGoalInList(goal);
-        invalidate();
-      })
-      .catch((cause) => {
-        if (isRetryableMutationError(cause)) {
-          enqueueMutation({
-            kind: "goal:update",
-            id: goalId,
-            payload: { status: nextStatus },
-          });
-          return;
-        }
-        setWorkspace((current) =>
-          current ? { ...current, goal: previousGoal } : current,
-        );
-        patchGoalInList(previousGoal);
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not update the goal.",
-        );
-      })
-      .finally(() => setBusy(false));
-  }, [
-    busy,
-    enqueueMutation,
-    goalId,
-    invalidate,
-    offline,
-    patchGoalInList,
-    workspace,
-  ]);
+    if (workspace) editGoal(queryClient, enqueueMutation, workspace.goal, {
+      status: workspace.goal.status === "done" ? "active" : "done",
+    });
+  }, [enqueueMutation, queryClient, workspace]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete goal?", "This cannot be undone.", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete",
-        style: "destructive",
+        text: "Delete", style: "destructive",
         onPress: () => {
-          const snapshot = queryClient.getQueryData<readonly GoalDto[]>(
-            queryKeys.goals,
-          );
-          removeGoalFromList(goalId);
-          if (offline || isTempId(goalId)) {
-            enqueueMutation({ kind: "goal:delete", id: goalId });
-            leaveGoal();
-            return;
-          }
-          void deleteGoalRequest(goalId)
-            .then(() => {
-              invalidate();
-              leaveGoal();
-            })
-            .catch((cause) => {
-              if (isRetryableMutationError(cause)) {
-                enqueueMutation({ kind: "goal:delete", id: goalId });
-                leaveGoal();
-                return;
-              }
-              if (snapshot) {
-                queryClient.setQueryData(queryKeys.goals, snapshot);
-              }
-              setError(
-                cause instanceof Error
-                  ? cause.message
-                  : "Could not delete.",
-              );
-            });
+          deleteWorkspace(queryClient, enqueueMutation, "goal", goalId);
+          leaveGoal();
         },
       },
     ]);
-  }, [
-    enqueueMutation,
-    goalId,
-    invalidate,
-    leaveGoal,
-    offline,
-    queryClient,
-    removeGoalFromList,
-  ]);
+  }, [enqueueMutation, goalId, leaveGoal, queryClient]);
 
-  const setProject = useCallback(
-    (projectId: string | null, projectName: string | null) => {
-      setError(null);
-      void updateGoalRequest(goalId, { projectId })
-        .then((goal) => {
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  goal: {
-                    ...goal,
-                    projectName: projectName ?? goal.projectName,
-                  },
-                }
-              : current,
-          );
-          invalidate();
-        })
-        .catch((cause) => {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not update project.",
-          );
-        });
-    },
-    [goalId, invalidate],
-  );
+  const setProject = useCallback((projectId: string | null) => {
+    if (workspace) editGoal(queryClient, enqueueMutation, workspace.goal, { projectId });
+  }, [enqueueMutation, queryClient, workspace]);
 
   const updateTask = useCallback((updated: IssueDto) => {
-    setWorkspace((current) =>
-      current
-        ? {
-            ...current,
-            tasks: current.tasks.map((row) =>
-              row.id === updated.id ? updated : row,
-            ),
-          }
-        : current,
-    );
-  }, []);
+    cacheTask(queryClient, updated.id, updated);
+  }, [queryClient]);
   const resolveTask = useWorkspaceTaskResolution(updateTask, setError);
-
-  const deleteTask = useCallback(
-    (issue: IssueDto) => {
-      setBusyTaskId(issue.id);
-      void deleteIssueRequest(issue.id)
-        .then(() => {
-          setWorkspace((current) =>
-            current
-              ? {
-                  ...current,
-                  tasks: current.tasks.filter((row) => row.id !== issue.id),
-                }
-              : current,
-          );
-          invalidate();
-        })
-        .catch((cause) => {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Could not delete the task.",
-          );
-        })
-        .finally(() => setBusyTaskId(null));
-    },
-    [invalidate],
-  );
+  const deleteTask = useCallback((issue: IssueDto) => {
+    removeTask(queryClient, enqueueMutation, issue.id);
+  }, [enqueueMutation, queryClient]);
 
   const deleteNote = useCallback(
     (note: GoalNoteSummaryDto) => {
-      Alert.alert("Delete document?", note.title || "Untitled", [
+      Alert.alert(note.title || "Untitled", "Detach from this goal or delete the document everywhere?", [
         { text: "Cancel", style: "cancel" },
+        { text: "Detach", onPress: () => linkNote(queryClient, enqueueMutation, note, { goalId: null }) },
         {
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            void deleteNoteRequest(note.id)
-              .then(() => {
-                setWorkspace((current) =>
-                  current
-                    ? {
-                        ...current,
-                        notes: current.notes.filter((row) => row.id !== note.id),
-                      }
-                    : current,
-                );
-                invalidate();
-              })
-              .catch((cause) => {
-                setError(
-                  cause instanceof Error
-                    ? cause.message
-                    : "Could not delete the document.",
-                );
-              });
+            removeNote(queryClient, enqueueMutation, note.id);
           },
         },
       ]);
     },
-    [invalidate],
+    [enqueueMutation, queryClient],
   );
-
-  const openChatCompose = useCallback(() => {
-    setChatComposeOpen(true);
-  }, []);
 
   const sendGoalChat = useCallback(
     async (message: string) => {
@@ -586,12 +263,11 @@ function GoalDetailScreenInner({
   );
 
   const createNote = useCallback(() => {
-    void createNoteRequest({
+    void addNote(queryClient, enqueueMutation, {
       projectId: workspace?.goal.projectId ?? null,
       goalId,
     })
       .then((note) => {
-        void reload();
         router.push(documentHref(note.id) as never);
       })
       .catch((cause) => {
@@ -601,66 +277,7 @@ function GoalDetailScreenInner({
             : "Could not create document.",
         );
       });
-  }, [documentHref, goalId, reload, workspace?.goal.projectId]);
-
-  const linkExistingNote = useCallback(() => {
-    void queryClient
-      .fetchQuery({
-        queryKey: queryKeys.notes,
-        queryFn: fetchAllNotes,
-        staleTime: 60_000,
-      })
-      .then((all) => {
-        const linked = new Set((workspace?.notes ?? []).map((n) => n.id));
-        const available = all.filter((note) => !linked.has(note.id));
-        if (available.length === 0) {
-          Alert.alert("No documents to attach", "Create a document first.");
-          return;
-        }
-        Alert.alert("Attach document", undefined, [
-          ...available.slice(0, 6).map((note) => ({
-            text: note.title || "Untitled",
-            onPress: () => {
-              void updateNoteRequest(note.id, {
-                goalId,
-                projectId:
-                  workspace?.goal.projectId ?? note.projectId ?? null,
-              })
-                .then(() => {
-                  void queryClient.invalidateQueries({
-                    queryKey: queryKeys.notes,
-                  });
-                  void queryClient.invalidateQueries({
-                    queryKey: queryKeys.note(note.id),
-                  });
-                  return reload();
-                })
-                .catch((cause) => {
-                  setError(
-                    cause instanceof Error
-                      ? cause.message
-                      : "Could not attach document.",
-                  );
-                });
-            },
-          })),
-          { text: "Cancel", style: "cancel" as const },
-        ]);
-      })
-      .catch((cause) => {
-        setError(
-          cause instanceof Error ? cause.message : "Could not load documents.",
-        );
-      });
-  }, [goalId, queryClient, reload, workspace?.goal.projectId, workspace?.notes]);
-
-  const openNoteMenu = useCallback(() => {
-    Alert.alert("Documents", undefined, [
-      { text: "New document", onPress: createNote },
-      { text: "Attach existing", onPress: linkExistingNote },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [createNote, linkExistingNote]);
+  }, [documentHref, enqueueMutation, goalId, queryClient, workspace?.goal.projectId]);
 
   const openProjectPicker = useCallback(() => {
     Alert.alert("Project", undefined, [
@@ -672,7 +289,7 @@ function GoalDetailScreenInner({
         ? [
             {
               text: "Clear project",
-              onPress: () => setProject(null, null),
+              onPress: () => setProject(null),
             },
           ]
         : []),
@@ -687,15 +304,16 @@ function GoalDetailScreenInner({
   const goalChats = workspace?.chats ?? [];
   const goalNotes = workspace?.notes ?? [];
   const goalUpdates = workspace?.updates ?? [];
+  const availableChats = useMemo(() => {
+    if (!attachChatOpen) return [];
+    const linked = new Set(workspace?.chats.map((chat) => chat.id));
+    return chats.filter((chat) => !linked.has(chat.id));
+  }, [attachChatOpen, chats, workspace?.chats]);
 
   const postUpdate = useCallback(
-    async (body: string, progressStatus?: GoalProgressStatus | null) => {
-      await createGoalUpdateRequest(goalId, body, progressStatus);
-      await reload();
-      void queryClient.invalidateQueries({ queryKey: queryKeys.updates });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
-    },
-    [goalId, queryClient, reload],
+    (body: string, progressStatus?: GoalProgressStatus | null) =>
+      addUpdate(queryClient, workspace?.goal.projectId ?? null, goalId, body, progressStatus),
+    [goalId, queryClient, workspace?.goal.projectId],
   );
 
   const promptNewUpdate = useCallback(() => {
@@ -751,7 +369,6 @@ function GoalDetailScreenInner({
         label: "Add",
         systemImage: "plus",
         icon: PlusIcon,
-        hidden: busy,
         onPress: () => {
           Alert.alert("New", undefined, [
             ...goalAddItems.map((item) => ({
@@ -789,7 +406,6 @@ function GoalDetailScreenInner({
       },
     ];
   }, [
-    busy,
     completeLabel,
     confirmDelete,
     done,
@@ -801,10 +417,13 @@ function GoalDetailScreenInner({
   ]);
 
 
-  if (workspace === null && !error) {
+  if (!workspace) {
     return (
       <ScreenChrome title="Goal" leading="back" contentPaddingTop={0}>
-        <LoadingCenter />
+        {offline || error ? (
+          <ErrorState variant={offline ? "offline" : undefined}
+            message={offline ? "Reconnect to load this goal." : error ?? undefined} onBack={leaveGoal} onRetry={reload} />
+        ) : <LoadingCenter />}
       </ScreenChrome>
     );
   }
@@ -858,7 +477,7 @@ function GoalDetailScreenInner({
         {tab === "tasks" ? (
           <GoalTasksTab
             issues={tasks}
-            busyIssueId={busyTaskId}
+            busyIssueId={null}
             onResolve={resolveTask}
             onDelete={deleteTask}
             onUpdated={updateTask}
@@ -874,7 +493,18 @@ function GoalDetailScreenInner({
         {tab === "chats" ? (
           <GoalChatsTab
             chats={goalChats}
-            onAdd={openChatCompose}
+            onAdd={() => setAttachChatOpen(true)}
+            onDetach={(id) => {
+              const chat = goalChats.find((item) => item.id === id);
+              if (!chat) return;
+              Alert.alert("Detach chat?", "The chat will stay in History.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Detach", onPress: () => {
+                  void changeChatGoal(queryClient, { chat, goalId: null })
+                    .catch((cause) => setError(cause.message));
+                } },
+              ]);
+            }}
             onSelect={(chatId) => {
               const projectId = workspace?.goal.projectId ?? null;
               if (projectId) setActiveProjectId(projectId);
@@ -899,8 +529,8 @@ function GoalDetailScreenInner({
                 targetDate={targetDate}
                 onTargetChange={onTargetChange}
                 progressStatus={workspace?.goal.progressStatus ?? null}
-                statusOverview={statusOverview}
-                statusLoading={statusLoading}
+                statusOverview={summary.data?.overview ?? ""}
+                statusLoading={summary.isLoading}
                 onAddUpdate={promptNewUpdate}
                 projectName={workspace?.goal.projectName ?? null}
                 onOpenProjectPicker={openProjectPicker}
@@ -908,10 +538,10 @@ function GoalDetailScreenInner({
                 onDoneLooksLikeChange={setNotes}
                 onBlurSave={saveIfDirty}
                 placeholderColor={placeholderColor}
-                saving={saving}
+                saving={false}
                 noteRows={goalNotes}
                 documentHref={documentHref}
-                onAddNote={openNoteMenu}
+                onAddNote={() => setAttachNoteOpen(true)}
                 onDeleteNote={deleteNote}
               />
             ) : null}
@@ -928,8 +558,6 @@ function GoalDetailScreenInner({
         onClose={() => setCreateTaskOpen(false)}
         onCreated={() => {
           setCreateTaskOpen(false);
-          void reload();
-          invalidate();
         }}
         projectId={workspace?.goal.projectId ?? null}
         goalId={goalId}
@@ -941,9 +569,38 @@ function GoalDetailScreenInner({
         description="File this goal on a project, or create a new one."
         onSelect={(project) => {
           setProjectPickerOpen(false);
-          setProject(project.id, project.name);
+          setProject(project.id);
         }}
       />
+
+      {attachNoteOpen && (
+        <AttachNoteSheet linked={goalNotes} projectId={workspace.goal.projectId} projectName={workspace.goal.projectName}
+          goalId={goalId} onClose={() => setAttachNoteOpen(false)} onCreate={createNote} />
+      )}
+      <PlatformSheet open={attachChatOpen} onClose={() => setAttachChatOpen(false)} title="Add chat" snapPoints={["half", "full"]}>
+        <View>
+          {!offline && !isTempId(goalId) && (
+            <Pressable accessibilityRole="button" className="min-h-11 justify-center" onPress={() => {
+              setAttachChatOpen(false);
+              setChatComposeOpen(true);
+            }}>
+              <Text>New chat</Text>
+            </Pressable>
+          )}
+          {offline && !availableChats.length ? <Text>No saved chats to attach.</Text> : null}
+          {availableChats.map(({ id, title, updatedAt }) => (
+            <Pressable key={id} accessibilityRole="button" className="min-h-11 justify-center" onPress={() => {
+              setAttachChatOpen(false);
+              void changeChatGoal(queryClient, {
+                chat: { id, title: title || "Untitled", updatedAt }, goalId,
+                projectId: workspace.goal.projectId ?? undefined,
+              }).catch((cause) => setError(cause.message));
+            }}>
+              <Text numberOfLines={1}>{title || "Untitled"}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </PlatformSheet>
 
       <GoalChatComposeSheet
         open={chatComposeOpen}

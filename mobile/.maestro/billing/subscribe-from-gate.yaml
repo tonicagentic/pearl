@@ -17,8 +17,16 @@ tags:
 - tapOn: "Continue"
 - runFlow: ../subflows/dismiss-walkthrough.yaml
 - extendedWaitUntil:
-    visible: 'Subscribe to Pearl|Monthly allowance used|Subscribe|Upgrade'
+    visible:
+      id: "chat-manage-billing"
     timeout: 60000
+- assertVisible: "Ask Pearl"
+- tapOn:
+    id: "chat-manage-billing"
+- scrollUntilVisible:
+    element: 'Subscribe|Upgrade'
+    direction: DOWN
+    timeout: 25000
 - runFlow:
     when:
       visible:
@@ -53,5 +61,5 @@ tags:
           optional: true
 - runFlow: ../subflows/storekit-confirm.yaml
 - extendedWaitUntil:
-    visible: 'Subscription active.|Subscribed \(Apple\)|Open menu|Today|Ask Pearl|Manage subscription'
+    visible: 'Subscription active.|Subscribed \(Apple\)|Manage subscription'
     timeout: 120000

@@ -7,8 +7,10 @@ import type {
 } from "@/lib/finance/statement-types";
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
+import { onlineManager } from "@tanstack/react-query";
 
 async function request<T>(accountId: string, body?: object, statementId?: string): Promise<T> {
+  if (body && !onlineManager.isOnline()) throw new Error("Reconnect before reconciling a statement.");
   const credential = getAuthCookie();
   const url = `${AGENT_URL}/api/v1/accounts/${encodeURIComponent(accountId)}/statements`;
   const response = await fetch(statementId ? `${url}?statementId=${encodeURIComponent(statementId)}` : url, {

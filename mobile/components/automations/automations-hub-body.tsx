@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,28 +9,20 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import { LegendList } from "@legendapp/list/react-native";
 import { ZapIcon } from "@/components/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorState } from "@/components/ui/error-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { formatQuietCheck } from "../../../lib/automations/schedule";
-import {
-  deleteAutomationRequest,
-  fetchAutomations,
-  updateAutomationRequest,
-  type AutomationDto,
-} from "@/src/automations-client";
+import type { AutomationDto } from "@/src/automations-client";
 import { useNetworkStatus } from "@/src/network-status";
-import {
-  isRetryableMutationError,
-  useOfflineSyncStatus,
-} from "@/src/offline-mutation-queue";
+import { schedules } from "@/src/offline/settings";
+import { subscribeLocal } from "@/src/offline/store";
 import {
   DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
@@ -52,7 +44,7 @@ export function AutomationsHubBody({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
-  const { enqueueMutation } = useOfflineSyncStatus();
+  const pending = useSyncExternalStore(subscribeLocal, schedules.pending, () => false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const mutedFg = useCSSVariable("--color-muted-foreground") as
     | string
@@ -61,7 +53,7 @@ export function AutomationsHubBody({
 
   const listQuery = useQuery({
     queryKey: queryKeys.automations,
-    queryFn: fetchAutomations,
+    queryFn: schedules.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
 
@@ -78,54 +70,14 @@ export function AutomationsHubBody({
   const loading = listQuery.isPending && !listQuery.data;
   const showError = showQueryErrorBanner(offline, listQuery.error);
 
-  const toggleMutation = useMutation({
-    mutationFn: (input: { id: string; enabled: boolean }) =>
-      updateAutomationRequest(input.id, { enabled: input.enabled }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.automations });
+  const changeSchedule = useCallback(
+    (change: Parameters<typeof schedules.write>[1]) => {
+      setBusyId(change.id);
+      void schedules.write(queryClient, change)
+        .catch((error) => Alert.alert("Could not update scheduled job", queryErrorMessage(error, "Try again.")))
+        .finally(() => setBusyId((cur) => cur === change.id ? null : cur));
     },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteAutomationRequest(id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.automations });
-    },
-  });
-
-  const handleToggle = useCallback(
-    (id: string, enabled: boolean) => {
-      const previous = queryClient.getQueryData<readonly AutomationDto[]>(
-        queryKeys.automations,
-      );
-      queryClient.setQueryData<readonly AutomationDto[]>(
-        queryKeys.automations,
-        (current) =>
-          current
-            ? current.map((row) =>
-                row.id === id ? { ...row, enabled } : row,
-              )
-            : current,
-      );
-      if (offline) {
-        enqueueMutation({ kind: "automation:toggle", id, enabled });
-        return;
-      }
-      setBusyId(id);
-      void toggleMutation
-        .mutateAsync({ id, enabled })
-        .catch((cause) => {
-          if (isRetryableMutationError(cause)) {
-            enqueueMutation({ kind: "automation:toggle", id, enabled });
-            return;
-          }
-          if (previous) {
-            queryClient.setQueryData(queryKeys.automations, previous);
-          }
-        })
-        .finally(() => setBusyId((cur) => (cur === id ? null : cur)));
-    },
-    [enqueueMutation, offline, queryClient, toggleMutation],
+    [queryClient],
   );
 
   const handleDelete = useCallback(
@@ -138,38 +90,12 @@ export function AutomationsHubBody({
           {
             text: "Delete",
             style: "destructive",
-            onPress: () => {
-              const previous = queryClient.getQueryData<readonly AutomationDto[]>(
-                queryKeys.automations,
-              );
-              queryClient.setQueryData<readonly AutomationDto[]>(
-                queryKeys.automations,
-                (current) =>
-                  current ? current.filter((item) => item.id !== row.id) : current,
-              );
-              if (offline) {
-                enqueueMutation({ kind: "automation:delete", id: row.id });
-                return;
-              }
-              setBusyId(row.id);
-              void deleteMutation
-                .mutateAsync(row.id)
-                .catch((cause) => {
-                  if (isRetryableMutationError(cause)) {
-                    enqueueMutation({ kind: "automation:delete", id: row.id });
-                    return;
-                  }
-                  if (previous) {
-                    queryClient.setQueryData(queryKeys.automations, previous);
-                  }
-                })
-                .finally(() => setBusyId((cur) => (cur === row.id ? null : cur)));
-            },
+            onPress: () => changeSchedule({ op: "delete", id: row.id }),
           },
         ],
       );
     },
-    [deleteMutation, enqueueMutation, offline, queryClient],
+    [changeSchedule],
   );
 
   const openNew = useCallback(
@@ -189,24 +115,22 @@ export function AutomationsHubBody({
         trackColor={primary}
         busy={busyId === row.id}
         onPress={() => openEdit(row.id)}
-        onToggle={(enabled) => handleToggle(row.id, enabled)}
+        onToggle={(enabled) => changeSchedule({ op: "toggle", id: row.id, enabled })}
         onDelete={() => handleDelete(row)}
       />
     ),
-    [busyId, handleDelete, handleToggle, openEdit, primary],
+    [busyId, handleDelete, changeSchedule, openEdit, primary],
   );
 
   const showOfflineEmpty = offline && !listQuery.data && !listQuery.isFetching;
 
-  if (showOfflineEmpty) {
-    return (
-      <View className={scrollable ? "flex-1" : undefined}>
-        <ErrorState variant="offline" />
-      </View>
-    );
-  }
+  const syncHint = pending ? (
+    <Text variant="secondary" tone="muted" className="pb-3">
+      Schedule changes pending sync. Existing schedules may still run on the server.
+    </Text>
+  ) : null;
 
-  if (loading) {
+  if (loading && !showOfflineEmpty) {
     return (
       <View className="flex-1 items-center justify-center py-12">
         <ActivityIndicator color={mutedFg ?? undefined} />
@@ -214,7 +138,7 @@ export function AutomationsHubBody({
     );
   }
 
-  if (showError && rows.length === 0) {
+  if (showError && rows.length === 0 && !pending) {
     return (
       <View className={scrollable ? "flex-1" : undefined}>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
@@ -234,11 +158,12 @@ export function AutomationsHubBody({
     return (
       <View className={scrollable ? "flex-1" : undefined}>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
+        {syncHint}
         <EmptyState
           icon={ZapIcon}
-          title="No scheduled jobs"
+          title={showOfflineEmpty ? "No saved schedules" : "No scheduled jobs"}
           description="Choose a prompt and when Pearl should run it."
-          action={offline ? undefined : { label: "New scheduled job", onPress: openNew }}
+          action={{ label: "New scheduled job", onPress: openNew }}
           variant="hub"
         />
       </View>
@@ -254,11 +179,14 @@ export function AutomationsHubBody({
       recycleItems
       scrollEnabled={scrollable}
       ListHeaderComponent={
-        showError ? (
+        <>
+        {syncHint}
+        {showError ? (
           <RetryBanner message="Couldn’t refresh scheduled jobs." onPress={() => void refetch()} />
         ) : (
           <OfflineBanner compact className="px-0 pb-3" />
-        )
+        )}
+        </>
       }
       contentContainerStyle={{
         paddingHorizontal: scrollable ? 20 : 0,

@@ -7,6 +7,7 @@ import {
   upsertUserSkillFromRegistry,
 } from "@/lib/db/skills";
 import type { UserSkill } from "@/lib/db/schema";
+import { workspaceCreateId } from "@/lib/db/workspace-create-id";
 import {
   fetchSkillsRegistryItem,
   searchSkillsRegistry,
@@ -71,19 +72,32 @@ export function normalizeCustomSkillInput(input: SkillFormInput) {
 export async function createCustomSkill(
   userId: string,
   input: SkillFormInput,
+  mutationId?: unknown,
 ): Promise<UserSkill> {
   const normalized = normalizeCustomSkillInput(input);
+  const id = workspaceCreateId(userId, "skill", mutationId);
+  if (id) {
+    const existing = await getUserSkill(userId, id);
+    if (existing) return existing;
+  }
 
   const clash = await getUserSkillBySlug(userId, normalized.slug);
   if (clash) {
+    if (clash.id === id) return clash;
     throw new Error(`You already have a skill named "${normalized.slug}".`);
   }
 
-  return createUserSkill(userId, {
-    ...normalized,
-    files: {},
-    source: "custom",
-  });
+  try {
+    return await createUserSkill(userId, {
+      ...normalized,
+      files: {},
+      source: "custom",
+    }, id);
+  } catch (error) {
+    const winner = id && await getUserSkill(userId, id);
+    if (winner) return winner;
+    throw error;
+  }
 }
 
 export async function updateCustomSkill(

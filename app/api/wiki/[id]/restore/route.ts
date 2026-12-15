@@ -19,6 +19,7 @@ export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
   const body = (await request.json().catch(() => ({}))) as {
     readonly revisionId?: string;
+    readonly expectedVersion?: number;
   };
 
   if (typeof body.revisionId !== "string" || !body.revisionId.trim()) {
@@ -28,11 +29,17 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
+  if (body.expectedVersion !== undefined &&
+      (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1)) {
+    return NextResponse.json({ error: "Invalid page version." }, { status: 400 });
+  }
+
   try {
     const page = await restoreWikiRevision(
       viewer.id,
       id,
       body.revisionId.trim(),
+      body.expectedVersion,
     );
     return NextResponse.json({ page });
   } catch (error) {

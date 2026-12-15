@@ -17,7 +17,6 @@ import {
   type ViewStyle } from "react-native";
 import {
   useInfiniteQuery,
-  useQuery,
   useQueryClient,
   type InfiniteData } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -30,21 +29,22 @@ import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
+import { Button } from "@/components/ui/button";
+import { ManualTransaction } from "./manual-transaction";
 import {
   fetchFinanceAccounts,
   fetchFinanceCategories,
   fetchFinanceMerchants,
   fetchFinancesTransactions,
   patchFinanceTransaction,
+  reviewFinanceTransaction,
   type FinanceMerchant,
   type FinancesTransaction,
   type FinancesTransactionsPayload } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { validBillDate } from "@/lib/finance/report-policy";
-import {
-  isRetryableMutationError,
-  useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
 import {
   queryErrorMessage,
   queryKeys,
@@ -121,7 +121,9 @@ export function FinancesTransactionList({
 }) {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
-  const { enqueueMutation } = useOfflineSyncStatus();
+  const { ready, pending } = useFinanceState();
+  const [adding, setAdding] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FinancesTransaction | null>(null);
   const [detailCategoryId, setDetailCategoryId] = useState("");
@@ -173,13 +175,13 @@ export function FinancesTransactionList({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: 60_000,
-    enabled: detail !== null || Boolean(effectiveFilters.accountId) });
+    enabled: adding || detail !== null || Boolean(effectiveFilters.accountId) });
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.financesCategories,
     queryFn: fetchFinanceCategories,
     staleTime: 60_000,
-    enabled: detail !== null });
+    enabled: adding || detail !== null });
 
   const merchantsQuery = useQuery({
     queryKey: queryKeys.financesMerchants,
@@ -199,6 +201,7 @@ export function FinancesTransactionList({
   }, [searchDraft, effectiveFilters, pushFilters]);
 
   const openDetail = useCallback((item: FinancesTransaction) => {
+    setCorrecting(false);
     setDetail(item);
     setDetailCategoryId(item.category?.id ?? "");
     setDetailMerchantId(item.merchant?.id ?? "");
@@ -240,9 +243,10 @@ export function FinancesTransactionList({
   const invalidDates = !validBillDate(from ?? "") || !validBillDate(to ?? "") ||
     !!(from && to && from >= to);
 
+  const local = useFinanceRegister(paramsKey);
   const transactionsQuery = useInfiniteQuery({
     queryKey: queryKeys.financesTransactions(paramsKey),
-    enabled: !invalidDates,
+    enabled: !invalidDates && !offline,
     queryFn: ({ pageParam }) =>
       fetchFinancesTransactions(buildParams(pageParam)),
     initialPageParam: null as string | null,
@@ -251,6 +255,8 @@ export function FinancesTransactionList({
   });
 
   const items = useMemo(() => {
+    if (invalidDates) return [];
+    if (local) return local.items;
     const seen = new Set<string>();
     const merged: FinancesTransaction[] = [];
     for (const page of transactionsQuery.data?.pages ?? []) {
@@ -261,7 +267,7 @@ export function FinancesTransactionList({
       }
     }
     return merged;
-  }, [transactionsQuery.data?.pages]);
+  }, [invalidDates, local, transactionsQuery.data?.pages]);
 
   const sections = useMemo(() => {
     const out: { title: string; dayKey: string; data: FinancesTransaction[] }[] =
@@ -289,11 +295,12 @@ export function FinancesTransactionList({
   );
   const merchants: FinanceMerchant[] = merchantsQuery.data?.merchants ?? [];
   const bills = useMemo(() => {
+    if (local?.filterOptions?.bills) return local.filterOptions.bills;
     for (const page of transactionsQuery.data?.pages ?? []) {
       if (page.filterOptions?.bills?.length) return page.filterOptions.bills;
     }
     return [] as { id: string; name: string; categoryId: string }[];
-  }, [transactionsQuery.data?.pages]);
+  }, [local, transactionsQuery.data?.pages]);
   const selectedGroup = categoryGroups.find((group) =>
     group.categories.some((category) => category.id === detailCategoryId),
   );
@@ -322,9 +329,9 @@ export function FinancesTransactionList({
     accounts.find((a) => a.id === effectiveFilters.accountId) ?? null;
 
   const nextCursor =
-    transactionsQuery.data?.pages.at(-1)?.nextCursor ?? null;
+    local ? null : transactionsQuery.data?.pages.at(-1)?.nextCursor ?? null;
   const loading =
-    transactionsQuery.isPending &&
+    !local && transactionsQuery.isPending &&
     transactionsQuery.data === undefined;
   const showError =
     showQueryErrorBanner(offline, transactionsQuery.error) &&
@@ -366,35 +373,16 @@ export function FinancesTransactionList({
   );
 
   const onClear = async (row: FinancesTransaction) => {
+    if (offline || pending) return;
     if (row.status !== "categorized" && row.status !== "cleared") return;
     const clear = row.status !== "cleared";
-    const payload = { reconcile: clear };
-    const optimisticPatch: Partial<FinancesTransaction> = {
-      status: clear ? "cleared" : row.category ? "categorized" : "inbox",
-      reconciledAt: clear ? new Date().toISOString() : null };
-    const revertPatch: Partial<FinancesTransaction> = {
-      status: row.status,
-      reconciledAt: row.reconciledAt ?? null };
-
-    applyTransactionPatch(row.id, optimisticPatch);
-
-    if (offline) {
-      enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
-      return;
-    }
-
     setBusyId(row.id);
     try {
-      const { item } = await patchFinanceTransaction(row.id, payload);
+      const { item } = await reviewFinanceTransaction(row.id, clear);
       applyTransactionPatch(row.id, item);
       void invalidateFinanceQueries(queryClient);
     } catch (cause) {
-      if (isRetryableMutationError(cause)) {
-        enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
-      } else {
-        applyTransactionPatch(row.id, revertPatch);
-        Alert.alert("Review not saved", queryErrorMessage(cause, "Check this transaction and try again."));
-      }
+      Alert.alert("Review not saved", queryErrorMessage(cause, "Check this transaction and try again."));
     } finally {
       setBusyId(null);
     }
@@ -411,87 +399,18 @@ export function FinancesTransactionList({
         { counterpartyAccountId: detailCounterpartyId || null }),
     };
 
-    const nextCategory = payload.categoryId === undefined ? row.category : selectedCategory
-      ? {
-          id: selectedCategory.id,
-          name: selectedCategory.name,
-          slug: selectedCategory.slug,
-          code: selectedCategory.code,
-          groupName: selectedCategory.groupName }
-      : null;
-    const matchedMerchant = detailMerchantId
-      ? merchants.find((m) => m.id === detailMerchantId) ?? null
-      : null;
-    const matchedBill = detailBillId
-      ? bills.find((b) => b.id === detailBillId) ?? null
-      : null;
-    const matchedCounterparty = detailCounterpartyId
-      ? accounts.find((a) => a.id === detailCounterpartyId) ?? null
-      : null;
-
-    const optimisticPatch: Partial<FinancesTransaction> = {
-      category: nextCategory,
-      merchant: payload.merchantId === undefined ? row.merchant : matchedMerchant
-        ? { id: matchedMerchant.id, name: matchedMerchant.name }
-        : null,
-      billId: detailBillId || null,
-      bill: payload.billId === undefined ? row.bill : matchedBill ? { id: matchedBill.id, name: matchedBill.name } : null,
-      transferPairId: detailCounterpartyId ? row.transferPairId ?? null : null,
-      counterpartyAccount: payload.counterpartyAccountId === undefined ? row.counterpartyAccount : matchedCounterparty
-        ? {
-            id: matchedCounterparty.id,
-            name: matchedCounterparty.name,
-            type: matchedCounterparty.type }
-        : null,
-      why: detailWhy.trim() || null,
-      status: row.pending ? "pending"
-        : !nextCategory || nextCategory.slug === "uncategorized" ? "inbox"
-        : row.status === "cleared" ? "cleared" : "categorized" };
-    const revertPatch: Partial<FinancesTransaction> = {
-      type: row.type,
-      category: row.category ?? null,
-      merchant: row.merchant ?? null,
-      billId: row.billId ?? null,
-      bill: row.bill ?? null,
-      transferPairId: row.transferPairId ?? null,
-      counterpartyAccount: row.counterpartyAccount ?? null,
-      why: row.why ?? null,
-      status: row.status };
-
-    applyTransactionPatch(row.id, optimisticPatch);
-
-    if (offline) {
-      enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
-      return;
-    }
-
     setBusyId(row.id);
     try {
-      const result = await patchFinanceTransaction(row.id, payload);
-      const patch: Partial<FinancesTransaction> = {
-        type: result.item.type,
-        category: result.item.category ?? null,
-        merchant: result.item.merchant ?? null,
-        billId: result.item.billId ?? null,
-        bill: result.item.bill ?? null,
-        transferPairId: result.item.transferPairId ?? null,
-        counterpartyAccount: result.item.counterpartyAccount ?? null,
-        why: result.item.why ?? null,
-        status: result.item.status ?? optimisticPatch.status,
-        reconciledAt: result.item.reconciledAt ?? null };
-      applyTransactionPatch(row.id, patch);
+      const result = await patchFinanceTransaction(row.id, payload, row);
+      if (result.item.localPending) setDetail(null);
+      else applyTransactionPatch(row.id, result.item);
       void invalidateFinanceQueries(queryClient);
       setDetailCategoryId(result.item.category?.id ?? "");
       setDetailMerchantId(result.item.merchant?.id ?? "");
       setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
       setDetailCounterpartyId(result.item.counterpartyAccount?.id ?? "");
     } catch (cause) {
-      if (isRetryableMutationError(cause)) {
-        enqueueMutation({ kind: "finance-txn:patch", id: row.id, payload });
-      } else {
-        applyTransactionPatch(row.id, revertPatch);
-        Alert.alert("Changes not saved", queryErrorMessage(cause, "Refresh this transaction and try again."));
-      }
+      Alert.alert("Changes not saved", queryErrorMessage(cause, "Refresh this transaction and try again."));
     } finally {
       setBusyId(null);
     }
@@ -517,6 +436,7 @@ export function FinancesTransactionList({
             {item.memo?.trim() || item.merchant?.name || "Transaction"}
           </Text>
           <Text variant="secondary" tone="muted" numberOfLines={1}>
+            {item.localPending ? "Waiting to sync · " : ""}
             {item.transferPairId
               ? item.counterpartyAccount?.name
                 ? `Paired transfer → ${item.counterpartyAccount.name}`
@@ -573,7 +493,11 @@ export function FinancesTransactionList({
 
   const filterBar = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
-      {transactionsQuery.data ? <OfflineBanner compact /> : null}
+      {transactionsQuery.data || local ? <OfflineBanner compact /> : null}
+      {ready && onFiltersChange && (adding ? (
+        <ManualTransaction accounts={accounts} groups={categoryGroups} initialAccount={effectiveFilters.accountId}
+          onDone={() => setAdding(false)} />
+      ) : <Button label="Add transaction" variant="secondary" onPress={() => setAdding(true)} />)}
       {selectedAccount ? (
         <View>
           <Text variant="body" weight="semibold">
@@ -719,6 +643,10 @@ export function FinancesTransactionList({
                 </Text>
                 <Text variant="body">{statusLabel(detail.status)}</Text>
               </View>
+              {ready && detail.manual && !detail.pending && !detail.reconciledAt && !detail.transferPairId &&
+                !detail.counterpartyAccount && ["income", "expense"].includes(detail.type) &&
+                (correcting ? <ManualTransaction row={detail} accounts={accounts} groups={categoryGroups} onDone={() => setDetail(null)} />
+                  : <Button label="Correct or delete entry" variant="secondary" onPress={() => setCorrecting(true)} />)}
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
                   Merchant
@@ -842,11 +770,11 @@ export function FinancesTransactionList({
             ) : null}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Pressable
-                disabled={busyId === detail.id || detailDirty || !!detail.plaidReviewReason ||
+                disabled={offline || pending || correcting || busyId === detail.id || detailDirty || !!detail.plaidReviewReason ||
                   (detail.status !== "categorized" && detail.status !== "cleared")}
                 onPress={() => void onClear(detail)}
                 style={{
-                  opacity: detailDirty || detail.plaidReviewReason || detail.status === "pending" || detail.status === "inbox" ? 0.45 : 1,
+                  opacity: offline || pending || correcting || detailDirty || detail.plaidReviewReason || detail.status === "pending" || detail.status === "inbox" ? 0.45 : 1,
                   flex: 1,
                   borderWidth: 1,
                   borderColor,
@@ -859,7 +787,7 @@ export function FinancesTransactionList({
                 </Text>
               </Pressable>
               <Pressable
-                disabled={busyId === detail.id || !detailDirty}
+                disabled={correcting || busyId === detail.id || !detailDirty}
                 onPress={() => void onSaveClassify(detail)}
                 style={{
                   flex: 1,
@@ -991,7 +919,7 @@ export function FinancesTransactionList({
         ListEmptyComponent={
           invalidDates ? (
             <Text variant="secondary" tone="muted">Enter dates as YYYY-MM-DD, with the end after the start.</Text>
-          ) : offline && !transactionsQuery.data ? (
+          ) : offline && !local && !transactionsQuery.data ? (
             <ErrorState variant="offline" compact message="Reconnect to load transactions for these filters." />
           ) : loading ? (
             <ActivityIndicator />

@@ -4,7 +4,7 @@ import {
   Pressable,
   View } from "react-native";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/ui/icons";
-import { useQuery } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesTaxSummarySections } from "@/components/finances/finances-tax-summary-sections";

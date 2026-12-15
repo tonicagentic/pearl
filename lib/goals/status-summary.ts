@@ -14,6 +14,7 @@ import {
   type ProjectUpdateDto,
 } from "@/lib/db/project-updates";
 import type { GoalProgressStatus } from "@/lib/db/schema";
+import { canRunOptionalAi } from "@/lib/optional-ai";
 
 const UPDATE_CAP = 15;
 const OVERVIEW_MAX = 320;
@@ -110,11 +111,7 @@ function formatPack(pack: GoalStatusContextPack): string {
 
 async function generateOverviewWithLlm(
   pack: GoalStatusContextPack,
-): Promise<string> {
-  if (pack.updates.length === 0 || !aiConfigured()) {
-    return EMPTY_OVERVIEW;
-  }
-
+): Promise<string | null> {
   try {
     const result = await generateText({
       model: gateway("openai/gpt-5-mini"),
@@ -135,11 +132,10 @@ Context:
 ${formatPack(pack)}`,
     });
 
-    const overview = result.output?.overview;
-    if (!overview) return EMPTY_OVERVIEW;
-    return sanitizeOverview(overview);
+    const overview = result.output?.overview.trim();
+    return overview ? sanitizeOverview(overview) : null;
   } catch {
-    return EMPTY_OVERVIEW;
+    return null;
   }
 }
 
@@ -152,16 +148,20 @@ async function cachedOverview(
   goalId: string,
   fingerprint: string,
   pack: GoalStatusContextPack,
-): Promise<string> {
+): Promise<string | null> {
   "use cache: remote";
-  cacheLife("hours");
   cacheTag(goalStatusSummaryTag(userId, goalId));
   // userId + goalId + fingerprint key the remote cache entry.
   void fingerprint;
+  if (!aiConfigured() || !(await canRunOptionalAi(userId))) {
+    cacheLife("seconds");
+    return null;
+  }
+  cacheLife("hours");
   return generateOverviewWithLlm(pack);
 }
 
-/** Latest stored progress status + LLM overview of recent goal activity. */
+/** Stored progress and an overview, falling back to the latest actual update. */
 export async function getGoalStatusSummary(
   userId: string,
   goalId: string,
@@ -188,6 +188,7 @@ export async function getGoalStatusSummary(
   const overview = await cachedOverview(userId, goalId, fingerprint, pack);
   return {
     progressStatus: goal.progressStatus,
-    overview,
+    overview:
+      overview ?? sanitizeOverview(`Latest update: ${pack.updates[0]!.body}`),
   };
 }

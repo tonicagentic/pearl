@@ -831,10 +831,10 @@ export async function patchEntityRecord(id: string, input: PatchEntityInput) {
   return { id };
 }
 
-export async function buildBillsPayload() {
+export async function buildBillsPayload(includeInactive = false) {
   const [bills, categories] = await Promise.all([
     prisma.bill.findMany({
-      where: { isActive: true },
+      where: includeInactive ? {} : { isActive: true },
       include: { category: { include: { group: true } } },
       orderBy: [{ nextDate: "asc" }, { name: "asc" }],
     }),

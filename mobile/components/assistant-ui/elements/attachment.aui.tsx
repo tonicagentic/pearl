@@ -140,6 +140,7 @@ function CachedRemoteImage({
   const displayUri = useDisplayMediaUri(uri);
   return (
     <Image
+      cachePolicy="memory"
       source={{ uri: displayUri }}
       className={className}
       style={style}
@@ -500,7 +501,7 @@ export const ComposerAddAttachment: FC<{
         name,
         mediaType: "image/jpeg",
       });
-      // Seed disk before the chip mounts so later bubbles first-paint file://.
+      // Store once while the original bytes are still available.
       await seedMediaCache({ url: imageUri, bytes });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "";

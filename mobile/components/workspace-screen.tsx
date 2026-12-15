@@ -25,7 +25,8 @@ import {
   shareWorkspacePage,
 } from "@/src/share-workspace-file";
 import { useWorkspace } from "@/src/workspace-context";
-import { useNetworkStatus } from "@/src/network-status";
+import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
+import { paidActionMessage } from "@/src/chat/paid-action";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 
 type WebViewComponent = ComponentType<{
@@ -231,7 +232,7 @@ export function WorkspacePanel({
     ensureDesktopViewUrl,
   } = useWorkspace();
   const { height } = useWindowDimensions();
-  const { offline } = useNetworkStatus();
+  const gate = usePaidActionGate();
   const [WebView] = useState<WebViewComponent | null>(loadWebView);
   const [sharing, setSharing] = useState(false);
   const [savingSiteSession, setSavingSiteSession] = useState(false);
@@ -296,7 +297,10 @@ export function WorkspacePanel({
   const onSelect = (tabId: string) => {
     selectWorkspaceTab(tabId);
     const tab = tabs.find((t) => t.id === tabId);
+    if (gate.getBlock()) return;
+    if (tab?.kind === "desktop") void ensureDesktopViewUrl();
     if (tab?.kind === "page" && chatId) {
+      void ensureViewUrl();
       void fetch(
         `${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/browser`,
         {
@@ -309,11 +313,14 @@ export function WorkspacePanel({
           },
           body: JSON.stringify({ op: "select", tabId: tab.pageId }),
         },
-      ).catch(() => {});
+      ).then((res) => {
+        if (res.status === 402) void gate.refresh("denied");
+      }).catch(() => {});
     }
   };
 
   const setMode = (mode: "agent" | "user") => {
+    if (gate.getBlock()) return;
     setControlMode(mode);
     if (!chatId) return;
     void fetch(
@@ -328,7 +335,9 @@ export function WorkspacePanel({
         },
         body: JSON.stringify({ op: "control", mode }),
       },
-    ).catch(() => {});
+    ).then((res) => {
+      if (res.status === 402) void gate.refresh("denied");
+    }).catch(() => {});
   };
 
   const onShare = () => {
@@ -438,7 +447,7 @@ export function WorkspacePanel({
             )}
           </Pressable>
         ) : null}
-        {active?.kind === "page" ? (
+        {active?.kind === "page" && !gate.block ? (
           <Pressable
             accessibilityRole="button"
             className="min-h-11 justify-center px-2"
@@ -451,7 +460,7 @@ export function WorkspacePanel({
             </Text>
           </Pressable>
         ) : null}
-        {active?.kind === "page" && controlMode === "user" && chatId ? (
+        {active?.kind === "page" && !gate.block && controlMode === "user" && chatId ? (
           <Pressable
             accessibilityRole="button"
             className="min-h-11 justify-center px-2"
@@ -487,6 +496,12 @@ export function WorkspacePanel({
               Files and pages Pearl opens will appear here.
             </Text>
           </View>
+        ) : gate.block && (active?.kind === "page" || active?.kind === "desktop") ? (
+          <View className="flex-1 items-center justify-center px-6">
+            <Text className="text-muted-foreground text-sm">
+              {gate.block === "offline" ? "Reconnect to view this session." : paidActionMessage[gate.block]}
+            </Text>
+          </View>
         ) : active?.kind === "page" ? (
           viewUrl && isSafeWorkspaceWebViewUrl(viewUrl) && WebView ? (
             <WebView
@@ -500,7 +515,7 @@ export function WorkspacePanel({
           ) : (
             <View className="flex-1 items-center justify-center px-6">
               <Text className="text-muted-foreground text-sm">
-                {offline ? "Reconnect to view the browser." : !WebView || viewUrl ? "Browser preview unavailable." : "Starting browser…"}
+                {!WebView || viewUrl ? "Browser preview unavailable." : "Starting browser…"}
               </Text>
             </View>
           )
@@ -518,7 +533,7 @@ export function WorkspacePanel({
           ) : (
             <View className="flex-1 items-center justify-center px-6">
               <Text className="text-muted-foreground text-sm">
-                {offline ? "Reconnect to view the desktop." : !WebView || desktopViewUrl ? "Desktop preview unavailable." : "Starting desktop…"}
+                {!WebView || desktopViewUrl ? "Desktop preview unavailable." : "Starting desktop…"}
               </Text>
             </View>
           )

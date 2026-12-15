@@ -13,12 +13,14 @@ export function ProjectChatsTab({
   mutedDot,
   contentBottom,
   onSelect,
+  onDetach,
 }: {
   readonly chats: readonly ChatListItem[];
   readonly activeChatId: string | null;
   readonly mutedDot: string;
   readonly contentBottom: number;
   readonly onSelect: (chatId: string) => void;
+  readonly onDetach: (chatId: string) => void;
 }) {
   return (
     <LegendList
@@ -40,6 +42,7 @@ export function ProjectChatsTab({
           mutedDot={mutedDot}
           selected={activeChatId === chat.id}
           onPress={() => onSelect(chat.id)}
+          onLongPress={() => onDetach(chat.id)}
         />
       )}
     />

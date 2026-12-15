@@ -38,6 +38,8 @@ export function BankChangeReview() {
     getNextPageParam: page => page.nextCursor ?? undefined,
   });
   const resolve = useMutation({
+    networkMode: "always",
+    retry: false,
     mutationFn: (json: { id: string; action: Decision }) => authedJson(url, { method: "POST", json }),
     onSettled: () => invalidateFinanceQueries(client),
   });

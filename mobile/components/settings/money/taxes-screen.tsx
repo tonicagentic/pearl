@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 
 import { FinancesTaxSummarySections } from "@/components/finances/finances-tax-summary-sections";
 import { TaxFilingPanel } from "@/components/finances/tax-filing-panel";
@@ -21,6 +22,7 @@ export function MoneyTaxesScreen() {
   const router = useRouter();
   const client = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { pending } = useFinanceState();
   const params = useLocalSearchParams<{ year?: string; section?: string }>();
   const current = new Date().getFullYear();
   const requested = Number(params.year);
@@ -60,6 +62,7 @@ export function MoneyTaxesScreen() {
           ))}
         </View>
         {offline && <Text tone="muted" variant="secondary">Offline · saved data may be outdated.</Text>}
+        {pending && <Text tone="muted" variant="secondary">Estimates exclude unsynced edits. Check Inputs and Payments for your changes.</Text>}
         {query.isError && <Button label="Couldn’t refresh estimate · Retry" disabled={offline} variant="secondary"
           onPress={() => void query.refetch()} />}
       </View>

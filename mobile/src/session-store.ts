@@ -18,6 +18,7 @@ import {
 
 const COOKIE_KEY = "pearl.session_cookie";
 const EMAIL_KEY = "pearl.viewer_email";
+const SESSION_KEY = "pearl.session.v2";
 
 const KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
@@ -26,15 +27,20 @@ const KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
 export type StoredSession = {
   readonly cookie: string;
   readonly email: string;
+  readonly userId?: string;
+  readonly server?: string;
 };
 
-export async function saveSession(cookie: string, email: string) {
-  await SecureStore.setItemAsync(COOKIE_KEY, cookie, KEYCHAIN_OPTIONS);
-  await SecureStore.setItemAsync(EMAIL_KEY, email, KEYCHAIN_OPTIONS);
+export async function saveSession(cookie: string, email: string, userId: string, server: string) {
+  // A new credential must never be paired with an old workspace identity.
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify({cookie, email, userId, server}), KEYCHAIN_OPTIONS);
+  await Promise.allSettled([SecureStore.deleteItemAsync(COOKIE_KEY), SecureStore.deleteItemAsync(EMAIL_KEY)]);
   await writeSharedSessionToken(cookie);
 }
 
 export async function loadSession(): Promise<StoredSession | null> {
+  const saved = await SecureStore.getItemAsync(SESSION_KEY);
+  if (saved) return JSON.parse(saved) as StoredSession;
   const [cookie, email] = await Promise.all([
     SecureStore.getItemAsync(COOKIE_KEY),
     SecureStore.getItemAsync(EMAIL_KEY),
@@ -56,6 +62,7 @@ export async function loadSession(): Promise<StoredSession | null> {
 
 export async function clearSession() {
   await Promise.allSettled([
+    SecureStore.deleteItemAsync(SESSION_KEY),
     SecureStore.deleteItemAsync(COOKIE_KEY),
     SecureStore.deleteItemAsync(EMAIL_KEY),
     clearSharedSessionToken(),

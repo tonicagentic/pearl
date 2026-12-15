@@ -23,8 +23,11 @@ import {
 import { FileCanvas } from "@/components/chat/file-canvas";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
+import { SavedTranscript } from "@/components/history/saved-transcript";
+import { useActiveChat } from "@/src/chat-context";
 import { SignupSheet } from "@/components/auth/signup-sheet";
-import { BillingGateScreen } from "@/components/settings/billing-gate-screen";
+import { ComposerAccessNotice } from "@/components/chat/composer-access-notice";
+import { ChatActionContext, type PaidActionGate } from "@/src/chat/paid-action";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { EveEventsProvider } from "@/src/chat/eve-events";
 import {
@@ -47,8 +50,7 @@ const DURABLE_THREAD_COMPONENTS = {
 
 export type ChatScreenBodyProps = {
   readonly lane: ChatLane;
-  readonly billingReady: boolean;
-  readonly markBillingReady: () => void;
+  readonly gate: PaidActionGate;
   readonly events: readonly unknown[];
   readonly conversation: ChatConversation;
   readonly waitKind: PendingWaitKind | null;
@@ -62,7 +64,6 @@ export type ChatScreenBodyProps = {
   readonly notice: React.ComponentProps<typeof Thread>["notice"];
   readonly waitingAction: React.ComponentProps<typeof Thread>["waitingAction"];
   readonly onlyTextQuestionsPending: boolean;
-  readonly needsSignup: boolean;
   readonly computerSheetRef: RefObject<BottomSheetModalRef | null>;
   readonly computerOpen: boolean;
   readonly setComputerOpen: (open: boolean) => void;
@@ -94,10 +95,10 @@ export type ChatScreenBodyProps = {
 
 /** Runtime providers, thread, computer sheet, and chat overlays. */
 export function ChatScreenBody(props: ChatScreenBodyProps) {
+  const { savedTranscript } = useActiveChat();
   const {
     lane,
-    billingReady,
-    markBillingReady,
+    gate,
     events,
     conversation,
     waitKind,
@@ -109,7 +110,6 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     notice,
     waitingAction,
     onlyTextQuestionsPending,
-    needsSignup,
     computerSheetRef,
     computerOpen,
     setComputerOpen,
@@ -120,7 +120,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     setCostOpen,
     projectPickerOpen,
     setProjectPickerOpen,
-    projectPickWaiter,
+    projectPickWaiter: projectPickWaiterRef,
     setActiveProjectId,
     setChatProject,
     signupOpen,
@@ -131,17 +131,17 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
 
   return (
     <View style={{ flex: 1 }}>
-      {!billingReady ? (
-        <BillingGateScreen onReady={markBillingReady} />
-      ) : (
+      <ChatActionContext.Provider value={gate}>
         <EveEventsProvider events={events}>
           <SubagentRunsProvider>
             <ConversationProvider conversation={conversation} waitKind={waitKind}>
               <SubagentInspectProvider>
                 <AssistantRuntimeProvider runtime={runtime}>
                   <EveAuthorization />
-                  <OfflineBanner />
-                  <Thread
+                  {gate.block !== "offline" && <OfflineBanner />}
+                  {savedTranscript ? (
+                    <SavedTranscript top={embeddedContentPaddingTop} />
+                  ) : <Thread
                     autoFocus={false}
                     chromeRevealed={chromeRevealed}
                     conversationId={activeChatId}
@@ -155,10 +155,13 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     notice={notice}
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}
-                    signupBlocked={needsSignup}
+                    signupBlocked={gate.block === "signup"}
+                    composerNotice={gate.block && (
+                      <ComposerAccessNotice gate={gate} onSignup={() => setSignupOpen(true)} />
+                    )}
                     composerBottomExtra={composerBottomExtra}
                     composerPlaceholder={composerPlaceholder}
-                  />
+                  />}
                   <BottomSheetModal
                     ref={computerSheetRef}
                     snapPoints={[...COMPUTER_SHEET_SNAP_POINTS]}
@@ -188,8 +191,8 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                   open={projectPickerOpen}
                   onClose={() => {
                     setProjectPickerOpen(false);
-                    const waiter = projectPickWaiter.current;
-                    projectPickWaiter.current = null;
+                    const waiter = projectPickWaiterRef.current;
+                    projectPickWaiterRef.current = null;
                     waiter?.reject(new Error("Project picker closed."));
                   }}
                   onSelect={(project) => {
@@ -197,8 +200,8 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     if (activeChatId) {
                       void setChatProject(activeChatId, project.id).catch(() => {});
                     }
-                    const waiter = projectPickWaiter.current;
-                    projectPickWaiter.current = null;
+                    const waiter = projectPickWaiterRef.current;
+                    projectPickWaiterRef.current = null;
                     waiter?.resolve(project.id);
                   }}
                 />
@@ -210,7 +213,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
             </ConversationProvider>
           </SubagentRunsProvider>
         </EveEventsProvider>
-      )}
+      </ChatActionContext.Provider>
     </View>
   );
 }

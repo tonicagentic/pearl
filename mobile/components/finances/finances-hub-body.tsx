@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
@@ -22,6 +23,7 @@ import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { ErrorState } from "@/components/ui/error-state";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
+import { Text } from "@/components/ui/text";
 import {
   fetchFinanceAccounts,
   fetchFinancesTransactions,
@@ -70,6 +72,7 @@ export function FinancesHubBody({
 } = {}) {
   const now = useMemo(() => currentYearMonth(), []);
   const { offline } = useNetworkStatus();
+  const { pending } = useFinanceState();
   const queryClient = useQueryClient();
   const openFinance = useFinancePush();
   const params = useLocalSearchParams<{
@@ -278,7 +281,7 @@ export function FinancesHubBody({
     return offlineBody;
   }
 
-  if (tab === "overview" && (onboarding || !hasLedger)) {
+  if (tab === "overview" && !offline && (onboarding || !hasLedger)) {
     const onboard = (
       <FinancesOnboarding
         onStart={() => setOnboarding(true)}
@@ -318,6 +321,7 @@ export function FinancesHubBody({
   const panels = (
     <>
       <OfflineBanner compact className="px-0" />
+      {pending && <Text variant="secondary">Totals include local edits waiting to sync.</Text>}
       {subnav}
 
       {tab === "overview" ? (

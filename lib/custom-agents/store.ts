@@ -22,6 +22,7 @@ import type {
   CustomAgentSummary,
 } from "@/lib/custom-agents/types";
 import { db } from "@/lib/db/client";
+import { workspaceCreateId } from "@/lib/db/workspace-create-id";
 import {
   chat,
   customAgent,
@@ -191,6 +192,7 @@ async function assertOwnedProject(
 export async function insertCustomAgentWithChat(
   executor: DbOrTx,
   input: {
+    readonly agentId?: string;
     readonly userId: string;
     readonly projectId: string;
     readonly name: string;
@@ -203,7 +205,7 @@ export async function insertCustomAgentWithChat(
     readonly templateSlug?: string | null;
   },
 ): Promise<CustomAgentSummary> {
-  const agentId = randomUUID();
+  const agentId = input.agentId ?? randomUUID();
   const chatId = randomUUID();
 
   const [agent] = await executor
@@ -373,6 +375,7 @@ export async function getOwnedCustomAgent(
 export async function createCustomAgent(
   userId: string,
   input: {
+    readonly mutationId?: string;
     readonly projectId: string;
     readonly name: string;
     readonly instructions?: string;
@@ -390,6 +393,7 @@ export async function createCustomAgent(
   }
   await assertOwnedProject(db, userId, projectId);
 
+  const agentId = workspaceCreateId(userId, `agent:${projectId}`, input.mutationId);
   const name = requireName(input.name);
   const instructions = normalizeInstructions(input.instructions);
   const accent = normalizeAccent(input.accent);
@@ -402,6 +406,7 @@ export async function createCustomAgent(
   try {
     return await db.transaction(async (tx) =>
       insertCustomAgentWithChat(tx, {
+        agentId,
         userId,
         projectId,
         name,
@@ -415,6 +420,12 @@ export async function createCustomAgent(
       }),
     );
   } catch (error) {
+    // The agent and its chat commit together. A concurrent or lost response
+    // must return both original identifiers to dependent local edits.
+    if (agentId) {
+      const existing = await getCustomAgent(userId, agentId);
+      if (existing) return existing;
+    }
     const message = error instanceof Error ? error.message : "";
     if (/unique|duplicate/i.test(message)) {
       throw new CustomAgentError(

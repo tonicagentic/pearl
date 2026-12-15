@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 
 import {
   SettingsButton,
@@ -31,6 +32,7 @@ const FILING_OPTIONS = [
 
 export function MoneyTaxScreen() {
   const queryClient = useQueryClient();
+  const { offline, pending } = useFinanceState();
   const query = useQuery({
     queryKey: queryKeys.financesTaxProfile,
     queryFn: async () => (await fetchTaxProfile()).profile,
@@ -63,6 +65,7 @@ export function MoneyTaxScreen() {
         ssn.replace(/\D/g, "").length === 9 ||
         spouseSsn.replace(/\D/g, "").length === 9;
       if (updatingSsn) {
+        if (offline || pending) throw new Error("Reconnect and finish syncing before changing a Social Security number.");
         const auth = await requireStepUpAuth(
           "Confirm saving Social Security Number",
         );

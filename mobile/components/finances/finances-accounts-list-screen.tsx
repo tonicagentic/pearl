@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery } from "@/src/offline/finance-query";
 import { ChevronRightIcon, PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 

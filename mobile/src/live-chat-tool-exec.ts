@@ -3,6 +3,7 @@
 import type { SessionStore } from "eve/client";
 
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
+import { isBillingDenial, paidActionMessage, type PaidActionGate } from "./chat/paid-action";
 import {
   createChat,
   getChat,
@@ -29,6 +30,7 @@ import { shouldRestoreUnsentDraft } from "./send-feedback";
 import { buildTurnClientContext } from "./turn-client-context";
 
 export type AskPearlContext = {
+  readonly gate: PaidActionGate;
   readonly getStore: () => SessionStore;
   readonly getActiveChatId: () => string | null;
   readonly activeProjectId: string | null;
@@ -36,7 +38,7 @@ export type AskPearlContext = {
   readonly activeBuiltinSpecialistKey?: string | null;
   readonly selectChat: (chatId: string) => Promise<boolean>;
   readonly wasSendPrepared: (source: SessionStore) => boolean;
-  readonly clearPendingMessage: (source: SessionStore) => void;
+  readonly clearPendingMessage: (source: SessionStore, reason?: "denied") => void;
   readonly recoverDeadSession: (source: SessionStore) => boolean;
   /**
    * Fired when prepareSend first materializes a chat id on the voice anchor
@@ -97,6 +99,8 @@ export async function runAskPearl(
     readonly timeoutMs?: number;
   },
 ): Promise<AskPearlResult> {
+  const block = ctx.gate.getBlock();
+  if (block) return { status: "error", error: paidActionMessage[block] };
   const message = args.message.trim();
   if (!message) {
     return { status: "error", error: "ask_pearl requires a non-empty message." };
@@ -131,23 +135,29 @@ export async function runAskPearl(
     ),
   };
 
-  try {
-    let delivery = await raceWithTimeout(
+  const send = async () => {
+    const denied = ctx.gate.getBlock();
+    if (denied) throw new Error(paidActionMessage[denied]);
+    const delivery = await raceWithTimeout(
       store.send(sendPayload),
       sendTimeoutMs,
       "ask_pearl send",
     );
+    if (!delivery?.deliveryId && isBillingDenial(store.snapshot.error)) throw store.snapshot.error;
+    return delivery;
+  };
+
+  try {
+    let delivery = await send();
     if (
+      !delivery?.deliveryId &&
       isEveSessionInactive(store.snapshot.error) &&
+      !ctx.gate.getBlock() &&
       ctx.recoverDeadSession(store)
     ) {
-      delivery = await raceWithTimeout(
-        store.send(sendPayload),
-        sendTimeoutMs,
-        "ask_pearl send retry",
-      );
+      delivery = await send();
     }
-    if (shouldRestoreUnsentDraft(store.snapshot.error, ctx.wasSendPrepared(store))) {
+    if (!delivery?.deliveryId && shouldRestoreUnsentDraft(store.snapshot.error, ctx.wasSendPrepared(store))) {
       return {
         status: "error",
         error: "Could not start the eve turn.",
@@ -170,6 +180,11 @@ export async function runAskPearl(
       signal: AbortSignal.timeout(timeoutMs),
     });
 
+    if (result.status === "cancelled") {
+      void ctx.gate.refresh();
+      return { status: "error", error: "The turn was cancelled.", chatId };
+    }
+
     if (hasPendingAction(store.snapshot)) {
       const summary = truncateForVoice(
         result.reply?.trim() ||
@@ -181,6 +196,7 @@ export async function runAskPearl(
     }
 
     if (result.status === "failed") {
+      if (isBillingDenial(result.error)) void ctx.gate.refresh("denied");
       return {
         status: "error",
         error: result.error?.message ?? "The eve turn failed.",
@@ -209,6 +225,10 @@ export async function runAskPearl(
       truncated: clipped.truncated,
     };
   } catch (cause) {
+    if (isBillingDenial(cause)) {
+      ctx.clearPendingMessage(store, "denied");
+      void ctx.gate.refresh("denied");
+    }
     const error =
       cause instanceof Error ? cause.message : "Could not complete ask_pearl.";
     return {

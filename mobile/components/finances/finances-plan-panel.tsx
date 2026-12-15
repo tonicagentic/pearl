@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, View } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
 import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
@@ -41,6 +42,8 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
   const [goalSetAside, setGoalSetAside] = useState("");
   const [contribution, setContribution] = useState<string | null>(null);
   const { offline } = useNetworkStatus();
+  const { ready } = useFinanceState();
+  const manualUnavailable = offline && !ready;
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -65,7 +68,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
   const showErrorBanner = showQueryErrorBanner(offline, query.error);
 
   const save = async (write: () => Promise<unknown>) => {
-    if (offline || busy) return;
+    if (manualUnavailable || busy) return;
     setBusy(true);
     try {
       await write();
@@ -307,7 +310,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
                 `+${formatReportMoney(Math.min(100, g.targetAmount - g.fundedAmount))} funded`}
               variant="secondary"
               size="sm"
-              disabled={busy || offline || g.fundedAmount >= g.targetAmount}
+              disabled={busy || manualUnavailable || g.fundedAmount >= g.targetAmount}
               onPress={() => void save(() => patchMoneyGoal(g.id, {
                 fundedAmount: Math.min(g.targetAmount, sumMoney([g.fundedAmount, 100])),
               }))}
@@ -343,7 +346,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
           variant="primary"
           size="inline"
           loading={busy}
-          disabled={offline || busy}
+          disabled={manualUnavailable || busy}
           onPress={() => {
             const target = parseDollarInput(goalTarget);
             const monthlySetAside = parseDollarInput(goalSetAside.trim() || "0");
@@ -384,7 +387,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
           variant="primary"
           size="inline"
           loading={busy}
-          disabled={offline || busy}
+          disabled={manualUnavailable || busy}
           onPress={() => {
             const monthlyContribution = parseDollarInput(contributionText);
             if (monthlyContribution == null) {

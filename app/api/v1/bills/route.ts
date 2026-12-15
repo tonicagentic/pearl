@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
   return withUserDb(session.user.id, async () => {
-    const payload = await buildBillsPayload();
+    const payload = await buildBillsPayload(new URL(request.url).searchParams.get("includeInactive") === "1");
     return Response.json(payload);
   });
 }

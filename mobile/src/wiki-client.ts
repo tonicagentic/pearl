@@ -1,6 +1,8 @@
 import { File, Paths } from "expo-file-system";
 
 import { authedFetch, authedJson, HttpError } from "./http";
+import { hasPendingAction } from "./offline/actions";
+import { cached, mergePending, type QuerySource } from "./offline/workspace-read";
 
 export type WikiPageDto = {
   readonly id: string;
@@ -52,34 +54,41 @@ async function readError(response: Response): Promise<string> {
 }
 
 /** Bootstrap the wiki tree and preferred open page. */
-export async function fetchWikiBootstrap(): Promise<WikiBootstrap> {
+export async function fetchWikiBootstrap(source?: QuerySource): Promise<WikiBootstrap> {
+  const local = () => cached<WikiPageMetaDto[]>(source, ["wiki"]);
+  if (hasPendingAction("wiki-tree") && local()) return { pages: local()!, openPageId: null };
   const data = await authedJson<{
     pages?: WikiPageMetaDto[];
     openPageId?: string | null;
-  }>("/api/wiki?bootstrap=1");
+  }>("/api/wiki?bootstrap=1", { signal: source?.signal });
+  const current = local();
   return {
-    pages: data.pages ?? [],
+    pages: hasPendingAction("wiki-tree") && current ? current : mergePending("wiki", data.pages ?? [], current),
     openPageId: data.openPageId ?? null,
   };
 }
 
 /** List live pages or trash. */
-export async function listWikiPages(options?: {
+export async function listWikiPages(options?: QuerySource & {
   readonly trash?: boolean;
 }): Promise<readonly WikiPageMetaDto[]> {
   const path = options?.trash ? "/api/wiki?trash=1" : "/api/wiki";
-  const data = await authedJson<{ pages?: WikiPageMetaDto[] }>(path);
-  return data.pages ?? [];
+  const data = await authedJson<{ pages?: WikiPageMetaDto[] }>(path, { signal: options?.signal });
+  const current = cached<WikiPageMetaDto[]>(options, options?.trash ? ["wiki", "trash"] : ["wiki"]);
+  return hasPendingAction("wiki-tree") && current ? current : mergePending("wiki", data.pages ?? [], current);
 }
 
-export async function fetchWikiPage(pageId: string): Promise<WikiPageDto> {
+export async function fetchWikiPage(pageId: string, signal?: AbortSignal, trash = false): Promise<WikiPageDto> {
   const data = await authedJson<{ page: WikiPageDto }>(
-    `/api/wiki/${encodeURIComponent(pageId)}`,
+    `/api/wiki/${encodeURIComponent(pageId)}${trash ? "?trash=1" : ""}`,
+    { signal },
   );
+  if (typeof data.page?.markdown !== "string") throw new Error("Page content unavailable.");
   return data.page;
 }
 
 export async function createWikiPage(input: {
+  readonly mutationId?: string;
   readonly title?: string;
   readonly markdown?: string;
   readonly parentId?: string | null;
@@ -124,7 +133,15 @@ export async function saveWikiPage(
       data,
     );
   }
-  return { ok: true, page: data.page, coalesced: data.coalesced };
+  // A move or trash operation can be queued while the text save is in flight.
+  // Its tree metadata must survive the earlier save's acknowledgement.
+  const local = hasPendingAction("wiki-tree")
+    ? cached<WikiPageDto>(undefined, ["wiki", "page", pageId])
+    : undefined;
+  const page = local ? {
+    ...data.page, parentId: local.parentId, sortIndex: local.sortIndex, deletedAt: local.deletedAt,
+  } : data.page;
+  return { ok: true, page, coalesced: data.coalesced };
 }
 
 export async function deleteWikiPage(pageId: string): Promise<void> {
@@ -149,9 +166,11 @@ export async function restoreWikiPageFromTrash(
 
 export async function listWikiRevisions(
   pageId: string,
+  signal?: AbortSignal,
 ): Promise<readonly WikiRevisionDto[]> {
   const data = await authedJson<{ revisions?: WikiRevisionDto[] }>(
     `/api/wiki/${encodeURIComponent(pageId)}/revisions`,
+    { signal },
   );
   return data.revisions ?? [];
 }
@@ -159,12 +178,13 @@ export async function listWikiRevisions(
 export async function restoreWikiRevision(
   pageId: string,
   revisionId: string,
+  expectedVersion?: number,
 ): Promise<WikiPageDto> {
   const data = await authedJson<{ page: WikiPageDto }>(
     `/api/wiki/${encodeURIComponent(pageId)}/restore`,
     {
       method: "POST",
-      json: { revisionId },
+      json: { revisionId, expectedVersion },
     },
   );
   return data.page;

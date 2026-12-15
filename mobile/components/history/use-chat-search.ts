@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { searchChats, type ChatListItem } from "@/src/chats-client";
+import { useNetworkStatus } from "@/src/network-status";
+import { subscribeLocal } from "@/src/offline/store";
 
 /** Keep results tied to the query that produced them, including during debounce. */
 export function useChatSearch(query: string, delayMs: number) {
+  const { offline } = useNetworkStatus();
   const [result, setResult] = useState<{
     query: string;
     hits: readonly ChatListItem[];
@@ -12,19 +15,22 @@ export function useChatSearch(query: string, delayMs: number) {
   useEffect(() => {
     if (!query) return;
     let cancelled = false;
-    const timer = setTimeout(async () => {
+    const search = async () => {
       try {
-        const hits = await searchChats(query);
+        const hits = await searchChats(query, offline);
         if (!cancelled) setResult({ query, hits, failed: false });
       } catch {
         if (!cancelled) setResult({ query, hits: [], failed: true });
       }
-    }, delayMs);
+    };
+    const timer = setTimeout(search, offline ? 0 : delayMs);
+    const unsubscribe = offline ? subscribeLocal(search) : undefined;
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      unsubscribe?.();
     };
-  }, [delayMs, query]);
+  }, [delayMs, query, offline]);
 
   const current = result?.query === query ? result : null;
   return {

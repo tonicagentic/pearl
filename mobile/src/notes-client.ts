@@ -1,4 +1,5 @@
 import { authedJson, authedVoid } from "./http";
+import { cached, mergePending, type QuerySource } from "./offline/workspace-read";
 
 export type NoteSummaryDto = {
   readonly id: string;
@@ -22,15 +23,17 @@ export type NoteDto = {
   readonly updatedAt: string;
 };
 
-export async function fetchAllNotes(): Promise<readonly NoteSummaryDto[]> {
-  const data = await authedJson<{ notes: NoteSummaryDto[] }>("/api/notes");
-  return data.notes;
+export async function fetchAllNotes(source?: QuerySource): Promise<readonly NoteSummaryDto[]> {
+  const data = await authedJson<{ notes: NoteSummaryDto[] }>("/api/notes", { signal: source?.signal });
+  return mergePending("note", data.notes, cached(source, ["notes"]));
 }
 
-export async function fetchNote(noteId: string): Promise<NoteDto> {
+export async function fetchNote(noteId: string, signal?: AbortSignal): Promise<NoteDto> {
   const data = await authedJson<{ note: NoteDto }>(
     `/api/notes/${encodeURIComponent(noteId)}`,
+    { signal },
   );
+  if (typeof data.note?.markdown !== "string") throw new Error("Document body unavailable.");
   return data.note;
 }
 
@@ -39,9 +42,10 @@ export async function createNoteRequest(input: {
   readonly markdown?: string;
   readonly projectId?: string | null;
   readonly goalId?: string | null;
-} = {}): Promise<NoteDto> {
+} = {}, headers?: Record<string, string>): Promise<NoteDto> {
   const data = await authedJson<{ note: NoteDto }>("/api/notes", {
     method: "POST",
+    headers,
     json: input,
   });
   return data.note;
@@ -55,16 +59,18 @@ export async function updateNoteRequest(
     readonly projectId?: string | null;
     readonly goalId?: string | null;
   },
+  headers?: Record<string,string>,
 ): Promise<NoteDto> {
   const data = await authedJson<{ note: NoteDto }>(
     `/api/notes/${encodeURIComponent(noteId)}`,
-    { method: "PATCH", json: input },
+    { method: "PATCH", json: input, headers },
   );
   return data.note;
 }
 
-export async function deleteNoteRequest(noteId: string): Promise<void> {
+export async function deleteNoteRequest(noteId: string, headers?: Record<string,string>): Promise<void> {
   await authedVoid(`/api/notes/${encodeURIComponent(noteId)}`, {
     method: "DELETE",
+    headers,
   });
 }

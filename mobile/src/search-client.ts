@@ -1,5 +1,9 @@
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
+import { reconcileHistory, searchHistory } from "./offline/history";
+import { getLocal, searchLocal } from "./offline/store";
+import type { QuoteDto } from "./quotes-client";
+import type { ArtifactDto } from "./artifacts-client";
 
 export type GlobalSearchKind =
   | "chat"
@@ -8,6 +12,7 @@ export type GlobalSearchKind =
   | "task"
   | "note"
   | "wiki"
+  | "file"
   | "quote";
 
 export type GlobalSearchHit = {
@@ -19,7 +24,48 @@ export type GlobalSearchHit = {
   readonly mobileHref: string;
   readonly updatedAt: string;
   readonly status?: string | null;
+  readonly mode?: "durable" | "quick";
 };
+
+const paths = {
+  project: "/projects", goal: "/goals", task: "/tasks", note: "/notes", wiki: "/wiki",
+};
+
+export function searchSavedWorkspace(query: string, limit = 30): GlobalSearchHit[] {
+  const workspace = searchLocal("search:", query, limit).flatMap((key) => {
+    const row = getLocal<{ id: string; title: string; kind: keyof typeof paths }>(key);
+    if (!row || !paths[row.kind]) return [];
+    const mobileHref = `${paths[row.kind]}/${encodeURIComponent(row.id)}`;
+    return [{ kind: row.kind, id: row.id, title: row.title, href: mobileHref,
+      mobileHref, updatedAt: "", snippet: null }];
+  });
+  const chats = searchHistory(query, limit).map((hit) => ({
+    ...hit, kind: "chat" as const, href: "/chat", mobileHref: "/chat",
+  }));
+  const library: GlobalSearchHit[] = [];
+  for (const key of searchLocal("quote:", query, limit)) {
+    const row = getLocal<QuoteDto>(key);
+    if (!row) continue;
+    library.push({
+      kind: "quote", id: row.id, title: row.text.slice(0, 90), snippet: row.chatTitle,
+      href: "/library", mobileHref: `/library?kind=quotes&item=${encodeURIComponent(row.id)}`,
+      updatedAt: row.createdAt,
+    });
+  }
+  // Text bodies and metadata have separate indexes. A filename can hit both.
+  const filePaths = new Set(["artifact-row:", "artifact-text:"].flatMap(prefix =>
+    searchLocal(prefix, query, limit).map(key => key.slice(prefix.length))));
+  for (const path of filePaths) {
+    const row = getLocal<ArtifactDto>(`artifact-row:${path}`);
+    if (!row) continue;
+    const kind = row.kind === "image" ? "images" : "files";
+    library.push({
+      kind: "file", id: path, title: row.basename, snippet: null, href: "/library",
+      mobileHref: `/library?kind=${kind}&item=${encodeURIComponent(path)}`, updatedAt: row.uploadedAt,
+    });
+  }
+  return [...chats, ...workspace, ...library];
+}
 
 export async function searchWorkspace(
   query: string,
@@ -45,5 +91,7 @@ export async function searchWorkspace(
   const payload = (await response.json()) as {
     results?: readonly GlobalSearchHit[];
   };
-  return payload.results ?? [];
+  return (payload.results ?? []).flatMap((hit) =>
+    hit.kind === "chat" ? reconcileHistory([hit]) : [hit],
+  );
 }

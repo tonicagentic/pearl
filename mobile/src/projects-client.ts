@@ -3,6 +3,9 @@
 
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
+import { HttpError } from "./http";
+import { hasPendingCore } from "./offline/actions";
+import { cached, mergePending, type QuerySource } from "./offline/workspace-read";
 import type { ProjectUpdateDto } from "./updates-client";
 
 export type ProjectStatus =
@@ -210,18 +213,30 @@ function withLabels(project: ProjectDto): ProjectDto {
   };
 }
 
-export async function fetchProjects(): Promise<readonly ProjectDto[]> {
+export async function fetchProjects(source?: QuerySource): Promise<readonly ProjectDto[]> {
   const response = await fetch(`${AGENT_URL}/api/projects`, {
     headers: authHeaders(),
+    signal: source?.signal,
   });
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { projects: ProjectDto[] };
-  return data.projects.map(withLabels);
+  const local = cached<readonly ProjectDto[]>(source, ["projects"]);
+  const projects = mergePending("project", data.projects.map(withLabels), local);
+  if (!local || !hasPendingCore("task")) return projects;
+  const byId = new Map(local.map((row) => [row.id, row]));
+  return projects.map((row) => {
+    const previous = byId.get(row.id);
+    return previous ? {
+      ...row,
+      openIssueCount: previous.openIssueCount,
+      resolvedIssueCount: previous.resolvedIssueCount,
+    } : row;
+  });
 }
 
 export async function createProjectRequest(input: {
@@ -229,16 +244,16 @@ export async function createProjectRequest(input: {
   readonly instructions?: string;
   readonly iconKey?: string | null;
   readonly color?: ProjectLabelColor | null;
-}): Promise<ProjectDto> {
+}, headers?: Record<string,string>): Promise<ProjectDto> {
   const response = await fetch(`${AGENT_URL}/api/projects`, {
     method: "POST",
-    headers: authHeaders(),
+    headers: { ...authHeaders(), ...headers },
     body: JSON.stringify(input),
   });
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { project: ProjectDto };
@@ -247,15 +262,16 @@ export async function createProjectRequest(input: {
 
 export async function fetchProjectWorkspace(
   id: string,
+  signal?: AbortSignal,
 ): Promise<ProjectWorkspaceDto> {
   const response = await fetch(
     `${AGENT_URL}/api/projects/${encodeURIComponent(id)}`,
-    { headers: authHeaders() },
+    { headers: authHeaders(), signal },
   );
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as ProjectWorkspaceDto;
@@ -285,34 +301,36 @@ export async function updateProjectRequest(
     readonly iconKey?: string | null;
     readonly color?: ProjectLabelColor | null;
   },
+  headers?: Record<string,string>,
 ): Promise<ProjectDto> {
   const response = await fetch(
     `${AGENT_URL}/api/projects/${encodeURIComponent(id)}`,
     {
       method: "PATCH",
-      headers: authHeaders(),
+      headers: { ...authHeaders(), ...headers },
       body: JSON.stringify(input),
     },
   );
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { project: ProjectDto };
   return withLabels(data.project);
 }
 
-export async function fetchProjectLabels(): Promise<
+export async function fetchProjectLabels(source?: QuerySource): Promise<
   readonly ProjectLabelDto[]
 > {
   const response = await fetch(`${AGENT_URL}/api/project-labels`, {
     headers: authHeaders(),
+    signal: source?.signal,
   });
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
   const data = (await response.json()) as { labels: ProjectLabelDto[] };
   return data.labels;
@@ -329,7 +347,7 @@ export async function createProjectLabelRequest(input: {
   });
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
   const data = (await response.json()) as { label: ProjectLabelDto };
   return data.label;
@@ -345,7 +363,7 @@ export async function deleteProjectLabelRequest(labelId: string): Promise<void> 
   );
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 }
 
@@ -366,24 +384,24 @@ export async function setProjectLabelsRequest(
   );
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
   const data = (await response.json()) as { labels: ProjectLabelDto[] };
   return data.labels;
 }
 
-export async function deleteProjectRequest(id: string): Promise<void> {
+export async function deleteProjectRequest(id: string, headers?: Record<string,string>): Promise<void> {
   const response = await fetch(
     `${AGENT_URL}/api/projects/${encodeURIComponent(id)}`,
     {
       method: "DELETE",
-      headers: authHeaders(),
+      headers: { ...authHeaders(), ...headers },
     },
   );
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 }
 
@@ -412,7 +430,7 @@ export async function linkProjectPinRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { pin: ProjectPinDto };
@@ -433,7 +451,7 @@ export async function unlinkProjectPinRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 }
 
@@ -452,7 +470,7 @@ export async function linkProjectArtifactRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { artifact: ProjectArtifactDto };
@@ -473,7 +491,7 @@ export async function unlinkProjectArtifactRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 }
 
@@ -492,7 +510,7 @@ export async function createProjectFileRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { artifact: ProjectArtifactDto };
@@ -502,6 +520,7 @@ export async function createProjectFileRequest(
 export async function fetchProjectFileContent(
   projectId: string,
   artifactId: string,
+  signal?: AbortSignal,
 ): Promise<{
   readonly artifact: ProjectArtifactDto;
   readonly content: string;
@@ -509,19 +528,21 @@ export async function fetchProjectFileContent(
 }> {
   const response = await fetch(
     `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(artifactId)}`,
-    { headers: authHeaders() },
+    { headers: authHeaders(), signal },
   );
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
-  return (await response.json()) as {
+  const file = (await response.json()) as {
     artifact: ProjectArtifactDto;
     content: string;
     path: string;
   };
+  if (typeof file.content !== "string") throw new Error("File content unavailable.");
+  return file;
 }
 
 export async function updateProjectFileRequest(
@@ -544,7 +565,7 @@ export async function updateProjectFileRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   return (await response.json()) as {
@@ -652,7 +673,7 @@ export async function deleteProjectGoalRequest(
 
 export async function createProjectLinkRequest(
   projectId: string,
-  input: { readonly title: string; readonly url: string },
+  input: { readonly title: string; readonly url: string; readonly mutationId?: string },
 ): Promise<ProjectLinkDto> {
   const response = await fetch(
     `${AGENT_URL}/api/projects/${encodeURIComponent(projectId)}/links`,
@@ -665,7 +686,7 @@ export async function createProjectLinkRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { link: ProjectLinkDto };
@@ -688,7 +709,7 @@ export async function updateProjectLinkRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 
   const data = (await response.json()) as { link: ProjectLinkDto };
@@ -709,7 +730,7 @@ export async function deleteProjectLinkRequest(
 
   if (!response.ok) {
     handleAuth(response);
-    throw new Error(await readError(response));
+    throw new HttpError(await readError(response), response.status, null);
   }
 }
 

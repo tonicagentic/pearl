@@ -37,12 +37,11 @@ import type {
   PearlAutomationTriggerKind,
 } from "../../../lib/automations/types";
 import { isTriggerKind } from "../../../lib/automations/types";
-import {
-  createAutomationRequest,
-  deviceTimeZone,
-  fetchAutomations,
-  updateAutomationRequest,
-} from "@/src/automations-client";
+import { deviceTimeZone } from "@/src/automations-client";
+import { createTempId } from "@/src/offline-mutation-queue";
+import { schedules } from "@/src/offline/settings";
+import { useWorkspaceId } from "@/src/offline/workspace-cache";
+import { useNetworkStatus } from "@/src/network-status";
 import {
   getPushPermissionStatus,
   requestPushNotificationPermission,
@@ -69,6 +68,7 @@ function paramInt(
 export function AutomationEditorScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
+  const { offline } = useNetworkStatus();
   const params = useLocalSearchParams<{
     id?: string;
     name?: string;
@@ -77,7 +77,8 @@ export function AutomationEditorScreen() {
     hour?: string;
     minute?: string;
   }>();
-  const editId = typeof params.id === "string" ? params.id : null;
+  const routeId = typeof params.id === "string" ? params.id : "";
+  const editId = useWorkspaceId(routeId) || null;
   const isEdit = Boolean(editId);
 
   const backgroundColor = useCSSVariable("--color-background") as
@@ -93,7 +94,7 @@ export function AutomationEditorScreen() {
 
   const listQuery = useQuery({
     queryKey: queryKeys.automations,
-    queryFn: fetchAutomations,
+    queryFn: schedules.read,
     enabled: isEdit,
   });
   const existing = useMemo(
@@ -101,12 +102,18 @@ export function AutomationEditorScreen() {
     [editId, listQuery.data],
   );
 
-  const [name, setName] = useState("");
-  const [instructions, setInstructions] = useState("");
+  const timezone = existing?.timezone ?? deviceTimeZone();
+  const [name, setName] = useState(() => isEdit ? "" : paramString(params.name) ?? "");
+  const [instructions, setInstructions] = useState(() => isEdit ? "" : paramString(params.instructions) ?? "");
   const [triggerKind, setTriggerKind] =
-    useState<PearlAutomationTriggerKind | null>(null);
+    useState<PearlAutomationTriggerKind | null>(() => {
+      const kind = paramString(params.triggerKind);
+      return !isEdit && kind && isTriggerKind(kind) ? kind : null;
+    });
   const [triggerConfig, setTriggerConfig] =
-    useState<PearlAutomationTriggerConfig>({});
+    useState<PearlAutomationTriggerConfig>(() => triggerKind
+      ? normalizeTriggerConfig(triggerKind, { hour: paramInt(params.hour), minute: paramInt(params.minute) }, timezone)
+      : {});
   const [notifyPush, setNotifyPush] = useState(true);
   const [notifyEmail, setNotifyEmail] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -115,44 +122,18 @@ export function AutomationEditorScreen() {
   >(null);
   const [error, setError] = useState<string | null>(null);
   const hydratedIdRef = useRef<string | null>(null);
-  const timezone = deviceTimeZone();
 
   useEffect(() => {
     if (!existing) return;
-    if (hydratedIdRef.current === existing.id) return;
-    hydratedIdRef.current = existing.id;
+    if (hydratedIdRef.current === routeId) return;
+    hydratedIdRef.current = routeId;
     setName(existing.name);
     setInstructions(existing.instructions);
     setTriggerKind(existing.triggerKind);
     setTriggerConfig(existing.triggerConfig);
     setNotifyPush(existing.notifyPush);
     setNotifyEmail(existing.notifyEmail);
-  }, [existing]);
-
-  // Prefill create form from query params (e.g. Daily Brief from Today).
-  useEffect(() => {
-    if (isEdit) return;
-    const prefillName = paramString(params.name);
-    const prefillInstructions = paramString(params.instructions);
-    const prefillKindRaw = paramString(params.triggerKind);
-    if (prefillName) setName(prefillName);
-    if (prefillInstructions) setInstructions(prefillInstructions);
-    if (prefillKindRaw && isTriggerKind(prefillKindRaw)) {
-      setTriggerKind(prefillKindRaw);
-      setTriggerConfig(
-        normalizeTriggerConfig(
-          prefillKindRaw,
-          {
-            hour: paramInt(params.hour),
-            minute: paramInt(params.minute),
-          },
-          timezone,
-        ),
-      );
-    }
-    // Only apply URL prefills on first mount for create.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only prefills
-  }, []);
+  }, [existing, routeId]);
 
   useEffect(() => {
     void getPushPermissionStatus().then(setPushStatus);
@@ -164,6 +145,7 @@ export function AutomationEditorScreen() {
     triggerKind !== null;
 
   const saveMutation = useMutation({
+    networkMode: "always",
     mutationFn: async () => {
       if (!triggerKind) throw new Error("Add a trigger.");
       const body = {
@@ -174,15 +156,11 @@ export function AutomationEditorScreen() {
         timezone,
         notifyPush,
         notifyEmail,
-        enabled: true,
+        enabled: existing?.enabled ?? true,
       };
-      if (isEdit && editId) {
-        return updateAutomationRequest(editId, body);
-      }
-      return createAutomationRequest(body);
+      return schedules.write(queryClient, { op: "save", id: editId ?? createTempId(), body });
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.automations });
+    onSuccess: () => {
       router.back();
     },
     onError: (cause) => {
@@ -239,7 +217,7 @@ export function AutomationEditorScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         {isEdit && !existing ? (
-          listQuery.isPending ? (
+          listQuery.isPending && !offline ? (
             <LoadingCenter />
           ) : listQuery.isError ? (
             <View className="flex-1 justify-center px-5">
@@ -277,6 +255,11 @@ export function AutomationEditorScreen() {
           }}
           keyboardShouldPersistTaps="handled"
         >
+          {offline || schedules.pending() ? (
+            <Text variant="secondary" tone="muted" className="mb-3">
+              Changes take effect on the server after sync. Existing schedules may still run.
+            </Text>
+          ) : null}
           <View className="mb-5 items-center pt-2">
             <View
               style={{ backgroundColor: card ?? muted }}

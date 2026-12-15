@@ -49,6 +49,8 @@ import {
 import { NetworkStatusProvider } from "@/src/network-status";
 import { Observe, ObserveRoot, observeAvailable } from "@/src/observe";
 import { OfflineMutationProvider } from "@/src/offline-mutation-queue";
+import { OfflineBoundary } from "@/src/offline/boundary";
+import { OfflineRefresh } from "@/src/offline/refresh";
 import { QueryProvider } from "@/src/query-client";
 import { WorkspaceProvider } from "@/src/workspace-context";
 
@@ -102,7 +104,7 @@ export default function RootLayout() {
 }
 
 function AuthenticatedLayout() {
-  const { isAnonymous, signedIn, restoring, viewerEmail } = useAuth();
+  const { isAnonymous, signedIn, restoring, viewerEmail, viewerId } = useAuth();
   const navigationTheme = usePearlNavigationTheme();
   const backgroundColor = usePearlScreenBackground();
   const headerTintColor = usePearlHeaderTint();
@@ -135,7 +137,7 @@ function AuthenticatedLayout() {
 
   // Dispose in-memory chat state whenever an account signs out or changes.
   const hasAccount = signedIn && !isAnonymous;
-  const accountKey = hasAccount ? `account:${viewerEmail}` : "signed-out";
+  const accountKey = hasAccount ? `account:${viewerId ?? "restoring"}` : "signed-out";
   // Keep at least one Stack.Protected guard true while the session restores
   // (otherwise Expo Router warns that every route is protected).
   const signedOut = !hasAccount;
@@ -145,8 +147,10 @@ function AuthenticatedLayout() {
 
   return (
     <NetworkStatusProvider>
+      <OfflineBoundary key={accountKey} userId={hasAccount ? viewerId : null} email={viewerEmail}>
       <QueryProvider accountKey={accountKey}>
         <OfflineMutationProvider accountKey={accountKey}>
+        {hasAccount && viewerId ? <OfflineRefresh /> : null}
         <ChatsProvider key={accountKey}>
           <WorkspaceProvider>
             <PearlDrawerProvider>
@@ -322,6 +326,7 @@ function AuthenticatedLayout() {
         </ChatsProvider>
         </OfflineMutationProvider>
       </QueryProvider>
+      </OfflineBoundary>
     </NetworkStatusProvider>
   );
 }

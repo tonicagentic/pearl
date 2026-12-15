@@ -1,4 +1,5 @@
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
+import { paidActionMessage, type PaidActionGate } from "./chat/paid-action";
 
 export type LiveTokenResponse = {
   readonly token: string;
@@ -6,7 +7,9 @@ export type LiveTokenResponse = {
   readonly expiresAt?: number;
 };
 
-export async function fetchLiveToken(): Promise<LiveTokenResponse> {
+export async function fetchLiveToken(gate: PaidActionGate): Promise<LiveTokenResponse> {
+  const block = gate.getBlock();
+  if (block) throw new Error(paidActionMessage[block]);
   const credential = getAuthCookie();
   let response: Response;
   try {
@@ -35,6 +38,10 @@ export async function fetchLiveToken(): Promise<LiveTokenResponse> {
     url?: unknown;
   } | null;
   if (!response.ok) {
+    if (response.status === 402) {
+      void gate.refresh("denied");
+      throw new Error(paidActionMessage.billing);
+    }
     throw new Error(typeof body?.error === "string" ? body.error : "Could not start the live session.");
   }
   if (
