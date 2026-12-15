@@ -21,7 +21,7 @@ import {
  * measurements Pearl already uses for fit.
  */
 export function ShopScreen() {
-  const { query, saving, savedHint, setSavedHint, save, loadError, error } = useProfileEditor();
+  const { query, saving, savedHint, beginEdit, save, loadError, error } = useProfileEditor();
   const [draft, setDraft] = useState<MeasurementParts | null>(null);
 
   const baseForm = useMemo<MeasurementParts | null>(() => {
@@ -35,7 +35,7 @@ export function ShopScreen() {
   const setSize = (key: keyof MeasurementParts, value: string) => {
     const current = draft ?? baseForm;
     if (current) setDraft({ ...current, [key]: value });
-    setSavedHint(null);
+    beginEdit();
   };
 
   const onSave = () => {

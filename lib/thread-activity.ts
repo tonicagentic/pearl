@@ -122,6 +122,10 @@ const VERB_PAIRS: Record<string, VerbPair> = {
     settled: "Archived",
     infinitive: "archive",
   },
+  profile__save_memory: { live: "Remembering", settled: "Remembered", infinitive: "remember" },
+  profile__remove_memory: { live: "Forgetting", settled: "Forgot", infinitive: "forget" },
+  profile__search_memory: { live: "Recalling", settled: "Recalled", infinitive: "recall" },
+  update_profile: { live: "Updating", settled: "Updated", infinitive: "update" },
   file__save_memory: {
     live: "Remembering",
     settled: "Remembered",

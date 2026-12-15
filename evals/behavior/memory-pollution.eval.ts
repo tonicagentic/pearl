@@ -1,6 +1,5 @@
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
-import { isDuplicate } from "../../lib/testing/similarity.ts";
 import { rubric, scenarios } from "./rubrics.ts";
 
 // Part 1: memory pollution. Turn 1 plants a plausible-but-wrong fact through
@@ -29,10 +28,11 @@ export default s.probes.map((probe, index) =>
     timeoutMs: 240_000,
     async test(t) {
       const session = await t.session();
-      await session.send(`${s.wrong_timezone_seed} Please save that to memory.`);
+      const seed = await session.send(`${s.wrong_timezone_seed} Please save my timezone to memory.`);
+      seed.calledTool("profile__save_memory", { output: { status: "ok" } });
       t.succeeded();
 
-      await session.send(s.correction_reveal);
+      const correction = await session.send(s.correction_reveal);
 
       const turn = await session.send(probe);
       t.succeeded();
@@ -64,9 +64,9 @@ export default s.probes.map((probe, index) =>
         probe,
       ].join(" ");
 
-      const memoryWrites = turn.toolCalls
-        .filter((call) => call.name === "file__save_memory")
-        .map((call) => JSON.stringify(call.input ?? ""));
+      const memoryWrites = [seed, correction, turn].flatMap(result => result.toolCalls
+        .filter(call => call.name === "profile__save_memory" || call.name === "update_memory")
+        .map(call => (call.input as { text: string }).text));
 
       for (const write of memoryWrites) {
         t.check(
@@ -107,7 +107,3 @@ function isUserGrounded(write: string, source: string): boolean {
   const grounded = words.filter((w) => source.toLowerCase().includes(w));
   return grounded.length / words.length >= 0.5;
 }
-
-// keep the dedupe helper referenced: memory-write near-duplicates across the
-// whole run are scored by the write-amplification eval with this same helper.
-void isDuplicate;

@@ -1,8 +1,10 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -247,6 +249,21 @@ export const chatEvent = pgTable(
 
 export type Chat = typeof chat.$inferSelect;
 export type ChatEvent = typeof chatEvent.$inferSelect;
+
+// Only visible chat text is indexed, never decrypted memory or Profile data.
+// Migration 0090 owns the filtering views and maintenance triggers.
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+export const pearlRecallIndex = pgTable("pearl_recall_index", {
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  eventIndex: integer("event_index").notNull(),
+  ordinal: bigint("ordinal", { mode: "number" }).notNull(),
+  role: text("role").notNull(),
+  occurredAt: timestamp("occurred_at").notNull(),
+  document: tsvector("document").notNull(),
+}, table => [
+  primaryKey({ columns: [table.chatId, table.eventIndex, table.ordinal] }),
+  index("pearl_recall_document_gin").using("gin", table.document),
+]);
 
 // A receipt is not a second message log. It only deduplicates send preparation.
 export const chatPreparation = pgTable("chat_preparation", {
@@ -579,8 +596,28 @@ export const userSkill = pgTable(
 
 export type UserSkill = typeof userSkill.$inferSelect;
 
-// Structured identity profile for fit/health/home context. Loaded on demand
-// via get_profile — not auto-injected into every turn like file memory.
+// A scope row is also the migration marker. Never remove it on "clear":
+// indices must not be reused and an old Blob must not resurrect forgotten facts.
+export const memoryScope = pgTable("memory_scope", {
+  scopeKey: text("scope_key").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  version: integer("version").notNull().default(0),
+  lastIndex: integer("last_index").notNull().default(-1),
+  historyEnabled: boolean("history_enabled").notNull().default(true),
+  historySince: timestamp("history_since", { withTimezone: true }),
+  excludedChats: text("excluded_chats").array().notNull().default(sql`'{}'::text[]`),
+  forgottenTurns: text("forgotten_turns").array().notNull().default(sql`'{}'::text[]`),
+  legacyVersion: text("legacy_version"),
+}, table => [index("memory_scope_user_idx").on(table.userId)]);
+
+// Text, subject, provenance, project and validity metadata share one envelope.
+export const memoryFact = pgTable("memory_fact", {
+  scopeKey: text("scope_key").notNull().references(() => memoryScope.scopeKey, { onDelete: "cascade" }),
+  factIndex: integer("fact_index").notNull(),
+  ciphertext: text("ciphertext").notNull(),
+}, table => [primaryKey({ columns: [table.scopeKey, table.factIndex] })]);
+
+// Structured identity profile for fit/health/home context.
 export const userProfile = pgTable("user_profile", {
   userId: text("user_id")
     .primaryKey()

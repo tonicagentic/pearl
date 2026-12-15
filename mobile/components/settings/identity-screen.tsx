@@ -30,7 +30,7 @@ function fromDto(dto: ProfileDto | null): FormState {
  * Mirrors web Settings → Identity over `/api/profile`.
  */
 export function IdentityScreen() {
-  const { query, saving, savedHint, setSavedHint, save, loadError, error } = useProfileEditor();
+  const { query, saving, savedHint, beginEdit, save, loadError, error } = useProfileEditor();
   const [draft, setDraft] = useState<FormState | null>(null);
 
   const baseForm = useMemo<FormState | null>(() => {
@@ -42,7 +42,7 @@ export function IdentityScreen() {
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     const current = draft ?? baseForm;
     if (current) setDraft({ ...current, [key]: value });
-    setSavedHint(null);
+    beginEdit();
   };
 
   const onSave = () => {

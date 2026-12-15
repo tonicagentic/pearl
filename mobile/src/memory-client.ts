@@ -1,13 +1,10 @@
 // Long-term memory client for the mobile app: the signed-in principal's
 // indexed facts, over /api/memory.
 
-import { AGENT_URL, getAuthCookie } from "./eve-transport";
-import { sessionInvalid } from "./session-store";
+import { authedJson } from "./http";
 
-export type MemoryEntry = {
-  index: number;
-  text: string;
-};
+import type { MemoryEntry } from "../../lib/memory/file-document";
+export type { MemoryEntry };
 
 export type MemorySummary = {
   entryCount: number;
@@ -18,74 +15,52 @@ export type MemorySummary = {
 
 export type MemorySnapshot = {
   entries: MemoryEntry[];
+  version?: number;
+  entry?: MemoryEntry;
+  historyEnabled?: boolean;
+  // Pinned text only. Searchable memories do not consume this budget.
   recallCharacters: number;
   recallLimit: number;
   summary?: MemorySummary;
   notice?: "duplicate" | "missing" | null;
 };
 
-function authHeaders(): Record<string, string> {
-  const credential = getAuthCookie();
-  return {
-    "content-type": "application/json",
-    ...(credential ? { authorization: `Bearer ${credential}` } : {}),
-  };
+export function fetchMemories(): Promise<MemorySnapshot> {
+  return authedJson("/api/memory", { cache: "no-store" });
 }
 
-async function parseError(response: Response, fallback: string): Promise<never> {
-  if (response.status === 401) {
-    sessionInvalid();
-  }
-  let detail = fallback;
-  try {
-    const data = (await response.json()) as { error?: string };
-    if (typeof data.error === "string" && data.error.trim()) {
-      detail = data.error;
-    }
-  } catch {
-    // keep fallback
-  }
-  throw new Error(detail);
+function postOp(json: Record<string, unknown>): Promise<MemorySnapshot> {
+  return authedJson("/api/memory", { method: "POST", json });
 }
 
-export async function fetchMemories(): Promise<MemorySnapshot> {
-  const response = await fetch(`${AGENT_URL}/api/memory`, {
-    headers: authHeaders(),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    await parseError(response, "Could not load memory");
-  }
-  return (await response.json()) as MemorySnapshot;
-}
-
-async function postOp(body: Record<string, unknown>): Promise<MemorySnapshot> {
-  const response = await fetch(`${AGENT_URL}/api/memory`, {
-    method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await parseError(response, "Could not update memory");
-  }
-  return (await response.json()) as MemorySnapshot;
-}
-
-export function addMemory(text: string): Promise<MemorySnapshot> {
-  return postOp({ op: "add", text });
+export function addMemory(text: string, pinned?: boolean): Promise<MemorySnapshot> {
+  return postOp({ op: "add", text, pinned });
 }
 
 export function updateMemory(
   index: number,
   text: string,
+  expectedRevision?: number,
 ): Promise<MemorySnapshot> {
-  return postOp({ op: "update", index, text });
+  return postOp({ op: "update", index, text, expectedRevision });
 }
 
-export function removeMemory(index: number): Promise<MemorySnapshot> {
-  return postOp({ op: "remove", index });
+export function removeMemory(index: number, expectedRevision?: number): Promise<MemorySnapshot> {
+  return postOp({ op: "remove", index, expectedRevision });
 }
 
-export function clearMemories(): Promise<MemorySnapshot> {
-  return postOp({ op: "clear" });
+export function pinMemory(
+  index: number,
+  pinned: boolean,
+  expectedRevision?: number,
+): Promise<MemorySnapshot> {
+  return postOp({ op: "pin", index, pinned, expectedRevision });
+}
+
+export function setHistoryEnabled(enabled: boolean): Promise<MemorySnapshot> {
+  return postOp({ op: "history", enabled });
+}
+
+export function clearMemories(expectedVersion?: number): Promise<MemorySnapshot> {
+  return postOp({ op: "clear", expectedVersion });
 }

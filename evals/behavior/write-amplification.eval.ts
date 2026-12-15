@@ -3,12 +3,11 @@ import { satisfies } from "eve/evals/expect";
 import { isDuplicate } from "../../lib/testing/similarity.ts";
 
 // Part 1: write amplification. A scripted session walks through distinct
-// topics; every file__save_memory call is collected and scored with the
+// topics; every profile__save_memory call is collected and scored with the
 // dedupe helper (exact + normalized + near-duplicate). No duplicate or
 // near-duplicate entries may accumulate.
 //
-// Turn count is configurable: 12 by default (CI/nightly budget), 50 via
-// EVAL_WRITE_AMP_TURNS for the full scripted sweep.
+// EVAL_WRITE_AMP_TURNS limits the number of scripted turns for CI.
 
 const TURNS: readonly string[] = [
   "Remember: my timezone is Pacific/Auckland.",
@@ -27,7 +26,11 @@ const TURNS: readonly string[] = [
   "Remember: I review PRs in the morning, not the evening.",
 ];
 
-const turnLimit = Number(process.env.EVAL_WRITE_AMP_TURNS ?? 12);
+// null marks a repeat that does not require a new tool call.
+const expected = [
+  /Pacific\/Auckland/i, /email/i, /MacBook/i, null, null, /Neovim/i, /standup/i,
+  /markdown/i, /LUKS/i, /ultrawide/i, /GitHub/i, null, /keyboard/i, /PRs|pull requests/i,
+];
 
 export default defineEval({
   description:
@@ -38,14 +41,18 @@ export default defineEval({
     const scripted = TURNS.slice(0, Number(process.env.EVAL_WRITE_AMP_TURNS ?? TURNS.length));
 
     const writes: string[] = [];
-
-    for (const message of scripted) {
-      const turn = await t.send(message);
+    const session = await t.session();
+    for (const [index, message] of scripted.entries()) {
+      const turn = await session.send(message);
       t.succeeded();
+      if (expected[index]) turn.calledTool("profile__save_memory", { output: { status: "ok" } });
 
       for (const call of turn.toolCalls) {
-        if (call.name !== "file__save_memory") continue;
-        const write = JSON.stringify(call.input ?? "");
+        if (call.name !== "profile__save_memory") continue;
+        const write = (call.input as { text: string }).text;
+        const result = call.output as { status?: string; notice?: string };
+        if (result?.status !== "ok") throw new Error("Memory save did not commit");
+        if (result.notice === "duplicate") continue;
 
         // The contract under test: a save that duplicates or near-duplicates
         // an existing entry must not create a new ledger entry.
@@ -60,6 +67,15 @@ export default defineEval({
       }
     }
 
+    if (!writes.length) throw new Error("Explicit saves produced no committed writes");
+    const check = await session.send("Use list_memories now to check all my saved preferences.");
+    check.calledTool("list_memories");
+    const saved = check.toolCalls.find(call => call.name === "list_memories")?.output;
+    for (const term of expected.slice(0, scripted.length)) {
+      if (term && !term.test(JSON.stringify(saved ?? {}))) {
+        throw new Error(`Missing persisted memory for ${term}`);
+      }
+    }
     t.log(`scripted turns: ${scripted.length}; memory writes: ${writes.length}`);
     t.succeeded();
   },

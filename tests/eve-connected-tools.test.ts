@@ -23,6 +23,9 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
   export const listGmailLabels = async () => [{ name: "Travel" }];
   export const listGmailDrafts = async () => [{ id: "draft-1" }];
   export const listProfileMemory = async () => ({ entries: [{ index: 11, text: "Oakland" }] });
+  export const resolveRecallChat = async () => ({ chatId: "personal", projectId: null });
+  export const profileOwner = async ctx => ctx.session.auth.current;
+  export const profileCaller = ctx => ctx.session.auth.current?.issuer === "better-auth" ? ctx.session.auth.current : null;
   export const mutateProfileMemory = async (mode, user, op) => {
     state.edits.push([mode, user, op]);
     return { entries: [{ index: 11, text: op.text }] };
@@ -31,6 +34,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
 const mocked = new Set(["@/lib/mail/accounts", "@/lib/mail/rules", "@/lib/agent/gmail-api", "@/lib/memory/profile-document"]);
 const hooks = registerHooks({
   resolve(name, context, next) {
+    if (name === "@/lib/memory/chat-recall" || name === "./user-profile.ts") return { shortCircuit: true, url: fixture };
     if (mocked.has(name)) return { shortCircuit: true, url: fixture };
     if (name === "./user-connection.js") return next("./user-connection.ts", context);
     return next(name, context);
@@ -49,7 +53,7 @@ const principal = {
   principalType: "user", principalId: "owner", issuer: "better-auth", authenticator: "better-auth",
 };
 const ctx = {
-  session: { id: "session", auth: { current: principal } },
+  session: { id: "session", turn: { id: "turn" }, auth: { current: principal } },
   messages: async () => [{ role: "user", content: "Check my inbox" }],
   memo: async () => true,
 };
@@ -149,10 +153,11 @@ test("profile corrections preserve the index, request approval and cannot cross 
   let intent = { mode: "agent", ephemeral: false };
   t.mock.method(turnClientIntent, "get", () => intent);
   const { list_memories: list, update_memory: update } = await profile(ctx);
-  assert.equal((await list.execute({}, ctx)).entries[0].index, 11);
+  const executor = { ...ctx, messages: await ctx.messages() };
+  assert.equal((await list.execute({}, executor)).entries[0].index, 11);
   assert.equal(await update.approval.request({}), "user-approval");
   const input = { index: 11, text: "Berkeley" };
-  assert.deepEqual((await update.execute(input, ctx)).entry, input);
+  assert.deepEqual((await update.execute(input, executor)).entry, input);
   assert.equal(await profile({ session: { auth: { current: { ...principal, issuer: "other" } } } }), null);
   assert.equal(await profile({ ...ctx, conversation: { space: { type: "shared" } } }), null);
   intent = { mode: "plan", ephemeral: false };
@@ -160,5 +165,6 @@ test("profile corrections preserve the index, request approval and cannot cross 
   intent = { mode: "agent", ephemeral: true };
   assert.equal(await profile(ctx), null);
   assert.equal((await update.execute(input, ctx)).status, "error");
-  assert.deepEqual(state.edits, [["email", "owner", { type: "update", ...input }]]);
+  assert.deepEqual(state.edits, [["email", "owner", { type: "update", ...input,
+    evidence: { chatId: "personal", turnId: "turn" } }]]);
 });

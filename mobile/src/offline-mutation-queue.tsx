@@ -219,6 +219,7 @@ export type OfflineMutationOp =
   | {
       readonly kind: "profile:update";
       readonly payload: ProfileFormInput;
+      readonly expected: ProfileFormInput;
     }
   | {
       readonly kind: "feed:card-patch";
@@ -295,6 +296,9 @@ export function enqueueCoalescedMutation(
               op: {
                 kind: "profile:update",
                 payload: { ...prev.payload, ...op.payload },
+                // A later offline edit sees our optimistic value. Keep the
+                // original server baseline when coalescing the same field.
+                expected: { ...op.expected, ...prev.expected },
               },
             }
           : item,
@@ -737,7 +741,9 @@ async function executeQueuedOp(
       return {};
     }
     case "profile:update": {
-      const saved = await saveProfile(op.payload);
+      // Older queued edits have no reviewed baseline. Ask for review rather
+      // than replaying an unguarded overwrite after a newer chat edit.
+      const saved = await saveProfile(op.payload, op.expected ?? {});
       return {
         apply: () => queryClient.setQueryData(queryKeys.profile, saved),
       };

@@ -27,7 +27,7 @@ import {
  * settings Pearl reads when it writes a plan.
  */
 export function PlanScreen() {
-  const { query, saving, savedHint, setSavedHint, save, loadError, error } = useProfileEditor();
+  const { query, saving, savedHint, beginEdit, save, loadError, error } = useProfileEditor();
   const [draft, setDraft] = useState<PlanPreferenceParts | null>(null);
 
   const baseForm = useMemo<PlanPreferenceParts | null>(() => {
@@ -44,7 +44,7 @@ export function PlanScreen() {
   ) => {
     const current = draft ?? baseForm;
     if (current) setDraft({ ...current, [key]: value });
-    setSavedHint(null);
+    beginEdit();
   };
 
   const onSave = () => {

@@ -2,6 +2,7 @@
 // same better-auth credential the eve transport uses.
 
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
+import { HttpError } from "./http";
 import { sessionInvalid } from "./session-store";
 
 export type ProfileDto = {
@@ -63,7 +64,7 @@ async function parseError(response: Response, fallback: string): Promise<never> 
   } catch {
     // keep fallback
   }
-  throw new Error(detail);
+  throw new HttpError(detail, response.status, null);
 }
 
 export async function fetchProfile(): Promise<ProfileDto | null> {
@@ -80,11 +81,12 @@ export async function fetchProfile(): Promise<ProfileDto | null> {
 
 export async function saveProfile(
   input: ProfileFormInput,
+  expected?: ProfileFormInput,
 ): Promise<ProfileDto> {
   const response = await fetch(`${AGENT_URL}/api/profile`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, expected }),
   });
   if (!response.ok) {
     await parseError(response, "Could not save profile");

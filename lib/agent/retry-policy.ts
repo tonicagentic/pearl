@@ -96,8 +96,10 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
   search_shopping: metered,
   search_places: metered,
   web_search: metered,
-  // eve framework-managed tools (fileMemory provider): reads/writes on the
-  // memory document, replay-safe via optimistic versioning and no-op dedupe.
+  profile__search_memory: read,
+  profile__save_memory: write,
+  profile__remove_memory: write,
+  // Older sessions can still report the original file provider names.
   file__save_memory: policy(true, ["network", "timeout"], 2, "Framework memory write; identical saves are a documented no-op."),
   file__remove_memory: policy(true, ["network", "timeout"], 2, "Framework memory removal by stable index; idempotent."),
   // Reads and idempotency-keyed operations: safe to retry.
@@ -397,6 +399,12 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     ["network", "timeout"],
     2,
     "DB read of the caller's own identity profile, no side effect.",
+  ),
+  update_profile: policy(
+    false,
+    [],
+    1,
+    "Re-read Profile before any new edit; a changed prior value needs fresh approval.",
   ),
   // Marketable capabilities (skills/products/services the user can sell).
   list_capabilities: policy(

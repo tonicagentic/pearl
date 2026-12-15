@@ -21,6 +21,7 @@ import {
   MemoryUnavailableError,
 } from "@/lib/memory/profile-document";
 import { canRunOptionalAi } from "@/lib/optional-ai";
+import { eligibleFacts } from "@/lib/memory/relevance";
 
 const suggestionSchema = z.object({
   prompts: z.array(
@@ -99,7 +100,7 @@ export async function loadSuggestedPromptContext(input: {
 }): Promise<SuggestedPromptContextPack> {
   const [memoryEntries, issues, chats] = await Promise.all([
     listProfileMemory(input.authMode, input.userId)
-      .then((snapshot) => snapshot.entries)
+      .then((snapshot) => eligibleFacts(snapshot.entries, null).filter(e => e.pinned))
       .catch((error: unknown) => {
         if (error instanceof MemoryUnavailableError) return [];
         return [];

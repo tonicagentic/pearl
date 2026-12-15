@@ -123,6 +123,8 @@ import {
   mutateProfileMemory,
 } from "@/lib/memory/profile-document";
 import { MemoryInputError } from "@/lib/memory/file-document";
+import { checkEvidence } from "@/lib/memory/facts";
+import { eligibleFacts } from "@/lib/memory/relevance";
 import {
   listProjectFiles,
   readProjectFileByArtifactId,
@@ -250,11 +252,17 @@ async function resolveMailboxToken(
 export function createLocalChatTools(input: {
   readonly userId: string;
   readonly authMode: string;
+  readonly memoryTurn?: { chatId: string; turnId: string; message: string };
   /** Active chat's Pearl project, if any — defaults list/read project files. */
   readonly chatProjectId?: string | null;
 }) {
   const { userId, authMode } = input;
   const chatProjectId = input.chatProjectId?.trim() || null;
+  const evidence = input.memoryTurn ? { chatId: input.memoryTurn.chatId, turnId: input.memoryTurn.turnId } : undefined;
+  async function visibleMemories() {
+    const snapshot = await listProfileMemory(authMode, userId);
+    return eligibleFacts(snapshot.entries, chatProjectId);
+  }
 
   function resolveProjectId(explicit?: string | null): string | null {
     const fromArg = explicit?.trim();
@@ -724,8 +732,8 @@ export function createLocalChatTools(input: {
       inputSchema: z.object({}),
       execute: async () => {
         try {
-          const snapshot = await listProfileMemory(authMode, userId);
-          return { status: "ok" as const, ...snapshot };
+          const entries = await visibleMemories();
+          return { status: "ok" as const, total: entries.length, entries: entries.slice(0, 25) };
         } catch (error) {
           return memoryError(error);
         }
@@ -742,11 +750,12 @@ export function createLocalChatTools(input: {
       }),
       execute: async (toolInput) => {
         try {
+          if (input.memoryTurn) checkEvidence(toolInput.text, input.memoryTurn.message);
           const snapshot = await mutateProfileMemory(authMode, userId, {
-            type: "add",
+            type: "add", evidence, projectId: chatProjectId, source: "chat",
             text: toolInput.text,
           });
-          return { status: "ok" as const, ...snapshot };
+          return { status: "ok" as const, entry: snapshot.entry, notice: snapshot.notice };
         } catch (error) {
           return memoryError(error);
         }
@@ -763,12 +772,15 @@ export function createLocalChatTools(input: {
       }),
       execute: async (toolInput) => {
         try {
+          const entry = (await visibleMemories()).find(e => e.index === toolInput.index);
+          if (!entry) throw new MemoryInputError("Memory not found.");
+          if (input.memoryTurn) checkEvidence(toolInput.text, input.memoryTurn.message);
           const snapshot = await mutateProfileMemory(authMode, userId, {
-            type: "update",
+            type: "update", evidence, expectedRevision: entry.revision,
             index: toolInput.index,
             text: toolInput.text,
           });
-          return { status: "ok" as const, ...snapshot };
+          return { status: "ok" as const, entry: snapshot.entry, notice: snapshot.notice };
         } catch (error) {
           return memoryError(error);
         }
@@ -784,11 +796,13 @@ export function createLocalChatTools(input: {
       }),
       execute: async (toolInput) => {
         try {
+          const entry = (await visibleMemories()).find(e => e.index === toolInput.index);
+          if (!entry) throw new MemoryInputError("Memory not found.");
           const snapshot = await mutateProfileMemory(authMode, userId, {
-            type: "remove",
+            type: "remove", expectedRevision: entry.revision,
             index: toolInput.index,
           });
-          return { status: "ok" as const, ...snapshot };
+          return { status: "ok" as const, notice: snapshot.notice };
         } catch (error) {
           return memoryError(error);
         }

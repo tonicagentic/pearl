@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { PEARL_QUICK_MODEL } from "@/agent/model-router";
 import { resolveClientModelKey } from "@/agent/model-selection";
+import { getProfileForPrincipal } from "@/agent/lib/user-profile";
 import { maybeUpgradeChatTitle } from "@/lib/chat/generate-title";
 import { getChatMessageLengthError, MAX_CHAT_MESSAGE_CHARS } from "@/lib/chat/limits";
 import { createLocalChatTools } from "@/lib/chat/local-chat-tools";
@@ -27,7 +28,10 @@ import {
   canUseQuickPath,
   QUICK_PATH_MODEL_HISTORY_TURNS,
 } from "@/lib/pearl-lane";
-import { listProfileMemory } from "@/lib/memory/profile-document";
+import { loadProfileFacts } from "@/lib/memory/profile-document";
+import { searchChatEvidence } from "@/lib/memory/chat-recall";
+import { privateFact } from "@/lib/memory/facts";
+import { factSections } from "@/lib/memory/relevance";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -36,7 +40,7 @@ export const maxDuration = 60;
 
 const MEMORY_PRELOAD_TIMEOUT_MS = 600;
 const SAVED_CHAT_ONLY_TOOLS = new Set([
-  "list_memories", "add_memory", "update_memory", "remove_memory",
+  "list_memories", "add_memory", "update_memory", "remove_memory", "get_profile",
   "start_eve_session", "propose_job_handoff",
 ]);
 
@@ -53,18 +57,36 @@ const temporaryTurn = z.object({
 async function preloadQuickMemories(
   authMode: string,
   userId: string,
+  message: string,
+  chatId: string,
 ): Promise<readonly string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>(resolve => {
+    timer = setTimeout(() => resolve(null), MEMORY_PRELOAD_TIMEOUT_MS);
+  });
   try {
-    const snapshot = await Promise.race([
-      listProfileMemory(authMode, userId),
-      new Promise<null>((resolve) =>
-        setTimeout(() => resolve(null), MEMORY_PRELOAD_TIMEOUT_MS),
-      ),
+    const result = await Promise.race([
+      timeout,
+      Promise.all([
+        loadProfileFacts(authMode, userId),
+        getProfileForPrincipal({ principalType: "user", principalId: userId }).catch(() => null),
+      ]),
     ]);
-    return snapshot ? snapshot.entries.map((entry) => entry.text) : [];
+    if (!result) return [];
+    const [snapshot, identity] = result;
+    const name = identity?.profile.displayName;
+    const { core, facts } = factSections(snapshot.entries, message, null, typeof name === "string" ? name : null);
+    const lines = [core, facts].flatMap(section => section.split("\n")).filter(Boolean);
+    if (!chatId || !snapshot.historyEnabled || privateFact(message)) return lines;
+    const hits = await Promise.race([timeout, searchChatEvidence({
+      userId, chatId, projectId: null, query: message, since: snapshot.historySince ?? undefined,
+      excludedChatIds: snapshot.excludedChats, limit: 3,
+    }).catch(() => [])]);
+    return [...lines, ...(hits ?? []).filter(hit => !privateFact(hit.text)).map(hit =>
+      `${hit.date.slice(0, 10)} ${hit.role} [Past chat](/chat/${encodeURIComponent(hit.chatId)}): ${hit.text}`)];
   } catch {
     return [];
-  }
+  } finally { clearTimeout(timer); }
 }
 
 function encodeEvent(event: unknown): Uint8Array {
@@ -168,7 +190,7 @@ export async function POST(request: Request) {
       : requestedChatId
         ? getChatForUser(requestedChatId, viewer.id)
         : createChat(viewer.id),
-    temporary ? [] : preloadQuickMemories(setupStatus.authMode, viewer.id),
+    temporary || viewer.isAnonymous ? [] : preloadQuickMemories(setupStatus.authMode, viewer.id, message, requestedChatId),
   ]);
   rateLimitResult = rl;
   gate = spendGate;
@@ -212,6 +234,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Chat not found." }, { status: 404 });
     }
     if (
+      existingChat.kind !== "chat" || existingChat.builtinSpecialistKey ||
       existingChat.eveOnly || existingChat.session || existingChat.pendingUserMessage ||
       !canUseQuickPath({
         text: message,
@@ -310,6 +333,7 @@ export async function POST(request: Request) {
           userId: viewer.id,
           authMode: setupStatus.authMode,
           chatProjectId,
+          memoryTurn: { chatId, turnId: runId, message },
         });
         const turnResult = await runQuickPathTurn({
           messages: historyMessages,
@@ -319,7 +343,7 @@ export async function POST(request: Request) {
           memories: preloadedMemories,
           abortSignal: request.signal,
           // Do not let a temporary turn save memories or start a saved job.
-          tools: temporary
+          tools: temporary || viewer.isAnonymous
             ? Object.fromEntries(Object.entries(tools).filter(([name]) => !SAVED_CHAT_ONLY_TOOLS.has(name)))
             : tools,
           callbacks: {

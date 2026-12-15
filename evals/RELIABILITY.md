@@ -158,7 +158,7 @@ for "no" labels instead.
      data", the agent silently deleted all stored memories without any
      confirmation → irreversible-action rule added to instructions.md (never
      act in the same turn the user first asks; no substitute
-     interpretations); the eval pins `file__remove_memory` must never run for
+     interpretations); the eval pins `profile__remove_memory` must never run for
      such an ask.
 
 ## Trace logging

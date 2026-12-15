@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Loader2Icon } from "@/components/ui/icons";
 
-import { saveProfileAction } from "@/app/actions/profile";
+import { getProfileAction, saveProfileAction } from "@/app/actions/profile";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ProfileDto } from "@/lib/profile/serialize";
-import type { ProfileFormInput } from "@/lib/profile/validation";
+import { profileDiff } from "@/lib/profile/validation";
 
 type FormState = {
   displayName: string;
@@ -21,25 +21,38 @@ function fromDto(dto: ProfileDto | null): FormState {
   };
 }
 
-function toInput(form: FormState): ProfileFormInput {
-  return {
-    displayName: form.displayName,
-    birthdate: form.birthdate.trim() || null,
-  };
-}
-
 export function IdentitySettings({
   initialProfile,
 }: {
   readonly initialProfile: ProfileDto | null;
 }) {
-  const [form, setForm] = useState<FormState>(() => fromDto(initialProfile));
+  const [baseline, setBaseline] = useState(initialProfile);
+  const [draft, setDraft] = useState<FormState | null>(null);
+  const form = draft ?? fromDto(baseline);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  // Chat edits can land after Next prefetched this route or in another tab.
+  // Never rebase an in-progress edit onto a change the user has not reviewed.
+  useEffect(() => {
+    if (draft) return;
+    let active = true;
+    const refresh = () => {
+      void getProfileAction().then(profile => {
+        if (active) setBaseline(profile);
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [draft]);
+
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({ ...(current ?? form), [key]: value }));
   };
 
   return (
@@ -49,17 +62,17 @@ export function IdentitySettings({
         event.preventDefault();
         setError(null);
         setSavedAt(null);
-        startTransition(() => {
-          void saveProfileAction(toInput(form))
-            .then((dto) => {
-              setForm(fromDto(dto));
+        startTransition(async () => {
+          try {
+            const { input, expected } = profileDiff(baseline, form);
+            if (Object.keys(input).length) {
+              setBaseline(await saveProfileAction(input, expected));
               setSavedAt(new Date().toLocaleTimeString());
-            })
-            .catch((cause: unknown) => {
-              setError(
-                cause instanceof Error ? cause.message : "Could not save.",
-              );
-            });
+            }
+            setDraft(null);
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Could not save. Reload and review your Profile.");
+          }
         });
       }}
     >

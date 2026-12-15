@@ -15,6 +15,26 @@ describe("offline-mutation-queue", () => {
     expect(isTempId("server-123")).toBe(false);
   });
 
+  it("retains the first reviewed Profile values across offline edits", () => {
+    const queued = enqueueCoalescedMutation([], {
+      kind: "profile:update",
+      payload: { displayName: "Riley" },
+      expected: { displayName: null },
+    });
+    const merged = enqueueCoalescedMutation(queued, {
+      kind: "profile:update",
+      payload: { displayName: "Sam", birthdate: null },
+      expected: { displayName: "Riley", birthdate: "2000-02-29" },
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.op).toEqual({
+      kind: "profile:update",
+      payload: { displayName: "Sam", birthdate: null },
+      expected: { displayName: null, birthdate: "2000-02-29" },
+    });
+    expect(isRetryableMutationError(new HttpError("Conflict", 409, null))).toBe(false);
+  });
+
   it("coalesces consecutive updates for the same entity", () => {
     let queue: readonly QueuedOfflineMutation[] = [];
     queue = enqueueCoalescedMutation(queue, {

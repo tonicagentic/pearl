@@ -53,12 +53,16 @@ const EVE_BUILTIN_TOOLS: readonly {
     description: "Search available connection tools.",
   },
   {
-    name: "file__save_memory",
-    description: "Save a memory item (file memory provider).",
+    name: "profile__save_memory",
+    description: "Save a durable preference.",
   },
   {
-    name: "file__remove_memory",
-    description: "Remove a memory item (file memory provider).",
+    name: "profile__remove_memory",
+    description: "Remove a saved preference by index.",
+  },
+  {
+    name: "profile__search_memory",
+    description: "Search scoped preferences and prior exchanges.",
   },
 ];
 

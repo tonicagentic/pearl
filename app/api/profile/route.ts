@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { ensureUserForPrincipal } from "@/lib/db/issues";
-import { getUserProfile, upsertUserProfile } from "@/lib/db/profile";
+import { getUserProfile, patchUserProfile, ProfileConflictError, upsertUserProfile } from "@/lib/db/profile";
 import { toProfileDto } from "@/lib/profile/serialize";
-import type { ProfileFormInput } from "@/lib/profile/validation";
+import { profilePatch, ProfileValidationError } from "@/lib/profile/validation";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -13,11 +13,11 @@ import { getSetupStatus } from "@/lib/setup";
  * on the web.
  */
 
-async function requireViewer() {
+async function requireViewer(request: Request) {
   const setupStatus = await getSetupStatus();
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
 
-  if (!viewer || setupStatus.storageMode !== "database") {
+  if (!viewer || viewer.isAnonymous || setupStatus.storageMode !== "database") {
     return null;
   }
 
@@ -29,38 +29,8 @@ async function requireViewer() {
   return viewer;
 }
 
-function stringOrNull(value: unknown): string | null | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (value === null) {
-    return null;
-  }
-  return typeof value === "string" ? value : undefined;
-}
-
-function bodyToInput(body: Record<string, unknown>): ProfileFormInput {
-  return {
-    displayName: stringOrNull(body.displayName),
-    birthdate: stringOrNull(body.birthdate),
-    nationality: stringOrNull(body.nationality),
-    height: stringOrNull(body.height),
-    eyeColor: stringOrNull(body.eyeColor),
-    hairColor: stringOrNull(body.hairColor),
-    skinTone: stringOrNull(body.skinTone),
-    weight: stringOrNull(body.weight),
-    build: stringOrNull(body.build),
-    gender: stringOrNull(body.gender),
-    measurements: stringOrNull(body.measurements),
-    healthNotes: stringOrNull(body.healthNotes),
-    primaryResidence: stringOrNull(body.primaryResidence),
-    additionalHomes: stringOrNull(body.additionalHomes),
-    planPreferences: stringOrNull(body.planPreferences),
-  };
-}
-
-export async function GET() {
-  const viewer = await requireViewer();
+export async function GET(request: Request) {
+  const viewer = await requireViewer(request);
 
   if (!viewer) {
     return NextResponse.json(
@@ -74,11 +44,11 @@ export async function GET() {
   return NextResponse.json({
     viewer: { id: viewer.id, name: viewer.name, email: viewer.email },
     profile,
-  });
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
 
   if (!viewer) {
     return NextResponse.json(
@@ -96,12 +66,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const row = await upsertUserProfile(viewer.id, bodyToInput(body));
-    return NextResponse.json({ profile: toProfileDto(row) });
+    const input = profilePatch(body);
+    const row = body.expected === undefined
+      ? await upsertUserProfile(viewer.id, input)
+      : await patchUserProfile(viewer.id, input, profilePatch(body.expected));
+    return NextResponse.json({ profile: toProfileDto(row) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed." },
-      { status: 400 },
-    );
+    if (error instanceof ProfileConflictError || error instanceof ProfileValidationError) {
+      return NextResponse.json({ error: error.message }, { status: error instanceof ProfileConflictError ? 409 : 400 });
+    }
+    return NextResponse.json({ error: "Could not save profile." }, { status: 500 });
   }
 }

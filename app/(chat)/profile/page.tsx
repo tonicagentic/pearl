@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { DownloadIcon, Loader2Icon } from "@/components/ui/icons";
 
-import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
-import { readProfileMemory } from "@/lib/memory/profile-document";
+import { listProfileMemory } from "@/lib/memory/profile-document";
+import MemoryImport from "./memory-import";
+import MemorySettings from "./memory-settings";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -11,11 +12,6 @@ export const metadata: Metadata = {
   title: "Profile",
 };
 
-/**
- * Shows the agent's memory document for the signed-in principal — the same
- * MEMORY.md eve's file memory recalls before every turn. Static shell with
- * the reader inside Suspense, same contract as the usage page.
- */
 export default function ProfilePage() {
   return (
     <ProfilePageFrame>
@@ -30,7 +26,7 @@ async function ResolvedProfile() {
   const setupStatus = await getSetupStatus();
   const viewer = await getServerViewer(setupStatus);
 
-  if (!viewer || setupStatus.authMode === "local-dev") {
+  if (!viewer || viewer.isAnonymous || setupStatus.authMode === "local-dev") {
     return (
       <ProfileCard
         title="Profile"
@@ -39,17 +35,13 @@ async function ResolvedProfile() {
     );
   }
 
-  const result = await readProfileMemory(setupStatus.authMode, viewer.id);
+  const result = await listProfileMemory(setupStatus.authMode, viewer.id).catch(() => null);
 
-  if (result.state === "unavailable") {
+  if (!result) {
     return (
       <ProfileCard
         title="Profile"
-        message={
-          result.reason === "no-storage"
-            ? "Agent memory needs durable storage to be configured."
-            : "The memory store could not be reached. Try again later."
-        }
+        message="The memory store could not be reached. Try again later."
       />
     );
   }
@@ -60,13 +52,8 @@ async function ResolvedProfile() {
         <div>
           <h1 className="text-lg font-semibold">Profile</h1>
           <p className="text-sm text-muted-foreground">
-            What your agent remembers about you. It reads this before every
-            conversation; ask it to remember or forget something to change this
-            page. Stored files live in the{" "}
-            <a className="underline" href="/library">
-              Library
-            </a>
-            .
+            Manage your name, birthday and home in <a className="underline" href="/settings/identity">Identity</a>.
+            Saved preferences and past conversations are separate.
           </p>
         </div>
         <a
@@ -79,17 +66,8 @@ async function ResolvedProfile() {
         </a>
       </header>
 
-      {result.state === "ok" ? (
-        <div className="rounded-lg border bg-card px-4 py-2">
-          <MarkdownContent text={result.content} className="text-sm" />
-        </div>
-      ) : (
-        <div className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
-          {result.reason === "no-matching-document"
-            ? "No memory saved for this account yet. Ask the agent to remember something and it will show up here."
-            : "No memories yet. Ask the agent to remember a preference and it will show up here."}
-        </div>
-      )}
+      <MemoryImport />
+      <MemorySettings entries={result.entries} historyEnabled={result.historyEnabled} version={result.version} />
     </>
   );
 }

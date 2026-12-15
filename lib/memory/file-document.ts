@@ -16,6 +16,17 @@ const ENTRY_PATTERN = /^(\d+): (.+)$/;
 export type MemoryEntry = {
   readonly index: number;
   readonly text: string;
+  readonly pinned?: boolean;
+  readonly source?: string;
+  readonly revision?: number;
+  readonly projectId?: string | null;
+  readonly subject?: string;
+  readonly evidence?: readonly { chatId: string; turnId: string }[];
+  readonly observedAt?: string;
+  readonly confirmedAt?: string;
+  readonly expiresAt?: string;
+  readonly supersedesRevision?: number;
+  readonly inferred?: boolean;
 };
 
 export type MemoryFile = {
@@ -24,10 +35,12 @@ export type MemoryFile = {
 };
 
 export type MemoryOp =
-  | { readonly type: "add"; readonly text: string }
-  | { readonly type: "update"; readonly index: number; readonly text: string }
-  | { readonly type: "remove"; readonly index: number }
-  | { readonly type: "clear" };
+  | { readonly type: "add"; readonly text: string; readonly pinned?: boolean; readonly source?: string }
+  | { readonly type: "update"; readonly index: number; readonly text: string; readonly expectedRevision?: number }
+  | { readonly type: "remove"; readonly index: number; readonly expectedRevision?: number; readonly expectedSource?: string }
+  | { readonly type: "pin"; readonly index: number; readonly pinned: boolean; readonly expectedRevision?: number }
+  | { readonly type: "history"; readonly enabled: boolean }
+  | { readonly type: "clear"; readonly expectedVersion?: number };
 
 export type MemoryNotice = "duplicate" | "missing";
 
@@ -131,6 +144,15 @@ export function applyMemoryOp(
   op: MemoryOp,
   limits: MemoryLimits = DEFAULT_LIMITS,
 ): MemoryMutation {
+  if (op.type === "history") return { file, changed: false };
+  if (op.type === "pin") {
+    const current = file.entries.find(entry => entry.index === op.index);
+    if (!current) return { file, changed: false, notice: "missing" };
+    return {
+      file: { ...file, entries: file.entries.map(entry => entry === current ? { ...entry, pinned: op.pinned } : entry) },
+      changed: current.pinned !== op.pinned,
+    };
+  }
   if (op.type === "remove") {
     const entries = file.entries.filter((entry) => entry.index !== op.index);
     if (entries.length === file.entries.length) {
@@ -166,7 +188,7 @@ export function applyMemoryOp(
     }
     const next: MemoryFile = {
       entries: file.entries.map((entry) =>
-        entry.index === op.index ? { index: entry.index, text } : entry,
+        entry.index === op.index ? { ...entry, text } : entry,
       ),
       lastAllocatedIndex: file.lastAllocatedIndex,
     };
@@ -179,7 +201,7 @@ export function applyMemoryOp(
   }
   const index = nextMemoryIndex(file.lastAllocatedIndex);
   const next: MemoryFile = {
-    entries: [...file.entries, { index, text }].sort(
+    entries: [...file.entries, { index, text, ...(op.pinned !== undefined && { pinned: op.pinned }) }].sort(
       (left, right) => left.index - right.index,
     ),
     lastAllocatedIndex: index,

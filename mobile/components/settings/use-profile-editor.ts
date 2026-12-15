@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { profileDiff } from "@/lib/profile/validation";
 import { useNetworkStatus } from "@/src/network-status";
 import { isRetryableMutationError, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { hasPendingCore } from "@/src/offline/actions";
@@ -20,7 +21,9 @@ export function useProfileEditor() {
   const client = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const query = useQuery({ queryKey: queryKeys.profile, queryFn: readProfile });
+  // Chat can update Profile between visits, inside the normal query stale time.
+  const query = useQuery({ queryKey: queryKeys.profile, queryFn: readProfile, staleTime: 0 });
+  const baseline = useRef<ProfileDto | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [savedHint, setSavedHint] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -28,19 +31,33 @@ export function useProfileEditor() {
     : offline ? "Reconnect to download your profile before editing."
     : query.isError ? queryErrorMessage(query.error, "Could not load profile.") : null;
 
-  const save = async (payload: ProfileFormInput, done: () => void) => {
+  const beginEdit = () => {
+    if (baseline.current === undefined) baseline.current = query.data;
+    setSavedHint(null);
+  };
+
+  const save = async (form: ProfileFormInput, done: () => void) => {
     if (saving || query.data === undefined) return;
     setSaving(true);
     setActionError(null);
     setSavedHint(null);
     const scope = currentStore();
     try {
+      const { input: payload, expected } = profileDiff(
+        baseline.current === undefined ? query.data : baseline.current, form,
+      );
+      if (!Object.keys(payload).length) {
+        baseline.current = undefined;
+        done();
+        return;
+      }
       if (!offline && !hasPendingCore("profile")) {
         try {
-          const dto = await saveProfile(payload);
+          const dto = await saveProfile(payload, expected);
           if (currentStore() !== scope) return;
           void client.cancelQueries({ queryKey: queryKeys.profile });
           client.setQueryData(queryKeys.profile, dto);
+          baseline.current = undefined;
           done();
           setSavedHint("Saved.");
           return;
@@ -50,12 +67,13 @@ export function useProfileEditor() {
       }
       if (!scope || currentStore() !== scope) throw new Error("Reconnect to save changes.");
       transaction(() => {
-        enqueueMutation({ kind: "profile:update", payload });
+        enqueueMutation({ kind: "profile:update", payload, expected });
         void client.cancelQueries({ queryKey: queryKeys.profile });
         client.setQueryData<ProfileDto | null>(queryKeys.profile, (current) => ({
           ...(current ?? emptyProfile), ...payload, updatedAt: new Date().toISOString(),
         }));
       });
+      baseline.current = undefined;
       done();
       setSavedHint("Saved on this device. Pending sync.");
     } catch (cause) {
@@ -65,5 +83,5 @@ export function useProfileEditor() {
     }
   };
 
-  return { query, saving, savedHint, setSavedHint, save, loadError, error: actionError ?? loadError };
+  return { query, saving, savedHint, beginEdit, save, loadError, error: actionError ?? loadError };
 }

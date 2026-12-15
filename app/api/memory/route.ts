@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { patchUserProfile } from "@/lib/db/profile";
+import { suggestProfile, validateItem } from "@/lib/memory/import-review";
 
 import {
   MemoryInputError,
@@ -13,15 +15,13 @@ import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
 /**
- * Long-term memory for the signed-in principal — the same indexed facts eve
- * recalls before every turn. GET lists them. POST mutates with an `op` of
- * add, update, remove, or clear.
+ * Settings lists all owned facts. Model context only contains a scoped subset.
  */
 
 async function requireScope(request: Request) {
   const setupStatus = await getSetupStatus();
   const viewer = await getServerViewer(setupStatus, request.headers);
-  if (!viewer) return null;
+  if (!viewer || viewer.isAnonymous) return null;
   return { authMode: setupStatus.authMode, userId: viewer.id };
 }
 
@@ -75,7 +75,24 @@ export async function POST(request: Request) {
 
   let op: MemoryOp;
   try {
-    op = parseOp(body);
+    if (body.op === "promote" && body.approved === true) {
+      const { entries } = await listProfileMemory(scope.authMode, scope.userId);
+      const entry = entries.find(e => e.index === body.index && e.source === "legacy");
+      const suggestion = entry && suggestProfile(entry.text);
+      if (!entry || !suggestion || entry.revision !== body.expectedRevision ||
+          typeof body.after !== "string" || !(body.before === null || typeof body.before === "string")) {
+        throw new MemoryInputError("Review this memory again before moving it to Profile.");
+      }
+      const { field } = suggestion;
+      if (body.before !== body.after) {
+        validateItem({ type: "profile", field, before: body.before, after: body.after, approved: true });
+      }
+      // A rejected or stale Profile patch leaves the original fact intact.
+      await patchUserProfile(scope.userId, { [field]: body.after }, { [field]: body.before });
+      op = { type: "remove", index: entry.index, expectedSource: "legacy", expectedRevision: entry.revision };
+    } else {
+      op = parseOp(body);
+    }
   } catch (error) {
     return failure(error);
   }
@@ -91,19 +108,27 @@ export async function POST(request: Request) {
 
 function parseOp(body: Record<string, unknown>): MemoryOp {
   const op = body.op;
-  if (op === "clear") return { type: "clear" };
-  if (op === "remove") return { type: "remove", index: readIndex(body.index) };
+  const { expectedRevision, pinned } = body;
+  if (expectedRevision !== undefined && (typeof expectedRevision !== "number" ||
+      !Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) throw new MemoryInputError("Invalid revision.");
+  if (pinned !== undefined && typeof pinned !== "boolean") throw new MemoryInputError("Invalid pin.");
+  if (op === "history" && typeof body.enabled === "boolean") return { type: "history", enabled: body.enabled };
+  if (op === "pin" && typeof pinned === "boolean") return { type: "pin", pinned, index: readIndex(body.index), expectedRevision };
+  if (op === "clear") {
+    return { type: "clear", expectedVersion: body.expectedVersion === undefined ? undefined : readIndex(body.expectedVersion) };
+  }
+  if (op === "remove") return { type: "remove", index: readIndex(body.index), expectedRevision };
   if (op === "add") {
     if (typeof body.text !== "string") {
       throw new MemoryInputError("Memory text is required.");
     }
-    return { type: "add", text: body.text };
+    return { type: "add", text: body.text, pinned };
   }
   if (op === "update") {
     if (typeof body.text !== "string") {
       throw new MemoryInputError("Memory text is required.");
     }
-    return { type: "update", index: readIndex(body.index), text: body.text };
+    return { type: "update", index: readIndex(body.index), text: body.text, expectedRevision };
   }
   throw new MemoryInputError("Unknown memory operation.");
 }

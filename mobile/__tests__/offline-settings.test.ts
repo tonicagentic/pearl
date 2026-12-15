@@ -1,4 +1,5 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
+import { recallCharacterCount } from "@/lib/memory/file-document";
 import { executeAction, queuedActions, replaceReference } from "@/src/offline/actions";
 import { attachEncryptedQueries, remapQueries } from "@/src/offline/query-cache";
 import { changeAgentConfig, configKey, syncAgentConfig } from "@/src/offline/agent-config";
@@ -6,7 +7,9 @@ import { agents, coder, memories, schedules, skills, syncSettings } from "@/src/
 import { queryKeys } from "@/src/query-client";
 import { putLocal } from "@/src/offline/store";
 import { createAutomationRequest, deleteAutomationRequest, fetchAutomations, updateAutomationRequest } from "@/src/automations-client";
-import { addMemory, clearMemories, fetchMemories, updateMemory } from "@/src/memory-client";
+import {
+  addMemory, clearMemories, fetchMemories, pinMemory, removeMemory, setHistoryEnabled, updateMemory,
+} from "@/src/memory-client";
 import { fetchFeed } from "@/src/feed-client";
 import { fetchProfile } from "@/src/profile-client";
 import { listChats } from "@/src/chats-client";
@@ -122,12 +125,144 @@ test("memory edits resolve server indexes by normalized text, never by array off
   await memories.write(client, { op: { type: "update", index: -1, text: "Tea last" }, previousText: "Tea first" });
   const server = { entries: [{ index: 42, text: "Tea first" }], recallCharacters: 1, recallLimit: 4000 };
   jest.mocked(addMemory).mockResolvedValueOnce(server);
-  jest.mocked(fetchMemories).mockResolvedValueOnce(server);
+  jest.mocked(fetchMemories).mockResolvedValueOnce({ ...server, entries: [{ ...server.entries[0], revision: 2 }] });
   jest.mocked(updateMemory).mockResolvedValueOnce({ ...server, entries: [{ index: 42, text: "Tea last" }] });
   await replay(client);
   expect(memories.cached(client)?.entries[0].text).toBe("Tea last");
   await replay(client);
-  expect(updateMemory).toHaveBeenCalledWith(42, "Tea last");
+  expect(updateMemory).toHaveBeenCalledWith(42, "Tea last", 2);
+});
+
+const saved = { index: 83, text: "Tea first", pinned: false, revision: 5, source: "manual" };
+const memory = { entries: [saved], historyEnabled: true, recallLimit: 4000, recallCharacters: 0 };
+
+test("large offline stores accept additions and corrections; only pins use recall space", async () => {
+  const client = hydrated();
+  const entries = Array.from({ length: 150 }, (_, i) => ({
+    index: i + 102, text: `${i}: ${"x".repeat(1000)}`,
+  }));
+  client.setQueryData(queryKeys.memories, { ...memory, entries: [saved, ...entries], historyEnabled: false });
+  const added = await memories.write(client, { op: { type: "add", text: "Coffee" } });
+  expect(added.entries).toHaveLength(152);
+  expect(added.recallCharacters).toBe(0);
+  const pinned = await memories.write(client, { op: { type: "pin", index: saved.index, pinned: true } });
+  expect(pinned.recallCharacters).toBe(recallCharacterCount([saved]));
+  const updated = await memories.write(client, { op: { type: "update", index: saved.index, text: "Tea only" } });
+  expect(updated).toMatchObject({
+    historyEnabled: false, recallCharacters: recallCharacterCount([{ ...saved, text: "Tea only" }]),
+  });
+  expect(updated.entries.find((entry) => entry.index === saved.index)).toEqual({
+    ...saved, text: "Tea only", pinned: true,
+  });
+  await expect(memories.write(client, { op: { type: "add", text: "x".repeat(2049) } })).rejects.toThrow("byte");
+  expect(queuedActions()).toHaveLength(3);
+});
+
+test("identity and secrets stay out of the offline facts queue", async () => {
+  const client = hydrated();
+  for (const text of ["My name is Example", "The password is a placeholder"]) {
+    await expect(memories.write(client, { op: { type: "add", text } })).rejects.toThrow("Personal profile");
+  }
+  expect(queuedActions()).toHaveLength(0);
+  expect(memories.cached(client)).toBeUndefined();
+});
+
+test("offline add, pin, edit and delete follow acknowledged revisions across restarts", async () => {
+  const client = hydrated();
+  await memories.write(client, { op: { type: "add", text: saved.text } });
+  await memories.write(client, { op: { type: "pin", index: -1, pinned: true } });
+  await memories.write(client, { op: { type: "update", index: -1, text: "Tea only" } });
+  await memories.write(client, { op: { type: "remove", index: -1 } });
+  const second = await memories.write(client, { op: { type: "add", text: "Coffee" } });
+  expect(second.entries[0].index).toBe(-2);
+  jest.mocked(addMemory).mockResolvedValueOnce(memory);
+  jest.mocked(pinMemory).mockResolvedValueOnce({ ...memory, entries: [{ ...saved, pinned: true, revision: 6 }] });
+  jest.mocked(updateMemory).mockResolvedValueOnce({
+    ...memory, entries: [{ ...saved, text: "Tea only", pinned: true, revision: 7 }],
+  });
+  jest.mocked(removeMemory).mockResolvedValueOnce({ ...memory, entries: [] });
+  await replay(client);
+  const restored = hydrated();
+  await replay(restored);
+  await replay(restored);
+  await replay(restored);
+  expect(pinMemory).toHaveBeenCalledWith(83, true, 5);
+  expect(updateMemory).toHaveBeenCalledWith(83, "Tea only", 6);
+  expect(removeMemory).toHaveBeenCalledWith(83, 7);
+  expect(fetchMemories).not.toHaveBeenCalled();
+  expect(memories.cached(restored)?.entries).toEqual(second.entries);
+});
+
+test("a duplicate add cannot redirect a queued deletion to another device's memory", async () => {
+  const client = hydrated();
+  await memories.write(client, { op: { type: "add", text: saved.text } });
+  await memories.write(client, { op: { type: "remove", index: -1 } });
+  jest.mocked(addMemory).mockResolvedValueOnce({ ...memory, notice: "duplicate" });
+  await replay(client);
+  await expect(replay(client)).rejects.toThrow("changed on another device");
+  expect(removeMemory).not.toHaveBeenCalled();
+});
+
+test("an editor opened before refresh cannot overwrite the newer cached revision", async () => {
+  const client = hydrated();
+  client.setQueryData(queryKeys.memories, memory);
+  await expect(memories.write(client, {
+    op: { type: "update", index: 83, text: "Tea only", expectedRevision: 4 },
+    previousText: saved.text,
+  })).rejects.toThrow("changed on another device");
+  expect(queuedActions()).toHaveLength(0);
+});
+
+test("retry acknowledges a lost pin response without applying the edit twice", async () => {
+  const client = hydrated();
+  client.setQueryData(queryKeys.memories, memory);
+  await memories.write(client, { op: { type: "pin", index: 83, pinned: true } });
+  putLocal("outbox", [{ ...queuedActions()[0], attempts: 2 }]);
+  const server = { ...memory, entries: [{ ...saved, revision: 6, pinned: true }] };
+  jest.mocked(fetchMemories).mockResolvedValueOnce(server);
+  await replay(client);
+  expect(pinMemory).not.toHaveBeenCalled();
+  expect(memories.cached(client)).toEqual(server);
+});
+
+test("offline history changes are independent of failed facts and skip obsolete opt-ins", async () => {
+  const client = hydrated();
+  client.setQueryData(queryKeys.memories, { ...memory, historyEnabled: false });
+  await memories.write(client, { op: { type: "pin", index: 83, pinned: true } });
+  await memories.write(client, { op: { type: "history", enabled: true } });
+  await memories.write(client, { op: { type: "history", enabled: false } });
+  const [pin, enable, disable] = queuedActions();
+  expect(pin.op).not.toMatchObject({ entity: "settings:memories:history" });
+  expect(disable.op).toMatchObject({ entity: "settings:memories:history" });
+  putLocal("outbox", [enable, disable, { ...pin, failure: { message: "Conflict" } }]);
+  jest.mocked(setHistoryEnabled).mockResolvedValueOnce({ ...memory, historyEnabled: false });
+  await replay(client);
+  await replay(client);
+  expect(setHistoryEnabled).toHaveBeenCalledTimes(1);
+  expect(setHistoryEnabled).toHaveBeenCalledWith(false);
+  expect(memories.cached(client)).toMatchObject({ historyEnabled: false, entries: [{ ...saved, pinned: true }] });
+});
+
+test.each([{ index: 84 }, { revision: 6 }, { pinned: true }])(
+  "clear refuses a changed memory even with identical text: %p", async (changed) => {
+    const client = hydrated();
+    client.setQueryData(queryKeys.memories, memory);
+    await memories.write(client, { op: { type: "clear" }, expected: memory.entries });
+    jest.mocked(fetchMemories).mockResolvedValueOnce({ ...memory, entries: [{ ...saved, ...changed }] });
+    await expect(replay(client)).rejects.toThrow("changed on another device");
+    expect(clearMemories).not.toHaveBeenCalled();
+  },
+);
+
+test("switching accounts during legacy preflight stops the write", async () => {
+  const client = hydrated();
+  client.setQueryData(queryKeys.memories, { ...memory, entries: [{ ...saved, revision: undefined }] });
+  await memories.write(client, { op: { type: "remove", index: 83 } });
+  jest.mocked(fetchMemories).mockResolvedValueOnce(memory);
+  const task = replay(client);
+  mockScope = {};
+  await expect(task).rejects.toThrow("Account changed.");
+  expect(removeMemory).not.toHaveBeenCalled();
 });
 
 test("a skill toggle survives an older create acknowledgement", async () => {

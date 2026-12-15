@@ -27,7 +27,9 @@ import {
   userSkill,
 } from "../db/schema.ts";
 import { buildWikiExport } from "../db/wiki.ts";
-import { readProfileMemory } from "../memory/profile-document.ts";
+import { loadProfileFacts } from "../memory/profile-document.ts";
+import { formatMemoryDocument } from "../memory/file-document.ts";
+import type { FactState } from "../memory/facts.ts";
 import type { AuthMode, Viewer } from "../chat/types.ts";
 
 export type ExportArchivePayload = {
@@ -39,6 +41,7 @@ export type ExportArchivePayload = {
   };
   readonly profile: Record<string, unknown> | null;
   readonly memoryMarkdown: string | null;
+  readonly memory?: FactState;
   readonly areas: readonly Record<string, unknown>[];
   readonly issues: readonly Record<string, unknown>[];
   readonly taskLists: readonly Record<string, unknown>[];
@@ -103,6 +106,9 @@ export function buildExportArchiveEntries(
     }),
   });
 
+  if (payload.memory) {
+    entries.push({ path: "account/memory.json", content: json(payload.memory) });
+  }
   if (payload.memoryMarkdown) {
     entries.push({
       path: "account/memory.md",
@@ -179,10 +185,7 @@ export async function exportUserAccountZip(
     activity,
   ] = await Promise.all([
     db.select().from(userProfile).where(eq(userProfile.userId, userId)).limit(1),
-    readProfileMemory(authMode, userId).catch(() => ({
-      state: "unavailable" as const,
-      reason: "error" as const,
-    })),
+    loadProfileFacts(authMode, userId),
     db.select().from(area).where(eq(area.userId, userId)),
     db.select().from(issue).where(eq(issue.userId, userId)).orderBy(desc(issue.createdAt)),
     db.select().from(taskList).where(eq(taskList.userId, userId)),
@@ -230,7 +233,8 @@ export async function exportUserAccountZip(
       email: viewer.email,
     },
     profile: decryptedProfile,
-    memoryMarkdown: memoryResult.state === "ok" ? memoryResult.content : null,
+    memoryMarkdown: formatMemoryDocument(memoryResult),
+    memory: memoryResult,
     areas,
     issues,
     taskLists,

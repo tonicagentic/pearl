@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Switch, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   NotebookPenIcon,
@@ -19,6 +19,7 @@ import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import type { MemoryEntry } from "@/src/memory-client";
 import { memories } from "@/src/offline/settings";
+import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { useNetworkStatus } from "@/src/network-status";
 import {
   DOMAIN_LIST_STALE_MS,
@@ -48,13 +49,13 @@ function confirm(
   });
 }
 
-/**
- * Mobile memory manager: the indexed facts Pearl recalls before every chat.
- * Mirrors the agent's file memory over `/api/memory`.
- */
 export function MemoryScreen() {
   const queryClient = useQueryClient();
   const { offline } = useNetworkStatus();
+  const { failures, pendingCount } = useOfflineSyncStatus();
+  const syncError = failures.find(({ op }) =>
+    op.kind === "registered" && op.action === `settings:${queryKeys.memories.join(":")}`,
+  )?.failure?.message;
   const memoriesQuery = useQuery({
     queryKey: queryKeys.memories,
     queryFn: memories.read,
@@ -64,14 +65,18 @@ export function MemoryScreen() {
   const [mutationError, setMutationError] = useState<string | null>(null);
   const error =
     mutationError ??
+    syncError ??
     (memoriesQuery.error
       ? queryErrorMessage(memoriesQuery.error, "Could not load memory.")
       : null);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const busy = saving !== null;
   const retrying = memoriesQuery.isRefetching;
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // Keep the revision from when the editor opened, not a later background refresh.
+  const [editingEntry, setEditingEntry] = useState<MemoryEntry | null>(null);
   const [editingText, setEditingText] = useState("");
+  const [visibleCount, setVisibleCount] = useState(30);
 
   const loadMemories = useCallback(async () => {
     setMutationError(null);
@@ -79,17 +84,22 @@ export function MemoryScreen() {
   }, [memoriesQuery]);
 
   const run = async (change: Parameters<typeof memories.write>[1]) => {
-    setBusy(true);
+    setSaving(change.op.type);
     setMutationError(null);
     try {
-      return await memories.write(queryClient, change);
+      const next = await memories.write(queryClient, change);
+      if (next.notice) {
+        setMutationError(next.notice === "duplicate" ? "That memory is already saved." : "That memory no longer exists.");
+        return null;
+      }
+      return next;
     } catch (cause) {
       setMutationError(
         cause instanceof Error ? cause.message : "Could not update memory.",
       );
       return null;
     } finally {
-      setBusy(false);
+      setSaving(null);
     }
   };
 
@@ -97,24 +107,27 @@ export function MemoryScreen() {
     const text = draft.trim();
     if (!text) return;
     const next = await run({ op: { type: "add", text } });
-    if (!next) return;
-    if (next.notice === "duplicate") {
-      setMutationError("That memory is already saved.");
-      return;
-    }
-    setDraft("");
+    if (next) setDraft("");
   };
 
-  const saveEdit = async (index: number) => {
+  const saveEdit = async () => {
+    if (!editingEntry) return;
     const next = await run({
-      op: { type: "update", index, text: editingText },
-      previousText: snapshot?.entries.find((entry) => entry.index === index)?.text,
+      op: { type: "update", index: editingEntry.index, text: editingText, expectedRevision: editingEntry.revision },
+      previousText: editingEntry.text,
+      previousPinned: !!editingEntry.pinned,
     });
     if (next) {
-      setEditingIndex(null);
+      setEditingEntry(null);
       setEditingText("");
     }
   };
+
+  const togglePin = (entry: MemoryEntry) => run({
+    op: { type: "pin", index: entry.index, pinned: !entry.pinned, expectedRevision: entry.revision },
+    previousText: entry.text,
+    previousPinned: !!entry.pinned,
+  });
 
   const forget = async (entry: MemoryEntry) => {
     const ok = await confirm(
@@ -123,48 +136,35 @@ export function MemoryScreen() {
       "Forget",
     );
     if (!ok) return;
-    const next = await run({ op: { type: "remove", index: entry.index }, previousText: entry.text });
-    if (next && editingIndex === entry.index) {
-      setEditingIndex(null);
-      setEditingText("");
-    }
+    await run({
+      op: { type: "remove", index: entry.index, expectedRevision: entry.revision },
+      previousText: entry.text,
+      previousPinned: !!entry.pinned,
+    });
   };
 
   const forgetAll = async () => {
     const ok = await confirm(
       "Forget all memories?",
-      "This removes every saved memory. It cannot be undone.",
+      "This permanently removes pinned and searchable memories. Your personal profile, chats and history recall setting stay unchanged.",
       "Forget all",
     );
     if (!ok) return;
-    const next = await run({ op: { type: "clear" }, expected: snapshot?.entries.map((entry) => entry.text) });
+    const next = await run({ op: { type: "clear" }, expected: snapshot?.entries });
     if (next) {
-      setEditingIndex(null);
+      setEditingEntry(null);
       setEditingText("");
     }
   };
 
   const entries = snapshot?.entries ?? [];
-  const recallLimit = snapshot?.recallLimit ?? 4000;
-  // Empty memory files still carry a boilerplate header on disk; display 0
-  // when there are no saved entries so the meter stays clean.
-  const displayChars =
-    entries.length === 0 ? 0 : (snapshot?.recallCharacters ?? 0);
-  const displayPercent =
-    entries.length === 0 || recallLimit <= 0
-      ? 0
-      : Math.min(100, Math.round((displayChars / recallLimit) * 100));
-  const barPercent =
-    entries.length === 0 ? 0 : Math.max(3, displayPercent);
-  const fillClass =
-    displayPercent >= 95
-      ? "bg-destructive"
-      : displayPercent >= 80
-        ? "bg-amber-500"
-        : "bg-foreground";
+  const groups = [
+    { title: "Pinned", pinned: true, rows: entries.filter((entry) => entry.pinned) },
+    { title: "Searchable", pinned: false, rows: entries.filter((entry) => !entry.pinned) },
+  ];
 
   return (
-    <SheetScaffold>
+    <SheetScaffold refreshing={retrying} onRefresh={() => void loadMemories()}>
       {error && snapshot !== null ? (
         <Text
           accessibilityRole="alert"
@@ -177,49 +177,37 @@ export function MemoryScreen() {
       ) : null}
 
       {snapshot !== null ? (
-        <SettingsCard>
-          <View className="gap-2.5 px-4 py-4">
-            <View className="flex-row items-baseline justify-between gap-3">
-              <Text variant="label" weight="semibold">
-                {entries.length === 1
-                  ? "1 memory"
-                  : `${entries.length} memories`}
-              </Text>
-              <Text
-                variant="secondary"
-                weight="semibold"
-                tone={displayPercent >= 95 ? "destructive" : "default"}
-                className="tabular-nums"
-              >
-                {`${displayPercent}% full`}
-              </Text>
-            </View>
-            <View className="h-2 w-full overflow-hidden rounded-full bg-muted">
-              {barPercent > 0 ? (
-                <View
-                  className={`h-full rounded-full ${fillClass}`}
-                  style={{ width: `${barPercent}%` }}
-                />
-              ) : null}
-            </View>
-            <View className="flex-row items-center justify-between gap-2">
-              <Text variant="caption" tone="muted" className="tabular-nums">
-                {`${displayChars.toLocaleString("en-US")} / ${recallLimit.toLocaleString("en-US")} chars`}
-              </Text>
-              <Text variant="caption" tone="muted">
-                Recalled before every chat
-              </Text>
-            </View>
-          </View>
-        </SettingsCard>
+        <Section footer="Pearl can use relevant past chats in replies. Turning this off keeps your chats and saved memories.">
+          <SettingsRow
+            label="Recall past chats"
+            trailing={
+              <Switch
+                accessibilityLabel="Recall past chats"
+                value={snapshot.historyEnabled ?? true}
+                disabled={busy}
+                onValueChange={(enabled) => void run({ op: { type: "history", enabled } })}
+              />
+            }
+          />
+        </Section>
       ) : null}
 
-      <Section title="Add memory">
+      {offline || (pendingCount > 0 && memories.pending()) ? (
+        <Text variant="secondary" tone="muted" className="px-1">
+          Changes take effect in chats after they sync.
+        </Text>
+      ) : null}
+
+      <Section
+        title="Add memory"
+        footer="Pearl searches saved memories when relevant and prioritizes pinned ones. Manage your name and birthday in Personal profile."
+      >
         <View className="px-4 pt-3.5 pb-3">
           <TextField
             variant="plain"
             multiline
             value={draft}
+            editable={!busy}
             onChangeText={(value) => {
               setDraft(value);
               if (mutationError) setMutationError(null);
@@ -248,7 +236,7 @@ export function MemoryScreen() {
             size="sm"
             variant="primary"
             label="Remember"
-            loading={busy && editingIndex === null}
+            loading={saving === "add"}
             loadingLabel="Saving…"
             disabled={busy || draft.trim().length === 0}
             onPress={() => void remember()}
@@ -285,16 +273,19 @@ export function MemoryScreen() {
               tone="muted"
               className="text-center"
             >
-              Tell Pearl your preferences in chat or add a fact above. Pearl
-              reads these before every conversation.
+              Tell Pearl your preferences in chat or add a fact above.
             </Text>
           </View>
         </SettingsCard>
       ) : (
-        <Section title="Saved">
-          {entries.map((entry, idx) => {
-            const editing = editingIndex === entry.index;
-            return (
+        groups.map(({ title, pinned, rows }) => rows.length > 0 ? (
+          <Section key={title} title={`${title} · ${rows.length}`}>
+            {pinned && snapshot.recallLimit > 0 ? (
+              <Text variant="caption" tone="muted" className="px-4 pt-3 tabular-nums">
+                {`${snapshot.recallCharacters.toLocaleString()} / ${snapshot.recallLimit.toLocaleString()} characters for pinned recall`}
+              </Text>
+            ) : null}
+            {rows.slice(0, visibleCount).map((entry, idx) => (
               <View key={entry.index}>
                 {idx > 0 ? (
                   <View
@@ -302,13 +293,14 @@ export function MemoryScreen() {
                     style={{ height: StyleSheet.hairlineWidth }}
                   />
                 ) : null}
-                {editing ? (
+                {editingEntry?.index === entry.index ? (
                   <View className="gap-3 px-4 py-3.5">
                     <TextField
                       variant="plain"
                       multiline
                       autoFocus
                       value={editingText}
+                      editable={!busy}
                       onChangeText={setEditingText}
                       style={{
                         minHeight: 52,
@@ -325,7 +317,7 @@ export function MemoryScreen() {
                         label="Cancel"
                         disabled={busy}
                         onPress={() => {
-                          setEditingIndex(null);
+                          setEditingEntry(null);
                           setEditingText("");
                         }}
                       />
@@ -333,10 +325,10 @@ export function MemoryScreen() {
                         size="sm"
                         variant="primary"
                         label="Save"
-                        loading={busy}
+                        loading={saving === "update"}
                         loadingLabel="Saving…"
                         disabled={busy || editingText.trim().length === 0}
-                        onPress={() => void saveEdit(entry.index)}
+                        onPress={() => void saveEdit()}
                       />
                     </View>
                   </View>
@@ -346,6 +338,14 @@ export function MemoryScreen() {
                       {entry.text}
                     </Text>
                     <View className="flex-row items-center gap-1 pt-0.5">
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        label={entry.pinned ? "Unpin" : "Pin"}
+                        accessibilityLabel={entry.pinned ? "Unpin memory" : "Pin memory"}
+                        disabled={busy}
+                        onPress={() => void togglePin(entry)}
+                      />
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Edit memory"
@@ -353,7 +353,7 @@ export function MemoryScreen() {
                         hitSlop={6}
                         onPress={() => {
                           setMutationError(null);
-                          setEditingIndex(entry.index);
+                          setEditingEntry(entry);
                           setEditingText(entry.text);
                         }}
                         className="size-8 items-center justify-center rounded-full active:bg-muted"
@@ -380,9 +380,16 @@ export function MemoryScreen() {
                   </View>
                 )}
               </View>
-            );
-          })}
-        </Section>
+            ))}
+            {rows.length > visibleCount ? (
+              <Button
+                variant="ghost"
+                label="Show more"
+                onPress={() => setVisibleCount((count) => count + 30)}
+              />
+            ) : null}
+          </Section>
+        ) : null)
       )}
 
       {entries.length > 1 ? (
@@ -391,7 +398,7 @@ export function MemoryScreen() {
             icon={<Icon as={Trash2Icon} className="size-5 text-destructive" />}
             label="Forget all memories"
             labelDestructive
-            onPress={() => void forgetAll()}
+            onPress={busy ? undefined : () => void forgetAll()}
           />
         </SettingsCard>
       ) : null}

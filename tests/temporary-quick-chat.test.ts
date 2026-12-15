@@ -21,8 +21,10 @@ test("temporary quick turns use live context and meter usage without writing his
     export const createChat = () => { effects.push("create"); return { id: "saved" }; };
     export const saveQuickTurnsForUser = () => effects.push("save");
     export const maybeUpgradeChatTitle = () => effects.push("title");
-    export const listProfileMemory = () => { effects.push("memory"); return { entries: [] }; };
-    export const createLocalChatTools = () => ({ add_memory: {}, start_eve_session: {}, list_projects: {} });
+    export const loadProfileFacts = () => { effects.push("memory"); return { entries: [] }; };
+    export const getProfileForPrincipal = async () => { effects.push("profile"); return { profile: { displayName: "Robin" } }; };
+    export const searchChatEvidence = async () => { effects.push("history"); return []; };
+    export const createLocalChatTools = () => ({ get_profile: {}, add_memory: {}, start_eve_session: {}, list_projects: {} });
     export let input;
     export const runQuickPathTurn = args => {
       input = args;
@@ -31,6 +33,7 @@ test("temporary quick turns use live context and meter usage without writing his
   `)}`;
   const mocked = new Set([
     "next/server", "@/agent/model-router", "@/agent/model-selection", "@/lib/chat/generate-title",
+    "@/agent/lib/user-profile", "@/lib/memory/chat-recall",
     "@/lib/chat/local-chat-tools", "@/lib/chat/quick-path-runner", "@/lib/billing/ledger",
     "@/lib/db/queries", "@/lib/memory/profile-document", "@/lib/rate-limit", "@/lib/session", "@/lib/setup",
   ]);
@@ -67,5 +70,6 @@ test("temporary quick turns use live context and meter usage without writing his
   await Promise.all(state.pending.splice(0).map((fn: () => Promise<void>) => fn()));
   assert.equal(saved.outcome, "answered");
   assert.equal(saved.chatId, "saved");
-  assert.deepEqual(state.effects, ["create", "memory", "save", "title"]);
+  assert.deepEqual(state.effects, ["create", "memory", "profile", "save", "title"]);
+  assert.match(state.input.memories[0], /Robin/);
 });

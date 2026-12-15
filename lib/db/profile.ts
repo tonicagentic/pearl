@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import {
   decryptNullableUserField,
@@ -9,7 +9,10 @@ import {
 import { db } from "@/lib/db/client";
 import { userProfile, type UserProfile } from "@/lib/db/schema";
 import {
-  normalizeProfileInput,
+  PROFILE_FIELDS,
+  ProfileValidationError,
+  profilePatch,
+  type ProfileField,
   type ProfileFormInput,
 } from "@/lib/profile/validation";
 
@@ -20,107 +23,88 @@ function decryptProfileRow(row: UserProfile, dataKey: Buffer | null): UserProfil
   };
 }
 
-export async function getUserProfile(
-  userId: string,
-): Promise<UserProfile | null> {
+async function readStoredProfile(userId: string) {
   const [row] = await db
     .select()
     .from(userProfile)
     .where(eq(userProfile.userId, userId))
     .limit(1);
-  if (!row) return null;
-  const dataKey = await getUserDataKeyIfPresent(userId);
-  return decryptProfileRow(row, dataKey);
+  return row ?? null;
 }
 
-const PROFILE_INPUT_KEYS = [
-  "displayName",
-  "birthdate",
-  "nationality",
-  "height",
-  "eyeColor",
-  "hairColor",
-  "skinTone",
-  "weight",
-  "build",
-  "gender",
-  "measurements",
-  "healthNotes",
-  "primaryResidence",
-  "additionalHomes",
-  "planPreferences",
-] as const satisfies readonly (keyof ProfileFormInput)[];
-
-function rowToInput(row: UserProfile): ProfileFormInput {
-  return {
-    displayName: row.displayName,
-    birthdate: row.birthdate,
-    nationality: row.nationality,
-    height: row.height,
-    eyeColor: row.eyeColor,
-    hairColor: row.hairColor,
-    skinTone: row.skinTone,
-    weight: row.weight,
-    build: row.build,
-    gender: row.gender,
-    measurements: row.measurements,
-    healthNotes: row.healthNotes,
-    primaryResidence: row.primaryResidence,
-    additionalHomes: row.additionalHomes,
-    planPreferences: row.planPreferences,
-  };
+export async function getUserProfile(userId: string): Promise<UserProfile | null> {
+  const row = await readStoredProfile(userId);
+  if (!row || row.healthNotes === null) return row;
+  return decryptProfileRow(row, await getUserDataKeyIfPresent(userId));
 }
 
-/** Absent keys keep the stored value. Explicit null clears a field. */
-function mergeProfileInput(
-  base: ProfileFormInput,
-  patch: ProfileFormInput,
-): ProfileFormInput {
-  const next: {
-    -readonly [K in keyof ProfileFormInput]: ProfileFormInput[K];
-  } = { ...base };
-  for (const key of PROFILE_INPUT_KEYS) {
-    if (patch[key] !== undefined) {
-      next[key] = patch[key];
-    }
+export class ProfileConflictError extends Error {
+  constructor() {
+    super("Profile changed. Reload and review the change before saving again.");
   }
-  return next;
 }
 
+/** Legacy Settings clients have no baseline; still guard the read-to-write gap. */
 export async function upsertUserProfile(
   userId: string,
   input: ProfileFormInput,
 ): Promise<UserProfile> {
-  const existing = await getUserProfile(userId);
-  const normalized = normalizeProfileInput(
-    mergeProfileInput(existing ? rowToInput(existing) : {}, input),
-  );
-  const dataKey = await getOrCreateUserDataKey(userId);
-  const stored = {
-    ...normalized,
-    healthNotes: encryptNullableUserField(normalized.healthNotes, dataKey),
-  };
-  const now = new Date();
+  return writeProfile(userId, input);
+}
 
-  const [row] = await db
-    .insert(userProfile)
-    .values({
-      userId,
-      ...stored,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: userProfile.userId,
-      set: {
-        ...stored,
-        updatedAt: now,
-      },
-    })
-    .returning();
+/** Compare every supplied field to the caller's reviewed value, including null. */
+export async function patchUserProfile(
+  userId: string,
+  input: ProfileFormInput,
+  expected: ProfileFormInput,
+): Promise<UserProfile> {
+  if (!expected || typeof expected !== "object") throw new ProfileConflictError();
+  return writeProfile(userId, input, expected);
+}
 
-  if (!row) {
-    throw new Error("Could not save profile.");
+async function writeProfile(
+  userId: string,
+  input: ProfileFormInput,
+  expected?: ProfileFormInput,
+): Promise<UserProfile> {
+  const patch = profilePatch(input);
+  const fields = PROFILE_FIELDS.filter(key => patch[key] !== undefined);
+  if (!fields.length) throw new ProfileValidationError("No profile fields supplied.");
+  if (expected && fields.some(key => !Object.hasOwn(expected, key) || expected[key] === undefined)) {
+    throw new ProfileConflictError();
   }
-  return decryptProfileRow(row, dataKey);
+
+  const stored = await readStoredProfile(userId);
+  let dataKey = stored?.healthNotes ? await getUserDataKeyIfPresent(userId) : null;
+  const current = stored && decryptProfileRow(stored, dataKey);
+  if (expected && fields.some(key => (current?.[key] ?? null) !== expected[key])) {
+    throw new ProfileConflictError();
+  }
+  const changes: Partial<Record<ProfileField, string | null>> = {};
+  for (const field of fields) {
+    const value = patch[field] ?? null;
+    if ((current?.[field] ?? null) === value) continue;
+    if (field === "healthNotes" && value !== null) {
+      dataKey ??= await getOrCreateUserDataKey(userId);
+      if (!dataKey) throw new Error("Profile encryption is not configured.");
+    }
+    changes[field] = field === "healthNotes" ? encryptNullableUserField(value, dataKey) : value;
+  }
+  if (current && !Object.keys(changes).length) return current;
+
+  // Compare the original ciphertext, not a fresh randomized encryption. Guard
+  // unchanged supplied fields too; a reviewed multi-field patch is all or none.
+  const matches = and(...fields.map(field => {
+    const prior = stored?.[field];
+    return prior == null ? isNull(userProfile[field]) : eq(userProfile[field], prior);
+  }));
+  const set = { ...changes, updatedAt: new Date() };
+  const [row] = stored
+    ? await db.update(userProfile).set(set)
+        .where(and(eq(userProfile.userId, userId), matches)).returning()
+    : await db.insert(userProfile).values({ userId, ...set })
+        .onConflictDoUpdate({ target: userProfile.userId, set, setWhere: matches }).returning();
+  if (!row) throw new ProfileConflictError();
+  // A concurrent edit to an unrelated field may have added health notes.
+  return decryptProfileRow(row, dataKey ?? (row.healthNotes ? await getUserDataKeyIfPresent(userId) : null));
 }

@@ -4,7 +4,10 @@ import {
   DEFAULT_AGENT_MARK_ACCENT, DEFAULT_AGENT_MARK_BROWS, DEFAULT_AGENT_MARK_GAZE,
   DEFAULT_AGENT_MARK_SHAPE, DEFAULT_AGENT_MARK_TALK,
 } from "../../../lib/custom-agents/mark";
-import { applyMemoryOp, recallCharacterCount, type MemoryOp } from "../../../lib/memory/file-document";
+import {
+  applyMemoryOp, MEMORY_RECALL_CHARACTER_LIMIT, normalizeMemoryText, recallCharacterCount, type MemoryOp,
+} from "../../../lib/memory/file-document";
+import { privateFact } from "../../../lib/memory/facts";
 import {
   createAutomationRequest, deleteAutomationRequest, fetchAutomations,
   updateAutomationRequest, type AutomationDto, type AutomationWriteBody,
@@ -26,8 +29,8 @@ import {
 } from "../custom-agents-client";
 import { fetchFeed } from "../feed-client";
 import {
-  addMemory, clearMemories, fetchMemories, removeMemory, updateMemory,
-  type MemorySnapshot,
+  addMemory, clearMemories, fetchMemories, pinMemory, removeMemory, setHistoryEnabled,
+  updateMemory, type MemoryEntry, type MemorySnapshot,
 } from "../memory-client";
 import { isTempId } from "../offline-mutation-queue";
 import { fetchProfile } from "../profile-client";
@@ -36,7 +39,7 @@ import {
   createSkillRequest, deleteSkillRequest, fetchSkills, setSkillEnabledRequest,
   updateSkillRequest, type SkillDto, type SkillFormInput, type SkillsPayload,
 } from "../skills-client";
-import { hasPendingCore } from "./actions";
+import { hasPendingAction, hasPendingCore } from "./actions";
 import { syncAgentConfig } from "./agent-config";
 import { reconcileHistory } from "./history";
 import { currentStore } from "./store";
@@ -203,55 +206,166 @@ export const agents = manualResource<readonly CustomAgentDto[], AgentChange, Cus
   remap: remapRow,
 });
 
-// The server's monotonic indexes survive removals but are not predictable for
-// local adds. Negative indexes are local only; resolve against the exact text
-// acknowledged by the preceding write, never a guessed server index.
-type MemoryChange = { op: MemoryOp; previousText?: string; expected?: string[] };
+// Keep receipts in the encrypted optimistic snapshot until the queue drains.
+// A follow-up edit uses the exact index and revision acknowledged by our own
+// preceding write, even across a restart. Never rebind by text on a later GET.
+type MemoryReceipt = Pick<MemoryEntry, "index" | "revision">;
+type LocalMemory = MemorySnapshot & {
+  lastLocalIndex?: number;
+  receipts?: Record<number, MemoryReceipt>;
+};
+type MemoryChange = {
+  op: MemoryOp;
+  id?: "history";
+  previousText?: string;
+  previousPinned?: boolean;
+  expected?: MemoryEntry[] | string[]; // Older outboxes captured only text.
+  localIndex?: number;
+};
+const memoryEntity = `settings:${queryKeys.memories.join(":")}`;
 
-export const memories = manualResource<MemorySnapshot, MemoryChange, MemorySnapshot>({
+function memoryConflict(): never {
+  throw new Error("Memories changed on another device. Review them before trying again.");
+}
+
+function checkClear(entries: MemoryEntry[], expected: MemoryChange["expected"], receipts?: LocalMemory["receipts"]) {
+  if (!expected || entries.length !== expected.length) memoryConflict();
+  const byIndex = new Map(entries.map((entry) => [entry.index, entry]));
+  for (const before of expected) {
+    if (typeof before === "string") memoryConflict();
+    const { index, revision } = receipts?.[before.index] ?? before;
+    const now = byIndex.get(index);
+    if (!now || now.text !== before.text || !!now.pinned !== !!before.pinned ||
+        (revision !== undefined && now.revision !== revision)) memoryConflict();
+  }
+}
+
+const memoryResource = manualResource<LocalMemory, MemoryChange, MemorySnapshot>({
   key: queryKeys.memories,
   load: fetchMemories,
-  optimistic(current, { op }) {
+  optimistic(current, { op, localIndex }) {
     const entries = current?.entries ?? [];
+    const base = {
+      entries,
+      lastLocalIndex: localIndex ?? current?.lastLocalIndex,
+      receipts: current?.receipts,
+      historyEnabled: current?.historyEnabled,
+      recallLimit: current?.recallLimit ?? MEMORY_RECALL_CHARACTER_LIMIT,
+    };
+    if (op.type === "history") {
+      return { ...base, historyEnabled: op.enabled, recallCharacters: current?.recallCharacters ?? 0 };
+    }
     const { file, notice } = applyMemoryOp({
-      entries, lastAllocatedIndex: Math.max(-1, ...entries.map((entry) => entry.index)),
-    }, op);
+      entries, lastAllocatedIndex: entries.reduce((max, entry) => Math.max(max, entry.index), -1),
+    }, op, { recallCharacters: Infinity, documentBytes: Infinity });
     if (notice) throw new Error(notice === "duplicate" ? "That memory is already saved." : "Memory not found.");
     const next = file.entries.map((entry) =>
-      op.type === "add" && entry.index === file.lastAllocatedIndex
-        ? { ...entry, index: Math.min(0, ...entries.map((item) => item.index)) - 1 }
+      localIndex !== undefined && entry.index === file.lastAllocatedIndex
+        ? { ...entry, index: localIndex }
         : entry,
     );
-    return { entries: next, recallCharacters: recallCharacterCount(next), recallLimit: current?.recallLimit ?? 4000 };
+    const pinned = next.filter((entry) => entry.pinned);
+    const recallCharacters = pinned.length ? recallCharacterCount(pinned) : 0;
+    return { ...base, entries: next, recallCharacters };
   },
-  async request({ op, previousText, expected }, pending) {
+  async request({ op, previousText, previousPinned, expected }, pending, retry) {
     const scope = currentStore();
-    if (op.type === "add") return addMemory(op.text);
-    if (op.type === "clear") {
-      if (pending) {
-        const { entries } = await fetchMemories();
-        if (scope !== currentStore()) throw new Error("Account changed.");
-        if (entries.some((entry) => !expected?.includes(entry.text))) {
-          throw new Error("Memories changed on another device. Review them before clearing.");
-        }
-      }
-      return clearMemories();
-    }
-    let index = op.index;
-    if (index < 0) {
+    async function refresh() {
       const server = await fetchMemories();
       if (scope !== currentStore()) throw new Error("Account changed.");
-      const found = server.entries.find((entry) => entry.text === previousText);
+      return server;
+    }
+    if (op.type === "add") return addMemory(op.text, op.pinned);
+    if (op.type === "history") {
+      // Don't briefly opt in if the user changed their mind before reconnecting.
+      if (op.enabled && pending?.historyEnabled === false) return pending;
+      return setHistoryEnabled(op.enabled);
+    }
+    if (op.type === "clear") {
+      const server = await refresh();
+      if (!server.entries.length) return server;
+      checkClear(server.entries, expected, pending?.receipts);
+      return clearMemories(server.version);
+    }
+    const receipt = pending?.receipts?.[op.index];
+    const index = receipt?.index ?? op.index;
+    if (index < 0) memoryConflict();
+    let revision = receipt?.revision ?? op.expectedRevision;
+    // Legacy caches have no token. Verify their original contents, then use
+    // the server's token for the race between the read and the write.
+    if (revision === undefined || retry) {
+      const server = await refresh();
+      const found = server.entries.find((entry) => entry.index === index);
       if (!found) {
         if (op.type === "remove") return server;
-        throw new Error("That memory changed before it could sync.");
+        memoryConflict();
       }
-      index = found.index;
+      const applied = (op.type === "update" && found.text === normalizeMemoryText(op.text) &&
+        !!found.pinned === !!previousPinned) ||
+        (op.type === "pin" && !!found.pinned === op.pinned && found.text === previousText);
+      if (retry && applied && (revision === undefined || found.revision === revision + 1)) return server;
+      if (found.text !== previousText || !!found.pinned !== !!previousPinned ||
+          (revision !== undefined && revision !== found.revision)) memoryConflict();
+      revision = found.revision;
     }
-    return op.type === "remove" ? removeMemory(index) : updateMemory(index, op.text);
+    if (op.type === "remove") return removeMemory(index, revision);
+    if (op.type === "pin") return pinMemory(index, op.pinned, revision);
+    return updateMemory(index, op.text, revision);
   },
-  reconcile: (current, _, result, latest) => latest || !current ? result : current,
+  reconcile(current, { op, localIndex }, result, latest) {
+    // A failed fact edit must not block a history opt-out. Each queue owns
+    // only its part of the snapshot while the other queue is pending.
+    if (!current) return result;
+    if (op.type === "history") {
+      if (!latest) return current;
+      return hasPendingAction(memoryEntity) ? { ...current, historyEnabled: result.historyEnabled } : result;
+    }
+    if (latest) {
+      return hasPendingAction(`${memoryEntity}:history`) ? { ...result, historyEnabled: current.historyEnabled } : result;
+    }
+    if (op.type === "clear" || op.type === "remove" || result.notice) return current;
+    const key = op.type === "add" ? localIndex : op.index;
+    if (key === undefined) return current;
+    const index = current.receipts?.[key]?.index ?? key;
+    const text = op.type === "add" ? normalizeMemoryText(op.text) : undefined;
+    const saved = result.entry ?? (text === undefined
+      ? result.entries.find((entry) => entry.index === index)
+      : result.entries.find((entry) => entry.text === text && !entry.projectId));
+    if (!saved) return current;
+    const receipt = { index: saved.index, revision: saved.revision };
+    return { ...current, receipts: { ...current.receipts, [key]: receipt } };
+  },
 });
+
+export const memories = {
+  ...memoryResource,
+  async write(client: QueryClient, change: MemoryChange) {
+    const current = memoryResource.cached(client);
+    const { op } = change;
+    if ((op.type === "add" || op.type === "update") && privateFact(normalizeMemoryText(op.text))) {
+      throw new Error("Use Personal profile for identity details. Don’t save sensitive information or secrets in memory.");
+    }
+    if (op.type === "add") {
+      const last = current?.lastLocalIndex ?? current?.entries.reduce((min, entry) => Math.min(min, entry.index), 0) ?? 0;
+      return memoryResource.write(client, { op, localIndex: last - 1 });
+    }
+    if (op.type === "history") return memoryResource.write(client, { op, id: "history" });
+    if (op.type === "clear") {
+      const expected = change.expected ?? current?.entries;
+      if (current) checkClear(current.entries, expected);
+      return memoryResource.write(client, { op, expected });
+    }
+    const entry = current?.entries.find((item) => item.index === op.index);
+    if (!entry || (op.expectedRevision !== undefined && op.expectedRevision !== entry.revision) ||
+        (change.previousText !== undefined && change.previousText !== entry.text) ||
+        (change.previousPinned !== undefined && change.previousPinned !== !!entry.pinned)) memoryConflict();
+    return memoryResource.write(client, {
+      op: { ...op, expectedRevision: entry.revision },
+      previousText: entry.text,
+      previousPinned: !!entry.pinned,
+    });
+  },
+};
 
 export function readProfile({ client }: { client: QueryClient }) {
   const cached = client.getQueryData<Awaited<ReturnType<typeof fetchProfile>>>(queryKeys.profile);

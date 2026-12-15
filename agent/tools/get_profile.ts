@@ -1,6 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
-import { getProfileForPrincipal } from "#lib/user-profile.js";
+import { PROFILE_FIELDS } from "@/lib/profile/validation";
+import { getProfileForPrincipal, profileOwner } from "../lib/user-profile.ts";
 
 /**
  * Read the signed-in user's structured identity profile.
@@ -11,26 +12,25 @@ import { getProfileForPrincipal } from "#lib/user-profile.js";
  * `ctx.session.auth.current`. Empty / missing profile returns `found: false`.
  */
 export default defineTool({
+  availableInSubagents: false,
   description:
-    "Load this user's structured profile (name, birthdate/age, nationality, " +
-    "physical features, clothing sizes, health notes, home, and plan " +
-    "preferences such as travel and planning horizon). Call when fit, " +
-    "sizing, shopping, travel, planning, health, or home context matters. " +
-    "Returns found:false when nothing is saved yet.",
-  async execute(_input, ctx) {
+    "Read only the relevant Profile fields for this user (default displayName). " +
+    "Use ageYears for age; request birthdate and healthNotes only when specifically needed. " +
+    "Missing fields are empty. Current Profile overrides old chats and memory.",
+  inputSchema: z.object({
+    fields: z.array(z.enum([...PROFILE_FIELDS, "ageYears"])).min(1).max(PROFILE_FIELDS.length + 1).optional(),
+  }).strict(),
+  async execute({ fields }, ctx) {
     try {
-      const result = await getProfileForPrincipal(ctx.session.auth.current);
+      const owner = await profileOwner(ctx, ctx.messages);
+      if (!owner) return { success: false, error: "Profile is unavailable in this chat." };
+      const result = await getProfileForPrincipal(owner, fields);
       return {
         success: true as const,
         ...result,
       };
-    } catch (error) {
-      return {
-        success: false as const,
-        error:
-          error instanceof Error ? error.message : "Could not load profile.",
-      };
+    } catch {
+      return { success: false, error: "Could not load profile." };
     }
   },
-  inputSchema: z.object({}),
 });

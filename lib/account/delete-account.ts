@@ -5,6 +5,7 @@ import { revokeAppleTokensForUser } from "@/lib/auth/apple-tokens";
 import { getBillingAccount } from "@/lib/billing/accounts";
 import { getStripe } from "@/lib/billing/stripe";
 import { deletePrivateBlobs } from "@/lib/blob/private";
+import { deleteLegacyMemory } from "@/lib/memory/profile-document";
 import {
   CONNECTION_IDS,
   connectionConfiguration,
@@ -362,5 +363,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
     }
   }
 
+  // The old store uses separate Blob credentials. Don't report a complete
+  // deletion if the copy outside the Postgres cascade could not be removed.
+  await deleteLegacyMemory(userId);
   await db.delete(user).where(eq(user.id, userId));
 }

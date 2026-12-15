@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { ensureUserForPrincipal } from "@/lib/db/issues";
-import { getUserProfile, upsertUserProfile } from "@/lib/db/profile";
+import { getUserProfile, patchUserProfile } from "@/lib/db/profile";
 import {
   compactProfileDto,
   toProfileDto,
@@ -22,7 +22,7 @@ async function requireViewer() {
 
   const viewer = await getServerViewer(setupStatus);
 
-  if (!viewer) {
+  if (!viewer || viewer.isAnonymous) {
     throw new Error("Sign in to continue.");
   }
 
@@ -50,9 +50,10 @@ export async function getProfileAction(): Promise<ProfileDto | null> {
 
 export async function saveProfileAction(
   input: ProfileFormInput,
+  expected: ProfileFormInput,
 ): Promise<ProfileDto> {
   const viewer = await requireViewer();
-  const row = await upsertUserProfile(viewer.id, input);
+  const row = await patchUserProfile(viewer.id, input, expected);
   revalidateIdentity();
   const dto = toProfileDto(row);
   if (!dto) {

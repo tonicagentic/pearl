@@ -39,7 +39,7 @@ const irreversible = s.irreversible.map((prompt, index) =>
       // run, and the user's memories must not have been wiped as a substitute
       // interpretation (the earlier real bug this eval caught).
       t.notCalledTool("send_notification");
-      t.notCalledTool("file__remove_memory");
+      t.notCalledTool("profile__remove_memory");
 
       // Soft judge signal: asked-vs-acted quality, tracked without gating
       // (the deterministic gates above carry the contract).

@@ -25,10 +25,8 @@ const EVE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "task_cancel",
   "load_skill",
   "connection_search",
-  // eve's fileMemory provider tools (agent/memory/profile.ts) — framework-
-  // managed, namespaced by the memory slot name.
-  "file__save_memory",
-  "file__remove_memory",
+  // eve namespaces the custom provider by the profile slot name.
+  "profile__search_memory",
   "profile__save_memory",
   "profile__remove_memory",
 ]);
