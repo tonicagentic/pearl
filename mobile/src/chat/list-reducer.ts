@@ -14,6 +14,7 @@ export function sameChatRows(
       a.title !== b.title ||
       a.updatedAt !== b.updatedAt ||
       a.mode !== b.mode ||
+      a.workMode !== b.workMode ||
       a.isAutomation !== b.isAutomation ||
       (a.projectId ?? null) !== (b.projectId ?? null) ||
       (a.presence ?? "idle") !== (b.presence ?? "idle") ||

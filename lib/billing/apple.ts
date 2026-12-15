@@ -13,16 +13,18 @@ import { and, eq, sql } from "drizzle-orm";
 
 import {
   INCLUDED_USAGE_CENTS,
+  canUseAppleSandbox,
+  canVerifyAppleSandbox,
   getAppleAppAppleId,
   getAppleIapBundleId,
   getAppleIapSubscriptionId,
   getAppleUsagePackCredits,
-  isAppleIapConfigured,
 } from "@/lib/billing/config";
 import {
   findBillingAccountByAppleOriginal,
   getBillingAccount,
   getUserBillingFlags,
+  hasActivePlan,
   upsertBillingAccount,
 } from "@/lib/billing/accounts";
 import { db } from "@/lib/db/client";
@@ -80,17 +82,9 @@ function unsignedJwsPayload(jws: string): Record<string, unknown> | null {
   }
 }
 
-function isSandboxAllowedInCurrentEnv(): boolean {
-  const isProd =
-    process.env.VERCEL_ENV === "production" ||
-    process.env.NODE_ENV === "production";
-  if (!isProd) return true;
-  return process.env.APPLE_IAP_ALLOW_SANDBOX?.trim() === "1";
-}
-
 /** Prefer the environment named in the JWS, then the other signed environment. */
 function verifierEnvironments(jws: string): Environment[] {
-  const allowSandbox = isSandboxAllowedInCurrentEnv();
+  const allowSandbox = canVerifyAppleSandbox();
   const payload = unsignedJwsPayload(jws);
   const data =
     payload?.data && typeof payload.data === "object"
@@ -216,11 +210,9 @@ export async function applyAppleSubscription(input: {
   if (!isSubscriptionProduct(productId)) {
     throw new Error(`Unknown Apple subscription product: ${productId}`);
   }
-  if (
-    transaction.environment === Environment.SANDBOX &&
-    !isSandboxAllowedInCurrentEnv()
-  ) {
-    throw new Error("Sandbox Apple subscriptions are not accepted in production.");
+  const sandbox = transaction.environment === Environment.SANDBOX;
+  if (sandbox && !canUseAppleSandbox(userId)) {
+    throw new Error("TestFlight purchases are not enabled for this Pearl account.");
   }
 
   const flags = await getUserBillingFlags(userId);
@@ -236,6 +228,18 @@ export async function applyAppleSubscription(input: {
 
   const revoked = transaction.revocationDate != null;
   const expires = msToDate(transaction.expiresDate);
+  const existing = await getBillingAccount(userId);
+  const wasSandbox = existing?.appleEnvironment === Environment.SANDBOX;
+  if (sandbox && existing && !wasSandbox) {
+    throw new Error("A TestFlight subscription cannot replace a live billing account.");
+  }
+  if (sandbox && !expires) {
+    throw new Error("TestFlight subscription is missing its expiration date.");
+  }
+  if (sandbox && existing?.periodEnd && expires && expires < existing.periodEnd) {
+    return { status: existing.status };
+  }
+  const switchingToLive = wasSandbox && !sandbox;
   const now = new Date();
   const active =
     !revoked && (expires == null || expires.getTime() > now.getTime());
@@ -251,7 +255,6 @@ export async function applyAppleSubscription(input: {
     });
   }
 
-  const existing = await getBillingAccount(userId);
   await upsertBillingAccount({
     userId,
     stripeCustomerId: existing?.stripeCustomerId ?? null,
@@ -260,7 +263,7 @@ export async function applyAppleSubscription(input: {
     periodStart: msToDate(transaction.purchaseDate) ?? existing?.periodStart,
     periodEnd: expires ?? existing?.periodEnd,
     metronomeCustomerId: existing?.metronomeCustomerId ?? null,
-    usageCapCents: existing?.usageCapCents ?? INCLUDED_USAGE_CENTS,
+    usageCapCents: switchingToLive ? INCLUDED_USAGE_CENTS : existing?.usageCapCents ?? INCLUDED_USAGE_CENTS,
     paymentProvider: "apple",
     appleOriginalTransactionId: originalTransactionId,
     appleProductId: productId,
@@ -268,7 +271,7 @@ export async function applyAppleSubscription(input: {
       typeof transaction.environment === "string"
         ? String(transaction.environment)
         : null,
-    prepaidCreditCents: existing?.prepaidCreditCents,
+    prepaidCreditCents: switchingToLive ? 0 : undefined,
   });
 
   return { status };
@@ -290,9 +293,9 @@ export async function applyAppleConsumable(input: {
 
   if (
     transaction.environment === Environment.SANDBOX &&
-    !isSandboxAllowedInCurrentEnv()
+    !canUseAppleSandbox(userId)
   ) {
-    throw new Error("Sandbox Apple usage packs are not accepted in production.");
+    throw new Error("TestFlight purchases are not enabled for this Pearl account.");
   }
 
   if (transaction.revocationDate != null) {
@@ -313,7 +316,11 @@ export async function applyAppleConsumable(input: {
   if (!account || account.paymentProvider !== "apple") {
     throw new Error("Subscribe with Apple before buying usage credits.");
   }
-  if (!["active", "trialing"].includes(account.status)) {
+  if ((account.appleEnvironment === Environment.SANDBOX) !==
+      (transaction.environment === Environment.SANDBOX)) {
+    throw new Error("Usage packs must match the subscription’s App Store environment.");
+  }
+  if (!hasActivePlan(account)) {
     throw new Error("Apple subscription is not active.");
   }
 
@@ -337,12 +344,17 @@ export async function applyAppleConsumable(input: {
       prepaidCreditCents: sql`${billingAccount.prepaidCreditCents} + ${creditCents}`,
       updatedAt: new Date(),
     })
-    .where(eq(billingAccount.userId, userId))
+    .where(and(
+      eq(billingAccount.userId, userId),
+      eq(billingAccount.paymentProvider, "apple"),
+      sql`${billingAccount.appleEnvironment} IS NOT DISTINCT FROM ${account.appleEnvironment}`,
+    ))
     .returning({ prepaidCreditCents: billingAccount.prepaidCreditCents });
 
+  if (!updated) throw new Error("The subscription changed during purchase.");
   return {
     creditCents,
-    prepaidCreditCents: updated?.prepaidCreditCents ?? account.prepaidCreditCents + creditCents,
+    prepaidCreditCents: updated.prepaidCreditCents,
   };
 }
 
@@ -355,9 +367,6 @@ export async function applyVerifiedAppleTransaction(input: {
   readonly creditCents?: number;
   readonly prepaidCreditCents?: number;
 }> {
-  if (!isAppleIapConfigured() && getAppleAppAppleId() == null) {
-    // Verifier can still check JWS with root certs; API key is for Server API.
-  }
   const transaction = await verifyAppleTransactionJws(input.signedTransaction);
   const productId = transaction.productId;
   if (!productId) {
@@ -424,6 +433,13 @@ export async function handleAppleNotification(
     );
     return;
   }
+
+  // Ignore sandbox notifications after tester removal, a newer renewal or
+  // a move to real billing. The signed transaction determines the environment.
+  const sandbox = transaction.environment === Environment.SANDBOX;
+  if (sandbox !== (account.appleEnvironment === Environment.SANDBOX)) return;
+  if (sandbox && (!canUseAppleSandbox(account.userId) ||
+      (transaction.expiresDate ?? 0) < (account.periodEnd?.getTime() ?? 0))) return;
 
   const type = notification.notificationType;
 

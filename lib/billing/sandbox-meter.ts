@@ -1,4 +1,4 @@
-import { eq, lt } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 
 import { recordUsage, sandboxCostCents } from "@/lib/billing/ledger";
 import { db, isDatabaseConfigured } from "@/lib/db/client";
@@ -10,6 +10,7 @@ const SANDBOX_OPEN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 type OpenEntry = {
   readonly userId: string;
   readonly openedAt: number;
+  readonly billableUntil?: Date;
   readonly vcpus: number;
   readonly label: string;
 };
@@ -23,14 +24,16 @@ function keyFor(sandboxId: string): string {
 
 /**
  * Call when a billable sandbox becomes active. Idempotent per sandboxId.
- * Dual-writes memory + Postgres so stop works across instances.
+ * Named VMs can resume under the same ID on another worker. Use the durable
+ * row as the sole source of truth for those lifetimes.
  */
-export function noteSandboxOpened(input: {
+export async function noteSandboxOpened(input: {
   readonly sandboxId: string;
   readonly userId: string;
   readonly vcpus?: number;
   readonly label?: string;
-}): void {
+  readonly billableUntil?: Date;
+}): Promise<void> {
   if (!input.sandboxId || !input.userId) {
     return;
   }
@@ -41,12 +44,14 @@ export function noteSandboxOpened(input: {
   const entry: OpenEntry = {
     userId: input.userId,
     openedAt: Date.now(),
+    billableUntil: input.billableUntil,
     vcpus: input.vcpus ?? 2,
     label: input.label ?? "sandbox",
   };
-  openByKey.set(key, entry);
+  if (!input.billableUntil || !isDatabaseConfigured()) openByKey.set(key, entry);
 
-  void persistOpen(key, entry).catch((error) => {
+  await persistOpen(key, entry).catch((error) => {
+    if (input.billableUntil) throw error;
     console.error("[billing/sandbox-meter] persist open", error);
   });
 }
@@ -59,6 +64,7 @@ async function persistOpen(sandboxId: string, entry: OpenEntry): Promise<void> {
       sandboxId,
       userId: entry.userId,
       openedAt: new Date(entry.openedAt),
+      billableUntil: entry.billableUntil,
       vcpus: entry.vcpus,
       label: entry.label,
     })
@@ -70,13 +76,15 @@ async function persistOpen(sandboxId: string, entry: OpenEntry): Promise<void> {
  */
 export async function noteSandboxStopped(input: {
   readonly sandboxId: string;
+  readonly expectedOpenedAt?: Date;
 }): Promise<void> {
   const key = keyFor(input.sandboxId);
   let entry = openByKey.get(key) ?? null;
+  if (entry && input.expectedOpenedAt && entry.openedAt !== input.expectedOpenedAt.getTime()) return;
   openByKey.delete(key);
 
   if (!entry) {
-    entry = await loadPersistedOpen(key);
+    entry = await loadPersistedOpen(key, input.expectedOpenedAt);
   } else {
     await deletePersistedOpen(key);
   }
@@ -85,7 +93,9 @@ export async function noteSandboxStopped(input: {
     return;
   }
 
-  const durationMs = Math.max(0, Date.now() - entry.openedAt);
+  // Resume and reconciliation may run hours after the VM timed out.
+  const end = Math.min(Date.now(), entry.billableUntil?.getTime() ?? Infinity);
+  const durationMs = Math.max(0, end - entry.openedAt);
   const costCents = sandboxCostCents({
     vcpus: entry.vcpus,
     durationMs,
@@ -113,20 +123,22 @@ export async function noteSandboxStopped(input: {
   }
 }
 
-async function loadPersistedOpen(sandboxId: string): Promise<OpenEntry | null> {
+async function loadPersistedOpen(sandboxId: string, expectedOpenedAt?: Date): Promise<OpenEntry | null> {
   if (!isDatabaseConfigured()) return null;
   try {
-    const rows = await db
-      .select()
-      .from(sandboxOpen)
-      .where(eq(sandboxOpen.sandboxId, sandboxId))
-      .limit(1);
-    const row = rows[0];
+    // Claim only the lifetime observed by the reconciler, never a new one
+    // that resumed under the same name while the cron job was running.
+    const [row] = await db.delete(sandboxOpen)
+      .where(and(
+        eq(sandboxOpen.sandboxId, sandboxId),
+        expectedOpenedAt ? eq(sandboxOpen.openedAt, expectedOpenedAt) : undefined,
+      ))
+      .returning();
     if (!row) return null;
-    await db.delete(sandboxOpen).where(eq(sandboxOpen.sandboxId, sandboxId));
     return {
       userId: row.userId,
       openedAt: row.openedAt.getTime(),
+      billableUntil: row.billableUntil ?? undefined,
       vcpus: row.vcpus,
       label: row.label,
     };
@@ -156,14 +168,14 @@ export async function reconcileAgedOpenSandboxes(
 
   const cutoff = new Date(Date.now() - maxAgeMs);
   const aged = await db
-    .select({ sandboxId: sandboxOpen.sandboxId })
+    .select({ sandboxId: sandboxOpen.sandboxId, openedAt: sandboxOpen.openedAt })
     .from(sandboxOpen)
     .where(lt(sandboxOpen.openedAt, cutoff));
 
   let closed = 0;
   for (const row of aged) {
     try {
-      await noteSandboxStopped({ sandboxId: row.sandboxId });
+      await noteSandboxStopped({ sandboxId: row.sandboxId, expectedOpenedAt: row.openedAt });
       closed += 1;
     } catch (error) {
       console.error(

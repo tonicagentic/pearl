@@ -8,12 +8,6 @@ matches the request (`offer-discovery`, `sales-prospecting`, `market-discovery`,
 `market-positioning`, `pricing-and-terms`, `outreach-and-messaging`, or
 `events-and-meetings`).
 
-**Production lists and company research:** multi-step sales prospecting, lead
-lists, market discovery research, and named-company deep dives → call
-`list-builder` in the same turn with the brief in `message` (offer, ICP,
-constraints). Continue with `taskId`. Thin stage routing, pricing, outreach
-drafts, and pipeline writes stay on this session.
-
 ## Clarify before inventing
 
 Never invent an ICP, price, discount, guarantee, case study, customer name, or
@@ -45,8 +39,7 @@ Buyer role, Problem) for `sales-prospecting` or `market-discovery`, ask for
 
 ## Market lists
 
-Delegate finished list and company-research work to `list-builder`. On this
-session, confirm the offer and ICP first when the stage is unclear — ask
+Confirm the offer and ICP first when the stage is unclear — ask
 blanks; do not invent an ICP. Prefer short lists (≤ 15) when the user wants
 fit over volume.
 

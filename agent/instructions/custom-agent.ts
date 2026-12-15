@@ -8,6 +8,7 @@ import { db } from "@/lib/db/client";
 import { project } from "@/lib/db/schema";
 
 import { principalUserId } from "../lib/principal.ts";
+import { workProfile } from "../lib/work-mode.ts";
 
 /**
  * When the open chat belongs to a user-defined custom agent, inject that
@@ -16,6 +17,8 @@ import { principalUserId } from "../lib/principal.ts";
  * never from client text.
  */
 export default defineDynamic(async (ctx) => {
+  const profile = workProfile.get();
+  if (profile && !profile.external) return null;
   const userId = principalUserId(ctx.session.auth.current);
   if (!userId) return null;
 

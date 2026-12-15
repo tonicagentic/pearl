@@ -23,6 +23,11 @@ export function AgentChatRouteSync({
         detail,
       }),
     );
+    // A later visit must wait for its own detail, not hydrate the original
+    // (possibly pre-PATCH) mode from a previous mount of the same chat.
+    return () => {
+      if (target.__eveChatRouteSync === detail) delete target.__eveChatRouteSync;
+    };
   }, [activeChat, chatId]);
 
   return null;

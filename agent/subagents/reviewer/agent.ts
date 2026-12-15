@@ -28,6 +28,7 @@ import {
  * @see The review rubric and verdict contract in this folder's `instructions.md`.
  */
 export default defineAgent({
+  tool: "deferred",
   // Same checkpoint batching as the root (docs: checkpoint-optimization-plan.md).
   experimental: WORKFLOW_BATCHING,
   description:

@@ -479,6 +479,31 @@ export function watchFromEasBuildOutput(
   };
 }
 
+/** A single tool output, whether emitted by the root or a followed child. */
+export function watchFromToolOutput(
+  name: string,
+  output: unknown,
+  input?: unknown,
+): WatchSnapshot | null {
+  const args = isRecord(input) ? input : undefined;
+  if (isDeployVercelTool(name)) {
+    const target =
+      asString(args?.target) ??
+      asString(args?.environment) ??
+      asString(args?.deploymentTarget);
+    return bareToolName(name) === "create_deployment"
+      ? watchFromCreateDeploymentOutput(output, { target })
+      : watchFromDeployVercelOutput(output, { target });
+  }
+  if (isEasBuildRunTool(name)) {
+    return watchFromEasBuildOutput(output, {
+      platform: asString(args?.platform),
+      profile: asString(args?.profile) ?? asString(args?.buildProfile),
+    });
+  }
+  return null;
+}
+
 type ChildMessagePart = {
   readonly type?: string;
   readonly name?: string;
@@ -510,30 +535,12 @@ export function extractWatchHandles(input: {
     const parts = messages[i]?.parts ?? [];
     for (let j = parts.length - 1; j >= 0; j -= 1) {
       const part = parts[j];
-      if (part?.type !== "tool" || !part.name) continue;
-      const name = part.name;
-      const args = isRecord(part.input) ? part.input : undefined;
-
-      if (!vercel && isDeployVercelTool(name) && part.output !== undefined) {
-        const bare = bareToolName(name);
-        const target = args
-          ? (asString(args.target) ??
-            asString(args.environment) ??
-            asString(args.deploymentTarget))
-          : null;
-        vercel =
-          bare === "create_deployment"
-            ? watchFromCreateDeploymentOutput(part.output, { target })
-            : watchFromDeployVercelOutput(part.output, { target });
-      }
-      if (!eas && isEasBuildRunTool(name) && part.output !== undefined) {
-        eas = watchFromEasBuildOutput(part.output, {
-          platform: args ? asString(args.platform) : null,
-          profile: args
-            ? (asString(args.profile) ?? asString(args.buildProfile))
-            : null,
-        });
-      }
+      if (part?.type !== "tool" || !part.name || part.output === undefined) continue;
+      if (vercel && isDeployVercelTool(part.name)) continue;
+      if (eas && isEasBuildRunTool(part.name)) continue;
+      const watch = watchFromToolOutput(part.name, part.output, part.input);
+      if (watch?.provider === "vercel") vercel = watch;
+      if (watch?.provider === "eas") eas = watch;
       if (vercel && eas) {
         return { vercel, eas };
       }

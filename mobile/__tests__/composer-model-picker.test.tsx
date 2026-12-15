@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 
 import { ComposerModelPicker } from "@/components/chat/model-picker";
+import { setRemoteAgentSelection } from "@/src/remote-agent-selection";
 import {
   DEFAULT_MODEL_KEY,
   getModelSelection,
@@ -10,6 +11,10 @@ import {
 
 const mockPresent = jest.fn();
 const mockDismiss = jest.fn();
+const mockSelect = jest.fn(async () => {});
+jest.mock("@/src/chat/context-hooks", () => ({
+  useActiveChat: () => ({ activeWorkMode: "auto", setActiveWorkMode: mockSelect }),
+}));
 
 jest.mock("@expo/ui/community/bottom-sheet", () => {
   const actualReact = jest.requireActual<typeof import("react")>("react");
@@ -78,6 +83,28 @@ beforeEach(async () => {
 });
 
 describe("ComposerModelPicker", () => {
+  it("changes work mode independently of the model", async () => {
+    await render(<ComposerModelPicker />);
+    await fireEvent.press(screen.getByRole("button", { name: "Work mode: Auto" }));
+    expect(screen.getByRole("radio", { name: "Auto", checked: true })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Research" }));
+    expect(mockSelect).toHaveBeenCalledWith("researcher");
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
+    expect(getModelSelection()).toBe(DEFAULT_MODEL_KEY);
+  });
+
+  it("keeps model selection available without work modes for connected agents", async () => {
+    setRemoteAgentSelection("agent");
+    try {
+      const { unmount } = await render(<ComposerModelPicker />);
+      expect(screen.queryByText("Work mode")).toBeNull();
+      expect(screen.getByText("GPT 6.3 Astra")).toBeTruthy();
+      await unmount();
+    } finally {
+      setRemoteAgentSelection(null);
+    }
+  });
+
   it("defaults to GPT 6.2 Sol and switches between Auto, GPT 6.2 Sol, GPT 6.3 Astra, and Gemini 4 Neon High", async () => {
     await render(<ComposerModelPicker />);
 

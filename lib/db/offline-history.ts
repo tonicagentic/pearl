@@ -30,6 +30,7 @@ export async function historyPage(
     updatedAt: chat.updatedAt,
     projectId: chat.projectId,
     builtinSpecialistKey: chat.builtinSpecialistKey,
+    workMode: chat.workMode,
     customAgentId: chat.customAgentId,
     kind: chat.kind,
     // Qualify the outer id explicitly. Drizzle drops column qualifiers from

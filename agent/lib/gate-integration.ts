@@ -1,8 +1,10 @@
 import type { AgentIntegrationId } from "@/lib/custom-agents/integrations";
 
 import { customAgentAllowsIntegration } from "./custom-agent-integrations.ts";
+import { workProfile } from "./work-mode.ts";
 
 type DynamicCtx = {
+  readonly turn?: { readonly id: string } | null;
   readonly session: {
     readonly id: string;
     readonly auth: { readonly current: unknown };
@@ -23,9 +25,17 @@ export async function integrationAllowed(
   ctx: DynamicCtx,
   connectionId: AgentIntegrationId,
 ): Promise<boolean> {
+  // Before the first model request, or inside a child without a root
+  // profile, use the legacy resolver. Never cache authorization by message count.
+  if (ctx.turn) {
+    const profile = workProfile.get();
+    if (profile?.turnId === ctx.turn.id && (!profile.external || profile.integrations)) {
+      return profile.integrations === null || profile.integrations.includes(connectionId);
+    }
+  }
   const messages = await ctx.messages();
   return ctx.memo(
-    ["custom-agent-integration", ctx.session.id, connectionId, messages.length],
+    ["custom-agent-integration", ctx.session.id, connectionId, ctx.turn?.id],
     () =>
       customAgentAllowsIntegration({
         auth: ctx.session.auth.current as {

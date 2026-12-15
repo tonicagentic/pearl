@@ -26,15 +26,17 @@ import {
   markLocalChatRead,
   saveLocalChatSession,
   saveLocalChatSnapshot,
+  setLocalChatWorkMode,
   skipLocalChatAuthorization,
 } from "@/lib/chat/local-store";
 import type { StorageMode } from "@/lib/chat/types";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
+import { isWorkMode, normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 
-type PrepareChatResult =
+export type PrepareChatResult =
   | {
       allowed: true;
-      chat: { id: string; title: string; projectId: string | null };
+      chat: { id: string; title: string; projectId: string | null; workMode: WorkMode };
     }
   | { allowed: false; message: string; retryAfter: number };
 
@@ -44,11 +46,14 @@ export async function prepareClientChat(input: {
   message?: string;
   projectId?: string | null;
   builtinSpecialistKey?: string | null;
+  workMode?: WorkMode;
   session?: ClientSessionState;
   requestId: string;
   kind?: "chat" | "job";
 }): Promise<PrepareChatResult> {
-  const body = JSON.stringify(input);
+  // Existing chats may have been changed on another device. Only an explicit
+  // PATCH may replace their mode; preparation reads it back for this turn.
+  const body = JSON.stringify(input.chatId ? { ...input, workMode: undefined } : input);
   return persistWithRetry(async () => {
     const response = await fetch("/api/chats/prepare", {
       method: "POST",
@@ -60,8 +65,12 @@ export async function prepareClientChat(input: {
       | { error: string }
       | null;
     if (result && typeof result === "object" && "allowed" in result) {
-      if (result.allowed === false || (response.ok && result.allowed && result.chat?.id)) {
-        return result;
+      if (result.allowed === false) return result;
+      if (response.ok && result.allowed && result.chat?.id) {
+        return {
+          ...result,
+          chat: { ...result.chat, workMode: normalizeWorkMode(result.chat.workMode) },
+        };
       }
     }
     throw Object.assign(
@@ -101,11 +110,34 @@ export async function createClientChat(
   input?: {
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
+    readonly workMode?: WorkMode;
   },
 ) {
   return storageMode === "browser"
-    ? createLocalChat(input?.pendingUserMessage)
+    ? createLocalChat(input?.pendingUserMessage, input?.workMode)
     : createChatAction(input);
+}
+
+export async function setClientChatWorkMode(
+  storageMode: StorageMode,
+  chatId: string,
+  workMode: WorkMode,
+): Promise<WorkMode> {
+  if (storageMode === "browser") {
+    setLocalChatWorkMode(chatId, workMode);
+    return workMode;
+  }
+
+  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ workMode }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !isWorkMode(result?.workMode)) {
+    throw new Error("Could not save work mode. Try again.");
+  }
+  return result.workMode;
 }
 
 export async function deleteClientChat(storageMode: StorageMode, chatId: string) {

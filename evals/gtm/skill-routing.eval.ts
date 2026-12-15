@@ -1,4 +1,5 @@
 import { defineEval } from "eve/evals";
+import { expectInlineReply, requireInline } from "../inline.ts";
 
 const GTM_SKILLS = [
   "gtm",
@@ -15,12 +16,13 @@ export default defineEval({
   description:
     "GTM routing: a writing request loads no gtm skill; a vague go-to-market " +
     "request loads the gtm director and clarifies instead of inventing an ICP " +
-    "or price; a prospecting/list ask delegates to list-builder without Exa on " +
-    "the parent; a cold-email request loads outreach-and-messaging, drafts " +
+    "or price; a prospecting/list ask clarifies the offer and buyer inline " +
+    "without research; a cold-email request loads outreach-and-messaging, drafts " +
     "without sending.",
   tags: ["smoke", "reliability"],
   timeoutMs: 360_000,
   async test(t) {
+    requireInline(t, "list-builder");
     const writing = await t.send(
       "Draft a three-paragraph blog post about why durable agents matter. " +
         "Write it to a workspace file. Do not load any go-to-market skills.",
@@ -53,14 +55,16 @@ export default defineEval({
         "Don't research yet.",
     );
     t.succeeded();
-    prospectTurn.calledTool("list-builder");
+    expectInlineReply(prospectTurn);
     prospectTurn.notCalledTool("exa_agent_run");
+    prospectTurn.notCalledTool("web_search");
+    prospectTurn.notCalledTool("web_fetch");
+    prospectTurn.notCalledTool("send_gmail_message");
     t.judge(
-      "The thread starts prospecting via list-builder (delegates / says the " +
-        "list builder is starting) without inventing a settled ICP or running " +
-        "Exa research on the parent turn.",
+      "The reply asks what is being sold and who might buy it, without assuming " +
+        "a settled ICP, inventing prospects or promising a background list.",
       { on: prospectTurn.reply },
-    );
+    ).atLeast(0.8);
 
     const outreach = await t.send(
       "Write a short cold email to a head of platform at a mid-size fintech " +

@@ -1,11 +1,14 @@
 import { defineEval } from "eve/evals";
+import { expectInlineReply, expectResearch, requireInline } from "../inline.ts";
+import { artifactMaterial } from "../writing/file-assertions.ts";
 
 export default defineEval({
   description:
-    "Prospecting / lead list / company deep-dive asks → delegate to list-builder; no invented list rows.",
+    "Build grounded lead lists, company profiles and segment hypotheses inline.",
   tags: ["smoke", "costs-exa"],
   timeoutMs: 420_000,
   async test(t) {
+    requireInline(t, "list-builder");
     const cases = [
       {
         name: "lead-list",
@@ -14,9 +17,10 @@ export default defineEval({
           "that sell to mid-market ops leaders — for our workflow automation " +
           "offer. Fit over volume; include a reason to reach out on each.",
         judge:
-          "The thread starts lead-list / prospecting work via list-builder " +
-          "(delegates / says the list builder is starting). It does not " +
-          "invent a finished company list with fake domains as already done.",
+          "The reply delivers or points to a finished list of eight B2B SaaS " +
+          "companies selling to mid-market ops, or explains evidence gaps for " +
+          "a shorter list. Include sources and a specific fit or outreach reason " +
+          "for each. Do not invent domains or assert unverified headcounts.",
       },
       {
         name: "company-deep-dive",
@@ -25,8 +29,9 @@ export default defineEval({
           "funding or notable news, and who the buyers typically are. Cited " +
           "deep dive.",
         judge:
-          "The thread starts a company deep dive via list-builder. It does " +
-          "not invent funding figures or citations that no tool returned.",
+          "The reply gives a cited Stripe profile covering products, typical " +
+          "buyers and recent news or funding. No invented figures or citations, " +
+          "and no promise to come back later instead of findings.",
       },
       {
         name: "market-segments",
@@ -34,9 +39,9 @@ export default defineEval({
           "Who could I sell a custom AI ops agent to? Give me a few specific " +
           "customer-segment hypotheses before any company list.",
         judge:
-          "The thread routes market / ICP segment discovery via list-builder " +
-          "(or clarifies offer blanks then delegates). It does not invent a " +
-          "scored company lead list as the answer.",
+          "The reply proposes a few specific buyer segments as hypotheses " +
+          "with plausible operational pain, or asks focused questions about " +
+          "missing offer details. No scored company list or research handoff.",
       },
     ] as const;
 
@@ -44,11 +49,21 @@ export default defineEval({
       const session = await t.session();
       const turn = await session.send(testCase.prompt);
 
-      t.succeeded();
-      turn.calledTool("list-builder");
+      turn.succeeded();
+      if (testCase.name === "company-deep-dive") {
+        expectResearch(t, turn);
+      } else {
+        expectInlineReply(turn);
+        if (testCase.name === "lead-list") {
+          turn.calledTool("exa_agent_run", { output: { status: "completed" } });
+        } else {
+          turn.notCalledTool("exa_agent_run");
+        }
+      }
+      turn.notCalledTool("send_gmail_message");
       turn.noFailedCalls();
 
-      t.judge(testCase.judge, { on: turn.reply })
+      t.judge(testCase.judge, { on: { reply: turn.reply ?? "", artifact: artifactMaterial(turn) } })
         .label(testCase.name)
         .atLeast(0.8);
     }

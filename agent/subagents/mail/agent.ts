@@ -14,15 +14,10 @@ import {
  * delegates unread / triage / archive work here and continues with taskId.
  */
 export default defineAgent({
+  tool: "deferred",
   experimental: WORKFLOW_BATCHING,
   description:
-    "Triage and manage the user's Gmail across every connected account: " +
-    "summarize unread, cluster noise, propose archive/mark-read batches, " +
-    "apply saved rules, and draft replies. Delegate for inbox cleanup, " +
-    "unread counts, 'what needs a reply', and multi-account mail work. " +
-    "One-off lookups of a single known thread can stay on the root Gmail " +
-    "connection. The child does not see this conversation — pass accounts, " +
-    "goals, and constraints in the message.",
+    "Independent background Gmail triage. Pass accounts, goal and constraints. Use direct mail tools for interactive work.",
   model: process.env.AGENT_MODEL_OVERRIDE?.trim() || DEFAULT_MODEL,
   reasoning: DEFAULT_MODEL_REASONING,
 });

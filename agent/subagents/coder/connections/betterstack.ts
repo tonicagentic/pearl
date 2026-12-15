@@ -1,12 +1,12 @@
 import { connect } from "@vercel/connect/eve";
-import { defineDynamic, defineMcpClientConnection } from "eve/connections";
+import { defineDynamic, defineMcpClientConnection, type DynamicContext } from "eve/connections";
 
 import {
   CONNECTION_BETTERSTACK_ALLOWLIST,
   CONNECTION_WRITE_TOOLS,
-} from "../../../lib/connection-allowlists.js";
-import { writeToolApproval } from "../../../lib/connection-approval.js";
-import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
+} from "../../../lib/connection-allowlists.ts";
+import { writeToolApproval } from "../../../lib/connection-approval.ts";
+import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.ts";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 
 // BETTERSTACK_CONNECTOR is the Vercel Connect UID for Better Stack's hosted
@@ -17,7 +17,7 @@ import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 //     --connector-type oauth --data @.secrets/pearl-betterstack-connect-create.json
 // Scopes read + write. Reads run freely; incident, monitor, dashboard, and
 // team writes need approval every call and are denied in plan mode.
-export default defineDynamic((ctx) => {
+export function betterStackConnection(ctx: DynamicContext) {
   const connector = process.env.BETTERSTACK_CONNECTOR?.trim();
   if (!connector || !isBetterAuthUserPrincipal(ctx.session.auth.current)) {
     return null;
@@ -39,4 +39,6 @@ export default defineDynamic((ctx) => {
     tools: { allow: [...CONNECTION_BETTERSTACK_ALLOWLIST] },
     approval: writeToolApproval(CONNECTION_WRITE_TOOLS.betterstack),
   });
-});
+}
+
+export default defineDynamic(betterStackConnection);

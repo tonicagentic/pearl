@@ -49,6 +49,9 @@ import { SessionStatusBanner } from "@/app/_components/session-status";
 import { SubagentRunsProvider, TaskGroup } from "@/components/assistant-ui/elements/task-card.aui";
 import { expandHeldPastes, setLargePasteErrorHandler } from "@/lib/chat/large-paste";
 import { getAgentMode } from "@/app/_components/agent-mode";
+import { ComposerWorkModeContext } from "@/app/_components/mode-picker";
+import { createWebWorkMode, initialWorkMode, workModeContext } from "./web-work-mode";
+import { normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 import {
   getEphemeralMode,
   setEphemeralMode,
@@ -65,12 +68,12 @@ import {
 import { ProjectPickerDialog } from "@/app/_components/project-picker-dialog";
 import {
   CHAT_ID_MARKER,
-  BUILTIN_SPECIALIST_MARKER,
   CUSTOM_AGENT_ID_MARKER,
   EPHEMERAL_MARKER,
   MODE_MARKER,
   PROJECT_ID_MARKER,
   REMOTE_AGENT_ID_MARKER,
+  WORK_MODE_MARKER,
 } from "@/lib/agent-mode-context";
 import {
   getRemoteAgentSelection,
@@ -163,6 +166,7 @@ import {
   prepareClientChat,
   saveClientChatSession,
   saveClientChatSnapshot,
+  setClientChatWorkMode,
   upgradeClientChatTitle,
 } from "@/lib/chat/persistence-client";
 import { chatPresence } from "@/lib/chat/events";
@@ -488,6 +492,29 @@ function AssistantChatSurfaceInner({
   );
   const builtinSpecialistKeyRef = useRef<string | null>(
     activeChat?.builtinSpecialistKey ?? null,
+  );
+  const [workView, setWorkView] = useState(() => ({
+    mode: retryMessage?.clientContext[WORK_MODE_MARKER]
+      ? normalizeWorkMode(retryMessage.clientContext[WORK_MODE_MARKER])
+      : initialWorkMode(activeChat),
+    busy: false,
+  }));
+  const [work] = useState(() => createWebWorkMode(workView.mode, setWorkView));
+  const selectWorkMode = useCallback((next: WorkMode) => {
+    if (customAgentIdRef.current || getRemoteAgentSelection()) return;
+    const id = activeChatIdRef.current;
+    // A draft (including a temporary chat) has no row to patch.
+    const save = id
+      ? (mode: WorkMode) => setClientChatWorkMode(storageMode, id, mode)
+      : undefined;
+    void work.select(next, save).catch((error) => {
+      setDismissedError(null);
+      setClientError(error instanceof Error ? error.message : "Could not save work mode.");
+    });
+  }, [storageMode, work]);
+  const workSelection = useMemo(
+    () => activeChat?.customAgent ? null : { ...workView, select: selectWorkMode },
+    [activeChat?.customAgent, selectWorkMode, workView],
   );
   const nextEventIndex =
     activeChat?.nextEventIndex ??
@@ -841,7 +868,8 @@ function AssistantChatSurfaceInner({
             projectId: projectIdRef.current,
             remoteAgentId: getRemoteAgentSelection(),
             customAgent: activeChat?.customAgent ?? null,
-            builtinSpecialistKey: activeChat?.builtinSpecialistKey ?? null,
+            builtinSpecialistKey: builtinSpecialistKeyRef.current,
+            workMode: work.mode,
             session: plan.session,
             nextEventIndex: confirmedNextIndexRef.current,
             hydratedFromIndex: hydratedFromIndexRef.current,
@@ -866,6 +894,7 @@ function AssistantChatSurfaceInner({
       onPendingUserMessageSettled,
       storageMode,
       touchChat,
+      work,
       writer,
     ],
   );
@@ -918,6 +947,8 @@ function AssistantChatSurfaceInner({
       const id = activeChatIdRef.current;
       pendingWriteRef.current = null;
       const cursor = writer.prepare();
+      const remoteAgentId = getRemoteAgentSelection();
+      let turnWorkMode = work.mode;
       let created: { id: string; title: string } | undefined;
       if (ephemeral) {
         // Temporary chats still count toward the limit, but have no chat row.
@@ -927,23 +958,28 @@ function AssistantChatSurfaceInner({
           throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
         }
       } else if (storageMode === "database") {
-        const result = await prepareClientChat({
+        const result = await work.prepare(() => prepareClientChat({
           requestId: crypto.randomUUID(),
           chatId: id,
           message: messageText || undefined,
           projectId: projectIdRef.current,
           builtinSpecialistKey: builtinSpecialistKeyRef.current,
+          workMode: !id && !customAgentIdRef.current && !remoteAgentId ? turnWorkMode : undefined,
           session: cursor,
-        });
+        }));
         if (!result.allowed) {
           writer.denied();
           throw new Error(`${result.message} Retry in ${result.retryAfter}s.`);
         }
         currentTitleRef.current = result.chat.title;
         projectIdRef.current = result.chat.projectId;
+        turnWorkMode = result.chat.workMode;
         if (!id) created = result.chat;
       } else if (!id) {
-        created = await createClientChat(storageMode, { pendingUserMessage: messageText });
+        created = await createClientChat(storageMode, {
+          pendingUserMessage: messageText,
+          workMode: remoteAgentId ? undefined : turnWorkMode,
+        });
       } else if (messageText) {
         await markClientChatPendingMessage(storageMode, { chatId: id, message: messageText });
       }
@@ -965,7 +1001,6 @@ function AssistantChatSurfaceInner({
           presence: "working",
         });
         onChatCreated?.(created.id);
-        const remoteAgentId = getRemoteAgentSelection();
         if (remoteAgentId && storageMode === "database") {
           void fetch(`/api/chats/${encodeURIComponent(created.id)}`, {
             method: "PATCH",
@@ -999,6 +1034,7 @@ function AssistantChatSurfaceInner({
         );
         const clientContext: Record<string, string> = {
           [MODE_MARKER]: mode,
+          ...workModeContext(turnWorkMode, customAgentIdRef.current, remoteAgentId),
         };
         if (ephemeral) {
           clientContext[EPHEMERAL_MARKER] = "true";
@@ -1012,11 +1048,6 @@ function AssistantChatSurfaceInner({
         if (customAgentIdRef.current) {
           clientContext[CUSTOM_AGENT_ID_MARKER] = customAgentIdRef.current;
         }
-        if (builtinSpecialistKeyRef.current) {
-          clientContext[BUILTIN_SPECIALIST_MARKER] =
-            builtinSpecialistKeyRef.current;
-        }
-        const remoteAgentId = getRemoteAgentSelection();
         if (remoteAgentId) {
           clientContext[REMOTE_AGENT_ID_MARKER] = remoteAgentId;
         }
@@ -1056,6 +1087,7 @@ function AssistantChatSurfaceInner({
       storageMode,
       touchChat,
       viewer,
+      work,
     ],
   );
 
@@ -1214,6 +1246,7 @@ function AssistantChatSurfaceInner({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ActiveCustomAgentProvider agent={activeChat?.customAgent ?? null}>
+      <ComposerWorkModeContext.Provider value={workSelection}>
       <CanvasProvider chatId={boundChatId}>
       <ChatQuotesProvider chatId={boundChatId}>
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -1268,6 +1301,7 @@ function AssistantChatSurfaceInner({
         <EveErrorToast prewarmError={prewarmError.current} />
       </ChatQuotesProvider>
       </CanvasProvider>
+      </ComposerWorkModeContext.Provider>
       </ActiveCustomAgentProvider>
     </AssistantRuntimeProvider>
   );

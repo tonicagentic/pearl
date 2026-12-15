@@ -20,6 +20,7 @@ import type {
   PearlAutomationTriggerKind,
 } from "@/lib/automations/types";
 import type { SpokenTurn } from "@/lib/chat/spoken-turns";
+import type { WorkMode } from "@/lib/work-mode";
 
 export type {
   PearlAutomationTriggerConfig,
@@ -35,9 +36,7 @@ export const user = pgTable("user", {
   // Temporary guest from better-auth anonymous sign-in. Linked onto a real
   // account at sign-up / sign-in; then the guest row is deleted.
   isAnonymous: boolean("is_anonymous").notNull().default(false),
-  // Free pass: no Stripe subscription, no usage invoice, no spend cap.
-  // Backfilled true for every row that existed when billing shipped; new
-  // accounts default false and must subscribe.
+  // Retained for compatibility with existing billing readers. Always false.
   billingExempt: boolean("billing_exempt").notNull().default(false),
   // Computer Use sandbox knobs. Defaults match the previous hardcoded opens.
   sandboxBrowserTimeoutMinutes: integer("sandbox_browser_timeout_minutes")
@@ -50,7 +49,9 @@ export const user = pgTable("user", {
   sandboxCoderVcpus: integer("sandbox_coder_vcpus").notNull().default(4),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (table) => [
+  check("user_no_billing_exemptions", sql`${table.billingExempt} = false`),
+]);
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -198,11 +199,14 @@ export const chat = pgTable(
     // Built-in Pearl specialist (coder, researcher, …). Many chats per user
     // per key. Mutually exclusive with customAgentId (app-enforced).
     builtinSpecialistKey: text("builtin_specialist_key"),
+    // Independent of the original specialist used to file this chat.
+    workMode: text("work_mode").$type<WorkMode>().notNull().default("auto"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
     check("chat_kind_check", sql`${table.kind} in ('chat', 'job')`),
+    check("chat_work_mode_check", sql`${table.workMode} in ('auto', 'coder', 'researcher', 'list-builder', 'updates', 'designer', 'mail')`),
     index("idx_chat_user_kind_updated").on(table.userId, table.kind, table.updatedAt),
     index("idx_chat_user_updated").on(table.userId, table.updatedAt),
     index("idx_chat_user_created").on(table.userId, table.createdAt),
@@ -876,10 +880,7 @@ export const pushDelivery = pgTable(
 
 export type PushDelivery = typeof pushDelivery.$inferSelect;
 
-/**
- * Paying-user billing state. Free-pass users have no row here. Access to the
- * agent for a non-exempt user requires status "active" (or "trialing").
- */
+/** Subscription state. Signed-in users without an active plan get the trial. */
 export const billingAccount = pgTable(
   "billing_account",
   {
@@ -953,7 +954,7 @@ export type UsageEventSource =
 /**
  * Append-only usage ledger. Cap enforcement and the Usage page read this
  * table. Metronome ingest uses the same idempotency key as transaction_id.
- * Free-pass rows stay local (billable=false) and are never ingested.
+ * Non-billable usage stays local and is never ingested.
  */
 export const usageEvent = pgTable(
   "usage_event",
@@ -1039,6 +1040,7 @@ export const sandboxOpen = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     openedAt: timestamp("opened_at").notNull(),
+    billableUntil: timestamp("billable_until"),
     vcpus: integer("vcpus").notNull().default(2),
     label: text("label").notNull().default("sandbox"),
   },

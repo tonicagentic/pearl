@@ -1,4 +1,5 @@
-import { defineTool } from "eve/tools";
+import type { SandboxSession } from "eve/sandbox";
+import { defineTool, type ToolContext } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 
@@ -9,6 +10,22 @@ import { environment } from "../sandbox.ts";
 
 const FORBIDDEN =
   /\b(printenv|env\b|export\s+-p|vercel\s+env\s+pull|dotenv|\.env\b|set\s+-a)\b/i;
+
+export const envCommandSchema = z.object({
+  command: z.string().min(1).describe("Single shell command to run."),
+  names: z
+    .array(z.string().min(1))
+    .min(1)
+    .describe("Vercel env var names to inject (values never shown)."),
+  target: z
+    .enum(["preview", "production"])
+    .describe("Which Vercel target to read env from."),
+  workingDirectory: z.string().nullish(),
+  projectId: z
+    .string()
+    .nullish()
+    .describe("Optional Vercel project id; otherwise inferred from linkage."),
+});
 
 export default defineTool({
   approval: {
@@ -31,22 +48,20 @@ export default defineTool({
     "into that process only. Always needs approval — the card lists variable " +
     "names and the target (preview|production), never values. Refuses env " +
     "dumps, dotenv writes, and vercel env pull.",
-  inputSchema: z.object({
-    command: z.string().min(1).describe("Single shell command to run."),
-    names: z
-      .array(z.string().min(1))
-      .min(1)
-      .describe("Vercel env var names to inject (values never shown)."),
-    target: z
-      .enum(["preview", "production"])
-      .describe("Which Vercel target to read env from."),
-    workingDirectory: z.string().nullish(),
-    projectId: z
-      .string()
-      .nullish()
-      .describe("Optional Vercel project id; otherwise inferred from linkage."),
-  }),
-  async execute(input, ctx) {
+  inputSchema: envCommandSchema,
+  execute: envCommandExecutor(async (ctx, options) =>
+    (await ctx.getSandbox(environment)).run(options),
+  ),
+});
+
+export function envCommandExecutor<T extends z.infer<typeof envCommandSchema>>(
+  run: (
+    ctx: ToolContext,
+    options: Parameters<SandboxSession["run"]>[0],
+    input: T,
+  ) => ReturnType<SandboxSession["run"]>,
+) {
+  return async (input: T, ctx: ToolContext) => {
     const auth = requireCoderUserId(ctx.session.auth.current);
     if ("error" in auth) return { status: "error", error: auth.error };
 
@@ -90,13 +105,12 @@ export default defineTool({
       };
     }
 
-    const sandbox = await ctx.getSandbox(environment);
     const cwd = input.workingDirectory?.trim() || undefined;
-    const result = await sandbox.run({
+    const result = await run(ctx, {
       command: input.command,
       workingDirectory: cwd,
       env,
-    });
+    }, input);
 
     const redactedOut = redactSecrets(result.stdout || "", Object.values(env));
     const redactedErr = redactSecrets(result.stderr || "", Object.values(env));
@@ -114,8 +128,8 @@ export default defineTool({
             error: `Command failed (exit ${result.exitCode}).`,
           }),
     };
-  },
-});
+  };
+}
 
 async function fetchVercelEnvValue(args: {
   readonly token: string;

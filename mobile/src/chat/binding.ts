@@ -4,6 +4,8 @@ import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import type { CustomAgentRef } from "../chats-client";
 import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type { HeldDelta } from "./catch-up";
+import { ChatWorkMode, chatWorkMode } from "./work-mode";
+import type { WorkMode } from "../../../lib/work-mode";
 
 export type ChatBinding = {
   id: string | null;
@@ -12,6 +14,7 @@ export type ChatBinding = {
   remoteAgentId: string | null;
   customAgent: CustomAgentRef | null;
   builtinSpecialistKey: string | null;
+  readonly workMode: ChatWorkMode;
   pendingMessage: string | null;
   /** Read-only overlays survive LRU re-selection, including a failed refresh. */
   spokenTurns: readonly SpokenTurn[];
@@ -99,6 +102,7 @@ export function createChatBinding(input: {
   readonly remoteAgentId: string | null;
   readonly customAgent: CustomAgentRef | null;
   readonly builtinSpecialistKey: string | null;
+  readonly workMode?: WorkMode | null;
   readonly pendingMessage: string | null;
   readonly spokenTurns?: readonly SpokenTurn[];
   readonly quickTurns?: readonly SpokenTurn[];
@@ -118,6 +122,7 @@ export function createChatBinding(input: {
     remoteAgentId: input.remoteAgentId,
     customAgent: input.customAgent,
     builtinSpecialistKey: input.builtinSpecialistKey,
+    workMode: new ChatWorkMode(chatWorkMode(input)),
     pendingMessage: input.pendingMessage,
     spokenTurns: input.spokenTurns ?? [],
     quickTurns: input.quickTurns ?? [],

@@ -26,6 +26,9 @@ import { COMPOSER_CHIP } from "@/components/assistant-ui/elements/composer-morph
 import { composerControlHitSlop } from "@/components/assistant-ui/elements/icon-button";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
+import { useActiveChat } from "@/src/chat/context-hooks";
+import { getRemoteAgentSelection, subscribeRemoteAgentSelection } from "@/src/remote-agent-selection";
+import { WORK_MODES } from "../../../lib/work-mode";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import {
@@ -72,6 +75,15 @@ export function ComposerModelPicker({
 }) {
   const sheetRef = useRef<BottomSheetModalRef>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [modesOpen, setModesOpen] = useState(false);
+  const { activeCustomAgent, activeWorkMode, workModeLocked, setActiveWorkMode } = useActiveChat();
+  const remote = useSyncExternalStore(
+    subscribeRemoteAgentSelection, getRemoteAgentSelection, getRemoteAgentSelection,
+  );
+  const mode = !activeCustomAgent && !remote
+    ? WORK_MODES.find(({ key }) => key === activeWorkMode)
+    : undefined;
+  const modePrefix = mode && mode.key !== "auto" ? `${mode.label} · ` : "";
   const restoreKeyboard = useRef(false);
   const insets = useSafeAreaInsets();
   const chrome = useComposerChrome();
@@ -98,6 +110,7 @@ export function ComposerModelPicker({
 
   const finishClose = useCallback(() => {
     setMenuOpen(false);
+    setModesOpen(false);
     chrome?.scheduleCollapse();
     if (!restoreKeyboard.current) return;
     restoreKeyboard.current = false;
@@ -131,7 +144,7 @@ export function ComposerModelPicker({
   return (
     <>
       <Trigger
-        accessibilityLabel={`Model: ${selectedModel.label}`}
+        accessibilityLabel={`${modePrefix}Model: ${selectedModel.label}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: menuOpen, disabled }}
         disabled={disabled}
@@ -159,7 +172,7 @@ export function ComposerModelPicker({
           className="shrink"
           style={isIos ? undefined : { includeFontPadding: false }}
         >
-          {selectedModel.label}
+          {modePrefix}{selectedModel.label}
         </Text>
         <Icon
           as={ChevronDownIcon}
@@ -176,7 +189,7 @@ export function ComposerModelPicker({
       >
         <View className="relative flex-row items-center justify-center px-5 pt-1 pb-4">
           <Text variant="label" weight="semibold" className="text-[17px]">
-            Models
+            {mode ? "Model & work mode" : "Models"}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -198,6 +211,40 @@ export function ComposerModelPicker({
           }}
           keyboardShouldPersistTaps="handled"
         >
+          {mode ? (
+            <View className="bg-muted/55 dark:bg-card mb-3 overflow-hidden rounded-2xl">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Work mode: ${mode.label}`}
+                accessibilityState={{ expanded: modesOpen, disabled: workModeLocked }}
+                disabled={workModeLocked}
+                className="min-h-[54px] flex-row items-center gap-2 px-4 active:bg-foreground/5"
+                onPress={() => setModesOpen((open) => !open)}
+              >
+                <Text variant="body" weight="medium" className="flex-1">Work mode</Text>
+                <Text variant="body" tone="muted">{mode.label}</Text>
+                <Icon as={ChevronDownIcon} size={16} className="text-muted-foreground" />
+              </Pressable>
+              {modesOpen && WORK_MODES.map(({ key, label }) => (
+                <Pressable
+                  key={key}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: key === mode.key, disabled: workModeLocked }}
+                  disabled={workModeLocked}
+                  className="min-h-12 flex-row items-center justify-between px-4 active:bg-foreground/5"
+                  onPress={() => {
+                    void setActiveWorkMode(key).catch(() =>
+                      Alert.alert("Could not save work mode", "Check your connection and try again."),
+                    );
+                    closeMenu();
+                  }}
+                >
+                  <Text variant="body">{label}</Text>
+                  {key === mode.key && <Icon as={CheckIcon} className="text-primary size-5" />}
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
           <View className="bg-muted/55 dark:bg-card overflow-hidden rounded-2xl">
             {orderedModels.map((model, index) => (
               <View key={model.key}>

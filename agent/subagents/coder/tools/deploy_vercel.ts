@@ -48,7 +48,7 @@ type DeployErr = {
   readonly title?: string;
 };
 
-type DeployResult = DeployOk | DeployErr;
+export type DeployResult = DeployOk | DeployErr;
 
 type PolicySandbox = SandboxSession & {
   setNetworkPolicy(
@@ -415,7 +415,7 @@ export default defineTool({
   },
 });
 
-async function readVercelProject(
+export async function readVercelProject(
   sandbox: {
     readTextFile: (options: {
       path: string;

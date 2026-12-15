@@ -1,4 +1,5 @@
 import type { LucideIcon } from "@/components/ui/icons";
+import { inlineCodeToolName } from "../../../../lib/chat/inline-code-result";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -97,7 +98,17 @@ const TOOL_PRESENTATION: Record<string, ToolPresentation> = {
   archive_capability: { label: "Archive capability", icon: BanIcon },
   get_surface_rubric: { label: "Get rubric", icon: ClipboardCheckIcon },
   coder: { label: "Coder", icon: TerminalIcon },
+  repo_create: { label: "Create private repository", icon: FolderSearchIcon },
+  repo_checkout: { label: "Open repository", icon: FolderSearchIcon },
+  repo_read: { label: "Read file", icon: TextSearchIcon },
+  repo_edit: { label: "Edit file", icon: SaveIcon },
+  repo_shell: { label: "Run command", icon: TerminalIcon },
+  repo_push: { label: "Push branch", icon: UploadIcon },
+  repo_draft_pr: { label: "Open draft pull request", icon: ClipboardCheckIcon },
+  report_handoff: { label: "Code summary", icon: ClipboardCheckIcon },
+  publish_dev_server: { label: "Development preview", icon: GlobeIcon },
   deploy_vercel: { label: "Deploy to Vercel", icon: UploadIcon },
+  create_deployment: { label: "Deploy to Vercel", icon: UploadIcon },
   merge_pr: { label: "Merge pull request", icon: CircleCheckBigIcon },
   build_run: { label: "EAS build", icon: SparklesIcon },
   build_submit: { label: "EAS submit", icon: SparklesIcon },
@@ -121,7 +132,7 @@ function humanizeToolName(toolName: string): string {
 
 /** Label + icon for a tool id; unknown tools get a humanized name and wrench. */
 export function getToolPresentation(toolName: string): ToolPresentation {
-  const known = TOOL_PRESENTATION[toolName];
+  const known = TOOL_PRESENTATION[inlineCodeToolName(toolName) ?? toolName];
   if (known) return known;
   return { label: humanizeToolName(toolName), icon: WrenchIcon };
 }

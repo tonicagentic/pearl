@@ -34,8 +34,8 @@ export function compactionExperiment(flag: string | undefined) {
 
 export default defineAgent({
   model: defineDynamic(async (ctx) => resolvePearlModel(ctx)),
-  // Defer only the generic root-copy tool. Named specialists, tools and
-  // approval checks retain their normal definitions.
+  // Keep generic delegation out of the default prompt. Named agents
+  // control discovery separately so existing background work can resume.
   tool: "deferred",
   ...compactionExperiment(process.env.PEARL_COMPACTION_THRESHOLD),
   experimental: WORKFLOW_BATCHING,

@@ -214,3 +214,56 @@ test("v27 task.ended with cancelled outcome marks the run cancelled", () => {
   );
   assert.equal(runs[0].state, "cancelled");
 });
+
+const started = (callId: string) => ({
+  type: "task.started",
+  meta: CALLED.meta,
+  data: { name: "editor", taskId: `task-${callId}`, startedBy: { callId } },
+});
+
+test("unmatched IDs and ambiguous legacy names never complete a parallel sibling", () => {
+  const runs = deriveSubagentRuns([
+    started("a"), started("b"),
+    { type: "task.ended", data: { name: "editor", taskId: "other", outcome: "failed" } },
+    FINAL_COMPLETION,
+  ], AT + 5000);
+  assert.deepEqual(runs.map((run) => run.state), ["running", "running"]);
+});
+
+test("working receipts are not terminal, including legacy output-only receipts", () => {
+  for (const type of ["subagent.completed", "call.settled"]) {
+    const [run] = deriveSubagentRuns([started("a"), {
+      type, data: { callId: "a", outcome: "completed", output: { status: "working" } },
+    }], AT + 5000);
+    assert.equal(run.state, "running");
+  }
+});
+
+test("call outcomes without output settle, and task teardown preserves the call result and time", () => {
+  for (const [outcome, expected] of [["failed", "failed"], ["rejected", "failed"], ["interrupted", "cancelled"]]) {
+    const [run] = deriveSubagentRuns([started("a"), {
+      type: "call.settled", data: { callId: "a", outcome },
+    }], AT + 5000);
+    assert.equal(run.state, expected);
+  }
+  const output = { handoff: { summary: "All done" } };
+  const [run] = deriveSubagentRuns([
+    started("a"),
+    { type: "call.settled", meta: FINAL_COMPLETION.meta, data: { callId: "a", outcome: "completed", output } },
+    { type: "task.ended", data: { taskId: "task-a", outcome: "completed" } },
+  ], AT + 120000);
+  assert.equal(run.result, output);
+  assert.equal(run.settledAt, Date.parse(FINAL_COMPLETION.meta.at));
+});
+
+test("child-first replay and a repeated call to the same task retain separate lifecycles", () => {
+  const runs = deriveSubagentRuns([
+    { type: "child.opened", meta: CALLED.meta, data: { name: "editor", owner: { taskId: "task-a" } } },
+    started("a"),
+    { type: "call.started", meta: CALLED.meta, data: { callId: "a", taskId: "task-a" } },
+    { type: "call.settled", data: { callId: "a", outcome: "completed", output: "done" } },
+    { type: "call.started", meta: CALLED.meta, data: { callId: "b", taskId: "task-a" } },
+    { type: "task.ended", data: { taskId: "task-a", outcome: "cancelled" } },
+  ], AT + 5000);
+  assert.deepEqual(runs.map((run) => [run.callId, run.state]), [["a", "ready"], ["b", "cancelled"]]);
+});

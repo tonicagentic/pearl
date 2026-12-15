@@ -6,9 +6,10 @@ import type { ClientSessionState, SessionStreamEvent } from 'eve/client';
 
 import type { LiveSpokenDraft, SpokenTurn } from '../../lib/chat/spoken-turns';
 import { displayTurns } from '../../lib/chat/offline-history';
+import type { WorkMode } from "../../lib/work-mode";
 import type {
-  ActiveChat,
-  ChatListItem,
+  ActiveChat as SharedActiveChat,
+  ChatListItem as SharedChatListItem,
   ChatListMode,
   ChatSearchHit,
 } from '../../lib/chat/shared-client-types';
@@ -16,11 +17,12 @@ import { AGENT_URL, getAuthCookie } from './eve-transport';
 import { sessionInvalid } from './session-store';
 import { reconcileHistory, searchHistory } from "./offline/history";
 import { SendDenied } from "./chat/send-request";
-import { authedFetch } from "./http";
+import { authedFetch, authedJson } from "./http";
 
+// Older responses and locally archived chats may predate work modes.
+export type ActiveChat = SharedActiveChat & { readonly workMode?: WorkMode };
+export type ChatListItem = SharedChatListItem & { readonly workMode?: WorkMode };
 export type {
-  ActiveChat,
-  ChatListItem,
   ChatListMode,
   ChatPresence,
   ChatSearchHit,
@@ -240,7 +242,7 @@ export async function createChat(
   pendingUserMessage?: string,
   projectId?: string | null,
   goalId?: string | null,
-  options?: { readonly builtinSpecialistKey?: string | null },
+  options?: { readonly builtinSpecialistKey?: string | null; readonly workMode?: WorkMode },
 ): Promise<{
   id: string;
   title: string;
@@ -248,6 +250,7 @@ export async function createChat(
   projectId?: string | null;
   goalId?: string | null;
   builtinSpecialistKey?: string | null;
+  workMode?: WorkMode;
 }> {
   const response = await fetch(`${AGENT_URL}/api/chats`, {
     method: 'POST',
@@ -257,6 +260,7 @@ export async function createChat(
       projectId,
       goalId,
       builtinSpecialistKey: options?.builtinSpecialistKey ?? null,
+      workMode: options?.workMode,
     }),
   });
 
@@ -279,6 +283,13 @@ export async function createChat(
   };
 
   return data.chat;
+}
+
+export async function setChatWorkMode(chatId: string, workMode: WorkMode): Promise<void> {
+  const saved = await authedJson<{ workMode: WorkMode }>(`/api/chats/${encodeURIComponent(chatId)}`, {
+    method: "PATCH", json: { workMode },
+  });
+  if (saved.workMode !== workMode) throw new Error("Could not confirm work mode.");
 }
 
 /** Attach or detach an existing chat to/from a project. */
@@ -550,7 +561,7 @@ export type SendLimitResult =
     };
 
 type PrepareResult =
-  | { readonly allowed: true; readonly chat: { id: string; title: string; projectId: string | null } }
+  | { readonly allowed: true; readonly chat: { id: string; title: string; projectId: string | null; workMode?: WorkMode } }
   | Extract<SendLimitResult, { allowed: false }>;
 
 /** One authenticated operation for quota, chat binding and the pending marker. */
@@ -561,12 +572,13 @@ export async function prepareChatSend(input: {
   message?: string;
   projectId: string | null;
   builtinSpecialistKey: string | null;
+  workMode?: WorkMode;
   session?: ClientSessionState;
 }): Promise<PrepareResult> {
   const response = await authedFetch("/api/chats/prepare", {
     method: "POST",
     redirect: "manual",
-    json: input,
+    json: input.chatId ? { ...input, workMode: undefined } : input,
   });
   if (!response.ok && response.status !== 429) {
     const message = response.status === 409

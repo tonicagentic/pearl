@@ -1,3 +1,5 @@
+import { inlineCodeToolName } from "../../lib/chat/inline-code-result.ts";
+
 /** Keep in sync with DELEGATION_TOOLS in task-card.aui.tsx. */
 const DELEGATION_TOOLS = new Set([
   "agent",
@@ -43,6 +45,7 @@ export function isStandaloneTool(toolName: string): boolean {
     toolName === "write_file" ||
     toolName === "generate_image" ||
     toolName === "generate_svg" ||
+    inlineCodeToolName(toolName) !== null ||
     DELEGATION_TOOLS.has(toolName)
   );
 }

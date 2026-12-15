@@ -1,9 +1,11 @@
 import { connect } from "@vercel/connect/eve";
 import { defineDynamic, defineMcpClientConnection } from "eve/connections";
 
-import { CONNECTION_READONLY_ALLOWLISTS } from "../lib/connection-allowlists.js";
-import { integrationAllowed } from "../lib/gate-integration.js";
-import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
+import { codeConnection, inlineCodeSession } from "../lib/code-connection.ts";
+import { CONNECTION_READONLY_ALLOWLISTS } from "../lib/connection-allowlists.ts";
+import { integrationAllowed } from "../lib/gate-integration.ts";
+import { isBetterAuthUserPrincipal } from "../lib/user-connection.ts";
+import { vercelShipConnection } from "../subagents/coder/connections/vercel.ts";
 
 // VERCEL_CONNECTOR is the Vercel Connect UID for the hosted Vercel MCP
 // OAuth connector. Create with:
@@ -18,6 +20,12 @@ export default defineDynamic(async (ctx) => {
     !(await integrationAllowed(ctx, "vercel"))
   ) {
     return null;
+  }
+
+  if (inlineCodeSession(ctx)) {
+    if (!inlineCodeSession(ctx, "vercel")) return null;
+    const connection = vercelShipConnection(ctx);
+    return connection && codeConnection("vercel", connection);
   }
 
   return defineMcpClientConnection({

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -27,6 +27,9 @@ import { cn } from "@/lib/utils";
 import { statusLabelForTool } from "@/lib/thread-activity";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { inlineCodeResult, inlineCodeToolName } from "@/lib/chat/inline-code-result";
+import { CoderSettledReceipt } from "./coder-receipt";
+import { DeployWatchStack } from "./deploy-watch-card";
 
 const ANIMATION_DURATION = 200;
 
@@ -145,7 +148,7 @@ function ToolFallbackTrigger({
   const friendlyName = statusLabelForTool(
     {
       type: "tool-call",
-      toolName,
+      toolName: inlineCodeToolName(toolName) ?? toolName,
       status,
     },
     { live: isRunning },
@@ -681,8 +684,10 @@ function ToolFallbackApproval({
 
 const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   toolName,
+  args,
   argsText,
   result,
+  isError,
   status,
   addResult,
   resume,
@@ -695,6 +700,10 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   const isRequiresAction = status?.type === "requires-action";
   const shouldRenderApproval =
     isRequiresAction && offersInterruptAction(status, approval, interrupt);
+  const code = useMemo(
+    () => inlineCodeResult({ toolName, args, result, isError, status, approval }),
+    [toolName, args, result, isError, status, approval],
+  );
 
   const [open, setOpen] = useState(isRequiresAction);
   const [prevRequiresAction, setPrevRequiresAction] =
@@ -702,6 +711,13 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   if (isRequiresAction !== prevRequiresAction) {
     setPrevRequiresAction(isRequiresAction);
     if (isRequiresAction) setOpen(true);
+  }
+
+  if (code?.kind === "receipt") {
+    return <CoderSettledReceipt handoff={code.handoff} className="max-w-xl" />;
+  }
+  if (code?.kind === "watch") {
+    return <DeployWatchStack handles={[code.handle]} />;
   }
 
   return (

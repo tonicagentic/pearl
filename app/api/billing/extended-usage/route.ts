@@ -57,6 +57,12 @@ export async function POST(request: Request) {
     }
 
     const access = await getBillingAccess(viewer.id);
+    if (access.appleSandbox) {
+      return NextResponse.json(
+        { error: "TestFlight subscriptions cannot enable automatic charges." },
+        { status: 400 },
+      );
+    }
     if (!access.allowed || access.exempt || access.trial) {
       return NextResponse.json(
         { error: "An active subscription is required first." },

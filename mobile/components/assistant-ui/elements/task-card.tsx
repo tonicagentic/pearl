@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { memo, useState } from "react";
 import {
   Ban,
   CheckIcon,
@@ -21,7 +21,7 @@ import {
   mono,
   paper,
   stepEnter,
-  ThinkingStatesLabel,
+  ShimmerLabel,
   useMotion,
 } from "./surfaces";
 
@@ -42,6 +42,7 @@ export function TaskStateIcon({
   readonly state: TaskCardState;
   readonly className?: string;
 }) {
+  const motion = useMotion();
   if (state === "done") {
     return (
       <CheckIcon className={cn("size-3.5 shrink-0 text-emerald-500", className)} />
@@ -60,7 +61,7 @@ export function TaskStateIcon({
   if (state === "working") {
     return (
       <Loader2Icon
-        className={cn("size-3.5 shrink-0 animate-spin text-muted-foreground", className)}
+        className={cn("size-3.5 shrink-0 text-muted-foreground", motion && "animate-spin", className)}
       />
     );
   }
@@ -77,27 +78,46 @@ export function TaskStateIcon({
 const isRenderable = (node: ReactNode) =>
   node !== undefined && node !== null && node !== false && node !== true;
 
-function useCardElapsed(
-  startedAt: number | undefined,
-  live: boolean,
-): string | undefined {
-  const tickNow = useSecondTick(live);
-  const frozenNowRef = useRef<number>(Date.now());
-  const [hasRun, setHasRun] = useState(false);
-  if (live && startedAt !== undefined && !hasRun) {
-    setHasRun(true);
+// Only the digits subscribe to the shared clock. Keep their column stable
+// through receipt → start and seconds → minutes, even in a narrow header.
+const TaskElapsed = memo(function TaskElapsed({
+  startedAt,
+  settledAt,
+  live,
+  elapsed,
+}: {
+  startedAt?: number;
+  settledAt?: number;
+  live: boolean;
+  elapsed?: string;
+}) {
+  const ticking = live && startedAt !== undefined && settledAt === undefined && elapsed === undefined;
+  const tick = useSecondTick(ticking);
+  // A legacy terminal event can lack a timestamp. Freeze on the transition,
+  // never at today's wall clock when opening an already settled transcript.
+  const [clock, setClock] = useState({ ticking, frozen: undefined as number | undefined });
+  if (clock.ticking !== ticking) {
+    setClock({ ticking, frozen: ticking ? undefined : tick });
   }
-  if (live) {
-    frozenNowRef.current = Math.max(tickNow, Date.now());
-  }
-
   const ms = elapsedMsForRun({
     startedAt,
-    now: frozenNowRef.current,
-    live: hasRun,
+    settledAt: settledAt ?? clock.frozen,
+    now: tick,
+    live,
   });
-  return ms === undefined ? undefined : formatElapsed(ms);
-}
+  const value = elapsed ?? (ms !== undefined ? formatElapsed(ms) : undefined);
+  if (!value && !live) return null;
+  return (
+    <Text
+      variant="caption"
+      tone="muted"
+      numberOfLines={1}
+      className={cn(mono, "w-14 shrink-0 text-right tabular-nums")}
+    >
+      {value}
+    </Text>
+  );
+});
 
 /**
  * Sticky activity caption: keep the last non-empty live line while the card
@@ -107,22 +127,21 @@ function useStickyActivity(
   activity: string | undefined,
   live: boolean,
 ): string | undefined {
-  const [last, setLast] = useState<string | undefined>(undefined);
-  if (live && activity && activity.length > 0 && activity !== last) {
-    setLast(activity);
-  } else if (!live && last !== undefined) {
-    setLast(undefined);
-  }
-  if (!live) return undefined;
-  return activity && activity.length > 0 ? activity : last;
+  const label = activity?.trim();
+  const [last, setLast] = useState(live ? label : undefined);
+  const next = live ? label || last : undefined;
+  if (next !== last) setLast(next);
+  return next;
 }
 
 export function TaskCard({
   label,
   meta,
   activity,
+  activityFallback,
   state,
   startedAt,
+  settledAt,
   elapsed: elapsedProp,
   result,
   className,
@@ -132,8 +151,10 @@ export function TaskCard({
   readonly label: string;
   readonly meta?: string | undefined;
   readonly activity?: string | undefined;
+  readonly activityFallback?: string | undefined;
   readonly state: TaskCardState;
   readonly startedAt?: number | undefined;
+  readonly settledAt?: number | undefined;
   readonly elapsed?: string | undefined;
   readonly result?: ReactNode | undefined;
   readonly className?: string;
@@ -145,9 +166,8 @@ export function TaskCard({
   const motion = useMotion();
   const nativeMotion = motion && Platform.OS !== "web" && animateEnter;
   const live = state === "working" || state === "waiting";
-  const stickyActivity = useStickyActivity(activity, live);
-  const timedElapsed = useCardElapsed(startedAt, live);
-  const elapsed = elapsedProp ?? timedElapsed;
+  const stickyActivity = useStickyActivity(activity, state === "working");
+  const caption = live ? stickyActivity ?? activityFallback : undefined;
   const pressable = onPress != null;
 
   const header = (
@@ -172,25 +192,26 @@ export function TaskCard({
             {meta}
           </Text>
         )}
-        {elapsed !== undefined && (
-          <Text
-            variant="caption"
-            tone="muted"
-            className={cn(mono, "shrink-0 tabular-nums")}
-          >
-            {elapsed}
-          </Text>
-        )}
+        <TaskElapsed
+          startedAt={startedAt}
+          settledAt={settledAt}
+          live={live && (startedAt !== undefined || activityFallback !== undefined)}
+          elapsed={elapsedProp}
+        />
         {pressable && (
           <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
         )}
       </View>
-      {stickyActivity !== undefined && stickyActivity.length > 0 ? (
-        <View className="min-h-[1.1rem] ps-6">
-          <ThinkingStatesLabel
-            label={stickyActivity}
-            shimmer={live}
-          />
+      {caption ? (
+        <View className="min-h-5 min-w-0 ps-6">
+          <ShimmerLabel
+            active={state === "working"}
+            variant="secondary"
+            tone="muted"
+            numberOfLines={1}
+          >
+            {caption}
+          </ShimmerLabel>
         </View>
       ) : null}
     </View>

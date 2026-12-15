@@ -10,6 +10,7 @@ import {
 import { getGmailTokenForMailbox } from "@/lib/mail/accounts";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
+import { assertWorkIntegration, workProfile } from "../lib/work-mode.ts";
 
 // Destructive reference tool: sends real email from a connected Gmail
 // mailbox. Gmail's MCP server cannot send, so this calls the Gmail REST API
@@ -74,6 +75,7 @@ const tool = defineTool({
     if (isPlanMode()) {
       return planModeBlocked("send_gmail_message");
     }
+    if (workProfile.get()?.inline) await assertWorkIntegration(ctx, "gmail");
 
     const principal = ctx.session.auth.current;
     if (!isBetterAuthUserPrincipal(principal) || !principal?.principalId) {
@@ -139,4 +141,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(connectedToolExport("gmail", tool));
+export default defineDynamic(connectedToolExport("gmail", tool, { write: true }));

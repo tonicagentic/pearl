@@ -1,12 +1,12 @@
 import { connect } from "@vercel/connect/eve";
-import { defineDynamic, defineMcpClientConnection } from "eve/connections";
+import { defineDynamic, defineMcpClientConnection, type DynamicContext } from "eve/connections";
 
 import {
   CONNECTION_VERCEL_ALLOWLIST,
   CONNECTION_WRITE_TOOLS,
-} from "../../../lib/connection-allowlists.js";
-import { writeToolApproval } from "../../../lib/connection-approval.js";
-import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
+} from "../../../lib/connection-allowlists.ts";
+import { writeToolApproval } from "../../../lib/connection-approval.ts";
+import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.ts";
 
 // Same hosted Vercel MCP connector as the parent, mounted on coder with a
 // ship-core allowlist (projects, deploys, env, domains, logs). Reads and
@@ -15,7 +15,7 @@ import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
 // Prefer deploy_vercel for sandbox checkout deploys — MCP create_deployment
 // is an approved alternative. Full MCP catalog is archived as
 // VERCEL_CODER_*_FULL in connection-allowlists.
-export default defineDynamic(async (ctx) => {
+export function vercelShipConnection(ctx: DynamicContext) {
   const connector = process.env.VERCEL_CONNECTOR?.trim();
   if (!connector || !isBetterAuthUserPrincipal(ctx.session.auth.current)) {
     return null;
@@ -42,4 +42,6 @@ export default defineDynamic(async (ctx) => {
     tools: { allow: [...CONNECTION_VERCEL_ALLOWLIST] },
     approval: writeToolApproval(CONNECTION_WRITE_TOOLS.vercel),
   });
-});
+}
+
+export default defineDynamic(vercelShipConnection);

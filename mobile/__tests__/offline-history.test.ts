@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import type { SessionStore } from "eve/client";
 import { act, renderHook } from "@testing-library/react-native";
 import { ChatsProvider, useChats } from "@/src/chat-context";
 import { runActiveStoreEffect } from "@/src/chat/store-callbacks";
@@ -8,7 +9,7 @@ import { historyEventTurns } from "../../lib/chat/offline-history";
 import { authedJson, authedVoid, HttpError } from "@/src/http";
 import { executeAction, queuedActions } from "@/src/offline/actions";
 import {
-  queueHistoryEdit, readHistory, reconcileHistory, savedHistory, searchHistory, syncHistory,
+  cacheHistoryWorkMode, queueHistoryEdit, readHistory, reconcileHistory, savedHistory, searchHistory, syncHistory,
 } from "@/src/offline/history";
 import { putLocal } from "@/src/offline/store";
 import { searchSavedWorkspace } from "@/src/search-client";
@@ -32,10 +33,18 @@ jest.mock("@/src/message-projection", () => ({ hasPendingAction: () => false }))
 jest.mock("../../lib/chat/eve-session-recovery", () => ({}));
 jest.mock("@/src/chat/store-callbacks", () => ({ runActiveStoreEffect: jest.fn() }));
 jest.mock("@/src/chat/build-store", () => ({
-  buildStore: () => ({
-    snapshot: { events: [], messages: [], status: "idle" },
-    subscribe: () => () => {}, cancel: async () => {},
-  }),
+  buildStore: ({ bindings, chat, touchRetained }: Parameters<typeof import("@/src/chat/build-store").buildStore>[0]) => {
+    const { createChatBinding } = jest.requireActual("@/src/chat/binding");
+    const store = {
+      snapshot: { events: [], messages: [], status: "idle" },
+      subscribe: () => () => {}, cancel: async () => {},
+    } as unknown as SessionStore;
+    bindings.set(store, createChatBinding({
+      id: null, nextEventIndex: 0, hydratedFromIndex: 0, ...chat,
+    }));
+    if (chat) touchRetained(chat.id, store);
+    return store;
+  },
 }));
 jest.mock("@/components/home/home-overview-context", () => ({ setHomeOverviewPage: jest.fn() }));
 jest.mock("@/src/offline/store", () => ({
@@ -64,6 +73,7 @@ jest.mock("expo-crypto", () => ({ randomUUID: () => "mutation" }));
 
 const row = {
   id: "a", title: "Research", updatedAt: "2026-10-01", mode: "durable",
+  workMode: "researcher",
   projectId: null, customAgentId: null, builtinSpecialistKey: null, revision: "1",
 };
 const text = (id: string, body: string) => ({
@@ -143,6 +153,16 @@ async function seed() {
   await run();
 }
 
+test("a late manifest cannot replace a newer work mode with an earlier selection", async () => {
+  await seed();
+  request.mockResolvedValueOnce({ chats: [row], nextCursor: null });
+  const sync = run();
+  cacheHistoryWorkMode("a", "auto");
+  await sync;
+  expect(readHistory("a")?.row.workMode).toBe("auto");
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 test("cold offline provider opens a saved thread without a network read, writer, or pending send", async () => {
   await seed();
   const network = jest.spyOn(global, "fetch").mockRejectedValue(new Error("offline"));
@@ -152,9 +172,44 @@ test("cold offline provider opens a saved thread without a network read, writer,
     jest.mocked(runActiveStoreEffect).mockClear();
     await act(async () => { expect(await result.current.selectChat("a")).toBe(true); });
     expect(result.current.savedTranscript).toMatchObject([{ text: "original" }]);
+    expect(result.current.activeWorkMode).toBe("researcher");
+    expect(result.current.workModeLocked).toBe(true);
     expect(result.current.pendingMessage).toBeNull();
     expect(runActiveStoreEffect).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
+    await unmount();
+  } finally {
+    network.mockRestore();
+  }
+});
+
+test("a specialist can switch to Auto, retain its origin offline, and recover from a failed PATCH", async () => {
+  mockOffline = false;
+  const specialist = { ...row, builtinSpecialistKey: "researcher" };
+  request.mockResolvedValueOnce({ chats: [specialist], nextCursor: null })
+    .mockResolvedValueOnce({ chunks: [text("a", "saved")], nextCursor: null });
+  await run();
+  const network = jest.spyOn(global, "fetch").mockImplementation(async (url) => ({
+    ok: true,
+    headers: { get: () => "application/json" },
+    json: async () => String(url).endsWith("/chats/a")
+      ? { chat: specialist }
+      : { chats: [], nextCursor: null },
+  } as Response));
+  try {
+    const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+    await act(async () => { await result.current.selectChat("a"); });
+    expect(result.current.activeWorkMode).toBe("researcher");
+    request.mockResolvedValueOnce({ workMode: "auto" });
+    await act(async () => { await result.current.setActiveWorkMode("auto"); });
+    expect(request).toHaveBeenLastCalledWith("/api/chats/a", {
+      method: "PATCH", json: { workMode: "auto" },
+    });
+    expect(savedHistory("researcher")).toMatchObject([{ id: "a", workMode: "auto" }]);
+    request.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { await expect(result.current.setActiveWorkMode("mail")).rejects.toThrow("offline"); });
+    expect(result.current.activeWorkMode).toBe("auto");
+    expect(request).toHaveBeenCalledTimes(4);
     await unmount();
   } finally {
     network.mockRestore();
@@ -244,6 +299,7 @@ test("queued edits survive stale sync, update the index, and replay in order inc
   client.setQueryData(["jobs"], { pages: [{ chats: [row] }] });
   queueHistoryEdit("a", { kind: "rename", title: "Renamed" }, undefined, client);
   queueHistoryEdit("a", { kind: "move", projectId: "p" }, undefined, client);
+  expect(readHistory("a")?.row.workMode).toBe("researcher");
   expect(client.getQueryData(project)).toMatchObject({ chats: [{ id: "a", title: "Renamed" }] });
   expect(client.getQueryData(["jobs"])).toMatchObject({ pages: [{ chats: [{ projectId: "p" }] }] });
   expect(searchHistory("Research")).toHaveLength(0);

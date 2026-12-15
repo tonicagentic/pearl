@@ -3,10 +3,12 @@ import {
   displayTurns,
   type HistoryCursor,
   type HistoryPage,
-  type HistoryRow,
+  type HistoryRow as SharedHistoryRow,
   type TranscriptPage,
 } from "../../../lib/chat/offline-history";
 import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
+import type { WorkMode } from "../../../lib/work-mode";
+import { chatWorkMode } from "../chat/work-mode";
 import type { ChatListItem, ChatSearchHit } from "../chats-client";
 import type { ProjectWorkspaceDto } from "../projects-client";
 import { authedJson, authedVoid, HttpError } from "../http";
@@ -15,6 +17,8 @@ import {
   currentStore, getLocal, hasStore, listLocal, putLocal, removeLocal,
   searchLocal, subscribeLocal, transaction,
 } from "./store";
+
+type HistoryRow = SharedHistoryRow & { workMode?: WorkMode };
 
 const ROW = "history:row:";
 const TEXT = "history:text:";
@@ -51,7 +55,7 @@ export function subscribeHistory(listener: () => void) {
 }
 
 function asListItem(row: HistoryRow): ChatListItem {
-  return { ...resolveProject(row), presence: "idle", waitingForInput: false };
+  return { ...resolveProject(row), workMode: chatWorkMode(row), presence: "idle", waitingForInput: false };
 }
 
 export function savedHistory(specialist: string | null = null): ChatListItem[] {
@@ -110,8 +114,21 @@ function save(row: HistoryRow, turns: SpokenTurn[]) {
   const { id, title, updatedAt, projectId, mode, builtinSpecialistKey, customAgentId, revision } = row;
   putLocal(ROW + id, {
     id, title, updatedAt, projectId, mode, builtinSpecialistKey, customAgentId, revision,
+    workMode: chatWorkMode(row),
   });
   putLocal(TEXT + id, turns, [title, ...turns.map((turn) => turn.text)].join("\n"));
+}
+
+/** A confirmed change is visible offline even before the next manifest poll. */
+export function cacheHistoryWorkMode(id: string, workMode: WorkMode) {
+  try {
+    const row = getLocal<HistoryRow>(ROW + id);
+    if (!row || row.workMode === workMode) return;
+    putLocal(ROW + id, { ...row, workMode, revision: `mode:${workMode}` });
+    changed();
+  } catch {
+    // A cache failure must not roll back a successful PATCH. Sync will retry.
+  }
 }
 
 function erase(id: string) {
@@ -123,9 +140,10 @@ async function backfill(signal: AbortSignal, ids?: string[]) {
   const scope = currentStore();
   if (!scope || signal.aborted) return;
   const cancelled = () => signal.aborted || scope !== currentStore();
-  // Prune only after a complete manifest, and only rows that predated it.
-  const missing = new Map(ids ? [] : listLocal<HistoryRow>(ROW)
-    .map(({ value }) => [value.id, value.revision] as const));
+  // Snapshot before the manifest request so a late response cannot undo a PATCH.
+  const missing = new Map(ids
+    ? ids.map((id) => [id, getLocal<HistoryRow>(ROW + id)?.revision] as const)
+    : listLocal<HistoryRow>(ROW).map(({ value }) => [value.id, value.revision] as const));
   let cursor: string | null = null;
   do {
     const page: HistoryPage = await authedJson("/api/chats/history", {
@@ -135,10 +153,18 @@ async function backfill(signal: AbortSignal, ids?: string[]) {
     const prior = new Map<string, string | undefined>();
     const pending = pendingIds();
     const updates = page.chats.filter((row) => {
-      missing.delete(row.id);
       const old = getLocal<HistoryRow>(ROW + row.id);
+      const original = missing.get(row.id);
+      missing.delete(row.id);
+      if (original !== old?.revision || pending.has(row.id)) return false;
       prior.set(row.id, old?.revision);
-      return old?.revision !== row.revision && !pending.has(row.id);
+      if (old?.revision !== row.revision) return true;
+      // Upgrade an existing archive without downloading its transcript again.
+      if (old.workMode !== chatWorkMode(row)) {
+        putLocal(ROW + row.id, { ...old, workMode: chatWorkMode(row) });
+        changed();
+      }
+      return false;
     });
     cursor = page.nextCursor;
     if (!updates.length) continue;
@@ -166,7 +192,8 @@ async function backfill(signal: AbortSignal, ids?: string[]) {
       changed();
     });
   } while (cursor);
-  if (!missing.size || cancelled()) return;
+  // Only a full manifest can prove a cached row was deleted.
+  if (ids || !missing.size || cancelled()) return;
   transaction(() => {
     const pending = pendingIds();
     for (const [id, revision] of missing) {
@@ -210,6 +237,7 @@ export function queueHistoryEdit(id: string, edit: Edit, fallback?: ChatListItem
         id, updatedAt, revision: "",
         customAgentId: row?.customAgentId ?? null,
         builtinSpecialistKey: previous.builtinSpecialistKey ?? null,
+        workMode: chatWorkMode(previous),
         mode: previous.mode ?? "quick",
         title: edit.kind === "rename" ? edit.title : previous.title,
         projectId: edit.kind === "move" ? edit.projectId : previous.projectId ?? null,

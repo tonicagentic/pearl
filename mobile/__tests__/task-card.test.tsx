@@ -38,8 +38,8 @@ jest.mock("@/components/assistant-ui/elements/surfaces", () => {
     mono: "",
     paper: "",
     stepEnter: undefined,
-    ThinkingStatesLabel: ({ label }: { label: string }) =>
-      React.createElement(Text, { testID: "task-activity" }, label),
+    ShimmerLabel: ({ children }: { children: string }) =>
+      React.createElement(Text, { testID: "task-activity" }, children),
     useMotion: () => false,
   };
 });

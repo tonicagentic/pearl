@@ -1,4 +1,5 @@
-import { defineTool } from "eve/tools";
+import type { SandboxSession } from "eve/sandbox";
+import { defineTool, type ToolContext } from "eve/tools";
 import { z } from "zod";
 
 import { upsertChatPreviewForSession } from "@/lib/db/chat-previews";
@@ -9,10 +10,17 @@ import {
 } from "@/lib/workbench/previews";
 import { environment } from "../sandbox.ts";
 
-type DomainCapable = {
+type PreviewSandbox = Pick<SandboxSession, "run" | "readTextFile"> & {
   readonly domain?: (port: number) => string;
-  readonly name?: string;
+  readonly startDevServer?: (script: string, port: number) => Promise<void>;
 };
+
+export const previewSchema = z.object({
+  repoFullName: z.string().min(1).describe("owner/name of the repo being previewed."),
+  workingDirectory: z.string().nullish().describe("Optional app root under /workspace."),
+  port: z.number().int().positive().nullish()
+    .describe("Override the port guessed from the package.json script."),
+});
 
 /**
  * Start the checked-out repo's package.json dev script and publish its port
@@ -25,27 +33,18 @@ export default defineTool({
     "phone Computer tab. Does not assume Next.js. Restart after big edits " +
     "if hot reload through the proxy fails. Prefer deploy_vercel for a " +
     "durable preview after the sandbox times out (45 min).",
-  inputSchema: z.object({
-    repoFullName: z
-      .string()
-      .min(1)
-      .describe("owner/name of the repo being previewed."),
-    workingDirectory: z
-      .string()
-      .nullish()
-      .describe("Optional app root under /workspace."),
-    port: z
-      .number()
-      .int()
-      .positive()
-      .nullish()
-      .describe("Override the port guessed from the package.json script."),
-  }),
-  async execute(input, ctx) {
+  inputSchema: previewSchema,
+  execute: previewExecutor((ctx) => ctx.getSandbox(environment)),
+});
+
+export function previewExecutor(
+  getSandbox: (ctx: ToolContext, input: z.infer<typeof previewSchema>) => Promise<PreviewSandbox>,
+) {
+  return async (input: z.infer<typeof previewSchema>, ctx: ToolContext) => {
     const auth = requireCoderUserId(ctx.session.auth.current);
     if ("error" in auth) return { status: "error", error: auth.error };
 
-    const sandbox = await ctx.getSandbox(environment);
+    const sandbox = await getSandbox(ctx, input);
     const cwd = input.workingDirectory?.trim() || undefined;
 
     const pkgRaw = await sandbox.readTextFile({
@@ -69,30 +68,30 @@ export default defineTool({
     const port = input.port ?? resolved.port;
     const script = resolved.script;
 
-    // Detached-ish: run in background with nohup so the tool can return.
-    const start = await sandbox.run({
-      command:
-        `mkdir -p /tmp/pearl-previews && ` +
-        `(PORT=${port} pnpm run ${script} > /tmp/pearl-previews/dev.log 2>&1 & echo $!)`,
-      workingDirectory: cwd,
-    });
-    if (start.exitCode !== 0) {
-      return {
-        status: "error",
-        error: `Failed to start ${script}: ${start.stderr || start.stdout}`,
-      };
+    if (sandbox.startDevServer) {
+      await sandbox.startDevServer(script, port);
+    } else {
+      const start = await sandbox.run({
+        command:
+          `mkdir -p /tmp/pearl-previews && ` +
+          `(PORT=${port} pnpm run ${script} > /tmp/pearl-previews/dev.log 2>&1 & echo $!)`,
+        workingDirectory: cwd,
+      });
+      if (start.exitCode !== 0) {
+        return {
+          status: "error",
+          error: `Failed to start ${script}: ${start.stderr || start.stdout}`,
+        };
+      }
+      await sandbox.run({
+        command: `for i in 1 2 3 4 5 6 7 8 9 10; do curl -sf -o /dev/null http://127.0.0.1:${port}/ && exit 0; sleep 1; done; exit 1`,
+      });
     }
 
-    // Wait briefly for listen.
-    await sandbox.run({
-      command: `for i in 1 2 3 4 5 6 7 8 9 10; do curl -sf -o /dev/null http://127.0.0.1:${port}/ && exit 0; sleep 1; done; exit 1`,
-    });
-
-    const capable = sandbox as unknown as DomainCapable;
     let hostname: string | null = null;
     try {
-      if (typeof capable.domain === "function") {
-        hostname = capable.domain(port).replace(/^https?:\/\//i, "");
+      if (typeof sandbox.domain === "function") {
+        hostname = sandbox.domain(port).replace(/^https?:\/\//i, "");
       }
     } catch (cause) {
       return {
@@ -131,5 +130,5 @@ export default defineTool({
       port,
       note: "Open this URL on the Computer tab. Sandbox ends in ~45 minutes.",
     };
-  },
-});
+  };
+}

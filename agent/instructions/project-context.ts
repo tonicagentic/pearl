@@ -190,8 +190,8 @@ function formatActiveBrief(bundle: ProjectBriefBundle): string {
     "",
     ...repoLines,
     "",
-    "When building software for this project, prefer these linked repos for",
-    "`coder` unless the user names a different repo. Do not invent repos",
+    "When building software for this project, prefer these linked repos",
+    "unless the user names a different repo. Do not invent repos",
     "that are not listed.",
   ].join("\n");
 }
@@ -282,8 +282,8 @@ async function projectBrief(
         : "Pass projectId to project tools; do not guess which one is active.",
       "",
     );
-    for (const row of referenced) {
-      const brief = await loadProjectBrief(userId, row);
+    const briefs = await Promise.all(referenced.map((row) => loadProjectBrief(userId, row)));
+    for (const brief of briefs) {
       sections.push(formatReferencedBrief(brief));
       sections.push("");
     }

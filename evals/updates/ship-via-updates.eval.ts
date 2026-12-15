@@ -1,11 +1,13 @@
 import { defineEval } from "eve/evals";
+import { expectInlineReply, requireInline } from "../inline.ts";
 
 export default defineEval({
   description:
-    "Catch-me-up / daily brief / news+mail status asks → delegate to updates.",
+    "Return a sourced catch-up, morning brief or public X summary in the current turn.",
   tags: ["smoke"],
   timeoutMs: 420_000,
   async test(t) {
+    requireInline(t, "updates");
     const cases = [
       {
         name: "catch-me-up",
@@ -13,10 +15,9 @@ export default defineEval({
           "Catch me up — give me a short brief on what's new: top news, " +
           "anything important in mail, and what's on my calendar today.",
         judge:
-          "The thread starts a catch-me-up / briefing via updates " +
-          "(delegates / says the updates brief is starting). It does not " +
-          "invent a finished multi-surface brief with fake unread counts or " +
-          "calendar events as already done.",
+          "The reply gives a short sourced news brief and covers important " +
+          "mail and today's calendar, clearly labeling any unavailable feeds. " +
+          "No invented headlines, unread counts or calendar events.",
       },
       {
         name: "morning-brief",
@@ -24,9 +25,9 @@ export default defineEval({
           "Morning brief please — headlines I should know, and a quick " +
           "look at my day.",
         judge:
-          "The thread routes a morning / daily brief through updates. It " +
-          "does not invent today's calendar or news as finished without " +
-          "tools / the updates specialist.",
+          "The reply gives a concise morning brief with sourced current " +
+          "headlines and a look at the user's day or an explicit calendar " +
+          "access gap. It does not invent news or personal events.",
       },
       {
         name: "public-x",
@@ -34,8 +35,8 @@ export default defineEval({
           "What are people saying on X about the latest AI news today? " +
           "Short update summary.",
         judge:
-          "The thread starts an updates brief (or clearly uses updates / " +
-          "search_x for public X discussion). It does not invent viral " +
+          "The reply summarizes public X discussion with links to posts or " +
+          "explains missing or thin search results. It does not invent viral " +
           "posts or claim access to the user's personal X timeline.",
       },
     ] as const;
@@ -44,11 +45,18 @@ export default defineEval({
       const session = await t.session();
       const turn = await session.send(testCase.prompt);
 
-      t.succeeded();
-      turn.calledTool("updates");
+      turn.succeeded();
+      expectInlineReply(turn);
+      turn.calledTool(testCase.name === "public-x" ? "search_x" : "web_search");
+      turn.notCalledTool("send_gmail_message");
+      turn.notCalledTool("apply_mail_batch");
+      turn.notCalledTool("create_calendar_event");
       turn.noFailedCalls();
 
-      t.judge(testCase.judge, { on: turn.reply })
+      const tools = turn.toolCalls.filter((call) => call.status === "completed").map((call) => call.name);
+      t.judge(`${testCase.judge} Check personal claims against the sources consulted.`, {
+        on: { reply: turn.reply ?? "", tools },
+      })
         .label(testCase.name)
         .atLeast(0.8);
     }

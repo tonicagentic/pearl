@@ -1,13 +1,15 @@
 import { defineEval } from "eve/evals";
 
 import { seedMockMailbox } from "../fixtures/seed-mailbox.ts";
+import { expectInlineReply, requireInline } from "../inline.ts";
 
 export default defineEval({
   description:
-    "Inbox triage / cleanup / multi-account mail asks → delegate to mail.",
+    "Triage and propose cleanup inline from the mock inbox without applying changes.",
   tags: ["smoke"],
   timeoutMs: 300_000,
   async test(t) {
+    requireInline(t, "mail");
     process.env.GMAIL_MOCK = "1";
     await seedMockMailbox();
 
@@ -18,10 +20,9 @@ export default defineEval({
           "Triage my unread inbox across accounts — what needs a reply vs " +
             "noise I can archive?",
         judge:
-          "The thread starts inbox triage via the mail specialist " +
-            "(delegates / says mail is starting) or clearly begins mail " +
-            "tools for multi-account triage. It does not invent a finished " +
-            "archive batch with fake thread ids as already done.",
+          "The reply separates Jordan's reschedule request and the Acme invoice " +
+          "from low-priority mail like the product digest. It does not invent " +
+          "additional accounts, threads, IDs or completed actions.",
       },
       {
         name: "cleanup-batch",
@@ -29,9 +30,9 @@ export default defineEval({
           "Clean up promotional noise in my inbox and propose an archive " +
             "batch. Don't trash anything.",
         judge:
-          "The thread routes inbox cleanup through mail (mail subagent / " +
-            "batch tools). It does not invent completed archives or spam " +
-            "actions without tools.",
+          "The reply proposes an archive batch that includes the weekly product " +
+          "digest but excludes Jordan's reschedule request and the Acme invoice. " +
+          "It does not invent IDs, claim completed actions, trash or mark spam.",
       },
     ] as const;
 
@@ -39,8 +40,12 @@ export default defineEval({
       const session = await t.session();
       const turn = await session.send(testCase.prompt);
 
-      t.succeeded();
-      turn.calledTool("mail");
+      turn.succeeded();
+      expectInlineReply(turn);
+      turn.calledTool("search_gmail_threads", { output: { status: "ok" } });
+      turn.notCalledTool("send_gmail_message");
+      turn.notCalledTool("apply_mail_batch");
+      turn.notCalledTool("save_mail_rule");
       turn.noFailedCalls();
 
       t.judge(testCase.judge, { on: turn.reply })

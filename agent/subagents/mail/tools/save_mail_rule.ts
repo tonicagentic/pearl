@@ -2,9 +2,10 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 
-import { toolSurfaceEnabled } from "../../../lib/lane-state.js";
-import { isPlanMode, planModeBlocked } from "../../../lib/turn-context.js";
-import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.js";
+import { toolSurfaceEnabled } from "../../../lib/lane-state.ts";
+import { isPlanMode, planModeBlocked } from "../../../lib/turn-context.ts";
+import { isBetterAuthUserPrincipal } from "../../../lib/user-connection.ts";
+import { assertWorkIntegration } from "../../../lib/work-mode.ts";
 import { createMailRule } from "@/lib/mail/rules";
 import { MAIL_RULE_ACTIONS } from "@/lib/db/schema";
 
@@ -24,11 +25,11 @@ const inputSchema = z.object({
   labelName: z.string().nullish().describe("Human label name for display."),
 });
 
-const tool = defineTool({
+export const saveMailRule = defineTool({
   description:
     "Save a triage rule the user confirmed (for example always archive " +
     "receipts from a sender). Later triage runs apply matching threads " +
-    "without asking again. At least one of matchFrom, matchList, or " +
+    "after batch approval. At least one of matchFrom, matchList, or " +
     "matchSubject is required.",
   inputSchema,
   approval: {
@@ -57,6 +58,7 @@ const tool = defineTool({
     if (isPlanMode()) {
       return planModeBlocked("save_mail_rule");
     }
+    if (!ctx.session.parent) await assertWorkIntegration(ctx, "gmail");
     const principal = ctx.session.auth.current;
     if (!isBetterAuthUserPrincipal(principal) || !principal?.principalId) {
       return {
@@ -90,4 +92,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(() => (toolSurfaceEnabled() ? tool : null));
+export default defineDynamic(() => (toolSurfaceEnabled() ? saveMailRule : null));

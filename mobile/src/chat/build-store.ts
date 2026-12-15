@@ -51,6 +51,7 @@ export function buildStore(input: {
       remoteAgentId: chat?.remoteAgentId ?? null,
       customAgent: chat?.customAgent ?? null,
       builtinSpecialistKey: chat?.builtinSpecialistKey ?? null,
+      workMode: chat?.workMode,
       pendingMessage: chat?.pendingUserMessage ?? null,
       spokenTurns: chat?.spokenTurns,
       quickTurns: chat?.quickTurns,

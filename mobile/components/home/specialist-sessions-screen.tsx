@@ -131,6 +131,7 @@ export function SpecialistSessionsScreen({
     try {
       const created = await createChat(undefined, undefined, undefined, {
         builtinSpecialistKey: specialist.slug,
+        workMode: specialist.slug,
       });
       await openSpecialistChat(created.id);
     } catch (cause) {

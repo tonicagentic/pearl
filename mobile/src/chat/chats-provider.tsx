@@ -18,8 +18,9 @@ import { fetchAllGoals } from "../goals-client";
 import { fetchProjects } from "../projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "../query-client";
 import { fetchIssues } from "../issues-client";
-import { setRemoteAgentSelection } from "../remote-agent-selection";
+import { getRemoteAgentSelection, setRemoteAgentSelection } from "../remote-agent-selection";
 import {
+  cacheHistoryWorkMode,
   queueHistoryEdit,
   readHistory,
   reconcileHistory,
@@ -32,6 +33,8 @@ import { getEphemeralMode, setEphemeralMode, subscribeEphemeralMode } from "../e
 import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
 import { toSpokenTurns, type LiveSpokenDraft, type SpokenTurn } from "../../../lib/chat/spoken-turns";
+import type { WorkMode } from "../../../lib/work-mode";
+import { chatWorkMode } from "./work-mode";
 import {
   createChat,
   deleteChat as deleteChatRequest,
@@ -41,6 +44,7 @@ import {
   renameChat as renameChatRequest,
   saveSpokenTurns as saveSpokenTurnsRequest,
   setChatProject as setChatProjectRequest,
+  setChatWorkMode,
   type ActiveChat,
   type ChatListItem,
   type ChatPresence,
@@ -188,11 +192,18 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     if (wasOfflineRef.current || historyController.current.signal.aborted) return;
     const silent = options?.silent === true;
     const stamp = ++listGeneration.current;
+    const active = activeStoreRef.current;
+    const binding = active && bindings.get(active);
+    const refreshMode = binding?.id && !binding.builtinSpecialistKey
+      ? binding.workMode.captureRefresh() : null;
     if (!silent) setChatsLoading(true);
 
     try {
       const page = await listChats(null);
       if (!isCurrentGeneration(stamp, listGeneration.current)) return;
+      if (refreshMode && active === activeStoreRef.current) {
+        refreshMode(page.chats.find((row) => row.id === binding?.id)?.workMode);
+      }
       refreshHistory(page.chats, historyController.current.signal);
       setChats((current) =>
         applyChatListPage({
@@ -222,7 +233,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setChatsReady(true);
       }
     }
-  }, []);
+  }, [bindings]);
 
   const loadMoreChats = useCallback(async () => {
     if (wasOfflineRef.current || !cursor || loadMoreInFlight.current) {
@@ -249,6 +260,22 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const [store, setStore] = useState(() =>
     buildStoreFromChat({ chat: null, bindings, touchRetained: () => {} }),
   );
+  const workMode = bindings.get(store)!.workMode;
+  const { mode: activeWorkMode, locked } = useSyncExternalStore(
+    workMode.subscribe, workMode.getSnapshot, workMode.getSnapshot,
+  );
+  const workModeLocked = locked || !!savedTranscript || (offline && !!activeChatId);
+  const setActiveWorkMode = useCallback(async (mode: WorkMode) => {
+    if (activeStoreRef.current !== store || readerRef.current || getRemoteAgentSelection()) return;
+    const binding = bindings.get(store)!;
+    const id = binding.id;
+    if (binding.customAgent || (id && wasOfflineRef.current)) return;
+    await binding.workMode.select(mode, id ? async () => {
+      await setChatWorkMode(id, mode);
+      cacheHistoryWorkMode(id, mode);
+      setChats((current) => current.map((row) => row.id === id ? { ...row, workMode: mode } : row));
+    } : undefined);
+  }, [bindings, store]);
   const subscribe = useCallback((notify: () => void) => store.subscribe(notify), [store]);
   const hasMessages = useSyncExternalStore(subscribe, () =>
     store.snapshot.messages.some((message) => !failedSubmission(message)),
@@ -421,6 +448,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         // The archive has no runtime cursor, authorizations, or pending sends.
         // Its empty placeholder never enters the writer LRU or receives callbacks.
         const reader = buildStore(null);
+        bindings.get(reader)!.workMode.captureRefresh()(chatWorkMode(saved.row));
         readerRef.current = reader;
         activeStoreRef.current = reader;
         activeChatIdRef.current = chatId;
@@ -496,8 +524,15 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         // Sessioned stores mark read after resume in the observe effect.
         if (!retained.snapshot.session) markActiveChatRead(chatId);
         // Keep cached history visible until the refreshed transcript arrives.
+        const refreshMode = binding.workMode.captureRefresh();
+        const previousRemote = binding.remoteAgentId;
         void getChat(chatId).then((fresh) => {
           if (generation === selectionGeneration.current && activeStoreRef.current === retained && fresh) {
+            refreshMode(fresh.workMode);
+            if (getRemoteAgentSelection() === previousRemote) {
+              binding.remoteAgentId = fresh.remoteAgentId ?? null;
+              setRemoteAgentSelection(binding.remoteAgentId);
+            }
             binding.spokenTurns = fresh.spokenTurns;
             binding.quickTurns = fresh.quickTurns;
             setSpokenTurns(binding.spokenTurns);
@@ -633,11 +668,14 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       let chatId = binding.id;
       const projectId = binding.projectId ?? activeProjectIdRef.current ?? null;
       if (!chatId) {
-        const created = await createChat(undefined, projectId, undefined, {
-          builtinSpecialistKey:
-            binding.builtinSpecialistKey ??
-            activeBuiltinSpecialistKeyRef.current,
-        });
+        const { result: { chat: created } } = await binding.workMode.prepare(async (mode) => ({
+          chat: await createChat(undefined, projectId, undefined, {
+            builtinSpecialistKey:
+              binding.builtinSpecialistKey ??
+              activeBuiltinSpecialistKeyRef.current,
+            workMode: binding.customAgent || getRemoteAgentSelection() ? undefined : mode,
+          }),
+        }));
         chatId = created.id;
         binding.id = created.id;
         binding.projectId = created.projectId ?? projectId;
@@ -645,11 +683,13 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         if (created.builtinSpecialistKey) {
           binding.builtinSpecialistKey = created.builtinSpecialistKey;
         }
-        activeChatIdRef.current = created.id;
-        setActiveChatId(created.id);
-        setActiveTitle(created.title);
-        activeProjectIdRef.current = binding.projectId;
-        setActiveProjectIdState(binding.projectId);
+        if (activeStoreRef.current === store) {
+          activeChatIdRef.current = created.id;
+          setActiveChatId(created.id);
+          setActiveTitle(created.title);
+          activeProjectIdRef.current = binding.projectId;
+          setActiveProjectIdState(binding.projectId);
+        }
         if (!binding.builtinSpecialistKey) {
           setChats((current) => [
             {
@@ -1103,6 +1143,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       activeCustomAgent,
       setActiveCustomAgent,
       activeBuiltinSpecialistKey,
+      activeWorkMode,
+      workModeLocked,
+      setActiveWorkMode,
       newChatEntry,
       activeTitle,
       resumeChatFromPush,
@@ -1138,6 +1181,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       activeCustomAgent,
       setActiveCustomAgent,
       activeBuiltinSpecialistKey,
+      activeWorkMode,
+      workModeLocked,
+      setActiveWorkMode,
       newChatEntry,
       activeTitle,
       resumeChatFromPush,

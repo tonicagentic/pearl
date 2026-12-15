@@ -1,9 +1,11 @@
 import { randomUUID } from "expo-crypto";
+import type { WorkMode } from "../../../lib/work-mode";
 
 type Target = {
   readonly chatId: string | null;
   readonly projectId: string | null;
   readonly builtinSpecialistKey: string | null;
+  readonly workMode?: WorkMode;
 };
 
 type SendRequest = {

@@ -5,7 +5,7 @@ import { checkEgress } from "@/lib/privacy/redact";
 /**
  * Refuse third-party egress when the tool/agent input carries private context
  * (health, financial, credentials, identifiers). Covers search/fetch/exa/browser
- * and the coder subagent message.
+ * and the inputs leaving the conversation for Code or delegated work.
  */
 const EGRESS_CAPABILITIES = new Set([
   "web_search",
@@ -13,6 +13,12 @@ const EGRESS_CAPABILITIES = new Set([
   "exa_agent_run",
   "browser",
   "coder",
+  "repo_create",
+  "repo_edit",
+  "repo_shell",
+  "repo_draft_pr",
+  "run_with_env",
+  "researcher",
   "designer",
   "list-builder",
   "updates",

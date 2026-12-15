@@ -9,7 +9,7 @@ import {
   type ToolCallMessagePartStatus,
 } from "@assistant-ui/react-native";
 import { CheckIcon, XIcon } from "@/components/ui/icons";
-import { type FC, useEffect, useState } from "react";
+import { type FC, useEffect, useMemo, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { Text, textVariants } from "@/components/ui/text";
 import {
@@ -23,6 +23,9 @@ import {
   webLiveRegion,
 } from "./surfaces";
 import { getToolPresentation } from "./tool-presentation";
+import { inlineCodeResult } from "../../../../lib/chat/inline-code-result";
+import { CoderSettledReceipt } from "./coder-receipt";
+import { DeployWatchStack } from "./deploy-watch-card";
 import { GenerateImageToolCard } from "./generate-image-tool";
 import { GenerateSvgToolCard } from "./generate-svg-tool";
 import { WritingFileCard } from "./writing-file-card";
@@ -458,8 +461,13 @@ export const ToolFallback: ToolCallMessagePartComponent = ({
   resume,
   respondToApproval,
   result,
+  isError,
 }) => {
   const workspace = useWorkspaceOptional();
+  const code = useMemo(
+    () => inlineCodeResult({ toolName, args, result, isError, status, approval }),
+    [toolName, args, result, isError, status, approval],
+  );
   const isCancelled =
     status.type === "incomplete" && status.reason === "cancelled";
   const isRequiresAction = status.type === "requires-action";
@@ -547,6 +555,13 @@ export const ToolFallback: ToolCallMessagePartComponent = ({
       </Text>
     );
   }
+
+  const codeCard = code?.kind === "receipt" ? (
+    <CoderSettledReceipt handoff={code.handoff} />
+  ) : code?.kind === "watch" ? (
+    <DeployWatchStack handles={[code.handle]} />
+  ) : null;
+  if (codeCard && !resolution) return codeCard;
 
   if (toolName === "generate_image") {
     return (
@@ -671,6 +686,7 @@ export const ToolFallback: ToolCallMessagePartComponent = ({
           argsText={argsText}
         />
       )}
+      {codeCard}
     </View>
   );
 };

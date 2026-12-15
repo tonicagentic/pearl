@@ -7,6 +7,9 @@ import type {
 import { createChatBinding } from "../src/chat/binding";
 import { runActiveStoreEffect } from "../src/chat/store-callbacks";
 import { sendRequest } from "../src/chat/send-request";
+import { chatWorkMode } from "../src/chat/work-mode";
+import { setAgentMode } from "../src/agent-mode";
+import { getRemoteAgentSelection } from "../src/remote-agent-selection";
 import { getEphemeralMode } from "../src/ephemeral-mode";
 import { traceLiveSync } from "../src/stream-trace";
 import {
@@ -40,7 +43,7 @@ jest.mock("../src/live-reply-text", () => ({
   clearLiveReplyText: jest.fn(),
 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
-jest.mock("../src/remote-agent-selection", () => ({ getRemoteAgentSelection: () => null }));
+jest.mock("../src/remote-agent-selection", () => ({ getRemoteAgentSelection: jest.fn(() => null) }));
 jest.mock("../src/ephemeral-mode", () => ({ getEphemeralMode: jest.fn(() => false) }));
 jest.mock("../src/connected-agents-client", () => ({}));
 
@@ -154,18 +157,19 @@ it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a sta
   const { binding, callbacks, state, setChats } = harness();
   binding.id = null;
   binding.projectId = "project";
+  await binding.workMode.select("coder");
   state.session = { sessionId: "warm", streamIndex: 0, inbox: "opaque" };
   const input = { message: "hello" };
   const preview = {};
   const { requestId } = sendRequest(input, preview, kind);
   jest.mocked(prepareChatSend)
     .mockRejectedValueOnce(new Error("timeout"))
-    .mockResolvedValue({ allowed: true, chat: { id: "saved", title: "Hello", projectId: "project" } });
+    .mockResolvedValue({ allowed: true, chat: { id: "saved", title: "Hello", projectId: "project", workMode: "coder" } });
   await expect(callbacks.prepareSend!(input)).rejects.toThrow("timeout");
   expect(binding.sendPrepared).toBe(false);
   expect(setChats).not.toHaveBeenCalled();
   const sent = await callbacks.prepareSend!(input);
-  expect(sent.clientContext).toMatchObject({ eveChatId: "saved" });
+  expect(sent.clientContext).toMatchObject({ eveChatId: "saved", eveWorkMode: "coder" });
   expect(binding.pendingMessage).toBe("hello");
   expect(binding.sendPrepared).toBe(true);
   expect(setChats.mock.calls[0]![0]([])[0]).toMatchObject({
@@ -174,14 +178,14 @@ it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a sta
   expect(prepareChatSend).toHaveBeenCalledTimes(2);
   for (const [body] of jest.mocked(prepareChatSend).mock.calls) {
     expect(body).toMatchObject({
-      chatId: null, requestId, kind, message: "hello", projectId: "project", session: state.session,
+      chatId: null, requestId, kind, message: "hello", projectId: "project", session: state.session, workMode: "coder",
     });
   }
   const resend = { ...input };
   expect(sendRequest(resend, preview).requestId).toBe(requestId);
   await callbacks.prepareSend!(resend);
   expect(prepareChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
-    chatId: null, kind, requestId, projectId: "project",
+    chatId: null, kind, requestId, projectId: "project", workMode: "coder",
   }));
   expect(setChats).toHaveBeenCalledTimes(1);
   const followUp = { message: "again" };
@@ -190,16 +194,61 @@ it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a sta
     chatId: "saved", message: "again", requestId: expect.not.stringMatching(requestId),
   }));
   expect(checkSendLimit).not.toHaveBeenCalled();
+  expect(jest.mocked(prepareChatSend).mock.calls.at(-1)![0]).not.toHaveProperty("workMode");
+});
+
+it("waits for the PATCH and lets canonical Auto override the origin, old GET and stale resend", async () => {
+  const { binding, callbacks } = harness();
+  binding.builtinSpecialistKey = "researcher";
+  binding.projectId = "project";
+  expect(chatWorkMode({ builtinSpecialistKey: "researcher" })).toBe("researcher");
+  expect(chatWorkMode({ builtinSpecialistKey: "researcher", workMode: "auto" })).toBe("auto");
+  const refresh = binding.workMode.captureRefresh();
+  let done!: () => void;
+  const save = binding.workMode.select("mail", () => new Promise<void>((resolve) => { done = resolve; }));
+  jest.mocked(prepareChatSend).mockResolvedValueOnce({
+    allowed: true, chat: { id: "chat", title: "Research", projectId: "project", workMode: "auto" },
+  });
+  setAgentMode("plan");
+  try {
+    const sending = callbacks.prepareSend!({
+      message: "follow-up", clientContext: { eveWorkMode: "coder", eveBuiltinSpecialist: "researcher" },
+    });
+    expect(prepareChatSend).not.toHaveBeenCalled();
+    done();
+    await save;
+    const sent = await sending;
+    refresh("researcher");
+    expect(prepareChatSend).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(prepareChatSend).mock.calls[0]![0]).not.toHaveProperty("workMode");
+    expect(sent.clientContext).toMatchObject({ eveWorkMode: "auto", eveAgentMode: "plan", eveProjectId: "project" });
+    expect(sent.clientContext).not.toHaveProperty("eveBuiltinSpecialist");
+    expect(binding.workMode.getSnapshot()).toEqual({ mode: "auto", locked: false });
+  } finally {
+    setAgentMode("agent");
+  }
+});
+
+it.each(["remote", "custom"])("omits mode for a %s agent even on retry", async (kind) => {
+  const { binding, callbacks } = harness();
+  if (kind === "remote") jest.mocked(getRemoteAgentSelection).mockReturnValueOnce("remote");
+  else binding.customAgent = { id: "custom" } as NonNullable<typeof binding.customAgent>;
+  jest.mocked(prepareChatSend).mockResolvedValueOnce({
+    allowed: true, chat: { id: "chat", title: "Chat", projectId: null, workMode: "mail" },
+  });
+  const sent = await callbacks.prepareSend!({ message: "hello", clientContext: { eveWorkMode: "mail" } });
+  expect(sent.clientContext).not.toHaveProperty("eveWorkMode");
 });
 
 it("limits a temporary send without preparing a saved chat", async () => {
   const { binding, callbacks, setChats } = harness();
   binding.id = null;
+  await binding.workMode.select("designer");
   jest.mocked(getEphemeralMode).mockReturnValue(true);
   jest.mocked(checkSendLimit).mockResolvedValueOnce({ allowed: true });
   try {
     const sent = await callbacks.prepareSend!({ message: "temporary" });
-    expect(sent.clientContext).toMatchObject({ eveEphemeral: "true" });
+    expect(sent.clientContext).toMatchObject({ eveEphemeral: "true", eveWorkMode: "designer" });
     expect(checkSendLimit).toHaveBeenCalledTimes(1);
     expect(prepareChatSend).not.toHaveBeenCalled();
     expect(setChats).not.toHaveBeenCalled();

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { assertChatMessageLength } from "@/lib/chat/limits";
 import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
-import { createChat, listChatsPageByUser } from "@/lib/db/queries";
+import { createChat, InvalidChatDestination, listChatsPageByUser } from "@/lib/db/queries";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
+import { isWorkMode } from "@/lib/work-mode";
 
 const SEND_LIMIT = 25;
 const SEND_WINDOW_SECONDS = 60 * 60;
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
     readonly projectId?: string | null;
     readonly goalId?: string | null;
     readonly builtinSpecialistKey?: string | null;
+    readonly workMode?: unknown;
   };
 
   const setupStatus = await getSetupStatus();
@@ -90,6 +92,9 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    if (body.workMode !== undefined && !isWorkMode(body.workMode)) {
+      return NextResponse.json({ error: "Invalid work mode." }, { status: 400 });
+    }
     await enforceRateLimit({
       key: viewer.id,
       limit: SEND_LIMIT,
@@ -101,9 +106,13 @@ export async function POST(request: Request) {
       projectId: body.projectId,
       goalId: body.goalId,
       builtinSpecialistKey: specialistKey,
+      workMode: body.workMode,
     });
     return NextResponse.json({ chat: created });
   } catch (error) {
+    if (error instanceof InvalidChatDestination) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     if (error instanceof RateLimitError) {
       return NextResponse.json(
         { error: error.message, retryAfter: error.retryAfter },

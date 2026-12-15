@@ -66,7 +66,7 @@ vercel env run -e production -- pnpm db:migrate
 
 ## Hosted billing
 
-The hosted production app bills new accounts by default: **$29.99/month** subscription via Stripe Checkout (web/Android) or StoreKit (iOS), including **$10 of usage** per period. Stripe subscribers are invoiced through Metronome onto the same Stripe customer and start with a **$100/month usage spend cap** they can raise in Settings. Apple subscribers hard-stop at the **$10 included** allowance plus optional StoreKit consumable credit packs; power users can enable automatic usage billing on the web (Stripe card + Metronome) without leaving Apple as the base subscription. Signed-in users without a subscription stay on a **friend trial** (~$20/month soft cap) with an upgrade path.
+The hosted production app offers a **$29.99/month** subscription via Stripe Checkout (web/Android) or StoreKit (iOS), including **$10 of usage** per period. Stripe subscribers are invoiced through Metronome onto the same Stripe customer and start with a **$100/month usage spend cap** they can raise in Settings. Apple subscribers hard-stop at the **$10 included** allowance plus optional StoreKit consumable credit packs; power users can enable automatic usage billing on the web (Stripe card + Metronome) without leaving Apple as the base subscription. Signed-in users without a subscription stay on a **friend trial** (~$20/month soft cap) with an upgrade path.
 
 Required production env vars (see [.env.example](../.env.example)):
 
@@ -94,7 +94,9 @@ Point the Stripe webhook at `https://<your-production-host>/api/billing/webhook`
 
 Point App Store Server Notifications V2 at `https://<your-production-host>/api/billing/apple/notifications`.
 
-The migration that adds billing marks every existing `user` row as `billing_exempt` (a free pass: no Checkout, no invoices, no cap). New signups are billed. Spend for free-pass accounts is still written to the local ledger and never ingested to Metronome.
+TestFlight uses sandbox transactions even when pointed at production. To test on `pearl.diy`, set `APPLE_IAP_SANDBOX_USER_IDS` to a comma-separated list of Pearl user IDs (not emails or Apple IDs) in Vercel production and redeploy. Use accounts with no existing billing plan. All transactions still require Apple's signature. Test credits cannot transfer to a live plan, and sandbox usage never goes to Metronome. Remove the ID and redeploy to stop granting sandbox access. `APPLE_IAP_ALLOW_SANDBOX=1` is for isolated test deployments only; Vercel production ignores it.
+
+Migration `0082` retires the original billing exemptions. Existing and new accounts follow the same rules. Usage already recorded this UTC month counts toward the trial cap but is not retroactively invoiced.
 
 Self-hosted production installs that should not charge anyone set:
 
@@ -104,7 +106,7 @@ PEARL_BILLING=off
 
 Starter mode, the shared password, and local development never bill.
 
-Friend-beta and Apple review logins skip Checkout. Their emails belong on `PEARL_TRIAL_ALLOWLIST` (production and preview). The TestFlight reviewer always uses the shared account in [TestFlight review account](testflight-review.md), never a tester's personal email. Redeploy production after editing the allowlist.
+Keep friend-beta and Apple review emails on `PEARL_TRIAL_ALLOWLIST` (production and preview). They get the same capped trial as other signed-in users. The TestFlight reviewer always uses the shared account in [TestFlight review account](testflight-review.md), never a tester's personal email. Redeploy production after editing the allowlist.
 
 ## Local Project Link
 

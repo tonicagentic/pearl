@@ -30,10 +30,11 @@ import {
  * @see The research methodology and output contract in this folder's `instructions.md`.
  */
 export default defineAgent({
+  tool: "deferred",
   // Same checkpoint batching as the root (docs: checkpoint-optimization-plan.md).
   experimental: WORKFLOW_BATCHING,
   description:
-    "Research a topic on the open web for facts, statistics, primary sources, and links the " +
+    "Run an independent parallel investigation for facts, statistics, primary sources, and links the " +
     "writer needs but current sources don't cover. Runs refined searches against reliable sources and " +
     "returns cited findings with confidence levels, plus the gaps it couldn't verify. The " +
     "caller passes the question and any known context in the message.",

@@ -8,6 +8,11 @@ const prompts = {
   simple: ["What is the capital of Portugal?", "Which river flows through it?"],
   reflection: ["I keep volunteering for projects, then feel resentful about my time. Help me understand that pattern.", "Why?"],
   tool: ["What's the weather in Tokyo?", "And tomorrow?"],
+  modes: [
+    "Research the MDN Promise API that preserves input order when some promises reject. Cite MDN.",
+    "Now implement that in a short TypeScript snippet here. No file changes.",
+    "Change it to return null for rejections.",
+  ],
   long: Array.from({ length: 100 }, (_, i) => {
     if (!i) return "For this conversation only: our book club chose Alder, and Tuesday. Venue undecided. Acknowledge briefly.";
     if (i === 24) return "Correction: the day is Thursday now. Acknowledge briefly.";
@@ -32,6 +37,10 @@ export function summarize(samples) {
     totalP50: percentile("totalMs", .5), totalP90: percentile("totalMs", .9),
     textP50: percentile("textMs", .5), textP90: percentile("textMs", .9),
     toolP50: percentile("toolMs", .5), toolP90: percentile("toolMs", .9),
+    usefulToolP50: percentile("usefulToolMs", .5), usefulToolP90: percentile("usefulToolMs", .9),
+    modelCalls: samples.reduce((sum,s) => sum + (s.modelCalls ?? 0), 0),
+    childStarts: samples.reduce((sum,s) => sum + (s.childStarts ?? 0), 0),
+    promptTokens: completed.reduce((sum,s) => sum + (s.newInput ?? 0) + (s.cacheReads ?? 0), 0),
     medianUsd: priced ? percentile("costUsd", .5) : null,
     totalUsd: priced ? completed.reduce((sum,s) => sum + s.costUsd, 0) : null,
     cacheReads: completed.reduce((sum,s) => sum + (s.cacheReads ?? 0), 0),
@@ -48,7 +57,15 @@ export async function measure(events, start, sample) {
     switch (event.type) {
       case "model.requested": requested++; sample.modelMs ??= ms; break;
       case "delivery.consumed": sample.consumedMs ??= ms; break;
-      case "call.requested": case "tool-start": sample.toolMs ??= ms; break;
+      case "child.opened": sample.childStarts = (sample.childStarts ?? 0) + 1; break;
+      case "call.requested": case "tool-start": {
+        sample.toolMs ??= ms;
+        const name = d.capability?.name ?? d.toolName;
+        if (name && d.capability?.kind !== "agent" && !/^(?:eve__search|eve__skill|todo)$/.test(name)) {
+          sample.usefulToolMs ??= ms;
+        }
+        break;
+      }
       case "content.delta": case "text-delta":
         if ((!d.kind || d.kind === "text") && d.delta) {
           if (d.delta.trim()) sample.textMs ??= ms;
@@ -75,9 +92,11 @@ export async function measure(events, start, sample) {
     }
   }
   // A missing usage event in a multi-step turn is not a free call.
+  sample.modelCalls = Math.max(calls, requested);
   sample.costUsd = calls && calls >= requested && priced ? cost : null;
   sample.totalMs = Math.round(performance.now() - start);
   sample.ok &&= !!reply.trim();
+  if (sample.scenario === "modes" && sample.childStarts) sample.ok = false;
   if (sample.index === 99) {
     sample.recall = /alder/i.test(reply) && /thursday/i.test(reply) && /venue|location/i.test(reply) && !/tuesday/i.test(reply);
   }
@@ -120,8 +139,11 @@ async function run() {
   const option = (name, fallback) => args.find(a => a.startsWith(`--${name}=`))?.split("=")[1] ?? fallback;
   const scenario = option("scenario", "simple");
   const runs = Number(option("runs", "1"));
-  const arms = option("arms", scenario === "long" ? "warm,adaptive" : "quick,cold,warm,adaptive").split(",");
+  const defaults = scenario === "modes" ? "cold,warm" :
+    scenario === "long" ? "warm,adaptive" : "quick,cold,warm,adaptive";
+  const arms = option("arms", defaults).split(",");
   if (!Object.hasOwn(prompts, scenario) || !Number.isSafeInteger(runs) || runs < 1 ||
+      (scenario === "modes" && arms.includes("quick")) ||
       arms.length !== new Set(arms).size ||
       !arms.every(a => ["quick","cold","warm","adaptive"].includes(a))) throw Error("Invalid scenario, runs or arms");
   if (args.includes("--gate") &&

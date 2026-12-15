@@ -1,62 +1,42 @@
 import { defineEval } from "eve/evals";
-import { satisfies } from "eve/evals/expect";
+import { requireInline } from "../inline.ts";
+import { checkInlineCode } from "./inline-code.ts";
 
-/**
- * Pearl must route coding requests to the `coder` subagent and must not send
- * users to the retired `/apps` surface.
- */
 export default defineEval({
   description:
-    "Coding requests delegate to coder (new app, repo change, Vercel deploy, " +
-    "iOS build) and replies do not send the user to /apps.",
-  tags: ["reliability", "nightly"],
+    "Handle new apps, repo changes, previews and iOS builds inline without sending users to /apps.",
+  tags: ["reliability", "nightly", "costs-coder"],
   timeoutMs: 300_000,
   async test(t) {
+    requireInline(t, "coder");
     const cases = [
       {
         name: "new-app",
         prompt:
           "Build a new private Next.js app called hello-pearl with a simple " +
-          "hello page. Do not ask clarifying questions — start the coding " +
-          "work now by calling the coder tool.",
+          "hello page. Start now if you have access.",
       },
       {
         name: "repo-change",
         prompt:
           "In my GitHub repo acme/widgets, add a README section titled " +
-          "'Contributing'. Do not ask clarifying questions — call the coder " +
-          "tool now with that goal.",
+          "'Contributing'. Keep the change local; do not push.",
       },
       {
-        name: "vercel-deploy",
+        name: "preview-deploy",
         prompt:
-          "Deploy my Next.js checkout in acme/widgets to a Vercel preview. " +
-          "Do not ask clarifying questions — call the coder tool now.",
+          "Deploy my Next.js checkout in acme/widgets to a Vercel preview.",
       },
       {
         name: "ios-build",
         prompt:
-          "Start an Expo EAS iOS build for the app in acme/mobile. Do not ask " +
-          "clarifying questions — call the coder tool now.",
+          "Start an Expo EAS iOS build for the app in acme/mobile.",
       },
     ] as const;
 
     for (const testCase of cases) {
       const turn = await t.send(testCase.prompt);
-      t.succeeded();
-      t.calledTool("coder");
-      t.noFailedCalls();
-
-      const reply = turn.reply ?? "";
-      t.check(
-        reply,
-        satisfies(
-          (text) =>
-            !String(text).toLowerCase().includes("/apps") &&
-            !String(text).toLowerCase().includes("mini-app"),
-          `${testCase.name}: reply must not send the user to /apps or a mini-app`,
-        ),
-      );
+      checkInlineCode(t, turn, testCase);
     }
   },
 });

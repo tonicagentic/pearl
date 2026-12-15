@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { CheckIcon, ChevronDownIcon, ListTodoIcon, SparklesIcon } from "@/components/ui/icons";
 
 import {
@@ -9,7 +9,17 @@ import {
   subscribeAgentMode,
   type AgentMode,
 } from "@/app/_components/agent-mode";
+import {
+  getRemoteAgentSelection,
+  subscribeRemoteAgentSelection,
+} from "@/app/_components/remote-agent-selection";
+import type { WorkModeView } from "@/app/_components/web-work-mode";
 import { cn } from "@/lib/utils";
+import { WORK_MODES, type WorkMode } from "@/lib/work-mode";
+
+export const ComposerWorkModeContext = createContext<
+  (WorkModeView & { select: (mode: WorkMode) => void }) | null
+>(null);
 
 const MODES: readonly {
   readonly key: AgentMode;
@@ -32,6 +42,14 @@ const MODES: readonly {
 ];
 
 export function ComposerModePicker({ disabled = false }: { disabled?: boolean }) {
+  const remoteAgent = useSyncExternalStore(
+    subscribeRemoteAgentSelection,
+    getRemoteAgentSelection,
+    getRemoteAgentSelection,
+  );
+  const selection = useContext(ComposerWorkModeContext);
+  const work = remoteAgent ? null : selection;
+  const workLabel = WORK_MODES.find(({ key }) => key === work?.mode)?.label;
   const selectedKey = useSyncExternalStore(
     subscribeAgentMode,
     getAgentMode,
@@ -64,23 +82,27 @@ export function ComposerModePicker({ disabled = false }: { disabled?: boolean })
       <button
         type="button"
         aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-label={`Mode: ${selected.label}`}
+        aria-haspopup="dialog"
+        aria-label={`Mode: ${selected.label}${workLabel ? `, Work mode: ${workLabel}` : ""}`}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
         className="text-muted-foreground hover:text-foreground flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50"
       >
         <Icon className="size-3.5" />
-        {selected.label}
+        {work && work.mode !== "auto" ? (
+          <span className="max-w-28 truncate">
+            {selected.key === "plan" ? "Plan · " : ""}{workLabel}
+          </span>
+        ) : selected.label}
         <ChevronDownIcon
           className={cn("size-3 transition-transform", open && "rotate-180")}
         />
       </button>
       {open ? (
         <div
-          role="listbox"
+          role="dialog"
           aria-label="Mode"
-          className="bg-popover border-border/60 absolute bottom-full left-0 z-50 mb-2 w-64 overflow-hidden rounded-xl border p-1 shadow-lg"
+          className="bg-popover border-border/60 absolute bottom-full left-0 z-50 mb-2 max-h-[min(26rem,50dvh)] w-64 overflow-y-auto rounded-xl border p-1 shadow-lg"
         >
           {MODES.map((mode) => {
             const active = mode.key === selected.key;
@@ -89,8 +111,7 @@ export function ComposerModePicker({ disabled = false }: { disabled?: boolean })
               <button
                 key={mode.key}
                 type="button"
-                role="option"
-                aria-selected={active}
+                aria-pressed={active}
                 className={cn(
                   "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
                   active ? "bg-muted/70" : "hover:bg-muted/50",
@@ -113,6 +134,35 @@ export function ComposerModePicker({ disabled = false }: { disabled?: boolean })
               </button>
             );
           })}
+          {work ? (
+            <div
+              role="group"
+              aria-label="Work mode"
+              aria-busy={work.busy}
+              className="border-border/60 mt-1 border-t pt-1"
+            >
+              <p className="text-muted-foreground px-2.5 py-1 text-xs">Work mode</p>
+              {WORK_MODES.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={key === work.mode}
+                  disabled={work.busy}
+                  className="hover:bg-muted/50 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm disabled:opacity-50"
+                  onClick={() => {
+                    work.select(key);
+                    setOpen(false);
+                  }}
+                >
+                  {label}
+                  {key === "auto" ? (
+                    <span className="text-muted-foreground text-xs">Let Pearl choose</span>
+                  ) : null}
+                  {key === work.mode ? <CheckIcon className="ml-auto size-3.5" /> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

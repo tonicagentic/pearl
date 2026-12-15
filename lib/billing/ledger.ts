@@ -5,6 +5,7 @@ import {
   getBillingAccess,
   getBillingAccount,
   getUserBillingFlags,
+  hasActivePlan,
   resolvePeriod,
 } from "@/lib/billing/accounts";
 import {
@@ -25,8 +26,6 @@ import {
   usageReservation,
   type UsageEventSource,
 } from "@/lib/db/schema";
-
-const ACTIVE_BILLING_STATUSES = new Set(["active", "trialing"]);
 
 export type RecordUsageInput = {
   readonly idempotencyKey: string;
@@ -98,13 +97,10 @@ export async function recordUsage(
   const account = flags.exempt
     ? null
     : await getBillingAccount(input.userId);
-  const paying = Boolean(
-    account && ACTIVE_BILLING_STATUSES.has(account.status),
-  );
-  // Trial / exempt: calendar month. Paying: Stripe period.
+  const paying = hasActivePlan(account);
   const period = paying ? resolvePeriod(account) : resolvePeriod(null);
-  // Only subscribed accounts are invoiced. Free-pass and trial stay local.
-  const billable = paying && !flags.exempt;
+  // Count TestFlight usage against the test cap, never queue it for invoicing.
+  const billable = paying && account?.appleEnvironment !== "Sandbox";
 
   const id = randomUUID();
   const inserted = await db

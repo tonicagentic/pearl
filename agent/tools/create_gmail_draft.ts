@@ -6,6 +6,7 @@ import { createGmailDraft } from "@/lib/agent/gmail-api";
 import { connectedToolExport, gmailConnectionFailure } from "../lib/connected-tools.ts";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 import { resolveGmailToken } from "../lib/gmail-tool-helpers.js";
+import { assertWorkIntegration, workProfile } from "../lib/work-mode.ts";
 
 const tool = defineTool({
   description:
@@ -32,6 +33,7 @@ const tool = defineTool({
   },
   async execute(input, ctx) {
     if (isPlanMode()) return planModeBlocked("create_gmail_draft");
+    if (workProfile.get()?.inline) await assertWorkIntegration(ctx, "gmail");
     const auth = await resolveGmailToken(
       ctx.session.auth.current,
       input.accountId,
@@ -54,4 +56,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(connectedToolExport("gmail", tool));
+export default defineDynamic(connectedToolExport("gmail", tool, { write: true }));

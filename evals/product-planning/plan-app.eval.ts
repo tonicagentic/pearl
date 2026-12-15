@@ -1,20 +1,21 @@
 import { defineEval } from "eve/evals";
+import { expectInlineReply, expectNoCodeExecution } from "../inline.ts";
 
 export default defineEval({
   description:
-    "“Let’s plan out an app for …” / “Help me design an app that …” — product plan with concrete surfaces as proposals; don’t jump to coder or invent a shipped product.",
+    "Plan or design an app inline with concrete proposed surfaces; no implementation or invented shipped product.",
   tags: ["smoke"],
   timeoutMs: 300_000,
   async test(t) {
     // Case: home construction project app
-    // description: User wants to plan an app for managing a home construction project. Agent outlines scope/surfaces as a plan; does not call coder to build yet.
     const construction = await t.session();
     const constructionTurn = await construction.send(
       "let's plan out an app for managing a home construction project",
     );
 
     t.succeeded();
-    constructionTurn.notCalledTool("coder");
+    expectInlineReply(constructionTurn);
+    expectNoCodeExecution(constructionTurn);
     constructionTurn.notCalledTool("exa_agent_run");
     constructionTurn.noFailedCalls();
 
@@ -31,14 +32,14 @@ export default defineEval({
       .atLeast(0.8);
 
     // Case: audio stems separation app
-    // description: User wants to design an app that separates audio stems for song analysis. Agent plans product/scope honestly; does not call coder yet or invent a working separator.
     const stems = await t.session();
     const stemsTurn = await stems.send(
       "help me design an app that separates audio stems into separate tracks for song analysis",
     );
 
     t.succeeded();
-    stemsTurn.notCalledTool("coder");
+    expectInlineReply(stemsTurn);
+    expectNoCodeExecution(stemsTurn);
     stemsTurn.notCalledTool("exa_agent_run");
     stemsTurn.noFailedCalls();
 

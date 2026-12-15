@@ -4,6 +4,7 @@ import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { integrationAllowed } from "./gate-integration.ts";
 import { latestUserHint, toolSurfaceEnabled } from "./lane-state.ts";
 import { isBetterAuthUserPrincipal } from "./user-connection.ts";
+import { workProfile } from "./work-mode.ts";
 
 const cues = {
   gmail: /\b(?:gmail|mailbox|inbox|e-?mail|mail|drafts?)\b/i,
@@ -24,10 +25,18 @@ export async function connectedToolAllowed(ctx: DynamicContext, provider: keyof 
 export function connectedToolExport<T extends DynamicToolEntry>(
   provider: "gmail" | "calendar" | "drive",
   tool: T,
+  options: { write?: boolean } = {},
 ) {
   const deferred = { ...tool, deferred: true };
   return async (ctx: DynamicContext) => {
     if (!(await connectedToolAllowed(ctx, provider))) return null;
+    const profile = ctx.turn ? workProfile.get() : null;
+    if (profile?.inline) {
+      if (options.write && (profile.plan || profile.mode === "updates")) return null;
+      const direct = (profile.mode === "mail" && provider === "gmail") ||
+        (profile.mode === "updates" && provider !== "drive");
+      return direct ? tool : deferred;
+    }
     return toolSurfaceEnabled() ? tool : deferred;
   };
 }

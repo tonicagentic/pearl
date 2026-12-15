@@ -2,6 +2,7 @@
 // aligned on cancelled / interrupted task.ended outcomes.
 export {
   deriveSubagentRuns,
+  isWorkingReceipt,
   SLOW_REVIEW_S,
   STALE_REVIEW_S,
   type SubagentRun,

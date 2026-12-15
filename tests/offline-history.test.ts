@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -35,7 +35,8 @@ test("authenticated history pages include early text, quick and voice; exclude h
       values ('a','owner','Long',false), ('b','owner','Other',false),
              ('c','owner','Hidden',true), ('d','stranger','Foreign',false);
     insert into chat (id, user_id) select 'z' || n, 'owner' from generate_series(1,65) as n;
-    update chat set kind = 'job' where id = 'a';
+    update chat set kind = 'job', builtin_specialist_key = 'researcher' where id = 'a';
+    update chat set builtin_specialist_key = 'retired' where id = 'b';
     update chat set spoken_turns = '[{"id":"live:1","role":"user","text":"spoken"}]',
       quick_turns = '[{"id":"quick:1","role":"assistant","text":"quick","jobHandoff":"private"}]',
       eve_session = '{"token":"private"}' where id='b';
@@ -46,6 +47,7 @@ test("authenticated history pages include early text, quick and voice; exclude h
       from chat where id in ('a','c','d');
     insert into chat_event values ('x', 'a', -1, '{"type":"delivery.consumed","data":{"parts":[{"type":"text","text":"private"}]}}');
   `);
+  await pool.query(readFileSync("lib/db/migrations/0087_chat_work_mode.sql", "utf8"));
   t.mock.module("../lib/db/client.ts", { exports: { db: drizzle(pool) } });
   t.mock.module("../lib/setup.ts", { exports: {
     getSetupStatus: () => ({ appReady: true, storageMode: "database" }),
@@ -70,6 +72,9 @@ test("authenticated history pages include early text, quick and voice; exclude h
   const first = await call<HistoryPage>({ kind: "list", cursor: null });
   assert.equal(first.chats[0]?.mode, "durable");
   assert.equal(first.chats[1]?.mode, "quick");
+  assert.equal(first.chats[0]?.workMode, "researcher");
+  assert.equal(first.chats[1]?.workMode, "auto");
+  assert.equal(first.chats[2]?.workMode, "auto");
   assert.match(first.chats[0]!.revision, /:2001$/);
   assert.ok(first.nextCursor);
   const last = await call<HistoryPage>({ kind: "list", cursor: first.nextCursor });

@@ -27,6 +27,7 @@ import {
   type SpokenTurn,
 } from "@/lib/chat/spoken-turns";
 import { createFallbackTitle, DEFAULT_CHAT_TITLE } from "@/lib/chat/title";
+import { normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 import {
   chat,
   chatEvent,
@@ -36,6 +37,8 @@ import {
   agentAttachment,
   feedActionCard,
   pearlAutomation,
+  project,
+  projectGoal,
 } from "@/lib/db/schema";
 import { resolveRecordedModelCost } from "@/lib/billing/provider-pricing";
 import {
@@ -134,6 +137,7 @@ export async function listChatsPageByUser(
       remoteAgentId: chat.remoteAgentId,
       lastReadAt: chat.lastReadAt,
       builtinSpecialistKey: chat.builtinSpecialistKey,
+      workMode: chat.workMode,
       pendingUserMessage: chat.pendingUserMessage,
       kind: chat.kind,
     })
@@ -194,6 +198,7 @@ export async function listChatsPageByUser(
         projectId: row.projectId ?? null,
         remoteAgentId: row.remoteAgentId ?? null,
         builtinSpecialistKey: row.builtinSpecialistKey ?? null,
+        workMode: row.workMode,
         waitingForInput: presence === "waiting",
         presence,
         mode: row.kind === "job" ? "durable" : "quick",
@@ -472,6 +477,8 @@ export async function countWaitingChatsForUser(
   return waiting;
 }
 
+export class InvalidChatDestination extends Error {}
+
 export async function createChat(
   userId: string,
   {
@@ -482,6 +489,7 @@ export async function createChat(
     projectId,
     goalId,
     builtinSpecialistKey,
+    workMode,
   }: {
     readonly kind?: "chat" | "job";
     readonly eveSession?: ClientSessionState | null;
@@ -490,8 +498,19 @@ export async function createChat(
     readonly projectId?: string | null;
     readonly goalId?: string | null;
     readonly builtinSpecialistKey?: string | null;
+    readonly workMode?: WorkMode;
   } = {},
 ) {
+  if (projectId != null) {
+    const [owned] = await db.select({ id: project.id }).from(project)
+      .where(and(eq(project.id, projectId), eq(project.userId, userId)));
+    if (!owned) throw new InvalidChatDestination("Unknown project.");
+  }
+  if (goalId != null) {
+    const [owned] = await db.select({ id: projectGoal.id }).from(projectGoal)
+      .where(and(eq(projectGoal.id, goalId), eq(projectGoal.userId, userId)));
+    if (!owned) throw new InvalidChatDestination("Unknown goal.");
+  }
   const pendingMessage = pendingUserMessage?.trim();
   const pendingMessageCreatedAt = pendingMessage ? new Date() : null;
   const specialistKey = builtinSpecialistKey?.trim() || null;
@@ -517,9 +536,10 @@ export async function createChat(
         ? createFallbackTitle(pendingMessage)
         : (automationTitle ?? specialistTitle ?? DEFAULT_CHAT_TITLE),
       userId,
-      projectId: specialistKey ? null : (projectId ?? null),
-      goalId: specialistKey ? null : (goalId ?? null),
+      projectId: projectId ?? null,
+      goalId: goalId ?? null,
       builtinSpecialistKey: specialistKey,
+      workMode: workMode ?? normalizeWorkMode(specialistKey),
     })
     .returning({
       id: chat.id,
@@ -530,6 +550,7 @@ export async function createChat(
       goalId: chat.goalId,
       remoteAgentId: chat.remoteAgentId,
       builtinSpecialistKey: chat.builtinSpecialistKey,
+      workMode: chat.workMode,
     });
 
   if (!row) {
@@ -545,6 +566,7 @@ export async function createChat(
     goalId: row.goalId ?? null,
     remoteAgentId: row.remoteAgentId ?? null,
     builtinSpecialistKey: row.builtinSpecialistKey ?? null,
+    workMode: row.workMode,
     waitingForInput: false,
     presence: "idle" as const,
   };
@@ -584,7 +606,7 @@ async function nextTranscriptIndex(chatId: string): Promise<number> {
 export async function getChatForUser(
   chatId: string,
   userId: string,
-): Promise<(ActiveChat & { eveOnly: boolean; kind: "chat" | "job" }) | null> {
+): Promise<(ActiveChat & { eveOnly: boolean; kind: "chat" | "job"; workMode: WorkMode }) | null> {
   const [row] = await db
     .select({
       id: chat.id,
@@ -597,6 +619,7 @@ export async function getChatForUser(
       projectId: chat.projectId,
       remoteAgentId: chat.remoteAgentId,
       builtinSpecialistKey: chat.builtinSpecialistKey,
+      workMode: chat.workMode,
       spokenTurns: chat.spokenTurns,
       quickTurns: chat.quickTurns,
       customAgentId: customAgent.id,
@@ -699,6 +722,7 @@ export async function getChatForUser(
     remoteAgentId: row.remoteAgentId ?? null,
     customAgent: customAgentRef,
     builtinSpecialistKey: row.builtinSpecialistKey ?? null,
+    workMode: row.workMode,
     session: row.eveSession
       ? {
           ...row.eveSession,
@@ -1343,6 +1367,7 @@ export async function searchChatsForUser(
       projectId: chat.projectId,
       lastReadAt: chat.lastReadAt,
       kind: chat.kind,
+      workMode: chat.workMode,
       eventText: sql<string | null>`passage.body`,
       titleMatched: sql<boolean>`${chat.title} ilike ${pattern} escape '\\'`,
     })
@@ -1375,12 +1400,26 @@ export async function searchChatsForUser(
       title: row.title,
       updatedAt: row.updatedAt.toISOString(),
       projectId: row.projectId,
+      workMode: row.workMode,
       waitingForInput: presence === "waiting",
       presence,
       mode: row.kind === "job" ? "durable" : "quick",
       snippet,
     };
   });
+}
+
+export async function updateChatWorkModeForUser(
+  chatId: string,
+  userId: string,
+  workMode: WorkMode,
+) {
+  const [row] = await db
+    .update(chat)
+    .set({ workMode, updatedAt: new Date() })
+    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+    .returning({ workMode: chat.workMode });
+  return row ?? null;
 }
 
 /** Rename a chat the viewer owns. Empty titles are rejected. */

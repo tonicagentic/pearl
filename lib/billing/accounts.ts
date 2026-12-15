@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 
 import {
+  canUseAppleSandbox,
   DEFAULT_USAGE_CAP_CENTS,
   getTrialCapCents,
   GUEST_MESSAGE_LIMIT,
@@ -16,6 +17,7 @@ import {
   usageEvent,
   usageReservation,
   user,
+  type BillingAccount,
 } from "@/lib/db/schema";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -39,6 +41,7 @@ export type BillingAccess = {
   readonly paymentProvider: BillingPaymentProvider | null;
   readonly prepaidCreditCents: number;
   readonly hasAppleSubscription: boolean;
+  readonly appleSandbox: boolean;
   readonly hasExtendedUsageBilling: boolean;
   readonly spentCents: number;
   readonly reservedCents: number;
@@ -48,6 +51,15 @@ export type BillingAccess = {
 };
 
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
+
+export function hasActivePlan(account: BillingAccount | null): boolean {
+  if (!account || !ACTIVE_STATUSES.has(account.status)) return false;
+  if (account.appleEnvironment !== "Sandbox") return true;
+  // TestFlight renewals are accelerated. Never depend on an expiry notification.
+  return account.paymentProvider === "apple" &&
+    canUseAppleSandbox(account.userId) &&
+    (account.periodEnd?.getTime() ?? 0) > Date.now();
+}
 
 /**
  * Billing applies only in production (database) mode, and never when the
@@ -161,6 +173,10 @@ export async function upsertBillingAccount(input: {
     })
     .onConflictDoUpdate({
       target: billingAccount.userId,
+      // A delayed TestFlight renewal must never overwrite a live purchase.
+      setWhere: input.appleEnvironment === "Sandbox"
+        ? eq(billingAccount.appleEnvironment, "Sandbox")
+        : undefined,
       set: {
         ...(input.stripeCustomerId !== undefined
           ? { stripeCustomerId: input.stripeCustomerId }
@@ -309,6 +325,7 @@ function emptyAccess(
     paymentProvider: null,
     prepaidCreditCents: 0,
     hasAppleSubscription: false,
+    appleSandbox: false,
     hasExtendedUsageBilling: false,
     spentCents: 0,
     reservedCents: 0,
@@ -408,7 +425,7 @@ export async function getBillingAccess(
   }
 
   const account = await getBillingAccount(userId);
-  const paying = Boolean(account && ACTIVE_STATUSES.has(account.status));
+  const paying = hasActivePlan(account);
 
   // Every non-paying account gets the friend trial (soft monthly cap).
   // Stripe is only for people who subscribe.
@@ -416,7 +433,7 @@ export async function getBillingAccess(
     return friendTrialAccess(userId, current);
   }
 
-  if (!isBillingProvidersConfigured()) {
+  if (account?.paymentProvider !== "apple" && !isBillingProvidersConfigured()) {
     return emptyAccess({
       enabled: true,
       allowed: false,
@@ -480,6 +497,7 @@ export async function getBillingAccess(
       paymentProvider,
       prepaidCreditCents: account!.prepaidCreditCents,
       hasAppleSubscription,
+      appleSandbox: account!.appleEnvironment === "Sandbox",
       hasExtendedUsageBilling,
       spentCents,
       reservedCents,
@@ -498,6 +516,7 @@ export async function getBillingAccess(
     paymentProvider,
     prepaidCreditCents: account!.prepaidCreditCents,
     hasAppleSubscription,
+    appleSandbox: account!.appleEnvironment === "Sandbox",
     hasExtendedUsageBilling,
     spentCents,
     reservedCents,

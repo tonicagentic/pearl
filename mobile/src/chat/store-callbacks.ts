@@ -444,12 +444,19 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         setActiveProjectIdState(projectId);
       }
 
-      const remoteAgentId = getRemoteAgentSelection();
+      const remoteAgentId = activeStoreRef.current === store
+        ? getRemoteAgentSelection()
+        : binding.remoteAgentId;
+      const customAgentId = binding.customAgent?.id ??
+        (activeStoreRef.current === store ? activeCustomAgentRef.current?.id : null);
+      const supportsWorkMode = !remoteAgentId && !customAgentId;
+      let workMode = binding.workMode.getSnapshot().mode;
       const context = buildTurnClientContext(
         projectId,
         binding.id,
-        binding.customAgent?.id ?? activeCustomAgentRef.current?.id,
+        customAgentId,
         binding.builtinSpecialistKey,
+        remoteAgentId,
       );
       if (!binding.id && getEphemeralMode()) {
         const limit = await checkSendLimit(message ? { message } : undefined);
@@ -460,22 +467,26 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           setActiveTitle("Temporary chat");
         }
       } else {
-        if (warming) await warming;
         const isNew = !binding.id;
         const target = preparationTarget(input, {
           chatId: binding.id,
           projectId,
           builtinSpecialistKey: binding.builtinSpecialistKey,
+          ...(isNew && supportsWorkMode ? { workMode } : {}),
         });
-        const result = await prepareChatSend({
-          ...target,
-          message: message || undefined,
-          session: store.snapshot.session,
+        const { result, mode } = await binding.workMode.prepare(async () => {
+          if (warming) await warming;
+          return prepareChatSend({
+            ...target,
+            message: message || undefined,
+            session: store.snapshot.session,
+          });
         });
         if (!result.allowed) {
           throw new SendDenied(`${result.message} Retry in ${result.retryAfter}s.`, 429);
         }
         const created = result.chat;
+        workMode = mode;
         binding.id = created.id;
         binding.projectId = created.projectId;
         if (isNew) binding.remoteAgentId = remoteAgentId;
@@ -498,6 +509,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           setChats((current) => [
             {
               ...created,
+              workMode,
               updatedAt: new Date().toISOString(),
               remoteAgentId,
               waitingForInput: false,
@@ -515,6 +527,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       try {
         const payload = enrichPrepareSendPayload(input, {
           context,
+          workMode: supportsWorkMode ? workMode : undefined,
           projectId: binding.projectId ?? projectId,
           chatId: binding.id,
         });

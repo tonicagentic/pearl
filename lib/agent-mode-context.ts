@@ -4,6 +4,8 @@
 // bundle can read the constants.
 
 export const MODE_MARKER = "eveAgentMode";
+/** Synced work preference. For persisted chats the server's value wins. */
+export const WORK_MODE_MARKER = "eveWorkMode";
 export const PROJECT_ID_MARKER = "eveProjectId";
 /** Lets onMessage load spoken live turns before the chat row has an eve session. */
 export const CHAT_ID_MARKER = "eveChatId";
@@ -18,8 +20,7 @@ export const REMOTE_AGENT_ID_MARKER = "eveRemoteAgentId";
  */
 export const CUSTOM_AGENT_ID_MARKER = "eveCustomAgentId";
 /**
- * Built-in Pearl specialist for this turn (coder, researcher, …).
- * Absent means a normal Pearl chat. Server verifies against chat.builtinSpecialistKey.
+ * Specialist history origin for older clients. Not the current work mode.
  */
 export const BUILTIN_SPECIALIST_MARKER = "eveBuiltinSpecialist";
 /**

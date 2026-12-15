@@ -13,9 +13,9 @@
 // v27:
 // - `task.started` — background task admitted (`startedBy.callId`, `taskId`, `name`).
 // - `child.opened` — child session attached (`owner.callId|taskId`, `name`).
-// - `task.ended` — task finished (`taskId`, `outcome`).
-// - `call.settled` — parent tool call settled; may carry final output when the
-//   background receipt was already shown via task.started.
+// - `call.started` — a call (possibly a follow-up) reaches a resumable task.
+// - `call.settled` — a call delivered a result, failed or was interrupted.
+// - `task.ended` — close outstanding calls, without erasing earlier replies.
 //
 // Failure state: eve dev cancels live tasks when the parent session finalizes
 // (e.g. a dev-server restart), which leaves a receipt with no completion in
@@ -24,6 +24,12 @@
 // still flips it back to ready.
 
 export type SubagentRunState = "running" | "ready" | "failed" | "cancelled";
+
+export function isWorkingReceipt(output: unknown): boolean {
+  if (!output || typeof output !== "object") return false;
+  const receipt = output as { status?: string; backgroundTask?: { status?: string } };
+  return receipt.status === "working" || receipt.backgroundTask?.status === "working";
+}
 
 function settledStateFromResult(result: unknown): SubagentRunState {
   const outcome =
@@ -37,11 +43,12 @@ function settledStateFromResult(result: unknown): SubagentRunState {
     outcome === "cancelled" ||
     outcome === "canceled" ||
     outcome === "interrupted" ||
-    outcome === "aborted"
+    outcome === "aborted" ||
+    outcome === "abandoned"
   ) {
     return "cancelled";
   }
-  if (outcome === "failed" || outcome === "error") {
+  if (outcome === "failed" || outcome === "error" || outcome === "rejected") {
     return "failed";
   }
   return "ready";
@@ -51,6 +58,7 @@ export type SubagentRun = {
   readonly callId: string;
   readonly name: string;
   readonly at: number;
+  readonly settledAt?: number;
   readonly state: SubagentRunState;
   /** False while the child run has not delivered its final output. */
   readonly delivered: boolean;
@@ -69,6 +77,7 @@ type StreamEvent = {
     readonly callId?: string;
     readonly taskId?: string;
     readonly output?: unknown;
+    readonly outputOf?: { readonly callId: string };
     readonly outcome?: string;
     readonly backgroundTask?: { readonly status?: string; readonly taskId?: string };
     readonly startedBy?: { readonly callId?: string };
@@ -77,11 +86,12 @@ type StreamEvent = {
 };
 
 type MutableRun = {
-  callId: string;
+  callId?: string;
   taskId?: string;
   name: string;
   at: number;
   delivered: boolean;
+  settledAt?: number;
   result?: unknown;
 };
 
@@ -90,157 +100,106 @@ function eventTime(event: StreamEvent): number {
   return Number.isFinite(at) ? at : 0;
 }
 
-function findRun(
-  list: MutableRun[],
-  match: { callId?: string; taskId?: string; name?: string },
-): MutableRun | undefined {
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    const run = list[i]!;
-    if (match.callId && run.callId === match.callId) return run;
-    if (match.taskId && run.taskId === match.taskId) return run;
-  }
-  if (match.name) {
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const run = list[i]!;
-      if (!run.delivered && run.name === match.name) return run;
-    }
-  }
-  return undefined;
-}
-
-function startRun(
-  list: MutableRun[],
-  seenCallIds: Set<string>,
-  event: StreamEvent,
-  fields: { callId?: string; taskId?: string; name?: string },
-): void {
-  const callId = fields.callId;
-  if (callId && seenCallIds.has(callId)) {
-    const existing = findRun(list, { callId });
-    if (existing) {
-      if (fields.taskId && !existing.taskId) existing.taskId = fields.taskId;
-      if (fields.name) existing.name = fields.name;
-    }
-    return;
-  }
-  if (fields.taskId) {
-    const existing = findRun(list, { taskId: fields.taskId });
-    if (existing) {
-      if (fields.name) existing.name = fields.name;
-      if (callId && existing.callId.startsWith("run-")) existing.callId = callId;
-      return;
-    }
-  }
-  if (callId) seenCallIds.add(callId);
-  list.push({
-    callId: callId ?? `run-${list.length}`,
-    taskId: fields.taskId,
-    name: fields.name ?? event.data?.name ?? event.data?.subagentName ?? "subagent",
-    at: eventTime(event),
-    delivered: false,
-  });
-}
-
 export function deriveSubagentRuns(
   events: readonly unknown[],
   now: number,
 ): SubagentRun[] {
   const list: MutableRun[] = [];
-  const seenCallIds = new Set<string>();
+  const calls = new Map<string, MutableRun>();
+  const tasks = new Map<string, MutableRun[]>();
+
+  function start(event: StreamEvent, callId?: string, taskId?: string) {
+    const first = taskId ? tasks.get(taskId)?.[0] : undefined;
+    const existing = callId ? calls.get(callId) : first;
+    // A task-owned child can appear before its call. Bind that placeholder
+    // once, but keep subsequent calls to a resumable task distinct.
+    let run = existing ?? (first?.callId ? undefined : first);
+    const name = event.data?.name ?? event.data?.subagentName;
+    if (!run) {
+      run = { name: name ?? first?.name ?? "subagent", at: eventTime(event), delivered: false };
+      list.push(run);
+    }
+    if (name) run.name = name;
+    if (!run.at) run.at = eventTime(event);
+    if (callId) {
+      run.callId = callId;
+      calls.set(callId, run);
+    }
+    if (taskId && !run.taskId) {
+      run.taskId = taskId;
+      const group = tasks.get(taskId) ?? [];
+      group.push(run);
+      tasks.set(taskId, group);
+    }
+  }
+
+  function settle(run: MutableRun, event: StreamEvent, result: unknown) {
+    run.delivered = true;
+    run.settledAt = eventTime(event) || undefined;
+    run.result = result;
+  }
 
   for (const raw of events) {
     const event = raw as StreamEvent;
-
-    // Legacy starts.
-    const isLegacyStart =
-      event.type === "subagent.called" ||
-      (event.type === "subagent.completed" &&
-        event.data?.backgroundTask?.status === "working");
-
-    if (isLegacyStart) {
-      startRun(list, seenCallIds, event, {
-        callId: event.data?.callId,
-        taskId: event.data?.backgroundTask?.taskId,
-        name: event.data?.name ?? event.data?.subagentName,
-      });
+    const data = event?.data;
+    if (!data) continue;
+    const { callId, taskId, output, outcome } = data;
+    if (event.type === "subagent.called" ||
+        (event.type === "subagent.completed" &&
+          (isWorkingReceipt(data) || isWorkingReceipt(output)))) {
+      start(event, callId, data.backgroundTask?.taskId ?? taskId);
       continue;
     }
 
     if (event.type === "task.started") {
-      startRun(list, seenCallIds, event, {
-        callId: event.data?.startedBy?.callId,
-        taskId: event.data?.taskId,
-        name: event.data?.name,
-      });
+      start(event, data.startedBy?.callId ?? callId, taskId);
+      continue;
+    }
+
+    if (event.type === "call.started" && callId && taskId && tasks.has(taskId)) {
+      start(event, callId, taskId);
       continue;
     }
 
     if (event.type === "child.opened") {
-      startRun(list, seenCallIds, event, {
-        callId: event.data?.owner?.callId,
-        taskId: event.data?.owner?.taskId ?? event.data?.taskId,
-        name: event.data?.name,
-      });
+      start(event, data.owner?.callId, data.owner?.taskId ?? taskId);
       continue;
     }
 
-    // Legacy final completion: no backgroundTask, carries the child's output.
-    if (event.type === "subagent.completed") {
-      const name = event.data?.name ?? event.data?.subagentName;
-      const run = findRun(list, {
-        callId: event.data?.callId,
-        name,
-      });
-      if (run) {
-        run.delivered = true;
-        run.result = event.data?.output;
+    if (event.type === "subagent.completed" || event.type === "task.ended") {
+      const name = data.name ?? data.subagentName;
+      // Only ID-less legacy rows may match by name, and only unambiguously.
+      const candidates = callId ? [calls.get(callId)] : taskId
+        ? tasks.get(taskId) ?? []
+        : list.filter((run) => !run.delivered && run.name === name);
+      if (!callId && !taskId && candidates.length !== 1) continue;
+      for (const run of candidates) {
+        if (!run || run.delivered) continue;
+        settle(run, event, event.type === "subagent.completed" ? output : data);
       }
       continue;
     }
 
-    if (event.type === "task.ended") {
-      const run = findRun(list, {
-        taskId: event.data?.taskId,
-        callId: event.data?.callId,
-        name: event.data?.name,
-      });
-      if (run) {
-        run.delivered = true;
-        run.result = {
-          outcome: event.data?.outcome,
-          ...(event.data?.output !== undefined
-            ? { output: event.data.output }
-            : {}),
-        };
-      }
-      continue;
-    }
-
-    if (event.type === "call.settled") {
-      const run = findRun(list, { callId: event.data?.callId });
-      if (run && !run.delivered && event.data?.output !== undefined) {
-        // Background receipts keep the run open; only settle when real output
-        // arrives (no working backgroundTask marker).
-        const output = event.data.output as
-          | { backgroundTask?: { status?: string }; status?: string }
-          | undefined;
-        const working =
-          output?.backgroundTask?.status === "working" ||
-          output?.status === "working";
-        if (!working) {
-          run.delivered = true;
-          run.result = event.data.output;
-        }
+    if (event.type === "call.settled" && callId) {
+      const run = calls.get(callId);
+      if (!run) continue;
+      if (outcome && outcome !== "completed") {
+        settle(run, event, data);
+      } else if (!isWorkingReceipt(output) && !isWorkingReceipt(data) &&
+          (output !== undefined || outcome === "completed")) {
+        const shared = data.outputOf && calls.get(data.outputOf.callId)?.result;
+        settle(run, event, output ?? shared ?? data);
       }
     }
   }
 
-  return list.map((run) => {
-    const stale = !run.delivered && now - run.at > STALE_REVIEW_S * 1000;
+  return list.map((run, index) => {
+    const stale = !run.delivered && run.at > 0 && now - run.at >= STALE_REVIEW_S * 1000;
     return {
-      callId: run.callId,
+      callId: run.callId ?? `run-${run.taskId ?? index}`,
       name: run.name,
       at: run.at,
+      settledAt: run.settledAt,
       delivered: run.delivered,
       result: run.result,
       state: run.delivered

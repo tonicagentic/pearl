@@ -12,6 +12,8 @@ import {
 } from "./gateway-policy.ts";
 import { setPearlLane } from "./lib/lane-state.ts";
 import { turnSignals } from "./lib/lane-tools.ts";
+import { profileLane } from "./lib/work-profile.ts";
+import { resolveWorkProfile } from "./lib/resolve-work-profile.ts";
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_REASONING,
@@ -240,8 +242,10 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
 }
 
 export async function resolvePearlModel(ctx: DynamicModelContext) {
-  const { lane, selection } = pearlRouteForStep(await ctx.messages());
-  setPearlLane(lane);
+  const messages = await ctx.messages();
+  const profile = await resolveWorkProfile(ctx, messages);
+  const { lane, selection } = pearlRouteForStep(messages);
+  setPearlLane(profile.inline ? profileLane(profile.mode, lane) : lane);
   return selection ?? evaluatePearlAuto(ctx);
 }
 

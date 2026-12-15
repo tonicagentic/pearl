@@ -43,31 +43,29 @@ export async function getBuiltinSpecialistPrefs(
   slug: string,
 ): Promise<BuiltinSpecialistPrefs> {
   const key = requireSlug(slug);
-  const [pref] = await db
-    .select()
+  const rows = await db
+    .select({
+      instructions: builtinSpecialistPref.instructions,
+      integrationsConfigured: builtinSpecialistPref.integrationsConfigured,
+      connectionId: builtinSpecialistIntegration.connectionId,
+    })
     .from(builtinSpecialistPref)
+    .leftJoin(builtinSpecialistIntegration, and(
+      eq(builtinSpecialistPref.userId, builtinSpecialistIntegration.userId),
+      eq(builtinSpecialistPref.slug, builtinSpecialistIntegration.slug),
+    ))
     .where(
       and(
         eq(builtinSpecialistPref.userId, userId),
         eq(builtinSpecialistPref.slug, key),
       ),
     )
-    .limit(1);
-
-  const integrationRows = await db
-    .select({ connectionId: builtinSpecialistIntegration.connectionId })
-    .from(builtinSpecialistIntegration)
-    .where(
-      and(
-        eq(builtinSpecialistIntegration.userId, userId),
-        eq(builtinSpecialistIntegration.slug, key),
-      ),
-    )
     .orderBy(asc(builtinSpecialistIntegration.connectionId));
 
+  const pref = rows[0];
   const integrations: AgentIntegrationId[] = [];
-  for (const row of integrationRows) {
-    if (isAgentIntegrationId(row.connectionId)) {
+  for (const row of rows) {
+    if (row.connectionId && isAgentIntegrationId(row.connectionId)) {
       integrations.push(row.connectionId);
     }
   }

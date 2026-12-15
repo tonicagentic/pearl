@@ -54,6 +54,22 @@ export function latestUserTextFromMessages(
   return "";
 }
 
+/** Tool names, not tool outputs: results can contain arbitrary third-party
+ * text and shouldn't decide which instructions to add to the prompt. */
+export function currentToolNames(messages: readonly HistoryMessage[]): string[] {
+  const names = new Set<string>();
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (isUserInput(message)) break;
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if ((part?.type === "tool-result" || part?.type === "tool-call") &&
+          typeof part.toolName === "string") names.add(part.toolName);
+    }
+  }
+  return [...names];
+}
+
 // Positive matches only: a short voice turn may still be a proof, a personal
 // reflection or an elliptical request to continue a previous tool operation.
 function selfContained(text: string): boolean {

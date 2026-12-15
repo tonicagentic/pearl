@@ -7,6 +7,7 @@ import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { connectedToolExport } from "../lib/connected-tools.ts";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
+import { assertWorkIntegration, workProfile } from "../lib/work-mode.ts";
 
 const inputSchema = z.object({
   calendarId: z
@@ -53,6 +54,7 @@ const tool = defineTool({
     if (isPlanMode()) {
       return planModeBlocked("create_calendar_event");
     }
+    if (workProfile.get()?.inline) await assertWorkIntegration(ctx, "calendar");
     const auth = await resolveCalendarToolToken(ctx.session.auth.current);
     if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
     try {
@@ -82,5 +84,5 @@ const tool = defineTool({
 
 export default defineDynamic(async (ctx) => {
   if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
-  return connectedToolExport("calendar", tool)(ctx);
+  return connectedToolExport("calendar", tool, { write: true })(ctx);
 });

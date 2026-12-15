@@ -1,5 +1,6 @@
 mobile/ios
 mobile/.expo
+mobile/.env
 mobile/android
 **/node_modules
 .eve

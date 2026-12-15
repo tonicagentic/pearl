@@ -3,18 +3,23 @@ import { defineHook } from "eve/hooks";
 import { noteSandboxStopped } from "@/lib/billing/sandbox-meter";
 
 /**
- * Close coder sandbox meters when the parent session ends. The root agent
- * uses just-bash and does not open a Vercel Sandbox, so do not call
- * getSandbox() here — that would start one only to stop it.
+ * Close legacy meters and any named Code workspaces independently. Never
+ * open the root just-bash sandbox, or start a VM just to stop it.
  */
 export default defineHook({
   events: {
     async "session.ended"(_event, ctx) {
-      try {
-        await noteSandboxStopped({ sandboxId: `writing:${ctx.session.id}` });
-        await noteSandboxStopped({ sandboxId: `coder:${ctx.session.id}` });
-      } catch (error) {
-        console.error("[billing-sandbox] session.ended", error);
+      const results = await Promise.allSettled([
+        noteSandboxStopped({ sandboxId: `writing:${ctx.session.id}` }),
+        noteSandboxStopped({ sandboxId: `coder:${ctx.session.id}` }),
+        import("@/lib/coder/workspace").then(({ closeCodeWorkspaces }) =>
+          closeCodeWorkspaces(ctx.session.id),
+        ),
+      ]);
+      for (const result of results) {
+        if (result.status === "rejected") {
+          console.error("[billing-sandbox] session.ended", result.reason);
+        }
       }
     },
   },

@@ -78,6 +78,7 @@ test("scheduled chats separate presence, transcript offsets and quiet history", 
   // PostgreSQL does not implicitly search pg_temp for function names.
   const historyMigration = await readFile("lib/db/migrations/0084_chat_history.sql", "utf8");
   await client.query(historyMigration.replaceAll("EXECUTE FUNCTION ", "EXECUTE FUNCTION pg_temp."));
+  await client.query(await readFile("lib/db/migrations/0087_chat_work_mode.sql", "utf8"));
   assert.equal((await listChatsByUser("v")).length, 2);
   const old = await getChatForUser("old", "u");
   assert.equal(old?.nextEventIndex, 0);

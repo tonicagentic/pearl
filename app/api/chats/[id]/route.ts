@@ -4,10 +4,12 @@ import {
   deleteChatForUser,
   getChatForUser,
   updateChatTitleForUser,
+  updateChatWorkModeForUser,
 } from "@/lib/db/queries";
 import { setChatGoal, setChatProject } from "@/lib/db/projects";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
+import { isWorkMode } from "@/lib/work-mode";
 
 export async function GET(
   request: Request,
@@ -35,7 +37,7 @@ export async function GET(
   return NextResponse.json({ chat });
 }
 
-/** Rename and/or attach (or detach) a chat to a project. */
+/** Change an owned chat's metadata without refiling its specialist origin. */
 export async function PATCH(
   request: Request,
   { params }: { readonly params: Promise<{ readonly id: string }> },
@@ -53,32 +55,35 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const chat = await getChatForUser(id, viewer.id);
-
-  if (!chat) {
-    return NextResponse.json({ error: "Chat not found." }, { status: 404 });
-  }
-
-  const body = (await request.json().catch(() => ({}))) as {
+  const body = ((await request.json().catch(() => null)) ?? {}) as {
     readonly projectId?: string | null;
     readonly goalId?: string | null;
     readonly remoteAgentId?: string | null;
     readonly title?: string;
+    readonly workMode?: unknown;
   };
 
   const hasProject = body.projectId !== undefined;
   const hasGoal = body.goalId !== undefined;
   const hasRemoteAgent = body.remoteAgentId !== undefined;
   const hasTitle = typeof body.title === "string";
+  const hasOtherChanges = hasProject || hasGoal || hasRemoteAgent || hasTitle;
+  const { workMode } = body;
+  if (workMode !== undefined && !isWorkMode(workMode)) {
+    return NextResponse.json({ error: "Invalid work mode." }, { status: 400 });
+  }
 
-  if (!hasProject && !hasGoal && !hasRemoteAgent && !hasTitle) {
+  if (!hasOtherChanges && workMode === undefined) {
     return NextResponse.json(
-      {
-        error:
-          "Provide title, projectId, goalId, and/or remoteAgentId (string or null).",
-      },
+      { error: "Provide title, projectId, goalId, remoteAgentId, or workMode." },
       { status: 400 },
     );
+  }
+
+  // The work-mode update checks ownership itself; avoid hydrating the entire
+  // transcript for a picker change.
+  if (hasOtherChanges && !(await getChatForUser(id, viewer.id))) {
+    return NextResponse.json({ error: "Chat not found." }, { status: 404 });
   }
 
   let title: string | undefined;
@@ -145,8 +150,16 @@ export async function PATCH(
     remoteAgentId = next;
   }
 
+  if (workMode !== undefined) {
+    const updated = await updateChatWorkModeForUser(id, viewer.id, workMode);
+    if (!updated) {
+      return NextResponse.json({ error: "Chat not found." }, { status: 404 });
+    }
+  }
+
   return NextResponse.json({
     ok: true,
+    ...(workMode !== undefined ? { workMode } : {}),
     ...(title !== undefined ? { title, updatedAt } : {}),
     ...(projectId !== undefined ? { projectId } : {}),
     ...(goalId !== undefined ? { goalId } : {}),

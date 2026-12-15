@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import type { SessionStore } from "eve/client";
+import type { WorkMode } from "../../../lib/work-mode";
 import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type {
   ChatListItem,
@@ -62,6 +63,9 @@ export type ActiveChatContextValue = {
   readonly setActiveCustomAgent: (agent: CustomAgentRef | null) => void;
   /** Built-in specialist slug for the active session, if any. */
   readonly activeBuiltinSpecialistKey: string | null;
+  readonly activeWorkMode: WorkMode;
+  readonly workModeLocked: boolean;
+  readonly setActiveWorkMode: (mode: WorkMode) => Promise<void>;
   /** Advances only when the user enters a fresh chat, never during a send. */
   readonly newChatEntry: number;
   readonly activeTitle: string;

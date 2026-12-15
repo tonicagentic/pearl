@@ -11,6 +11,7 @@ import {
 // stay with the parent agent, which applies them with edit_file after the
 // author picks what to apply.
 export default defineAgent({
+  tool: "deferred",
   // Same checkpoint batching as the root (docs: checkpoint-optimization-plan.md).
   experimental: WORKFLOW_BATCHING,
   description:

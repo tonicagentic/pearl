@@ -477,8 +477,19 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Exa-backed public X search; no mutating side effect.",
   ),
-  // Coder HITL tools (agent/subagents/coder/tools/) — referenced from
-  // instructions and the UI; keep taxonomy coverage for ship actions.
+  mail_triage: policy(false, [], 1, "Bundle includes mailbox mutations; never replay a batch."),
+  apply_mail_batch: policy(false, [], 1, "Re-read affected threads after a partial failure."),
+  save_mail_rule: policy(false, [], 1, "A replay can create duplicate mail rules."),
+  repo: policy(false, [], 1, "The repo bundle includes writes and arbitrary build commands."),
+  repo_create: policy(false, [], 1, "Check GitHub before creating another repository."),
+  repo_checkout: policy(false, [], 1, "Check the sandbox before opening another checkout."),
+  repo_read: policy(true, ["network", "timeout"], 2, "Read-only checkout file access."),
+  repo_edit: policy(false, [], 1, "Check the current file before applying another edit."),
+  repo_shell: policy(false, [], 1, "Commands may be non-idempotent."),
+  repo_push: policy(false, [], 1, "Verify the remote commit before retrying a push."),
+  repo_draft_pr: policy(false, [], 1, "Check for an existing pull request before creating another."),
+  code_shipping: policy(false, [], 1, "Shipping includes approved deployments and merge actions."),
+  publish_dev_server: policy(false, [], 1, "A second server may conflict with the first."),
   ensure_ship_access: policy(
     true,
     ["network", "timeout"],

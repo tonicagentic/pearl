@@ -6,6 +6,7 @@ import { useEveEvents } from "@assistant-ui/eve";
 
 import { useCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
+import { inlineCodeToolName } from "@/lib/chat/inline-code-result";
 import {
   composeActivityHeader,
   SETTLED_DURATION_MIN_MS,
@@ -33,6 +34,7 @@ export function isStandaloneTool(toolName: string): boolean {
     toolName === "write_file" ||
     toolName === "generate_image" ||
     toolName === "generate_svg" ||
+    inlineCodeToolName(toolName) !== null ||
     DELEGATION_TOOLS.has(toolName)
   );
 }

@@ -1,9 +1,10 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -13,6 +14,7 @@ import { useAuiState } from "@assistant-ui/react-native";
 
 import {
   deriveSubagentRuns,
+  isWorkingReceipt,
   STALE_REVIEW_S,
   type SubagentRun,
 } from "@/src/subagent-runs";
@@ -53,42 +55,50 @@ import { TaskCard, type TaskCardState } from "./task-card";
 
 type TaskRuns = readonly SubagentRun[];
 
-type SubagentRunsContextValue = {
-  readonly runs: TaskRuns;
-};
+function createScope(key: string) {
+  const seen = new Set<string>();
+  let previous: TaskRuns | undefined;
+  return {
+    key,
+    seen,
+    get previous() {
+      return previous;
+    },
+    commit(runs: TaskRuns) {
+      previous = runs;
+      // Include offscreen calls that may first mount during list recycling.
+      for (const run of runs) seen.add(run.callId);
+    },
+  };
+}
 
-const TaskRunsContext = createContext<SubagentRunsContextValue>({
-  runs: [],
-});
+function staleDeadline(run: SubagentRun): number {
+  return run.state === "running" && run.at > 0
+    ? run.at + STALE_REVIEW_S * 1000
+    : Infinity;
+}
+
+// During reconnect the store can publish a prefix of the same log. Keep a
+// delivered call ahead of its receipt, but still age missing live calls.
+function reconcileReplay(previous: TaskRuns, next: TaskRuns, now: number): TaskRuns {
+  const calls = new Map(next.map((run) => [run.callId, run]));
+  for (const run of previous) {
+    const current = calls.get(run.callId);
+    if (!current || (run.delivered && !current.delivered)) {
+      calls.set(run.callId, staleDeadline(run) <= now ? { ...run, state: "failed" } : run);
+    }
+  }
+  return [...calls.values()];
+}
+
+const TaskRunsContext = createContext<{
+  runs: TaskRuns;
+  scope: ReturnType<typeof createScope>;
+  busy: boolean;
+}>({ runs: [], scope: createScope(""), busy: false });
 
 export function useSubagentRuns(): TaskRuns {
   return useContext(TaskRunsContext).runs;
-}
-
-/** Only re-derive when the event log gains/loses subagent-shaped rows. */
-function subagentEventsKey(events: readonly unknown[]): string {
-  let count = 0;
-  let lastType = "";
-  let lastCallId = "";
-  for (const raw of events) {
-    const event = raw as {
-      readonly type?: string;
-      readonly data?: { readonly callId?: string };
-    };
-    if (
-      event.type === "subagent.called" ||
-      event.type === "subagent.completed" ||
-      event.type === "task.started" ||
-      event.type === "task.ended" ||
-      event.type === "child.opened" ||
-      event.type === "call.settled"
-    ) {
-      count += 1;
-      lastType = event.type ?? "";
-      lastCallId = event.data?.callId ?? "";
-    }
-  }
-  return `${count}:${lastType}:${lastCallId}`;
 }
 
 export function SubagentRunsProvider({
@@ -97,43 +107,46 @@ export function SubagentRunsProvider({
   readonly children: ReactNode;
 }) {
   const events = useEveEvents();
-  const [staleTick, setStaleTick] = useState(0);
-  const prevRunsRef = useRef<TaskRuns | undefined>(undefined);
-  const prevEventsRef = useRef<readonly unknown[] | null>(null);
-  const eventsKey = subagentEventsKey(events);
-
-  // Event-array identity changes on chat switch — drop the prior memo so a
-  // matching coarse key cannot reuse another session's runs.
-  if (prevEventsRef.current !== events) {
-    if (
-      prevEventsRef.current !== null &&
-      prevEventsRef.current !== events
-    ) {
-      prevRunsRef.current = undefined;
-    }
-    prevEventsRef.current = events;
-  }
-
+  const { store, activeChatId } = useActiveChat();
+  const subscribe = useCallback((cb: () => void) => store.subscribe(cb), [store]);
+  const status = useSyncExternalStore(
+    subscribe,
+    () => store.snapshot.status,
+    () => "idle",
+  );
+  const session = useSyncExternalStore(
+    subscribe,
+    () => store.snapshot.session?.sessionId ?? activeChatId ?? "",
+    () => activeChatId ?? "",
+  );
+  const scope = useMemo(() => createScope(session), [session]);
+  const [now, setNow] = useState(Date.now);
   const runs = useMemo(() => {
-    const next = deriveSubagentRuns(events, Date.now());
-    const stabilized = stabilizeSubagentRuns(prevRunsRef.current, next);
-    prevRunsRef.current = stabilized;
-    return stabilized;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- events keyed via events + eventsKey
-  }, [events, eventsKey, staleTick]);
-
-  useEffect(() => {
-    const undelivered = runs.filter((run) => run.delivered === false);
-    if (undelivered.length === 0) return;
-    const nextAt = Math.min(
-      ...undelivered.map((run) => run.at + STALE_REVIEW_S * 1000),
+    const prev = scope.previous;
+    const next = deriveSubagentRuns(events, now);
+    return stabilizeSubagentRuns(
+      prev,
+      status === "resuming" && prev ? reconcileReplay(prev, next, now) : next,
     );
-    const delay = Math.max(50, nextAt - Date.now() + 25);
-    const timer = setTimeout(() => setStaleTick((n) => n + 1), delay);
-    return () => clearTimeout(timer);
-  }, [runs]);
+  }, [events, scope, status, now]);
 
-  const value = useMemo(() => ({ runs }), [runs]);
+  useLayoutEffect(() => scope.commit(runs), [scope, runs]);
+
+  const nextAt = runs.reduce(
+    (deadline, run) => Math.min(deadline, staleDeadline(run)),
+    Infinity,
+  );
+  useEffect(() => {
+    if (!Number.isFinite(nextAt)) return;
+    const delay = Math.max(0, nextAt - Date.now() + 25);
+    const timer = setTimeout(() => setNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [nextAt]);
+
+  const value = useMemo(
+    () => ({ runs, scope, busy: status === "busy" }),
+    [runs, scope, status],
+  );
 
   return (
     <TaskRunsContext.Provider value={value}>{children}</TaskRunsContext.Provider>
@@ -158,7 +171,7 @@ type ToolCallPartState = {
   readonly toolName: string;
   readonly toolCallId?: string;
   readonly args?: unknown;
-  readonly status: { readonly type: string };
+  readonly status?: { readonly type: string };
   readonly isError?: boolean;
   readonly result?: unknown;
 };
@@ -214,14 +227,12 @@ function taskState(
   ) {
     return "cancelled";
   }
-  if (waiting) return "waiting";
-  if (run) {
-    if (run.state === "running") return "working";
-    if (run.state === "failed") return "failed";
-    return "done";
-  }
-  if (eveState === "failed" || eveState === "rejected") return "failed";
-  if (part.status.type === "running") return "working";
+  if (eveState === "failed" || eveState === "rejected" || part.isError) return "failed";
+  if (run?.state === "ready") return "done";
+  if (run?.state === "failed" && run.delivered) return "failed";
+  if (waiting || part.status?.type === "requires-action") return "waiting";
+  if (run?.state === "failed") return "failed";
+  if (run || part.status?.type === "running" || isWorkingReceipt(part.result)) return "working";
   return "done";
 }
 
@@ -249,35 +260,29 @@ function coderWatches(agent: ReturnType<typeof agentForCall>) {
   );
 }
 
-function useStickyResult(node: ReactNode): ReactNode {
-  const held = useRef<ReactNode>(undefined);
-  if (node !== undefined && node !== null && node !== false) {
-    held.current = node;
-  }
-  return node !== undefined && node !== null && node !== false
-    ? node
-    : held.current;
-}
-
-function coderResult(input: {
+function taskResult(input: {
   readonly state: TaskCardState;
   readonly run?: SubagentRun;
+  readonly result?: unknown;
   readonly agent: ReturnType<typeof agentForCall>;
   readonly waitPrompt?: string;
   readonly isCoder: boolean;
 }): ReactNode {
   const { state, run, agent, waitPrompt, isCoder } = input;
-  if (waitPrompt) return waitPrompt;
+  if (state === "waiting") return waitPrompt;
   if (state === "cancelled") return SUBAGENT_CANCELLED_LABEL;
   if (state === "failed") {
     return "no result arrived — the run was likely interrupted; ask again";
   }
-  if (state === "working" || state === "waiting") return undefined;
+  if (state === "working") return undefined;
   if (!isCoder) return undefined;
+  const result = run?.result;
   const handoff = extractCoderHandoff({
-    runResult: run?.result,
+    runResult: result && typeof result === "object" && "output" in result
+      ? result.output
+      : result,
     childMessages: childMessagesFor(agent),
-  });
+  }) ?? extractCoderHandoff({ runResult: input.result });
   if (handoff) return <CoderSettledReceipt handoff={handoff} />;
   return undefined;
 }
@@ -285,17 +290,25 @@ function coderResult(input: {
 function DelegationLane({
   part,
   run,
-  animateEnter,
+  state,
+  waitPrompt,
+  identity,
 }: {
   readonly part: ToolCallPartState;
   readonly run?: SubagentRun;
-  readonly animateEnter: boolean;
+  readonly state: TaskCardState;
+  readonly waitPrompt?: string;
+  readonly identity: string;
 }) {
   const { conversation } = useChatConversation();
   const { open } = useSubagentInspect();
-  const wait = pendingForDelegation(conversation, part.toolCallId);
-  const eveState = eveToolState(conversation, part.toolCallId);
-  const state = taskState(part, run, wait != null, eveState);
+  const { scope, busy } = useContext(TaskRunsContext);
+  const [animateEnter] = useState(
+    () => busy && scope.previous !== undefined && state === "working" && !scope.seen.has(identity),
+  );
+  useLayoutEffect(() => {
+    scope.seen.add(identity);
+  }, [scope, identity]);
   const agent = agentForCall(conversation.agents, part.toolCallId);
   const isCoder = part.toolName === "coder" || run?.name === "coder";
   const agentName = run?.name ?? part.toolName;
@@ -304,28 +317,26 @@ function DelegationLane({
     title,
     child: agent as Parameters<typeof deriveSubagentRowContent>[0]["child"],
   });
-  const live = state === "working" || state === "waiting";
-  const activity = live
-    ? (row.activity ?? SUBAGENT_WORKING_ACTIVITY)
-    : undefined;
   const watches = isCoder ? coderWatches(agent) : [];
-  const rawResult = coderResult({
+  const result = taskResult({
     state,
     run,
     agent,
-    waitPrompt: wait?.prompt,
+    result: part.result,
+    waitPrompt,
     isCoder,
   });
-  const result = useStickyResult(rawResult);
 
   return (
     <View className={isCoder ? "max-w-xl flex-col gap-2" : "flex-col gap-2"}>
       <TaskCard
         label={row.title}
         meta={agentName}
-        activity={activity}
+        activity={row.activity}
+        activityFallback={state === "waiting" ? "Waiting for a response" : SUBAGENT_WORKING_ACTIVITY}
         state={state}
-        startedAt={run?.at}
+        startedAt={run?.at || undefined}
+        settledAt={run?.settledAt}
         animateEnter={animateEnter}
         onPress={() => {
           open({
@@ -349,38 +360,26 @@ export function TaskGroup({
 }: {
   readonly group: { readonly indices: readonly number[] };
 }) {
-  const runs = useSubagentRuns();
+  const { runs, scope } = useContext(TaskRunsContext);
   const { conversation } = useChatConversation();
-  const { store } = useActiveChat();
   const parts = useAuiState((s) => s.message.parts) as readonly unknown[];
+  const messageId = useAuiState((s) => s.message.id);
   const [visible, setVisible] = useState(TASK_PAGE_SIZE);
-  const enteredIds = useRef(new Set<string>());
-
-  // Skip live chrome while the store is mid-resume so follow/caught-up ticks
-  // do not rebuild the card as waiting.
-  const catchingUp = useSyncExternalStore(
-    (listener) => store.subscribe(listener),
-    () => store.snapshot.status === "resuming",
-    () => false,
-  );
-
-  const delegations = group.indices
-    .map((index) => parts[index])
-    .filter(isDelegationPart);
+  const delegations = group.indices.flatMap((index) => {
+    const part = parts[index];
+    if (!isDelegationPart(part)) return [];
+    const identity = part.toolCallId || `${messageId}:${index}:${part.toolName}`;
+    const run = runs.find((r) => r.callId === part.toolCallId);
+    const wait = pendingForDelegation(conversation, part.toolCallId);
+    const eveState = eveToolState(conversation, part.toolCallId);
+    const state = taskState(part, run, wait != null, eveState);
+    return [{ part, identity, run, state, waitPrompt: wait?.prompt }];
+  });
 
   if (delegations.length === 0) return null;
 
-  const laneStates = catchingUp
-    ? []
-    : delegations.map((part) => {
-        const run = runs.find((r) => r.callId === part.toolCallId);
-        const wait = pendingForDelegation(conversation, part.toolCallId);
-        const eveState = eveToolState(conversation, part.toolCallId);
-        return taskState(part, run, wait != null, eveState);
-      });
-  const running = laneStates.filter(
-    (s) => s === "working" || s === "waiting",
-  ).length;
+  const laneStates = delegations.map((lane) => lane.state);
+  const running = laneStates.filter((s) => s === "working").length;
   const failed = laneStates.filter((s) => s === "failed").length;
   const waiting = laneStates.filter((s) => s === "waiting").length;
 
@@ -405,20 +404,9 @@ export function TaskGroup({
           {summary}
         </Text>
       ) : null}
-      {shown.map((part) => {
-        const callId = part.toolCallId ?? part.toolName;
-        const firstMount = !enteredIds.current.has(callId);
-        if (firstMount) enteredIds.current.add(callId);
-        const run = runs.find((r) => r.callId === part.toolCallId);
-        return (
-          <DelegationLane
-            key={callId}
-            part={part}
-            run={run}
-            animateEnter={firstMount}
-          />
-        );
-      })}
+      {shown.map((lane) => (
+        <DelegationLane key={`${scope.key}:${lane.identity}`} {...lane} />
+      ))}
       {hidden > 0 ? (
         <Pressable
           accessibilityRole="button"

@@ -155,7 +155,7 @@ export function isAppSourcePath(filePath: string): boolean {
 export function appSourceBlockedMessage(filePath: string): string {
   return (
     `Refused to write application source in the writing sandbox (${filePath}). ` +
-    `Delegate to coder with the repo, goal, and constraints instead.`
+    `Use the isolated Code workspace for this repo instead.`
   );
 }
 

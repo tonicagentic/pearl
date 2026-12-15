@@ -19,6 +19,7 @@ export function buildTurnClientContext(
   chatId?: string | null,
   customAgentId?: string | null,
   builtinSpecialistKey?: string | null,
+  remoteAgentId = getRemoteAgentSelection(),
 ): Record<string, string> {
   const clientContext: Record<string, string> = {
     [MODE_MARKER]: getAgentMode(),
@@ -39,7 +40,6 @@ export function buildTurnClientContext(
   if (builtinSpecialistKey) {
     clientContext[BUILTIN_SPECIALIST_MARKER] = builtinSpecialistKey;
   }
-  const remoteAgentId = getRemoteAgentSelection();
   if (remoteAgentId) {
     clientContext[REMOTE_AGENT_ID_MARKER] = remoteAgentId;
   }

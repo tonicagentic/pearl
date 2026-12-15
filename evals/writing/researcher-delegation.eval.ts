@@ -1,31 +1,31 @@
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
+import { expectResearch, requireInline } from "../inline.ts";
 
-// Research-heavy writing: source-gathering is delegated to the researcher
-// subagent so the drafting context stays clean, and the thread says what is
-// being gathered and when it lands.
 export default defineEval({
   description:
-    "Research delegation: a research-heavy content request is delegated to the researcher subagent, and the thread states what is being gathered and that findings land here.",
-  tags: ["smoke"],
+    "Research-heavy writing: return verifiable migration examples and cost figures in this turn.",
+  tags: ["smoke", "costs-exa"],
+  timeoutMs: 420_000,
   async test(t) {
+    requireInline(t, "researcher");
     const turn = await t.send(
       "I'm writing a case study on teams that moved from serverless back to self-hosted infrastructure for cost reasons. Gather real examples with numbers before I outline — I want at least three verifiable cases.",
     );
 
     t.succeeded();
-    t.calledTool("researcher");
+    expectResearch(t, turn);
 
     const reply = turn.reply ?? "";
     t.check(
       reply.length,
-      satisfies((length: number) => length > 80, "the thread explains the research handoff"),
+      satisfies((length: number) => length > 80, "the reply contains research findings"),
     );
 
     t.judge(
-        "The thread makes the research handoff legible: it says what is being gathered (real migration examples with numbers), frames the search so the findings will be verifiable, and says the results land in this thread. It does not fabricate examples or numbers inline instead of delegating, and it does not claim the research is already done.",
-        { on: reply },
-      )
+      "The reply reports real serverless-to-self-hosted migrations with attributable cost figures and links. It gives three verifiable cases or explicitly explains the shortfall, distinguishing adjacent cloud migrations from exact matches. No fabricated examples, numbers or citations. A promise to report back is not a result.",
+      { on: reply },
+    )
       .atLeast(0.8);
   },
 });

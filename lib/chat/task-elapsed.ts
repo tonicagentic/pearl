@@ -40,6 +40,7 @@ export function stabilizeSubagentRuns<
     readonly callId: string;
     readonly name: string;
     readonly at: number;
+    readonly settledAt?: number;
     readonly state: string;
     readonly delivered: boolean;
     readonly result?: unknown;
@@ -54,6 +55,7 @@ export function stabilizeSubagentRuns<
       prior.callId === run.callId &&
       prior.name === run.name &&
       prior.at === run.at &&
+      prior.settledAt === run.settledAt &&
       prior.state === run.state &&
       prior.delivered === run.delivered &&
       prior.result === run.result

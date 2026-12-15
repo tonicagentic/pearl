@@ -2,9 +2,10 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 
-import { toolSurfaceEnabled } from "../../../lib/lane-state.js";
-import { isPlanMode, planModeBlocked } from "../../../lib/turn-context.js";
-import { canAccessGmail } from "../../../lib/user-connection.js";
+import { toolSurfaceEnabled } from "../../../lib/lane-state.ts";
+import { isPlanMode, planModeBlocked } from "../../../lib/turn-context.ts";
+import { canAccessGmail } from "../../../lib/user-connection.ts";
+import { assertWorkIntegration } from "../../../lib/work-mode.ts";
 import {
   executeMailBatch,
   summarizeBatchForApproval,
@@ -46,11 +47,10 @@ const inputSchema = z.object({
     ),
 });
 
-const tool = defineTool({
+export const applyMailBatch = defineTool({
   description:
     "Apply archive, mark-read, or label changes to Gmail threads across " +
-    "connected accounts. Always needs approval unless the batch is only " +
-    "threads that matched a saved rule (still show the card). Never trash " +
+    "connected accounts. Always needs approval, including saved rules. Never trash " +
     "or spam. Cap at 50 threads per call.",
   inputSchema,
   approval: {
@@ -62,6 +62,7 @@ const tool = defineTool({
     if (isPlanMode()) {
       return planModeBlocked("apply_mail_batch");
     }
+    if (!ctx.session.parent) await assertWorkIntegration(ctx, "gmail");
     const principal = ctx.session.auth.current;
     if (!canAccessGmail(principal)) {
       return {
@@ -84,4 +85,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(() => (toolSurfaceEnabled() ? tool : null));
+export default defineDynamic(() => (toolSurfaceEnabled() ? applyMailBatch : null));

@@ -125,7 +125,6 @@ import {
 } from "@/components/ui/icons";
 import {
   type ComponentRef,
-  type ComponentType,
   createContext,
   createRef,
   type FC,
@@ -1508,60 +1507,47 @@ const UserText: TextMessagePartComponent = ({ text, status }) => {
 
 const ReasoningHidden = () => null;
 
-type ContentPartComponents = {
-  readonly Text: typeof AssistantInlineText;
-  readonly Image: typeof Image;
-  readonly File: typeof File;
-  readonly Reasoning: typeof ReasoningHidden;
-  readonly tools: { readonly Fallback: ToolCallMessagePartComponent };
-};
-
-function buildContentPartComponents(
-  index: number,
-  ToolFallbackComponent: ToolCallMessagePartComponent,
-  TaskGroupComponent: ComponentType<{ group: ThreadGroupPart }>,
-): ContentPartComponents {
-  const Fallback: ToolCallMessagePartComponent = (props) => {
-    if (props.toolName === "todo") return null;
-    if (isTimelineToolCall(props)) return null;
-    if (DELEGATION_TOOLS.has(props.toolName)) {
-      const status = props.status ?? { type: "complete" as const };
-      const group: ThreadGroupPart = {
-        type: "group-task",
-        indices: [index],
-        status,
-        counts: {
-          running: status.type === "running" ? 1 : 0,
-          complete: status.type === "complete" ? 1 : 0,
-          incomplete: status.type === "incomplete" ? 1 : 0,
-          requiresAction: status.type === "requires-action" ? 1 : 0,
-        },
-      };
-      return <TaskGroupComponent group={group} />;
-    }
-    return <ToolFallbackComponent {...props} />;
-  };
-
-  return {
-    Text: AssistantInlineText,
-    Image,
-    File,
-    Reasoning: ReasoningHidden,
-    tools: { Fallback },
-  };
-}
-
-const AssistantMessage: FC = () => {
+// PartByIndex mounts the fallback as a React component. Closing over a new
+// block array here would replace the whole tool subtree on every text delta.
+const ContentIndex = createContext(0);
+const InlineToolFallback: ToolCallMessagePartComponent = (props) => {
+  const index = useContext(ContentIndex);
   const {
-    ToolFallback: CustomToolFallback,
+    ToolFallback: ToolFallbackComponent = ToolFallback,
     TaskGroup: TaskGroupComponent = TaskGroup,
   } = useContext(ThreadComponentsContext);
-  const ToolFallbackComponent = CustomToolFallback ?? ToolFallback;
+  if (props.toolName === "todo" || isTimelineToolCall(props)) return null;
+  if (!DELEGATION_TOOLS.has(props.toolName)) {
+    return <ToolFallbackComponent {...props} />;
+  }
+  const status = props.status ?? { type: "complete" as const };
+  const group: ThreadGroupPart = {
+    type: "group-task",
+    indices: [index],
+    status,
+    counts: {
+      running: status.type === "running" ? 1 : 0,
+      complete: status.type === "complete" ? 1 : 0,
+      incomplete: status.type === "incomplete" ? 1 : 0,
+      requiresAction: status.type === "requires-action" ? 1 : 0,
+    },
+  };
+  return <TaskGroupComponent group={group} />;
+};
 
-  const motion = useMotion();
+const contentPartComponents = {
+  Text: AssistantInlineText,
+  Image,
+  File,
+  Reasoning: ReasoningHidden,
+  tools: { Fallback: InlineToolFallback },
+};
+
+export const AssistantMessage: FC = () => {
+  const messageId = useAuiState((s) => s.message.id);
   const messageParts = useAuiState(
     (s) => s.message.parts,
-  ) as readonly AssistantMessagePart[];
+  ) as readonly (AssistantMessagePart & { readonly toolCallId?: string })[];
   const blocks = useMemo(
     () => splitAssistantBlocks(messageParts),
     [messageParts],
@@ -1577,26 +1563,6 @@ const AssistantMessage: FC = () => {
       (/\S+\s/.test(part.text) ||
         (statusType !== "running" && part.text.trim().length > 0)),
   );
-  // Stable per-index maps so PartByIndex can bail out when only sibling
-  // chrome re-renders. Rebuilt when the part list or tool renderers change.
-  const componentsByIndex = useMemo(() => {
-    const map = new Map<number, ContentPartComponents>();
-    for (const block of blocks) {
-      if (block.kind === "timeline") continue;
-      for (const index of block.indices) {
-        map.set(
-          index,
-          buildContentPartComponents(
-            index,
-            ToolFallbackComponent,
-            TaskGroupComponent,
-          ),
-        );
-      }
-    }
-    return map;
-  }, [blocks, ToolFallbackComponent, TaskGroupComponent]);
-
   return (
     <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
       <QuoteSelectionProvider>
@@ -1606,7 +1572,7 @@ const AssistantMessage: FC = () => {
           {/* Todos sit above interleaved content so the checklist stays
               visible while the agent works (parity with web placement). */}
           <SessionTodoList />
-          {blocks.map((block, blockIndex) => {
+          {blocks.flatMap((block, blockIndex) => {
             if (block.kind === "timeline") {
               return (
                 <SessionTimelineSegment
@@ -1620,22 +1586,19 @@ const AssistantMessage: FC = () => {
                 />
               );
             }
-            return (
-              // No cluster enter here — messageEnter FadeInDown was painting the
-              // whole answer as one rising block and masking streaming-text.
-              <View
-                key={`content-${block.indices[0] ?? blockIndex}`}
-                className="gap-2"
+            // Keep calls at the same React depth when a preceding tool
+            // moves between an approval card and the collapsed timeline.
+            return block.indices.map((index) => (
+              <ContentIndex.Provider
+                key={`${messageId}:${messageParts[index]?.toolCallId || `part-${index}`}`}
+                value={index}
               >
-                {block.indices.map((index) => (
-                  <MessagePrimitive.PartByIndex
-                    key={index}
-                    index={index}
-                    components={componentsByIndex.get(index)}
-                  />
-                ))}
-              </View>
-            );
+                <MessagePrimitive.PartByIndex
+                  index={index}
+                  components={contentPartComponents}
+                />
+              </ContentIndex.Provider>
+            ));
           })}
           <AssistantThinking />
           <ConnectionCards />

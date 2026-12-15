@@ -71,7 +71,10 @@ async function syncSubscription(
   }
 
   const period = subscriptionPeriod(subscription);
-  const existing = await findBillingAccountByStripeCustomer(stripeCustomerId);
+  const previous = await findBillingAccountByStripeCustomer(stripeCustomerId);
+  const replacingSandbox =
+    (previous ?? await getBillingAccount(userId))?.appleEnvironment === "Sandbox";
+  const existing = replacingSandbox ? null : previous;
   let metronomeCustomerId = existing?.metronomeCustomerId ?? null;
 
   if (
@@ -102,10 +105,7 @@ async function syncSubscription(
       existing.appleOriginalTransactionId
         ? "apple"
         : "stripe",
-    appleOriginalTransactionId: existing?.appleOriginalTransactionId,
-    appleProductId: existing?.appleProductId,
-    appleEnvironment: existing?.appleEnvironment,
-    prepaidCreditCents: existing?.prepaidCreditCents,
+    ...(replacingSandbox ? clearTestFlightPlan : {}),
   });
 }
 
@@ -133,7 +133,7 @@ async function handleExtendedUsageSetup(
   const existing =
     (await findBillingAccountByStripeCustomer(stripeCustomerId)) ??
     (await getBillingAccount(userId));
-  if (!existing) {
+  if (!existing || existing.appleEnvironment === "Sandbox") {
     return;
   }
 
@@ -171,6 +171,13 @@ async function handleExtendedUsageSetup(
     prepaidCreditCents: existing.prepaidCreditCents,
   });
 }
+
+const clearTestFlightPlan = {
+  appleOriginalTransactionId: null,
+  appleProductId: null,
+  appleEnvironment: null,
+  prepaidCreditCents: 0,
+};
 
 async function handleCheckoutSession(
   session: Stripe.Checkout.Session,
@@ -215,12 +222,19 @@ async function handleCheckoutSession(
     return;
   }
 
+  const existing = await getBillingAccount(userId);
   await upsertBillingAccount({
     userId,
     stripeCustomerId,
     stripeSubscriptionId,
     status: "active",
     paymentProvider: "stripe",
+    ...(existing?.appleEnvironment === "Sandbox" ? {
+      ...clearTestFlightPlan,
+      usageCapCents: DEFAULT_USAGE_CAP_CENTS,
+      periodStart: null,
+      periodEnd: null,
+    } : {}),
   });
 }
 

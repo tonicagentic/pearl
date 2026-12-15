@@ -30,6 +30,26 @@ test("partial usage can't make a multi-step conversation look cheaper", async ()
   assert.equal(summarize([sample]).medianUsd,null);
 });
 
+test("same-session benchmark counts model calls and rejects child sessions", async () => {
+  const sample = {scenario:"modes", cacheReads:0, newInput:0, output:0};
+  await measure([
+    {type:"model.requested"},
+    {type:"call.requested",data:{capability:{kind:"tool",name:"eve__search"}}},
+    {type:"call.requested",data:{capability:{kind:"tool",name:"web_fetch"}}},
+    {type:"usage.recorded",data:{usage:{inputTokens:120,cacheReadTokens:90}}},
+    {type:"child.opened"},
+    {type:"model.requested"},
+    {type:"content.delta",data:{delta:"Result"}},
+    {type:"turn.settled",data:{outcome:"completed"}},
+  ],performance.now(),sample);
+  assert.equal(sample.ok,false);
+  assert.equal(sample.childStarts,1);
+  assert.equal(sample.modelCalls,2);
+  assert.ok(sample.usefulToolMs >= sample.toolMs);
+  assert.equal(summarize([sample]).childStarts,1);
+  assert.equal(summarize([{...sample,ok:true}]).promptTokens,120);
+});
+
 test("benchmark separates reasoning and tools from text and retains only metrics", async () => {
   const sample = {cacheReads:0, newInput:0, output:0};
   await measure([

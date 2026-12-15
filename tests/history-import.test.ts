@@ -111,6 +111,7 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   `);
   const migration = await readFile("lib/db/migrations/0084_chat_history.sql", "utf8");
   await client.query(migration.replaceAll("EXECUTE FUNCTION ", "EXECUTE FUNCTION pg_temp."));
+  await client.query(await readFile("lib/db/migrations/0087_chat_work_mode.sql", "utf8"));
   const older = await claimChatHistory({ userId: "u", chatId: "old", sessionId: "old" });
   assert.deepEqual(older.map(t => t.text), ["New recording"]);
   assert.notEqual(older[0].id, "live:old:0");

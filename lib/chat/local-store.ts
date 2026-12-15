@@ -4,6 +4,7 @@ import type { ClientSessionState, SessionStreamEvent } from "eve/client";
 import { chatPresence } from "@/lib/chat/events";
 import { createFallbackTitle, DEFAULT_CHAT_TITLE } from "@/lib/chat/title";
 import type { ActiveChat, ChatListItem } from "@/lib/chat/types";
+import { normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 
 const STORAGE_KEY = "eve-chat-template:chats";
 const STORAGE_VERSION = 2;
@@ -29,7 +30,7 @@ export function getLocalChat(chatId: string): ActiveChat | null {
   return chat ? toActiveChat(chat) : null;
 }
 
-export function createLocalChat(pendingUserMessage?: string) {
+export function createLocalChat(pendingUserMessage?: string, workMode: WorkMode = "auto") {
   const pendingMessage = pendingUserMessage?.trim() || null;
   const now = new Date().toISOString();
   const chat: StoredChat = {
@@ -40,6 +41,7 @@ export function createLocalChat(pendingUserMessage?: string) {
     remoteAgentId: null,
     customAgent: null,
     builtinSpecialistKey: null,
+    workMode,
     session: undefined,
     spokenTurns: [],
     quickTurns: [],
@@ -53,6 +55,10 @@ export function createLocalChat(pendingUserMessage?: string) {
   updateState((chats) => [chat, ...chats]);
 
   return toListItem(chat);
+}
+
+export function setLocalChatWorkMode(chatId: string, workMode: WorkMode) {
+  updateChat(chatId, (chat) => ({ ...chat, workMode }));
 }
 
 export function markLocalChatRead(chatId: string, readAt = new Date()) {
@@ -259,6 +265,7 @@ function toActiveChat(chat: StoredChat): ActiveChat {
     remoteAgentId: null,
     customAgent: null,
     builtinSpecialistKey: null,
+    workMode: normalizeWorkMode(chat.workMode),
     session: chat.session,
     spokenTurns: chat.spokenTurns ?? [],
     quickTurns: chat.quickTurns ?? [],

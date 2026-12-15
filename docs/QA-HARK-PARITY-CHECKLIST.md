@@ -51,13 +51,12 @@ Manual verification for preview Web + iOS preview binary (runtime `0.1.10`, OTA 
 
 ### Accounts
 
-- [ ] **Exempt** account: Billing shows an “exempt / free pass” note; Subscribe, packs, and spend-cap controls are hidden.
-- [ ] **Friend trial** (non-exempt, unpaid): shows $20 soft cap copy; Upgrade available.
-- [ ] **Fresh test account**: Subscribe / Checkout visible.
+- [ ] **Existing and new unpaid accounts**: Billing shows the $20 trial cap and Upgrade, never a free pass.
+- [ ] **Trial at cap**: chat shows “Monthly allowance used” and Upgrade. Previously unbilled usage stays unbilled.
 
 ### iOS preview (StoreKit Sandbox)
 
-- [ ] Settings → App Store → Sandbox Account signed in.
+- [ ] For TestFlight against production, use a Pearl account in `APPLE_IAP_SANDBOX_USER_IDS`. Confirm the purchase sheet says Sandbox.
 - [ ] Subscribe / Upgrade purchases `pearl_monthly`; billing status refreshes to Subscribed (Apple).
 - [ ] Usage packs `pearl_usage_10` / `_25` / `_50` purchase and increase prepaid credits.
 - [ ] Restore purchases reports active subscription or a clear empty result.

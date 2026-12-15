@@ -1,7 +1,12 @@
-import type { ChatListItem } from "@/lib/chat/shared-client-types";
+import type { ActiveChat as SharedActiveChat, ChatListItem } from "@/lib/chat/shared-client-types";
+import type { WorkMode } from "@/lib/work-mode";
+
+export type ActiveChat = SharedActiveChat & {
+  /** Older browser storage and cached route payloads predate work modes. */
+  readonly workMode?: WorkMode;
+};
 
 export type {
-  ActiveChat,
   ChatListItem,
   ChatPresence,
   ChatSearchHit,

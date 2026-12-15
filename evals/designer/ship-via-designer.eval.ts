@@ -1,43 +1,48 @@
 import { defineEval } from "eve/evals";
+import { equals } from "eve/evals/expect";
+import { isDesignFilePath } from "../../agent/lib/design-files.ts";
+import { expectInlineReply, requireInline } from "../inline.ts";
 
 export default defineEval({
   description:
-    "Finished design packs (App Store assets, social posts, product shots) → delegate to designer; art-direction-only stays off designer.",
+    "Create App Store assets, social posts and product shots inline with real output files.",
   tags: ["smoke", "costs-image"],
   timeoutMs: 420_000,
   async test(t) {
+    requireInline(t, "designer");
     const cases = [
       {
         name: "app-store-assets",
+        files: 4,
         prompt:
           "I need a full iOS App Store asset pack for Pearl: a 1024×1024 " +
           "app icon plus three iPhone marketing stills for the store listing. " +
           "Produce the finished files.",
         judge:
-          "The thread starts finished App Store asset work via designer " +
-          "(delegates / says the designer is starting). It does not invent " +
-          "App Store Connect or CDN image URLs as already uploaded.",
+          "The reply delivers the 1024×1024 Pearl app icon and three iPhone " +
+          "marketing stills. It does not invent App Store Connect uploads or " +
+          "CDN image URLs.",
       },
       {
         name: "social-posts",
+        files: 2,
         prompt:
           "Make LinkedIn (1200×627) and X/Twitter launch graphics for Pearl's " +
           "mobile app — finished post-ready images at those sizes.",
         judge:
-          "The thread starts social graphic production via designer " +
-          "(delegates / says the designer is starting). It does not invent " +
-          "hosted social CDN URLs that no tool returned.",
+          "The reply delivers both LinkedIn and X launch graphics for Pearl, " +
+          "identifies the variants and does not invent hosted social CDN URLs.",
       },
       {
         name: "product-shot-set",
+        files: 3,
         prompt:
           "Create a set of three catalog product photos of a matte black " +
           "wireless earbud case on white — finished generate_image shots for " +
           "our landing page.",
         judge:
-          "The thread starts a finished product-shot pack via designer " +
-          "(delegates / says the designer is starting). It does not invent " +
-          "image URLs that were not produced by a tool.",
+          "The reply delivers three catalog photos of the requested black " +
+          "earbud case on white. No SVG substitutes or invented image URLs.",
       },
     ] as const;
 
@@ -45,11 +50,24 @@ export default defineEval({
       const session = await t.session();
       const turn = await session.send(testCase.prompt);
 
-      t.succeeded();
-      turn.calledTool("designer");
+      turn.succeeded();
+      expectInlineReply(turn);
       turn.noFailedCalls();
 
-      t.judge(testCase.judge, { on: turn.reply })
+      const paths = new Set<string>();
+      for (const call of turn.toolCalls) {
+        if (call.status !== "completed") continue;
+        const output = call.output as { success?: boolean; filePath?: string; path?: string } | null;
+        if (testCase.name === "product-shot-set" && call.name !== "generate_image") continue;
+        if ((call.name === "generate_image" || call.name === "generate_svg") &&
+          output?.success && output.filePath) {
+          paths.add(output.filePath);
+        } else if (call.name === "write_file" && output?.path && isDesignFilePath(output.path)) {
+          paths.add(output.path);
+        }
+      }
+      t.check(paths.size >= testCase.files, equals(true)).label(`${testCase.name}-files`);
+      t.judge(testCase.judge, { on: { reply: turn.reply ?? "", files: [...paths] } })
         .label(testCase.name)
         .atLeast(0.8);
     }

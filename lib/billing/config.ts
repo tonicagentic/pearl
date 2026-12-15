@@ -3,9 +3,9 @@
  * mode and PEARL_BILLING is not explicitly "off". Self-hosters who want
  * production persistence without Pearl invoices set PEARL_BILLING=off.
  *
- * Friend trial: every non-paying, non-exempt account shares a soft spend cap
+ * Friend trial: every signed-in, non-paying account gets a soft spend cap
  * (default $20/month of operator AI cost). PEARL_TRIAL_ALLOWLIST remains for
- * docs / review accounts. Exempt accounts (operator free pass) are uncapped.
+ * docs / review accounts and does not confer unlimited usage.
  * Anonymous guests get a short free message allowance before sign-up.
  *
  * Paying: $29.99/mo. Apple-only (no Stripe/Metronome) hard-stops at
@@ -151,6 +151,28 @@ export function isAppleIapConfigured(): boolean {
     hasEnv("APPLE_IAP_KEY_ID") &&
     Boolean(process.env.APPLE_IAP_PRIVATE_KEY?.trim())
   );
+}
+
+function sandboxTesters(): string[] {
+  return (process.env.APPLE_IAP_SANDBOX_USER_IDS ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+}
+
+function unrestrictedSandbox(): boolean {
+  if (process.env.VERCEL_ENV === "production") return false;
+  return process.env.NODE_ENV !== "production" ||
+    process.env.APPLE_IAP_ALLOW_SANDBOX?.trim() === "1";
+}
+
+/** Server notifications must be verified before we can look up their owner. */
+export function canVerifyAppleSandbox(): boolean {
+  return unrestrictedSandbox() || sandboxTesters().length > 0;
+}
+
+export function canUseAppleSandbox(userId: string): boolean {
+  return unrestrictedSandbox() || sandboxTesters().includes(userId);
 }
 
 /**
