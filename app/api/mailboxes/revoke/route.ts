@@ -64,7 +64,7 @@ export async function POST(request: Request) {
   const config = connectionConfiguration("gmail");
   if (!config.connector) {
     return NextResponse.json(
-      { error: "Gmail is not available." },
+      { error: config.reason },
       { status: 409, headers: PRIVATE },
     );
   }

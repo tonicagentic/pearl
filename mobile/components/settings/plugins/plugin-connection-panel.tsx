@@ -15,6 +15,7 @@ import { LoadingCenter } from "@/components/ui/loading-center";
 import { Section } from "@/components/ui/section";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { canStartConnectionAuthorization } from "../../../../lib/connections/availability";
 import { capabilitiesForConnection } from "../../../../lib/plugins/capabilities";
 import {
   authorizeConnection,
@@ -160,7 +161,12 @@ export function ConnectionPanel({
   useOAuthReturnRefresh(waitingForReturn, load);
 
   const authorize = async () => {
-    if (busy) return;
+    if (
+      busy ||
+      (!canStartConnectionAuthorization(state) && state !== "connected")
+    ) {
+      return;
+    }
     setConnecting(true);
     setError(null);
     setUserCode(null);
@@ -183,11 +189,11 @@ export function ConnectionPanel({
       waitingForReturn.current = false;
       if (mounted.current) {
         setError(
-          cause instanceof Error &&
-            cause.message === "The authorization link is not a valid HTTPS URL."
+          cause instanceof Error
             ? cause.message
             : "Could not open authorization. Try again.",
         );
+        void load();
       }
     } finally {
       if (mounted.current) setConnecting(false);
@@ -286,7 +292,10 @@ export function ConnectionPanel({
         footer={
           grant?.vercel && connected
             ? "Ask Pearl in chat to add another Vercel team — updating replaces the grant with one team."
-            : "Connected securely via OAuth. Pull down to refresh status."
+            : state === "unavailable"
+              ? grant?.detail ??
+                "This connection is not configured for this app yet."
+              : "Connected securely via OAuth. Pull down to refresh status."
         }
       >
         {loading && !grant ? (
@@ -351,8 +360,12 @@ export function ConnectionPanel({
         )}
       </Section>
 
-      {state !== "unavailable" ? (
-        connected ? (
+      {state === "unavailable" ? (
+        <Text variant="secondary" tone="muted" className="px-1 leading-5">
+          {grant?.detail ??
+            "This connection is not configured for this app yet."}
+        </Text>
+      ) : connected ? (
           <View className="flex-row items-center gap-2.5">
             <Button
               size="inline"
@@ -410,8 +423,7 @@ export function ConnectionPanel({
             disabled={busy}
             onPress={() => void authorize()}
           />
-        )
-      ) : null}
+        )}
 
       {capabilities ? (
         <CapabilitiesCard

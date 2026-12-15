@@ -64,8 +64,8 @@ let schemaProbe: { url: string; expires: number; ready: Promise<boolean> } | und
 export async function isDatabaseSchemaReady(): Promise<boolean> {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return false;
-  if (schemaProbe && schemaProbe.url === url && schemaProbe.expires > Date.now()) return schemaProbe.ready;
-  const probe = { url, expires: Date.now() + 30_000, ready: checkSchema(url) };
+  if (schemaProbe && schemaProbe.url === url && schemaProbe.expires > performance.now()) return schemaProbe.ready;
+  const probe = { url, expires: performance.now() + 30_000, ready: checkSchema(url) };
   schemaProbe = probe;
   const ready = await probe.ready;
   if (!ready && schemaProbe === probe) schemaProbe = undefined;

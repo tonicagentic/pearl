@@ -21,6 +21,7 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import { SearchField } from "@/components/ui/text-field";
 import { fetchAppleSyncStatus } from "@/src/apple-sync";
+import { canStartConnectionAuthorization } from "../../../lib/connections/availability";
 import {
   authorizeConnection,
   getConnectionGrants,
@@ -288,8 +289,18 @@ export function PluginsScreen() {
     });
   }, [connectedIdSet, normalizedQuery]);
 
+  const inspectPlugin = (plugin: ResolvedPlugin) => {
+    setBrowserOpen(false);
+    router.push(`/settings/plugins/${plugin.id}`);
+  };
+
   const connectPlugin = async (plugin: ConnectablePluginEntry) => {
     if (connectingId) return;
+    const grant = grantsById.get(plugin.connectionId);
+    if (!canStartConnectionAuthorization(grant?.status)) {
+      inspectPlugin(plugin);
+      return;
+    }
     setConnectingId(plugin.connectionId);
     setActionError(null);
     setUserCode(null);
@@ -319,15 +330,11 @@ export function PluginsScreen() {
             ? cause.message
             : "Could not open authorization.",
         );
+        void grantsQuery.refetch();
       }
     } finally {
       if (mounted.current) setConnectingId(null);
     }
-  };
-
-  const inspectPlugin = (plugin: ResolvedPlugin) => {
-    setBrowserOpen(false);
-    router.push(`/settings/plugins/${plugin.id}`);
   };
 
   return (
@@ -394,6 +401,10 @@ export function PluginsScreen() {
               <Section title="Available integrations">
                 {availablePlugins.map((plugin, index) => {
                   const isOAuth = plugin.kind === "account";
+                  const grant = isOAuth
+                    ? grantsById.get(plugin.connectionId)
+                    : undefined;
+                  const unavailable = grant?.status === "unavailable";
                   const busy =
                     isOAuth && connectingId === plugin.connectionId;
                   return (
@@ -401,6 +412,7 @@ export function PluginsScreen() {
                       key={plugin.id}
                       plugin={plugin}
                       busy={busy}
+                      unavailable={unavailable}
                       showSeparator={index < availablePlugins.length - 1}
                       onInspect={() => inspectPlugin(plugin)}
                       onConnect={() => {
@@ -494,12 +506,14 @@ function ConnectedRow({
 function AvailableIntegrationRow({
   plugin,
   busy,
+  unavailable,
   showSeparator,
   onInspect,
   onConnect,
 }: {
   readonly plugin: ResolvedPlugin;
   readonly busy: boolean;
+  readonly unavailable?: boolean;
   readonly showSeparator: boolean;
   readonly onInspect: () => void;
   readonly onConnect: () => void;
@@ -509,7 +523,11 @@ function AvailableIntegrationRow({
       <View className="flex-row items-center gap-3 px-4 py-3.5">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Learn about ${plugin.label}`}
+          accessibilityLabel={
+            unavailable
+              ? `${plugin.label} is unavailable`
+              : `Learn about ${plugin.label}`
+          }
           onPress={onInspect}
           className="min-h-11 min-w-0 flex-1 flex-row items-center gap-3 active:opacity-75"
         >
@@ -519,19 +537,30 @@ function AvailableIntegrationRow({
               {plugin.label}
             </Text>
             <Text variant="secondary" tone="muted">
-              {plugin.detail}
+              {unavailable ? "Not configured for this app yet" : plugin.detail}
             </Text>
           </View>
         </Pressable>
-        <Button
-          label="Connect"
-          loadingLabel="Opening…"
-          loading={busy}
-          size="sm"
-          accessibilityLabel={`Connect ${plugin.label}`}
-          onPress={onConnect}
-          className="min-w-[96px] max-w-[42%] self-center"
-        />
+        {unavailable ? (
+          <Text
+            variant="caption"
+            tone="muted"
+            className="max-w-[42%] text-right"
+            accessibilityLabel={`${plugin.label} unavailable`}
+          >
+            Unavailable
+          </Text>
+        ) : (
+          <Button
+            label="Connect"
+            loadingLabel="Opening…"
+            loading={busy}
+            size="sm"
+            accessibilityLabel={`Connect ${plugin.label}`}
+            onPress={onConnect}
+            className="min-w-[96px] max-w-[42%] self-center"
+          />
+        )}
       </View>
       {showSeparator ? (
         <View

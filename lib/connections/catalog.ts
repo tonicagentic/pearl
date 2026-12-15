@@ -77,7 +77,7 @@ const LABELS: Record<ConnectionId, string> = {
   docusign: "DocuSign",
 };
 
-const OPT_IN_ENV: Record<ConnectionId, string> = {
+export const CONNECTION_OPT_IN_ENV: Record<ConnectionId, string> = {
   gmail: "GMAIL_CONNECTOR",
   calendar: "CALENDAR_CONNECTOR",
   drive: "DRIVE_CONNECTOR",
@@ -108,7 +108,7 @@ export function connectionConfiguration(
   env: NodeJS.ProcessEnv = process.env,
 ): ConnectionConfiguration {
   const label = LABELS[id];
-  const envKey = OPT_IN_ENV[id];
+  const envKey = CONNECTION_OPT_IN_ENV[id];
   const connector = env[envKey]?.trim() || null;
   return {
     id,

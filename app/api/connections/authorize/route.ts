@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const config = connectionConfiguration(body.id);
   if (!config.connector) {
     return NextResponse.json(
-      { error: "Connection is not available." },
+      { error: config.reason },
       { status: 409, headers: PRIVATE },
     );
   }

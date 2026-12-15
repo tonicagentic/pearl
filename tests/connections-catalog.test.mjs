@@ -23,8 +23,10 @@ import {
   writePrefixApproval,
   writeToolApproval,
 } from "../agent/lib/connection-approval.ts";
+import { canStartConnectionAuthorization } from "../lib/connections/availability.ts";
 import {
   CONNECTION_IDS,
+  CONNECTION_OPT_IN_ENV,
   connectionConfiguration,
   connectionSubjectForUser,
   isConnectionId,
@@ -162,6 +164,44 @@ test("opt-in Google, GitHub, Vercel, and coder connectors need env vars", () => 
       .connector,
     "sheets/test",
   );
+});
+
+test("hosted MCP and Figma/GCP connectors stay unavailable until env is set", () => {
+  const cases = [
+    ["stripe", "STRIPE_CONNECTOR", "stripe/pearl-stripe", "Stripe"],
+    ["figma", "FIGMA_CONNECTOR", "figma/pearl-figma", "Figma"],
+    ["brex", "BREX_CONNECTOR", "brex/pearl-brex", "Brex"],
+    [
+      "google-cloud",
+      "GOOGLE_CLOUD_CONNECTOR",
+      "google/pearl-gcp",
+      "Google Cloud",
+    ],
+    ["sentry", "SENTRY_CONNECTOR", "sentry/pearl-sentry", "Sentry"],
+    ["posthog", "POSTHOG_CONNECTOR", "posthog/pearl-posthog", "PostHog"],
+    ["notion", "NOTION_CONNECTOR", "notion/pearl-notion", "Notion"],
+    ["resend", "RESEND_CONNECTOR", "resend/pearl-resend", "Resend"],
+  ];
+  for (const [id, envKey, uid, label] of cases) {
+    assert.equal(CONNECTION_OPT_IN_ENV[id], envKey);
+    const missing = connectionConfiguration(id, {});
+    assert.equal(missing.connector, null);
+    assert.equal(
+      missing.reason,
+      `A ${label} connector has not been configured.`,
+    );
+    const configured = connectionConfiguration(id, { [envKey]: ` ${uid} ` });
+    assert.equal(configured.connector, uid);
+  }
+});
+
+test("Connect is allowed for configured grants, including transient verify failures", () => {
+  assert.equal(canStartConnectionAuthorization("not-connected"), true);
+  assert.equal(canStartConnectionAuthorization("available"), true);
+  assert.equal(canStartConnectionAuthorization("unknown"), true);
+  assert.equal(canStartConnectionAuthorization("unavailable"), false);
+  assert.equal(canStartConnectionAuthorization("connected"), false);
+  assert.equal(canStartConnectionAuthorization(undefined), false);
 });
 
 test("read-only allowlists exclude write and log tools", () => {

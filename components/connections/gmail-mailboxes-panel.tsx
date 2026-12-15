@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { readResponseError } from "@/lib/connections/api-error";
 import type { MailboxClientSummary } from "@/lib/mail/types";
 import {
   capabilitiesForConnection,
@@ -90,7 +91,9 @@ export function GmailMailboxesPanel() {
         body: JSON.stringify(mailboxId ? { mailboxId } : {}),
       });
       if (!response.ok) {
-        throw new Error(`Could not start authorization (${response.status}).`);
+        throw new Error(
+          await readResponseError(response, "Could not start authorization"),
+        );
       }
       const data = (await response.json()) as { url: string };
       const url = new URL(data.url);

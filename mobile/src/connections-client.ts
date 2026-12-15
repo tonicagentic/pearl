@@ -2,6 +2,7 @@
 // /api/connections routes with the same better-auth credential the eve
 // transport uses, so grants stay keyed to the signed-in principal.
 
+import { readResponseError } from "../../lib/connections/api-error";
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
 
@@ -83,7 +84,7 @@ async function parseError(response: Response, fallback: string): Promise<never> 
   if (response.status === 401) {
     sessionInvalid();
   }
-  throw new Error(`${fallback} (${response.status}).`);
+  throw new Error(await readResponseError(response, fallback));
 }
 
 export async function getConnections(): Promise<ConnectionStatus[]> {

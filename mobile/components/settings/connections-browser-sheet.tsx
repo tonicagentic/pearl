@@ -184,10 +184,6 @@ export function ConnectionsBrowserSheet({
         .filter((plugin): plugin is ResolvedPlugin => {
           if (!plugin) return false;
           if (!GMAIL_ENABLED && plugin.id === "gmail") return false;
-          if (plugin.kind === "account") {
-            const grant = grantsById.get(plugin.connectionId);
-            if (grant?.status === "unavailable") return false;
-          }
           if (
             plugin.kind === "credential" &&
             plugin.id !== "icloud-calendar" &&
@@ -201,7 +197,7 @@ export function ConnectionsBrowserSheet({
         });
       return { ...group, items };
     }).filter((group) => group.items.length > 0);
-  }, [grantsById, credentialsById]);
+  }, [credentialsById]);
 
   const filteredGroups = useMemo(() => {
     return visibleGroups
@@ -321,6 +317,11 @@ export function ConnectionsBrowserSheet({
                     credentialsById,
                     appleSync,
                   )}
+                  unavailable={
+                    plugin.kind === "account" &&
+                    grantsById.get(plugin.connectionId)?.status ===
+                      "unavailable"
+                  }
                   connecting={
                     plugin.kind === "account" &&
                     connectingId === plugin.connectionId
@@ -351,6 +352,10 @@ export function ConnectionsBrowserSheet({
                   credentialsById,
                   appleSync,
                 )}
+                unavailable={
+                  plugin.kind === "account" &&
+                  grantsById.get(plugin.connectionId)?.status === "unavailable"
+                }
                 connecting={
                   plugin.kind === "account" &&
                   connectingId === plugin.connectionId
@@ -377,6 +382,7 @@ export function ConnectionsBrowserSheet({
 function BrowserRow({
   plugin,
   connected,
+  unavailable,
   connecting,
   disabled,
   showSeparator,
@@ -385,6 +391,7 @@ function BrowserRow({
 }: {
   readonly plugin: ResolvedPlugin;
   readonly connected: boolean;
+  readonly unavailable?: boolean;
   readonly connecting: boolean;
   readonly disabled: boolean;
   readonly showSeparator: boolean;
@@ -427,6 +434,15 @@ function BrowserRow({
               Connected
             </Text>
           </View>
+        ) : unavailable ? (
+          <Text
+            variant="caption"
+            tone="muted"
+            className="max-w-[42%] text-right"
+            accessibilityLabel={`${plugin.label} unavailable`}
+          >
+            Unavailable
+          </Text>
         ) : (
           <Button
             size="sm"

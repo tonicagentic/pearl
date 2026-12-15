@@ -396,7 +396,7 @@ Open the matching local URL and make sure the Vercel App contains the same callb
 
 ## Optional Vercel Connect Integrations
 
-Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Sheets, Outlook, GitHub, Vercel, Expo, Neon, and Better Stack MCP are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections). Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
+Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides, Google Contacts, Google Cloud, Outlook, GitHub, Vercel, Expo, Neon, Better Stack, Notion, Figma, Sentry, Stripe, PostHog, Brex, Resend, and DocuSign are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections). Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins. Connect stays unavailable until the matching `*_CONNECTOR` env var is set.
 
 Create any connectors you want to use:
 
@@ -474,6 +474,29 @@ vercel connect create https://mcp.neon.tech/mcp --name pearl-neon
 # Better Stack.
 vercel connect create https://mcp.betterstack.com --name pearl-betterstack \
   --connector-type oauth --data @.secrets/pearl-betterstack-connect-create.json
+
+# Hosted MCP (user OAuth; scopes live on the connector).
+vercel connect create stripe --name pearl-stripe
+vercel connect create notion --name pearl-notion
+vercel connect create sentry --name pearl-sentry
+vercel connect create posthog --name pearl-posthog
+vercel connect create brex --name pearl-brex
+vercel connect create resend --name pearl-resend
+# Resend MCP URL is https://mcp.resend.com/mcp (override with RESEND_MCP_URL).
+
+# Google Cloud REST (same Google Cloud OAuth client as Gmail, redirect
+# https://connect.vercel.com/callback). Scope: cloud-platform.read-only.
+#   vercel connect create google --connection-method oauth --name pearl-gcp \
+#     --data @.secrets/pearl-google-oauth.json
+# Set GOOGLE_CLOUD_CONNECTOR to the returned UID.
+
+# Figma REST OAuth (bring your own app). Register at
+# https://www.figma.com/developers/apps with redirect
+# https://connect.vercel.com/callback. Scopes: file_content:read,
+# file_comments:read, current_user:read. Client secret is shown once.
+#   vercel connect create figma --connection-method oauth --name pearl-figma \
+#     --data @.secrets/pearl-figma-oauth.json
+# Set FIGMA_CONNECTOR to the returned UID.
 ```
 
 Attach each connector to the linked Vercel project if needed:
@@ -495,6 +518,14 @@ printf '%s' "<connector-uid>" | vercel env add EXPO_CONNECTOR production preview
 printf '%s' "<connector-uid>" | vercel env add NEON_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add BETTERSTACK_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add SHEETS_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add NOTION_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add STRIPE_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add SENTRY_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add POSTHOG_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add BREX_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add RESEND_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add GOOGLE_CLOUD_CONNECTOR production preview development
+printf '%s' "<connector-uid>" | vercel env add FIGMA_CONNECTOR production preview development
 # Optional Sheets MCP endpoint override:
 printf '%s' "https://sheetsmcp.googleapis.com/mcp/v1" | vercel env add SHEETS_MCP_URL production preview development
 ```
@@ -508,9 +539,10 @@ Refresh local values without overwriting local-only secrets: a full
 `vercel env pull .env.local` can erase them, so pull to a temporary file and
 merge only the desired lines. Restart local dev or redeploy after changes.
 
-Gmail, Calendar, Drive, Sheets, Outlook, Slack, GitHub, Vercel, Expo, Neon, and Better Stack stay
-unavailable until their connector env vars are set and the connectors are
-attached. Pearl Finances needs
+Gmail, Calendar, Drive, Sheets, Outlook, Slack, GitHub, Vercel, Expo, Neon,
+Better Stack, Notion, Figma, Sentry, Stripe, PostHog, Brex, Resend, and Google
+Cloud stay unavailable until their connector env vars are set and the
+connectors are attached. Pearl Finances needs
 `FINANCE_DATABASE_URL`, Plaid env, and (in production) webhook + `CRON_SECRET`.
 
 ### Wiki encryption
@@ -618,9 +650,11 @@ If `pnpm db:migrate` says `DATABASE_URL` is missing, either run `vercel env run 
 
 If rate limiting setup is missing, provision Upstash Redis and pull env vars again.
 
-If a user-scoped plugin stays Unavailable, confirm the matching `*_CONNECTOR`
-env var is set, the connector is attached with user authorization, and local
-env vars have been pulled again.
+If a user-scoped plugin stays Unavailable, or Connect returns a 409 such as
+“A Stripe connector has not been configured.”, confirm the matching
+`*_CONNECTOR` env var is set for that environment, the connector is attached
+with user authorization, and the deployment has been rebuilt after the env
+change. Locally, pull env vars again without overwriting local-only secrets.
 
 ## Useful Links
 

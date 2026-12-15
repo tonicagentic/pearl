@@ -5,6 +5,8 @@ import Link from "next/link";
 
 import { PluginLogo } from "@/components/connections/plugin-logo";
 import { GrantDetails } from "@/components/connections/grant-panel";
+import { readResponseError } from "@/lib/connections/api-error";
+import { canStartConnectionAuthorization } from "@/lib/connections/availability";
 import type { ConnectionId } from "@/lib/connections/catalog";
 import type { ConnectionGrantSummary } from "@/lib/connections/grant-types";
 import type { PluginMarkId } from "@/lib/plugins/catalog";
@@ -88,7 +90,9 @@ export function GrantsList() {
         body: JSON.stringify({ id }),
       });
       if (!response.ok) {
-        throw new Error(`Could not start authorization (${response.status}).`);
+        throw new Error(
+          await readResponseError(response, "Could not start authorization"),
+        );
       }
       const data = (await response.json()) as { url: string };
       const url = new URL(data.url);
@@ -102,6 +106,7 @@ export function GrantsList() {
           ? cause.message
           : "Could not start authorization.",
       );
+      await load();
       setBusyId(null);
     }
   };
@@ -177,8 +182,7 @@ export function GrantsList() {
             const href = PLUGIN_HREF[grant.id];
             const busy = busyId === grant.id;
             const connected = grant.status === "connected";
-            const canConnect =
-              grant.status !== "connected" && grant.status !== "unavailable";
+            const canConnect = canStartConnectionAuthorization(grant.status);
             return (
               <li
                 key={grant.id}

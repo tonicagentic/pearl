@@ -5,6 +5,7 @@ import { FirstRunGate } from "@/components/onboarding/first-run-gate";
 import { listCustomAgents } from "@/lib/custom-agents/store";
 import { listChatsPageByUser } from "@/lib/db/queries";
 import { getServerViewer } from "@/lib/session";
+import { live } from "@/lib/finance/dynamic";
 import { getInitialSetupStatus, getSetupStatus } from "@/lib/setup";
 
 /**
@@ -34,6 +35,7 @@ export function ChatAppShell({ children }: { readonly children: ReactNode }) {
 }
 
 async function ResolvedChatBootstrap() {
+  await live();
   const setupStatus = await getSetupStatus();
   const viewer = await getServerViewer(setupStatus);
   const appReady = setupStatus.appReady;

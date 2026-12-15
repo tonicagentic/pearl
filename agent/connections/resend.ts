@@ -6,7 +6,7 @@ import { integrationAllowed } from "../lib/gate-integration.js";
 import { toolSurfaceEnabled } from "../lib/lane-state.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 
-const DEFAULT_RESEND_MCP_URL = "https://mcp.resend.com";
+const DEFAULT_RESEND_MCP_URL = "https://mcp.resend.com/mcp";
 
 export default defineDynamic(async (ctx) => {
   const connector = process.env.RESEND_CONNECTOR?.trim();
