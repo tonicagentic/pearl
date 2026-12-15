@@ -9,7 +9,7 @@ test("all Pearl components render both Figma masters on the server", () => {
   const components = new Map(
     Object.values(icons).map((icon) => [icon.displayName, icon]),
   );
-  assert.equal(Object.keys(paths).length, 164);
+  assert.equal(Object.keys(paths).length, 165);
   for (const glyph of Object.values(paths)) {
     const Icon = components.get(`Pearl / ${glyph.name}`);
     assert.ok(Icon, glyph.name);
@@ -54,4 +54,5 @@ test("compatibility names preserve distinct product concepts", () => {
   assert.notEqual(icons.AgentsIcon, icons.MemoryIcon);
   assert.notEqual(icons.NewChatIcon, icons.PlusIcon);
   assert.notEqual(icons.LibraryIcon, icons.FileTextIcon);
+  assert.notEqual(icons.ComputerIcon, icons.MonitorIcon);
 });

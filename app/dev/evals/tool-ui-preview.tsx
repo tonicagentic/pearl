@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { GlobeIcon, ImageIcon, MonitorIcon } from "lucide-react";
+import { GlobeIcon, ImageIcon } from "lucide-react";
+import { ComputerIcon } from "@/components/ui/icons";
 
 import { ArtifactCard } from "@/components/assistant-ui/elements/artifact-card";
 import { TaskCard } from "@/components/assistant-ui/elements/task-card";
@@ -178,7 +179,7 @@ function ChipPreview({
   kind }: {
   kind: "browser" | "desktop";
 }) {
-  const Icon = kind === "browser" ? GlobeIcon : MonitorIcon;
+  const Icon = kind === "browser" ? GlobeIcon : ComputerIcon;
   const label =
     kind === "browser" ? "Browse https://example.com" : "Desktop · start";
   return (

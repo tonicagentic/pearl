@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react-native";
 import { View } from "react-native";
+import { getToolPresentation } from "@/components/assistant-ui/elements/tool-presentation";
 import * as icons from "@/components/ui/icons";
 import * as iosArtwork from "@/components/ui/icon-artwork.ios";
 import * as artwork from "@/components/ui/icon-artwork.ts";
@@ -42,6 +43,11 @@ test("the shared catalog renders every public icon, including aliases", async ()
     </View>,
   );
   expect(getAllByTestId("glyph")).toHaveLength(Object.keys(icons).length);
+});
+
+test("desktop actions use the laptop without changing browser actions", () => {
+  expect(getToolPresentation("desktop").icon).toBe(icons.ComputerIcon);
+  expect(getToolPresentation("browser").icon).toBe(icons.GlobeIcon);
 });
 
 test("native SVG selects the correct paths and separates solid details", async () => {

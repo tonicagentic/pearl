@@ -8,9 +8,9 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {
+  ComputerIcon,
   FileTextIcon,
   GlobeIcon,
-  MonitorIcon,
   ShareIcon,
   XIcon,
 } from "@/components/ui/icons";
@@ -407,7 +407,7 @@ export function WorkspacePanel({
                       tab.kind === "page"
                         ? GlobeIcon
                         : tab.kind === "desktop"
-                          ? MonitorIcon
+                          ? ComputerIcon
                           : FileTextIcon
                     }
                     className="text-muted-foreground size-3.5"

@@ -3,11 +3,11 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
   CheckIcon,
+  ComputerIcon,
   CopyIcon,
   FileTextIcon,
   FolderOpenIcon,
   GlobeIcon,
-  MonitorIcon,
   PlusIcon,
   XIcon,
 } from "@/components/ui/icons";
@@ -207,7 +207,7 @@ export function CanvasTabStrip({
             tab.kind === "page"
               ? GlobeIcon
               : tab.kind === "desktop"
-                ? MonitorIcon
+                ? ComputerIcon
                 : tab.kind === "library"
                   ? FolderOpenIcon
                   : FileTextIcon;

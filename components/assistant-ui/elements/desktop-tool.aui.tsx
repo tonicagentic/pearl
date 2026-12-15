@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { makeAssistantToolUI } from "@assistant-ui/react";
-import { LoaderIcon, MonitorIcon } from "@/components/ui/icons";
+import { ComputerIcon, LoaderIcon } from "@/components/ui/icons";
 
 import { useCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { cn } from "@/lib/utils";
@@ -91,7 +91,7 @@ function DesktopToolRender({
       {running ? (
         <LoaderIcon className="size-3.5 shrink-0 animate-spin opacity-60" />
       ) : (
-        <MonitorIcon className="size-3.5 shrink-0 opacity-60" />
+        <ComputerIcon className="size-3.5 shrink-0 opacity-60" />
       )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {parsed?.ready ? (

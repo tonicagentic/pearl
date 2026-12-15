@@ -47,6 +47,7 @@ export const CloudSunIcon = /* @__PURE__ */ createPearlIcon(paths.CloudSun);
 export const CodeIcon = /* @__PURE__ */ createPearlIcon(paths.Code);
 export const CoinsIcon = /* @__PURE__ */ createPearlIcon(paths.Coins);
 export const CompassIcon = /* @__PURE__ */ createPearlIcon(paths.Compass);
+export const ComputerIcon = /* @__PURE__ */ createPearlIcon(paths.Computer);
 export const CopyIcon = /* @__PURE__ */ createPearlIcon(paths.Copy);
 export const CpuIcon = /* @__PURE__ */ createPearlIcon(paths.Cpu);
 export const DownloadIcon = /* @__PURE__ */ createPearlIcon(paths.Download);

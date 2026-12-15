@@ -10,14 +10,14 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, Platform, type ImageSourcePropType } from "react-native";
 import { router, useNavigation } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community/bottom-sheet";
 import {
+  ComputerIcon,
   DrawerMenuIcon,
-  MonitorIcon,
   NewChatIcon,
 } from "@/components/ui/icons";
 
@@ -45,6 +45,9 @@ import {
 import { useWorkspace } from "@/src/workspace-context";
 import { useChatList } from "@/src/chat-context";
 import type { ActiveChatContextValue } from "@/src/chat-context";
+
+// The iOS toolbar tints the 24pt Computer master as a native template image.
+const COMPUTER_TOOLBAR_ICON: ImageSourcePropType = require("../../assets/computer.png");
 
 export type UseChatScreenChromeInput = {
   readonly embedded: boolean;
@@ -452,8 +455,8 @@ export function useChatScreenChrome({
       },
       {
         label: "Computer",
-        systemImage: "desktopcomputer",
-        icon: MonitorIcon,
+        systemImage: COMPUTER_TOOLBAR_ICON,
+        icon: ComputerIcon,
         onPress: toggleComputer,
         selected: computerOpen,
         hidden: hideComputer,
