@@ -12,6 +12,7 @@ import { useCSSVariable } from "uniwind";
 
 import {
   DRAWER_BUTTON_SIZE,
+  DRAWER_TOOLBAR_ICON,
   DrawerButton,
 } from "@/components/navigation/drawer-button";
 import { usePearlDrawer } from "@/components/navigation/drawer-context";
@@ -24,10 +25,8 @@ import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 export const HEADER_CONTROL_SIZE = DRAWER_BUTTON_SIZE;
 const HIT = HEADER_CONTROL_SIZE;
 const IS_IOS = Platform.OS === "ios";
-/** System menu glyph — Toolbar.Button gets real liquid-glass press + circle. */
-const DRAWER_TOOLBAR_ICON = "line.3.horizontal" as const;
 
-/** SF Symbol name for Stack.Toolbar; kept loose so call sites stay ergonomic. */
+/** Stack.Toolbar accepts SF Symbol names and local template images. */
 type ToolbarSymbol = ComponentProps<typeof Stack.Toolbar.Button>["icon"];
 
 export type ScreenChromeMenuItem = {
@@ -342,13 +341,10 @@ export function ScreenChrome({
       />
       {IS_IOS && showDrawerLeading ? (
         <Stack.Toolbar placement="left">
-          {/*
-            Native Toolbar.Button — circular liquid glass + press interaction
-            and morph into the system back chevron on push. Custom Toolbar.View
-            glass cannot match that feel.
-          */}
+          {/* The 24pt Pearl Drawer Menu template keeps the native glass and back transition. */}
           <Stack.Toolbar.Button
             icon={DRAWER_TOOLBAR_ICON}
+            iconRenderingMode="template"
             accessibilityLabel="Open menu"
             onPress={openDrawer}
           />
@@ -401,6 +397,7 @@ export function ScreenChrome({
                 <Stack.Toolbar.Button
                   key={`btn-${action.label}-${index}`}
                   icon={action.systemImage ?? "circle"}
+                  iconRenderingMode="template"
                   accessibilityLabel={action.label}
                   onPress={action.onPress}
                   separateBackground={action.separateBackground}
@@ -455,6 +452,7 @@ export function ScreenChrome({
               <Stack.Toolbar.Button
                 key={`btn-${action.label}-${index}`}
                 icon={action.systemImage ?? "circle"}
+                iconRenderingMode="template"
                 accessibilityLabel={action.label}
                 onPress={action.onPress}
                 separateBackground={action.separateBackground}

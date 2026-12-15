@@ -1,4 +1,9 @@
-import { Pressable, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  type ImageSourcePropType,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { DrawerMenuIcon } from "@/components/ui/icons";
 import {
@@ -8,6 +13,9 @@ import {
 
 /** Hit target + disc diameter — keep width === height for a true circle. */
 export const DRAWER_BUTTON_SIZE = 44;
+
+// Native toolbar buttons need an image source. These masks use DrawerMenu[24].
+export const DRAWER_TOOLBAR_ICON: ImageSourcePropType = require("../../assets/drawer-menu.png");
 
 /**
  * Menu handle: two bars (top slightly longer).
@@ -56,7 +64,7 @@ export function DrawerButton({
     >
       <DrawerMenuIcon
         color={lineColor}
-        size={18}
+        size={24}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       />

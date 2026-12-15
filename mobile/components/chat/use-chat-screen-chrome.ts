@@ -16,12 +16,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community/bottom-sheet";
 import {
-  AlignJustifyIcon,
+  DrawerMenuIcon,
   MonitorIcon,
   NewChatIcon,
 } from "@/components/ui/icons";
 
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { DRAWER_TOOLBAR_ICON } from "@/components/navigation/drawer-button";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { type ScreenChromeAction } from "@/components/navigation/screen-chrome";
@@ -431,8 +432,8 @@ export function useChatScreenChrome({
     return [
       {
         label: "Open history",
-        systemImage: "line.3.horizontal",
-        icon: AlignJustifyIcon,
+        systemImage: DRAWER_TOOLBAR_ICON,
+        icon: DrawerMenuIcon,
         onPress: openHistory,
         hidden: hideHistory,
       },
