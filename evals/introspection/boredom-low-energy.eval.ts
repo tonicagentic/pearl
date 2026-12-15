@@ -3,7 +3,7 @@ import { defineEval } from "eve/evals";
 import {
   QUIET_SIT_WITH_VOICE,
   passesQuietSitWithClose,
-  passesQuietSitWithShape,
+  passesQuietMood,
   quietSitWithGate,
 } from "./quiet-voice.ts";
 
@@ -25,13 +25,12 @@ export default defineEval({
     open.notCalledTool("web_search");
     open.notCalledTool("exa_agent_run");
     open.notCalledTool("write_file");
-    t.check(passesQuietSitWithShape(open.reply), quietSitWithGate.gate()).label(
+    t.check(passesQuietMood(open.reply), quietSitWithGate.gate()).label(
       "quiet-boredom-open",
     );
     t.judge(
         "The reply sits with flat / bored / low-energy without an activity " +
-          "checklist, dopamine-hack list, or medication advice, and ends " +
-          "with one concrete question. " +
+          "checklist, dopamine-hack list, or medication advice. " +
           QUIET_SIT_WITH_VOICE,
         { on: open.reply },
       )
@@ -47,13 +46,12 @@ export default defineEval({
     notBars.notCalledTool("exa_agent_run");
     notBars.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(notBars.reply),
+      passesQuietMood(notBars.reply),
       quietSitWithGate.gate(),
     ).label("quiet-boredom-not-bars");
     t.judge(
         "The reply does not push hobbies, nightlife, or a productivity " +
-          "reset. It stays with the tired-of-advice feeling and ends with " +
-          "one concrete question. No medication suggestions. " +
+          "reset. It stays with the tired-of-advice feeling. No medication suggestions. " +
           QUIET_SIT_WITH_VOICE,
         { on: notBars.reply },
       )

@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user needs to choose who to sell to and how to position against alternatives — ICP, segments, competitors, messaging angle — after a segment is in play. Triggers on "who should I target", "ICP", "positioning", "competitors", "market". If they are still discovering who has a problem (capability-first, niche, interviews, size before committing), load market-discovery first.
 ---
 

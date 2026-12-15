@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a social graphic, mixed graphic, or general visual that is not specifically a logo, icon set, or illustration brief.
 ---
 

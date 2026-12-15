@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isBinaryWorkspacePath } from "@/agent/lib/design-files";
 import {
   readPrivateBlobText,
@@ -21,10 +21,7 @@ import type {
   ChatSearchHit,
 } from "@/lib/chat/types";
 import type { ChatListMode } from "@/lib/chat/shared-client-types";
-import {
-  quickTurnsFromRow,
-  type QuickTurn,
-} from "@/lib/chat/quick-turns";
+import type { QuickTurn } from "@/lib/chat/quick-turns";
 import {
   spokenTurnsFromRow,
   type SpokenTurn,
@@ -126,13 +123,8 @@ export async function listChatsPageByUser(
   const parsedCursor = cursorValue ? decodeChatCursor(cursorValue) : null;
   const specialistKey = options?.builtinSpecialistKey?.trim() || null;
   const mode = options?.mode;
-  const isDurableExpr = sql<boolean>`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`;
-  const modeFilter =
-    mode === "durable"
-      ? isDurableExpr
-      : mode === "quick"
-        ? sql`not (${isDurableExpr})`
-        : undefined;
+  // Wire names are retained for older clients, not execution paths.
+  const modeFilter = mode && eq(chat.kind, mode === "durable" ? "job" : "chat");
   const rows = await db
     .select({
       id: chat.id,
@@ -143,7 +135,7 @@ export async function listChatsPageByUser(
       lastReadAt: chat.lastReadAt,
       builtinSpecialistKey: chat.builtinSpecialistKey,
       pendingUserMessage: chat.pendingUserMessage,
-      isDurable: isDurableExpr,
+      kind: chat.kind,
     })
     .from(chat)
     .where(
@@ -204,7 +196,7 @@ export async function listChatsPageByUser(
         builtinSpecialistKey: row.builtinSpecialistKey ?? null,
         waitingForInput: presence === "waiting",
         presence,
-        mode: row.isDurable ? "durable" : "quick",
+        mode: row.kind === "job" ? "durable" : "quick",
         ...(previewByChatId
           ? { lastMessagePreview: previewByChatId.get(row.id) ?? null }
           : {}),
@@ -374,7 +366,7 @@ type PresenceChatRef = {
 };
 
 /** Batch-compute home-list presence from durable event logs. */
-async function presenceByChatIds(
+export async function presenceByChatIds(
   chats: readonly PresenceChatRef[],
 ): Promise<Map<string, ChatPresence>> {
   const presence = new Map<string, ChatPresence>();
@@ -483,12 +475,16 @@ export async function countWaitingChatsForUser(
 export async function createChat(
   userId: string,
   {
+    kind,
+    eveSession,
     automationTitle,
     pendingUserMessage,
     projectId,
     goalId,
     builtinSpecialistKey,
   }: {
+    readonly kind?: "chat" | "job";
+    readonly eveSession?: ClientSessionState | null;
     readonly automationTitle?: string;
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
@@ -509,6 +505,11 @@ export async function createChat(
     .insert(chat)
     .values({
       id: randomUUID(),
+      // Legacy Job handoffs only passed pendingUserMessage. New senders
+      // explicitly choose "chat" even when preparing the first message.
+      kind: automationTitle ? "job" : (kind ?? (pendingMessage ? "job" : "chat")),
+      eveSession: eveSession ?? null,
+      eveOnly: kind !== undefined,
       pendingUserMessage: pendingMessage || null,
       pendingUserMessageCreatedAt: pendingMessageCreatedAt,
       automationHidden: Boolean(automationTitle),
@@ -522,6 +523,7 @@ export async function createChat(
     })
     .returning({
       id: chat.id,
+      kind: chat.kind,
       title: chat.title,
       updatedAt: chat.updatedAt,
       projectId: chat.projectId,
@@ -536,6 +538,7 @@ export async function createChat(
 
   return {
     id: row.id,
+    mode: row.kind === "job" ? "durable" as const : "quick" as const,
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
     projectId: row.projectId ?? null,
@@ -578,11 +581,16 @@ async function nextTranscriptIndex(chatId: string): Promise<number> {
   return tail ? tail.eventIndex + 1 : 0;
 }
 
-export async function getChatForUser(chatId: string, userId: string): Promise<ActiveChat | null> {
+export async function getChatForUser(
+  chatId: string,
+  userId: string,
+): Promise<(ActiveChat & { eveOnly: boolean; kind: "chat" | "job" }) | null> {
   const [row] = await db
     .select({
       id: chat.id,
       title: chat.title,
+      kind: chat.kind,
+      eveOnly: chat.eveOnly,
       eveSession: chat.eveSession,
       pendingUserMessage: chat.pendingUserMessage,
       pendingUserMessageCreatedAt: chat.pendingUserMessageCreatedAt,
@@ -629,20 +637,26 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
       ),
     )
     .orderBy(asc(chatEvent.eventIndex));
-  const hydratedFromIndex =
-    events.length > 0 ? events[0]!.eventIndex : nextEventIndex;
+  // Lines and delivery ids restart with each replacement session. Only the
+  // active session can be hydrated; older lines stay in the absolute archive.
+  const sessionStart = events.findLastIndex(({ event }) => event.type === "session.started");
+  const activeEvents = sessionStart > 0 ? events.slice(sessionStart) : events;
+  const hydratedFromIndex = activeEvents[0]?.eventIndex ?? nextEventIndex;
 
-  // Presence-only mirrors lack meta.position; eve rejects them as initialEvents.
-  // Mirrors that do have a position can still be stored ahead of the transcript
-  // (event index 0). Repair into a contiguous prefix so hydrate keeps the
-  // messages and resume can still read the missing interaction line.
-  const hydrated = repairSessionHydration(
-    events
-      .map((eventRow) => eventRow.event)
-      .filter(isHydratableSessionEvent),
-    row.eveSession,
-  );
-  const eventValues = hydrated.events;
+  // Legacy prefix repair can synthesize missing admissions for orphaned
+  // mirrors. Never pass those generated events to a live writer: resume
+  // from the missing line and keep the source overlays until then.
+  const originals = activeEvents.map(({ event }) => event).filter(isHydratableSessionEvent);
+  const hydrated = repairSessionHydration(originals, row.eveSession);
+  const persisted = new Set(originals);
+  const missing = hydrated.events.find(event => !persisted.has(event));
+  const missingLine = missing?.meta?.position?.line;
+  const eventValues = missingLine == null
+    ? hydrated.events
+    : hydrated.events.filter(event => event.meta.position.line < missingLine);
+  const visibleIds = new Set(eventValues.flatMap((event) =>
+    event.type === "delivery.consumed" ? event.data.history?.map((turn) => turn.id) ?? [] : [],
+  ));
   const pendingMessageCreatedAt = row.pendingUserMessageCreatedAt;
   const hasCurrentTurnCompleted = Boolean(
     pendingMessageCreatedAt &&
@@ -678,6 +692,8 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
   return {
     events: eventValues,
     id: row.id,
+    kind: row.kind,
+    eveOnly: row.eveOnly,
     pendingUserMessage: hasCurrentTurnCompleted ? null : row.pendingUserMessage,
     projectId: row.projectId ?? null,
     remoteAgentId: row.remoteAgentId ?? null,
@@ -686,19 +702,24 @@ export async function getChatForUser(chatId: string, userId: string): Promise<Ac
     session: row.eveSession
       ? {
           ...row.eveSession,
-          streamIndex: hydrated.streamIndex ?? row.eveSession.streamIndex,
+          streamIndex: Math.min(
+            hydrated.streamIndex ?? row.eveSession.streamIndex,
+            missingLine ?? row.eveSession.streamIndex,
+          ),
         }
       : undefined,
-    spokenTurns: Array.isArray(row.spokenTurns) ? row.spokenTurns : [],
-    quickTurns: Array.isArray(row.quickTurns) ? row.quickTurns : [],
+    spokenTurns: row.spokenTurns.filter((turn) => !visibleIds.has(turn.id)),
+    quickTurns: row.quickTurns.filter((turn) => !visibleIds.has(turn.id)),
     title: row.title,
     nextEventIndex,
     hydratedFromIndex,
   };
 }
 
-/** Persist live voice turns on the chat until the next real send imports them. */
-export async function saveSpokenTurnsForUser({
+/** Each call starts its own live:...:0 sequence. Keep previous calls and
+ * distinguish a new recording from an idempotent resubmission. Return the
+ * stored ids for the overlay, not the client drafts' reused ids. */
+export async function persistSpokenTurnsForUser({
   chatId,
   userId,
   turns,
@@ -706,11 +727,21 @@ export async function saveSpokenTurnsForUser({
   readonly chatId: string;
   readonly userId: string;
   readonly turns: readonly SpokenTurn[];
-}): Promise<boolean> {
+}): Promise<SpokenTurn[] | null> {
+  if (!turns.length) return null;
+  const batch = JSON.stringify(turns);
+  const suffix = createHash("sha256").update(batch).digest("hex").slice(0, 20);
+  const recording = turns.map(turn => ({ ...turn, id: `${turn.id}:call:${suffix}` }));
   const [row] = await db
     .update(chat)
     .set({
-      spokenTurns: [...turns],
+      spokenTurns: sql`case
+        when ${chat.spokenTurns} @> ${batch}::jsonb
+          or ${chat.spokenTurns} @> ${JSON.stringify(recording)}::jsonb then ${chat.spokenTurns}
+        when ${chat.spokenTurns} <> '[]'::jsonb or cardinality(${chat.historyImportedIds}) > 0
+          or ${chat.historyClaim} is not null
+          then ${chat.spokenTurns} || ${JSON.stringify(recording)}::jsonb
+        else ${batch}::jsonb end`,
       title: sql<string>`
         case
           when ${chat.title} = ${DEFAULT_CHAT_TITLE}
@@ -721,20 +752,20 @@ export async function saveSpokenTurnsForUser({
       updatedAt: new Date(),
     })
     .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .returning({ id: chat.id });
+    .returning({ spoken: chat.spokenTurns, importedIds: chat.historyImportedIds });
 
-  return Boolean(row);
+  if (!row) return null;
+  const acked = new Set(row.importedIds);
+  return row.spoken.filter(turn => !acked.has(turn.id));
 }
 
-/**
- * Read and clear spoken turns for a chat the caller owns.
- * Used by the eve channel to import history on the next real send.
- *
- * No transaction: the neon-http driver (production) does not support them
- * ("No transactions support in neon-http driver"). Select then clear as
- * sequential statements — overlapping sends are already blocked client-side,
- * and a failure between the two leaves turns for the next send to import.
- */
+export async function saveSpokenTurnsForUser(
+  input: Parameters<typeof persistSpokenTurnsForUser>[0],
+): Promise<boolean> {
+  return (await persistSpokenTurnsForUser(input)) !== null;
+}
+
+/** @deprecated Read-only compatibility accessor. Only persisted deliveries acknowledge history. */
 export async function takeSpokenTurnsForUser({
   chatId,
   userId,
@@ -748,15 +779,7 @@ export async function takeSpokenTurnsForUser({
     .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
     .limit(1);
 
-  const turns = spokenTurnsFromRow(row);
-  if (turns.length === 0) return [];
-
-  await db
-    .update(chat)
-    .set({ spokenTurns: [], updatedAt: new Date() })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
-
-  return turns;
+  return spokenTurnsFromRow(row);
 }
 
 /** Replace the chat's quick-path transcript (session-free answers). */
@@ -773,10 +796,6 @@ export async function saveQuickTurnsForUser({
     .update(chat)
     .set({
       quickTurns: [...turns],
-      // Quick turns are the transcript; clear any leftover Eve pending marker
-      // so selectChat cannot auto-send the same user line into an empty store.
-      pendingUserMessage: null,
-      pendingUserMessageCreatedAt: null,
       title: sql<string>`
         case
           when ${chat.title} = ${DEFAULT_CHAT_TITLE}
@@ -786,73 +805,22 @@ export async function saveQuickTurnsForUser({
       `,
       updatedAt: new Date(),
     })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+    // Check again *at write time*: a prewarm or a different device may
+    // have migrated the chat while the legacy reply was streaming.
+    .where(and(
+      eq(chat.id, chatId),
+      eq(chat.userId, userId),
+      eq(chat.eveOnly, false),
+      eq(chat.kind, "chat"),
+      isNull(chat.eveSession),
+      isNull(chat.pendingUserMessage),
+      isNull(chat.historyClaim),
+      sql`not exists (select 1 from ${chatEvent} e where e.chat_id = ${chat}.id)`,
+      sql`${JSON.stringify(turns)}::jsonb @> ${chat.quickTurns}`,
+    ))
     .returning({ id: chat.id });
 
   return Boolean(row);
-}
-
-/**
- * Read and clear quick turns for a chat the caller owns.
- * Used by the eve channel to import history when escalating to a session.
- */
-export async function takeQuickTurnsForUser({
-  chatId,
-  userId,
-}: {
-  readonly chatId: string;
-  readonly userId: string;
-}): Promise<QuickTurn[]> {
-  const [row] = await db
-    .select({ quickTurns: chat.quickTurns })
-    .from(chat)
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .limit(1);
-
-  const turns = quickTurnsFromRow(row);
-  if (turns.length === 0) return [];
-
-  await db
-    .update(chat)
-    .set({ quickTurns: [], updatedAt: new Date() })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
-
-  return turns;
-}
-
-/**
- * Resolve which chat holds spoken turns for this delivery: prefer an explicit
- * chat id from clientContext, then the chat linked to the eve session.
- */
-export async function resolveChatIdForSpokenTurns({
-  chatId,
-  sessionId,
-  userId,
-}: {
-  readonly chatId?: string | null;
-  readonly sessionId?: string | null;
-  readonly userId: string;
-}): Promise<string | null> {
-  const explicit = chatId?.trim();
-  if (explicit) {
-    const [row] = await db
-      .select({ id: chat.id })
-      .from(chat)
-      .where(and(eq(chat.id, explicit), eq(chat.userId, userId)))
-      .limit(1);
-    if (row) return row.id;
-  }
-
-  const fromSession = sessionId?.trim();
-  if (!fromSession) return null;
-  const linked = await getChatIdByEveSessionId(fromSession);
-  if (!linked) return null;
-  const [owned] = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(and(eq(chat.id, linked), eq(chat.userId, userId)))
-    .limit(1);
-  return owned?.id ?? null;
 }
 
 export async function markChatPendingMessage({
@@ -997,6 +965,17 @@ export async function skipChatAuthorization({
   };
 }
 
+/** An idle/prewarm callback must not rewind an active writer or lose inbox. */
+function savedCursor(session: ClientSessionState) {
+  const incoming = JSON.stringify(session);
+  return sql<ClientSessionState>`case
+    when ${chat.eveSession}->>'sessionId' is distinct from ${session.sessionId}
+      then ${incoming}::jsonb
+    when (${chat.eveSession}->>'streamIndex')::bigint > ${session.streamIndex}
+      then ${chat.eveSession}
+    else ${chat.eveSession} || ${incoming}::jsonb end`;
+}
+
 export async function saveChatSessionState({
   chatId,
   session,
@@ -1009,7 +988,7 @@ export async function saveChatSessionState({
   await db
     .update(chat)
     .set({
-      eveSession: session,
+      eveSession: savedCursor(session),
     })
     .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
 }
@@ -1229,9 +1208,10 @@ export async function saveChatSnapshot({
   }
 
   const previousLength = await nextTranscriptIndex(chatId);
-  // Recents sort by updatedAt. Only bump it when the durable stream grew or
-  // shrank — idle open/resume snapshots must not reorder the sidebar.
-  const streamChanged = events.length !== previousLength;
+  // An expired/partial read is not a request to delete the archive. A
+  // replacement session appends after the old prefix at absolute indices.
+  if (events.length < previousLength) return;
+  const streamChanged = events.length > previousLength;
 
   if (events.length > 0) {
     await db
@@ -1244,20 +1224,13 @@ export async function saveChatSnapshot({
           id: randomUUID(),
         })),
       )
-      .onConflictDoUpdate({
-        set: { event: sql`excluded.event` },
-        target: [chatEvent.chatId, chatEvent.eventIndex],
-      });
+      .onConflictDoNothing({ target: [chatEvent.chatId, chatEvent.eventIndex] });
   }
-
-  await db
-    .delete(chatEvent)
-    .where(and(eq(chatEvent.chatId, chatId), gte(chatEvent.eventIndex, events.length)));
 
   await db
     .update(chat)
     .set({
-      eveSession: session ?? null,
+      ...(session ? { eveSession: savedCursor(session) } : {}),
       pendingUserMessage: null,
       pendingUserMessageCreatedAt: null,
       ...(streamChanged ? { updatedAt: new Date() } : {}),
@@ -1327,7 +1300,7 @@ export async function deleteChatForUser(
 }
 
 /**
- * Search all of a user's chats by title or durable event text.
+ * Search visible conversations by title, original transcripts or reply text.
  * Returns newest matches first (deduped), with an optional snippet.
  */
 export async function searchChatsForUser(
@@ -1339,78 +1312,54 @@ export async function searchChatsForUser(
 
   const pattern = `%${escapeIlikePattern(trimmed)}%`;
 
-  const isDurableExpr = sql<boolean>`(${chat.eveSession} is not null or ${chat.pendingUserMessage} is not null or exists (select 1 from ${chatEvent} where ${chatEvent.chatId} = ${chat.id}))`;
+  // One matching passage per chat. A long conversation with hundreds of
+  // matches must not starve other chats or leak tool payloads into snippets.
+  const passage = db.select({
+    text: sql<string>`candidate.body`.as("body"),
+  }).from(sql`(
+    select line->>'text' as body
+      from jsonb_array_elements(${chat.quickTurns} || ${chat.spokenTurns}) line
+    union all
+    select ${chat.pendingUserMessage}
+    union all
+    select part #>> '{}'
+    from ${chatEvent} e
+    cross join lateral jsonb_array_elements(case
+      when e.event->>'type' = 'delivery.consumed' then
+        jsonb_path_query_array(e.event, '$.data.history[*].text') ||
+        jsonb_path_query_array(e.event, '$.data.parts[*] ? (@.type == "text").text')
+      when e.event->>'type' = 'content.completed' and e.event #>> '{data,kind}' = 'text'
+        and coalesce(e.event #>> '{data,phase}', 'reply') = 'reply'
+        then jsonb_build_array(coalesce(e.event #>> '{data,value}', e.event #>> '{data,fallbackText}'))
+      else '[]'::jsonb end) part
+    where e.chat_id = ${chat.id} and e.event_index >= 0
+  ) candidate`).where(sql`candidate.body ilike ${pattern} escape '\\'`).limit(1).as("passage");
 
-  const rows = await db
+  const page = await db
     .select({
       id: chat.id,
       title: chat.title,
       updatedAt: chat.updatedAt,
       projectId: chat.projectId,
       lastReadAt: chat.lastReadAt,
-      isDurable: isDurableExpr,
-      eventText: sql<string | null>`${chatEvent.event}::text`,
+      kind: chat.kind,
+      eventText: sql<string | null>`passage.body`,
       titleMatched: sql<boolean>`${chat.title} ilike ${pattern} escape '\\'`,
     })
     .from(chat)
-    .leftJoin(
-      chatEvent,
-      and(
-        eq(chatEvent.chatId, chat.id),
-        sql`${chatEvent.event}::text ilike ${pattern} escape '\\'`,
-      ),
-    )
+    .leftJoinLateral(passage, sql`true`)
     .where(
       and(
         eq(chat.userId, userId),
         eq(chat.automationHidden, false),
-        isNull(chat.customAgentId),
-        isNull(chat.builtinSpecialistKey),
         or(
           sql`${chat.title} ilike ${pattern} escape '\\'`,
-          sql`${chatEvent.event}::text ilike ${pattern} escape '\\'`,
+          sql`passage.body is not null`,
         ),
       ),
     )
     .orderBy(desc(chat.updatedAt), desc(chat.id))
-    .limit(CHAT_SEARCH_LIMIT * 4);
-
-  const byId = new Map<
-    string,
-    {
-      id: string;
-      title: string;
-      updatedAt: Date;
-      projectId: string | null;
-      lastReadAt: Date | null;
-      isDurable: boolean;
-      titleMatched: boolean;
-      eventText: string | null;
-    }
-  >();
-
-  for (const row of rows) {
-    const existing = byId.get(row.id);
-    if (existing) {
-      if (!existing.eventText && row.eventText) {
-        existing.eventText = row.eventText;
-      }
-      continue;
-    }
-    byId.set(row.id, {
-      id: row.id,
-      title: row.title,
-      updatedAt: row.updatedAt,
-      projectId: row.projectId ?? null,
-      lastReadAt: row.lastReadAt,
-      isDurable: Boolean(row.isDurable),
-      titleMatched: Boolean(row.titleMatched),
-      eventText: row.eventText,
-    });
-    if (byId.size >= CHAT_SEARCH_LIMIT) break;
-  }
-
-  const page = [...byId.values()];
+    .limit(CHAT_SEARCH_LIMIT);
   const presenceByChatId = await presenceByChatIds(
     page.map((row) => ({ id: row.id, lastReadAt: row.lastReadAt })),
   );
@@ -1428,7 +1377,7 @@ export async function searchChatsForUser(
       projectId: row.projectId,
       waitingForInput: presence === "waiting",
       presence,
-      mode: row.isDurable ? "durable" : "quick",
+      mode: row.kind === "job" ? "durable" : "quick",
       snippet,
     };
   });

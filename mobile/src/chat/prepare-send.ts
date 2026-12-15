@@ -1,70 +1,24 @@
 import type { SendTurnPayload } from "eve/client";
+import { CHAT_ID_MARKER, PROJECT_ID_MARKER } from "../../../lib/agent-mode-context";
 import { expandHeldPastes } from "../../../lib/chat/large-paste";
-import { buildTurnClientContext } from "../turn-client-context";
-
-export type SendLimitResult =
-  | { readonly allowed: true }
-  | {
-      readonly allowed: false;
-      readonly message: string;
-      readonly retryAfter: number;
-    };
 
 export type PrepareSendDeps = {
-  readonly checkSendLimit: (input?: {
-    readonly message?: string;
-  }) => Promise<SendLimitResult>;
-  /** When true, skip the rate-limit round-trip (caller already checked). */
-  readonly sendLimitAlreadyChecked?: boolean;
   readonly projectId: string | null;
   readonly chatId: string | null;
-  readonly customAgentId: string | null;
-  readonly builtinSpecialistKey?: string | null;
-  /** When set, attach turnPolicy for send-while-busy. */
-  readonly turnPolicy?: "steer" | "queue";
+  readonly context: Record<string, string>;
 };
 
-/**
- * Pearl prepareSend enrichment: rate limit, held-paste expand, clientContext.
- * Chat-row creation stays in chat-context; this only shapes the outbound turn.
- */
-export async function enrichPrepareSendPayload(
+/** Preserve picker, agent and temporary-mode decisions from submission time.
+ * Only the new chat/project binding should change after waiting for prepare. */
+export function enrichPrepareSendPayload(
   input: SendTurnPayload,
   deps: PrepareSendDeps,
-): Promise<SendTurnPayload> {
-  const messageText =
-    typeof input.message === "string"
-      ? input.message
-      : Array.isArray(input.message)
-        ? input.message
-            .filter(
-              (part): part is { type: "text"; text: string } =>
-                part != null &&
-                typeof part === "object" &&
-                (part as { type?: string }).type === "text" &&
-                typeof (part as { text?: unknown }).text === "string",
-            )
-            .map((part) => part.text)
-            .join("\n")
-        : "";
-
-  if (!deps.sendLimitAlreadyChecked) {
-    const limit = await deps.checkSendLimit(
-      messageText ? { message: messageText } : undefined,
-    );
-    if (!limit.allowed) {
-      throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
-    }
-  }
-
+): SendTurnPayload {
   const clientContext = {
     ...((input.clientContext as Record<string, string> | undefined) ?? {}),
-    ...buildTurnClientContext(
-      deps.projectId,
-      deps.chatId,
-      deps.customAgentId,
-      deps.builtinSpecialistKey ?? null,
-    ),
+    ...deps.context,
+    ...(deps.chatId ? { [CHAT_ID_MARKER]: deps.chatId } : {}),
+    ...(deps.projectId ? { [PROJECT_ID_MARKER]: deps.projectId } : {}),
   };
 
   if (typeof input.message === "string") {
@@ -73,7 +27,6 @@ export async function enrichPrepareSendPayload(
       ...input,
       message: expanded,
       clientContext,
-      ...(deps.turnPolicy ? { turnPolicy: deps.turnPolicy } : {}),
     } as SendTurnPayload;
   }
 

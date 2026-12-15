@@ -132,7 +132,8 @@ export const VECTOR_MODELS: readonly ComposerModel[] =
 
 export const DEFAULT_VECTOR_MODEL_KEY = VECTOR_MODELS[0].key;
 
-let selectedKey = DEFAULT_MODEL_KEY;
+// A missing choice displays Sol but leaves the server's adaptive default active.
+let selectedKey: string | undefined;
 let selectionRevision = 0;
 let saveSelection: ((key: string) => Promise<void>) | undefined;
 const listeners = new Set<() => void>();
@@ -152,7 +153,7 @@ export async function restoreModelSelection(load: () => Promise<string | null>):
 }
 
 export function getModelSelection(): string {
-  return selectedKey;
+  return selectedKey ?? DEFAULT_MODEL_KEY;
 }
 
 export function setModelSelection(key: string): Promise<void> {
@@ -282,7 +283,7 @@ export function subscribeVectorModelSelection(
 /** Ephemeral clientContext markers for chat + image + vector model pickers. */
 export function modelClientContext(): Record<string, string> {
   return {
-    eveModelSelection: getModelSelection(),
+    ...(selectedKey ? { eveModelSelection: selectedKey } : {}),
     eveImageModelSelection: getImageModelSelection(),
     eveVectorModelSelection: getVectorModelSelection(),
   };

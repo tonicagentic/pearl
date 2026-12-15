@@ -16,7 +16,8 @@ test("GTM skill pack and instructions are present", async () => {
     "agent/skills/pricing-and-terms/SKILL.md",
     "agent/skills/outreach-and-messaging/SKILL.md",
     "agent/skills/events-and-meetings/SKILL.md",
-    "agent/instructions/gtm.md",
+    "agent/instructions/lib/gtm.md",
+    "agent/instructions/playbooks.ts",
     "evals/gtm/skill-routing.eval.ts",
   ];
   for (const path of skills) {

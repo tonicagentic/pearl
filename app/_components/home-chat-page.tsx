@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AssistantChatSurface } from "@/app/_components/assistant-chat";
 import { ErrorToast } from "@/app/_components/error-toast";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 
 export function HomeChatPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { setActiveChatId } = useChatShell();
   const [clientError, setClientError] = useState<string | null>(null);
@@ -36,10 +35,13 @@ export function HomeChatPage() {
 
   const handlePendingSettled = useCallback(() => {
     setPendingUserMessage(null);
-    if (searchParams.get("q")) {
-      router.replace("/");
-    }
-  }, [router, searchParams]);
+    // Consume the launch instruction before submission without navigating
+    // away from (or remounting) the writer that owns this turn.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("q")) return;
+    url.searchParams.delete("q");
+    window.history.replaceState(null, "", url);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -41,7 +41,7 @@ function usePrefillEmptyStatePrompt(): (prompt: string) => void {
   );
 }
 
-/** Quick chat empty state inside the thread. Hubs live beside the thread. */
+/** Chat empty state inside the thread. Hubs live beside the thread. */
 export function ChatEmptyOverview() {
   const pathname = usePathname();
   const prefillPrompt = usePrefillEmptyStatePrompt();
@@ -56,8 +56,8 @@ export function ChatEmptyOverview() {
   );
 }
 
-/** Durable job chat empty state: only persistent Job prompt examples. */
-export function DurableJobEmptyOverview() {
+/** Prompt examples for explicit New Job entry. */
+export function JobEmptyOverview() {
   const sendPrompt = useSendEmptyStatePrompt();
   return <JobExamplesWelcome bottomInset={88} onSendPrompt={sendPrompt} />;
 }

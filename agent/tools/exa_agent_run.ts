@@ -2,15 +2,15 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { analysisSurfaceEnabled } from "#lib/lane-state.js";
 import { z } from "zod";
 
-import {
-  blockMessage,
-  DEFAULT_EXA_RESERVATION_CENTS,
-} from "@/lib/billing/config";
-import { assertCanSpend, recordUsage } from "@/lib/billing/ledger";
+import { isBillingActive } from "@/lib/billing/accounts";
+import { DEFAULT_EXA_RESERVATION_CENTS } from "@/lib/billing/config";
+import { recordUsage } from "@/lib/billing/ledger";
 import { principalIdFromAuth } from "@/lib/billing/principal";
+import { reserveToolSpend } from "../lib/tool-spend.ts";
 import {
   exaAgentEffortMicros,
   exaAgentEffortUsd,
+  MICROS_PER_CENT,
   parseExaCostDollars,
   usdToMicros,
 } from "@/lib/billing/provider-pricing";
@@ -233,10 +233,9 @@ function toAgentRunResult(
   const parsedCost = parseExaCostDollars(result.costDollars);
   const request = result.request as { effort?: unknown } | undefined;
   const effort =
-    (typeof effortHint === "string" && effortHint) ||
     (typeof result.effort === "string" ? result.effort : undefined) ||
     (typeof request?.effort === "string" ? request.effort : undefined) ||
-    undefined;
+    effortHint || undefined;
 
   return {
     status: typeof result.status === "string" ? result.status : "unknown",
@@ -269,16 +268,15 @@ function toAgentRunResult(
 async function recordExaCost(
   summary: AgentRunResult,
   userId: string | null,
-  reservationId: string | null,
 ): Promise<void> {
-  if (!userId || !summary.runId) {
+  if (!userId || !summary.runId || !(await isBillingActive())) {
     return;
   }
   // Prefer Exa's reported total; fall back to fixed-effort list price when
   // the run omits costDollars (e.g. some cancelled/error paths).
   const reportedUsd = summary.costDollars;
   const reported =
-    typeof reportedUsd === "number" && reportedUsd > 0
+    typeof reportedUsd === "number" && reportedUsd >= 0
       ? { micros: usdToMicros(reportedUsd), usd: reportedUsd, pricing: "exa_reported" as const }
       : null;
   const fallbackMicros = exaAgentEffortMicros(summary.effort);
@@ -295,7 +293,6 @@ async function recordExaCost(
       userId,
       source: "exa_agent",
       costMicros: micros,
-      reservationId,
       metadata: {
         runId: summary.runId,
         status: summary.status,
@@ -360,43 +357,15 @@ const tool = defineTool({
       } satisfies AgentRunResult;
     }
 
-    const userId = principalIdFromAuth(
-      (
-        ctx as {
-          session?: {
-            auth?: {
-              current?: { principalId?: string };
-              initiator?: { principalId?: string };
-            };
-          };
-        }
-      ).session?.auth,
-    );
-
-    let reservationId: string | null = null;
-    if (userId && !runId) {
-      const gate = await assertCanSpend({
-        userId,
-        cents: DEFAULT_EXA_RESERVATION_CENTS,
-        reason: "exa_agent_run",
-      });
-      if (!gate.ok) {
-        return {
-          status: "error",
-          error: blockMessage(gate.reason),
-        } satisfies AgentRunResult;
-      }
-      reservationId = gate.reservationId;
-    }
-
+    const userId = principalIdFromAuth(ctx.session.auth);
     const startedAt = Date.now();
-    const effort = input.effort ?? undefined;
+    const effort = input.effort ?? "low";
 
-    // Polling an in-progress run when a runId is present; otherwise start.
-    if (runId) {
+    // Polls from later calls share the provider's stable run ID.
+    async function poll(id: string, key: string, initial?: Record<string, unknown>) {
+      let result = initial ?? await getAgentRun(id, key);
       for (;;) {
-        const result = await getAgentRun(runId, apiKey);
-        const summary = toAgentRunResult(result, effort);
+        const summary = toAgentRunResult({ ...result, id }, effort);
         const status = summary.status;
 
         if (
@@ -404,7 +373,7 @@ const tool = defineTool({
           status === "failed" ||
           status === "cancelled"
         ) {
-          await recordExaCost(summary, userId, null);
+          await recordExaCost(summary, userId);
           return summary;
         }
 
@@ -416,9 +385,13 @@ const tool = defineTool({
           };
         }
 
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        if (result !== initial) {
+          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+        }
+        result = await getAgentRun(id, key);
       }
     }
+    if (runId) return poll(runId, apiKey);
 
     // Starting a new run. Non-streaming runs hold their result for ~10
     // minutes of polling, so start, then poll by id.
@@ -461,66 +434,29 @@ const tool = defineTool({
       outputSchema = DEFAULT_RESEARCH_SCHEMA(input.maxItems ?? 10);
     }
 
-    const created = await startAgentRun(
-      {
-        query,
-        ...(effort ? { effort } : {}),
-        ...(outputSchema ? { outputSchema } : {}),
-        ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
-        ...(input.exclusions?.length
-          ? { input: { exclusion: input.exclusions } }
-          : {}),
-      },
-      apiKey,
+    const spend = await reserveToolSpend(
+      ctx,
+      exaAgentEffortMicros(effort) ?? DEFAULT_EXA_RESERVATION_CENTS * MICROS_PER_CENT,
     );
-
-    const createdRunId =
-      typeof created.id === "string" ? created.id : undefined;
-
-    if (!createdRunId) {
-      return {
-        status: "error",
-        error: "The Exa Agent API did not return a run id.",
-      } satisfies AgentRunResult;
-    }
-
-    const createdStatus =
-      typeof created.status === "string" ? created.status : "queued";
-
-    if (
-      createdStatus === "completed" ||
-      createdStatus === "failed" ||
-      createdStatus === "cancelled"
-    ) {
-      const summary = toAgentRunResult(created, effort);
-      await recordExaCost(summary, userId, reservationId);
-      return summary;
-    }
-
-    for (;;) {
-      const result = await getAgentRun(createdRunId, apiKey);
-      const summary = toAgentRunResult(result, effort);
-      const status = summary.status;
-
-      if (
-        status === "completed" ||
-        status === "failed" ||
-        status === "cancelled"
-      ) {
-        await recordExaCost(summary, userId, reservationId);
-        return summary;
+    if (!spend.ok) return { status: "error", error: spend.error };
+    try {
+      const result = await startAgentRun(
+        {
+          query,
+          effort,
+          ...(outputSchema ? { outputSchema } : {}),
+          ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
+          ...(input.exclusions?.length ? { input: { exclusion: input.exclusions } } : {}),
+        },
+        apiKey,
+      );
+      const id = result.id;
+      if (typeof id !== "string" || !id) {
+        return { status: "error", error: "The Exa Agent API did not return a run id." };
       }
-
-      if (Date.now() - startedAt >= MAX_WAIT_MS) {
-        return {
-          ...summary,
-          status: status || "running",
-          runId: summary.runId ?? createdRunId,
-          note: "The run is still in progress. Call this tool again with the same runId to fetch the result.",
-        };
-      }
-
-      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+      return await poll(id, apiKey, result);
+    } finally {
+      await spend.release();
     }
   },
 });

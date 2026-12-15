@@ -10,6 +10,7 @@ import { listCapabilitiesForPrincipal } from "#lib/capabilities.js";
  * `ctx.session.auth.current`.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List this user's capabilities — marketable skills, products, or services " +
     "they can sell. Defaults to active and exploring; pass status or kind to " +

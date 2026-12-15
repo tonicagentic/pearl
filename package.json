@@ -40,6 +40,7 @@
     "evals:quick:smoke": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/run.ts --tag smoke",
     "bench:quick:models": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/benchmark.ts",
     "bench:quick:ttft": "node --env-file-if-exists=.env.local scripts/quick-path-ttft.mjs",
+    "bench:chat": "node --env-file-if-exists=.env.local scripts/chat-benchmark.mjs",
     "generate:logotypes": "node scripts/generate-logotypes.mjs"
   },
   "dependencies": {

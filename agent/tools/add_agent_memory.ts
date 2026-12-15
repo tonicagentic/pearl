@@ -5,9 +5,10 @@ import { addCustomAgentMemory } from "@/lib/custom-agents/config";
 import { resolveActiveCustomAgent } from "@/lib/custom-agents/resolve-active";
 
 import { requirePrincipalUser } from "../lib/principal.ts";
-import { isEphemeralTurn } from "../lib/turn-context.ts";
+import { isEphemeralTurn, isPlanMode, planModeBlocked } from "../lib/turn-context.ts";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Save a durable fact for the active custom agent (Memories). Use when the " +
     "user asks this role to remember something. Does not write to global Pearl memory.",
@@ -15,6 +16,7 @@ const tool = defineTool({
     text: z.string().min(1).max(2000),
   }),
   async execute(input, ctx) {
+    if (isPlanMode()) return planModeBlocked("add_agent_memory");
     if (isEphemeralTurn()) {
       return {
         status: "error",

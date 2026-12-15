@@ -24,8 +24,6 @@ export default function ChatRoute() {
       ? returnProjectRaw.trim()
       : null;
   const returnEntryFrom = parseEntryFrom(params.from);
-  const modeParam = parseSingleParam(params.mode);
-  const lane = modeParam === "quick" ? "quick" : "durable";
 
   return (
     <RequireSignedIn>
@@ -37,7 +35,7 @@ export default function ChatRoute() {
         />
         <ChatScreen
           chromeRevealed={!authHandOff}
-          lane={lane}
+          isJob={parseSingleParam(params.mode) === "job"}
           returnProjectId={returnProjectId}
           returnEntryFrom={returnEntryFrom}
         />

@@ -9,6 +9,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
  * Never returns cookies, tokens, or storageState.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List domains where the user has saved encrypted browser login sessions " +
     "for Handoff. Returns only domain labels — never cookies or passwords.",

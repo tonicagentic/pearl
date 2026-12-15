@@ -8,6 +8,8 @@ import { writeFile } from "eve/tools/write_file";
 import { z } from "zod";
 
 import { persistAgentFile } from "@/agent/tools/write_file";
+import { imageMicros } from "@/lib/billing/provider-pricing";
+import { gatewayCostUsd, reserveToolSpend } from "../lib/tool-spend.ts";
 import {
   prepareSvgDocument,
   workspaceSvgPath,
@@ -42,6 +44,7 @@ const SVG_SYSTEM_WRAPPER =
  * keeps the full policy; this tool alone omits it.
  */
 const tool = defineTool({
+  deferred: true,
   description:
     "Generate an editable SVG with Quiver Arrow (text-to-SVG) and write it to " +
     "the workspace. Use after loading vector-graphics (or logo/icon/" +
@@ -82,6 +85,11 @@ const tool = defineTool({
       MAX_OUTPUT_TOKENS_CAP,
     );
     const filePath = workspaceSvgPath(input.filePath);
+    const estimate = imageMicros({ modelId: model, outputTokens: maxOutputTokens });
+    const spend = await reserveToolSpend(ctx, estimate.micros);
+    if (!spend.ok) {
+      return { success: false, error: spend.error, filePath: "", model, prompt: input.prompt };
+    }
 
     try {
       // No providerOptions.gateway — see file comment above.
@@ -89,6 +97,19 @@ const tool = defineTool({
         model,
         prompt: `${SVG_SYSTEM_WRAPPER}\n\n${input.prompt}`,
         maxOutputTokens,
+        abortSignal: ctx.abortSignal,
+      });
+      const usage = result.totalUsage;
+      const priced = imageMicros({
+        modelId: model,
+        reportedUsd: gatewayCostUsd(result.providerMetadata),
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        cacheReadTokens: usage.inputTokenDetails?.cacheReadTokens,
+        cacheWriteTokens: usage.inputTokenDetails?.cacheWriteTokens,
+      });
+      await spend.record("image", priced.micros, {
+        model, pricing: priced.pricing, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
       });
 
       const svg = prepareSvgDocument(result.text);
@@ -125,6 +146,8 @@ const tool = defineTool({
         model,
         prompt: input.prompt,
       };
+    } finally {
+      await spend.release();
     }
   },
   inputSchema: z.object({

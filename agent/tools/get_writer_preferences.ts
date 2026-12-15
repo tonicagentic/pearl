@@ -14,6 +14,7 @@ import { writerPreferencesKey } from "#lib/writer-preferences.js";
  * not an error. Authorization resolves from the ambient Vercel OIDC credentials.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Load this writer's saved style preferences (standing notes that personalize drafts on top " +
     "of the house style). Call it before drafting; returns empty when the writer has none yet.",

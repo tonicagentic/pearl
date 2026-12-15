@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List recent TestFlight / App Store Connect builds and their processing status.",
   inputSchema: z.object({

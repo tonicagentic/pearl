@@ -335,7 +335,8 @@ export async function runQuickPathTurn(
           error instanceof Error ? error.message : String(error);
       },
     });
-    rawUsagePromise = result.usage;
+    // A tool follow-up is another paid step. Compare the whole turn with eve.
+    rawUsagePromise = result.totalUsage;
 
     for await (const part of result.fullStream) {
       if (part.type === "error") {

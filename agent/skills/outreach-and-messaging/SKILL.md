@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants outreach written, tracked, or sent — cold email, follow-ups, sequences, reply handling, an outreach tracker in a Google Sheet or CSV, or Gmail drafts and sends. Triggers on "write outreach", "cold email", "follow-up", "track outreach", "draft this in Gmail", "send this".
 ---
 

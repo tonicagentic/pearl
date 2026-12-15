@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List playlists in the user's personal Apple Music library (requires Music User Token).",
   inputSchema: z.object({

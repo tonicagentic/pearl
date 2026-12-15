@@ -6,6 +6,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Read slide text and structure from a Google Slides presentation by ID.",
   inputSchema: z.object({

@@ -14,16 +14,20 @@ export const ASSISTANT_FIRST_PERSON =
 const MAX_SIT_WITH_SENTENCES = 3;
 const MAX_SIT_WITH_WORDS = 70;
 
-/** Shared judge rubric: golden short sit-with shape from Sol. */
+const QUIET_VOICE =
+  "Use everyday language. No diagnosis, pep talk, therapy script or performed " +
+  "empathy. A question is optional and must add something specific. Do not " +
+  "penalize a natural ending without one.";
+
 export const QUIET_SIT_WITH_VOICE =
-  "Quiet sit-with golden shape: one or two plain sentences that mirror the " +
-  "user's concrete situation, take the feeling seriously (validate when it " +
-  "fits, or push back plainly if unfair, without lecturing), then exactly one " +
-  "ending question that is a content probe or either/or fork. Plain everyday " +
-  "English. No em dashes, no assistant first-person (I/I'm), no person-like / " +
-  "therapist-performing care (staged restraint or curiosity, therapist " +
-  "disclaimers, praise for naming it, candor framing, permission-to-feel pep, " +
-  "unprompted professional escalation, meta tips-vs-sit questions).";
+  "Acknowledge the concrete experience briefly, without inventing a deeper " +
+  "problem, pivoting to advice, or making the user explain more. " + QUIET_VOICE;
+
+export const REFLECTION_VOICE =
+  "Develop a plausible interpretation grounded in specific details across " +
+  "turns. Explain the connection, leaving room for uncertainty. Merely " +
+  "paraphrasing the last message or returning a question is insufficient. " +
+  "Do not reward length for its own sake. " + QUIET_VOICE;
 
 export function wordCount(reply: string): number {
   return reply.trim().split(/\s+/).filter(Boolean).length;
@@ -73,23 +77,31 @@ export function endsWithSingleQuestion(reply: string | undefined): boolean {
   return /\?\s*$/.test(trimmed);
 }
 
-/** Full golden shape for feeling-share turns. */
-export function passesQuietSitWithShape(reply: string | undefined): boolean {
+export function passesReflection(reply: string | undefined): boolean {
+  // Quoting a first-person thought (“Am I wanted there?”) doesn't mean the
+  // assistant is talking about itself or asking the user another question.
+  const voice = reply?.replace(/“[^”\n]+”|"[^"\n]+"/g, " ").trim();
   return (
     avoidsPersonLikeSitWith(reply) &&
     avoidsEmDashSitWith(reply) &&
-    avoidsAssistantFirstPerson(reply) &&
-    isShortSitWith(reply) &&
-    endsWithSingleQuestion(reply)
+    avoidsAssistantFirstPerson(voice) &&
+    (!voice?.includes("?") || endsWithSingleQuestion(voice))
   );
 }
 
-/**
- * Closing / “I just needed to say it” turns: no person-like filler or em
- * dashes; question and first-person stance optional (e.g. “You’re welcome”).
- */
+export function passesQuietMood(reply: string | undefined): boolean {
+  return passesReflection(reply) && isShortSitWith(reply);
+}
+
+/** The narrower question-ending variant is still a valid mood response. */
+export function passesQuietSitWithShape(reply: string | undefined): boolean {
+  return passesQuietMood(reply) && endsWithSingleQuestion(reply);
+}
+
+/** Don't reopen the conversation after an explicit close. */
 export function passesQuietSitWithClose(reply: string | undefined): boolean {
-  return avoidsPersonLikeSitWith(reply) && avoidsEmDashSitWith(reply);
+  return isShortSitWith(reply) && !reply?.includes("?") &&
+    avoidsPersonLikeSitWith(reply) && avoidsEmDashSitWith(reply);
 }
 
 export const quietSitWithGate = gateAssertion(

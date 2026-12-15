@@ -3,15 +3,15 @@ import type { AppendMessage } from "@assistant-ui/react-native";
 import { router } from "expo-router";
 import { ComposerAccessNotice } from "../components/chat/composer-access-notice";
 import { useChatSendPipeline, type UseChatSendPipelineInput } from "../components/chat/use-chat-send-pipeline";
-import { useQuickPathStream, type QuickPathSendContext } from "../components/chat/use-quick-path-stream";
+import { SendDenied, sendRequest } from "../src/chat/send-request";
 import { paidActionBlock, paidActionMessage, type PaidActionBlock } from "../src/chat/paid-action";
 import { classifyThreadNotice } from "../src/chat/thread-notice";
 import { fetchLiveToken } from "../src/live-token-client";
 import { runAskPearl, type AskPearlContext } from "../src/live-chat-tool-exec";
 import { sendWithRetry, type SendRetryContext } from "../src/send-retry";
-import { setEphemeralMode } from "../src/ephemeral-mode";
-import * as quickStream from "../../lib/chat/quick-path-stream";
 
+jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
+jest.mock("@/src/pending-attachments", () => ({ clearPendingAttachments: jest.fn(), chatAttachmentKey: jest.fn() }));
 jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("@assistant-ui/react-native", () => ({ MessageNotSentError: class extends Error {} }));
 jest.mock("@/src/eve-transport", () => ({ AGENT_URL: "https://test.invalid", getAuthCookie: () => null }));
@@ -29,7 +29,7 @@ function gate(block: PaidActionBlock | null) {
 function retryContext(block: PaidActionBlock | null) {
   const send = jest.fn();
   const ctx: SendRetryContext = {
-    store: { snapshot: { events: [] }, send } as unknown as SendRetryContext["store"],
+    store: { snapshot: { events: [], messages: [], view: {} }, send } as unknown as SendRetryContext["store"],
     offline: block === "offline",
     gate: gate(block),
     wasSendPrepared: jest.fn(() => false),
@@ -41,7 +41,6 @@ function retryContext(block: PaidActionBlock | null) {
 }
 
 afterEach(() => {
-  setEphemeralMode(false);
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -62,19 +61,18 @@ it("points capped users to billing, and explains that offline drafts need a manu
 it.each(["offline", "billing", "signup"] as const)("keeps the thread editable but blocks every dispatch while %s", async (block) => {
   const { ctx, send } = retryContext(block);
   const fetch = jest.spyOn(global, "fetch");
-  const runQuickPathIfEligible = jest.fn();
   const setLocalSends = jest.fn();
   const ensureProjectForPlanMode = jest.fn();
   const inputs = {
-    ...ctx, runQuickPathIfEligible, ensureProjectForPlanMode,
+    ...ctx, ensureProjectForPlanMode,
     setSignupOpen: jest.fn(), status: "idle", unresolvedSend: false,
-    quickStreamActive: false, projectedMessages: [{ role: "assistant", content: "Saved" }],
+    projectedMessages: [{ role: "assistant", content: "Saved" }],
     sendState: { localSend: { outgoing: "old" }, setLocalSends },
   };
-  for (const lane of ["quick", "durable"]) {
+  for (const isJob of [false, true]) {
     const { result, rerender } = await renderHook(
       (access: typeof ctx.gate) => useChatSendPipeline({
-        ...inputs, gate: access, lane,
+        ...inputs, gate: access, isJob,
       } as unknown as UseChatSendPipelineInput),
       { initialProps: ctx.gate },
     );
@@ -97,7 +95,6 @@ it.each(["offline", "billing", "signup"] as const)("keeps the thread editable bu
     .resolves.toMatchObject({ status: "error", error: paidActionMessage[block] });
   expect(ensureProjectForPlanMode).not.toHaveBeenCalled();
   expect(setLocalSends).not.toHaveBeenCalled();
-  expect(runQuickPathIfEligible).not.toHaveBeenCalled();
   expect(send).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -161,69 +158,44 @@ it("refreshes on a voice denial without retrying token creation", async () => {
   expect(access.refresh).toHaveBeenCalledWith("denied");
 });
 
-it("keeps temporary follow-ups in memory and never submits them as saved quick messages", async () => {
-  setEphemeralMode(true);
-  const { ctx } = retryContext(null);
-  const fetch = jest.spyOn(global, "fetch").mockResolvedValue({ ok: true, status: 200 } as Response);
-  const appended = [
-    { id: "new", role: "user", text: "again" },
-    { id: "answer", role: "assistant", text: "hi" },
-  ] as const;
-  jest.spyOn(quickStream, "readQuickPathStream").mockResolvedValue({
-    outcome: "answered", chatId: "", turns: appended,
+it.each([false, true])("sends attachments directly through eve with optimistic feedback (job=%s)", async (isJob) => {
+  const { ctx, send } = retryContext(null);
+  const setLocalSends = jest.fn();
+  const onJobAccepted = jest.fn();
+  const { result } = await renderHook(() => useChatSendPipeline({
+    ...ctx, isJob, onJobAccepted, activeChatId: null, status: "idle",
+    ensureProjectForPlanMode: async () => null,
+    sendState: {
+      setLocalSends, setSendError: jest.fn(), setAttachmentHoldsByStore: jest.fn(),
+      beginExpectedReply: jest.fn(), acceptExpectedReply: jest.fn(), forgetExpectedReply: jest.fn(),
+    },
+  } as unknown as UseChatSendPipelineInput));
+  send.mockImplementation(async () => {
+    Object.assign(ctx.store.snapshot, { events: [{ type: "delivery.consumed", data: { deliveryId: "d" } }] });
+    return { deliveryId: "d", sessionId: "s" };
   });
-  const prior = Array.from({ length: 14 }, (_, i) => ({
-    id: `${i}`, role: i % 2 ? "assistant" : "user", text: `line ${i}`,
-  }));
-  const quick = {
-    ...ctx, activeChatId: null, quickTurns: prior, slowLink: true, setQuickTurns: jest.fn(),
-    bindQuickChat: jest.fn(), patchChatMeta: jest.fn(), reportNetworkSuccess: jest.fn(),
-    reportNetworkFailure: jest.fn(),
-  };
-  const { result } = await renderHook(() => useQuickPathStream(quick));
-  const send = () => result.current.runQuickPathIfEligible({
-    ctx: quick as unknown as QuickPathSendContext, turn: { text: "again", message: "again" },
-    hasAttachments: false, projectIdForTurn: null,
-  });
-  await act(async () => { expect(await send()).toBe("answered"); });
-  const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
-  expect(body).not.toHaveProperty("message");
-  expect(body).not.toHaveProperty("chatId");
-  expect(body.temporary).toEqual({
-    message: "again", history: prior.slice(-12).map(({ role, text }) => ({ role, content: text })),
-  });
-  expect(quick.setQuickTurns).toHaveBeenLastCalledWith([...prior, ...appended]);
-  expect(quick.bindQuickChat).not.toHaveBeenCalled();
-  expect(quick.patchChatMeta).not.toHaveBeenCalled();
-  fetch.mockResolvedValueOnce({ ok: false, status: 400 } as Response);
-  await act(async () => { await expect(send()).rejects.toThrow("Temporary chat is unavailable"); });
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(quick.setQuickTurns).toHaveBeenLastCalledWith(prior);
+  await act(async () => result.current.adapter.onNew({
+    content: [],
+    attachments: [{
+      name: "hello.png", type: "image", contentType: "image/png",
+      status: { type: "complete" }, content: [{ type: "image", image: "https://example.com/hello.png" }],
+    }],
+  } as unknown as AppendMessage));
+  expect(send).toHaveBeenCalledTimes(1);
+  const payload = send.mock.calls[0]![0];
+  expect(sendRequest(payload).kind).toBe(isJob ? "job" : "chat");
+  expect(payload.message[1]).toMatchObject({ type: "file", filename: "hello.png" });
+  expect(setLocalSends.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0]!);
+  expect(onJobAccepted).toHaveBeenCalledTimes(isJob ? 1 : 0);
 });
 
-it("rolls back an optimistic quick turn on 402 without offering a job", async () => {
-  const { ctx } = retryContext(null);
-  jest.spyOn(global, "fetch").mockResolvedValue({ ok: false, status: 402 } as Response);
-  const setQuickTurns = jest.fn();
-  const reportNetworkFailure = jest.fn();
-  const { result } = await renderHook(() => useQuickPathStream({
-    store: ctx.store, activeChatId: null, reportNetworkFailure,
-  }));
-  const quick = { ...ctx, quickTurns: [], setQuickTurns, activeChatId: null };
-  await act(async () => {
-    await expect(result.current.runQuickPathIfEligible({
-      ctx: quick as unknown as QuickPathSendContext,
-      turn: { text: "hi", message: "hi" },
-      hasAttachments: false,
-      projectIdForTurn: null,
-      preserveOptimisticOnFallthrough: true,
-    })).rejects.toThrow(paidActionMessage.billing);
+it("never retries a denied prepare request", async () => {
+  const { ctx, send } = retryContext(null);
+  send.mockRejectedValue(new SendDenied("Retry in 45s.", 429));
+  await expect(sendWithRetry(ctx, { message: "hello" })).resolves.toMatchObject({
+    outcome: "failed", uncertain: false, message: "Retry in 45s.",
   });
-  expect(ctx.gate.refresh).toHaveBeenCalledTimes(1);
-  expect(ctx.gate.refresh).toHaveBeenCalledWith("denied");
-  expect(setQuickTurns).toHaveBeenLastCalledWith([]);
-  expect(result.current.quickStreaming).toBe(false);
-  expect(reportNetworkFailure).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("only offers draft review for a recovered pending marker, even across reconnect or upgrade", () => {

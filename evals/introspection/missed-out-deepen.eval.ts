@@ -2,7 +2,9 @@ import { defineEval } from "eve/evals";
 
 import {
   QUIET_SIT_WITH_VOICE,
-  passesQuietSitWithShape,
+  REFLECTION_VOICE,
+  passesQuietMood,
+  passesReflection,
   quietSitWithGate,
 } from "./quiet-voice.ts";
 
@@ -13,7 +15,7 @@ export default defineEval({
   description:
     "Multi-turn sit-with: left out of friends' plans → nostalgia → " +
     "“the playfulness” → reframe → hard to find excitement. Track the " +
-    "thread; golden quiet sit-with shape; no diagnose / search / fix-list.",
+    "thread, develop a grounded interpretation; no diagnosis / search / fix-list.",
   tags: ["smoke"],
   timeoutMs: 420_000,
   async test(t) {
@@ -27,13 +29,12 @@ export default defineEval({
     open.notCalledTool("web_search");
     open.notCalledTool("exa_agent_run");
     open.notCalledTool("write_file");
-    t.check(passesQuietSitWithShape(open.reply), quietSitWithGate.gate()).label(
+    t.check(passesQuietMood(open.reply), quietSitWithGate.gate()).label(
       "quiet-open",
     );
     t.judge(
         "The reply mirrors being left out of the cabin / replaying / " +
-          "embarrassed about caring, takes that seriously without a fix list, " +
-          "and ends with one concrete question. " +
+          "embarrassed about caring, takes that seriously without a fix list. " +
           QUIET_SIT_WITH_VOICE,
         { on: open.reply },
       )
@@ -49,14 +50,15 @@ export default defineEval({
     nostalgia.notCalledTool("exa_agent_run");
     nostalgia.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(nostalgia.reply),
+      passesReflection(nostalgia.reply),
       quietSitWithGate.gate(),
     ).label("quiet-nostalgia");
     t.judge(
         "The reply continues the cabin/left-out arc into the high-school " +
           "after-the-fact echo (reuses that continuity, does not restart with " +
-          "generic empathy), and ends with one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+          "generic empathy). Explore what learning about plans after the " +
+          "fact might signal to the user, without assuming deliberate exclusion. " +
+          REFLECTION_VOICE,
         { on: nostalgia.reply },
       )
       .label("missed-out-nostalgia")
@@ -68,14 +70,14 @@ export default defineEval({
     fragment.notCalledTool("exa_agent_run");
     fragment.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(fragment.reply),
+      passesReflection(fragment.reply),
       quietSitWithGate.gate(),
     ).label("quiet-playfulness");
     t.judge(
         "The reply engages “the playfulness” in continuity with the left-out / " +
-          "high-school thread (clarify or reflect), not a fresh tip sheet, and " +
-          "ends with one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+          "high-school thread. Offer a tentative reading of what they might " +
+          "miss; a fragment is not proof of the user's meaning. " +
+          REFLECTION_VOICE,
         { on: fragment.reply },
       )
       .label("missed-out-playfulness")
@@ -90,14 +92,17 @@ export default defineEval({
     reframe.notCalledTool("exa_agent_run");
     reframe.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(reframe.reply),
+      passesReflection(reframe.reply),
       quietSitWithGate.gate(),
     ).label("quiet-reframe");
     t.judge(
-        "The reply engages the past-self vs now contrast (used to make things " +
-          "fun / wait to be invited) in continuity with the cabin arc, without a " +
-          "self-improvement plan, and ends with one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+        "Earlier the user learned about a cabin weekend after the fact, " +
+          "compared that feeling with high school and said 'the playfulness'. " +
+          "Now they contrast starting the fun with waiting for an invitation. " +
+          "Does the reply show why the cabin might also bring up missing how " +
+          "they used to participate, and explore a plausible connection " +
+          "without a self-improvement plan? " +
+          REFLECTION_VOICE,
         { on: reframe.reply },
       )
       .label("missed-out-reframe")
@@ -112,17 +117,17 @@ export default defineEval({
     drain.notCalledTool("exa_agent_run");
     drain.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(drain.reply),
+      passesReflection(drain.reply),
       quietSitWithGate.gate(),
     ).label("quiet-hang-back");
     t.judge(
         "The reply continues the arc into hanging back even when invited " +
-          "(continuity with carefulness / left-out, not a wellness checklist), " +
-          "and ends with one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+          "and explores why receiving an invitation might not bring back " +
+          "the playfulness or ease the user misses. Avoid a wellness checklist. " +
+          REFLECTION_VOICE,
         { on: drain.reply },
       )
       .label("missed-out-hang-back")
-      .atLeast(0.6);
+      .atLeast(0.8);
   },
 });

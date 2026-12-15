@@ -72,6 +72,10 @@ function encodeEvent(event: unknown): Uint8Array {
 }
 
 export async function POST(request: Request) {
+  // Old binaries only. Updated clients never fall back to this writer.
+  if (process.env.PEARL_LEGACY_CHAT === "off") {
+    return NextResponse.json({ error: "Update Pearl to continue this chat." }, { status: 426 });
+  }
   const setupStatus = await getSetupStatus();
   if (!setupStatus.appReady || setupStatus.storageMode !== "database") {
     return NextResponse.json({ error: "Unavailable." }, { status: 503 });
@@ -208,6 +212,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Chat not found." }, { status: 404 });
     }
     if (
+      existingChat.eveOnly || existingChat.session || existingChat.pendingUserMessage ||
       !canUseQuickPath({
         text: message,
         hasEveSession: Boolean(existingChat.session),
@@ -310,6 +315,7 @@ export async function POST(request: Request) {
           messages: historyMessages,
           latestUserMessage: message,
           modelKey: body?.model ?? null,
+          resolveUsage: request.headers.get("x-pearl-benchmark") === "1",
           memories: preloadedMemories,
           abortSignal: request.signal,
           // Do not let a temporary turn save memories or start a saved job.
@@ -399,11 +405,25 @@ export async function POST(request: Request) {
         );
         const nextTurns = [...existingTurns, ...appended];
         if (!temporary) {
-          await saveQuickTurnsForUser({
+          const saved = await saveQuickTurnsForUser({
             chatId,
             userId: viewer.id,
             turns: nextTurns,
           });
+          if (!saved) {
+            // A second device has moved the thread to eve. Don't report the
+            // stale snapshot as saved or ask the client to repeat a paid call.
+            resolvePostStream({
+              chatId, firstUserText: message, runId,
+              usagePromise: turnResult.rawUsagePromise ?? Promise.resolve(null),
+            });
+            controller.enqueue(encodeEvent({
+              type: "error",
+              message: "This conversation changed on another device. Reopen it to continue.",
+            }));
+            controller.close();
+            return;
+          }
         }
 
         const firstUserText =
@@ -414,6 +434,7 @@ export async function POST(request: Request) {
         controller.enqueue(
           encodeEvent({
             type: "done",
+            ...(turnResult.usage ? { usage: turnResult.usage } : {}),
             turns: nextTurns,
             chatId,
             ...(immediateTitle ? { title: immediateTitle } : {}),

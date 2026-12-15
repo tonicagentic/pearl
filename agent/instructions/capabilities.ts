@@ -1,15 +1,20 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
 
 import { getCapabilityIndexForPrincipal } from "#lib/capabilities.js";
+import { latestUserTextFromMessages } from "../lib/lane-tools.ts";
+import { briefTopics, indexLines } from "./lib/brief.ts";
 
 /**
  * Short index of the caller's active marketable capabilities. Full audience,
  * proof, and notes stay behind list_capabilities / save_capability.
  */
 export default defineDynamic(async (ctx) => {
+  const principal = ctx.session.auth.current;
+  if (principal?.principalType !== "user" || !principal.principalId) return null;
+  if (!briefTopics(latestUserTextFromMessages(await ctx.messages())).capabilities) return null;
   const index = await ctx.memo(
-    ["capability-index", ctx.session.auth.current?.principalId ?? null],
-    async () => getCapabilityIndexForPrincipal(ctx.session.auth.current),
+    ["capability-index", principal.principalId, ctx.turn?.id ?? null],
+    async () => getCapabilityIndexForPrincipal(principal),
   );
 
   if (!index) return null;
@@ -29,9 +34,10 @@ export default defineDynamic(async (ctx) => {
   if (index.active.length > 0) {
     lines.push("## Active");
     lines.push("");
-    for (const row of index.active) {
-      lines.push(`- **${row.name}** (${row.kind}): ${row.summary}`);
-    }
+    lines.push(...indexLines(
+      index.active.map((row) => `- **${row.name}** (${row.kind}): ${row.summary}`),
+      6, "More capabilities: list_capabilities.",
+    ));
     lines.push("");
   }
 

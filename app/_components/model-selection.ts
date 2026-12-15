@@ -132,10 +132,15 @@ export const VECTOR_MODELS: readonly ComposerModel[] =
 
 export const DEFAULT_VECTOR_MODEL_KEY = VECTOR_MODELS[0].key;
 
-let selectedKey = DEFAULT_MODEL_KEY;
+// The displayed default isn't a pin. Selecting Sol itself must still pin it.
+let selectedKey: string | undefined;
 const listeners = new Set<() => void>();
 
 export function getModelSelection(): string {
+  return selectedKey ?? DEFAULT_MODEL_KEY;
+}
+
+export function getExplicitModelSelection(): string | undefined {
   return selectedKey;
 }
 

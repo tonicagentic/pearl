@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user is preparing for or following up on an event, conference, meetup, or meeting — target lists, agendas, briefs, notes, and follow-ups. Triggers on "conference prep", "meeting brief", "who will be there", "follow up after the call".
 ---
 

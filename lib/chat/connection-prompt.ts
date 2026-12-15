@@ -1,6 +1,6 @@
 /**
- * Structured connection-required metadata shared across quick-path local tools,
- * NDJSON streaming, persisted QuickTurns, eval fixtures, and the inline Connect UI.
+ * Structured connection metadata shared by eve tools, legacy chat, evals and
+ * the inline Connect UI on web and mobile.
  */
 
 export type QuickConnectionProvider =
@@ -162,7 +162,8 @@ export function buildNotConnectedToolResult(
 }
 
 /**
- * Extract a structured `QuickConnectionPrompt` from any quick-path tool result.
+ * Resolve the local prompt by provider. Never use a URL or follow-up message
+ * supplied by a tool result.
  */
 export function extractConnectionPromptFromToolOutput(
   output: unknown,
@@ -191,4 +192,20 @@ export function extractConnectionPromptFromToolOutput(
   }
 
   return null;
+}
+
+/** Both assistant-ui adapters project completed eve tool outputs as `result`. */
+export function connectionPromptsForParts(parts: readonly {
+  readonly type: string;
+  readonly result?: unknown;
+  readonly isError?: boolean;
+  readonly isPreliminary?: boolean;
+}[]): QuickConnectionPrompt[] {
+  const prompts = new Map<QuickConnectionProvider, QuickConnectionPrompt>();
+  for (const part of parts) {
+    if (part.type !== "tool-call" || part.isError || part.isPreliminary) continue;
+    const prompt = extractConnectionPromptFromToolOutput(part.result);
+    if (prompt) prompts.set(prompt.provider, prompt);
+  }
+  return [...prompts.values()];
 }

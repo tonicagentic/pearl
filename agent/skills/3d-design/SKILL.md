@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a 3D scene, product mock, room, or orbitable model authored as a constrained scene file (not text-to-mesh).
 ---
 

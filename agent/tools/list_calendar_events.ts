@@ -2,7 +2,8 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { listCalendarEvents } from "@/lib/agent/calendar-api";
-import { gatedToolExport } from "#lib/gated-tool.js";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
+import { connectedToolExport } from "../lib/connected-tools.ts";
 import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
 
 const tool = defineTool({
@@ -18,7 +19,7 @@ const tool = defineTool({
   }),
   async execute(input, ctx) {
     const auth = await resolveCalendarToolToken(ctx.session.auth.current);
-    if (!auth.ok) return { status: "error", error: auth.error };
+    if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
     try {
       const events = await listCalendarEvents(auth.token, {
         calendarId: input.calendarId,
@@ -42,5 +43,5 @@ const tool = defineTool({
 
 export default defineDynamic(async (ctx) => {
   if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
-  return gatedToolExport("calendar", tool)(ctx);
+  return connectedToolExport("calendar", tool)(ctx);
 });

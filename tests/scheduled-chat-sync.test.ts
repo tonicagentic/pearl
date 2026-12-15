@@ -53,6 +53,7 @@ test("scheduled chats separate presence, transcript offsets and quiet history", 
       id text, chat_id text, event_index integer, event jsonb,
       created_at timestamp DEFAULT clock_timestamp(), UNIQUE(chat_id,event_index)
     );
+    CREATE TEMP TABLE feed_action_card (user_id text, chat_id text, source text);
     CREATE TEMP TABLE pearl_automation (
       id text, user_id text, name text, instructions text, trigger_kind text DEFAULT 'weekly',
       trigger_config jsonb DEFAULT '{}', timezone text DEFAULT 'UTC', enabled boolean DEFAULT true,
@@ -74,6 +75,9 @@ test("scheduled chats separate presence, transcript offsets and quiet history", 
   `);
   const migration = await readFile("lib/db/migrations/0081_quiet_automation_checks.sql", "utf8");
   await client.query(migration);
+  // PostgreSQL does not implicitly search pg_temp for function names.
+  const historyMigration = await readFile("lib/db/migrations/0084_chat_history.sql", "utf8");
+  await client.query(historyMigration.replaceAll("EXECUTE FUNCTION ", "EXECUTE FUNCTION pg_temp."));
   assert.equal((await listChatsByUser("v")).length, 2);
   const old = await getChatForUser("old", "u");
   assert.equal(old?.nextEventIndex, 0);

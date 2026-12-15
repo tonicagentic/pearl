@@ -153,12 +153,11 @@ export function HomeTabBarScrim({
 }) {
   const pathname = usePathname();
   const { page } = useHomeOverview();
-  const { activeChatId, quickTurns } = useActiveChat();
+  const { hasActiveThread } = useActiveChat();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
   const motion = useMotion();
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
-  const hasActiveThread = activeChatId != null || quickTurns.length > 0;
   const editorHidden =
     isEditorPath(pathname) ||
     isHiddenInActiveThread(pathname, page, hasActiveThread);
@@ -428,9 +427,8 @@ export function PersistentTabBar() {
   const pathname = usePathname();
   const { page } = useHomeOverview();
   const { newChat } = useActiveChatActions();
-  const { activeChatId, quickTurns } = useActiveChat();
+  const { activeChatId, hasActiveThread } = useActiveChat();
   const drawer = usePearlDrawerOptional();
-  const hasActiveThread = activeChatId != null || quickTurns.length > 0;
   const hidden =
     isEditorPath(pathname) ||
     isHiddenInActiveThread(pathname, page, hasActiveThread);

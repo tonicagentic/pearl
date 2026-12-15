@@ -22,6 +22,7 @@ const BLOB_HOST_SUFFIX = ".blob.vercel-storage.com";
  * {@link BLOB_HOST_SUFFIX}).
  */
 export default defineTool({
+  deferred: true,
   description:
     "Download and return the contents of a Vercel Blob asset. Use when the writer wants to " +
     "read or reuse a stored file. Text is returned raw; binary files come back base64-encoded.",

@@ -5,6 +5,7 @@ import { searchOutlookMail } from "@/lib/connections/outlook-api";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 export default defineTool({
+  deferred: true,
   description:
     "Search Outlook / Microsoft 365 mail. Requires the Outlook connection. " +
     "Read-only — use create_outlook_draft for drafts.",

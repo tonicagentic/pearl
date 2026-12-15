@@ -1,17 +1,16 @@
 import { defineHook } from "eve/hooks";
+import { sql } from "drizzle-orm";
+import { db } from "@/lib/db/client";
 
 import {
   appendChatEventForSession,
-  countWaitingChatsForUser,
   isChatPresenceEventType,
 } from "@/lib/db/queries";
-import { listDevicePushTokensForUser } from "@/lib/db/push";
-import { sendExpoPush } from "@/lib/push/expo";
 
 /**
  * Mirror presence-relevant stream events into chat_event from the server so
- * Recents stays correct with zero mobile observers. Fan out a silent Expo
- * data push so the list can patch instantly. Observe-only: never throw.
+ * Recents stays correct with zero mobile observers. A database trigger queues
+ * silent pushes atomically. Visible alerts still go through mobile-push.
  */
 export default defineHook({
   events: {
@@ -31,7 +30,9 @@ export default defineHook({
       await mirrorPresenceEvent(event, ctx);
     },
     async "delivery.consumed"(event, ctx) {
-      await mirrorPresenceEvent(event, ctx);
+      // turn.started already signals working. Imported entries, unlike
+      // ordinary deliveries, need a persisted receipt even with no observer.
+      if (event.data.history?.length) await mirrorPresenceEvent(event, ctx);
     },
     async "session.ended"(event, ctx) {
       await mirrorPresenceEvent(event, ctx);
@@ -74,41 +75,30 @@ async function mirrorPresenceEvent(
     // chat_event key. The mobile client numbers rows 0…n. Writing the mirror
     // at index 0 upserts over the first transcript row and sorts a later
     // turn.paused ahead of every message, which makes eve drop the thread.
-    const mirrored = await appendChatEventForSession({
+    const eventIndex = -(line * 32 + ctx.position.index + 1);
+    if (event.type === "turn.started") {
+      // One round trip before the model. Only a follow-up to a previously
+      // quiet check reveals a hidden automation. A replay cannot bump recents.
+      await db.execute(sql`
+        with mirrored as (
+          insert into chat_event (id, chat_id, event_index, event)
+          select gen_random_uuid()::text, id, ${eventIndex}, ${JSON.stringify(stamped)}::jsonb
+          from chat where eve_session->>'sessionId' = ${ctx.session.id}
+          on conflict (chat_id, event_index) do nothing
+          returning chat_id, created_at
+        )
+        update chat c set updated_at = now(), automation_hidden =
+          c.automation_hidden and (c.quiet_checked_at is null or c.quiet_checked_at >= m.created_at)
+        from mirrored m where c.id = m.chat_id
+      `);
+      return;
+    }
+    await appendChatEventForSession({
       sessionId: ctx.session.id,
       event: stamped as Parameters<typeof appendChatEventForSession>[0]["event"],
-      eventIndex: -(line * 32 + ctx.position.index + 1),
+      eventIndex,
       bumpUpdatedAt: true,
     });
-    if (!mirrored || mirrored.hidden) {
-      // No linked chat yet, or an internal schedule check outside Recents.
-      return;
-    }
-
-    const tokens = await listDevicePushTokensForUser(mirrored.userId);
-    if (tokens.length === 0) {
-      return;
-    }
-
-    const waitingBadge = await countWaitingChatsForUser(mirrored.userId);
-
-    // Silent data-only: updates Recents + absolute waiting badge without a
-    // banner. Visible "needs you" banners still come from mobile-push.ts.
-    await sendExpoPush(
-      tokens.map((row) => ({
-        to: row.token,
-        data: {
-          type: "presence",
-          chatId: mirrored.chatId,
-          presence: mirrored.presence,
-          badge: String(waitingBadge),
-        },
-        sound: null,
-        priority: "normal" as const,
-        _contentAvailable: true,
-        badge: waitingBadge,
-      })),
-    );
   } catch (error) {
     console.error("[chat-event-mirror]", event.type, error);
   }

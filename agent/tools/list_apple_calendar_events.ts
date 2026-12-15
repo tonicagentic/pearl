@@ -5,9 +5,11 @@ import {
   getAppleSyncSourceState,
   listSyncedAppleCalendarEvents,
 } from "@/lib/apple-sync/store";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List or search events synced from the user's iPhone Apple Calendar (EventKit). " +
     "Pass ISO-8601 timeMin/timeMax to scope the date window.",
@@ -26,9 +28,7 @@ const tool = defineTool({
     const state = await getAppleSyncSourceState(auth.userId, "calendar");
     if (!state?.enabled) {
       return {
-        status: "not_connected",
-        error:
-          "Apple Calendar is not enabled yet. Turn it on in Pearl iOS Settings → Calendar.",
+        ...buildNotConnectedToolResult("apple_calendar"),
         events: [],
       };
     }

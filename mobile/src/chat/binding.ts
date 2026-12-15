@@ -2,6 +2,7 @@ import type { ClientSessionState, SessionStreamEvent } from "eve/client";
 import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
 import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import type { CustomAgentRef } from "../chats-client";
+import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type { HeldDelta } from "./catch-up";
 
 export type ChatBinding = {
@@ -12,6 +13,9 @@ export type ChatBinding = {
   customAgent: CustomAgentRef | null;
   builtinSpecialistKey: string | null;
   pendingMessage: string | null;
+  /** Read-only overlays survive LRU re-selection, including a failed refresh. */
+  spokenTurns: readonly SpokenTurn[];
+  quickTurns: readonly SpokenTurn[];
   sendPrepared: boolean;
   sendStartedAt: number | null;
   /** Absolute durable index for the next append. */
@@ -96,6 +100,8 @@ export function createChatBinding(input: {
   readonly customAgent: CustomAgentRef | null;
   readonly builtinSpecialistKey: string | null;
   readonly pendingMessage: string | null;
+  readonly spokenTurns?: readonly SpokenTurn[];
+  readonly quickTurns?: readonly SpokenTurn[];
   readonly nextEventIndex: number;
   readonly hydratedFromIndex: number;
   readonly savedEventCount: number;
@@ -113,6 +119,8 @@ export function createChatBinding(input: {
     customAgent: input.customAgent,
     builtinSpecialistKey: input.builtinSpecialistKey,
     pendingMessage: input.pendingMessage,
+    spokenTurns: input.spokenTurns ?? [],
+    quickTurns: input.quickTurns ?? [],
     sendPrepared: false,
     sendStartedAt: null,
     eventIndex: nextEventIndex,

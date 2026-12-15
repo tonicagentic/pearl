@@ -22,20 +22,21 @@ import {
   shouldSendTextReplyAnswer,
 } from "@/src/composer-hitl";
 import { createAttachmentMarker, toEveTurn } from "@/src/attachment-content";
+import { chatAttachmentKey, clearPendingAttachments } from "@/src/pending-attachments";
 import {
   createAttachmentHold,
   createLocalSend,
+  hasConfirmedSend,
   holdSatisfied,
+  visibleMessages,
   type AttachmentHold,
   type LocalSend,
 } from "@/src/send-feedback";
-import { useNetworkStatus } from "@/src/network-status";
 import { sendWithRetry } from "@/src/send-retry";
 import { useExpectedReplies } from "@/src/chat/use-expected-replies";
 import { projectIdFromSendMessage } from "../../../lib/chat/project-mentions";
-import type { UseQuickPathStreamResult } from "@/components/chat/use-quick-path-stream";
 
-type NetworkStatus = ReturnType<typeof useNetworkStatus>;
+const NO_HOLDS: AttachmentHold[] = [];
 
 /* -------------------------------------------------------------------------- */
 /* Send state (phase 1)                                                       */
@@ -81,8 +82,11 @@ export function useChatSendState({
   const [attachmentHoldsByStore, setAttachmentHoldsByStore] = useState(
     () => new Map<object, AttachmentHold[]>(),
   );
-  const localSend = localSends.get(store) ?? null;
-  const attachmentHolds = attachmentHoldsByStore.get(store) ?? [];
+  const currentSend = localSends.get(store) ?? null;
+  // Late confirmation belongs to the original submission, not a new retry.
+  const reconciled = currentSend?.phase === "uncertain" && hasConfirmedSend(snapshot.events, currentSend);
+  const localSend = reconciled ? null : currentSend;
+  const attachmentHolds = attachmentHoldsByStore.get(store) ?? NO_HOLDS;
   const {
     begin: beginExpectedReply,
     accept: acceptExpectedReply,
@@ -112,7 +116,7 @@ export function useChatSendState({
   }, [attachmentHolds, messages, store]);
 
   return {
-    sendError,
+    sendError: reconciled && sendError?.store === store ? null : sendError,
     setSendError,
     localSends,
     setLocalSends,
@@ -131,35 +135,14 @@ export function useChatSendState({
 /* Send pipeline (phase 2): adapter + resend + answer                         */
 /* -------------------------------------------------------------------------- */
 
-import {
-  shouldRouteDirectlyToEve,
-  shouldTriggerJobHandoff,
-  type ChatLane,
-  type JobHandoffReason,
-  type JobHandoffRequest,
-} from "@/src/chat/chat-lane";
-
-export {
-  shouldRouteDirectlyToEve,
-  shouldTriggerJobHandoff,
-  type ChatLane,
-  type JobHandoffReason,
-  type JobHandoffRequest,
-};
-
 export type UseChatSendPipelineInput = {
-  readonly lane: ChatLane;
-  readonly onQuickPathNeedsJob?: (request: JobHandoffRequest) => void;
-  readonly onQuickPathAnswered?: () => void;
-  readonly onDurableTurnAccepted?: () => void;
+  readonly isJob: boolean;
+  readonly onJobAccepted?: () => void;
   readonly sendState: UseChatSendStateResult;
   readonly store: ActiveChatContextValue["store"];
   readonly status: SessionStoreSnapshot["status"];
   readonly projectedMessages: ThreadMessageLike[];
   readonly isRunning: boolean;
-  readonly quickStreamActive: boolean;
-  readonly cancelQuickStream?: () => void;
-  readonly runQuickPathIfEligible: UseQuickPathStreamResult["runQuickPathIfEligible"];
 
   // Auth / signup
   readonly gate: PaidActionGate;
@@ -167,9 +150,6 @@ export type UseChatSendPipelineInput = {
   readonly setSignupOpen: (open: boolean) => void;
 
   // HITL / composer state
-  readonly pendingMessage: ActiveChatContextValue["pendingMessage"];
-  /** True while eve is paused on an approval / question / auth wait. */
-  readonly waitingForAction: boolean;
   readonly unresolvedSend: boolean;
   readonly onlyTextQuestionsPending: boolean;
   readonly pendingApprovals: ReturnType<typeof getPendingApprovals>;
@@ -185,21 +165,10 @@ export type UseChatSendPipelineInput = {
   readonly recoverDeadSession: ActiveChatContextValue["recoverDeadSession"];
   readonly reconnect: ActiveChatContextValue["reconnect"];
   readonly setActiveProjectId: ActiveChatContextValue["setActiveProjectId"];
-  readonly selectChat: ActiveChatContextValue["selectChat"];
-  readonly bindQuickChat?: ActiveChatContextValue["bindQuickChat"];
-  readonly quickTurns: ActiveChatContextValue["quickTurns"];
-  readonly setQuickTurns: ActiveChatContextValue["setQuickTurns"];
-  readonly patchChatMeta: (
-    chatId: string,
-    meta: { readonly title?: string; readonly updatedAt?: string },
-  ) => void;
   readonly ensureProjectForPlanMode: () => Promise<string | null>;
 
   // Network
-  readonly offline: NetworkStatus["offline"];
-  readonly slowLink: NetworkStatus["slowLink"];
-  readonly reportNetworkFailure: NetworkStatus["reportNetworkFailure"];
-  readonly reportNetworkSuccess: NetworkStatus["reportNetworkSuccess"];
+  readonly offline: boolean;
 };
 
 export type UseChatSendPipelineResult = {
@@ -229,23 +198,16 @@ export type UseChatSendPipelineResult = {
 };
 
 export function useChatSendPipeline({
-  lane,
-  onQuickPathNeedsJob,
-  onQuickPathAnswered,
-  onDurableTurnAccepted,
+  isJob,
+  onJobAccepted,
   sendState,
   store,
   status,
   projectedMessages,
   isRunning,
-  quickStreamActive,
-  cancelQuickStream,
-  runQuickPathIfEligible,
   gate,
   isAnonymous,
   setSignupOpen,
-  pendingMessage,
-  waitingForAction,
   unresolvedSend,
   onlyTextQuestionsPending,
   pendingApprovals,
@@ -259,16 +221,8 @@ export function useChatSendPipeline({
   recoverDeadSession,
   reconnect,
   setActiveProjectId,
-  selectChat,
-  bindQuickChat,
-  quickTurns,
-  setQuickTurns,
-  patchChatMeta,
   ensureProjectForPlanMode,
   offline,
-  slowLink,
-  reportNetworkFailure,
-  reportNetworkSuccess,
 }: UseChatSendPipelineInput): UseChatSendPipelineResult {
   const {
     localSend,
@@ -320,18 +274,10 @@ export function useChatSendPipeline({
   // assistant-ui compares `adapter.messages` by reference inside setAdapter,
   // so projectedMessages must still be a direct property (not a shared getter).
   const sendCtx = {
-    lane,
-    gate,
-    onQuickPathNeedsJob,
-    onQuickPathAnswered,
-    onDurableTurnAccepted,
-    quickStreamActive,
-    cancelQuickStream,
-    bindQuickChat,
+    isJob,
+    onJobAccepted,
     store,
     localSend,
-    pendingMessage,
-    waitingForAction,
     unresolvedSend,
     onlyTextQuestionsPending,
     pendingApprovals,
@@ -343,18 +289,9 @@ export function useChatSendPipeline({
     clearPendingMessage,
     clearSessionRecovery,
     recoverDeadSession,
-    reconnect,
     offline,
-    slowLink,
-    reportNetworkFailure,
-    reportNetworkSuccess,
-    runQuickPathIfEligible,
-    patchChatMeta,
     ensureProjectForPlanMode,
     setActiveProjectId,
-    quickTurns,
-    setQuickTurns,
-    selectChat,
   };
   const sendCtxRef = useRef(sendCtx);
   useEffect(() => {
@@ -368,10 +305,10 @@ export function useChatSendPipeline({
       // positional fallback ids (the projection omits ids on purpose) and
       // honors the per-message status it carries.
       convertMessage: (message: ThreadMessageLike) => message,
-      isRunning: isRunning || quickStreamActive,
+      isRunning,
       // Keep text and chips editable even while reattaching a session.
       isDisabled: false,
-      isSendDisabled: status === "resuming" || Boolean(gate.block) || unresolvedSend || quickStreamActive,
+      isSendDisabled: status === "resuming" || Boolean(gate.block) || unresolvedSend,
       // Allow send-while-busy via turnPolicy queue (composer checks capabilities.queue).
       capabilities: { cancel: true, queue: true },
       onNew: async (message: AppendMessage) => {
@@ -462,78 +399,14 @@ export function useChatSendPipeline({
           }
         }
 
-        // Explicit lane split:
-        // - `lane === "durable"` (Jobs / `/chat?mode=job`) skips the quick path
-        //   completely and sends every turn straight to the eve SessionStore.
-        // - `lane === "quick"` (Chat tab) stays on `/api/chat/quick` always and
-        //   never silently spawns an eve session; when attachments or durable
-        //   work are requested it preserves the user turn and surfaces a one-tap
-        //   "Open as Job" handoff card.
-        if (!shouldRouteDirectlyToEve(ctx.lane) && !ctx.waitingForAction) {
-          if (hasAttachments) {
-            const trimmed = turn.text.trim();
-            ctx.setQuickTurns([
-              ...ctx.quickTurns,
-              {
-                id: `quick:handoff:${Date.now()}`,
-                role: "user" as const,
-                text: trimmed || "Shared attachment",
-              },
-            ]);
-            ctx.onQuickPathNeedsJob?.({
-              text: trimmed,
-              hasAttachments: true,
-              reason: "attachments",
-            });
-            return;
-          }
-          const quickOutcome = await ctx.runQuickPathIfEligible({
-            ctx,
-            turn,
-            hasAttachments,
-            projectIdForTurn,
-            preserveOptimisticOnFallthrough: true,
-          });
-          if (quickOutcome === "answered") {
-            ctx.onQuickPathAnswered?.();
-            if (isAnonymous) void gate.refresh();
-            return;
-          }
-          if (shouldTriggerJobHandoff(ctx.lane, quickOutcome)) {
-            const trimmed = turn.text.trim();
-            // If quick path returned fallthrough before appending an optimistic
-            // turn (e.g. canUseQuickPath ineligible), still show the user turn
-            // right above the handoff card.
-            const alreadyShown =
-              ctx.quickTurns[ctx.quickTurns.length - 1]?.role === "user" &&
-              ctx.quickTurns[ctx.quickTurns.length - 1]?.text === trimmed;
-            if (trimmed && !alreadyShown) {
-              ctx.setQuickTurns([
-                ...ctx.quickTurns,
-                {
-                  id: `quick:handoff:${Date.now()}`,
-                  role: "user" as const,
-                  text: trimmed,
-                },
-              ]);
-            }
-            ctx.onQuickPathNeedsJob?.({
-              text: trimmed,
-              hasAttachments: false,
-              reason: "escalate",
-            });
-            return;
-          }
-        }
-
         // Match an attachment-only pending row to this exact eve receive event
         // after a force-quit. The token is just a correlation label, not auth.
         const outgoing = !turn.text.trim() && Array.isArray(turn.message)
           ? [{ type: "text" as const, text: createAttachmentMarker() }, ...turn.message]
           : turn.message;
         // Paint the user turn before the durable marker's network round-trip.
-        // This row is display-only; Eve still waits for prepareSend to persist it.
-        const baseline = activeStore.snapshot.messages.length;
+        // This row is display-only; eve still waits for prepareSend to persist it.
+        const baseline = visibleMessages(activeStore.snapshot.messages).length;
         const preview = createLocalSend(
           activeStore,
           baseline,
@@ -579,6 +452,8 @@ export function useChatSendPipeline({
           sendPayload,
           {
             eventBaseline: preview.eventBaseline,
+            requestKey: preview.preview,
+            kind: ctx.isJob ? "job" : "chat",
             onAccepted: (receipt) => acceptExpectedReply(activeStore, preview.preview, receipt),
           },
         );
@@ -591,13 +466,9 @@ export function useChatSendPipeline({
             return next;
           });
           setSendError(null);
-          ctx.onDurableTurnAccepted?.();
+          if (ctx.isJob) ctx.onJobAccepted?.();
           if (isAnonymous) void gate.refresh();
-          void import("@/src/pending-attachments").then(
-            ({ clearPendingAttachments, chatAttachmentKey }) => {
-              clearPendingAttachments(chatAttachmentKey(ctx.activeChatId));
-            },
-          );
+          clearPendingAttachments(chatAttachmentKey(ctx.activeChatId));
           return;
         }
         forgetExpectedReply(activeStore, preview.preview);
@@ -633,10 +504,6 @@ export function useChatSendPipeline({
         setSendError({ store: activeStore, message: result.message });
       },
       onCancel: async () => {
-        if (sendCtxRef.current.quickStreamActive) {
-          sendCtxRef.current.cancelQuickStream?.();
-          return;
-        }
         await sendCtxRef.current.store.cancel();
       },
       onRespondToToolApproval: async (response: { approvalId: string; optionId?: string; approved?: boolean; text?: string }) => {
@@ -653,7 +520,6 @@ export function useChatSendPipeline({
     [
       projectedMessages,
       isRunning,
-      quickStreamActive,
       status,
       unresolvedSend,
       gate,
@@ -666,9 +532,7 @@ export function useChatSendPipeline({
     ],
   );
 
-  const resendStoredMessage = useCallback(async () => {
-    if (!localSend?.outgoing || gate.getBlock()) return;
-    const pending = localSend;
+  const resend = useCallback(async (pending: LocalSend) => {
     const payload = pending.outgoing;
     setSendError(null);
     setLocalSends((current) => {
@@ -711,19 +575,23 @@ export function useChatSendPipeline({
       },
       {
         eventBaseline: pending.eventBaseline,
+        requestKey: pending.preview,
+        kind: isJob ? "job" : "chat",
         onAccepted: (receipt) => acceptExpectedReply(store, pending.preview, receipt),
       },
     );
     if (result.outcome === "accepted") {
       if (!result.deliveryId) forgetExpectedReply(store, pending.preview);
       setLocalSends((current) => {
-        if (!current.has(store)) return current;
+        if (current.get(store)?.preview !== pending.preview) return current;
         const next = new Map(current);
         next.delete(store);
         return next;
       });
       setSendError(null);
+      if (isJob) onJobAccepted?.();
       if (isAnonymous) void gate.refresh();
+      clearPendingAttachments(chatAttachmentKey(activeChatId));
       return;
     }
     forgetExpectedReply(store, pending.preview);
@@ -735,7 +603,8 @@ export function useChatSendPipeline({
     setSendError({ store, message: result.message });
   }, [
     store,
-    localSend,
+    isJob,
+    onJobAccepted,
     activeProjectId,
     activeChatId,
     activeCustomAgentId,
@@ -751,6 +620,21 @@ export function useChatSendPipeline({
     acceptExpectedReply,
     forgetExpectedReply,
   ]);
+
+  const retrying = useRef(new WeakSet<object>());
+  const resendStoredMessage = useCallback(async () => {
+    if (!localSend?.outgoing || gate.getBlock() || retrying.current.has(localSend.preview)) return;
+    retrying.current.add(localSend.preview);
+    try {
+      if (!hasConfirmedSend(store.snapshot.events, localSend) &&
+          store.snapshot.session && !(await reconnect(store))) return;
+      if (hasConfirmedSend(store.snapshot.events, localSend) ||
+          gate.getBlock() || sendCtxRef.current.store !== store) return;
+      await resend(localSend);
+    } finally {
+      retrying.current.delete(localSend.preview);
+    }
+  }, [localSend, gate, reconnect, resend, store]);
 
   return { adapter, answerInteraction, resendStoredMessage };
 }

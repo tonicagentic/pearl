@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List products and inventory levels from the user's connected Shopify store.",
   inputSchema: z.object({

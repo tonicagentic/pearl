@@ -64,5 +64,5 @@ export function previewCopyForJob(item: ChatListItem): string {
     return preview ? `Working · ${preview}` : "Pearl is working on this…";
   }
   if (preview) return preview;
-  return item.isAutomation ? "Scheduled job run" : "Durable Pearl thread";
+  return item.isAutomation ? "Scheduled job run" : "Pearl job";
 }

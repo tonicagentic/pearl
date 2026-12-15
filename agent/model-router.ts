@@ -11,6 +11,7 @@ import {
   GATEWAY_ZDR_PROVIDER_OPTIONS,
 } from "./gateway-policy.ts";
 import { setPearlLane } from "./lib/lane-state.ts";
+import { turnSignals } from "./lib/lane-tools.ts";
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_REASONING,
@@ -24,7 +25,7 @@ import {
  * Parent Pearl model routing.
  *
  * Precedence: AGENT_MODEL_OVERRIDE → explicit "auto" (`eve auto()`) →
- * pinned client picker key → default (`openai/gpt-6.2-sol`, medium reasoning).
+ * pinned client picker key → adaptive Sol (medium unless clearly simple).
  * Tool surfaces stay on pearl-lane heuristics (setPearlLane).
  */
 
@@ -196,55 +197,7 @@ export const pearlAutoModel = auto({
 const evaluatePearlAuto = unwrapDynamic(pearlAutoModel);
 
 export { classifyPearlHeuristic };
-
-type HistoryMessage = {
-  readonly role?: string;
-  readonly content?: unknown;
-  readonly kind?: unknown;
-};
-
-function messageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  const parts: string[] = [];
-  for (const part of content) {
-    if (typeof part === "string") {
-      parts.push(part);
-      continue;
-    }
-    if (
-      part &&
-      typeof part === "object" &&
-      "type" in part &&
-      (part as { type?: string }).type === "text" &&
-      typeof (part as { text?: unknown }).text === "string"
-    ) {
-      parts.push((part as { text: string }).text);
-    }
-  }
-  return parts.join("\n");
-}
-
-function isClientContextMessage(message: HistoryMessage): boolean {
-  if (message.role !== "user") return false;
-  if (message.kind === "context.instruction") return true;
-  if (message.kind !== undefined) return false;
-  return messageText(message.content).startsWith("Client context:");
-}
-
-/** Latest real user text (skips ephemeral clientContext). */
-export function latestUserText(
-  messages: readonly HistoryMessage[],
-): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.role !== "user") continue;
-    if (isClientContextMessage(message)) continue;
-    const text = messageText(message.content).trim();
-    if (text) return text;
-  }
-  return "";
-}
+export { latestUserTextFromMessages as latestUserText } from "./lib/lane-tools.ts";
 
 export function gatewayPolicyForPinnedModel(model: string) {
   // Mini, Small, and Ultramarine lack a reliable US zone pin in the catalog.
@@ -265,37 +218,31 @@ function pinnedSelection(
   return selectionWithGateway(model, gatewayPolicyForPinnedModel(model), reasoning);
 }
 
-/**
- * Resolve the parent-agent model for one call.
- * Precedence: AGENT_MODEL_OVERRIDE → explicit "auto" (eve `auto()`) →
- * pinned picker key → default (`openai/gpt-6.2-sol`, medium reasoning).
- */
-export async function resolvePearlModel(ctx: DynamicModelContext) {
-  const messages = (await ctx.messages()) as ScannedMessageLike;
-  const history = messages as readonly HistoryMessage[];
-  const seed = latestUserText(history);
-
-  // Tool / waiting surfaces from heuristics only — not from which model runs.
-  setPearlLane(classifyPearlHeuristic(seed));
-
+/** Pure routing decision, shared with tests. Only explicit Auto runs Decide. */
+export function pearlRouteForStep(messages: ScannedMessageLike) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
   if (override) {
-    // Pinned experiment — expose every tool surface.
-    setPearlLane(null);
-    return pinnedSelection(override);
-  }
-
-  if (isExplicitAutoSelection(messages)) {
-    return evaluatePearlAuto(ctx);
+    return { lane: null, selection: pinnedSelection(override) };
   }
 
   const pinned = readClientModelPreference(messages);
   if (pinned) {
-    setPearlLane(null);
-    return pinnedSelection(pinned.model, pinned.reasoning);
+    return { lane: null, selection: pinnedSelection(pinned.model, pinned.reasoning) };
   }
 
-  return pinnedSelection(DEFAULT_MODEL, DEFAULT_MODEL_REASONING);
+  const { lane, simple } = turnSignals(messages);
+  return {
+    lane,
+    selection: isExplicitAutoSelection(messages)
+      ? null
+      : pinnedSelection(DEFAULT_MODEL, simple ? "low" : DEFAULT_MODEL_REASONING),
+  };
+}
+
+export async function resolvePearlModel(ctx: DynamicModelContext) {
+  const { lane, selection } = pearlRouteForStep(await ctx.messages());
+  setPearlLane(lane);
+  return selection ?? evaluatePearlAuto(ctx);
 }
 
 /**
@@ -303,9 +250,6 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
  * Used by unit tests; production path is async via resolvePearlModel.
  */
 export function resolvePinnedModelForStep(messages: ScannedMessageLike) {
-  const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
-  if (override) return pinnedSelection(override);
-  const pinned = readClientModelPreference(messages);
-  if (pinned) return pinnedSelection(pinned.model, pinned.reasoning);
-  return pinnedSelection(DEFAULT_MODEL, DEFAULT_MODEL_REASONING);
+  return pearlRouteForStep(messages).selection ??
+    pinnedSelection(DEFAULT_MODEL, DEFAULT_MODEL_REASONING);
 }

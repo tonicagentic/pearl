@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a flowchart, sequence diagram, architecture map, or spatial diagram as Mermaid or SVG.
 ---
 

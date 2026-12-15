@@ -2,8 +2,8 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { getGmailThread } from "@/lib/agent/gmail-api";
-import { gatedToolExport } from "#lib/gated-tool.js";
-import { resolveGmailToken } from "../lib/gmail-tool-helpers.js";
+import { connectedToolExport, gmailConnectionFailure } from "../lib/connected-tools.ts";
+import { resolveGmailToken } from "../lib/gmail-tool-helpers.ts";
 
 const tool = defineTool({
   description:
@@ -20,7 +20,7 @@ const tool = defineTool({
       ctx.session.auth.current,
       input.accountId,
     );
-    if (!auth.ok) return { status: "error", error: auth.error };
+    if (!auth.ok) return gmailConnectionFailure(auth.error);
     try {
       const thread = await getGmailThread(
         auth.token,
@@ -42,4 +42,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(gatedToolExport("gmail", tool));
+export default defineDynamic(connectedToolExport("gmail", tool));

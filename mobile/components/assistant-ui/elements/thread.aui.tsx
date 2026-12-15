@@ -36,7 +36,6 @@ import {
 import { SessionTodoList } from "@/components/assistant-ui/elements/todo-list";
 import { TaskGroup, DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
-import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
 import { MessageSources } from "@/components/assistant-ui/elements/citation";
 import {
   QuoteSelectionProvider,
@@ -68,11 +67,9 @@ import {
 } from "@/components/assistant-ui/elements/thread-components-context";
 import { type WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ConnectionState } from "@/components/assistant-ui/elements/connection-state";
+import { ConnectionCards } from "./connection-cards";
 import { ErrorState } from "@/components/assistant-ui/elements/error-state";
-import {
-  isAssistantFooterVisible,
-  quickStatusLabelFromMetadata,
-} from "@/src/chat/chat-lane";
+import { isAssistantFooterVisible } from "@/src/chat/chat-presentation";
 import {
   formatMessageDay,
   formatMessageTime,
@@ -349,7 +346,7 @@ const copyToClipboard = async (text: string) => {
 };
 
 /**
- * Goals and Job handoffs prefill a draft. Only the focused screen may consume
+ * Goals and starter prompts prefill a draft. Only the focused screen may consume
  * it: the embedded Home runtime can stay mounted underneath a pushed Job.
  */
 const SeedMessageBridge: FC = () => {
@@ -538,9 +535,6 @@ export const Thread: FC<ThreadProps> = ({
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
   const messageCount = useAuiState((s) => s.thread.messages.length);
-  const quickPath = useAuiState((s) =>
-    s.thread.messages.at(-1)?.metadata.custom?.quickPath === true,
-  );
   const turnId = useAuiState((s) => {
     const id = s.thread.messages.at(-1)?.metadata.custom?.turnId;
     return typeof id === "string" ? id : null;
@@ -579,7 +573,7 @@ export const Thread: FC<ThreadProps> = ({
   const insets = useSafeAreaInsets();
   const followsKeyboard = Platform.OS === "ios" && !Platform.isPad;
   const floatsComposer = Platform.OS === "ios";
-  const dockedJump = floatsComposer && !quickPath;
+  const dockedJump = floatsComposer;
   const liveFollow = dockedJump && isRunning;
   // Rest under the transparent nav; scroll may fade behind it.
   // 44 ≈ native stack bar height below the status bar inset.
@@ -615,7 +609,7 @@ export const Thread: FC<ThreadProps> = ({
   );
   const prevMessageCountRef = useRef(messageCount);
 
-  // Detect true conversation switch (ignoring quick-path null -> chatId bind
+  // Detect true conversation switch (ignoring first-send null -> chatId bind
   // while messages are already on screen).
   if (conversationId !== prevConversationIdRef.current) {
     const boundNewChatInPlace =
@@ -1574,12 +1568,6 @@ const AssistantMessage: FC = () => {
   );
   const lastTimeline = lastTimelineBlockIndex(blocks);
   const statusType = useAuiState((s) => s.message.status?.type);
-  const quickStatusLabel = useAuiState((s) =>
-    quickStatusLabelFromMetadata(
-      s.message.metadata?.custom as Record<string, unknown> | undefined,
-      s.message.parts as readonly { readonly type?: string; readonly text?: unknown }[],
-    ),
-  );
   // Keep timeline live until the answer has painted a finished word — otherwise
   // chrome dies as soon as a text part mounts and the body is still blank.
   const answerHasPaintedWord = messageParts.some(
@@ -1608,19 +1596,6 @@ const AssistantMessage: FC = () => {
     }
     return map;
   }, [blocks, ToolFallbackComponent, TaskGroupComponent]);
-
-  // Quick-path pre-byte waiting / local tool status renders via muted
-  // shimmering ThinkingIndicator — never as full-size dark body prose with a
-  // streaming cursor or footer.
-  if (quickStatusLabel) {
-    return (
-      <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
-        <View className="aui-assistant-message-content">
-          <ThinkingIndicator label={quickStatusLabel} />
-        </View>
-      </MessagePrimitive.Root>
-    );
-  }
 
   return (
     <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
@@ -1663,6 +1638,7 @@ const AssistantMessage: FC = () => {
             );
           })}
           <AssistantThinking />
+          <ConnectionCards />
         </View>
         <AssistantMessageFooter />
       </QuoteSelectionProvider>
@@ -1811,42 +1787,6 @@ const ThreadNotice: FC<NonNullable<ThreadProps["notice"]>> = (notice) => {
         actionLabel={notice.actionLabel}
         onRetry={notice.onRetry}
       />
-    );
-  }
-  if (notice.kind === "job-handoff") {
-    return (
-      <View className="border-border/70 bg-card mx-4 my-3 rounded-2xl border p-4">
-        <Text variant="label" className="text-foreground text-[15px] font-semibold">
-          {notice.title}
-        </Text>
-        <Text variant="secondary" tone="muted" className="mt-1 leading-5">
-          {notice.detail}
-        </Text>
-        <View className="mt-3 flex-row items-center gap-2.5">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open as Job"
-            onPress={notice.onOpenAsJob}
-            className="bg-primary rounded-full px-4 py-2 active:opacity-85"
-          >
-            <Text className="text-primary-foreground text-sm font-medium">
-              Open as Job
-            </Text>
-          </Pressable>
-          {notice.onDismiss ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss"
-              onPress={notice.onDismiss}
-              className="px-3 py-2 active:opacity-70"
-            >
-              <Text variant="secondary" tone="muted">
-                Dismiss
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
     );
   }
   return (

@@ -1,5 +1,6 @@
+import { traceLiveStage } from "@/src/stream-trace";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { router, useIsFocused, usePathname } from "expo-router";
+import { useIsFocused, usePathname } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
@@ -13,7 +14,6 @@ import { queryKeys } from "@/src/query-client";
 import {
   composerWaitingQuestions,
   getPendingApprovals,
-  hasPendingAction,
   isTextOnlyPendingQuestion,
   pendingWaitKind,
   showReplyInterruptedNotice,
@@ -26,21 +26,17 @@ import { classifyThreadNotice } from "@/src/chat/thread-notice";
 import { deriveTurnRunning } from "@/src/chat/turn-running";
 import { createThreadSnapshotSelector } from "@/src/chat/thread-snapshot";
 import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
-import { hasConfirmedSend, hasUnresolvedSend } from "@/src/send-feedback";
+import { hasConfirmedSend, hasUnresolvedSend, visibleMessages } from "@/src/send-feedback";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { ChatScreenBody } from "@/components/chat/chat-screen-body";
 import { LiveReplyContext } from "@/src/live-reply-text";
 import { useNetworkStatus } from "@/src/network-status";
 import { useThreadMessageProjection } from "@/components/chat/use-thread-message-projection";
-import { useQuickPathStream } from "@/components/chat/use-quick-path-stream";
 import {
   useChatSendPipeline,
   useChatSendState,
-  type ChatLane,
-  type JobHandoffRequest,
 } from "@/components/chat/use-chat-send-pipeline";
 import { useChatScreenChrome } from "@/components/chat/use-chat-screen-chrome";
-import { composerPlaceholderForLane } from "@/src/chat/chat-lane";
 
 /**
  * Nested chat thread (route `/chat`): assistant-ui Thread over the eve session.
@@ -52,7 +48,7 @@ import { composerPlaceholderForLane } from "@/src/chat/chat-lane";
 export function ChatScreen({
   chromeRevealed = true,
   embedded = false,
-  lane: laneProp,
+  isJob = false,
   returnProjectId = null,
   returnEntryFrom,
 }: {
@@ -60,13 +56,12 @@ export function ChatScreen({
   chromeRevealed?: boolean;
   /** Home Pearl tab: skip stack header/toolbar; autofocus without waiting for push. */
   embedded?: boolean;
-  /** Explicit execution lane: Home Chat stays `"quick"`, `/chat?mode=job` runs `"durable"`. */
-  lane?: ChatLane;
+  /** Explicit delegation changes the welcome and list classification, not transport. */
+  isJob?: boolean;
   /** Opened from a project — Back returns there and history stays hidden. */
   returnProjectId?: string | null;
   returnEntryFrom?: ProjectEntryFrom;
 } = {}) {
-  const lane: ChatLane = laneProp ?? (embedded ? "quick" : "durable");
   const queryClient = useQueryClient();
   const headerHeight = useStableHeaderHeight();
   // Home is full-bleed under Liquid Glass — pass the stable nav height so
@@ -77,9 +72,10 @@ export function ChatScreen({
   const gate = usePaidActionGate();
   const { refresh: refreshGuestGate } = gate;
   const focused = useIsFocused();
-  const { setChatProject, patchChatMeta } = useChatList();
+  const { setChatProject } = useChatList();
   const {
     store,
+    hasActiveThread,
     activeChatId,
     activeTitle,
     activeProjectId,
@@ -88,8 +84,6 @@ export function ChatScreen({
     activeBuiltinSpecialistKey,
     newChatEntry,
     newChat,
-    startNewChatWithMessage,
-    selectChat,
     persistenceError,
     connectionError,
     clearConnectionError,
@@ -102,11 +96,8 @@ export function ChatScreen({
     reconnect,
     spokenTurns,
     quickTurns,
-    setQuickTurns,
-    bindQuickChat,
   } = useActiveChat();
-  const { offline, slowLink, reportNetworkFailure, reportNetworkSuccess } =
-    useNetworkStatus();
+  const { offline } = useNetworkStatus();
 
   // Recheck when returning from Billing or external checkout, or reconnecting.
   // The only side effect is refreshing access; drafts stay in the composer.
@@ -119,45 +110,13 @@ export function ChatScreen({
     return () => subscription.remove();
   }, [focused, offline, refreshGuestGate]);
 
-  const [jobHandoff, setJobHandoff] = useState<JobHandoffRequest | null>(null);
-  useEffect(() => {
-    setJobHandoff(null);
-  }, [activeChatId, newChatEntry, lane]);
-
-  const handleOpenAsJob = useCallback(() => {
-    if (gate.getBlock()) return;
-    const pending = jobHandoff;
-    setJobHandoff(null);
-    if (isAnonymous) {
-      router.push("/sign-in");
-      return;
-    }
-    const prompt = pending?.text.trim() ?? "";
-    if (prompt) {
-      startNewChatWithMessage(prompt);
-    } else {
-      newChat();
-    }
-    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
-    router.push({
-      pathname: "/chat",
-      params: { mode: "job" },
-    });
-  }, [gate, isAnonymous, jobHandoff, newChat, queryClient, startNewChatWithMessage]);
-
-  const handleDurableTurnAccepted = useCallback(() => {
+  const handleJobAccepted = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
   }, [queryClient]);
 
-  const quick = useQuickPathStream({
-    store,
-    activeChatId,
-    reportNetworkFailure,
-  });
-
   const chrome = useChatScreenChrome({
     embedded,
-    lane,
+    isJob,
     chromeRevealed,
     returnProjectId,
     returnEntryFrom,
@@ -178,11 +137,13 @@ export function ChatScreen({
     [store],
   );
   const subscribe = useCallback((notify: () => void) => store.subscribe(notify), [store]);
-  const snapshot = useSyncExternalStore(subscribe, () =>
-    Platform.OS === "ios" && lane === "durable"
+  const rawSnapshot = useSyncExternalStore(subscribe, () =>
+    Platform.OS === "ios"
       ? selectSnapshot(store.snapshot)
       : store.snapshot,
   );
+  const messages = useMemo(() => visibleMessages(rawSnapshot.messages), [rawSnapshot.messages]);
+  const snapshot = messages === rawSnapshot.messages ? rawSnapshot : { ...rawSnapshot, messages };
   const sendState = useChatSendState({ store, snapshot });
   const {
     sendError,
@@ -191,7 +152,9 @@ export function ChatScreen({
     expectingAssistant,
     emptyReplyError,
   } = sendState;
-  const messages = snapshot.messages;
+  useEffect(() => {
+    if (__DEV__ && localSend) traceLiveStage(store, "feedback");
+  }, [localSend, store]);
   const status = snapshot.status;
   const storeError = snapshot.error;
   const events = snapshot.events;
@@ -227,17 +190,11 @@ export function ChatScreen({
     attachmentHolds,
     spokenTurns,
     quickTurns,
-    quickStreaming: quick.quickStreaming,
-    quickStreamingText: quick.quickStreamingText,
-    quickToolStatus: quick.quickToolStatus,
-    quickStreamOwner: quick.quickStreamOwner,
-    quickConnectingLate: quick.quickConnectingLate,
   });
   const waitKind = useMemo(
     () => pendingWaitKind(conversation),
     [conversation],
   );
-  const waitingForAction = hasPendingAction(conversation);
   const pendingApprovals = useMemo(
     () => getPendingApprovals(conversation),
     [conversation],
@@ -253,23 +210,16 @@ export function ChatScreen({
 
   const { adapter, answerInteraction, resendStoredMessage } =
     useChatSendPipeline({
-      lane,
-      onQuickPathNeedsJob: setJobHandoff,
-      onQuickPathAnswered: () => setJobHandoff(null),
-      onDurableTurnAccepted: handleDurableTurnAccepted,
+      isJob,
+      onJobAccepted: handleJobAccepted,
       sendState,
       store,
       status,
       projectedMessages,
       isRunning,
-      quickStreamActive: quick.quickStreamActive,
-      cancelQuickStream: quick.cancelQuickStream,
-      runQuickPathIfEligible: quick.runQuickPathIfEligible,
       gate,
       isAnonymous,
       setSignupOpen: chrome.setSignupOpen,
-      pendingMessage,
-      waitingForAction,
       unresolvedSend,
       onlyTextQuestionsPending,
       pendingApprovals,
@@ -283,16 +233,8 @@ export function ChatScreen({
       recoverDeadSession,
       reconnect,
       setActiveProjectId,
-      selectChat,
-      bindQuickChat,
-      quickTurns,
-      setQuickTurns,
-      patchChatMeta,
       ensureProjectForPlanMode: chrome.ensureProjectForPlanMode,
       offline,
-      slowLink,
-      reportNetworkFailure,
-      reportNetworkSuccess,
     });
 
   const waitingAction = useMemo((): WaitingAction | null => {
@@ -346,7 +288,7 @@ export function ChatScreen({
     store.snapshot.events.length > 0 ||
     store.snapshot.messages.length > 0 ||
     Boolean(store.snapshot.session);
-  const canResend =
+  const canResend = !confirmed &&
     Boolean(localSend?.outgoing) &&
     (localSend?.phase === "uncertain" ||
       (sendError?.store === store && localSend != null));
@@ -392,28 +334,13 @@ export function ChatScreen({
       clearPendingMessage(store);
     },
   });
-  const notice = baseNotice ??
-    (!gate.block && lane === "quick" && jobHandoff
-      ? {
-          kind: "job-handoff" as const,
-          title: "This needs a durable Pearl job",
-          detail:
-            jobHandoff.reason === "attachments"
-              ? "Attachments and files run in a Job thread so Pearl can inspect them and keep working in the background."
-              : "Multi-step work and tools run in a durable Job thread so Pearl can keep working and message you back.",
-          onOpenAsJob: handleOpenAsJob,
-          onDismiss: () => setJobHandoff(null),
-        }
-      : null);
 
   const pathname = usePathname();
-  const composerBottomExtra = tabBarInsetForPath(pathname, {
-    hasActiveThread: activeChatId != null || quickTurns.length > 0,
-  });
+  const composerBottomExtra = tabBarInsetForPath(pathname, { hasActiveThread });
 
   const body = (
     <ChatScreenBody
-      lane={lane}
+      isJob={isJob}
       gate={gate}
       events={events}
       conversation={conversation}
@@ -423,7 +350,7 @@ export function ChatScreen({
       activeChatId={activeChatId}
       embeddedContentPaddingTop={embeddedContentPaddingTop}
       newChatEntry={newChatEntry}
-      notice={notice}
+      notice={baseNotice}
       waitingAction={waitingAction}
       onlyTextQuestionsPending={onlyTextQuestionsPending}
       computerSheetRef={chrome.computerSheetRef}
@@ -442,7 +369,7 @@ export function ChatScreen({
       signupOpen={chrome.signupOpen}
       setSignupOpen={chrome.setSignupOpen}
       composerBottomExtra={composerBottomExtra}
-      composerPlaceholder={composerPlaceholderForLane(lane)}
+      composerPlaceholder="Ask Pearl"
     />
   );
 

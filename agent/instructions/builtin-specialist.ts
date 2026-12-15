@@ -3,10 +3,12 @@ import path from "node:path";
 
 import { defineDynamic, defineInstructions } from "eve/instructions";
 
+import { BUILTIN_SPECIALIST_MARKER, CHAT_ID_MARKER } from "@/lib/agent-mode-context";
 import { getBuiltinSpecialistPrefs } from "@/lib/builtin-specialists/prefs";
 import { resolveActiveBuiltinSpecialist } from "@/lib/builtin-specialists/resolve-active";
+import { readMarker } from "@/lib/custom-agents/resolve-active";
 
-import { requirePrincipalUser } from "../lib/principal.ts";
+import { principalUserId } from "../lib/principal.ts";
 
 /**
  * When the open chat is a built-in specialist session, inject that
@@ -14,17 +16,19 @@ import { requirePrincipalUser } from "../lib/principal.ts";
  * Coder / Researcher / … — not generic Pearl that might casually delegate.
  */
 export default defineDynamic(async (ctx) => {
-  const auth = await requirePrincipalUser(ctx.session.auth.current);
-  if ("error" in auth) return null;
-  const { userId } = auth;
-
+  const userId = principalUserId(ctx.session.auth.current);
+  if (!userId) return null;
   const messages = await ctx.messages();
+  const chatId = readMarker(messages, CHAT_ID_MARKER);
+  const specialistKey = readMarker(messages, BUILTIN_SPECIALIST_MARKER);
+  if (!chatId && !specialistKey) return null;
   const selection = await ctx.memo(
     [
       "builtin-specialist-instructions",
+      userId,
       ctx.turn?.id ?? null,
-      ctx.session.id,
-      messages.length,
+      chatId,
+      specialistKey,
     ],
     async () => {
       const specialist = await resolveActiveBuiltinSpecialist({

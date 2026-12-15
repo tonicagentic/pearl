@@ -13,7 +13,7 @@ import { router, useNavigation } from "expo-router";
 import { useDrawerStatus } from "expo-router/drawer";
 import * as Haptics from "expo-haptics";
 
-import { isDurableChatListItem } from "@/src/chat/chat-lane";
+import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListMode } from "@/src/chats-client";
 
@@ -170,15 +170,11 @@ export function usePearlDrawer() {
   const onSelectChatFromDrawer = useCallback(
     async (chatId: string, options?: { readonly mode?: ChatListMode }) => {
       const matched = chats.find((row) => row.id === chatId);
-      const durable =
-        options?.mode === "durable" ||
-        (options?.mode !== "quick" &&
-          matched != null &&
-          isDurableChatListItem(matched));
-      const ok = await selectChat(chatId, { switchToChatTab: !durable });
+      const isJob = isJobListItem(options?.mode ? options : matched ?? {});
+      const ok = await selectChat(chatId, { switchToChatTab: !isJob });
       if (!ok) return;
       closeDrawer();
-      if (durable) {
+      if (isJob) {
         router.push({
           pathname: "/chat",
           params: { mode: "job" },
@@ -256,15 +252,11 @@ export function usePearlDrawerOptional() {
       options?: { readonly mode?: ChatListMode },
     ) => {
       const matched = chats.find((row) => row.id === chatId);
-      const durable =
-        options?.mode === "durable" ||
-        (options?.mode !== "quick" &&
-          matched != null &&
-          isDurableChatListItem(matched));
-      const ok = await selectChat(chatId, { switchToChatTab: !durable });
+      const isJob = isJobListItem(options?.mode ? options : matched ?? {});
+      const ok = await selectChat(chatId, { switchToChatTab: !isJob });
       if (!ok) return;
       closeDrawer();
-      if (durable) {
+      if (isJob) {
         router.push({
           pathname: "/chat",
           params: { mode: "job" },

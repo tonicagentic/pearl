@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a print piece, poster, flyer, letterhead, or PDF layout with trim size, bleed, or press-ready output.
 ---
 

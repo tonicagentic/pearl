@@ -13,9 +13,8 @@ import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { SubagentTranscriptSheet } from "@/components/assistant-ui/elements/subagent-transcript-sheet";
 import {
   ChatEmptyOverview,
-  DurableJobEmptyOverview,
+  JobEmptyOverview,
 } from "@/components/home/track-screen";
-import type { ChatLane } from "@/src/chat/chat-lane";
 import {
   ComputerPanel,
   type ComputerEditableOpen,
@@ -43,13 +42,11 @@ import {
 } from "@/src/subagent-inspect-context";
 
 const COMPUTER_SHEET_SNAP_POINTS = ["92%"] as const;
-const QUICK_THREAD_COMPONENTS = { Welcome: ChatEmptyOverview } as const;
-const DURABLE_THREAD_COMPONENTS = {
-  Welcome: DurableJobEmptyOverview,
-} as const;
+const CHAT_COMPONENTS = { Welcome: ChatEmptyOverview } as const;
+const JOB_COMPONENTS = { Welcome: JobEmptyOverview } as const;
 
 export type ChatScreenBodyProps = {
-  readonly lane: ChatLane;
+  readonly isJob: boolean;
   readonly gate: PaidActionGate;
   readonly events: readonly unknown[];
   readonly conversation: ChatConversation;
@@ -97,7 +94,7 @@ export type ChatScreenBodyProps = {
 export function ChatScreenBody(props: ChatScreenBodyProps) {
   const { savedTranscript } = useActiveChat();
   const {
-    lane,
+    isJob,
     gate,
     events,
     conversation,
@@ -147,11 +144,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     conversationId={activeChatId}
                     contentPaddingTop={embeddedContentPaddingTop}
                     focusNewChatKey={newChatEntry}
-                    components={
-                      lane === "durable"
-                        ? DURABLE_THREAD_COMPONENTS
-                        : QUICK_THREAD_COMPONENTS
-                    }
+                    components={isJob ? JOB_COMPONENTS : CHAT_COMPONENTS}
                     notice={notice}
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}

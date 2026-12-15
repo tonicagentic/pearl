@@ -2,53 +2,15 @@ import { z } from "zod";
 import { defineTool } from "eve/tools";
 import { writeFile } from "eve/tools/write_file";
 
-import { houseLint } from "../lib/house-lint.js";
-import { isDesignFilePath } from "../lib/design-files.js";
-import { withFileLock } from "@/lib/agent/file-mutex";
+import { houseLint } from "../lib/house-lint.ts";
+import { isDesignFilePath } from "../lib/design-files.ts";
+import { fileToolResult, withWorkspaceFile } from "../lib/sandbox-workspace.ts";
 import { persistAgentFile } from "@/lib/agent/persist-agent-file";
 import {
   appSourceBlockedMessage,
   isAppSourcePath,
 } from "@/lib/agent/writing-sandbox-paths";
-import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
-
-type WriteOutcome = { existed: boolean; path: string };
-
-type SandboxLike = {
-  readTextFile(input: { path: string }): Promise<string | null>;
-};
-
-function isAsyncIterable(
-  value: unknown,
-): value is AsyncIterable<unknown> {
-  return (
-    typeof (value as { [Symbol.asyncIterator]?: unknown })[
-      Symbol.asyncIterator
-    ] === "function"
-  );
-}
-
-// The framework's execute contract allows a streamed AsyncIterable output;
-// the sandbox write resolves to a single final object, so consume any stream.
-async function resolveOutcome(
-  outcome: WriteOutcome | AsyncIterable<WriteOutcome>,
-): Promise<WriteOutcome> {
-  if (isAsyncIterable(outcome)) {
-    let last: WriteOutcome | undefined;
-
-    for await (const chunk of outcome) {
-      last = chunk;
-    }
-
-    if (!last) {
-      throw new Error("write_file produced no result.");
-    }
-
-    return last;
-  }
-
-  return outcome;
-}
+import { isEphemeralTurn, isPlanMode, planModeBlocked } from "../lib/turn-context.ts";
 
 function countOccurrences(haystack: string, needle: string): number {
   if (needle.length === 0) {
@@ -112,10 +74,7 @@ export default defineTool({
     }
     // Same-file mutations are serialized: parallel edit_file calls each read
     // the same base content and last-write-wins, silently dropping one edit.
-    return withFileLock(input.filePath, async () => {
-      const sandbox = (await (ctx as { getSandbox: () => Promise<unknown> })
-        .getSandbox()) as SandboxLike;
-
+    return withWorkspaceFile(ctx, input.filePath, async ({ sandbox }) => {
       let current: string | null;
       try {
         current = await sandbox.readTextFile({ path: input.filePath });
@@ -151,18 +110,16 @@ export default defineTool({
 
       const updated = current.replace(input.oldText, input.newText);
 
-      const outcome = await resolveOutcome(
+      const outcome = await fileToolResult(
         await writeFile.execute(
           { filePath: input.filePath, content: updated },
-          ctx as never,
+          ctx,
         ),
       );
 
-      const persistence = await persistAgentFile(
-        ctx as { session: { id: string } },
-        outcome.path,
-        updated,
-      );
+      const persistence = isEphemeralTurn()
+        ? { persisted: false }
+        : await persistAgentFile(ctx, outcome.path, updated);
 
       // House mechanical rules apply to prose drafts only; design source skips.
       const lint = isDesignFilePath(outcome.path) ? [] : houseLint(updated);

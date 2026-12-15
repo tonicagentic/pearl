@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Search live concerts, sports, and shows via the Ticketmaster Discovery API (dates, venues, and price ranges).",
   inputSchema: z.object({

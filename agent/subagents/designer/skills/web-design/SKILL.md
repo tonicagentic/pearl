@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a website, landing page, or page mockup — HTML in the workspace for mocks, or the builder when they want to ship an app.
 ---
 

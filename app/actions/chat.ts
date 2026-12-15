@@ -2,6 +2,8 @@
 
 import type { ClientSessionState, SessionStreamEvent } from "eve/client";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { drainPresence } from "@/lib/push/presence-outbox";
 import {
   appendChatEvent,
   appendChatEvents,
@@ -27,6 +29,17 @@ import { getSetupStatus } from "@/lib/setup";
 
 const SEND_LIMIT = 25;
 const SEND_WINDOW_SECONDS = 60 * 60;
+
+function flushPresenceAfterResponse(chatId: string) {
+  after(async () => {
+    try {
+      await drainPresence(chatId);
+    } catch {
+      // The lease expires and the cron retries without replaying the send.
+      console.warn("[presence] deferred to scheduled delivery");
+    }
+  });
+}
 
 export async function createChatAction(input?: {
   readonly pendingUserMessage?: string;
@@ -106,6 +119,7 @@ export async function saveChatSnapshotAction(input: {
     session: input.session,
     userId: viewer.id,
   });
+  flushPresenceAfterResponse(input.chatId);
 
   const firstUserText = firstUserTextFromEvents(input.events);
   if (!firstUserText) {
@@ -215,6 +229,9 @@ export async function appendChatEventsAction(input: {
     events: input.events,
     userId: viewer.id,
   });
+  if (input.events.some(({ event }) => event.type === "turn.settled" || event.type === "turn.paused")) {
+    flushPresenceAfterResponse(input.chatId);
+  }
 
   return { ok: true };
 }

@@ -7,22 +7,18 @@ import { withPendingAssistant } from "@/src/stream-presentation";
 import { useLiveReplyOverlay } from "./use-live-reply-overlay";
 import { selectAgentsForUi } from "@/src/chat/agents-for-ui";
 import {
-  appendQuickTurnMessages,
-  appendSpokenTurnMessages,
-  spokenTurnsPendingImport,
+  historyPendingImport,
+  overlayHistory,
 } from "@/src/message-projection";
 import {
   applyAttachmentHolds,
   projectSendMessages,
+  visibleMessages,
   type AttachmentHold,
   type LocalSend,
 } from "@/src/send-feedback";
 import type { ActiveChatContextValue } from "@/src/chat-context";
 import { toThreadMessages } from "@/src/eve-transport";
-import {
-  QUICK_CONNECTING_LABEL,
-  QUICK_STILL_CONNECTING_LABEL,
-} from "../../../lib/chat/quick-path-ui";
 
 export type UseThreadMessageProjectionInput = {
   readonly store: ActiveChatContextValue["store"];
@@ -36,11 +32,6 @@ export type UseThreadMessageProjectionInput = {
   readonly attachmentHolds: readonly AttachmentHold[];
   readonly spokenTurns: ActiveChatContextValue["spokenTurns"];
   readonly quickTurns: ActiveChatContextValue["quickTurns"];
-  readonly quickStreaming: boolean;
-  readonly quickStreamingText: string;
-  readonly quickToolStatus: string | null;
-  readonly quickStreamOwner: object | null;
-  readonly quickConnectingLate: boolean;
 };
 
 export type UseThreadMessageProjectionResult = {
@@ -51,7 +42,7 @@ export type UseThreadMessageProjectionResult = {
   };
   /** Snapshot projection — never depends on the live-reply version. */
   readonly projectedBase: ThreadMessageLike[];
-  /** `projectedBase` + live reply overlay + quick overlay. */
+  /** `projectedBase` + live reply overlay. */
   readonly projectedMessages: ThreadMessageLike[];
 };
 
@@ -66,11 +57,6 @@ export function useThreadMessageProjection({
   attachmentHolds,
   spokenTurns,
   quickTurns,
-  quickStreaming,
-  quickStreamingText,
-  quickToolStatus,
-  quickStreamOwner,
-  quickConnectingLate,
 }: UseThreadMessageProjectionInput): UseThreadMessageProjectionResult {
   const messages = snapshot.messages;
   const events = snapshot.events;
@@ -102,18 +88,10 @@ export function useThreadMessageProjection({
 
   // Parent transcript only — do not depend on `agents` / `conversation` or
   // every followed-child delta rebuilds the assistant-ui adapter.
-  const pendingSpoken = useMemo(
-    () => spokenTurnsPendingImport(spokenTurns, messages),
-    [spokenTurns, messages],
-  );
-  const pendingQuick = useMemo(() => {
-    const imported = new Set(
-      messages
-        .map((message) => message.metadata?.historyId)
-        .filter((id): id is string => typeof id === "string"),
-    );
-    return quickTurns.filter((turn) => !imported.has(turn.id));
-  }, [quickTurns, messages]);
+  const history = useMemo(() => ({
+    turns: [...spokenTurns, ...quickTurns],
+    index: visibleMessages(store.snapshot.messages).length,
+  }), [store, spokenTurns, quickTurns]);
 
   // Snapshot projection — do not depend on liveReplyVersion (avoids full
   // toThreadMessages on every coalesced text frame).
@@ -143,9 +121,10 @@ export function useThreadMessageProjection({
       isRunning,
       awaitingReply,
     );
-    return appendSpokenTurnMessages(
+    return overlayHistory(
       base as ThreadMessageLike[],
-      pendingSpoken,
+      historyPendingImport(history.turns, messages),
+      Math.min(history.index, localSend?.baseline ?? messages.length),
     );
   }, [
     messages,
@@ -156,45 +135,11 @@ export function useThreadMessageProjection({
     isRunning,
     hasError,
     awaitingReply,
-    pendingSpoken,
+    history,
     store,
   ]);
 
-  // Live tail patches the open assistant part; quick overlay stays on top.
-  const withLive = useLiveReplyOverlay(store, messages, projectedBase);
-  const projectedMessages = useMemo(() => {
-    const showQuickStream =
-      quickStreaming && quickStreamOwner === store ? quickStreamingText : "";
-    const showQuickStatus =
-      quickStreaming && quickStreamOwner === store && !showQuickStream
-        ? (quickToolStatus ?? "")
-        : "";
-    const showWaiting =
-      quickStreaming &&
-      quickStreamOwner === store &&
-      !showQuickStream &&
-      !showQuickStatus
-        ? quickConnectingLate
-          ? QUICK_STILL_CONNECTING_LABEL
-          : QUICK_CONNECTING_LABEL
-        : "";
-    return appendQuickTurnMessages(
-      withLive as ThreadMessageLike[],
-      pendingQuick,
-      showQuickStream,
-      showQuickStatus,
-      showWaiting,
-    );
-  }, [
-    withLive,
-    store,
-    pendingQuick,
-    quickStreaming,
-    quickStreamingText,
-    quickToolStatus,
-    quickStreamOwner,
-    quickConnectingLate,
-  ]);
+  const projectedMessages = useLiveReplyOverlay(store, messages, projectedBase);
 
   return { conversation, projectedBase, projectedMessages };
 }

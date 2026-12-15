@@ -91,10 +91,16 @@ export async function getUserBillingFlags(userId: string): Promise<{
 }
 
 /** Count `turn.started` events across every chat owned by this user. */
-export async function countGuestUserMessages(userId: string): Promise<number> {
+type CurrentTurn = { sessionId: string; turnId: string; reservationId: string };
+
+export async function countGuestUserMessages(userId: string, current?: CurrentTurn): Promise<number> {
   const [row] = await db
     .select({
-      total: sql<number>`count(*)::int`,
+      // The server presence mirror and the client transcript both contain
+      // turn.started. Don't count either twice, or count the current send
+      // against itself when model.requested checks the allowance again.
+      total: sql<number>`count(distinct (${chatEvent.chatId},
+        coalesce(${chatEvent.event} #>> '{data,turnId}', ${chatEvent.id})))::int`,
     })
     .from(chatEvent)
     .innerJoin(chat, eq(chatEvent.chatId, chat.id))
@@ -102,6 +108,8 @@ export async function countGuestUserMessages(userId: string): Promise<number> {
       and(
         eq(chat.userId, userId),
         sql`${chatEvent.event} ->> 'type' = 'turn.started'`,
+        current ? sql`(${chat.eveSession}->>'sessionId' is distinct from ${current.sessionId}
+          or ${chatEvent.event} #>> '{data,turnId}' is distinct from ${current.turnId})` : undefined,
       ),
     );
   return Number(row?.total ?? 0);
@@ -238,6 +246,7 @@ export async function sumSpentCents(
 export async function sumReservedCents(
   userId: string,
   periodStart: Date,
+  excludeId?: string,
 ): Promise<number> {
   const now = new Date();
   const [row] = await db
@@ -250,6 +259,7 @@ export async function sumReservedCents(
         eq(usageReservation.userId, userId),
         eq(usageReservation.periodStart, periodStart),
         gt(usageReservation.expiresAt, now),
+        excludeId ? sql`${usageReservation.id} <> ${excludeId}` : undefined,
       ),
     );
 
@@ -316,10 +326,12 @@ export function effectiveUsageCapCents(account: {
   return account.usageCapCents + Math.max(0, account.prepaidCreditCents ?? 0);
 }
 
-async function friendTrialAccess(userId: string): Promise<BillingAccess> {
+async function friendTrialAccess(userId: string, current?: CurrentTurn): Promise<BillingAccess> {
   const period = calendarMonthPeriod();
-  const spentCents = await sumSpentCents(userId, period.start);
-  const reservedCents = await sumReservedCents(userId, period.start);
+  const [spentCents, reservedCents] = await Promise.all([
+    sumSpentCents(userId, period.start),
+    sumReservedCents(userId, period.start, current?.reservationId),
+  ]);
   const usageCapCents = getTrialCapCents();
   if (spentCents + reservedCents >= usageCapCents) {
     return emptyAccess({
@@ -350,6 +362,7 @@ async function friendTrialAccess(userId: string): Promise<BillingAccess> {
 
 export async function getBillingAccess(
   userId: string,
+  current?: CurrentTurn,
 ): Promise<BillingAccess> {
   const enabled = await isBillingActive();
   if (!enabled) {
@@ -381,7 +394,7 @@ export async function getBillingAccess(
 
   // Anonymous guests: three free turns, then the signup card — never Stripe.
   if (flags.isAnonymous) {
-    const guestMessageCount = await countGuestUserMessages(userId);
+    const guestMessageCount = await countGuestUserMessages(userId, current);
     const allowed = guestMessageCount < GUEST_MESSAGE_LIMIT;
     return emptyAccess({
       enabled: true,
@@ -400,7 +413,7 @@ export async function getBillingAccess(
   // Every non-paying account gets the friend trial (soft monthly cap).
   // Stripe is only for people who subscribe.
   if (!paying) {
-    return friendTrialAccess(userId);
+    return friendTrialAccess(userId, current);
   }
 
   if (!isBillingProvidersConfigured()) {
@@ -412,12 +425,10 @@ export async function getBillingAccess(
   }
 
   const period = resolvePeriod(account);
-  const spentCents = account
-    ? await sumSpentCents(userId, period.start)
-    : 0;
-  const reservedCents = account
-    ? await sumReservedCents(userId, period.start)
-    : 0;
+  const [spentCents, reservedCents] = account ? await Promise.all([
+    sumSpentCents(userId, period.start),
+    sumReservedCents(userId, period.start, current?.reservationId),
+  ]) : [0, 0];
 
   if (!account || !paying) {
     const reason: BillingBlockReason =

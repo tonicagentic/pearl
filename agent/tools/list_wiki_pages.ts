@@ -7,6 +7,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 
 /** List the user's wiki outline (titles only — no bodies). */
 export default defineTool({
+  deferred: true,
   description:
     "List the user's Wiki pages as a nested outline (id, parent, title, " +
     "updated time). Bodies stay out — use read_wiki_page or search_wiki. " +

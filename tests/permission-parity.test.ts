@@ -26,9 +26,11 @@ const EVE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "load_skill",
   "connection_search",
   // eve's fileMemory provider tools (agent/memory/profile.ts) — framework-
-  // managed, namespaced by the memory slot name "file".
+  // managed, namespaced by the memory slot name.
   "file__save_memory",
   "file__remove_memory",
+  "profile__save_memory",
+  "profile__remove_memory",
 ]);
 
 async function productionTools(): Promise<Set<string>> {
@@ -36,6 +38,11 @@ async function productionTools(): Promise<Set<string>> {
   const tools = new Set(
     files.filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")),
   );
+  // Dynamic bundles publish individual named tools, not the module name.
+  for (const file of files.filter(f => f.endsWith(".ts"))) {
+    const source = await readFile(`${AGENT_TOOLS_DIR}/${file}`, "utf8");
+    for (const [, name] of source.matchAll(/^\s+(\w+):\s*defineTool\(/gm)) tools.add(name);
+  }
   // Declared subagents are callable as tools named after their folder
   // (agent/subagents/<name>/) — the editor, reviewer, and researcher surface
   // as tool calls the same way authored tools do.

@@ -21,19 +21,10 @@ export type ThreadStatusNotice = {
   readonly text: string;
 };
 
-export type ThreadJobHandoffNotice = {
-  readonly kind: "job-handoff";
-  readonly title: string;
-  readonly detail: string;
-  readonly onOpenAsJob: () => void;
-  readonly onDismiss?: () => void;
-};
-
 export type ThreadFooterNotice =
   | ThreadConnectionNotice
   | ThreadErrorNotice
-  | ThreadStatusNotice
-  | ThreadJobHandoffNotice;
+  | ThreadStatusNotice;
 
 export type ClassifyThreadNoticeInput = {
   readonly offline: boolean;

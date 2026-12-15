@@ -19,6 +19,7 @@ import {
 import pearlAutomations from "../schedules/pearl-automations.ts";
 
 export default defineTool({
+  deferred: true,
   description:
     "Update a Pearl automation's name, prompt, schedule, or notification " +
     "prefs. Call list_pearl_automations first to get the automation id. " +

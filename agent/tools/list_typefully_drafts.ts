@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List recently scheduled or published social drafts from the user's connected Typefully account.",
   inputSchema: z.object({

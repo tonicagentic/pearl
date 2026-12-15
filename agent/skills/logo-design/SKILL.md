@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants a logo, wordmark, symbol, monogram, or lockup — brand marks that must scale and stay editable.
 ---
 

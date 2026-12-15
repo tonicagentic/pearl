@@ -5,6 +5,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Inspect a Figma file's pages, top-level frames, and comments by file key (read-only).",
   inputSchema: z.object({

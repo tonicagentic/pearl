@@ -7,6 +7,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
 export default defineTool({
+  deferred: true,
   approval: always(),
   description:
     "Create an Outlook draft (does not send). Requires the Outlook connection. " +

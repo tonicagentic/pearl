@@ -5,10 +5,11 @@
  */
 
 import {
-  QUICK_CONNECTING_LABEL,
-  QUICK_CONNECTING_LATE_MS,
-  QUICK_STILL_CONNECTING_LABEL,
-} from "./quick-path-ui.ts";
+  CONNECTING_LABEL,
+  CONNECTING_LATE_MS,
+  STILL_CONNECTING_LABEL,
+  scheduleConnectingLateLabel,
+} from "./connecting-labels.ts";
 import {
   DEFAULT_THINKING_LABEL,
   PLANNING_NEXT_MOVES_LABEL,
@@ -45,8 +46,8 @@ function watchBucketFor(key?: WaitingSessionKey | null): ConnectingWatchBucket {
 const OPAQUE_LABELS = new Set([
   PLANNING_NEXT_MOVES_LABEL,
   DEFAULT_THINKING_LABEL,
-  QUICK_CONNECTING_LABEL,
-  QUICK_STILL_CONNECTING_LABEL,
+  CONNECTING_LABEL,
+  STILL_CONNECTING_LABEL,
 ]);
 
 function isOpaqueWaitingLabel(label: string): boolean {
@@ -56,7 +57,7 @@ function isOpaqueWaitingLabel(label: string): boolean {
 /** Call once the network send begins. */
 export function beginConnectingLateWatch(
   onLate?: () => void,
-  ms: number = QUICK_CONNECTING_LATE_MS,
+  ms: number = CONNECTING_LATE_MS,
   key?: WaitingSessionKey | null,
 ): void {
   cancelConnectingLateWatch(key);
@@ -70,14 +71,13 @@ export function beginConnectingLateWatch(
       if (bucket.sawFirstSignal) return;
       setTransportPhase("stalled", key);
       if (!isOpaqueWaitingLabel(getWaitingLabel(key))) return;
-      setWaitingLabel(QUICK_STILL_CONNECTING_LABEL, key);
+      setWaitingLabel(STILL_CONNECTING_LABEL, key);
     });
 
-  const timer = setTimeout(() => {
+  bucket.cancelLate = scheduleConnectingLateLabel(() => {
     bucket.cancelLate = null;
     fire();
   }, ms);
-  bucket.cancelLate = () => clearTimeout(timer);
 }
 
 /**
@@ -96,7 +96,7 @@ export function noteConnectingFirstSignal(
     bucket.cancelLate = null;
   }
   setTransportPhase("connected", key);
-  if (getWaitingLabel(key) === QUICK_STILL_CONNECTING_LABEL) {
+  if (getWaitingLabel(key) === STILL_CONNECTING_LABEL) {
     setWaitingLabel(PLANNING_NEXT_MOVES_LABEL, key);
   }
 }

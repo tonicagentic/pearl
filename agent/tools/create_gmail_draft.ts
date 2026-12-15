@@ -3,7 +3,7 @@ import { always } from "eve/tools/approval";
 import { z } from "zod";
 
 import { createGmailDraft } from "@/lib/agent/gmail-api";
-import { gatedToolExport } from "#lib/gated-tool.js";
+import { connectedToolExport, gmailConnectionFailure } from "../lib/connected-tools.ts";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 import { resolveGmailToken } from "../lib/gmail-tool-helpers.js";
 
@@ -27,6 +27,7 @@ const tool = defineTool({
     prompt: ({ input }) =>
       `Create this Gmail draft${input.accountId ? ` in mailbox ${input.accountId}` : ""}?\nTo: ${input.to}` +
       (input.cc ? `\nCc: ${input.cc}` : "") +
+      (input.bcc ? `\nBcc: ${input.bcc}` : "") +
       `\nSubject: ${input.subject}\n\n${input.body}`,
   },
   async execute(input, ctx) {
@@ -35,7 +36,7 @@ const tool = defineTool({
       ctx.session.auth.current,
       input.accountId,
     );
-    if (!auth.ok) return { status: "error", error: auth.error };
+    if (!auth.ok) return gmailConnectionFailure(auth.error);
     try {
       const draft = await createGmailDraft(auth.token, input);
       return {
@@ -53,4 +54,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(gatedToolExport("gmail", tool));
+export default defineDynamic(connectedToolExport("gmail", tool));

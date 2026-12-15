@@ -10,6 +10,7 @@ import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
  * Prefer this over dumping multi-step follow-ups into chat at once.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Create or update a one-tap Action Card on the user's Feed. Use for " +
     "paced follow-ups (e.g. a check-in card the morning of an event) instead " +

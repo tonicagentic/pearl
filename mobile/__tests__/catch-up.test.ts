@@ -5,7 +5,6 @@ import {
   seedCatchUp,
   shouldClearCatchUpOnEvent,
   shouldKeepBackgroundSubscription,
-  shouldKeepPendingDraft,
   shouldSuppressLiveChrome,
   type HeldDelta,
 } from "../src/chat/catch-up";
@@ -155,45 +154,6 @@ describe("shouldKeepBackgroundSubscription", () => {
         pendingMessage: false,
       }),
     ).toBe(false);
-  });
-});
-
-describe("shouldKeepPendingDraft", () => {
-  it("keeps an unsent draft when history has no delivery.consumed", () => {
-    expect(
-      shouldKeepPendingDraft({
-        pendingMessage: "hello",
-        hasHistory: true,
-        hasConsumed: false,
-      }),
-    ).toBe("hello");
-    expect(
-      shouldKeepPendingDraft({
-        pendingMessage: "hello",
-        hasHistory: false,
-        hasConsumed: false,
-      }),
-    ).toBe("hello");
-  });
-
-  it("clears a draft once delivery.consumed is in history", () => {
-    expect(
-      shouldKeepPendingDraft({
-        pendingMessage: "hello",
-        hasHistory: true,
-        hasConsumed: true,
-      }),
-    ).toBeNull();
-  });
-
-  it("returns null when there is no pending message", () => {
-    expect(
-      shouldKeepPendingDraft({
-        pendingMessage: null,
-        hasHistory: false,
-        hasConsumed: false,
-      }),
-    ).toBeNull();
   });
 });
 

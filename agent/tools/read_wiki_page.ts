@@ -9,6 +9,7 @@ const READ_CHAR_LIMIT = 12_000;
 
 /** Read one wiki page's markdown. */
 export default defineTool({
+  deferred: true,
   description:
     "Read one Wiki page by id (from list_wiki_pages or search_wiki). " +
     "Returns title and markdown. Long pages are truncated with a pointer.",

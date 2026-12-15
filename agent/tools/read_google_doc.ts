@@ -6,6 +6,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Read the title and plain-text content of a Google Doc by document ID.",
   inputSchema: z.object({

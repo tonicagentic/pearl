@@ -47,7 +47,7 @@ import { Button } from "@/components/ui/button";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
-import { isDurableChatListItem } from "@/src/chat/chat-lane";
+import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import {
   getChat,
@@ -490,8 +490,7 @@ export function ChatHistoryListAndroid({
   const renderChatItem = useCallback(
     ({ item: chat }: { item: ChatListItem }) => {
       const open = () => {
-        const durable = isDurableChatListItem(chat);
-        void selectChat(chat.id, { switchToChatTab: !durable }).then(
+        void selectChat(chat.id, { switchToChatTab: !isJobListItem(chat) }).then(
           (selected) => {
             if (selected) onOpenChat(chat.id, chat);
           },
@@ -656,7 +655,7 @@ function HistoryChatRowAndroid({
   readonly onLongPress?: () => void;
 }) {
   const presence = chatListPresence(chat);
-  const durable = isDurableChatListItem(chat);
+  const isJob = isJobListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const markColor =
     presence === "waiting"
@@ -669,7 +668,7 @@ function HistoryChatRowAndroid({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${baseA11y}, ${durable ? "durable session" : "quick chat"}`}
+      accessibilityLabel={`${baseA11y}, ${isJob ? "job" : "chat"}`}
       className={`min-h-12 flex-row items-center gap-2.5 rounded-lg px-3 ${selected ? "bg-muted/50" : ""}`}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -687,7 +686,7 @@ function HistoryChatRowAndroid({
           >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
-        ) : durable ? (
+        ) : isJob ? (
           <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
             <Icon as={JobsIcon} size={13} className="text-foreground" />
           </View>
@@ -722,10 +721,10 @@ function HistoryChatRowAndroid({
           </View>
         ) : null}
       </View>
-      {durable ? (
+      {isJob ? (
         <View className="bg-foreground/[0.07] shrink-0 rounded-md px-1.5 py-0.5">
           <Text className="text-[11px] font-medium text-muted-foreground">
-            Agent
+            Job
           </Text>
         </View>
       ) : null}

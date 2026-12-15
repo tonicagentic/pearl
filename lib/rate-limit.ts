@@ -5,6 +5,8 @@ type LimitOptions = {
   readonly limit: number;
   readonly prefix: string;
   readonly windowSeconds: number;
+  /** Stable for transport retries of one logical request. */
+  readonly requestId?: string;
 };
 
 export class RateLimitError extends Error {
@@ -20,7 +22,7 @@ let redis: Redis | null | undefined;
 let warnedMissingRedis = false;
 
 const LOCAL_RATE_LIMIT_MAX_KEYS = 10_000;
-const localRateCounters = new Map<string, { count: number; expiresAt: number }>();
+const localRateCounters = new Map<string, { count: number; expiresAt: number; accepted?: Set<string> }>();
 
 function getRedisEnv() {
   const url = process.env.UPSTASH_REDIS_REST_URL?.trim() || process.env.KV_REST_API_URL?.trim();
@@ -59,10 +61,15 @@ function enforceLocalRateLimit(redisKey: string, nowSec: number, options: LimitO
     }
   }
 
-  const existing = localRateCounters.get(redisKey);
-  const count = existing && existing.expiresAt > nowSec ? existing.count + 1 : 1;
+  const previous = localRateCounters.get(redisKey);
+  const existing = previous && previous.expiresAt > nowSec ? previous : undefined;
+  if (options.requestId && existing?.accepted?.has(options.requestId)) return;
+  const count = (existing?.count ?? 0) + 1;
+  const accepted = existing?.accepted ?? (options.requestId ? new Set<string>() : undefined);
+  if (options.requestId && count <= options.limit) accepted?.add(options.requestId);
   localRateCounters.set(redisKey, {
     count,
+    accepted,
     expiresAt: nowSec + options.windowSeconds,
   });
 
@@ -106,6 +113,21 @@ export async function enforceRateLimit(options: LimitOptions) {
     return;
   }
 
+  if (options.requestId) {
+    // Atomically remember only accepted requests. Retries share the original
+    // decision even if a later request consumed the last available slot.
+    const count = await client.eval<number[], number>(
+      `if redis.call('exists', KEYS[2]) == 1 then return 0 end
+       local n = redis.call('incr', KEYS[1])
+       if n == 1 then redis.call('expire', KEYS[1], ARGV[1]) end
+       if n <= tonumber(ARGV[2]) then redis.call('set', KEYS[2], '1', 'EX', ARGV[1]) end
+       return n`,
+      [redisKey, `${redisKey}:accepted:${options.requestId}`],
+      [options.windowSeconds, options.limit],
+    );
+    if (count > options.limit) throw new RateLimitError(options.windowSeconds - (now % options.windowSeconds));
+    return;
+  }
   const count = await client.incr(redisKey);
 
   if (count === 1) {

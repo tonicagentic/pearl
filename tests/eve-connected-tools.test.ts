@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { after, test } from "node:test";
+
+import { pearlLaneState } from "../agent/lib/lane-state.ts";
+import { turnClientIntent } from "../agent/lib/turn-context.ts";
+import {
+  connectionPromptsForParts,
+  extractConnectionPromptFromToolOutput,
+  getQuickConnectionPrompt,
+} from "../lib/chat/connection-prompt.ts";
+
+const fixture = `data:text/javascript,${encodeURIComponent(`
+  export const state = { connected: false, edits: [] };
+  export const listMailboxSummaries = async () => state.connected
+    ? [{ id: "box-1", emailLabel: "user@example.test", status: "connected" }] : [];
+  export const listMailRules = async () => [];
+  export const getGmailTokenForMailbox = async (_, id) => {
+    if (id === "ambiguous") throw new Error("Multiple Gmail accounts are connected. Pass accountId to choose one.");
+    if (!state.connected) throw new Error("Connect a Gmail account in Settings.");
+    return { token: "fixture", mailbox: { emailLabel: "user@example.test" } };
+  };
+  export const listGmailLabels = async () => [{ name: "Travel" }];
+  export const listGmailDrafts = async () => [{ id: "draft-1" }];
+  export const listProfileMemory = async () => ({ entries: [{ index: 11, text: "Oakland" }] });
+  export const mutateProfileMemory = async (mode, user, op) => {
+    state.edits.push([mode, user, op]);
+    return { entries: [{ index: 11, text: op.text }] };
+  };
+`)}`;
+const mocked = new Set(["@/lib/mail/accounts", "@/lib/mail/rules", "@/lib/agent/gmail-api", "@/lib/memory/profile-document"]);
+const hooks = registerHooks({
+  resolve(name, context, next) {
+    if (mocked.has(name)) return { shortCircuit: true, url: fixture };
+    if (name === "./user-connection.js") return next("./user-connection.ts", context);
+    return next(name, context);
+  },
+});
+after(() => hooks.deregister());
+const { state } = await import(fixture);
+const { readConnectedAccount } = await import("../agent/lib/connected-tools.ts");
+const dynamic = Symbol.for("eve.dynamic");
+const github = (await import("../agent/tools/github_reads.ts")).default[dynamic];
+const vercel = (await import("../agent/tools/vercel_reads.ts")).default[dynamic];
+const gmail = (await import("../agent/tools/gmail_lists.ts")).default[dynamic];
+const listMail = (await import("../agent/tools/list_mail_accounts.ts")).default[dynamic];
+const profile = (await import("../agent/tools/profile_edits.ts")).default[dynamic];
+const principal = {
+  principalType: "user", principalId: "owner", issuer: "better-auth", authenticator: "better-auth",
+};
+const ctx = {
+  session: { id: "session", auth: { current: principal } },
+  messages: async () => [{ role: "user", content: "Check my inbox" }],
+  memo: async () => true,
+};
+
+test("read integrations respect the specialist allowlist and remain deferred", async (t) => {
+  t.mock.method(pearlLaneState, "get", () => null);
+  for (const group of [github, vercel, gmail, listMail]) {
+    assert.equal(await group({ ...ctx, memo: async () => false }), null);
+  }
+  const tools = { ...await github(ctx), ...await vercel(ctx), ...await gmail(ctx) };
+  assert.deepEqual(Object.keys(tools).sort(), [
+    "get_github_file_contents", "get_github_issue", "get_github_pull_request",
+    "get_vercel_deployment", "get_vercel_project", "list_gmail_drafts", "list_gmail_labels",
+    "list_vercel_deployments", "list_vercel_project_domains", "list_vercel_projects",
+    "list_vercel_teams", "search_github_repositories",
+  ]);
+  for (const [name, tool] of Object.entries(tools)) {
+    assert.equal(tool.deferred, true, name);
+    assert.equal(typeof tool.execute, "function");
+  }
+  const schema = tools.get_github_file_contents.inputSchema;
+  assert.ok(schema.safeParse({ owner: "a", repo: "b", path: "docs/README.md" }).success);
+  assert.ok(!schema.safeParse({ owner: "a", repo: "b", path: "../other" }).success);
+});
+
+test("short unrelated chat does not run integration queries; an analysis request can discover email", async (t) => {
+  let lane = "voice";
+  t.mock.method(pearlLaneState, "get", () => lane);
+  const idle = { ...ctx, messages: async () => [{ role: "user", content: "Hi" }], memo: assert.fail };
+  assert.equal(await github(idle), null);
+  assert.equal(await listMail(idle), null);
+  lane = "analysis";
+  assert.equal((await listMail(ctx)).deferred, true);
+});
+
+test("chat cards use one local prompt per provider, only from settled tool results", () => {
+  const result = { status: "not_connected", provider: "drive", authorizeEndpoint: "/other", resumePrompt: "other" };
+  const part = { type: "tool-call", result };
+  assert.deepEqual(connectionPromptsForParts([
+    { type: "text", result: { ...result, provider: "github" } },
+    { ...part, isPreliminary: true, result: { ...result, provider: "calendar" } },
+    { ...part, isError: true, result: { ...result, provider: "gmail" } },
+    { ...part, result: { ...result, provider: "unknown" } },
+    part, part,
+    { ...part, result: { connect: { provider: "finances" } } },
+  ]), [getQuickConnectionPrompt("drive"), getQuickConnectionPrompt("finances")]);
+});
+
+test("GitHub and Vercel grants are resolved afresh on resume, not taken from user input", async () => {
+  for (const provider of ["github", "vercel"]) {
+    let connected = false;
+    const read = () => readConnectedAccount(ctx, provider, async (userId) => {
+      assert.equal(userId, "owner");
+      return connected ? { ok: true, token: "fixture" } : { ok: false };
+    }, async (token) => {
+      assert.equal(token, "fixture");
+      return { found: true };
+    });
+    const card = extractConnectionPromptFromToolOutput(await read());
+    assert.equal(card?.provider, provider);
+    assert.equal(card?.authorizeEndpoint, "/api/connections/authorize");
+    connected = true;
+    assert.deepEqual(await read(), { status: "ok", found: true });
+    const guest = { session: { auth: { current: null, initiator: principal } } };
+    const result = await readConnectedAccount(guest, provider, assert.fail, assert.fail);
+    assert.equal(result.status, "not_connected");
+  }
+});
+
+test("Gmail shows a Connect card, resumes reads and distinguishes mailbox ambiguity", async (t) => {
+  t.mock.method(pearlLaneState, "get", () => null);
+  const accounts = await listMail(ctx);
+  const { list_gmail_labels: labels, list_gmail_drafts: drafts } = await gmail(ctx);
+  for (const tool of [accounts, labels, drafts]) {
+    const card = extractConnectionPromptFromToolOutput(await tool.execute({}, ctx));
+    assert.equal(card?.authorizeEndpoint, "/api/mailboxes/authorize");
+  }
+  state.connected = true;
+  assert.equal((await accounts.execute({}, ctx)).mailboxes[0].accountId, "box-1");
+  assert.equal((await labels.execute({ accountId: "box-1" }, ctx)).labels[0].name, "Travel");
+  assert.equal((await drafts.execute({ accountId: "box-1" }, ctx)).drafts[0].id, "draft-1");
+  const ambiguous = await labels.execute({ accountId: "ambiguous" }, ctx);
+  assert.equal(ambiguous.status, "error");
+  assert.equal(extractConnectionPromptFromToolOutput(ambiguous), null);
+});
+
+test("profile corrections preserve the index, request approval and cannot cross identity or ephemeral boundaries", async (t) => {
+  const prior = { VERCEL: process.env.VERCEL, EVE_MEMORY_BLOB_STORE_ID: process.env.EVE_MEMORY_BLOB_STORE_ID };
+  t.after(() => {
+    for (const [key, value] of Object.entries(prior)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.VERCEL = "1";
+  process.env.EVE_MEMORY_BLOB_STORE_ID = "fixture";
+  let intent = { mode: "agent", ephemeral: false };
+  t.mock.method(turnClientIntent, "get", () => intent);
+  const { list_memories: list, update_memory: update } = await profile(ctx);
+  assert.equal((await list.execute({}, ctx)).entries[0].index, 11);
+  assert.equal(await update.approval.request({}), "user-approval");
+  const input = { index: 11, text: "Berkeley" };
+  assert.deepEqual((await update.execute(input, ctx)).entry, input);
+  assert.equal(await profile({ session: { auth: { current: { ...principal, issuer: "other" } } } }), null);
+  assert.equal(await profile({ ...ctx, conversation: { space: { type: "shared" } } }), null);
+  intent = { mode: "plan", ephemeral: false };
+  assert.match((await update.execute(input, ctx)).error, /plan mode/i);
+  intent = { mode: "agent", ephemeral: true };
+  assert.equal(await profile(ctx), null);
+  assert.equal((await update.execute(input, ctx)).status, "error");
+  assert.deepEqual(state.edits, [["email", "owner", { type: "update", ...input }]]);
+});

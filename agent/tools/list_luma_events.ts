@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description: "List upcoming or recent events on the user's connected Luma calendar.",
   inputSchema: z.object({
     after: z

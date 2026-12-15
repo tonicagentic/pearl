@@ -14,11 +14,11 @@ export default defineDynamic(async (ctx) => {
     return null;
   }
 
+  const agentId = readRemoteAgentIdMarker(await ctx.messages());
+  if (!agentId) return null;
   const selection = await ctx.memo(
-    ["connected-agent-instructions", ctx.turn?.id ?? null],
+    ["connected-agent-instructions", principal.principalId, ctx.turn?.id ?? null, agentId],
     async () => {
-      const agentId = readRemoteAgentIdMarker(await ctx.messages());
-      if (!agentId) return null;
       const row = await getConnectedAgentForUser(principal.principalId, agentId);
       if (!row) return null;
       return { id: row.id, label: row.label };

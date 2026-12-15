@@ -1,7 +1,7 @@
 // Opt-in Metro stream diagnostics. Set EXPO_PUBLIC_STREAM_TRACE=1 in
 // mobile/.env.local (dev only) to log timing and lengths — never message text,
 // attachment names, credentials, or event payloads.
-// Covers eve prepareSend turns and quick-path sends (beginStreamTrace("quick")).
+// Per-writer timing keeps a background Job out of the visible chat's samples.
 
 import {
   createStreamTurnTrace,
@@ -34,6 +34,8 @@ function newLiveTrace() {
   return {
     id: ++seq,
     started: now(),
+    firstCommitMs: null as number | null,
+    stages: {} as Partial<Record<"prepared" | "accepted" | "model" | "tool" | "feedback" | "word", number>>,
     arrivals: [] as number[],
     pending: new Map<string, { end: number; at: number }[]>(),
     lengths: new Map<string, number>(),
@@ -46,6 +48,18 @@ const live = new WeakMap<object, ReturnType<typeof newLiveTrace>>();
 
 export function beginLiveTrace(store: object, replay = false) {
   if (__DEV__ && (replay || enabled())) live.set(store, newLiveTrace());
+}
+
+export function traceLiveStage(store: object, stage: keyof ReturnType<typeof newLiveTrace>["stages"]) {
+  const turn = live.get(store);
+  if (!turn || turn.settled || turn.stages[stage] !== undefined) return;
+  turn.stages[stage] = Math.round(now() - turn.started);
+  if (stage === "feedback" || stage === "word") {
+    requestAnimationFrame(() => {
+      if (live.get(store) !== turn) return;
+      log("paint", { id: turn.id, stage, ms: Math.round(now() - turn.started) });
+    });
+  }
 }
 
 export function traceLiveDelta(store: object, part: string, chars: number) {
@@ -88,6 +102,7 @@ export function traceLiveCommit(store: object, part: string | undefined, length:
     count++;
   }
   if (count) {
+    turn.firstCommitMs ??= Math.round(at - turn.started);
     turn.commits++;
     queue.splice(0, count);
     if (!queue.length) turn.pending.delete(key);
@@ -104,8 +119,11 @@ export function finishLiveTrace(store: object) {
     : null;
   const result = {
     id, publishes, boundaries, commits, requests, combined,
+    preparedMs: turn.stages.prepared, acceptedMs: turn.stages.accepted,
+    firstModelMs: turn.stages.model, firstToolMs: turn.stages.tool,
     deltas: arrivals.length, uncommitted: arrivals.length - delays.length,
     firstTextMs: arrivals.length ? Math.round(arrivals[0]! - turn.started) : null,
+    firstCommitMs: turn.firstCommitMs,
     arrivalGapP95Ms: p95(arrivals.slice(1).map((t, i) => t - arrivals[i]!)),
     commitP95Ms: p95(delays),
   };

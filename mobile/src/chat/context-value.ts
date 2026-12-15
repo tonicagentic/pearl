@@ -27,11 +27,6 @@ export type ChatListContextValue = {
     presence: ChatPresence,
     updatedAt?: string,
   ) => void;
-  /** Patch title / updatedAt after a quick-path answer (no presence invent). */
-  readonly patchChatMeta: (
-    chatId: string,
-    meta: { readonly title?: string; readonly updatedAt?: string },
-  ) => void;
   /** Delete a stored chat; opens a new chat when the deleted id is active. */
   readonly deleteChat: (chatId: string) => Promise<void>;
   /** Rename a stored chat and refresh local list / active title. */
@@ -46,6 +41,9 @@ export type ChatListContextValue = {
 export type ActiveChatContextValue = {
   /** The active eve store (one React-mounted store; others may be LRU-retained). */
   readonly store: SessionStore;
+  /** Includes optimistic and temporary messages, but not an idle prewarm. */
+  readonly hasActiveThread: boolean;
+  readonly prewarmOnTyping: (source: SessionStore) => void;
   /**
    * Synchronous active store (ref). Use after `selectChat` / `createChat` when
    * React state may not have flushed yet — e.g. live voice tool handlers.
@@ -118,14 +116,8 @@ export type ActiveChatContextValue = {
   readonly spokenTurns: readonly SpokenTurn[];
   /** Persist a live call without starting a Pearl turn. */
   readonly saveSpokenTurns: (turns: readonly LiveSpokenDraft[]) => Promise<void>;
-  /** Session-free quick-path turns until eve imports them on escalate. */
+  /** Read-only legacy transcript. Hide individual rows only after import. */
   readonly quickTurns: readonly SpokenTurn[];
-  readonly setQuickTurns: (turns: readonly SpokenTurn[]) => void;
-  /** Attach a newly created quick-path chatId to the active store without refetching. */
-  readonly bindQuickChat: (
-    chatId: string,
-    meta?: { readonly title?: string; readonly updatedAt?: string },
-  ) => void;
 };
 
 export type ActiveChatActionsValue = Pick<
@@ -147,8 +139,6 @@ export type ActiveChatActionsValue = Pick<
   | "newChat"
   | "startNewChatWithMessage"
   | "saveSpokenTurns"
-  | "setQuickTurns"
-  | "bindQuickChat"
 >;
 
 export type ChatsContextValue = ChatListContextValue & ActiveChatContextValue;

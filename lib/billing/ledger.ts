@@ -6,8 +6,6 @@ import {
   getBillingAccount,
   getUserBillingFlags,
   resolvePeriod,
-  sumReservedCents,
-  sumSpentCents,
 } from "@/lib/billing/accounts";
 import {
   DEFAULT_TURN_RESERVATION_CENTS,
@@ -165,11 +163,12 @@ export async function reserveSpend(input: {
   readonly cents: number;
   readonly reason: string;
   readonly ttlMs?: number;
+  readonly turn?: { sessionId: string; turnId: string; reservationId: string };
 }): Promise<
   | { readonly ok: true; readonly reservationId: string }
   | { readonly ok: false; readonly reason: BillingBlockReason }
 > {
-  const access = await getBillingAccess(input.userId);
+  const access = await getBillingAccess(input.userId, input.turn);
   if (!access.enabled || access.exempt) {
     // Billing off or free pass: no reservation needed.
     return { ok: true, reservationId: "noop" };
@@ -188,27 +187,19 @@ export async function reserveSpend(input: {
   // chats cannot both clear a near-cap check.
 
   const cents = Math.max(0, Math.round(input.cents));
-  const spent = await sumSpentCents(input.userId, access.periodStart);
-  const reserved = await sumReservedCents(input.userId, access.periodStart);
-  if (spent + reserved + cents > access.usageCapCents) {
+  const id = input.turn?.reservationId ?? randomUUID();
+  const result = await db.execute<{ allowed: boolean }>(sql`
+    select reserve_pearl_spend(
+      ${input.userId}, ${id}, ${access.periodStart.toISOString()}::timestamp,
+      ${cents}, ${access.usageCapCents}, ${input.reason}, ${input.ttlMs ?? 15 * 60 * 1000}
+    ) as allowed
+  `);
+  if (!result.rows[0]?.allowed) {
     return {
       ok: false,
       reason: access.trial ? "trial_cap_reached" : "cap_reached",
     };
   }
-
-  const id = randomUUID();
-  const now = new Date();
-  const ttlMs = input.ttlMs ?? 15 * 60 * 1000;
-  await db.insert(usageReservation).values({
-    id,
-    userId: input.userId,
-    periodStart: access.periodStart,
-    cents,
-    reason: input.reason,
-    createdAt: now,
-    expiresAt: new Date(now.getTime() + ttlMs),
-  });
 
   return { ok: true, reservationId: id };
 }
@@ -231,21 +222,16 @@ export async function assertCanSpend(input: {
   readonly userId: string;
   readonly cents?: number;
   readonly reason: string;
+  readonly turn?: { sessionId: string; turnId: string; reservationId: string };
 }): Promise<
   | { readonly ok: true; readonly reservationId: string }
   | { readonly ok: false; readonly reason: BillingBlockReason }
 > {
-  const access = await getBillingAccess(input.userId);
-  if (!access.enabled || access.exempt) {
-    return { ok: true, reservationId: "noop" };
-  }
-  if (!access.allowed && access.reason) {
-    return { ok: false, reason: access.reason };
-  }
   return reserveSpend({
     userId: input.userId,
     cents: input.cents ?? DEFAULT_TURN_RESERVATION_CENTS,
     reason: input.reason,
+    turn: input.turn,
   });
 }
 

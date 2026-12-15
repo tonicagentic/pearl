@@ -56,13 +56,23 @@ export const db = new Proxy({} as NeonHttpDatabase<typeof fullSchema>, {
   },
 });
 
-export async function isDatabaseSchemaReady() {
+let schemaProbe: { url: string; expires: number; ready: Promise<boolean> } | undefined;
+
+// Route handlers and eve hooks don't share React's render cache. Coalesce
+// concurrent readiness probes, and briefly reuse only successful schema
+// checks. This never caches viewer, ownership, allowance or usage data.
+export async function isDatabaseSchemaReady(): Promise<boolean> {
   const url = process.env.DATABASE_URL?.trim();
+  if (!url) return false;
+  if (schemaProbe && schemaProbe.url === url && schemaProbe.expires > Date.now()) return schemaProbe.ready;
+  const probe = { url, expires: Date.now() + 30_000, ready: checkSchema(url) };
+  schemaProbe = probe;
+  const ready = await probe.ready;
+  if (!ready && schemaProbe === probe) schemaProbe = undefined;
+  return ready;
+}
 
-  if (!url) {
-    return false;
-  }
-
+async function checkSchema(url: string): Promise<boolean> {
   const readinessQuery = `
       select
         to_regclass('public.account') is not null as account_ready,

@@ -14,6 +14,7 @@ import { CapabilityInputError } from "@/lib/capabilities/validation";
  * `ctx.session.auth.current`.
  */
 export default defineTool({
+  deferred: true,
   approval: once(),
   description:
     "Save a capability — something the user can sell as a skill, product, or " +

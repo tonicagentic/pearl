@@ -8,6 +8,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
  * Search Slack messages the signed-in user can access via Vercel Connect.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Search Slack messages the user can access. Requires the Slack connection. " +
     "Use for finding threads or recent mentions — not for posting.",

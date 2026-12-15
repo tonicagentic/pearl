@@ -7,9 +7,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * proactive Monitors) via the Vercel Marketplace Parallel integration, then
  * pull only those keys into `.env.local`.
  *
- * Note: General `web_search` runs through Vercel AI Gateway via
- * `gateway.tools.parallelSearch({ mode: "fast", maxResults: 8 })` and needs no
- * separate API key (`VERCEL_OIDC_TOKEN` authenticates it automatically).
+ * General `web_search` is separate: eve uses Exa via AI Gateway.
  */
 
 const PARALLEL_API_BASE =
@@ -50,6 +48,7 @@ async function parallelRequest<T>(
     readonly method: "GET" | "POST" | "DELETE";
     readonly body?: Record<string, unknown>;
     readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
   },
 ): Promise<T> {
   const apiKey = parallelApiKey();
@@ -72,7 +71,9 @@ async function parallelRequest<T>(
         accept: "application/json",
       },
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
-      signal: controller.signal,
+      signal: options.signal
+        ? AbortSignal.any([controller.signal, options.signal])
+        : controller.signal,
     });
     const text = await response.text();
     const parsed = text
@@ -114,8 +115,10 @@ export type ParallelShoppingResult = {
 
 export async function searchParallelShopping(
   input: ParallelShoppingSearchInput,
+  signal?: AbortSignal,
 ): Promise<ParallelShoppingResult> {
   return parallelRequest<ParallelShoppingResult>("/v1/shopping/search", {
+    signal,
     method: "POST",
     body: {
       query: input.query,
@@ -157,8 +160,10 @@ export type ParallelFlightsResult = {
 
 export async function searchParallelFlights(
   input: ParallelFlightsSearchInput,
+  signal?: AbortSignal,
 ): Promise<ParallelFlightsResult> {
   return parallelRequest<ParallelFlightsResult>("/v1/flights/search", {
+    signal,
     method: "POST",
     body: {
       origin: input.origin.trim().toUpperCase(),
@@ -195,8 +200,10 @@ export type ParallelPlacesResult = {
 
 export async function searchParallelPlaces(
   input: ParallelPlacesSearchInput,
+  signal?: AbortSignal,
 ): Promise<ParallelPlacesResult> {
   return parallelRequest<ParallelPlacesResult>("/v1/places/search", {
+    signal,
     method: "POST",
     body: {
       query: input.query,
@@ -232,8 +239,10 @@ export type ParallelHotelsResult = {
 
 export async function searchParallelHotels(
   input: ParallelHotelsSearchInput,
+  signal?: AbortSignal,
 ): Promise<ParallelHotelsResult> {
   return parallelRequest<ParallelHotelsResult>("/v1/hotels/search", {
+    signal,
     method: "POST",
     body: {
       destination: input.destination,

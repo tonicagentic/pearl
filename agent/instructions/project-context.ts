@@ -1,19 +1,25 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { planMirrorPath } from "@/agent/lib/plan-mirror";
-import { listProjectGoals } from "@/lib/db/project-goals";
-import { getProject } from "@/lib/db/projects";
-import { listProjectLinks } from "@/lib/db/project-links";
-import type { Project } from "@/lib/db/schema";
-import { listProjectPins } from "@/lib/db/workbench-pins";
-import { listProjectFiles } from "@/lib/project-files";
+import { db } from "@/lib/db/client";
+import {
+  project,
+  projectArtifact,
+  projectGoal,
+  projectLink,
+  projectPin,
+  workbenchPin,
+  type Project,
+} from "@/lib/db/schema";
 import {
   extractProjectMentions,
   resolveTurnProjectId,
 } from "@/lib/chat/project-mentions";
 
-import { latestUserText } from "../model-router.ts";
-import { requirePrincipalUser } from "../lib/principal.ts";
+import { latestUserTextFromMessages } from "../lib/lane-tools.ts";
+import { principalUserId } from "../lib/principal.ts";
+import { indexLines } from "./lib/brief.ts";
 import {
   syncTurnClientIntent,
   turnClientIntent,
@@ -26,34 +32,75 @@ import {
 // Bodies stay out of the prompt — use read_project_file / list_goals when a
 // specific document or full goal notes are needed.
 
+type BriefProject = Pick<
+  Project,
+  "id" | "name" | "instructions" | "status" | "priority" | "startDate" | "targetDate"
+>;
+
 type ProjectBriefBundle = {
-  readonly owned: Project;
+  readonly owned: BriefProject;
   readonly fileLines: readonly string[];
   readonly linkLines: readonly string[];
   readonly repoLines: readonly string[];
   readonly goalLines: readonly string[];
 };
 
+const CAP = 6;
+
 async function loadProjectBrief(
   userId: string,
-  owned: Project,
+  owned: BriefProject,
 ): Promise<ProjectBriefBundle> {
+  // Already verified against project.userId. Keep the owner predicate on
+  // each index too, without re-fetching the same project four more times.
   const [files, pins, links, goals] = await Promise.all([
-    listProjectFiles(userId, owned.id),
-    listProjectPins(userId, owned.id),
-    listProjectLinks(userId, owned.id),
-    listProjectGoals(userId, owned.id),
+    db.select({
+      id: projectArtifact.id,
+      pathname: projectArtifact.pathname,
+      title: projectArtifact.title,
+    })
+      .from(projectArtifact)
+      .where(and(eq(projectArtifact.projectId, owned.id), eq(projectArtifact.userId, userId)))
+      .orderBy(asc(projectArtifact.sortOrder), asc(projectArtifact.createdAt))
+      .limit(CAP + 1),
+    db.select({
+      id: workbenchPin.id,
+      owner: workbenchPin.owner,
+      name: workbenchPin.name,
+      vercelProjectId: workbenchPin.vercelProjectId,
+      expoProjectId: workbenchPin.expoProjectId,
+    })
+      .from(projectPin)
+      .innerJoin(workbenchPin, eq(projectPin.pinId, workbenchPin.id))
+      .where(and(eq(projectPin.projectId, owned.id), eq(workbenchPin.userId, userId)))
+      .orderBy(asc(projectPin.sortOrder), asc(workbenchPin.owner), asc(workbenchPin.name))
+      .limit(CAP + 1),
+    db.select({ id: projectLink.id, title: projectLink.title, url: projectLink.url })
+      .from(projectLink)
+      .where(and(eq(projectLink.projectId, owned.id), eq(projectLink.userId, userId)))
+      .orderBy(asc(projectLink.sortOrder), asc(projectLink.createdAt))
+      .limit(CAP + 1),
+    db.select({
+      id: projectGoal.id,
+      title: projectGoal.title,
+      targetDate: projectGoal.targetDate,
+    })
+      .from(projectGoal)
+      .where(
+        and(
+          eq(projectGoal.projectId, owned.id),
+          eq(projectGoal.userId, userId),
+          eq(projectGoal.status, "active"),
+        ),
+      )
+      .orderBy(asc(projectGoal.targetDate), asc(projectGoal.updatedAt))
+      .limit(CAP + 1),
   ]);
 
-  const planFiles = files.filter((row) =>
-    row.pathname.includes(`docs/plans/${owned.id}/`),
-  );
-  const listed = planFiles.length > 0 ? planFiles : files;
-
   const fileLines =
-    listed.length === 0
+    files.length === 0
       ? ["(no project files yet)"]
-      : listed.map((row) => {
+      : files.map((row) => {
           const base = row.pathname.split("/").pop() ?? row.title;
           const slug = base.replace(/\.md$/i, "");
           const path = row.pathname.includes(`docs/plans/${owned.id}/`)
@@ -79,19 +126,28 @@ async function loadProjectBrief(
           const expo = pin.expoProjectId
             ? `, expoProjectId: ${pin.expoProjectId}`
             : "";
-          return `- ${pin.fullName} (pin id: ${pin.id}${vercel}${expo})`;
+          return `- ${pin.owner}/${pin.name} (pin id: ${pin.id}${vercel}${expo})`;
         });
 
-  const activeGoals = goals.filter((goal) => goal.status === "active");
   const goalLines =
-    activeGoals.length === 0
+    goals.length === 0
       ? ["(no active goals)"]
-      : activeGoals.map((goal) => {
+      : goals.map((goal) => {
           const date = goal.targetDate ? `, target: ${goal.targetDate}` : "";
           return `- ${goal.title} (id: ${goal.id}${date})`;
         });
 
-  return { owned, fileLines, linkLines, repoLines, goalLines };
+  return {
+    owned,
+    fileLines: indexLines(fileLines, CAP, "More files: list_project_files."),
+    linkLines: indexLines(
+      linkLines, CAP, "Additional links omitted; ask before assuming a URL.", 3_000,
+    ),
+    repoLines: indexLines(
+      repoLines, CAP, "More linked repos; clarify the target if needed.",
+    ),
+    goalLines: indexLines(goalLines, CAP, "More active goals: list_goals."),
+  };
 }
 
 function formatActiveBrief(bundle: ProjectBriefBundle): string {
@@ -173,48 +229,38 @@ function formatReferencedBrief(bundle: ProjectBriefBundle): string {
   ].join("\n");
 }
 
-export default defineDynamic(async (ctx) => {
-  const messages = await ctx.messages();
-  const intent = syncTurnClientIntent(messages);
-
-  const auth = await requirePrincipalUser(ctx.session.auth.current);
-  if ("error" in auth) return null;
-  const { userId } = auth;
-
-  const userText = latestUserText(messages);
-  const mentions = extractProjectMentions(userText, 5);
-  const verified: { id: string; label: string; owned: Project }[] = [];
-  for (const mention of mentions) {
-    const owned = await getProject(userId, mention.id);
-    if (!owned) continue;
-    verified.push({ id: owned.id, label: mention.label, owned });
-  }
-
-  const resolvedProjectId = resolveTurnProjectId({
-    chatProjectId: intent.projectId,
+async function projectBrief(
+  userId: string,
+  chatProjectId: string | null,
+  mentions: string[],
+) {
+  const ids = chatProjectId ? [chatProjectId, ...mentions] : mentions;
+  const rows = await db
+    .select({
+      id: project.id,
+      name: project.name,
+      instructions: project.instructions,
+      status: project.status,
+      priority: project.priority,
+      startDate: project.startDate,
+      targetDate: project.targetDate,
+    })
+    .from(project)
+    .where(and(eq(project.userId, userId), inArray(project.id, ids)))
+    .limit(ids.length);
+  const verified = mentions.flatMap((id) => rows.filter((row) => row.id === id));
+  const activeId = resolveTurnProjectId({
+    chatProjectId,
     verifiedMentionIds: verified.map((row) => row.id),
   });
-
-  if (resolvedProjectId && resolvedProjectId !== intent.projectId) {
-    turnClientIntent.update((current) => ({
-      ...current,
-      projectId: resolvedProjectId,
-    }));
-  }
-
-  const activeId = resolvedProjectId;
-  const activeOwned = activeId
-    ? verified.find((row) => row.id === activeId)?.owned ??
-      (await getProject(userId, activeId))
-    : null;
-
+  const activeOwned = rows.find((row) => row.id === activeId);
   const referenced = verified.filter((row) => row.id !== activeId);
 
   if (!activeOwned && referenced.length === 0) return null;
 
   const sections: string[] = [];
   sections.push(
-    "Project mentions in the user message look like `:project[Name]{name=<id>}`.",
+    "Project indexes at turn start; prefer newer tool results. Mentions look like `:project[Name]{name=<id>}`.",
   );
   sections.push("");
 
@@ -237,17 +283,34 @@ export default defineDynamic(async (ctx) => {
       "",
     );
     for (const row of referenced) {
-      const brief = await loadProjectBrief(userId, row.owned);
+      const brief = await loadProjectBrief(userId, row);
       sections.push(formatReferencedBrief(brief));
       sections.push("");
     }
   }
 
-  const content = sections.join("\n").trim();
-  if (!content) return null;
+  return { activeId: activeOwned?.id ?? null, content: sections.join("\n").trim() };
+}
 
-  return defineInstructions({
-    content,
-    role: "system",
-  });
+export default defineDynamic(async (ctx) => {
+  const messages = await ctx.messages();
+  const intent = syncTurnClientIntent(messages);
+  const userId = principalUserId(ctx.session.auth.current);
+  if (!userId) return null;
+  const mentions = extractProjectMentions(
+    latestUserTextFromMessages(messages), 5,
+  ).map((row) => row.id);
+  if (!intent.projectId && !mentions.length) return null;
+
+  // Cache only JSON, not the timestamp-bearing ORM rows. Steering can
+  // change the target within a turn, even when message count stays fixed.
+  const brief = await ctx.memo(
+    ["project-brief", userId, ctx.turn?.id ?? null, intent.projectId, mentions],
+    () => projectBrief(userId, intent.projectId, mentions),
+  );
+  if (!brief) return null;
+  if (brief.activeId !== intent.projectId) {
+    turnClientIntent.update((current) => ({ ...current, projectId: brief.activeId }));
+  }
+  return defineInstructions({ content: brief.content, role: "system" });
 });

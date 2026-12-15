@@ -1,5 +1,5 @@
 import { defineDynamic, defineTool } from "eve/tools";
-import { gatedToolExport } from "#lib/gated-tool.js";
+import { connectedToolExport, gmailConnectionFailure } from "../lib/connected-tools.ts";
 import { always } from "eve/tools/approval";
 import { z } from "zod";
 
@@ -77,11 +77,7 @@ const tool = defineTool({
 
     const principal = ctx.session.auth.current;
     if (!isBetterAuthUserPrincipal(principal) || !principal?.principalId) {
-      return {
-        status: "error",
-        error:
-          "Sign in with a personal account and connect Gmail in Settings to send email.",
-      };
+      return gmailConnectionFailure("Sign in with a personal account and connect Gmail in Settings to send email.");
     }
 
     let token: string;
@@ -94,13 +90,9 @@ const tool = defineTool({
       token = resolved.token;
       fromLabel = resolved.mailbox.emailLabel;
     } catch (cause) {
-      return {
-        status: "error",
-        error:
-          cause instanceof Error
-            ? `${cause.message} If Gmail was connected before sending was added, reconnect it in Settings → Email to grant compose access.`
-            : "Gmail token unavailable.",
-      };
+      return gmailConnectionFailure(
+        cause instanceof Error ? cause.message : "Reconnect Gmail in Settings → Email to grant compose access.",
+      );
     }
 
     return executeGmailSend(principal.principalId, input, {
@@ -147,4 +139,4 @@ const tool = defineTool({
   },
 });
 
-export default defineDynamic(gatedToolExport("gmail", tool));
+export default defineDynamic(connectedToolExport("gmail", tool));

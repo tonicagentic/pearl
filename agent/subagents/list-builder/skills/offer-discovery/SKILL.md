@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user needs to define or sharpen what they sell — an offer, service, or product — before choosing a market, pricing, or outreach. Triggers on "what should I sell", "package this", "define my offer", "what's my pitch".
 ---
 

@@ -852,10 +852,10 @@ function projectUserMessage(
       return text ? [{ type: "text" as const, text }] : [];
     }),
     ...(attachments.length ? { attachments } : {}),
-    ...(live
+    ...(message.metadata?.historyId
       ? {
           metadata: {
-            modality: "voice" as const,
+            ...(live ? { modality: "voice" as const } : {}),
             custom: { historyId: message.metadata?.historyId },
           },
         }
@@ -863,110 +863,47 @@ function projectUserMessage(
   };
 }
 
-/** Spoken lines not yet present as imported eve messages. */
-export function spokenTurnsPendingImport(
-  spoken: readonly SpokenTurn[],
+/** Read-only transcript lines, never replaying historical actions. */
+export function historyPendingImport(
+  turns: readonly SpokenTurn[],
   messages: readonly EveMessage[],
 ): SpokenTurn[] {
+  if (!turns.length) return [];
   const imported = new Set(
     messages
       .map((message) => message.metadata?.historyId)
       .filter((id): id is string => typeof id === "string"),
   );
-  return spoken.filter((turn) => !imported.has(turn.id));
+  return turns.filter((turn) => {
+    if (imported.has(turn.id)) return false;
+    imported.add(turn.id);
+    return true;
+  });
 }
 
-/** Overlay live turns onto the thread until eve imports them. */
-export function appendSpokenTurnMessages(
+const historyDates = new WeakMap<SpokenTurn, Date>();
+
+/** Keep unimported history ahead of optimistic submissions and live replies. */
+export function overlayHistory(
   projected: readonly ThreadMessageLike[],
-  spoken: readonly SpokenTurn[],
+  turns: readonly SpokenTurn[],
+  index: number,
 ): ThreadMessageLike[] {
-  // Keep the projected array identity when there is nothing to overlay so
-  // assistant-ui's external-store equality can skip a full thread resync.
-  if (spoken.length === 0) return projected as ThreadMessageLike[];
-  const overlay: ThreadMessageLike[] = spoken.map((turn) => ({
-    role: turn.role === "assistant" ? ("assistant" as const) : ("user" as const),
-    createdAt: new Date(),
-    content: [{ type: "text" as const, text: turn.text }],
-    metadata: {
-      modality: "voice" as const,
-      custom: { historyId: turn.id },
-    },
-  }));
-  return [...projected, ...overlay];
-}
-
-const quickTurnCreatedAt = new Map<string, Date>();
-
-function stableQuickTurnCreatedAt(id: string): Date {
-  const existing = quickTurnCreatedAt.get(id);
-  if (existing) return existing;
-  if (quickTurnCreatedAt.size > 500) {
-    const oldest = quickTurnCreatedAt.keys().next().value;
-    if (oldest !== undefined) quickTurnCreatedAt.delete(oldest);
-  }
-  const now = new Date();
-  quickTurnCreatedAt.set(id, now);
-  return now;
-}
-
-/** Overlay session-free quick-path turns until eve imports them. */
-export function appendQuickTurnMessages(
-  projected: readonly ThreadMessageLike[],
-  quick: readonly { readonly id: string; readonly role: "user" | "assistant"; readonly text: string }[],
-  streamingText = "",
-  statusLabel = "",
-  /**
-   * When streaming with no text/tool status yet, show this waiting row
-   * (Thinking… / Still connecting…). Omit to hide the pre-byte row.
-   */
-  waitingLabel = "",
-): ThreadMessageLike[] {
-  if (
-    quick.length === 0 &&
-    !streamingText &&
-    !statusLabel &&
-    !waitingLabel
-  ) {
-    return projected as ThreadMessageLike[];
-  }
-  const overlay: ThreadMessageLike[] = quick.map((turn) => ({
-    role: turn.role === "assistant" ? ("assistant" as const) : ("user" as const),
-    createdAt: stableQuickTurnCreatedAt(turn.id),
-    content: [{ type: "text" as const, text: turn.text }],
-    metadata: {
-      custom: { historyId: turn.id, quickPath: true },
-    },
-  }));
-  if (streamingText) {
-    overlay.push({
-      role: "assistant",
-      content: [{ type: "text" as const, text: streamingText }],
-      status: { type: "running" },
+  if (!turns.length) return projected as ThreadMessageLike[];
+  const overlay = turns.map((turn): ThreadMessageLike => {
+    const createdAt = historyDates.get(turn) ?? new Date();
+    historyDates.set(turn, createdAt);
+    return {
+      role: turn.role,
+      createdAt,
+      content: [{ type: "text", text: turn.text }],
       metadata: {
-        custom: { quickPath: true, streaming: true },
+        ...(isLiveHistoryId(turn.id) ? { modality: "voice" as const } : {}),
+        custom: { historyId: turn.id },
       },
-    });
-  } else if (statusLabel) {
-    overlay.push({
-      role: "assistant",
-      content: [{ type: "text" as const, text: statusLabel }],
-      status: { type: "running" },
-      metadata: {
-        custom: { quickPath: true, streaming: true, toolStatus: true },
-      },
-    });
-  } else if (waitingLabel) {
-    overlay.push({
-      role: "assistant",
-      content: [{ type: "text" as const, text: waitingLabel }],
-      status: { type: "running" },
-      metadata: {
-        custom: { quickPath: true, streaming: true, waiting: true },
-      },
-    });
-  }
-  return [...projected, ...overlay];
+    };
+  });
+  return [...projected.slice(0, index), ...overlay, ...projected.slice(index)];
 }
 
 // Omit the message id: eve replaces the optimistic user id on acceptance, and

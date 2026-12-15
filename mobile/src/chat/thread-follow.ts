@@ -127,8 +127,7 @@ export function turnRunwayHeight({
 /**
  * True when a newly mounted user bubble belongs to an active live send —
  * including when the pending assistant placeholder mounted in the same React
- * batch (`index === messageCount - 2`), which happens on both quick-path and
- * eve sends.
+ * batch (`index === messageCount - 2`).
  */
 export function isLiveTrailingUserMessage({
   role,

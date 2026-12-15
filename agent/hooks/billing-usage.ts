@@ -3,6 +3,7 @@ import { call, runs } from "eve/events";
 
 import { isBillingActive } from "@/lib/billing/accounts";
 import { recordUsage } from "@/lib/billing/ledger";
+import { usageKey } from "@/lib/billing/eve-usage";
 import {
   exaSearchMicros,
   microsToUsd,
@@ -32,7 +33,7 @@ export default defineHook({
 
         const settled = call(ctx.view, event.data.callId);
         const name = settled?.name;
-        if (name !== "web_search") {
+        if (name !== "web_search" || event.data.outcome !== "completed") {
           return;
         }
 
@@ -73,11 +74,12 @@ export default defineHook({
             : exaSearchMicros({ type: searchType, numResults });
 
         await recordUsage({
-          idempotencyKey: `web_search:${event.data.callId}`,
+          idempotencyKey: `web_search:${ctx.session.id}:${event.data.callId}`,
           userId: principalId,
           source: "web_search",
           costMicros: micros,
           metadata: {
+            sessionId: ctx.session.id,
             callId: event.data.callId,
             provider: "exa",
             searchType,
@@ -127,15 +129,8 @@ export default defineHook({
           };
         };
 
-        // Parent rollups of delegated spend: kind "delegated-late" or an
-        // owner.callId without a fresh run. Bill only per-run records.
-        if (data.kind === "delegated-late") {
-          return;
-        }
-        if (data.owner?.callId && !data.owner?.runId) {
-          // Aggregated child spend attributed back to a tool call.
-          return;
-        }
+        const idempotencyKey = usageKey(ctx.session.id, ctx.position, data);
+        if (!idempotencyKey) return;
 
         // Current eve nests tokens under `data.usage`; accept a flat payload
         // too in case an older/compat emitter still inlines the fields.
@@ -157,7 +152,7 @@ export default defineHook({
           costUsd: reportedUsd,
           inputTokens: usage.inputTokens ?? null,
           kind: data.kind ?? null,
-          modelId: joinedModelId,
+          modelId: joinedModelId?.replace(/^gateway\//, "") ?? null,
           outputTokens: usage.outputTokens ?? null,
         });
         const costUsd = recorded.costUsd ?? 0;
@@ -165,22 +160,21 @@ export default defineHook({
           return;
         }
 
-        const runKey =
-          data.owner?.runId ??
-          `${ctx.session.id}:${event.type}:${ctx.position.line}:${ctx.position.index}`;
-
         await recordUsage({
-          idempotencyKey: `model:${runKey}`,
+          idempotencyKey,
           userId: principalId,
           source: "model",
           costUsd,
           metadata: {
+            runId,
             modelId: recorded.modelId,
             inputTokens: usage.inputTokens ?? null,
             outputTokens: usage.outputTokens ?? null,
             cacheReadTokens: usage.cacheReadTokens ?? null,
             cacheWriteTokens: usage.cacheWriteTokens ?? null,
             sessionId: ctx.session.id,
+            // eve emits compaction as kind=model with a context change scope.
+            changeId: event.scope?.changeId,
             kind: data.kind ?? null,
             costUsd,
           },

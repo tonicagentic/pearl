@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { getQuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 
 import { getMonthSpendSummary } from "@/lib/finance/spend-summary";
 import { currentYearMonth } from "@/lib/finance/money";
@@ -11,6 +12,7 @@ import {
 
 /** Month spend rollup from Pearl Finances (Plaid ledger) — read-only. */
 export default defineTool({
+  deferred: true,
   description:
     "Summarize the user's lifestyle spend for a calendar month from Pearl " +
     "Finances. Posted USD lifestyle spend net of credits, excluding pending, " +
@@ -109,6 +111,7 @@ export default defineTool({
     if (result.data.needsConnect) {
       return {
         status: "needs_connect" as const,
+        connect: getQuickConnectionPrompt("finances"),
         error: "No finance accounts found. Connect a bank in Settings → Money → Bank feeds (/settings/money/bank-feeds). Do not invent totals.",
       };
     }

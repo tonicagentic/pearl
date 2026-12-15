@@ -38,10 +38,7 @@ import {
   type ProjectEntryFrom,
 } from "@/src/overview-ui";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
-import {
-  chatChromeActionVisibility,
-  type ChatLane,
-} from "@/src/chat/chat-lane";
+import { chatChromeActionVisibility } from "@/src/chat/chat-presentation";
 import { useWorkspace } from "@/src/workspace-context";
 import { useChatList } from "@/src/chat-context";
 import type { ActiveChatContextValue } from "@/src/chat-context";
@@ -51,7 +48,7 @@ const COMPUTER_TOOLBAR_ICON: ImageSourcePropType = require("../../assets/compute
 
 export type UseChatScreenChromeInput = {
   readonly embedded: boolean;
-  readonly lane: ChatLane;
+  readonly isJob: boolean;
   readonly chromeRevealed: boolean;
   readonly returnProjectId: string | null;
   readonly returnEntryFrom: ProjectEntryFrom | undefined;
@@ -96,7 +93,7 @@ export type UseChatScreenChromeResult = {
 
 export function useChatScreenChrome({
   embedded,
-  lane,
+  isJob,
   chromeRevealed,
   returnProjectId,
   returnEntryFrom,
@@ -426,7 +423,7 @@ export function useChatScreenChrome({
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     const { hideHistory, hideNewChat, hideComputer, hideComputerSpacer } =
       chatChromeActionVisibility({
-        lane,
+        isJob,
         activeChatId,
         activeProjectId,
         historyOpen,
@@ -467,7 +464,7 @@ export function useChatScreenChrome({
     activeProjectId,
     computerOpen,
     historyOpen,
-    lane,
+    isJob,
     openCompose,
     openHistory,
     returnProjectId,

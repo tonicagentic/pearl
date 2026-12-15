@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Search recent messages in the user's connected iCloud Mail inbox (read-only IMAP).",
   inputSchema: z.object({

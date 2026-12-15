@@ -83,20 +83,6 @@ export function shouldKeepBackgroundSubscription(input: {
   return input.status === "busy" || input.pendingMessage;
 }
 
-/**
- * Keep an unsent draft only when history has not yet seen delivery.consumed.
- * A consumed send must not be retried into history.
- */
-export function shouldKeepPendingDraft(input: {
-  readonly pendingMessage: string | null | undefined;
-  readonly hasHistory: boolean;
-  readonly hasConsumed: boolean;
-}): string | null {
-  if (!input.pendingMessage) return null;
-  if (!input.hasHistory || !input.hasConsumed) return input.pendingMessage;
-  return null;
-}
-
 /** Fold held deltas into partId → text for seeding the live overlay. */
 export function collapseHeldDeltas(
   held: readonly HeldDelta[],

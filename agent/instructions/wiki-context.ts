@@ -1,57 +1,49 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
+import { and, desc, eq, isNull } from "drizzle-orm";
 
-import { listWikiPages } from "@/lib/db/wiki";
-import { wikiMasterKeyConfigured } from "@/lib/crypto/wiki";
+import { db } from "@/lib/db/client";
+import { user, wikiPage } from "@/lib/db/schema";
+import { getOrCreateWikiDataKey } from "@/lib/db/wiki";
+import { decryptWikiField, wikiMasterKeyConfigured } from "@/lib/crypto/wiki";
 
-import { requirePrincipalUser } from "../lib/principal.ts";
+import { latestUserTextFromMessages } from "../lib/lane-tools.ts";
+import { principalUserId } from "../lib/principal.ts";
+import { briefTopics, indexLines } from "./lib/brief.ts";
 
-const OUTLINE_CAP = 40;
+const OUTLINE_CAP = 8;
 
-/**
- * When the user has Wiki pages, inject a short outline so the agent knows
- * documentation exists. Bodies stay behind read_wiki_page / search_wiki.
- */
-export default defineDynamic(async (ctx) => {
-  if (!wikiMasterKeyConfigured()) {
-    return null;
-  }
-
-  const auth = await requirePrincipalUser(ctx.session.auth.current);
-  if ("error" in auth) {
-    return null;
-  }
-
-  const pages = await ctx.memo("wiki-outline", () =>
-    listWikiPages(auth.userId).catch(() => []),
+async function recentTitles(userId: string) {
+  // Match listWikiPages' signed-in, live-page scope, but never fetch bodies
+  // or decrypt a whole tree to build a small index.
+  const rows = await db
+    .select({ id: wikiPage.id, title: wikiPage.titleCiphertext })
+    .from(wikiPage)
+    .innerJoin(user, eq(user.id, wikiPage.userId))
+    .where(and(eq(user.id, userId), eq(user.isAnonymous, false), isNull(wikiPage.deletedAt)))
+    .orderBy(desc(wikiPage.updatedAt))
+    .limit(OUTLINE_CAP + 1);
+  if (!rows.length) return [];
+  const key = await getOrCreateWikiDataKey(userId);
+  return indexLines(
+    rows.map((row) => `- ${decryptWikiField(row.title, key)} (id: ${row.id})`),
+    OUTLINE_CAP, "More pages: list_wiki_pages.",
   );
+}
 
-  if (pages.length === 0) {
-    return null;
-  }
-
-  const listed = pages.slice(0, OUTLINE_CAP);
-  const lines = listed.map((page) => {
-    const nest = page.parentId ? "  (nested)" : "";
-    return `- ${page.title}${nest} (id: ${page.id})`;
-  });
-  const more =
-    pages.length > OUTLINE_CAP
-      ? `\n…and ${pages.length - OUTLINE_CAP} more (use list_wiki_pages).`
-      : "";
-
+export default defineDynamic(async (ctx) => {
+  const userId = principalUserId(ctx.session.auth.current);
+  if (!userId || !wikiMasterKeyConfigured()) return null;
+  if (!briefTopics(latestUserTextFromMessages(await ctx.messages())).wiki) return null;
+  const lines = await ctx.memo(
+    ["wiki-outline", userId, ctx.turn?.id ?? null],
+    () => recentTitles(userId).catch(() => []),
+  );
+  if (!lines.length) return null;
   return defineInstructions({
     role: "system",
     content: [
-      "Wiki: the user's durable documentation for how their life and systems",
-      "are set up (configs, procedures, accounts of record). Prefer the Wiki",
-      "over guessing. Use search_wiki / read_wiki_page for bodies;",
-      "write_wiki_page only when they ask.",
-      "",
-      "Outline:",
+      "Recent Wiki titles (turn start; search_wiki / read_wiki_page for details):",
       ...lines,
-      more,
-    ]
-      .filter(Boolean)
-      .join("\n"),
+    ].join("\n"),
   });
 });

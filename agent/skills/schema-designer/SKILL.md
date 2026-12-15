@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when a term is doing load-bearing work in software, a claim, a policy, or a distinction — look up or design a precise concept schema so the wording stays unambiguous.
 ---
 

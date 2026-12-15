@@ -13,6 +13,7 @@ import {
 import pearlAutomations from "../schedules/pearl-automations.ts";
 
 export default defineTool({
+  deferred: true,
   description:
     "Enable or pause a Pearl automation schedule. Call list_pearl_automations " +
     "first to get the automation id. Requires user approval in chat.",

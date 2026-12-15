@@ -10,6 +10,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Create a new draft (and optionally schedule it) in the user's Typefully account. Always asks for user approval first.",
   inputSchema: z.object({

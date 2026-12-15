@@ -66,34 +66,18 @@ describe("prepare-send", () => {
     ).toBeUndefined();
   });
 
-  it("enrichPrepareSendPayload attaches clientContext and rejects limits", async () => {
-    const ok = await enrichPrepareSendPayload(
-      { message: "hello" },
+  it("enriches the submitted context without dropping queue policy or pinned models", () => {
+    const ok = enrichPrepareSendPayload(
+      { message: "hello", turnPolicy: "queue" },
       {
-        checkSendLimit: async () => ({ allowed: true }),
+        context: { eveModelSelection: "auto" },
         projectId: "p1",
         chatId: "c1",
-        customAgentId: null,
       },
     );
     expect(ok.message).toBe("hello");
-    expect(ok.clientContext).toMatchObject({ eveChatId: "c1" });
-
-    await expect(
-      enrichPrepareSendPayload(
-        { message: "nope" },
-        {
-          checkSendLimit: async () => ({
-            allowed: false,
-            message: "Too many",
-            retryAfter: 12,
-          }),
-          projectId: null,
-          chatId: null,
-          customAgentId: null,
-        },
-      ),
-    ).rejects.toThrow(/Too many.*12/);
+    expect(ok.turnPolicy).toBe("queue");
+    expect(ok.clientContext).toMatchObject({ eveChatId: "c1", eveProjectId: "p1", eveModelSelection: "auto" });
   });
 });
 

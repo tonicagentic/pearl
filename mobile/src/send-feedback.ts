@@ -1,6 +1,31 @@
 import type { AppendMessage, ThreadMessageLike } from "@assistant-ui/react-native";
+import type { SessionStoreSnapshot } from "eve/client";
 
-/** Eve `store.send({ message })` payload kept so a failed turn can be resent. */
+/** eve keeps a failed optimistic user row per attempt. The composer owns
+ * recovery (draft or one local preview), so these are not transcript rows. */
+export function failedSubmission(message: SessionStoreSnapshot["messages"][number]) {
+  return message.role === "user" && message.metadata?.optimistic === true &&
+    message.metadata.status === "failed";
+}
+
+export function visibleMessages(messages: SessionStoreSnapshot["messages"]) {
+  // A recovered session can import the same original line again. Do not
+  // deduplicate regular messages by text, or allocate a new array on every tick.
+  let imported: Set<string> | undefined;
+  let visible: SessionStoreSnapshot["messages"][number][] | undefined;
+  messages.forEach((message, index) => {
+    const id = message.metadata?.historyId;
+    if (failedSubmission(message) || (id && imported?.has(id))) {
+      visible ??= messages.slice(0, index);
+      return;
+    }
+    if (id) (imported ??= new Set()).add(id);
+    visible?.push(message);
+  });
+  return visible ?? messages;
+}
+
+/** eve `store.send({ message })` payload kept so a failed turn can be resent. */
 export type LocalSendOutgoing = string | readonly Record<string, unknown>[];
 
 /** Display-only row while the durable pending marker is being written. */
@@ -152,16 +177,22 @@ type EveFilePartLike = {
 type EveMessageLike = {
   readonly role: string;
   readonly parts?: readonly EveFilePartLike[];
+  readonly metadata?: { readonly historyId?: string };
 };
+
+/** An import can insert historical user rows at the old optimistic index. */
+function submittedUserIndex(messages: readonly EveMessageLike[], baseline: number) {
+  return messages.findIndex(
+    (message, index) => index >= baseline && message.role === "user" && !message.metadata?.historyId,
+  );
+}
 
 /** True once the eve user row at/after baseline has a paintable image file. */
 export function holdSatisfied(
   eveMessages: readonly EveMessageLike[],
   hold: AttachmentHold,
 ): boolean {
-  const userIndex = eveMessages.findIndex(
-    (message, index) => index >= hold.baseline && message.role === "user",
-  );
+  const userIndex = submittedUserIndex(eveMessages, hold.baseline);
   if (userIndex < 0) return false;
   const parts = eveMessages[userIndex]?.parts ?? [];
   return parts.some(
@@ -179,16 +210,14 @@ export function holdSatisfied(
  */
 export function applyAttachmentHolds(
   messages: readonly ThreadMessageLike[],
-  sourceMessages: readonly { readonly role: string }[],
+  sourceMessages: readonly EveMessageLike[],
   holds: readonly AttachmentHold[],
 ): ThreadMessageLike[] {
   if (holds.length === 0) return messages as ThreadMessageLike[];
   let next: ThreadMessageLike[] | null = null;
   for (const hold of holds) {
     if (imageParts(hold.preview).length === 0) continue;
-    const userIndex = sourceMessages.findIndex(
-      (message, index) => index >= hold.baseline && message.role === "user",
-    );
+    const userIndex = submittedUserIndex(sourceMessages, hold.baseline);
     if (userIndex < 0) {
       const working: ThreadMessageLike[] = next ?? [...messages];
       working.push(hold.preview);
@@ -210,7 +239,7 @@ export function applyAttachmentHolds(
 /** Hand off at the same positional row when eve publishes its own user message. */
 export function projectSendMessages(
   messages: readonly ThreadMessageLike[],
-  sourceMessages: readonly { readonly role: string }[],
+  sourceMessages: readonly EveMessageLike[],
   pending: LocalSend | null,
   confirmed = false,
 ): ThreadMessageLike[] {
@@ -218,9 +247,7 @@ export function projectSendMessages(
   // only grow the last assistant can keep a stable messages array reference.
   if (!pending) return messages as ThreadMessageLike[];
   const next = [...messages];
-  const userIndex = sourceMessages.findIndex(
-    (message, index) => index >= pending.baseline && message.role === "user",
-  );
+  const userIndex = submittedUserIndex(sourceMessages, pending.baseline);
   if (userIndex >= 0 && confirmed) {
     next[userIndex] = withPreviewImages(next[userIndex]!, pending.preview);
     return next;

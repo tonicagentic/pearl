@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { getQuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 
 import { buildAccountsPayload } from "@/lib/finance/api-v1";
 
@@ -7,6 +8,7 @@ import { withFinanceUserRead } from "../lib/finance-tool-helpers.ts";
 
 /** Linked Pearl Finances accounts + bank feeds — read-only. */
 export default defineTool({
+  deferred: true,
   description:
     "List the user's Pearl Finances accounts and linked bank feeds (Plaid). " +
     "Returns names, types, balances, and institution labels. Use for " +
@@ -30,6 +32,7 @@ export default defineTool({
     if (!accounts.length && !archivedAccounts.length && !feeds.length) {
       return {
         status: "needs_connect" as const,
+        connect: getQuickConnectionPrompt("finances"),
         error: "No finance accounts found. Connect a bank in Settings → Money → Bank feeds (/settings/money/bank-feeds). Do not invent balances.",
         accounts: [],
         feeds: [],

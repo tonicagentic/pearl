@@ -7,6 +7,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
 export default defineTool({
+  deferred: true,
   approval: always(),
   description:
     "Archive or permanently delete a Feed Panel. Prefer archive unless the " +

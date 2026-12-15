@@ -8,6 +8,7 @@ import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Append text to the end of an existing Google Doc. Always asks for user approval first.",
   inputSchema: z.object({

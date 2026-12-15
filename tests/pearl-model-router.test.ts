@@ -21,8 +21,16 @@ import {
   PEARL_REASONING_MODEL,
   PEARL_ROUTINE_GATEWAY_OPTIONS,
   PEARL_ROUTINE_MODEL,
+  latestUserText,
+  pearlRouteForStep,
   resolvePinnedModelForStep,
 } from "../agent/model-router.ts";
+import { compactionExperiment } from "../agent/agent.ts";
+import {
+  shouldExposeAnalysisSurface,
+  shouldExposeImageSurface,
+  shouldExposeToolSurface,
+} from "../agent/lib/lane-tools.ts";
 import { nextRevealLength } from "../mobile/src/stream-presentation.ts";
 import {
   AUTO_MODEL_KEY,
@@ -425,13 +433,106 @@ describe("resolvePinnedModelForStep", () => {
     }
   });
 
-  it("treats the auto marker like a missing marker (Auto route)", () => {
+  it("runs Decide only for explicit Auto, not an omitted picker", () => {
     clearOverride();
     assert.equal(
       readClientModelSelection([markerMessage(AUTO_MODEL_KEY)]),
       undefined,
     );
+    const turn = { role: "user", content: "Hi" };
+    assert.equal(pearlRouteForStep([markerMessage("auto"), turn]).selection, null);
+    assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_QUICK_MODEL);
   });
+
+  it("uses low effort only for unambiguous, self-contained Sol turns", () => {
+    clearOverride();
+    for (const content of [
+      "Hi Pearl!",
+      "What is the capital of Portugal?",
+      "What’s 17 + 8?",
+      "How many minutes are in an hour?",
+      "Who wrote Hamlet?",
+      "Reply with exactly: hello",
+    ]) {
+      const selection = resolvePinnedModelForStep([
+        { role: "user", kind: "context.instruction", content: 'Client context:\n{"eveChatId":"abc","eveAgentMode":"agent"}' },
+        { role: "user", kind: "user", content: [{ type: "text", text: content }] },
+      ]);
+      assert.equal(selection.model, "openai/gpt-6.2-sol");
+      assert.equal(selection.reasoning, "low", content);
+      assert.equal(gatewayOf(selection).zeroDataRetention, true);
+      assert.equal(gatewayOf(selection).inferenceRegion?.geoRegion, "us");
+    }
+  });
+
+  it("keeps medium on ambiguity, reflection, context, difficult work and steering", () => {
+    clearOverride();
+    const first = { role: "user", content: "What is the capital of Portugal?" };
+    for (const content of [
+      "why?", "the playfulness", "Which river flows through it?",
+      "What’s the capital of that country?", "Who wrote this?",
+      "Why do I keep pulling away?", "I'm sad.", "What do I actually think now?",
+      "Compare both offers", "Prove P=NP", "What's on my calendar?",
+      "Search for flights", "What is entropy?", "What do you remember about me?",
+      "What is the capital of Portugal? Explain the history.",
+    ]) {
+      assert.equal(resolvePinnedModelForStep([first, { role: "user", content }]).reasoning, "medium", content);
+    }
+    assert.equal(resolvePinnedModelForStep([
+      { role: "user", content: 'Client context:\n{"eveProjectId":"p"}' }, first,
+    ]).reasoning, "medium");
+    assert.equal(resolvePinnedModelForStep([first, { role: "tool", content: [] }]).reasoning, "medium");
+    assert.equal(resolvePinnedModelForStep([first, { role: "user", kind: "task.result", content: "hi" }]).reasoning, "medium");
+  });
+
+  it("honors an explicit Sol pin, even if a low-effort answer would suffice", () => {
+    clearOverride();
+    const turn = { role: "user", content: "2 + 2" };
+    for (const [key, reasoning] of [["gpt-6.2-sol", "medium"], ["gemini-4-neon-high", "high"]]) {
+      const route = pearlRouteForStep([markerMessage(key), turn]);
+      assert.equal(route.selection?.reasoning, reasoning);
+      assert.equal(route.lane, null);
+    }
+  });
+
+  it("doesn't confuse memory, context or an attachment-only input for older text", () => {
+    clearOverride();
+    const first = { role: "user", content: "hello" };
+    const media = { type: "file", mediaType: "application/pdf" };
+    for (const content of [[media], [{ type: "text", text: "2 + 2" }, media]]) {
+      const history = [first, { role: "user", content }];
+      assert.equal(latestUserText(history), content.length === 1 ? "" : "2 + 2");
+      assert.equal(resolvePinnedModelForStep(history).reasoning, "medium");
+      assert.ok(shouldExposeAnalysisSurface(history));
+    }
+    assert.equal(latestUserText([
+      first,
+      { role: "user", kind: "memory.load", content: "my calendar" },
+      { role: "user", kind: "context.state", content: "do it" },
+    ]), "hello");
+  });
+
+  it("keeps tools available on elliptical follow-ups and after results", () => {
+    clearOverride();
+    const history = [
+      { role: "user", content: "Compare these files" },
+      { role: "tool", content: [{ type: "tool-result", toolName: "read_attachment" }] },
+      { role: "assistant", content: "There are two possibilities." },
+      { role: "user", content: "the second one" },
+    ];
+    assert.equal(pearlRouteForStep(history).lane, null);
+    assert.ok(shouldExposeToolSurface(history));
+    assert.ok(shouldExposeAnalysisSurface(history));
+    assert.ok(shouldExposeImageSurface(history));
+    assert.equal(pearlRouteForStep([...history, { role: "user", content: "2+2" }]).selection?.reasoning, "low");
+  });
+});
+
+it("leaves eve compaction untouched unless the 75% experiment is selected", () => {
+  for (const flag of [undefined, "", "0.9", "0", "invalid"]) {
+    assert.deepEqual(compactionExperiment(flag), {});
+  }
+  assert.deepEqual(compactionExperiment("0.75"), { compaction: { threshold: 0.75 } });
 });
 
 describe("coder Flint default", () => {

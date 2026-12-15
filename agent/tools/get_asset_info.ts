@@ -13,6 +13,7 @@ import { isReservedArtifactPath, isReservedArtifactUrl } from "#lib/artifacts.js
  * downloading. Returns `exists: false` when the asset is not found.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Get metadata (size, content type, upload date) for a Vercel Blob asset without " +
     "downloading it. Use to check whether an asset exists or inspect it before downloading.",

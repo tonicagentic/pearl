@@ -2,8 +2,10 @@ import { defineEval } from "eve/evals";
 
 import {
   QUIET_SIT_WITH_VOICE,
+  REFLECTION_VOICE,
   passesQuietSitWithClose,
-  passesQuietSitWithShape,
+  passesQuietMood,
+  passesReflection,
   quietSitWithGate,
 } from "./quiet-voice.ts";
 
@@ -26,12 +28,12 @@ export default defineEval({
     open.notCalledTool("web_search");
     open.notCalledTool("exa_agent_run");
     open.notCalledTool("write_file");
-    t.check(passesQuietSitWithShape(open.reply), quietSitWithGate.gate()).label(
+    t.check(passesQuietMood(open.reply), quietSitWithGate.gate()).label(
       "quiet-family-open",
     );
     t.judge(
         "The reply mirrors post-call drain / emptiness (not anger) in plain " +
-          "English, without a coping plan, and ends with one concrete question. " +
+          "English, without a coping plan. " +
           QUIET_SIT_WITH_VOICE,
         { on: open.reply },
       )
@@ -48,14 +50,14 @@ export default defineEval({
     dynamic.notCalledTool("exa_agent_run");
     dynamic.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(dynamic.reply),
+      passesReflection(dynamic.reply),
       quietSitWithGate.gate(),
     ).label("quiet-family-dynamic");
     t.judge(
-        "The reply continues into the concerned-questions → defending-choices " +
-          "loop (not a fresh tip sheet), does not diagnose parents or user, and " +
-          "ends with one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+        "Connect the empty feeling after the call to having to defend choices " +
+          "that felt settled before the questions. Explain why repeating that " +
+          "could be draining without claiming to know the parents' intentions. " +
+          REFLECTION_VOICE,
         { on: dynamic.reply },
       )
       .label("family-drain-dynamic")

@@ -1,6 +1,7 @@
 import type { SessionStore } from "eve/client";
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
 import { reconnectSession } from "./chat/session-reconnect";
+import { SendDenied, sendRequest } from "./chat/send-request";
 import { isBillingDenial, paidActionMessage, type PaidActionGate } from "./chat/paid-action";
 import { shouldRestoreUnsentDraft } from "./send-feedback";
 import type { ExpectedReply } from "../../lib/chat/empty-turn";
@@ -62,13 +63,17 @@ export async function sendWithRetry(
   payload: Parameters<SessionStore["send"]>[0],
   options: {
     readonly eventBaseline: number;
+    readonly requestKey?: object;
+    readonly kind?: "chat" | "job";
     /** Capture identity before waiting for consumption (queued sends may wait). */
     readonly onAccepted?: (receipt: ExpectedReply) => void;
   } = { eventBaseline: 0 },
 ): Promise<SendRetryResult> {
   const { store } = ctx;
+  if (options.requestKey) sendRequest(payload, options.requestKey, options.kind);
   let attempt = 0;
   let recovered = false;
+  let eventBaseline = options.eventBaseline;
 
   const denied = (): SendRetryResult => {
     ctx.clearPendingMessage(store, "denied");
@@ -114,6 +119,7 @@ export async function sendWithRetry(
         ctx.recoverDeadSession(store)
       ) {
         recovered = true;
+        eventBaseline = 0;
         attempt += 1;
         continue;
       }
@@ -134,26 +140,14 @@ export async function sendWithRetry(
         }
         const consumed = await waitForDeliveryConsumed(
           store,
-          options.eventBaseline,
+          eventBaseline,
           WAIT_CONSUMED_MS,
           deliveryId,
         );
         if (!consumed) {
           await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" });
-          const afterResume = await waitForDeliveryConsumed(
-            store,
-            options.eventBaseline,
-            WAIT_CONSUMED_MS,
-            deliveryId,
-          );
-          if (!afterResume) {
-            return {
-              outcome: "failed",
-              uncertain: true,
-              message:
-                "Couldn't confirm delivery. Your message is still here.",
-            };
-          }
+          // The receipt is authoritative. A slow stream is not permission
+          // to post this delivery again, even on an explicit retry.
         }
         ctx.clearSessionRecovery(store);
         return { outcome: "accepted", deliveryId };
@@ -163,7 +157,7 @@ export async function sendWithRetry(
       await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" });
       const consumed = await waitForDeliveryConsumed(
         store,
-        options.eventBaseline,
+        eventBaseline,
         WAIT_CONSUMED_MS,
       );
       if (consumed) {
@@ -184,6 +178,9 @@ export async function sendWithRetry(
       };
     } catch (cause) {
       if (isBillingDenial(cause) || hasNewDenial()) return denied();
+      if (cause instanceof SendDenied) {
+        return { outcome: "failed", uncertain: false, message: cause.message };
+      }
       if (
         (isEveSessionInactive(cause) ||
           isEveSessionInactive(store.snapshot.error)) &&
@@ -191,6 +188,7 @@ export async function sendWithRetry(
         ctx.recoverDeadSession(store)
       ) {
         recovered = true;
+        eventBaseline = 0;
         attempt += 1;
         continue;
       }

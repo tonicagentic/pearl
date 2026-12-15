@@ -85,6 +85,7 @@ test("dynamic instruction modules: identity from the principal, time on every ru
   );
 
   const ctx = {
+    now: new Date("2026-07-07T12:34:56.000Z"),
     session: {
       auth: {
         current: { name: "Alex Rivera", email: "alex@example.com", principalId: "user_123" },
@@ -102,7 +103,8 @@ test("dynamic instruction modules: identity from the principal, time on every ru
 
   assert.ok(timeResolved);
   assert.equal(timeResolved.role, "system");
-  assert.ok(timeResolved.content.includes(new Date().toISOString().slice(0, 10)));
+  assert.ok(timeResolved.content.includes("2026-07-07T12:34:56.000Z"));
+  assert.deepEqual(await datetime(ctx), timeResolved);
 });
 
 test("dynamic identity module: returns null when unauthenticated", async () => {

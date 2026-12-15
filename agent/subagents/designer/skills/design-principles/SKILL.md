@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when directing or critiquing visual work — hierarchy, contrast, alignment, proximity, repetition, palette, and type. Load before or with a field design skill when the brief needs art direction or a review.
 ---
 

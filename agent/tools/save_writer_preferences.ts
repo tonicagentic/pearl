@@ -23,6 +23,7 @@ const MAX_PREFERENCES_LENGTH = 20_000;
  * append-only. Authorization resolves from the ambient Vercel OIDC credentials.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Save this writer's standing style preferences (Markdown). Overwrites the whole document — " +
     "load the current preferences first, merge in the new one, then save. Use only for durable " +

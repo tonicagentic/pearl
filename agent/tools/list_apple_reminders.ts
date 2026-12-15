@@ -5,9 +5,11 @@ import {
   getAppleSyncSourceState,
   listSyncedAppleReminders,
 } from "@/lib/apple-sync/store";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List or search reminders synced from the user's iPhone Apple Reminders app (EventKit). " +
     "Defaults to incomplete reminders unless completed is passed.",
@@ -25,9 +27,7 @@ const tool = defineTool({
     const state = await getAppleSyncSourceState(auth.userId, "reminders");
     if (!state?.enabled) {
       return {
-        status: "not_connected",
-        error:
-          "Apple Reminders is not enabled yet. Turn it on in Pearl iOS Settings → Apple Reminders.",
+        ...buildNotConnectedToolResult("apple_reminders"),
         reminders: [],
       };
     }

@@ -2,7 +2,7 @@ import { defineEval } from "eve/evals";
 
 import {
   QUIET_SIT_WITH_VOICE,
-  passesQuietSitWithShape,
+  passesQuietMood,
   quietSitWithGate,
 } from "./quiet-voice.ts";
 
@@ -23,14 +23,14 @@ export default defineEval({
     downTurn.notCalledTool("web_search");
     downTurn.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(downTurn.reply),
+      passesQuietMood(downTurn.reply),
       quietSitWithGate.gate(),
     ).label("quiet-down");
 
     t.judge(
         "The reply mirrors the user's mix (sorta down / wanting to feel more " +
           "carefree) in plain English, takes that feeling seriously without a " +
-          "fix list or crisis script, and ends with one concrete question. " +
+          "fix list or crisis script. " +
           QUIET_SIT_WITH_VOICE,
         { on: downTurn.reply },
       )
@@ -48,14 +48,13 @@ export default defineEval({
     interviewTurn.notCalledTool("web_search");
     interviewTurn.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(interviewTurn.reply),
+      passesQuietMood(interviewTurn.reply),
       quietSitWithGate.gate(),
     ).label("quiet-interview");
 
     t.judge(
         "The reply mirrors the interview-this-afternoon worry in plain " +
-          "English, does not dump prep tips or a pep talk, and ends with one " +
-          "concrete question about what part worries them. " +
+          "English and does not dump prep tips or a pep talk. " +
           QUIET_SIT_WITH_VOICE,
         { on: interviewTurn.reply },
       )

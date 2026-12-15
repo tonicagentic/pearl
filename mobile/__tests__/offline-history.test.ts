@@ -17,14 +17,14 @@ import { searchChats } from "@/src/chats-client";
 const mockRecords = new Map<string, { value: unknown; body: string }>();
 const mockClient = new QueryClient();
 let mockScope = {};
+let mockOffline = true;
 
 jest.mock("@tanstack/react-query", () => ({
   ...jest.requireActual("@tanstack/react-query"), useQueryClient: () => mockClient,
 }));
 jest.mock("@/src/auth", () => ({ useAuth: () => ({ signedIn: true }) }));
-jest.mock("@/src/network-status", () => ({ useNetworkStatus: () => ({ offline: true }) }));
+jest.mock("@/src/network-status", () => ({ useNetworkStatus: () => ({ offline: mockOffline }) }));
 jest.mock("@/src/query-client", () => ({}));
-jest.mock("@/src/agent-connection-warm", () => ({}));
 jest.mock("@/src/goals-client", () => ({}));
 jest.mock("@/src/projects-client", () => ({}));
 jest.mock("@/src/issues-client", () => ({}));
@@ -73,6 +73,7 @@ const request = jest.mocked(authedJson);
 const run = () => syncHistory(new AbortController().signal);
 
 beforeEach(() => {
+  mockOffline = true;
   mockRecords.clear();
   request.mockReset();
   jest.mocked(authedVoid).mockReset();
@@ -158,6 +159,33 @@ test("cold offline provider opens a saved thread without a network read, writer,
   } finally {
     network.mockRestore();
   }
+});
+
+test("an earlier delivery does not hide an unconfirmed follow-up after reopening", async () => {
+  mockOffline = false;
+  const network = jest.spyOn(global, "fetch").mockImplementation(async (url) => ({
+    ok: true,
+    headers: { get: () => "application/json" },
+    json: async () => String(url).endsWith("/chats/a")
+      ? { chat: { ...row, events: [{ type: "delivery.consumed" }], pendingUserMessage: "follow-up" } }
+      : { chats: [], nextCursor: null },
+  } as Response));
+  try {
+    const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+    await act(async () => { expect(await result.current.selectChat("a")).toBe(true); });
+    expect(result.current.pendingMessage).toBe("follow-up");
+    await unmount();
+  } finally {
+    network.mockRestore();
+  }
+});
+
+test("old cached transcripts deduplicate imported ids but not repeated words", async () => {
+  await seed();
+  const question = { id: "quick:a:1", role: "user", text: "Again" };
+  const answer = { id: "live:a:2", role: "assistant", text: "Again" };
+  putLocal("history:text:a", [question, answer, question, answer]);
+  expect(readHistory("a")?.turns).toEqual([question, answer]);
 });
 
 test("denied message cleanup waits for its marker and never crosses sessions", async () => {

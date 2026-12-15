@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description: "List recent orders from the user's connected Shopify store.",
   inputSchema: z.object({
     status: z.enum(["open", "closed", "cancelled", "any"]).optional(),

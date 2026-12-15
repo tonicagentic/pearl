@@ -5,9 +5,9 @@ import { currentDatetime } from "../../lib/agent/session-context.ts";
 // fresh each turn and kept outside durable history, so old timestamps never
 // accumulate into context (the model would otherwise read a stale one).
 
-export default defineDynamic(() =>
+export default defineDynamic((ctx) =>
   defineInstructions({
-    content: currentDatetime(),
+    content: currentDatetime(ctx.now),
     role: "system",
   }),
 );

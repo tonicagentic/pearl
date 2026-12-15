@@ -6,9 +6,13 @@ import type {
 } from "eve/client";
 import { createChatBinding } from "../src/chat/binding";
 import { runActiveStoreEffect } from "../src/chat/store-callbacks";
+import { sendRequest } from "../src/chat/send-request";
+import { getEphemeralMode } from "../src/ephemeral-mode";
 import { traceLiveSync } from "../src/stream-trace";
 import {
   appendChatEvents,
+  prepareChatSend,
+  checkSendLimit,
   saveChatSession,
   saveChatSnapshot,
 } from "../src/chats-client";
@@ -17,11 +21,15 @@ import {
 jest.mock(require.resolve("eve/client", { paths: [__dirname + "/../../lib"] }), () => ({}));
 jest.mock("../src/chats-client", () => ({
   appendChatEvents: jest.fn(),
+  prepareChatSend: jest.fn(),
+  checkSendLimit: jest.fn(),
   saveChatSession: jest.fn(),
   saveChatSnapshot: jest.fn(),
 }));
 jest.mock("../src/stream-trace", () => ({
+  beginLiveTrace: jest.fn(),
   traceLiveTick: jest.fn(),
+  traceLiveStage: jest.fn(),
   finishLiveTrace: jest.fn(),
   traceLiveSync: jest.fn(),
 }));
@@ -31,10 +39,10 @@ jest.mock("../src/live-reply-text", () => ({
   flushLiveReplyPublish: jest.fn(),
   clearLiveReplyText: jest.fn(),
 }));
-jest.mock("../src/remote-agent-selection", () => ({}));
-jest.mock("../src/ephemeral-mode", () => ({}));
+jest.mock("expo-crypto", () => ({ randomUUID: () => jest.requireActual("node:crypto").randomUUID() }));
+jest.mock("../src/remote-agent-selection", () => ({ getRemoteAgentSelection: () => null }));
+jest.mock("../src/ephemeral-mode", () => ({ getEphemeralMode: jest.fn(() => false) }));
 jest.mock("../src/connected-agents-client", () => ({}));
-jest.mock("../src/chat/prepare-send", () => ({}));
 
 const append = jest.mocked(appendChatEvents);
 const saveSession = jest.mocked(saveChatSession);
@@ -89,6 +97,7 @@ function harness(nextEventIndex = 0, hydratedFromIndex = 0) {
     snapshot: state,
   } as unknown as SessionStore;
   const activeStoreRef = { current: store as SessionStore | null };
+  const setChats = jest.fn();
   const cleanup = runActiveStoreEffect({
     store,
     bindings: new WeakMap([[store, binding]]),
@@ -100,11 +109,9 @@ function harness(nextEventIndex = 0, hydratedFromIndex = 0) {
     setPersistenceError: jest.fn(),
     setPendingMessage: jest.fn(),
     setActiveTitle: jest.fn(),
-    setChats: jest.fn(),
+    setChats,
     setActiveChatId: jest.fn(),
     setActiveProjectIdState: jest.fn(),
-    setSpokenTurns: jest.fn(),
-    setQuickTurns: jest.fn(),
     setConnectionError: jest.fn(),
     reloadChats: jest.fn(),
     touchRetained: jest.fn(),
@@ -140,8 +147,66 @@ function harness(nextEventIndex = 0, hydratedFromIndex = 0) {
     state.status = "idle";
     subscriber();
   };
-  return { store, binding, state, callbacks, line, emit, cursor, finish, cleanup, backgroundIdle };
+  return { store, binding, state, callbacks, line, emit, cursor, finish, cleanup, backgroundIdle, setChats };
 }
+
+it.each(["chat", "job"] as const)("prepares a new %s once per attempt with a stable id and full cursor", async (kind) => {
+  const { binding, callbacks, state, setChats } = harness();
+  binding.id = null;
+  binding.projectId = "project";
+  state.session = { sessionId: "warm", streamIndex: 0, inbox: "opaque" };
+  const input = { message: "hello" };
+  const preview = {};
+  const { requestId } = sendRequest(input, preview, kind);
+  jest.mocked(prepareChatSend)
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockResolvedValue({ allowed: true, chat: { id: "saved", title: "Hello", projectId: "project" } });
+  await expect(callbacks.prepareSend!(input)).rejects.toThrow("timeout");
+  expect(binding.sendPrepared).toBe(false);
+  expect(setChats).not.toHaveBeenCalled();
+  const sent = await callbacks.prepareSend!(input);
+  expect(sent.clientContext).toMatchObject({ eveChatId: "saved" });
+  expect(binding.pendingMessage).toBe("hello");
+  expect(binding.sendPrepared).toBe(true);
+  expect(setChats.mock.calls[0]![0]([])[0]).toMatchObject({
+    id: "saved", mode: kind === "job" ? "durable" : "quick",
+  });
+  expect(prepareChatSend).toHaveBeenCalledTimes(2);
+  for (const [body] of jest.mocked(prepareChatSend).mock.calls) {
+    expect(body).toMatchObject({
+      chatId: null, requestId, kind, message: "hello", projectId: "project", session: state.session,
+    });
+  }
+  const resend = { ...input };
+  expect(sendRequest(resend, preview).requestId).toBe(requestId);
+  await callbacks.prepareSend!(resend);
+  expect(prepareChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
+    chatId: null, kind, requestId, projectId: "project",
+  }));
+  expect(setChats).toHaveBeenCalledTimes(1);
+  const followUp = { message: "again" };
+  await callbacks.prepareSend!(followUp);
+  expect(prepareChatSend).toHaveBeenLastCalledWith(expect.objectContaining({
+    chatId: "saved", message: "again", requestId: expect.not.stringMatching(requestId),
+  }));
+  expect(checkSendLimit).not.toHaveBeenCalled();
+});
+
+it("limits a temporary send without preparing a saved chat", async () => {
+  const { binding, callbacks, setChats } = harness();
+  binding.id = null;
+  jest.mocked(getEphemeralMode).mockReturnValue(true);
+  jest.mocked(checkSendLimit).mockResolvedValueOnce({ allowed: true });
+  try {
+    const sent = await callbacks.prepareSend!({ message: "temporary" });
+    expect(sent.clientContext).toMatchObject({ eveEphemeral: "true" });
+    expect(checkSendLimit).toHaveBeenCalledTimes(1);
+    expect(prepareChatSend).not.toHaveBeenCalled();
+    expect(setChats).not.toHaveBeenCalled();
+  } finally {
+    jest.mocked(getEphemeralMode).mockReturnValue(false);
+  }
+});
 
 it.each([
   [-32, -32, 0],

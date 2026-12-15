@@ -64,7 +64,17 @@ export function savedHistory(specialist: string | null = null): ChatListItem[] {
 export function readHistory(id: string) {
   const row = getLocal<HistoryRow>(ROW + id);
   const turns = row && getLocal<SpokenTurn[]>(TEXT + id);
-  return row && turns ? { row: resolveProject(row), turns } : undefined;
+  if (!row || !turns) return undefined;
+  // Older cached pages can include both the original row and its eve import.
+  // Other line ids may be page-relative, so never dedupe by text or position.
+  const seen = new Set<string>();
+  const unique = turns.filter((turn) => {
+    if (!/^(?:quick|live):/.test(turn.id)) return true;
+    if (seen.has(turn.id)) return false;
+    seen.add(turn.id);
+    return true;
+  });
+  return { row: resolveProject(row), turns: unique };
 }
 
 export function searchHistory(query: string, limit = 50): ChatSearchHit[] {
@@ -200,7 +210,7 @@ export function queueHistoryEdit(id: string, edit: Edit, fallback?: ChatListItem
         id, updatedAt, revision: "",
         customAgentId: row?.customAgentId ?? null,
         builtinSpecialistKey: previous.builtinSpecialistKey ?? null,
-        mode: previous.mode ?? "durable",
+        mode: previous.mode ?? "quick",
         title: edit.kind === "rename" ? edit.title : previous.title,
         projectId: edit.kind === "move" ? edit.projectId : previous.projectId ?? null,
       }, getLocal<SpokenTurn[]>(TEXT + id) ?? []);

@@ -12,6 +12,7 @@ import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
  * `ctx.session.auth.current`.
  */
 export default defineTool({
+  deferred: true,
   approval: once(),
   description:
     "Archive a capability by id so it no longer appears in the active " +

@@ -58,6 +58,7 @@ import { getChat } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import {
   getEphemeralMode,
+  setEphemeralMode,
   subscribeEphemeralMode,
   toggleEphemeralMode,
 } from "@/src/ephemeral-mode";
@@ -92,7 +93,7 @@ export function MailHomeScreen() {
     setActiveProjectId,
     newChat,
     startNewChatWithMessage,
-    quickTurns,
+    hasActiveThread,
   } = useActiveChat();
 
   const [costOpen, setCostOpen] = useState(false);
@@ -109,10 +110,7 @@ export function MailHomeScreen() {
   }, [reloadChats]);
 
   // Thread chrome on the chat tab. Jobs / Goals / More replace it.
-  // Hide Temporary chat / Voice and show New chat immediately once a quick turn
-  // starts, even before the first response returns a persisted chatId.
-  const hasVisibleChat =
-    overviewPage === "chat" && (activeChatId != null || quickTurns.length > 0);
+  const hasVisibleChat = overviewPage === "chat" && hasActiveThread;
   const showPearlThreadChrome = hasVisibleChat;
   const showPersistedThreadMenu =
     overviewPage === "chat" && activeChatId != null;
@@ -424,6 +422,7 @@ export function MailHomeScreen() {
       router.push("/sign-in");
       return;
     }
+    setEphemeralMode(false);
     newChat();
     router.push({
       pathname: "/chat",
@@ -538,7 +537,7 @@ export function MailHomeScreen() {
         >
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
             <View style={{ flex: 1, display: onChatTab ? "flex" : "none" }}>
-              <ChatScreen embedded lane="quick" />
+              <ChatScreen embedded />
             </View>
             {onJobsTab || onGoalsTab ? (
               <Animated.View

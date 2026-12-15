@@ -9,6 +9,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 
 /** List active Parallel web monitors for the signed-in user. */
 export default defineTool({
+  deferred: true,
   description:
     "List active Parallel Web Monitors configured for this user (watching " +
     "prices, restocks, releases, or news on a schedule).",

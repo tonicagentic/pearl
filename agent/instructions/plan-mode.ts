@@ -1,6 +1,6 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
 
-import { syncTurnClientIntent } from "../lib/turn-context.ts";
+import { readTurnClientIntent } from "../lib/turn-context.ts";
 
 const PLAN_MODE_INSTRUCTIONS = `# Plan mode
 
@@ -32,7 +32,7 @@ Rules:
 `;
 
 export default defineDynamic(async (ctx) => {
-  const intent = syncTurnClientIntent(await ctx.messages());
+  const intent = readTurnClientIntent(await ctx.messages());
   if (intent.mode !== "plan") return null;
   return defineInstructions({
     content: PLAN_MODE_INSTRUCTIONS,

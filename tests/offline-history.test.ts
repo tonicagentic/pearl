@@ -26,7 +26,7 @@ test("authenticated history pages include early text, quick and voice; exclude h
   await pool.query(`
     create table chat (
       id text primary key, user_id text, title text, updated_at timestamp default now(),
-      project_id text, builtin_specialist_key text, custom_agent_id text,
+      project_id text, builtin_specialist_key text, custom_agent_id text, kind text default 'chat',
       automation_hidden boolean default false, eve_session jsonb, pending_user_message text,
       spoken_turns jsonb default '[]', quick_turns jsonb default '[]'
     );
@@ -35,6 +35,7 @@ test("authenticated history pages include early text, quick and voice; exclude h
       values ('a','owner','Long',false), ('b','owner','Other',false),
              ('c','owner','Hidden',true), ('d','stranger','Foreign',false);
     insert into chat (id, user_id) select 'z' || n, 'owner' from generate_series(1,65) as n;
+    update chat set kind = 'job' where id = 'a';
     update chat set spoken_turns = '[{"id":"live:1","role":"user","text":"spoken"}]',
       quick_turns = '[{"id":"quick:1","role":"assistant","text":"quick","jobHandoff":"private"}]',
       eve_session = '{"token":"private"}' where id='b';
@@ -68,6 +69,7 @@ test("authenticated history pages include early text, quick and voice; exclude h
   await call({ kind: "text", ids: [], cursor: null }, 400);
   const first = await call<HistoryPage>({ kind: "list", cursor: null });
   assert.equal(first.chats[0]?.mode, "durable");
+  assert.equal(first.chats[1]?.mode, "quick");
   assert.match(first.chats[0]!.revision, /:2001$/);
   assert.ok(first.nextCursor);
   const last = await call<HistoryPage>({ kind: "list", cursor: first.nextCursor });

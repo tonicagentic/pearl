@@ -9,16 +9,8 @@ import { z } from "zod";
 import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
 import { persistAgentFileBinary } from "@/lib/agent/persist-agent-file";
 import { putPrivateBlob } from "@/lib/blob/private";
-import {
-  blockMessage,
-  IMAGE_FALLBACK_CENTS,
-} from "@/lib/billing/config";
-import { assertCanSpend, recordUsage } from "@/lib/billing/ledger";
-import { principalIdFromAuth } from "@/lib/billing/principal";
-import {
-  imageMicros,
-  microsToUsd,
-} from "@/lib/billing/provider-pricing";
+import { imageMicros } from "@/lib/billing/provider-pricing";
+import { gatewayCostUsd, reserveToolSpend } from "../lib/tool-spend.ts";
 import { GATEWAY_ZDR_PROVIDER_OPTIONS } from "../agent.ts";
 import {
   currentImageModelId,
@@ -78,40 +70,18 @@ const tool = defineTool({
       };
     }
 
-    const userId = principalIdFromAuth(
-      (
-        ctx as {
-          session?: {
-            auth?: {
-              current?: { principalId?: string };
-              initiator?: { principalId?: string };
-            };
-          };
-        }
-      ).session?.auth,
-    );
-
-    let reservationId: string | null = null;
-    if (userId) {
-      const gate = await assertCanSpend({
-        userId,
-        cents: IMAGE_FALLBACK_CENTS,
-        reason: "generate_image",
-      });
-      if (!gate.ok) {
-        return {
-          success: false,
-          error: blockMessage(gate.reason),
-          url: "",
-          downloadUrl: "",
-          model: "",
-          prompt: input.prompt,
-        };
-      }
-      reservationId = gate.reservationId;
-    }
-
     const model = currentImageModelId();
+    const spend = await reserveToolSpend(ctx, imageMicros({ modelId: model }).micros);
+    if (!spend.ok) {
+      return {
+        success: false,
+        error: spend.error,
+        url: "",
+        downloadUrl: "",
+        model,
+        prompt: input.prompt,
+      };
+    }
 
     try {
       // Many image endpoints (incl. Grok Imagine) reject size / aspectRatio /
@@ -120,6 +90,7 @@ const tool = defineTool({
       // tool call succeeds instead of failing then re-invoking.
       const sizedCall = {
         model,
+        abortSignal: ctx.abortSignal,
         prompt: input.prompt,
         n: 1 as const,
         providerOptions: {
@@ -134,6 +105,7 @@ const tool = defineTool({
       };
       const bareCall = {
         model,
+        abortSignal: ctx.abortSignal,
         prompt: input.prompt,
         n: 1 as const,
         providerOptions: {
@@ -162,6 +134,23 @@ const tool = defineTool({
           typeof input.seed === "number";
         result = await generateImage(hadGeometry ? bareCall : sizedCall);
       }
+
+      // The provider has already completed its work even if persistence fails.
+      const usage = result.usage as typeof result.usage & {
+        costUsd?: number; cacheReadTokens?: number; cacheWriteTokens?: number;
+      };
+      const metaCost = Object.values(result.providerMetadata ?? {}).find(
+        (entry) => typeof (entry as { costUsd?: unknown } | undefined)?.costUsd === "number",
+      ) as { costUsd?: number } | undefined;
+      const priced = imageMicros({
+        modelId: model,
+        reportedUsd: gatewayCostUsd(result.providerMetadata) ?? usage?.costUsd ?? metaCost?.costUsd,
+        inputTokens: usage?.inputTokens,
+        outputTokens: usage?.outputTokens,
+        cacheReadTokens: usage?.cacheReadTokens,
+        cacheWriteTokens: usage?.cacheWriteTokens,
+      });
+      await spend.record("image", priced.micros, { model, pricing: priced.pricing });
 
       const file = result.image;
       const bytes = file.uint8Array;
@@ -216,63 +205,6 @@ const tool = defineTool({
         pathname = blob.pathname;
       }
 
-      if (userId) {
-        // AI SDK image usage is tokens-only; Gateway list price is the source
-        // of truth unless a provider somehow reports a dollar cost.
-        const usage = (
-          result as unknown as {
-            usage?: {
-              costUsd?: number;
-              inputTokens?: number;
-              outputTokens?: number;
-              cacheReadTokens?: number;
-              cacheWriteTokens?: number;
-            };
-            providerMetadata?: Record<string, { costUsd?: number }>;
-          }
-        ).usage;
-        const metaCost = Object.values(result.providerMetadata ?? {}).find(
-          (entry) =>
-            entry &&
-            typeof entry === "object" &&
-            typeof (entry as { costUsd?: unknown }).costUsd === "number",
-        ) as { costUsd?: number } | undefined;
-        const reportedUsd =
-          typeof usage?.costUsd === "number"
-            ? usage.costUsd
-            : typeof metaCost?.costUsd === "number"
-              ? metaCost.costUsd
-              : null;
-        const priced = imageMicros({
-          modelId: model,
-          reportedUsd,
-          imageCount: 1,
-          inputTokens: usage?.inputTokens,
-          outputTokens: usage?.outputTokens,
-          cacheReadTokens: usage?.cacheReadTokens,
-          cacheWriteTokens: usage?.cacheWriteTokens,
-        });
-        try {
-          await recordUsage({
-            idempotencyKey: `image:${pathname ?? filePath}`,
-            userId,
-            source: "image",
-            costMicros: priced.micros,
-            reservationId,
-            metadata: {
-              model,
-              pathname,
-              filePath,
-              pricing: priced.pricing,
-              costUsd: microsToUsd(priced.micros),
-              costMicros: priced.micros,
-            },
-          });
-        } catch (error) {
-          console.error("[generate_image] billing", error);
-        }
-      }
-
       return {
         success: true,
         url,
@@ -307,6 +239,8 @@ const tool = defineTool({
         model,
         prompt: input.prompt,
       };
+    } finally {
+      await spend.release();
     }
   },
   inputSchema: z.object({

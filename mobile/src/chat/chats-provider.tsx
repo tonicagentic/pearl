@@ -4,13 +4,14 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { SessionStore } from "eve/client";
+import { Client, SessionStore } from "eve/client";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
-import { getAuthCookie } from "../eve-transport";
+import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import { authedVoid } from "../http";
 import { enqueueOnBinding } from "./persist-queue";
 import { fetchAllGoals } from "../goals-client";
@@ -27,7 +28,7 @@ import {
   subscribeHistory,
 } from "../offline/history";
 import { hasStore } from "../offline/store";
-import { getEphemeralMode, setEphemeralMode } from "../ephemeral-mode";
+import { getEphemeralMode, setEphemeralMode, subscribeEphemeralMode } from "../ephemeral-mode";
 import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
 import { toSpokenTurns, type LiveSpokenDraft, type SpokenTurn } from "../../../lib/chat/spoken-turns";
@@ -56,20 +57,14 @@ import { useAuth } from "../auth";
 import {
   appendChatListPage,
   applyChatListPage,
-  applyChatMeta,
   applyChatPresence,
   isCurrentGeneration,
 } from "./list-reducer";
 import { useNetworkStatus } from "../network-status";
-import {
-  startAgentConnectionWarmOnAppState,
-  warmAgentConnection,
-} from "../agent-connection-warm";
+import { abandonPrewarm, hasUnusedPrewarm, prewarmOnIntent } from "./intent-prewarm";
 import { reconnectSession } from "./session-reconnect";
-import {
-  applyCatchUpFlush,
-  shouldKeepPendingDraft,
-} from "./catch-up";
+import { applyCatchUpFlush } from "./catch-up";
+import { failedSubmission } from "../send-feedback";
 import { eventsMayChangeWait } from "./presence-sync";
 import { IDLE_POLL_MS, PRESENCE_POLL_MS } from "./constants";
 import type { ChatBinding } from "./binding";
@@ -91,10 +86,9 @@ import { runActiveStoreEffect } from "./store-callbacks";
 
 /** A store keeps its own chat identity even while another chat is selected. */
 export function ChatsProvider({ children }: { readonly children: ReactNode }) {
-  const { signedIn } = useAuth();
+  const { signedIn, billingReady, needsSignup } = useAuth();
   const queryClient = useQueryClient();
-  const { offline, reportNetworkFailure, reportNetworkSuccess } =
-    useNetworkStatus();
+  const { offline } = useNetworkStatus();
   const wasOfflineRef = useRef(offline);
   const historyController = useRef(new AbortController());
   const readerRef = useRef<SessionStore | null>(null);
@@ -255,6 +249,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const [store, setStore] = useState(() =>
     buildStoreFromChat({ chat: null, bindings, touchRetained: () => {} }),
   );
+  const subscribe = useCallback((notify: () => void) => store.subscribe(notify), [store]);
+  const hasMessages = useSyncExternalStore(subscribe, () =>
+    store.snapshot.messages.some((message) => !failedSubmission(message)),
+  );
+  const hasActiveThread = Boolean(activeChatId || hasMessages || spokenTurns.length || quickTurns.length);
 
   /** After switching away from a store, only trim the LRU if over capacity. */
   const pruneIdleStore = useCallback((_prior: SessionStore | null) => {
@@ -272,71 +271,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       );
     },
     [],
-  );
-
-  const patchChatMeta = useCallback(
-    (
-      chatId: string,
-      meta: { readonly title?: string; readonly updatedAt?: string },
-    ) => {
-      refreshHistory([{ id: chatId, updatedAt: meta.updatedAt }], historyController.current.signal);
-      if (meta.title && activeChatIdRef.current === chatId) {
-        setActiveTitle(meta.title);
-      }
-      const retained = retainedStores.get(chatId);
-      if (retained && meta.title) {
-        const binding = bindings.get(retained);
-        if (binding) binding.title = meta.title;
-      }
-      setChats((current) => applyChatMeta(current, chatId, meta));
-    },
-    [bindings, retainedStores],
-  );
-
-  const bindQuickChat = useCallback(
-    (
-      chatId: string,
-      meta?: { readonly title?: string; readonly updatedAt?: string },
-    ) => {
-      const active = activeStoreRef.current;
-      const binding = active ? bindings.get(active) : undefined;
-      const updatedAt = meta?.updatedAt ?? new Date().toISOString();
-      refreshHistory([{ id: chatId, updatedAt }], historyController.current.signal);
-      const title = meta?.title?.trim() || "New chat";
-      if (binding) {
-        binding.id = chatId;
-        if (meta?.title) binding.title = title;
-      }
-      if (active) {
-        touchRetained(chatId, active);
-      }
-      activeChatIdRef.current = chatId;
-      setActiveChatId(chatId);
-      if (meta?.title) setActiveTitle(title);
-      setChats((current) => {
-        if (current.some((row) => row.id === chatId)) {
-          return applyChatMeta(current, chatId, {
-            updatedAt,
-            ...(meta?.title ? { title } : {}),
-          });
-        }
-        return [
-          {
-            id: chatId,
-            title,
-            updatedAt,
-            projectId: activeProjectIdRef.current,
-            remoteAgentId: null,
-            builtinSpecialistKey: null,
-            waitingForInput: false,
-            presence: "idle" as const,
-            mode: "quick" as const,
-          },
-          ...current,
-        ];
-      });
-    },
-    [bindings, touchRetained],
   );
 
   const markActiveChatRead = useCallback((chatId: string) => {
@@ -380,8 +314,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       setChats,
       setActiveChatId,
       setActiveProjectIdState,
-      setSpokenTurns,
-      setQuickTurns,
       setConnectionError,
       reloadChats,
       touchRetained,
@@ -402,7 +334,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const reconnect = useCallback(
     async (source?: SessionStore): Promise<boolean> => {
       const target = source ?? activeStoreRef.current;
-      if (!target?.snapshot.session) return true;
+      if (!target?.snapshot.session || hasUnusedPrewarm(target)) return true;
       const binding = bindings.get(target);
       if (binding) ensureObservation(binding, () => target.observe());
       const result = await reconnectSession(target);
@@ -428,18 +360,15 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     [bindings],
   );
 
-  // When iOS/Android returns the process to the foreground, reattach every
-  // retained store that still has a session (not only busy ones).
+  // Catch up the active writer and live background work. Idle retained
+  // sessions can wait until opened or notified by a push.
   useEffect(() => {
     const onChange = (next: AppStateStatus) => {
-      if (next !== "active") {
-        return;
-      }
-      for (const candidate of [
-        activeStoreRef.current,
-        ...retainedStores.values(),
-      ]) {
+      if (next !== "active" || !signedIn || offline) return;
+      const active = activeStoreRef.current;
+      for (const candidate of new Set([active, ...retainedStores.values()])) {
         if (!candidate?.snapshot.session) continue;
+        if (candidate !== active && candidate.snapshot.status === "idle") continue;
         void reconnect(candidate);
       }
     };
@@ -447,7 +376,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     return () => {
       subscription.remove();
     };
-  }, [retainedStores, reconnect]);
+  }, [retainedStores, reconnect, signedIn, offline]);
 
   const resumeChatFromPush = useCallback(
     (chatId: string) => {
@@ -555,35 +484,24 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveBuiltinSpecialistKeyState(binding.builtinSpecialistKey);
         if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(binding.remoteAgentId);
-        // Empty carry-out auto-sends. Pending with history is an unconfirmed
-        // send — keep it for the retry ladder; do not auto-send into history.
-        const hasHistory =
-          Boolean(retained.snapshot.session) ||
-          retained.snapshot.events.length > 0 ||
-          retained.snapshot.messages.length > 0;
-        const hasConsumed = retained.snapshot.events.some(
-          (event) => event.type === "delivery.consumed",
-        );
-        const pending = shouldKeepPendingDraft({
-          pendingMessage: binding.pendingMessage,
-          hasHistory,
-          hasConsumed,
-        });
-        if (!pending) binding.pendingMessage = null;
-        setPendingMessage(pending);
-        setSpokenTurns([]);
-        setQuickTurns([]);
+        // The receipt or a new consumption clears the marker on this binding.
+        // An earlier turn's delivery cannot confirm the pending follow-up.
+        setPendingMessage(binding.pendingMessage);
+        setSpokenTurns(binding.spokenTurns);
+        setQuickTurns(binding.quickTurns);
         setPersistenceError(binding.syncFailed ? "Save failed" : null);
         touchRetained(chatId, retained);
         setStore(retained);
         pruneIdleStore(prior);
         // Sessioned stores mark read after resume in the observe effect.
         if (!retained.snapshot.session) markActiveChatRead(chatId);
-        // Retained stores skip a network round-trip; refresh spoken / quick turns.
+        // Keep cached history visible until the refreshed transcript arrives.
         void getChat(chatId).then((fresh) => {
-          if (activeChatIdRef.current === chatId && fresh) {
-            setSpokenTurns(fresh.spokenTurns ?? []);
-            setQuickTurns(fresh.quickTurns ?? []);
+          if (generation === selectionGeneration.current && activeStoreRef.current === retained && fresh) {
+            binding.spokenTurns = fresh.spokenTurns;
+            binding.quickTurns = fresh.quickTurns;
+            setSpokenTurns(binding.spokenTurns);
+            setQuickTurns(binding.quickTurns);
             binding.customAgent = fresh.customAgent ?? null;
             activeCustomAgentRef.current = fresh.customAgent ?? null;
             setActiveCustomAgentState(fresh.customAgent ?? null);
@@ -610,20 +528,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         readerRef.current = null;
         setSavedTranscript(null);
         const nextStore = buildStore(chat);
-        // Empty carry-out chats auto-send. A pending marker with history is
-        // an unconfirmed send after a force-quit — keep it for the retry ladder
-        // when delivery.consumed is missing; never auto-send into history.
-        const hasHistory =
-          Boolean(chat.session) || chat.events.length > 0;
-        const hasConsumed = chat.events.some(
-          (event) => event.type === "delivery.consumed",
-        );
-        const stillPending = shouldKeepPendingDraft({
-          pendingMessage: chat.pendingUserMessage,
-          hasHistory,
-          hasConsumed,
-        });
-        bindings.get(nextStore)!.pendingMessage = stillPending;
+        // The server reconciles the marker against its creation time. Offer
+        // any remaining draft for review; never replay it automatically.
         const prior = activeStoreRef.current;
         activeStoreRef.current = nextStore;
         activeChatIdRef.current = chat.id;
@@ -638,7 +544,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveBuiltinSpecialistKeyState(chat.builtinSpecialistKey ?? null);
         if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(chat.remoteAgentId ?? null);
-        setPendingMessage(stillPending);
+        setPendingMessage(chat.pendingUserMessage ?? null);
         setSpokenTurns(chat.spokenTurns ?? []);
         setQuickTurns(chat.quickTurns ?? []);
         setPersistenceError(null);
@@ -702,11 +608,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     activeStoreRef.current = nextStore;
     setStore(nextStore);
     pruneIdleStore(prior);
-    // Prewarm the empty writer once auth is present (signed-in effect also
-    // prewarms; this covers in-session New Chat).
-    if (!wasOfflineRef.current && getAuthCookie()) {
-      void nextStore.prewarm().catch(() => {});
-    }
   }, [buildStore, pruneIdleStore]);
 
   /** Fresh chat + one-shot auto-send once SeedMessageBridge sees an empty composer. */
@@ -753,6 +654,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           setChats((current) => [
             {
               ...created,
+              mode: "quick" as const,
               waitingForInput: false,
               presence: "idle" as const,
             },
@@ -763,6 +665,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       }
 
       const saved = await saveSpokenTurnsRequest(chatId, drafts);
+      binding.spokenTurns = saved;
       refreshHistory([{ id: chatId }], historyController.current.signal);
       // A switch mid-save must not paint this transcript onto another thread.
       if (activeChatIdRef.current !== chatId) {
@@ -987,7 +890,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           binding.timer = null;
         }
       }
-      void candidate.cancel().catch(() => {});
+      if (hasUnusedPrewarm(candidate)) abandonPrewarm(candidate);
+      else void candidate.cancel().catch(() => {});
       retainedStores.delete(chatId);
     }
     const active = activeStoreRef.current;
@@ -1001,32 +905,41 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           binding.timer = null;
         }
       }
-      void active.cancel().catch(() => {});
+      if (hasUnusedPrewarm(active)) abandonPrewarm(active);
+      else void active.cancel().catch(() => {});
     }
   }, [bindings, retainedStores]);
 
-  // Prewarm empty writer once signed in (no session yet).
-  useEffect(() => {
-    if (!signedIn || offline) return;
-    const active = activeStoreRef.current;
-    if (!active || active === readerRef.current || active.snapshot.session) return;
-    if (active.snapshot.status === "resuming") return;
-    void active.prewarm().catch(() => {});
-  }, [signedIn, offline, store]);
+  const prewarmOnTyping = useCallback((source: SessionStore) => {
+    const credential = getAuthCookie();
+    const binding = bindings.get(source);
+    if (!signedIn || !credential || offline || !billingReady || needsSignup ||
+        AppState.currentState !== "active" || getEphemeralMode() ||
+        activeStoreRef.current !== source || readerRef.current === source ||
+        !binding || binding.pendingMessage || binding.sessionRecoveryAttempted) return;
+    const baseUrl = AGENT_URL;
+    prewarmOnIntent(source, async (session) => {
+      if (credential !== getAuthCookie() || baseUrl !== AGENT_URL) return;
+      const client = new Client({ baseUrl, auth: { bearer: credential } });
+      await client.sessions.attach(session.sessionId, session).end();
+    });
+  }, [bindings, signedIn, offline, billingReady, needsSignup]);
 
-  // Keep TLS/HTTP warm for quick path + REST after auth and on foreground.
   useEffect(() => {
-    if (!signedIn || offline) return;
-    const hooks = {
-      onSuccess: reportNetworkSuccess,
-      onFailure: reportNetworkFailure,
+    if (!signedIn || offline || !billingReady || needsSignup) abandonPrewarm(store);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background") abandonPrewarm(store);
+    });
+    const unsubscribe = subscribeEphemeralMode(() => {
+      if (getEphemeralMode()) abandonPrewarm(store);
+    });
+    return () => {
+      sub.remove();
+      unsubscribe();
     };
-    warmAgentConnection(hooks);
-    return startAgentConnectionWarmOnAppState(hooks);
-  }, [signedIn, offline, reportNetworkFailure, reportNetworkSuccess]);
+  }, [store, signedIn, offline, billingReady, needsSignup]);
 
-  // Warm projects/goals/tasks shortly after boot so cold-launch chat loading
-  // and TLS prewarm get uncontested bandwidth.
+  // Defer secondary lists so cold-launch chat loading gets uncontested bandwidth.
   useEffect(() => {
     if (!signedIn || offline) return;
     const timer = setTimeout(() => {
@@ -1157,7 +1070,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       loadMoreChats,
       reloadChats,
       patchChatPresence,
-      patchChatMeta,
       deleteChat,
       renameChat,
       setChatProject,
@@ -1171,7 +1083,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       loadMoreChats,
       reloadChats,
       patchChatPresence,
-      patchChatMeta,
       deleteChat,
       renameChat,
       setChatProject,
@@ -1181,6 +1092,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const activeValue = useMemo(
     (): ActiveChatContextValue => ({
       store,
+      hasActiveThread,
+      prewarmOnTyping,
       getActiveStore,
       getActiveChatId,
       getActiveCustomAgent,
@@ -1211,11 +1124,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       spokenTurns,
       saveSpokenTurns,
       quickTurns,
-      setQuickTurns,
-      bindQuickChat,
     }),
     [
       store,
+      hasActiveThread,
+      prewarmOnTyping,
       getActiveStore,
       getActiveChatId,
       getActiveCustomAgent,
@@ -1246,8 +1159,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       spokenTurns,
       saveSpokenTurns,
       quickTurns,
-      setQuickTurns,
-      bindQuickChat,
     ],
   );
 
@@ -1270,8 +1181,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       newChat,
       startNewChatWithMessage,
       saveSpokenTurns,
-      setQuickTurns,
-      bindQuickChat,
     }),
     [
       getActiveStore,
@@ -1291,8 +1200,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       newChat,
       startNewChatWithMessage,
       saveSpokenTurns,
-      setQuickTurns,
-      bindQuickChat,
     ],
   );
 

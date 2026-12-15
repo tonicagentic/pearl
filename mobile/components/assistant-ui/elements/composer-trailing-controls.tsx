@@ -134,7 +134,7 @@ export const ComposerTrailingControls: FC<{
           const started = cancelAtPressIn.current;
           cancelAtPressIn.current = null;
           if (disabled || (started != null && started !== showCancel)) return;
-          // Quick and durable sends tick when the optimistic bubble lands.
+          // Sends tick when the optimistic bubble lands.
           // Stop and text-only answers don't create a bubble.
           if (!isIos || showCancel || textAnswer) lightImpact();
           if (showCancel) {

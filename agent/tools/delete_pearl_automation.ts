@@ -13,6 +13,7 @@ import {
 import pearlAutomations from "../schedules/pearl-automations.ts";
 
 export default defineTool({
+  deferred: true,
   description:
     "Delete a Pearl automation and its live schedule. Pass id (from " +
     "list_pearl_automations) or eveScheduleName for an unmirrored legacy " +

@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description: "List guests and RSVP statuses for a Luma event.",
   inputSchema: z.object({
     eventApiId: z.string().min(1).describe("Luma event API ID (e.g. evt-...)."),

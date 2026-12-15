@@ -20,6 +20,7 @@ import { Text } from "@/components/ui/text";
 import { useAuth } from "@/src/auth";
 import { ChatActionContext } from "@/src/chat/paid-action";
 import { useActiveChat } from "@/src/chat-context";
+import { setEphemeralMode } from "@/src/ephemeral-mode";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { firstNameFrom, overviewGreeting } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
@@ -68,7 +69,7 @@ export const HOME_STARTER_ACTIONS: readonly StarterAction[] = [
   },
 ];
 
-/** Quick chat empty state: serene greeting + thumb-reachable quick starters. */
+/** Chat greeting and starters. */
 export function NewChatWelcome({
   bottomInset = 0,
   composerHasText = false,
@@ -79,7 +80,7 @@ export function NewChatWelcome({
   readonly bottomInset?: number;
   /** Hide quick starter rows once the user starts typing. */
   readonly composerHasText?: boolean;
-  /** Prefill the active quick-chat composer and focus the keyboard. */
+  /** Prefill the active composer and focus the keyboard. */
   readonly onPrefillPrompt?: (text: string) => void;
   /** Start a durable background job thread. */
   readonly onStartJob?: () => void;
@@ -106,6 +107,7 @@ export function NewChatWelcome({
           router.push("/sign-in");
           return;
         }
+        setEphemeralMode(false);
         newChat();
         router.push({ pathname: "/chat", params: { mode: "job" } });
         return;
@@ -196,14 +198,14 @@ export function NewChatWelcome({
   );
 }
 
-/** Durable job chat empty state: only persistent Job prompt examples. */
+/** Prompt examples for New Job. */
 export function JobExamplesWelcome({
   bottomInset = 0,
   onSendPrompt,
 }: {
   /** Clearance so scrolled content clears the composer. */
   readonly bottomInset?: number;
-  /** Send a prompt directly in the active durable job thread. */
+  /** Send a prompt directly in the active job thread. */
   readonly onSendPrompt?: (prompt: string) => void;
 } = {}) {
   const { isAnonymous } = useAuth();
@@ -254,7 +256,7 @@ export function JobExamplesWelcome({
               />
             </View>
             <View className="min-w-0 flex-1">
-              <Text variant="label">Jobs (persistent threads)</Text>
+              <Text variant="label">New job</Text>
               <Text variant="caption" tone="muted">
                 {gate?.block ? "Example background jobs" : "Tap any example to start a background job with Pearl"}
               </Text>

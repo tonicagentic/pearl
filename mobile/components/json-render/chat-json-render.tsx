@@ -16,7 +16,7 @@ import { CardBusyContext } from "./card-actions";
 import { ChatActionContext } from "@/src/chat/paid-action";
 import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
 import { LiveReplyContext, useLivePartText } from "@/src/live-reply-text";
-import { traceLiveCommit } from "@/src/stream-trace";
+import { traceLiveCommit, traceLiveStage } from "@/src/stream-trace";
 
 class SpecErrorBoundary extends Component<
   { readonly children: ReactNode; readonly spec: Spec; readonly loading: boolean },
@@ -161,11 +161,13 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
   const textStatus = partStreaming
     ? ({ type: "running" } as const)
     : ({ type: "complete" } as const);
+  const hasLiveWord = __DEV__ && messageRunning && /\S+\s/.test(text);
   useLayoutEffect(() => {
     if (__DEV__ && liveStore && messageRunning) {
       traceLiveCommit(liveStore, partId, text.length);
+      if (hasLiveWord) traceLiveStage(liveStore, "word");
     }
-  }, [liveStore, messageRunning, partId, text.length]);
+  }, [liveStore, messageRunning, partId, text.length, hasLiveWord]);
 
   const parsed = useMemo(
     () => text.includes("```") || text.includes("{")

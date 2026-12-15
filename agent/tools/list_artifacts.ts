@@ -12,6 +12,7 @@ import { artifactsPrefix } from "#lib/artifacts.js";
  * restoring a file with `restore_artifact`.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List this principal's durable artifacts (files synced from earlier " +
     "sessions). Returns each artifact's pathname, size, and upload date. Use " +

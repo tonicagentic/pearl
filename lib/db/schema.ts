@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  check,
   date,
   index,
   integer,
@@ -111,7 +112,19 @@ export const chat = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     title: text("title").notNull().default("New chat"),
+    // Jobs describe delegation, not whether a writer has started.
+    kind: text("kind", { enum: ["chat", "job"] }).notNull().default("chat"),
+    eveOnly: boolean("eve_only").notNull().default(false),
     eveSession: jsonb("eve_session").$type<ClientSessionState | null>(),
+    historySessionId: text("history_session_id"),
+    historyClaim: jsonb("history_claim").$type<{
+      sessionId: string | null;
+      expiresAt: number;
+      ids: string[];
+      afterIndex: number;
+      received?: boolean;
+    }>(),
+    historyImportedIds: text("history_imported_ids").array().notNull().default(sql`'{}'::text[]`),
     // A scheduled run needs an eve chat for routing, but only becomes a
     // conversation if it has a result, needs attention, or gets a follow-up.
     automationHidden: boolean("automation_hidden").notNull().default(false),
@@ -153,12 +166,12 @@ export const chat = pgTable(
       .default(sql`'[]'::jsonb`),
     // Last time the owner opened this chat (unread = settle after this).
     lastReadAt: timestamp("last_read_at").notNull().defaultNow(),
-    // Live voice lines waiting to join eve history on the next real send.
+    // Original transcripts stay readable independently of eve retention.
     spokenTurns: jsonb("spoken_turns")
       .$type<SpokenTurn[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    // Session-free quick-path lines waiting to join eve history on escalate.
+    // Legacy quick-path lines, including their original display metadata.
     quickTurns: jsonb("quick_turns")
       .$type<
         Array<{
@@ -189,6 +202,8 @@ export const chat = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
+    check("chat_kind_check", sql`${table.kind} in ('chat', 'job')`),
+    index("idx_chat_user_kind_updated").on(table.userId, table.kind, table.updatedAt),
     index("idx_chat_user_updated").on(table.userId, table.updatedAt),
     index("idx_chat_user_created").on(table.userId, table.createdAt),
     index("idx_chat_quiet_checks")
@@ -228,6 +243,28 @@ export const chatEvent = pgTable(
 
 export type Chat = typeof chat.$inferSelect;
 export type ChatEvent = typeof chatEvent.$inferSelect;
+
+// A receipt is not a second message log. It only deduplicates send preparation.
+export const chatPreparation = pgTable("chat_preparation", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  requestId: text("request_id").notNull(),
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, table => [
+  primaryKey({ columns: [table.userId, table.requestId] }),
+  index("idx_chat_preparation_created").on(table.createdAt),
+  index("idx_chat_preparation_chat").on(table.chatId),
+]);
+
+// One pending silent presence update per chat; the version protects a newer
+// update from an older delivery's acknowledgement.
+export const presenceOutbox = pgTable("presence_outbox", {
+  chatId: text("chat_id").primaryKey().references(() => chat.id, { onDelete: "cascade" }),
+  version: text("version").notNull(),
+  availableAt: timestamp("available_at").notNull().defaultNow(),
+  attempts: integer("attempts").notNull().default(0),
+}, table => [index("idx_presence_outbox_available").on(table.availableAt)]);
 
 // Durable copy of files the agent writes into its session sandbox. Keyed by
 // chat + sandbox path so later turns, new sessions, and the web UI can read

@@ -26,6 +26,7 @@ function resolveParallelWebhookUrl(): string | undefined {
  * or news tracking. Full eve Job tool — always asks approval before creating.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Create a proactive Parallel Web Monitor that watches the web on a " +
     "schedule (hourly, daily, or weekly) for price drops, product restocks, " +

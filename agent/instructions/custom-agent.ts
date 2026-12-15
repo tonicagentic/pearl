@@ -1,12 +1,13 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
+import { CHAT_ID_MARKER, CUSTOM_AGENT_ID_MARKER } from "@/lib/agent-mode-context";
 import { listCustomAgentMemories } from "@/lib/custom-agents/config";
-import { resolveActiveCustomAgent } from "@/lib/custom-agents/resolve-active";
+import { readMarker, resolveActiveCustomAgent } from "@/lib/custom-agents/resolve-active";
 import { db } from "@/lib/db/client";
 import { project } from "@/lib/db/schema";
 
-import { requirePrincipalUser } from "../lib/principal.ts";
+import { principalUserId } from "../lib/principal.ts";
 
 /**
  * When the open chat belongs to a user-defined custom agent, inject that
@@ -15,9 +16,8 @@ import { requirePrincipalUser } from "../lib/principal.ts";
  * never from client text.
  */
 export default defineDynamic(async (ctx) => {
-  const auth = await requirePrincipalUser(ctx.session.auth.current);
-  if ("error" in auth) return null;
-  const { userId } = auth;
+  const userId = principalUserId(ctx.session.auth.current);
+  if (!userId) return null;
 
   const messages = await ctx.messages();
   const sessionId = ctx.session.id;
@@ -25,9 +25,11 @@ export default defineDynamic(async (ctx) => {
   const selection = await ctx.memo(
     [
       "custom-agent-instructions",
+      userId,
       ctx.turn?.id ?? null,
       sessionId,
-      messages.length,
+      readMarker(messages, CHAT_ID_MARKER),
+      readMarker(messages, CUSTOM_AGENT_ID_MARKER),
     ],
     async () => {
       const agent = await resolveActiveCustomAgent({
@@ -44,7 +46,7 @@ export default defineDynamic(async (ctx) => {
             instructions: project.instructions,
           })
           .from(project)
-          .where(eq(project.id, agent.projectId))
+          .where(and(eq(project.id, agent.projectId), eq(project.userId, userId)))
           .limit(1)
           .then((rows) => rows[0] ?? null),
       ]);

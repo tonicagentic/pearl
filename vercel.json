@@ -3,6 +3,10 @@
   "buildCommand": "pnpm db:migrate && node scripts/migrate-finance.mjs && pnpm build",
   "crons": [
     {
+      "path": "/api/cron/chat-presence",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/finance-daily",
       "schedule": "0 14 * * *"
     },

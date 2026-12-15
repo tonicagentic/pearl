@@ -7,6 +7,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
 export default defineTool({
+  deferred: true,
   approval: once(),
   description:
     "Create a live Feed Panel from a json-render spec (tracker, dashboard, " +

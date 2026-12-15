@@ -22,6 +22,8 @@ import { useChatSearch } from "@/components/history/use-chat-search";
 import { AutomationsHubBody } from "@/components/automations/automations-hub-body";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { JobsList } from "@/components/jobs/jobs-list";
+import { isJobListItem } from "@/src/chat/chat-presentation";
+import { setEphemeralMode } from "@/src/ephemeral-mode";
 import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
 import { Button } from "@/components/ui/button";
 import type { JobsListActionHandlers } from "@/components/jobs/jobs-list-types";
@@ -77,7 +79,7 @@ export function JobsHubBody({
   const [saved, setSaved] = useState<ChatListItem[]>([]);
   useEffect(() => {
     if (!offline || !signedIn || isAnonymous) return;
-    const refresh = () => setSaved(savedHistory().filter((row) => row.mode === "durable"));
+    const refresh = () => setSaved(savedHistory().filter(isJobListItem));
     refresh();
     return subscribeHistory(refresh);
   }, [offline, signedIn, isAnonymous]);
@@ -164,7 +166,7 @@ export function JobsHubBody({
   );
 
   // Merge live chat-context presence (e.g. instant read/working transitions)
-  // onto the paginated durable jobs list.
+  // onto the paginated Jobs filter.
   const liveById = useMemo(
     () => new Map(liveChats.map((chat) => [chat.id, chat])),
     [liveChats],
@@ -176,10 +178,10 @@ export function JobsHubBody({
     const pages = jobsQuery.data?.pages ?? [];
     for (const page of offline ? [...pages, { chats: saved }] : pages) {
       for (const item of page.chats) {
-        if (item.mode === "quick") continue;
+        const live = liveById.get(item.id);
+        if (!isJobListItem(live ?? item)) continue;
         if (seen.has(item.id)) continue;
         seen.add(item.id);
-        const live = liveById.get(item.id);
         out.push(
           live
             ? {
@@ -217,7 +219,7 @@ export function JobsHubBody({
     const seen = new Set(localMatches.map((job) => job.id));
     const merged = [...localMatches];
     for (const hit of remoteSearchHits) {
-      if (hit.mode === "quick" || seen.has(hit.id) || archivedIds.has(hit.id)) continue;
+      if (!isJobListItem(jobsById.get(hit.id) ?? hit) || seen.has(hit.id) || archivedIds.has(hit.id)) continue;
       seen.add(hit.id);
       merged.push(jobsById.get(hit.id) ?? hit);
     }
@@ -267,6 +269,7 @@ export function JobsHubBody({
       router.push("/sign-in");
       return;
     }
+    setEphemeralMode(false);
     newChat();
     router.push({
       pathname: "/chat",

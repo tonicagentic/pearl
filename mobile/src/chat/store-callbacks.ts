@@ -15,25 +15,22 @@ import { resetWaitingLabel, setWaitingLabel } from "../../../lib/waiting-label";
 import { projectIdFromSendMessage } from "../../../lib/chat/project-mentions";
 import {
   appendChatEvents,
-  attachChatToProject,
   checkSendLimit,
-  createChat,
-  markPendingChatMessage,
+  prepareChatSend,
   saveChatSnapshot,
   type ChatListItem,
   type ChatPresence,
   type CustomAgentRef,
 } from "../chats-client";
-import {
-  getRemoteAgentSelection,
-  setRemoteAgentSelection,
-} from "../remote-agent-selection";
+import { getRemoteAgentSelection } from "../remote-agent-selection";
 import { getEphemeralMode } from "../ephemeral-mode";
+import { buildTurnClientContext } from "../turn-client-context";
 import { setChatRemoteAgent } from "../connected-agents-client";
 import {
   beginLiveTrace,
   finishLiveTrace,
   traceLiveDelta,
+  traceLiveStage,
   traceLiveSync,
   traceLiveTick,
 } from "../stream-trace";
@@ -49,6 +46,8 @@ import {
   syncObservationToView,
 } from "./observe-lifecycle";
 import { enrichPrepareSendPayload } from "./prepare-send";
+import { SendDenied, preparationTarget } from "./send-request";
+import { abandonPrewarm, claimPrewarm, hasUnusedPrewarm, pendingPrewarm } from "./intent-prewarm";
 import { applyChatMeta } from "./list-reducer";
 import { planBindingFinish, traceSend, type ChatBinding } from "./binding";
 import { enqueueOnBinding } from "./persist-queue";
@@ -59,7 +58,6 @@ import {
   shouldKeepBackgroundSubscription,
 } from "./catch-up";
 import { eventsMayChangeWait } from "./presence-sync";
-import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
 
 function sessionChanged(
   previous: ClientSessionState | undefined,
@@ -88,8 +86,6 @@ export type ActiveStoreEffectDeps = {
   readonly setChats: Dispatch<SetStateAction<readonly ChatListItem[]>>;
   readonly setActiveChatId: Dispatch<SetStateAction<string | null>>;
   readonly setActiveProjectIdState: Dispatch<SetStateAction<string | null>>;
-  readonly setSpokenTurns: Dispatch<SetStateAction<readonly SpokenTurn[]>>;
-  readonly setQuickTurns: Dispatch<SetStateAction<readonly SpokenTurn[]>>;
   readonly setConnectionError: Dispatch<SetStateAction<string | null>>;
   readonly reloadChats: (options?: { readonly silent?: boolean }) => Promise<void>;
   readonly touchRetained: (chatId: string, store: SessionStore) => void;
@@ -121,8 +117,6 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     setChats,
     setActiveChatId,
     setActiveProjectIdState,
-    setSpokenTurns,
-    setQuickTurns,
     setConnectionError,
     reloadChats,
     touchRetained,
@@ -250,11 +244,17 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     return binding.queue;
   };
 
-  ensureObservation(binding, () => store.observe());
   const syncObs = () =>
     syncObservationToView(binding, store.snapshot.view, () => store.observe());
   store.setCallbacks({
     onEvent: (event) => {
+      if (__DEV__) {
+        if (event.type === "model.requested") traceLiveStage(store, "model");
+        if (event.type === "call.requested") traceLiveStage(store, "tool");
+        if (event.type === "delivery.admitted" || event.type === "delivery.consumed") {
+          traceLiveStage(store, "accepted");
+        }
+      }
       if (__DEV__ && event.meta.endOfLine !== false) traceLiveTick(store, "boundaries");
       if (event.type === "content.delta") {
         const data = event.data as {
@@ -352,7 +352,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       scheduleFlush();
     },
     onSessionChange: (session) => {
-      if (!binding.id) return;
+      if (!binding.id || hasUnusedPrewarm(store)) return;
       if (!session) {
         binding.openLine.length = 0;
         flush();
@@ -389,7 +389,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       }
       flush(binding.pendingMessage ? undefined : snapshot);
     },
-    onError: (_error) => {
+    onError: (error) => {
+      if (hasUnusedPrewarm(store) || error instanceof SendDenied) return;
       // eve abandons the incomplete line and replays it from the last cursor.
       binding.openLine.length = 0;
       flush();
@@ -420,6 +421,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       );
     },
     prepareSend: async (input) => {
+      const warming = pendingPrewarm(store);
       binding.sendPrepared = false;
       binding.sendStartedAt = performance.now();
       if (__DEV__) beginLiveTrace(store);
@@ -442,116 +444,84 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         setActiveProjectIdState(projectId);
       }
 
-      const limitPromise = checkSendLimit(
-        message ? { message } : undefined,
+      const remoteAgentId = getRemoteAgentSelection();
+      const context = buildTurnClientContext(
+        projectId,
+        binding.id,
+        binding.customAgent?.id ?? activeCustomAgentRef.current?.id,
+        binding.builtinSpecialistKey,
       );
-
       if (!binding.id && getEphemeralMode()) {
-        const limit = await limitPromise;
+        const limit = await checkSendLimit(message ? { message } : undefined);
         if (!limit.allowed) {
-          cancelConnectingLateWatch(store);
-          throw new Error(
-            `${limit.message} Retry in ${limit.retryAfter}s.`,
-          );
+          throw new SendDenied(`${limit.message} Retry in ${limit.retryAfter}s.`, 429);
         }
         if (activeStoreRef.current === store) {
           setActiveTitle("Temporary chat");
         }
-      } else if (!binding.id) {
-        const [created, limit] = await Promise.all([
-          createChat(message || undefined, projectId, undefined, {
-            builtinSpecialistKey: binding.builtinSpecialistKey ?? null,
-          }),
-          limitPromise,
-        ]);
-        if (!limit.allowed) {
-          cancelConnectingLateWatch(store);
-          throw new Error(
-            `${limit.message} Retry in ${limit.retryAfter}s.`,
-          );
+      } else {
+        if (warming) await warming;
+        const isNew = !binding.id;
+        const target = preparationTarget(input, {
+          chatId: binding.id,
+          projectId,
+          builtinSpecialistKey: binding.builtinSpecialistKey,
+        });
+        const result = await prepareChatSend({
+          ...target,
+          message: message || undefined,
+          session: store.snapshot.session,
+        });
+        if (!result.allowed) {
+          throw new SendDenied(`${result.message} Retry in ${result.retryAfter}s.`, 429);
         }
+        const created = result.chat;
         binding.id = created.id;
-        binding.projectId = created.projectId ?? projectId;
-        const remoteAgentId = getRemoteAgentSelection();
-        binding.remoteAgentId = remoteAgentId;
-        if (remoteAgentId) {
+        binding.projectId = created.projectId;
+        if (isNew) binding.remoteAgentId = remoteAgentId;
+        if (isNew && remoteAgentId) {
           const bindRemote = () =>
             setChatRemoteAgent(created.id, remoteAgentId);
           void bindRemote().catch(() => {
             void bindRemote().catch(() => {});
           });
         }
-        if (created.builtinSpecialistKey) {
-          binding.builtinSpecialistKey = created.builtinSpecialistKey;
-        }
+        if (isNew) binding.title = created.title;
         if (activeStoreRef.current === store) {
           activeChatIdRef.current = created.id;
           setActiveChatId(created.id);
-          setActiveTitle(created.title);
+          if (isNew) setActiveTitle(created.title);
           activeProjectIdRef.current = binding.projectId;
           setActiveProjectIdState(binding.projectId);
         }
-        if (!binding.builtinSpecialistKey) {
+        if (isNew && !binding.builtinSpecialistKey) {
           setChats((current) => [
             {
               ...created,
-              projectId: binding.projectId,
+              updatedAt: new Date().toISOString(),
               remoteAgentId,
               waitingForInput: false,
               presence: "working" as const,
-              mode: "durable" as const,
+              mode: target.kind === "job" ? "durable" : "quick",
             },
             ...current.filter((chat) => chat.id !== created.id),
           ]);
         }
-      } else {
-        const limit = await limitPromise;
-        if (!limit.allowed) {
-          cancelConnectingLateWatch(store);
-          throw new Error(
-            `${limit.message} Retry in ${limit.retryAfter}s.`,
-          );
-        }
-        if (projectId && !binding.projectId) {
-          const chatId = binding.id;
-          void attachChatToProject(chatId, projectId).then(() => {
-            binding.projectId = projectId;
-            if (activeStoreRef.current === store) {
-              activeProjectIdRef.current = projectId;
-              setActiveProjectIdState(projectId);
-            }
-          });
-        }
-        if (message) {
-          const chatId = binding.id;
-          enqueueOnBinding(binding, async () => {
-            traceLiveSync(store, 0, false);
-            await markPendingChatMessage(chatId, message);
-          });
-        }
       }
+      claimPrewarm(store);
       binding.pendingMessage = message || null;
-      if (message && activeStoreRef.current === store) {
-        setSpokenTurns([]);
-        setQuickTurns([]);
-      }
       traceSend(binding, "pending marker saved");
       if (binding.id) touchRetained(binding.id, store);
       try {
-        const payload = await enrichPrepareSendPayload(input, {
-          checkSendLimit,
-          sendLimitAlreadyChecked: true,
+        const payload = enrichPrepareSendPayload(input, {
+          context,
           projectId: binding.projectId ?? projectId,
           chatId: binding.id,
-          customAgentId:
-            binding.customAgent?.id ??
-            activeCustomAgentRef.current?.id ??
-            null,
-          builtinSpecialistKey: binding.builtinSpecialistKey ?? null,
         });
         binding.sendPrepared = true;
+        if (__DEV__) traceLiveStage(store, "prepared");
         // Start the stalled-connection watch right as we hand off to eve's
-        // network transport (not before local createChat/limit/enrichment).
+        // network transport (not before preparation/enrichment).
         beginConnectingLateWatch(undefined, undefined, store);
         return payload;
       } catch (cause) {
@@ -593,6 +563,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
   }
 
   return () => {
+    abandonPrewarm(store);
     flush();
     const stillWorking = shouldKeepBackgroundSubscription({
       status: store.snapshot.status,

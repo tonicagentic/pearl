@@ -11,6 +11,7 @@ import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
 /** Delete / cancel a Parallel web monitor by id. */
 export default defineTool({
+  deferred: true,
   description:
     "Delete (stop) an active Parallel Web Monitor by monitorId. Call " +
     "list_web_monitors first to find the id. Requires user approval.",

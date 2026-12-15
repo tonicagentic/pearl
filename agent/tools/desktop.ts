@@ -27,6 +27,7 @@ function unavailable(note: string): DesktopActionResult {
 }
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Start a live Linux desktop in a Vercel Sandbox via screen-relay so the " +
     "user can watch (and take control of) the sandbox screen in Computer. " +

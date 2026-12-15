@@ -170,7 +170,7 @@ describe("Overview screen UI", () => {
     screen.unmount();
   });
 
-  it("renders quick chat empty state with only the time-of-day greeting", async () => {
+  it("renders the chat empty state with the time-of-day greeting", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
@@ -184,7 +184,7 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Connect your bank accounts")).toBeNull();
     expect(screen.queryByText("See what you can do")).toBeNull();
     expect(screen.queryByText("Temporary chat")).toBeNull();
-    expect(screen.queryByText("Jobs (persistent threads)")).toBeNull();
+    expect(screen.queryByText("New job")).toBeNull();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
@@ -245,7 +245,7 @@ describe("Overview screen UI", () => {
     ).toBeTruthy();
   });
 
-  it("renders only job examples on the durable job chat empty state", async () => {
+  it("renders only job examples on explicit New Job entry", async () => {
     mockAuthState.signedIn = true;
     mockAuthState.isAnonymous = false;
     const onSendPrompt = jest.fn();
@@ -256,7 +256,7 @@ describe("Overview screen UI", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("Jobs (persistent threads)")).toBeTruthy();
+    expect(screen.getByText("New job")).toBeTruthy();
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("See what you can do")).toBeNull();

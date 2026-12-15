@@ -1,14 +1,8 @@
 import { eveChannel, defaultEveAuth } from "eve/channels/eve";
 import { localDev, vercelOidc } from "eve/channels/auth";
 import { CHAT_ID_MARKER } from "@/lib/agent-mode-context";
-import { quickTurnsAsHistory } from "@/lib/chat/quick-turns";
-import { spokenTurnsAsHistory } from "@/lib/chat/spoken-turns";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
-import {
-  resolveChatIdForSpokenTurns,
-  takeQuickTurnsForUser,
-  takeSpokenTurnsForUser,
-} from "@/lib/db/queries";
+import { claimChatHistory, HistoryClaimBusy } from "@/lib/db/history-import";
 
 function chatIdFromClientContext(value: unknown): string | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -29,42 +23,21 @@ export default eveChannel({
       return { auth };
     }
 
-    // History import must never fail the user's send. A DB/driver error
-    // here previously surfaced as a false "delivery not confirmed" on mobile.
     try {
-      const chatId = await resolveChatIdForSpokenTurns({
+      const history = await claimChatHistory({
         chatId: chatIdFromClientContext(ctx.eve.clientContext),
         sessionId: ctx.eve.sessionId,
         userId: auth.principalId,
       });
-      if (!chatId) {
-        return { auth };
-      }
-
-      const spoken = await takeSpokenTurnsForUser({
-        chatId,
-        userId: auth.principalId,
-      });
-      const quick = await takeQuickTurnsForUser({
-        chatId,
-        userId: auth.principalId,
-      });
-      const history = [
-        ...spokenTurnsAsHistory(spoken),
-        ...quickTurnsAsHistory(quick),
-      ];
-      if (history.length === 0) {
-        return { auth };
-      }
-
-      return {
-        auth,
-        history,
-      };
+      return history.length ? { auth, history } : { auth };
     } catch (error) {
+      // Do not run a competing turn without the context being imported.
+      if (error instanceof HistoryClaimBusy) throw error;
+      // Preserve availability for local chats and transient database outages.
+      // A failed lookup never acknowledges or deletes the original transcript.
       console.error("[eve.channel] history import failed; continuing send", {
         sessionId: ctx.eve.sessionId,
-        error: error instanceof Error ? error.message : error,
+        error: error instanceof Error ? error.name : "unknown",
       });
       return { auth };
     }

@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useId, useMemo, useSyncExternalStore } from "react";
+import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/react";
+import { markWebTurn } from "@/lib/chat/web-turn-trace";
 
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
 import {
@@ -89,7 +90,7 @@ export const StreamingMarkdownText = memo(function StreamingMarkdownText({
 
 /**
  * Props-driven variant for places that already hold `text` / `streaming`
- * (json-render segments, quick-path overlay, inspectors).
+ * (json-render segments, inspectors).
  */
 export const StreamingMarkdownBody = memo(function StreamingMarkdownBody({
   text,
@@ -119,6 +120,11 @@ export const StreamingMarkdownBody = memo(function StreamingMarkdownBody({
     open.length === 0 && visibleText.length > 0 && !closed ? visibleText : open;
   const openDisplay = stabilizeStreamingMarkdown(openSource);
   const hasVisibleContent = Boolean(closed || openDisplay);
+  const hasWord = process.env.NEXT_PUBLIC_STREAM_TRACE === "1" &&
+    hasVisibleContent && (!writing || /\S+\s/.test(visibleText));
+  useEffect(() => {
+    if (hasWord) markWebTurn("word");
+  }, [hasWord]);
 
   return (
     <div

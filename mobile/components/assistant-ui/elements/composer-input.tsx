@@ -23,6 +23,7 @@ import { useHydrated } from "@/components/assistant-ui/elements/surfaces";
 import { TEXT_METRICS, Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { useActiveChat } from "@/src/chat-context";
+import { ChatActionContext } from "@/src/chat/paid-action";
 import { registerComposerInputFocus } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
@@ -115,7 +116,8 @@ export const DefaultComposerInput: FC<{
   const hydrated = useHydrated();
   const aui = useAui();
   const storeText = useAuiState((s) => s.composer.text);
-  const { activeProjectId } = useActiveChat();
+  const { activeProjectId, store, prewarmOnTyping } = useActiveChat();
+  const gate = useContext(ChatActionContext);
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
@@ -326,6 +328,7 @@ export const DefaultComposerInput: FC<{
   const onChangeText = (next: string) => {
     const head = partsRef.current.slice(0, -1);
     publishParts([...head, { kind: "text", text: next }]);
+    if (next.trim() && gate && !gate.getBlock()) prewarmOnTyping(store);
     if (next.length === 0 && head.length === 0) {
       setInputScrolls(false);
       settleHeight(COMPOSER_EXPANDED_INPUT_MIN);

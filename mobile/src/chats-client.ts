@@ -5,6 +5,7 @@
 import type { ClientSessionState, SessionStreamEvent } from 'eve/client';
 
 import type { LiveSpokenDraft, SpokenTurn } from '../../lib/chat/spoken-turns';
+import { displayTurns } from '../../lib/chat/offline-history';
 import type {
   ActiveChat,
   ChatListItem,
@@ -14,6 +15,8 @@ import type {
 import { AGENT_URL, getAuthCookie } from './eve-transport';
 import { sessionInvalid } from './session-store';
 import { reconcileHistory, searchHistory } from "./offline/history";
+import { SendDenied } from "./chat/send-request";
+import { authedFetch } from "./http";
 
 export type {
   ActiveChat,
@@ -118,7 +121,9 @@ export async function searchChats(
   });
   const combined = new Map(local.map((hit) => [hit.id, hit]));
   for (const hit of reconcileHistory(remote)) {
-    if (!combined.has(hit.id)) combined.set(hit.id, hit);
+    // A cached result can still have the old session-derived mode.
+    const saved = combined.get(hit.id);
+    combined.set(hit.id, saved ? { ...hit, snippet: saved.snippet ?? hit.snippet } : hit);
   }
   return [...combined.values()];
 }
@@ -171,8 +176,8 @@ export async function getChat(id: string): Promise<ActiveChat | null> {
     ...data.chat,
     customAgent: data.chat.customAgent ?? null,
     builtinSpecialistKey: data.chat.builtinSpecialistKey ?? null,
-    spokenTurns: data.chat.spokenTurns ?? [],
-    quickTurns: data.chat.quickTurns ?? [],
+    spokenTurns: displayTurns(data.chat.spokenTurns),
+    quickTurns: displayTurns(data.chat.quickTurns),
     nextEventIndex: data.chat.nextEventIndex ?? events.length,
     hydratedFromIndex: data.chat.hydratedFromIndex ?? 0,
   };
@@ -303,14 +308,6 @@ export async function setChatProject(
   }
 }
 
-/** Attach an existing chat to a project (Plan mode / project chats). */
-export async function attachChatToProject(
-  chatId: string,
-  projectId: string,
-): Promise<void> {
-  await setChatProject(chatId, projectId);
-}
-
 /** Attach or detach an existing chat to/from a goal (and optionally a project). */
 export async function setChatGoal(
   chatId: string,
@@ -438,18 +435,6 @@ export async function appendChatEvents(
   };
 }
 
-export async function markPendingChatMessage(chatId: string, message: string): Promise<void> {
-  const response = await fetch(`${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/sync`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({ pendingUserMessage: message }),
-  });
-  if (!response.ok) {
-    if (response.status === 401) sessionInvalid();
-    throw new Error(`Failed to save pending message (${response.status}).`);
-  }
-}
-
 /** Stamp the chat as read so home-list unread clears across devices. */
 export async function markChatRead(chatId: string): Promise<void> {
   const response = await fetch(
@@ -564,7 +549,44 @@ export type SendLimitResult =
       readonly retryAfter: number;
     };
 
-/** prepareSend rate limit — same window as web checkSendLimitAction. */
+type PrepareResult =
+  | { readonly allowed: true; readonly chat: { id: string; title: string; projectId: string | null } }
+  | Extract<SendLimitResult, { allowed: false }>;
+
+/** One authenticated operation for quota, chat binding and the pending marker. */
+export async function prepareChatSend(input: {
+  chatId: string | null;
+  requestId: string;
+  kind?: "chat" | "job";
+  message?: string;
+  projectId: string | null;
+  builtinSpecialistKey: string | null;
+  session?: ClientSessionState;
+}): Promise<PrepareResult> {
+  const response = await authedFetch("/api/chats/prepare", {
+    method: "POST",
+    redirect: "manual",
+    json: input,
+  });
+  if (!response.ok && response.status !== 429) {
+    const message = response.status === 409
+      ? "This conversation changed. Reopen it before sending."
+      : `Could not prepare chat (${response.status}).`;
+    if (response.status >= 400 && response.status < 500) {
+      throw new SendDenied(message, response.status);
+    }
+    throw new Error(message);
+  }
+  const result = (await response.json()) as PrepareResult;
+  if (result.allowed === false) return result;
+  if (!response.ok || !result.allowed || !result.chat?.id ||
+      (input.chatId && result.chat.id !== input.chatId)) {
+    throw new Error("Could not confirm the chat for this send.");
+  }
+  return result;
+}
+
+/** Temporary chats have no row or persistent pending marker. */
 export async function checkSendLimit(input?: {
   readonly message?: string;
 }): Promise<SendLimitResult> {

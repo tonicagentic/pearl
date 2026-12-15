@@ -42,7 +42,7 @@ import { historyEmptyLabel, type ChatHistorySearchFeed } from "@/components/hist
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
-import { isDurableChatListItem } from "@/src/chat/chat-lane";
+import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import {
@@ -164,8 +164,7 @@ export function ChatHistoryListIOS({
 
   const openChat = useCallback(
     (chat: ChatListItem) => {
-      const durable = isDurableChatListItem(chat);
-      void selectChat(chat.id, { switchToChatTab: !durable }).then(
+      void selectChat(chat.id, { switchToChatTab: !isJobListItem(chat) }).then(
         (selected) => {
           if (selected) onOpenChat(chat.id, chat);
         },
@@ -316,7 +315,7 @@ function RecentChatRow({
   readonly chrome?: "page" | "drawer";
 }) {
   const presence = chatListPresence(chat);
-  const durable = isDurableChatListItem(chat);
+  const isJob = isJobListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const projectId = chat.projectId ?? null;
   const isDrawer = chrome === "drawer";
@@ -347,12 +346,12 @@ function RecentChatRow({
       />
     ) : (
       <Image
-        systemName={durable ? "cpu" : "bubble.left"}
+        systemName={isJob ? "cpu" : "bubble.left"}
         size={13}
         modifiers={[
           frame({ width: PRESENCE_SLOT, height: PRESENCE_SLOT }),
           tint(mutedColor),
-          opacity(durable ? 0.95 : 0.65),
+          opacity(isJob ? 0.95 : 0.65),
         ]}
       />
     );
@@ -377,9 +376,9 @@ function RecentChatRow({
           >
             {chat.title}
           </SwiftText>
-          {!isDrawer && (durable || projectName) ? (
+          {!isDrawer && (isJob || projectName) ? (
             <HStack spacing={6} alignment="center">
-              {durable ? (
+              {isJob ? (
                 <SwiftText
                   modifiers={[
                     lineLimit(1),
@@ -390,7 +389,7 @@ function RecentChatRow({
                     }),
                   ]}
                 >
-                  Agent
+                  Job
                 </SwiftText>
               ) : null}
               {projectName ? (

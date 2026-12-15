@@ -7,6 +7,7 @@ import { requirePrincipalUser } from "#lib/principal.js";
 
 /** Search wiki titles and bodies for the signed-in user. */
 export default defineTool({
+  deferred: true,
   description:
     "Search the user's Wiki by substring in titles and bodies. Returns " +
     "matching page ids, titles, and short snippets. Then use read_wiki_page.",

@@ -75,6 +75,7 @@ const OUTPUT_SCHEMA = z.object({
  * writer.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Check a draft against the house mechanical rules and, when a surface is " +
     "named, that surface's banned-words list. Run before proposing a draft to " +

@@ -12,6 +12,7 @@ import { isReservedArtifactPath, isReservedArtifactUrl } from "#lib/artifacts.js
  * is required. Use it to browse stored assets or find a specific one before downloading.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List assets in Vercel Blob storage, optionally filtered by a path prefix. Returns each " +
     "asset's URL, size, and upload date. Use to browse stored content or locate an asset.",

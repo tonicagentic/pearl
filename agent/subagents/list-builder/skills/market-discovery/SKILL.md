@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user is discovering who has a problem worth solving before committing to a segment — capability-first ("I know how to build X, who could I sell to"), niche markets that interest them, validating segments with interviews, reading interview notes, testing a small pilot, choosing a starting ICP, or researching market size, pricing landscape, or competition for candidate segments. Triggers on "I know how to build", "niche markets", "validate this segment", "interview customers", "market size", "competitive landscape", "starting ICP". For "kinds of customers could we sell [named product] to" prefer sales-prospecting.
 ---
 

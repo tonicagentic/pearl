@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List apps in the user's connected Apple Developer / App Store Connect account.",
   inputSchema: z.object({

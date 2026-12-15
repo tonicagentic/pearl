@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user is sales prospecting — defining an offer and ideal customer, prospecting broadly for ICP angles, "who should we sell this to", "what kinds of customers could we sell X to", "customer profiles" for a value prop, qualifying an ICP, finding other ICPs who share a pain, or building a short company list after the offer and ICP were just confirmed. Triggers on "sales prospecting", "kinds of customers", "customer profiles", "who could I sell to", "who should we sell this to", "sell custom AI agents", "personal agent", "prospect broadly", "ideal customer", "qualify this ICP", "who else has this pain", "targeted list" with a filled ICP. For a classic "build a lead list of N companies in industry X with these fields" request where the user already named the sector, prefer lead-generation.
 ---
 

@@ -9,6 +9,7 @@ import { listSkillsForPrincipal } from "#lib/user-skills.js";
  * Read-only. Scoped to `ctx.session.auth.current`.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List this user's skills (slug, title, description, enabled, source). " +
     "Does not include built-in filesystem skills. Use get_skill for the full body.",

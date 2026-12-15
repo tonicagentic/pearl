@@ -24,6 +24,7 @@ function slugify(input: string): string {
  * Surfaces in Activity via AUDITED_TOOL_LABELS on save_user_skill.
  */
 export default defineTool({
+  deferred: true,
   approval: once(),
   description:
     "Save a reusable Specialty (user skill) capturing a multi-step workflow " +

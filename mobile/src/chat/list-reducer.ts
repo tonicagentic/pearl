@@ -13,6 +13,8 @@ export function sameChatRows(
       a.id !== b.id ||
       a.title !== b.title ||
       a.updatedAt !== b.updatedAt ||
+      a.mode !== b.mode ||
+      a.isAutomation !== b.isAutomation ||
       (a.projectId ?? null) !== (b.projectId ?? null) ||
       (a.presence ?? "idle") !== (b.presence ?? "idle") ||
       Boolean(a.waitingForInput) !== Boolean(b.waitingForInput)
@@ -116,7 +118,7 @@ export function applyChatPresence(
   return next;
 }
 
-/** Patch title / updatedAt after a quick-path answer (no presence invent). */
+/** Patch title / updatedAt without changing presence. */
 export function applyChatMeta(
   current: readonly ChatListItem[],
   chatId: string,

@@ -6,6 +6,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Read recent Google Cloud Logging entries for a GCP project (read-only).",
   inputSchema: z.object({

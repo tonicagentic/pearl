@@ -6,17 +6,17 @@ import { pathToFileURL } from "node:url";
 register("./mobile-ts-resolve.mjs", pathToFileURL("./tests/"));
 
 const {
-  QUICK_CONNECTING_LABEL,
-  QUICK_STILL_CONNECTING_LABEL,
-  QUICK_CONNECTING_LATE_MS,
+  CONNECTING_LABEL,
+  STILL_CONNECTING_LABEL,
+  CONNECTING_LATE_MS,
   scheduleConnectingLateLabel,
-} = await import("../lib/chat/quick-path-ui.ts");
+} = await import("../lib/chat/connecting-labels.ts");
 const {
   beginConnectingLateWatch,
   cancelConnectingLateWatch,
   noteConnectingFirstSignal,
 } = await import("../lib/chat/connecting-late.ts");
-const { appendQuickTurnMessages } = await import(
+const { overlayHistory, historyPendingImport } = await import(
   "../mobile/src/message-projection.ts"
 );
 const { setWaitingLabel, getWaitingLabel, resetWaitingLabel } = await import(
@@ -25,56 +25,27 @@ const { setWaitingLabel, getWaitingLabel, resetWaitingLabel } = await import(
 const { PLANNING_NEXT_MOVES_LABEL } = await import(
   "../lib/stream-thinking-state.ts"
 );
-const { QUICK_PATH_MODEL_HISTORY_TURNS_SLOW } = await import(
-  "../lib/pearl-lane.ts"
-);
 
-test("quick-path-ui exports connecting labels and 7s late constant", () => {
-  assert.equal(QUICK_CONNECTING_LABEL, "Thinking…");
-  assert.equal(QUICK_STILL_CONNECTING_LABEL, "Still connecting…");
-  assert.equal(QUICK_CONNECTING_LATE_MS, 7000);
-  assert.equal(QUICK_PATH_MODEL_HISTORY_TURNS_SLOW, 12);
+test("connecting labels use a seven-second delay", () => {
+  assert.equal(CONNECTING_LABEL, "Thinking…");
+  assert.equal(STILL_CONNECTING_LABEL, "Still connecting…");
+  assert.equal(CONNECTING_LATE_MS, 7000);
 });
 
-test("appendQuickTurnMessages shows waiting row before first bytes", () => {
-  const projected = appendQuickTurnMessages(
-    [],
-    [{ id: "q1", role: "user", text: "hi" }],
-    "",
-    "",
-    QUICK_CONNECTING_LABEL,
-  );
-  assert.equal(projected.length, 2);
-  assert.equal(projected[0].role, "user");
-  assert.equal(projected[1].role, "assistant");
-  assert.equal(projected[1].content[0].text, QUICK_CONNECTING_LABEL);
-  assert.equal(projected[1].status?.type, "running");
-  assert.equal(projected[1].metadata?.custom?.waiting, true);
-});
-
-test("appendQuickTurnMessages prefers streaming text over waiting label", () => {
-  const projected = appendQuickTurnMessages(
-    [],
-    [{ id: "q1", role: "user", text: "hi" }],
-    "Hello",
-    "",
-    QUICK_STILL_CONNECTING_LABEL,
-  );
-  assert.equal(projected.length, 2);
-  assert.equal(projected[1].content[0].text, "Hello");
-  assert.notEqual(projected[1].metadata?.custom?.waiting, true);
-});
-
-test("appendQuickTurnMessages prefers tool status over waiting label", () => {
-  const projected = appendQuickTurnMessages(
-    [],
-    [{ id: "q1", role: "user", text: "hi" }],
-    "",
-    "Searching…",
-    QUICK_CONNECTING_LABEL,
-  );
-  assert.equal(projected.length, 2);
-  assert.equal(projected[1].content[0].text, "Searching…");
+test("slow imports never replace optimistic, tool or live text with old replies", () => {
+  const old = { id: "quick:c:1", role: "assistant", text: "Prior reply" };
+  const user = { role: "user", content: "Follow-up" };
+  for (const content of [CONNECTING_LABEL, "Searching…", "Hello"]) {
+    const reply = { role: "assistant", content };
+    const live = [user, reply];
+    const projected = overlayHistory(live, historyPendingImport([old, old], []), 0);
+    assert.equal(projected.length, 3);
+    assert.equal(projected[0].content[0].text, old.text);
+    assert.equal(projected[1], user);
+    assert.equal(projected[2], reply);
+    const imported = [{ metadata: { historyId: old.id } }];
+    assert.equal(overlayHistory(live, historyPendingImport([old], imported), 0), live);
+  }
 });
 
 test("scheduleConnectingLateLabel fires after delay and cancel stops it", async () => {
@@ -101,7 +72,7 @@ test("connecting-late watch upgrades opaque labels and clears on first signal", 
   setWaitingLabel(PLANNING_NEXT_MOVES_LABEL);
   beginConnectingLateWatch(undefined, 15);
   await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(getWaitingLabel(), QUICK_STILL_CONNECTING_LABEL);
+  assert.equal(getWaitingLabel(), STILL_CONNECTING_LABEL);
 
   resetWaitingLabel();
   setWaitingLabel(PLANNING_NEXT_MOVES_LABEL);
@@ -130,13 +101,13 @@ test("noteConnectingFirstSignal clears Still connecting… even after late timer
   beginConnectingLateWatch(undefined, 15, sessionA);
   beginConnectingLateWatch(undefined, 15, sessionB);
   await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(getWaitingLabel(sessionA), QUICK_STILL_CONNECTING_LABEL);
-  assert.equal(getWaitingLabel(sessionB), QUICK_STILL_CONNECTING_LABEL);
+  assert.equal(getWaitingLabel(sessionA), STILL_CONNECTING_LABEL);
+  assert.equal(getWaitingLabel(sessionB), STILL_CONNECTING_LABEL);
 
   // First signal on A clears A without affecting B.
   noteConnectingFirstSignal(sessionA);
   assert.equal(getWaitingLabel(sessionA), PLANNING_NEXT_MOVES_LABEL);
-  assert.equal(getWaitingLabel(sessionB), QUICK_STILL_CONNECTING_LABEL);
+  assert.equal(getWaitingLabel(sessionB), STILL_CONNECTING_LABEL);
 
   cancelConnectingLateWatch(sessionA);
   cancelConnectingLateWatch(sessionB);

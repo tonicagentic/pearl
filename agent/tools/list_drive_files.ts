@@ -2,7 +2,8 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { z } from "zod";
 
 import { listDriveFiles } from "@/lib/agent/drive-api";
-import { gatedToolExport } from "#lib/gated-tool.js";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
+import { connectedToolExport } from "../lib/connected-tools.ts";
 import { resolveDriveToolToken } from "../lib/drive-tool-helpers.js";
 
 const tool = defineTool({
@@ -18,7 +19,7 @@ const tool = defineTool({
   }),
   async execute(input, ctx) {
     const auth = await resolveDriveToolToken(ctx.session.auth.current);
-    if (!auth.ok) return { status: "error", error: auth.error };
+    if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
     try {
       const files = await listDriveFiles(auth.token, {
         query: input.query,
@@ -39,5 +40,5 @@ const tool = defineTool({
 
 export default defineDynamic(async (ctx) => {
   if (!process.env.DRIVE_CONNECTOR?.trim()) return null;
-  return gatedToolExport("drive", tool)(ctx);
+  return connectedToolExport("drive", tool)(ctx);
 });

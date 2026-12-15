@@ -5,6 +5,7 @@ import { listSlackChannelMessages } from "@/lib/connections/slack-api";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 export default defineTool({
+  deferred: true,
   description:
     "Fetch recent messages in a Slack channel the user can access so you can " +
     "summarize them. Requires the Slack connection. Read-only.",

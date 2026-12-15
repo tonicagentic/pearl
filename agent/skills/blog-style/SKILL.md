@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when drafting or editing release notes or a changelog entry in the house voice.
 ---
 

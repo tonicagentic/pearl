@@ -10,7 +10,7 @@ export {
 } from "./gateway-policy.ts";
 
 // AGENT_MODEL_OVERRIDE lets experiments (evals, model comparisons) swap the
-// model without editing the agent; production stays on eve auto() (Decide).
+// model without editing the agent; production defaults to adaptive Sol.
 // It wins over the client picker so experiments stay pinned.
 // (Set in evals.config.ts or the shell when needed.)
 
@@ -26,13 +26,17 @@ export const WORKFLOW_BATCHING = {
   workflow: { modelCallsPerStep: 4 },
 } as const;
 
+// Build-time experiment only. Omit the field in the control arm so eve
+// owns automatic compaction (currently 90%) and the full transcript.
+export function compactionExperiment(flag: string | undefined) {
+  return flag === "0.75" ? { compaction: { threshold: 0.75 } } : {};
+}
+
 export default defineAgent({
-  // Resolution runs before every model call. Default (missing marker) uses
-  // openai/gpt-6.2-sol with medium thinking effort; selecting "auto" uses
-  // eve auto(); a pinned picker key or AGENT_MODEL_OVERRIDE uses that model.
-  // Tool surfaces still come from pearl-lane heuristics inside resolvePearlModel.
-  // Tradeoff: prompt caches are per model, so switching mid-session
-  // re-ingests the conversation at uncached prices.
   model: defineDynamic(async (ctx) => resolvePearlModel(ctx)),
+  // Defer only the generic root-copy tool. Named specialists, tools and
+  // approval checks retain their normal definitions.
+  tool: "deferred",
+  ...compactionExperiment(process.env.PEARL_COMPACTION_THRESHOLD),
   experimental: WORKFLOW_BATCHING,
 });

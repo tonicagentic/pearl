@@ -8,6 +8,7 @@ import {
 } from "../lib/vault-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Search songs and albums in the Apple Music catalog using the user's connected Apple Music developer token.",
   inputSchema: z.object({

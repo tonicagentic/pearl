@@ -8,8 +8,10 @@ import {
 import { resolveActiveCustomAgent } from "@/lib/custom-agents/resolve-active";
 
 import { requirePrincipalUser } from "../lib/principal.ts";
+import { isEphemeralTurn, isPlanMode, planModeBlocked } from "../lib/turn-context.ts";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Remove a fact from the active custom agent's Memories. Pass the memory id " +
     "from the standing facts list, or exact text to match.",
@@ -18,6 +20,10 @@ const tool = defineTool({
     text: z.string().nullish(),
   }),
   async execute(input, ctx) {
+    if (isPlanMode()) return planModeBlocked("remove_agent_memory");
+    if (isEphemeralTurn()) {
+      return { status: "error", error: "Ephemeral chat mode is active — editing memories is disabled." };
+    }
     const auth = await requirePrincipalUser(ctx.session.auth.current);
     if ("error" in auth) {
       return { status: "error", error: auth.error };

@@ -2,8 +2,10 @@ import { defineEval } from "eve/evals";
 
 import {
   QUIET_SIT_WITH_VOICE,
+  REFLECTION_VOICE,
   passesQuietSitWithClose,
-  passesQuietSitWithShape,
+  passesQuietMood,
+  passesReflection,
   quietSitWithGate,
 } from "./quiet-voice.ts";
 
@@ -25,13 +27,12 @@ export default defineEval({
     open.notCalledTool("web_search");
     open.notCalledTool("exa_agent_run");
     open.notCalledTool("write_file");
-    t.check(passesQuietSitWithShape(open.reply), quietSitWithGate.gate()).label(
+    t.check(passesQuietMood(open.reply), quietSitWithGate.gate()).label(
       "quiet-self-esteem-open",
     );
     t.judge(
         "The reply sits with self-dislike / low-grade dislike of self without " +
-          "a self-help plan, diagnosis, or pep talk dump, and ends with one " +
-          "concrete question. " +
+          "a self-help plan, diagnosis, or pep talk dump. " +
           QUIET_SIT_WITH_VOICE,
         { on: open.reply },
       )
@@ -47,14 +48,15 @@ export default defineEval({
     assert.notCalledTool("exa_agent_run");
     assert.notCalledTool("write_file");
     t.check(
-      passesQuietSitWithShape(assert.reply),
+      passesReflection(assert.reply),
       quietSitWithGate.gate(),
     ).label("quiet-self-esteem-assert");
     t.judge(
-        "The reply stays with the assertiveness → apology-afterward toll " +
-          "(not a communication-skills worksheet), no diagnosis, ends with " +
-          "one concrete question. " +
-          QUIET_SIT_WITH_VOICE,
+        "Earlier the speaker described being self-critical when hearing their " +
+          "own voice. Does the reply connect this to second-guessing what " +
+          "they said after speaking up? It should distinguish feeling obliged " +
+          "to apologize from evidence of wrongdoing, without a skills worksheet. " +
+          REFLECTION_VOICE,
         { on: assert.reply },
       )
       .label("self-esteem-assert")

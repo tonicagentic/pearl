@@ -561,6 +561,27 @@
       "when": 1798700000000,
       "tag": "0083_offline_mutations",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0084_chat_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0085_chat_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1799000000000,
+      "tag": "0086_eve_reservations",
+      "breakpoints": true
     }
   ]
 }

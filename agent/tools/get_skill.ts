@@ -10,6 +10,7 @@ import { getSkillForPrincipal } from "#lib/user-skills.js";
  * inspect before loading or citing a custom skill.
  */
 export default defineTool({
+  deferred: true,
   description:
     "Get one of this user's skills by slug, including the full markdown body " +
     "and sibling file paths.",

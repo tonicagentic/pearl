@@ -29,6 +29,50 @@ import {
   skipLocalChatAuthorization,
 } from "@/lib/chat/local-store";
 import type { StorageMode } from "@/lib/chat/types";
+import { persistWithRetry } from "@/lib/chat/persistence-retry";
+
+type PrepareChatResult =
+  | {
+      allowed: true;
+      chat: { id: string; title: string; projectId: string | null };
+    }
+  | { allowed: false; message: string; retryAfter: number };
+
+/** Only retry preparation, never an eve message with unknown delivery status. */
+export async function prepareClientChat(input: {
+  chatId?: string | null;
+  message?: string;
+  projectId?: string | null;
+  builtinSpecialistKey?: string | null;
+  session?: ClientSessionState;
+  requestId: string;
+  kind?: "chat" | "job";
+}): Promise<PrepareChatResult> {
+  const body = JSON.stringify(input);
+  return persistWithRetry(async () => {
+    const response = await fetch("/api/chats/prepare", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    const result = (await response.json().catch(() => null)) as
+      | PrepareChatResult
+      | { error: string }
+      | null;
+    if (result && typeof result === "object" && "allowed" in result) {
+      if (result.allowed === false || (response.ok && result.allowed && result.chat?.id)) {
+        return result;
+      }
+    }
+    throw Object.assign(
+      new Error(result && typeof result === "object" && "error" in result
+        ? result.error
+        : "Failed to prepare chat."),
+      // A truncated success response may have already committed the row.
+      { status: response.ok ? 502 : response.status },
+    );
+  });
+}
 
 export function listClientChats(storageMode: StorageMode) {
   return storageMode === "browser" ? listLocalChats() : [];
@@ -94,13 +138,16 @@ export async function markClientChatPendingMessage(
 export async function clearClientChatPendingMessage(
   storageMode: StorageMode,
   chatId: string,
+  expectedMessage?: string,
 ) {
   if (storageMode === "browser") {
+    if (expectedMessage !== undefined &&
+        getLocalChat(chatId)?.pendingUserMessage !== expectedMessage.trim()) return;
     clearLocalChatPendingMessage(chatId);
     return;
   }
 
-  await clearChatPendingMessageAction(chatId);
+  await clearChatPendingMessageAction(chatId, expectedMessage);
 }
 
 export async function appendClientChatEvent(

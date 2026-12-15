@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants an icon, toolbar glyph, app glyph, or a family of matching icons at a fixed pixel size.
 ---
 

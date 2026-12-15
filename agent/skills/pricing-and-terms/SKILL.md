@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user needs help with price models, packaging, proposal scope, discounts, or contract terms for an offer. Triggers on "pricing", "how much should I charge", "proposal", "retainer", "terms", "SOW".
 ---
 

@@ -21,6 +21,7 @@ type ToolCtx = {
  * - diagram: Mermaid source → SVG (uploaded + written back to the workspace)
  */
 export default defineTool({
+  deferred: true,
   description:
     "Render a design deliverable. kind=pdf turns workspace print HTML into a " +
     "PDF; kind=diagram turns Mermaid (.mmd or inline source) into an SVG. " +

@@ -5,9 +5,11 @@ import {
   getAppleSyncSourceState,
   searchSyncedAppleContacts,
 } from "@/lib/apple-sync/store";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { requirePrincipalUser } from "#lib/principal.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Search contacts synced from the user's iPhone Apple Contacts (by name, email, phone number, or company).",
   inputSchema: z.object({
@@ -22,9 +24,7 @@ const tool = defineTool({
     const state = await getAppleSyncSourceState(auth.userId, "contacts");
     if (!state?.enabled) {
       return {
-        status: "not_connected",
-        error:
-          "Apple Contacts is not enabled yet. Turn it on in Pearl iOS Settings → Apple Contacts.",
+        ...buildNotConnectedToolResult("apple_contacts"),
         contacts: [],
       };
     }

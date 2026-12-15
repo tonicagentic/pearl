@@ -5,6 +5,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "List recent DocuSign envelopes and signature status for the signed-in user (read-only).",
   inputSchema: z.object({

@@ -10,6 +10,7 @@ import {
   mergeEventsForSnapshot,
 } from "@/lib/chat/eve-session-recovery";
 import { planTurnPersist } from "@/lib/chat/persist-turn";
+import { beginWebTurn, markWebTurn } from "@/lib/chat/web-turn-trace";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
 import {
   absorbWebContentDelta,
@@ -26,15 +27,23 @@ import {
   type PendingAttachment,
 } from "@assistant-ui/react";
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
+import { Client } from "eve/client";
 import type {
   SessionStoreSnapshot,
   ClientSessionState,
+  MessageContent,
   SessionStreamEvent,
   PrepareSend,
 } from "eve/client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useChatShell } from "@/app/_components/chat-shell-context";
+import {
+  canWarmWriter,
+  createChatWriter,
+  followWebTurn,
+  recoverFirstDraft,
+} from "./chat-writer";
 import { ErrorToast } from "@/app/_components/error-toast";
 import { SessionStatusBanner } from "@/app/_components/session-status";
 import { SubagentRunsProvider, TaskGroup } from "@/components/assistant-ui/elements/task-card.aui";
@@ -45,18 +54,15 @@ import {
   setEphemeralMode,
 } from "@/app/_components/ephemeral-mode";
 import {
-  COMPOSER_MODELS,
   DEFAULT_IMAGE_MODEL_KEY,
-  DEFAULT_MODEL_KEY,
   DEFAULT_VECTOR_MODEL_KEY,
+  getExplicitModelSelection,
   getImageModelSelection,
-  getModelSelection,
   getVectorModelSelection,
   IMAGE_MODELS,
   VECTOR_MODELS,
 } from "@/app/_components/model-selection";
 import { ProjectPickerDialog } from "@/app/_components/project-picker-dialog";
-import { attachChatToProjectAction } from "@/app/actions/projects";
 import {
   CHAT_ID_MARKER,
   BUILTIN_SPECIALIST_MARKER,
@@ -73,12 +79,7 @@ import {
 import { postWebAttention } from "@/lib/attention/web-client";
 import { waitingLabelForText } from "@/lib/pearl-lane";
 import { resetWaitingLabel, setWaitingLabel } from "@/lib/waiting-label";
-import {
-  QuickPathProvider,
-  type QuickPathSendContext,
-} from "@/components/assistant-ui/elements/quick-path-context";
-import { Thread } from "@/components/assistant-ui/elements/thread.aui";
-import type { QuickTurn } from "@/lib/chat/quick-turns";
+import { Thread, type ThreadProps } from "@/components/assistant-ui/elements/thread.aui";
 import {
   EditFileToolUI,
   ReadFileToolUI,
@@ -159,14 +160,15 @@ import {
   createClientChat,
   markClientChatPendingMessage,
   markClientChatRead,
+  prepareClientChat,
   saveClientChatSession,
   saveClientChatSnapshot,
   upgradeClientChatTitle,
 } from "@/lib/chat/persistence-client";
 import { chatPresence } from "@/lib/chat/events";
 import { repairSessionHydration } from "@/lib/chat/hydration-prefix";
-import { createFallbackTitle } from "@/lib/chat/title";
-import type { ActiveChat, StorageMode } from "@/lib/chat/types";
+import { displayTurns, historyEventTurns } from "@/lib/chat/offline-history";
+import type { ActiveChat } from "@/lib/chat/types";
 
 const EMPTY_EVENTS: readonly SessionStreamEvent[] = [];
 
@@ -390,14 +392,23 @@ type AssistantChatSurfaceProps = {
   readonly onActiveChatUpdated?: (chat: ActiveChat) => void;
 };
 
+type RejectedTurn = {
+  chatId: string | null;
+  projectId: string | null;
+  message: MessageContent;
+  pendingText: string;
+  clientContext: Record<string, string>;
+};
+
 /**
  * Outer shell remounts the runtime after a dead-session recovery so Pearl UI
- * history (initialEvents) stays visible while eve starts a fresh session.
+ * history stays visible while eve starts a fresh session at line zero.
  */
 export function AssistantChatSurface(props: AssistantChatSurfaceProps) {
+  const { viewer } = useChatShell();
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [freshSession, setFreshSession] = useState(false);
-  const [retryMessage, setRetryMessage] = useState<string | null>(null);
+  const [retryMessage, setRetryMessage] = useState<RejectedTurn | null>(null);
   const archivedEventsRef = useRef<readonly SessionStreamEvent[]>(
     props.activeChat?.events ?? EMPTY_EVENTS,
   );
@@ -413,7 +424,7 @@ export function AssistantChatSurface(props: AssistantChatSurfaceProps) {
 
   return (
     <AssistantChatSurfaceInner
-      key={`${props.chatId ?? "new"}:${sessionEpoch}`}
+      key={`${viewer?.id ?? "signed-out"}:${props.chatId ?? "new"}:${sessionEpoch}`}
       {...props}
       freshSession={freshSession}
       retryMessage={retryMessage}
@@ -445,23 +456,33 @@ function AssistantChatSurfaceInner({
   onDeadSession,
 }: AssistantChatSurfaceProps & {
   readonly freshSession: boolean;
-  readonly retryMessage: string | null;
+  readonly retryMessage: RejectedTurn | null;
   readonly seedEvents: readonly SessionStreamEvent[];
   readonly onRetryConsumed: () => void;
   readonly onDeadSession: (
-    message: string,
+    message: RejectedTurn,
     events: readonly SessionStreamEvent[],
   ) => void;
 }) {
-  const { requestSignIn, setActiveChatId, setupStatus, touchChat, viewer } =
+  const { activeChatId, requestSignIn, setActiveChatId, setupStatus, touchChat, viewer } =
     useChatShell();
   const storageMode = setupStatus.storageMode;
   const [clientError, setClientError] = useState<string | null>(null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [prewarm, setPrewarm] = useState(false);
+  const prewarmError = useRef<Error | undefined>(undefined);
+  const [writer] = useState(() =>
+    createChatWriter(freshSession ? undefined : activeChat?.session, (cursor) => {
+      const client = new Client({ baseUrl: "" });
+      void client.sessions.attach(cursor.sessionId, cursor)
+        .end({ reason: "unused_prewarm" }).catch(() => {});
+    }),
+  );
+  const [boundChatId, setBoundChatId] = useState(retryMessage?.chatId ?? chatId);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const activeChatIdRef = useRef<string | null>(chatId);
-  const projectIdRef = useRef<string | null>(activeChat?.projectId ?? null);
+  const activeChatIdRef = useRef<string | null>(boundChatId);
+  const projectIdRef = useRef<string | null>(retryMessage?.projectId ?? activeChat?.projectId ?? null);
   const customAgentIdRef = useRef<string | null>(
     activeChat?.customAgent?.id ?? null,
   );
@@ -471,14 +492,21 @@ function AssistantChatSurfaceInner({
   const nextEventIndex =
     activeChat?.nextEventIndex ??
     Math.max(seedEvents.length, activeChat?.events.length ?? 0);
-  const hydratedFromIndexRef = useRef(activeChat?.hydratedFromIndex ?? 0);
+  // A replacement session only owns its suffix. Its source positions start
+  // over, whereas absolute chat event indexes must keep advancing.
+  const replacing = !writer.bound && seedEvents.length > 0;
+  const hydratedFromIndexRef = useRef(
+    replacing ? nextEventIndex : activeChat?.hydratedFromIndex ?? 0,
+  );
   const confirmedNextIndexRef = useRef(nextEventIndex);
   const eventIndexRef = useRef(nextEventIndex);
-  const savedEventCountRef = useRef(
-    Math.max(seedEvents.length, activeChat?.events.length ?? 0),
+  const savedEventCountRef = useRef(replacing ? 0 : seedEvents.length);
+  const archivedEventsRef = useRef<readonly SessionStreamEvent[]>(
+    replacing ? EMPTY_EVENTS : seedEvents,
   );
-  const archivedEventsRef = useRef<readonly SessionStreamEvent[]>(seedEvents);
-  const lastOutgoingMessageRef = useRef<string | null>(null);
+  const lastOutgoingMessageRef = useRef<RejectedTurn | null>(null);
+  const pendingWriteRef = useRef<{ text: string } | null>(null);
+  const retryRef = useRef(retryMessage);
   const currentTitleRef = useRef(activeChat?.title ?? "New chat");
   const eventBufferRef = useRef<
     { event: SessionStreamEvent; eventIndex: number }[]
@@ -491,15 +519,31 @@ function AssistantChatSurfaceInner({
 
   const isDisabled = !viewer || !setupStatus.appReady;
 
+  const mounted = useRef(false);
   useEffect(() => {
-    activeChatIdRef.current = chatId;
+    mounted.current = true;
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) writer.abandon();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      mounted.current = false;
+      // Ignore Strict Mode's synchronous setup/cleanup replay.
+      queueMicrotask(() => {
+        if (!mounted.current) writer.abandon();
+      });
+    };
+  }, [writer]);
+
+  useEffect(() => {
     // Mid-line live overlay and waiting state belong to one chat — drop on switch.
     clearWebLiveReply();
     resetWaitingLabel();
   }, [chatId]);
 
   useEffect(() => {
-    projectIdRef.current = activeChat?.projectId ?? null;
+    if (activeChat) projectIdRef.current = activeChat.projectId;
   }, [activeChat?.projectId]);
 
   useEffect(() => {
@@ -519,9 +563,13 @@ function AssistantChatSurfaceInner({
 
   const persistSessionChange = useCallback(
     (session: ClientSessionState | undefined) => {
+      if (writer.bound && session && writer.session?.sessionId === session.sessionId) {
+        lastOutgoingMessageRef.current = null;
+      }
+      writer.observe(session);
       const id = activeChatIdRef.current;
 
-      if (!id || !session) {
+      if (!writer.bound || !id || !session) {
         return;
       }
 
@@ -529,11 +577,19 @@ function AssistantChatSurfaceInner({
         () => {},
       );
     },
-    [storageMode],
+    [storageMode, writer],
   );
 
   const persistStreamEvent = useCallback(
     (event: SessionStreamEvent) => {
+      if (!writer.bound) return;
+      if (event.type === "delivery.admitted" || event.type === "delivery.consumed") {
+        markWebTurn("accepted", writer);
+        // A later disconnect is not a rejection of this message.
+        lastOutgoingMessageRef.current = null;
+      }
+      if (event.type === "model.requested") markWebTurn("model", writer);
+      if (event.type === "call.requested") markWebTurn("tool", writer);
       // Paint mid-line tokens ahead of eve's endOfLine snapshot fold.
       if (event.type === "content.delta") {
         const data = event.data as {
@@ -547,6 +603,7 @@ function AssistantChatSurfaceInner({
         ) {
           const kind =
             typeof data.kind === "string" ? data.kind : undefined;
+          if ((!kind || kind === "text") && data.delta) markWebTurn("delta", writer);
           const turnId =
             typeof event.scope?.turnId === "string"
               ? event.scope.turnId
@@ -649,14 +706,15 @@ function AssistantChatSurfaceInner({
           });
       }, EVENT_FLUSH_INTERVAL_MS);
     },
-    [storageMode],
+    [storageMode, writer],
   );
 
   const persistSnapshot = useCallback(
     (snapshot: SessionStoreSnapshot) => {
       const id = activeChatIdRef.current;
+      const pending = pendingWriteRef.current;
 
-      if (!id) {
+      if (!writer.bound || !id) {
         return;
       }
 
@@ -771,7 +829,11 @@ function AssistantChatSurfaceInner({
             presence: presence === "unread" ? "idle" : presence,
           });
           void markClientChatRead(storageMode, id).catch(() => {});
-          void clearClientChatPendingMessage(storageMode, id).catch(() => {});
+          // A slow title upgrade must not clear the following send's pending marker.
+          if (pending?.text && pending === pendingWriteRef.current) {
+            pendingWriteRef.current = null;
+            void clearClientChatPendingMessage(storageMode, id, pending.text).catch(() => {});
+          }
           onActiveChatUpdated?.({
             id,
             events: eventsForPresence,
@@ -783,13 +845,9 @@ function AssistantChatSurfaceInner({
             session: plan.session,
             nextEventIndex: confirmedNextIndexRef.current,
             hydratedFromIndex: hydratedFromIndexRef.current,
-            // onMessage imports and clears spoken / quick turns for a real send.
-            spokenTurns: lastOutgoingMessageRef.current
-              ? []
-              : (activeChat?.spokenTurns ?? []),
-            quickTurns: lastOutgoingMessageRef.current
-              ? []
-              : (activeChat?.quickTurns ?? []),
+            // Keep the source readable until each ID appears in eve's projection.
+            spokenTurns: activeChat?.spokenTurns ?? [],
+            quickTurns: activeChat?.quickTurns ?? [],
             title: currentTitleRef.current,
           });
           onPendingUserMessageSettled?.();
@@ -808,6 +866,7 @@ function AssistantChatSurfaceInner({
       onPendingUserMessageSettled,
       storageMode,
       touchChat,
+      writer,
     ],
   );
 
@@ -818,23 +877,31 @@ function AssistantChatSurfaceInner({
         throw new Error("Sign in to send messages.");
       }
 
-      const messageText =
-        typeof input.message === "string" ? input.message : "";
-
-      const limit = await checkClientSendLimit(storageMode, {
-        message: messageText,
-      });
-
-      if (!limit.allowed) {
-        throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
+      beginWebTurn(writer);
+      setPrewarm(false);
+      // The old session explicitly rejected this already-prepared message.
+      // Keep its binding, attachments and picker choices; don't charge twice.
+      const retry = retryRef.current;
+      if (retry && input.message !== undefined) {
+        retryRef.current = null;
+        pendingWriteRef.current = { text: retry.pendingText };
+        writer.bind();
+        return { ...input, message: retry.message, clientContext: retry.clientContext };
       }
 
+      const firstPart = typeof input.message === "string" ? null : input.message?.[0];
+      const messageText = typeof input.message === "string"
+        ? input.message
+        : firstPart?.type === "text" && !firstPart.text.startsWith("[Attached PDF: ")
+          ? firstPart.text
+          : "";
       const mode = getAgentMode();
+      const selected = getExplicitModelSelection();
       const ephemeral = !activeChatIdRef.current && getEphemeralMode();
+      lastOutgoingMessageRef.current = null;
 
-      // Plan mode needs a project before the turn starts. Open the picker and
-      // wait; attaching the chat happens after the row exists.
-      if (mode === "plan" && !projectIdRef.current) {
+      // A dismissed project picker must not consume quota or create a chat.
+      if (input.message !== undefined && mode === "plan" && !projectIdRef.current) {
         if (ephemeral) {
           throw new Error("Switch off Temporary chat to save a project plan.");
         }
@@ -848,15 +915,55 @@ function AssistantChatSurfaceInner({
         projectIdRef.current = projectId;
       }
 
-      if (!activeChatIdRef.current && !ephemeral) {
-        // New chat needs an id before eve can start; keep this await.
-        const created = await createClientChat(storageMode, {
-          pendingUserMessage: messageText,
+      const id = activeChatIdRef.current;
+      pendingWriteRef.current = null;
+      const cursor = writer.prepare();
+      let created: { id: string; title: string } | undefined;
+      if (ephemeral) {
+        // Temporary chats still count toward the limit, but have no chat row.
+        const limit = await checkClientSendLimit(storageMode, { message: messageText });
+        if (!limit.allowed) {
+          writer.denied();
+          throw new Error(`${limit.message} Retry in ${limit.retryAfter}s.`);
+        }
+      } else if (storageMode === "database") {
+        const result = await prepareClientChat({
+          requestId: crypto.randomUUID(),
+          chatId: id,
+          message: messageText || undefined,
           projectId: projectIdRef.current,
+          builtinSpecialistKey: builtinSpecialistKeyRef.current,
+          session: cursor,
         });
+        if (!result.allowed) {
+          writer.denied();
+          throw new Error(`${result.message} Retry in ${result.retryAfter}s.`);
+        }
+        currentTitleRef.current = result.chat.title;
+        projectIdRef.current = result.chat.projectId;
+        if (!id) created = result.chat;
+      } else if (!id) {
+        created = await createClientChat(storageMode, { pendingUserMessage: messageText });
+      } else if (messageText) {
+        await markClientChatPendingMessage(storageMode, { chatId: id, message: messageText });
+      }
+
+      if (writer.abandoned) throw new Error("Chat closed before sending.");
+      markWebTurn("prepared", writer);
+      writer.bind();
+      pendingWriteRef.current = messageText ? { text: messageText } : null;
+      if (created) {
         activeChatIdRef.current = created.id;
+        currentTitleRef.current = created.title;
+        setBoundChatId(created.id);
         setActiveChatId(created.id);
-        touchChat(created);
+        touchChat({
+          ...created,
+          projectId: projectIdRef.current,
+          updatedAt: new Date().toISOString(),
+          waitingForInput: false,
+          presence: "working",
+        });
         onChatCreated?.(created.id);
         const remoteAgentId = getRemoteAgentSelection();
         if (remoteAgentId && storageMode === "database") {
@@ -868,44 +975,22 @@ function AssistantChatSurfaceInner({
             // Selection still rides clientContext for this turn.
           });
         }
-      } else if (activeChatIdRef.current) {
-        // Existing chat: durable pending mark so a reload can restore the
-        // in-flight turn (parity with mobile).
-        if (messageText) {
-          void markClientChatPendingMessage(storageMode, {
-            chatId: activeChatIdRef.current,
-            message: messageText,
-          }).catch(() => {});
-        }
-        if (
-          projectIdRef.current &&
-          storageMode === "database" &&
-          !activeChat?.projectId
-        ) {
-          // Project attach must not hold the first token.
-          void attachChatToProjectAction({
-            chatId: activeChatIdRef.current,
-            projectId: projectIdRef.current,
-          });
-        }
       }
 
+      // Native prewarm can finish while the preparation POST is in flight.
+      // A later completion is handled by onSessionChange after bind().
+      if (!cursor && writer.session) persistSessionChange(writer.session);
       if (messageText) {
-        currentTitleRef.current = createFallbackTitle(messageText);
-        lastOutgoingMessageRef.current = messageText;
         setWaitingLabel(waitingLabelForText(messageText));
       }
 
       // Large pastes travel attachment-style: limits, title, and the pending
       // restore message see the composer text (held pastes are chips), while
       // the outgoing turn message carries the full inline blocks.
-      if (typeof input.message === "string") {
+      if (input.message !== undefined) {
         // Mode, project, and model ride the turn as ephemeral clientContext.
         // The agent reads them from context.instruction messages
         // (agent/lib/turn-context.ts, agent/model-selection.ts).
-        const selected = COMPOSER_MODELS.find(
-          (model) => model.key === getModelSelection(),
-        );
         const selectedImage = IMAGE_MODELS.find(
           (model) => model.key === getImageModelSelection(),
         );
@@ -915,7 +1000,7 @@ function AssistantChatSurfaceInner({
         const clientContext: Record<string, string> = {
           [MODE_MARKER]: mode,
         };
-        if (ephemeral || getEphemeralMode()) {
+        if (ephemeral) {
           clientContext[EPHEMERAL_MARKER] = "true";
         }
         if (projectIdRef.current) {
@@ -935,8 +1020,8 @@ function AssistantChatSurfaceInner({
         if (remoteAgentId) {
           clientContext[REMOTE_AGENT_ID_MARKER] = remoteAgentId;
         }
-        if (selected && selected.key !== DEFAULT_MODEL_KEY) {
-          clientContext.eveModelSelection = selected.key;
+        if (selected) {
+          clientContext.eveModelSelection = selected;
         }
         if (selectedImage && selectedImage.key !== DEFAULT_IMAGE_MODEL_KEY) {
           clientContext.eveImageModelSelection = selectedImage.key;
@@ -944,19 +1029,27 @@ function AssistantChatSurfaceInner({
         if (selectedVector && selectedVector.key !== DEFAULT_VECTOR_MODEL_KEY) {
           clientContext.eveVectorModelSelection = selectedVector.key;
         }
-        const expanded = expandHeldPastes(input.message).text;
-        lastOutgoingMessageRef.current = expanded;
-        return {
-          ...input,
-          message: expanded,
+        const expanded = expandHeldPastes(messageText).text;
+        const message: MessageContent = typeof input.message === "string"
+          ? expanded
+          : expanded === messageText
+            ? input.message
+            : [{ type: "text", text: expanded }, ...input.message.slice(messageText ? 1 : 0)];
+        lastOutgoingMessageRef.current = {
+          message,
+          pendingText: messageText,
           clientContext,
-        } as Parameters<PrepareSend>[0];
+          chatId: activeChatIdRef.current,
+          projectId: projectIdRef.current,
+        };
+        return { ...input, message, clientContext };
       }
 
       return input;
     },
     [
-      activeChat?.projectId,
+      writer,
+      persistSessionChange,
       onChatCreated,
       requestSignIn,
       setActiveChatId,
@@ -969,22 +1062,25 @@ function AssistantChatSurfaceInner({
   // Repair before hydrate: a presence mirror or meta.next jump in the saved
   // log can leave events on already-covered lines, and SessionStore throws
   // ("Saved events overlap source lines…") during useEveAgentRuntime.
-  const hydrationSource =
-    seedEvents.length > 0 ? seedEvents : (activeChat?.events ?? EMPTY_EVENTS);
-  const hydrationSession = freshSession ? null : (activeChat?.session ?? null);
-  const repairedHydration = repairSessionHydration(
-    hydrationSource,
-    hydrationSession,
-  );
-  const initialEvents = repairedHydration.events;
-  const initialSession =
-    freshSession || !activeChat?.session
-      ? undefined
-      : {
-          ...activeChat.session,
-          streamIndex:
-            repairedHydration.streamIndex ?? activeChat.session.streamIndex,
-        };
+  const [{ initialEvents, initialSession, archive }] = useState(() => {
+    const saved = freshSession ? undefined : activeChat?.session;
+    const { events, streamIndex } = repairSessionHydration(saved ? seedEvents : EMPTY_EVENTS, saved);
+    // A replacement session starts at line zero. Seeding its store with the
+    // old stream's positions would skip the new reply and revive old actions.
+    return {
+      initialEvents: saved ? events : EMPTY_EVENTS,
+      initialSession: saved && { ...saved, streamIndex: streamIndex ?? saved.streamIndex },
+      archive: saved ? [] : seedEvents.flatMap((event, index) =>
+        historyEventTurns(event, (activeChat?.hydratedFromIndex ?? 0) + index),
+      ),
+    };
+  });
+
+  const legacyTurns = useMemo(() => [
+    ...archive,
+    ...displayTurns(activeChat?.spokenTurns),
+    ...displayTurns(activeChat?.quickTurns),
+  ], [archive, activeChat?.spokenTurns, activeChat?.quickTurns]);
 
   const runtimeOptions = {
     adapters: {
@@ -1000,7 +1096,9 @@ function AssistantChatSurfaceInner({
         new PdfAttachmentAdapter(),
       ]),
     },
-    resume: freshSession ? false : Boolean(activeChat?.session),
+    resume: Boolean(initialSession),
+    prewarm,
+    followWhile: followWebTurn,
     initialEvents,
     initialSession,
     onEvent: persistStreamEvent,
@@ -1010,14 +1108,15 @@ function AssistantChatSurfaceInner({
     // which breaks features keyed on the eve session id (agent files).
     onSessionChange: persistSessionChange,
     onError: (error: Error) => {
+      if (prewarm && writer.warming) {
+        prewarmError.current = error;
+        return;
+      }
       if (!isEveSessionInactive(error)) return;
-      const message = lastOutgoingMessageRef.current?.trim();
+      const message = lastOutgoingMessageRef.current;
       if (!message) return;
-      const events = mergeEventsForSnapshot(
-        archivedEventsRef.current,
-        activeChat?.events ?? EMPTY_EVENTS,
-      );
-      onDeadSession(message, events);
+      lastOutgoingMessageRef.current = null;
+      onDeadSession(message, archivedEventsRef.current);
     },
     prepareSend,
     isDisabled,
@@ -1028,6 +1127,13 @@ function AssistantChatSurfaceInner({
   const runtime = useEveAgentRuntime(runtimeOptions);
 
   const thread = runtime.thread;
+  const [initialDraft] = useState(() => freshSession ? null : recoverFirstDraft(activeChat));
+  useEffect(() => {
+    if (initialDraft && !thread.composer.getState().text) {
+      thread.composer.setText(initialDraft);
+    }
+  }, [thread, initialDraft]);
+
   useEffect(() => {
     const update = () => setIsRunning(thread.getState().isRunning);
     update();
@@ -1035,13 +1141,34 @@ function AssistantChatSurfaceInner({
   }, [thread]);
 
   useEffect(() => {
-    if (isDisabled || isRunning || !pendingUserMessage) {
+    const catchUp = () => {
+      if (!writer.bound || !writer.session || document.visibilityState !== "visible" ||
+          !navigator.onLine || thread.getState().isRunning || thread.getState().isLoading) return;
+      void runtime.threads.reloadMainThread().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    window.addEventListener("online", catchUp);
+    return () => {
+      document.removeEventListener("visibilitychange", catchUp);
+      window.removeEventListener("online", catchUp);
+    };
+  }, [runtime, thread, writer]);
+
+  const submittedPending = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingUserMessage) {
+      submittedPending.current = null;
+      return;
+    }
+    if (isDisabled || isRunning || freshSession || submittedPending.current === pendingUserMessage) {
       return;
     }
 
+    submittedPending.current = pendingUserMessage;
     onPendingUserMessageSettled?.(pendingUserMessage);
     thread.append(pendingUserMessage);
   }, [
+    freshSession,
     isDisabled,
     isRunning,
     onPendingUserMessageSettled,
@@ -1050,13 +1177,17 @@ function AssistantChatSurfaceInner({
   ]);
 
   // Seamless dead-session recovery: remounted runtime retries the same message.
+  const retried = useRef(false);
   useEffect(() => {
-    if (isDisabled || isRunning || !retryMessage) {
+    if (isDisabled || isRunning || !retryMessage || retried.current) {
       return;
     }
-    const message = retryMessage;
+    retried.current = true;
+    const { message } = retryMessage;
     onRetryConsumed();
-    thread.append(message);
+    thread.append(typeof message === "string"
+      ? message
+      : message.find((part) => part.type === "text")?.text || "Attachment");
   }, [isDisabled, isRunning, onRetryConsumed, retryMessage, thread]);
 
   const toastError =
@@ -1067,84 +1198,24 @@ function AssistantChatSurfaceInner({
     setLargePasteErrorHandler(setClientError);
   }, [setClientError]);
 
-  const getQuickSendContext = useCallback((): QuickPathSendContext => {
-    return {
-      chatId: activeChatIdRef.current,
-      projectId: projectIdRef.current,
-      customAgentId: customAgentIdRef.current,
-      hasEveSession: Boolean(activeChat?.session) && !freshSession,
-      onChatId: (id) => {
-        activeChatIdRef.current = id;
-        setActiveChatId(id);
-        touchChat({
-          id,
-          title: currentTitleRef.current,
-          updatedAt: new Date().toISOString(),
-          waitingForInput: false,
-          presence: "idle",
-        });
-        onChatCreated?.(id);
-      },
-      onTurns: (turns: readonly QuickTurn[], title?: string) => {
-        const id = activeChatIdRef.current;
-        if (!id) return;
-        if (title) {
-          currentTitleRef.current = title;
-        } else {
-          const firstUser = turns.find((turn) => turn.role === "user")?.text;
-          if (firstUser && currentTitleRef.current === "New chat") {
-            currentTitleRef.current = createFallbackTitle(firstUser);
-          }
-        }
-        onActiveChatUpdated?.({
-          id,
-          events: activeChat?.events ?? EMPTY_EVENTS,
-          pendingUserMessage: null,
-          projectId: projectIdRef.current,
-          remoteAgentId: getRemoteAgentSelection(),
-          customAgent: activeChat?.customAgent ?? null,
-          builtinSpecialistKey: activeChat?.builtinSpecialistKey ?? null,
-          session: activeChat?.session,
-          spokenTurns: activeChat?.spokenTurns ?? [],
-          quickTurns: turns,
-          title: currentTitleRef.current,
-          nextEventIndex:
-            activeChat?.nextEventIndex ??
-            confirmedNextIndexRef.current,
-          hydratedFromIndex:
-            activeChat?.hydratedFromIndex ??
-            hydratedFromIndexRef.current,
-        });
-        touchChat({
-          id,
-          title: currentTitleRef.current,
-          updatedAt: new Date().toISOString(),
-          waitingForInput: false,
-          presence: "idle",
-        });
-      },
-    };
-  }, [
-    activeChat?.customAgent,
-    activeChat?.events,
-    activeChat?.session,
-    activeChat?.spokenTurns,
-    freshSession,
-    onActiveChatUpdated,
-    onChatCreated,
-    setActiveChatId,
-    touchChat,
-  ]);
+  const onTyping = () => {
+    const state = thread.getState();
+    if (canWarmWriter({
+      active: activeChatId === activeChatIdRef.current && document.visibilityState === "visible",
+      authenticated: Boolean(viewer && !viewer.isAnonymous && setupStatus.authReady),
+      online: navigator.onLine,
+      eligible: !isDisabled && !freshSession && !pendingUserMessage &&
+        storageMode === "database" && !getEphemeralMode() &&
+        !state.isRunning && !state.isLoading && !state.messages.length,
+      chat: activeChat,
+    }) && writer.warm()) setPrewarm(true);
+  };
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ActiveCustomAgentProvider agent={activeChat?.customAgent ?? null}>
-      <QuickPathProvider
-        initialTurns={activeChat?.quickTurns ?? []}
-        getSendContext={getQuickSendContext}
-      >
-      <CanvasProvider chatId={chatId}>
-      <ChatQuotesProvider chatId={chatId}>
+      <CanvasProvider chatId={boundChatId}>
+      <ChatQuotesProvider chatId={boundChatId}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-[var(--chat-chrome-height)] items-center gap-2 px-2 md:px-3">
             <AgentThreadChrome />
@@ -1152,7 +1223,7 @@ function AssistantChatSurfaceInner({
                 AgentThreadChrome is null (no left sibling for justify-between). */}
             <div className="pointer-events-auto ml-auto flex items-center gap-1">
               <CanvasSidebarToggle />
-              <ThreadActionsMenu chatId={chatId} />
+              <ThreadActionsMenu chatId={boundChatId} />
             </div>
           </div>
 
@@ -1171,25 +1242,7 @@ function AssistantChatSurfaceInner({
           <GenerateImageToolUI />
           <GenerateSvgToolUI />
           <SessionStatusBanner isRunning={isRunning} />
-          {(activeChat?.spokenTurns?.length ?? 0) > 0 ? (
-            <div className="border-border/60 bg-muted/40 text-muted-foreground mx-3 mb-2 rounded-xl border px-3 py-2 text-[13px] leading-relaxed">
-              <p className="text-foreground mb-1 font-medium">Live conversation</p>
-              <ul className="space-y-1">
-                {activeChat!.spokenTurns.map((turn) => (
-                  <li key={turn.id}>
-                    <span className="font-medium">
-                      {turn.role === "user" ? "You" : "Pearl"}:
-                    </span>{" "}
-                    {turn.text}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1.5 text-[12px]">
-                Saved to this chat. The next message continues from here.
-              </p>
-            </div>
-          ) : null}
-          <CanvasLayout />
+          <CanvasLayout legacyTurns={legacyTurns} onTyping={prewarm ? undefined : onTyping} />
 
           <EveAuthorization />
           <ProjectPickerDialog
@@ -1211,11 +1264,10 @@ function AssistantChatSurfaceInner({
           />
         </div>
 
-        <WebAttentionHeartbeat chatId={chatId} />
-        <EveErrorToast />
+        {boundChatId && writer.bound ? <WebAttentionHeartbeat chatId={boundChatId} /> : null}
+        <EveErrorToast prewarmError={prewarmError.current} />
       </ChatQuotesProvider>
       </CanvasProvider>
-      </QuickPathProvider>
       </ActiveCustomAgentProvider>
     </AssistantRuntimeProvider>
   );
@@ -1541,7 +1593,7 @@ function CanvasBrowserChrome({
   );
 }
 
-function CanvasLayout() {
+function CanvasLayout({ legacyTurns, onTyping }: Pick<ThreadProps, "legacyTurns" | "onTyping">) {
   const {
     chatId,
     tabs,
@@ -1788,7 +1840,7 @@ function CanvasLayout() {
               : "flex-1",
           )}
         >
-          <Thread components={{ TaskGroup }} />
+          <Thread components={{ TaskGroup }} legacyTurns={legacyTurns} onTyping={onTyping} />
         </div>
         {open && (
           <div className="border-border/60 bg-background flex min-h-0 flex-1 flex-col max-md:h-80 max-md:shrink-0 max-md:border-t md:border-l">
@@ -1952,7 +2004,7 @@ function CanvasLayout() {
   );
 }
 
-function EveErrorToast() {
+function EveErrorToast({ prewarmError }: { prewarmError?: Error }) {
   const eveError = useEveError();
   const [dismissed, setDismissed] = useState<string | null>(null);
 
@@ -1961,7 +2013,7 @@ function EveErrorToast() {
   }, [eveError]);
 
   // Dead-session recovery remounts silently — don't flash the inactive error.
-  if (isEveSessionInactive(eveError)) {
+  if (eveError === prewarmError || isEveSessionInactive(eveError)) {
     return null;
   }
 

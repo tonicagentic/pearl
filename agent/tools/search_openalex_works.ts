@@ -4,6 +4,7 @@ import { z } from "zod";
 import { searchOpenAlexWorks } from "@/lib/agent/openalex-api";
 
 export default defineTool({
+  deferred: true,
   description:
     "Search OpenAlex for scholarly papers, preprints, citations, authors, and open-access PDFs. Works with no sign-in required.",
   inputSchema: z.object({

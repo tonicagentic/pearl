@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when producing or revising SVG — logos, icons, flat illustrations, or any editable vector deliverable via generate_svg or write_file.
 ---
 

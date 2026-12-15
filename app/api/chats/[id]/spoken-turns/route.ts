@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { toSpokenTurns, type LiveSpokenDraft } from "@/lib/chat/spoken-turns";
-import { getChatForUser, saveSpokenTurnsForUser } from "@/lib/db/queries";
+import { persistSpokenTurnsForUser } from "@/lib/db/queries";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -14,17 +14,12 @@ export async function PUT(
     return NextResponse.json({ error: "Unavailable." }, { status: 503 });
   }
 
-  const viewer = await getServerViewer(setupStatus);
+  const viewer = await getServerViewer(setupStatus, request.headers);
   if (!viewer) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
   const { id } = await params;
-  const existing = await getChatForUser(id, viewer.id);
-  if (!existing) {
-    return NextResponse.json({ error: "Chat not found." }, { status: 404 });
-  }
-
   const body = (await request.json().catch(() => null)) as {
     readonly turns?: readonly LiveSpokenDraft[];
   } | null;
@@ -40,17 +35,18 @@ export async function PUT(
       (turn.role === "user" || turn.role === "pearl") &&
       typeof turn.text === "string",
   );
-  const spokenTurns = toSpokenTurns(id, drafts);
-  if (spokenTurns.length === 0) {
+  const turns = toSpokenTurns(id, drafts);
+  if (turns.length === 0) {
     return NextResponse.json({ error: "No spoken lines to save." }, { status: 400 });
   }
 
-  const ok = await saveSpokenTurnsForUser({
+  // The owner-scoped update assigns distinct IDs to subsequent recordings.
+  const spokenTurns = await persistSpokenTurnsForUser({
     chatId: id,
     userId: viewer.id,
-    turns: spokenTurns,
+    turns,
   });
-  if (!ok) {
+  if (spokenTurns === null) {
     return NextResponse.json({ error: "Chat not found." }, { status: 404 });
   }
 

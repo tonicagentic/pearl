@@ -41,6 +41,7 @@ const triggerConfigSchema = z
  * (trusted UI bypass via invokeTool).
  */
 export default defineTool({
+  deferred: true,
   description:
     "Create a scheduled Pearl automation (one-shot or recurring prompt, " +
     "digest, reminder, or web monitor). Writes both the live Vercel Schedule " +

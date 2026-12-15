@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,35 @@ test("spokenTurnsFromRow keeps a typed spoken-turn list", () => {
     { id: "live:c:1", role: "assistant" as const, text: "hello" },
   ];
   assert.deepEqual(spokenTurnsFromRow({ spokenTurns: turns }), turns);
+});
+
+test("voice saves return stored recording IDs and omit already imported lines", async (t) => {
+  const stub = `data:text/javascript,${encodeURIComponent(`
+    export const NextResponse = Response;
+    export const getSetupStatus = () => ({ appReady: true, storageMode: "database" });
+    export const getServerViewer = () => ({ id: "viewer" });
+    export const persistSpokenTurnsForUser = ({ chatId, userId, turns }) => {
+      if (chatId !== "c" || userId !== "viewer") return null;
+      if (turns[0].text === "imported") return [];
+      return turns.map(turn => ({ ...turn, id: turn.id + ":call:second" }));
+    };
+  `)}`;
+  const mocked = new Set(["next/server", "@/lib/setup", "@/lib/session", "@/lib/db/queries"]);
+  const hooks = registerHooks({
+    resolve(name, context, next) {
+      return mocked.has(name) ? { shortCircuit: true, url: stub } : next(name, context);
+    },
+  });
+  t.after(() => hooks.deregister());
+  const { PUT } = await import("../app/api/chats/[id]/spoken-turns/route.ts");
+  const save = (text: string, id = "c") => PUT(new Request("https://test.invalid", {
+    method: "PUT", body: JSON.stringify({ turns: [{ role: "pearl", text }] }),
+  }), { params: Promise.resolve({ id }) });
+  assert.deepEqual(await (await save("second")).json(), {
+    spokenTurns: [{ id: "live:c:0:call:second", role: "assistant", text: "second" }],
+  });
+  assert.deepEqual(await (await save("imported")).json(), { spokenTurns: [] });
+  assert.equal((await save("second", "missing")).status, 404);
 });
 
 test("takeSpokenTurnsForUser does not use db.transaction (neon-http)", () => {

@@ -6,6 +6,7 @@ import { gatedToolExport } from "#lib/gated-tool.js";
 import { resolveConnectionToolToken } from "../lib/oauth-tool-helpers.js";
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Search the signed-in user's Google Contacts by name, email address, or phone number (read-only).",
   inputSchema: z.object({

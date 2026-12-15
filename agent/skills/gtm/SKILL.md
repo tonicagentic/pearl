@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants go-to-market help and the stage is unclear — shaping an offer, picking a market, pricing, outreach, pipeline tracking, or events — or asks "how do I sell this" or "what should my GTM be".
 ---
 

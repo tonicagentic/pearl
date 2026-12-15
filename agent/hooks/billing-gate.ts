@@ -5,7 +5,8 @@ import {
   blockMessage,
   DEFAULT_TURN_RESERVATION_CENTS,
 } from "@/lib/billing/config";
-import { assertCanSpend } from "@/lib/billing/ledger";
+import { assertCanSpend, releaseReservation } from "@/lib/billing/ledger";
+import { turnReservation } from "@/lib/billing/eve-usage";
 
 /**
  * Hard stop before expensive work. Free-pass and non-billing deployments
@@ -18,7 +19,7 @@ import { assertCanSpend } from "@/lib/billing/ledger";
  */
 export default defineHook({
   events: {
-    async "turn.started"(_event, ctx) {
+    async "turn.started"(event, ctx) {
       try {
         if (!(await isBillingActive())) {
           return;
@@ -35,7 +36,8 @@ export default defineHook({
         const result = await assertCanSpend({
           userId: principalId,
           cents: DEFAULT_TURN_RESERVATION_CENTS,
-          reason: `turn:${ctx.turn?.id ?? ctx.session.id}`,
+          reason: `turn:${event.data.turnId}`,
+          turn: turnReservation(ctx.session.id, event.data.turnId),
         });
 
         if (!result.ok) {
@@ -46,6 +48,16 @@ export default defineHook({
         if (await isBillingActive()) {
           ctx.cancel("Billing check failed. Try again in a moment.");
         }
+      }
+    },
+
+    async "turn.settled"(event, ctx) {
+      try {
+        if (!(await isBillingActive())) return;
+        await releaseReservation(turnReservation(ctx.session.id, event.data.turnId).reservationId);
+      } catch (error) {
+        // Expiry remains a fallback when the DB cannot be reached.
+        console.error("[billing-gate] turn.settled", error);
       }
     },
 
@@ -65,7 +77,8 @@ export default defineHook({
 
         // Re-check without a second reservation: if the cap was hit mid-turn
         // (another chat burned the rest), stop before the next model call.
-        const access = await getBillingAccess(principalId);
+        const access = await getBillingAccess(principalId,
+          ctx.turn ? turnReservation(ctx.session.id, ctx.turn.id) : undefined);
         if (
           access.enabled &&
           !access.exempt &&
@@ -76,6 +89,7 @@ export default defineHook({
         }
       } catch (error) {
         console.error("[billing-gate] model.requested", error);
+        ctx.cancel("Billing check failed. Try again in a moment.");
       }
     },
   },

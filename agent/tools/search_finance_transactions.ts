@@ -1,5 +1,6 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
+import { getQuickConnectionPrompt } from "@/lib/chat/connection-prompt";
 
 import { buildTransactionsPayload } from "@/lib/finance/api-v1";
 
@@ -10,6 +11,7 @@ import {
 
 /** Search / list Pearl Finances transactions — read-only. */
 export default defineTool({
+  deferred: true,
   description:
     "Search or list transactions from the stored Pearl Finances ledger. " +
     "Optional memo query, date range, account, and type filters. Use for " +
@@ -81,6 +83,7 @@ export default defineTool({
     if (result.data === null) {
       return {
         status: "needs_connect" as const,
+        connect: getQuickConnectionPrompt("finances"),
         error: "No finance accounts found. Connect a bank in Settings → Money → Bank feeds (/settings/money/bank-feeds). Do not invent transactions.",
       };
     }

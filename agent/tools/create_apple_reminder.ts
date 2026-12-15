@@ -6,6 +6,7 @@ import {
   enqueueAppleDeviceAction,
   getAppleSyncSourceState,
 } from "@/lib/apple-sync/store";
+import { buildNotConnectedToolResult } from "@/lib/chat/connection-prompt";
 import { requirePrincipalUser } from "#lib/principal.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 
@@ -27,6 +28,7 @@ const inputSchema = z.object({
 });
 
 const tool = defineTool({
+  deferred: true,
   description:
     "Queue creating a reminder in the user's iPhone Apple Reminders app. " +
     "Always asks for approval; the iOS app writes it via EventKit on next sync.",
@@ -49,11 +51,7 @@ const tool = defineTool({
     }
     const state = await getAppleSyncSourceState(auth.userId, "reminders");
     if (!state?.enabled) {
-      return {
-        status: "not_connected",
-        error:
-          "Apple Reminders is not enabled. Enable it in Pearl iOS Settings → Apple Reminders.",
-      };
+      return buildNotConnectedToolResult("apple_reminders");
     }
     const action = await enqueueAppleDeviceAction(auth.userId, "create_reminder", {
       title: input.title.trim(),

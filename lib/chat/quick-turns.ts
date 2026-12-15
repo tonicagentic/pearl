@@ -4,7 +4,7 @@ import type {
   QuickStartedSession,
 } from "./job-handoff.ts";
 
-/** One quick-path line stored on the chat until eve imports it. */
+/** Original quick-path line, retained even after eve imports its text. */
 export type QuickTurn = {
   readonly id: string;
   readonly role: "user" | "assistant";
@@ -53,11 +53,16 @@ export function toQuickTurns(
 export function quickTurnsAsHistory(
   turns: readonly QuickTurn[],
 ): Array<{ id: string; role: "user" | "assistant"; text: string }> {
-  return turns.map((turn) => ({
-    id: turn.id,
-    role: turn.role,
-    text: turn.text,
-  }));
+  const seen = new Set<string>();
+  return turns.flatMap((turn) => {
+    if (
+      !turn || typeof turn.id !== "string" || !turn.id.trim() || seen.has(turn.id) ||
+      (turn.role !== "assistant" && turn.role !== "user") ||
+      typeof turn.text !== "string" || !turn.text.trim()
+    ) return [];
+    seen.add(turn.id);
+    return [{ id: turn.id, role: turn.role, text: turn.text }];
+  });
 }
 
 /** Normalize a chat row's quickTurns jsonb into a typed list. */

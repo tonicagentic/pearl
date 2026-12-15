@@ -13,6 +13,7 @@ import pearlAutomations from "../schedules/pearl-automations.ts";
  * can inspect, manage, or clean them up.
  */
 export default defineTool({
+  deferred: true,
   description:
     "List the user's scheduled Pearl automations (name, schedule summary, " +
     "instructions, enabled state, notification prefs) as well as any " +

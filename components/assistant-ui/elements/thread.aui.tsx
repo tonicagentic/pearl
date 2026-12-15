@@ -7,6 +7,7 @@ import {
 } from "@/components/assistant-ui/elements/attachment.aui";
 import { File } from "@/components/assistant-ui/elements/file";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
+import { ConnectionCards } from "./connection-cards";
 import {
   SessionTimeline,
   isTimelineCoveredPart,
@@ -19,6 +20,7 @@ import { ComposerEphemeralToggle } from "@/app/_components/ephemeral-toggle";
 import { ComposerModelPicker } from "@/app/_components/model-picker";
 import { ComposerRemoteAgentPicker } from "@/app/_components/remote-agent-picker";
 import { buildApprovalBrief } from "@/lib/chat/approval-brief";
+import { markWebTurn } from "@/lib/chat/web-turn-trace";
 import { splitPasteBlocks } from "@/lib/chat/large-paste";
 import { ThreadFollowupSuggestions } from "@/components/assistant-ui/elements/follow-up-suggestions.aui";
 import { Image } from "@/components/assistant-ui/elements/image";
@@ -29,8 +31,8 @@ import {
   MessageSources,
   SourcePart,
 } from "@/components/assistant-ui/elements/citation";
-import { useOptionalQuickPath } from "@/components/assistant-ui/elements/quick-path-context";
-import { QuickTurnsOverlay } from "@/components/assistant-ui/elements/quick-turns-overlay";
+import { historyIndexes, remainingLegacyTurns, type LegacyTurn } from "./legacy-history";
+import { MarkdownContent } from "./markdown-content";
 import { SaveQuoteSelection } from "@/components/assistant-ui/elements/save-quote-selection";
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.aui";
 import { DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
@@ -238,6 +240,8 @@ export type ThreadComponents = {
 export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
+  legacyTurns?: readonly LegacyTurn[];
+  onTyping?: () => void;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -282,21 +286,43 @@ const ThreadHistorySkeleton: FC = () => (
 export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
+  legacyTurns,
+  onTyping,
 }) => {
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot autoFocus={autoFocus} />
+      <ThreadRoot autoFocus={autoFocus} legacyTurns={legacyTurns} onTyping={onTyping} />
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
+const LegacyBubble: FC<Pick<LegacyTurn, "role" | "text">> = ({ role, text }) =>
+  role === "user" ? (
+    <div
+      data-role="user"
+      className="bg-muted text-foreground ml-auto max-w-[85%] rounded-xl px-4 py-2 wrap-break-word whitespace-pre-wrap"
+    >
+      {text}
+    </div>
+  ) : (
+    <div data-role="assistant" className="text-[15px] leading-6">
+      <MarkdownContent text={text} />
+    </div>
+  );
+
+const LegacyHistory: FC<{ turns: readonly LegacyTurn[] }> = ({ turns }) => {
+  const messages = useAuiState((s) => s.thread.messages);
+  const remaining = remainingLegacyTurns(turns, messages);
+  if (!remaining.length) return null;
+  return (
+    <div data-slot="aui_legacy-history" className="mb-6 flex flex-col gap-y-6 px-2">
+      {remaining.map((turn) => <LegacyBubble key={turn.id} role={turn.role} text={turn.text} />)}
+    </div>
+  );
+};
+
+const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, onTyping }) => {
   const { Welcome } = useContext(ThreadComponentsContext);
-  const quick = useOptionalQuickPath();
-  const hasQuick =
-    Boolean(quick?.turns.length) ||
-    Boolean(quick?.streamingText) ||
-    Boolean(quick?.isStreaming);
 
   return (
     <ThreadPrimitive.Root
@@ -314,7 +340,7 @@ const ThreadRoot: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
         className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
       >
         <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-[var(--chat-chrome-height)]">
-          {Welcome && !hasQuick ? (
+          {Welcome && !legacyTurns?.length ? (
             <AuiIf condition={isNewChatView}>
               <Welcome />
             </AuiIf>
@@ -323,7 +349,7 @@ const ThreadRoot: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             <ThreadHistorySkeleton />
           </AuiIf>
 
-          <QuickTurnsOverlay />
+          {legacyTurns?.length ? <LegacyHistory turns={legacyTurns} /> : null}
 
           <div
             data-slot="aui_message-group"
@@ -344,7 +370,7 @@ const ThreadRoot: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             <ThreadScrollToBottom />
             <ThreadFollowupSuggestions />
             <WaitingActionDock />
-            <Composer autoFocus={autoFocus} />
+            <Composer autoFocus={autoFocus} onTyping={onTyping} />
           </ThreadPrimitive.ViewportFooter>
         </div>
       </ThreadPrimitive.Viewport>
@@ -427,6 +453,17 @@ const ThreadMessage: FC = () => {
     useContext(ThreadComponentsContext);
   const role = useAuiState((s) => s.message.role);
   const isEditing = useAuiState((s) => s.message.composer.isEditing);
+  const importedText = useAuiState((s) => {
+    const id = s.message.metadata.custom.historyId;
+    if (typeof id !== "string") return null;
+    if (historyIndexes(s.thread.messages).get(id) !== s.message.index) return "";
+    return s.message.parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+  });
+  if (importedText !== null) {
+    return importedText && role !== "system"
+      ? <LegacyBubble role={role} text={importedText} />
+      : null;
+  }
 
   const body = isEditing ? (
     <EditComposer />
@@ -657,42 +694,17 @@ const WaitingActionCard: FC<{
   );
 };
 
-const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
+const Composer: FC<{ autoFocus: boolean; onTyping?: () => void }> = ({ autoFocus, onTyping }) => {
   const { onComposerPaste } = useLargePasteComposer();
-  const aui = useAui();
-  const quick = useOptionalQuickPath();
-  const sendBlocked = useAuiState((s) => getPendingComposerApprovalKey(s) !== "");
-  const quickBusy = Boolean(quick?.isStreaming);
-
-  const sendViaQuickOrEve = async () => {
-    if (sendBlocked || quickBusy) return;
-    const state = aui.composer.getState();
-    const text = state.text?.trim() ?? "";
-    const hasAttachments = (state.attachments?.length ?? 0) > 0;
-    if (!text && !hasAttachments) return;
-
-    if (quick) {
-      const outcome = await quick.tryQuickSend({ text, hasAttachments });
-      if (outcome === "answered") {
-        aui.composer.setText("");
-        return;
-      }
-    }
-    aui.composer.send();
-  };
+  const sendBlocked = useAuiState(
+    (s) => s.thread.isLoading || getPendingComposerApprovalKey(s) !== "",
+  );
 
   const blockSendKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
       return;
     }
-    if (sendBlocked || quickBusy) {
-      event.preventDefault();
-      return;
-    }
-    if (quick) {
-      event.preventDefault();
-      void sendViaQuickOrEve();
-    }
+    if (sendBlocked) event.preventDefault();
   };
 
   return (
@@ -713,30 +725,24 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             aria-label="Message input"
             onPaste={onComposerPaste}
             onKeyDown={blockSendKeys}
+            onInput={(event) => {
+              if (!onTyping || sendBlocked || !event.isTrusted) return;
+              const input = event.nativeEvent as InputEvent;
+              if (
+                (input.inputType === "insertText" || input.inputType === "insertCompositionText") &&
+                event.currentTarget === document.activeElement &&
+                event.currentTarget.value.trim()
+              ) onTyping();
+            }}
           />
-          <ComposerAction
-            sendBlocked={sendBlocked}
-            quickBusy={quickBusy}
-            onQuickSend={quick ? () => void sendViaQuickOrEve() : undefined}
-            onQuickCancel={quick ? quick.cancelQuickStream : undefined}
-          />
+          <ComposerAction sendBlocked={sendBlocked} />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC<{
-  sendBlocked?: boolean;
-  quickBusy?: boolean;
-  onQuickSend?: () => void;
-  onQuickCancel?: () => void;
-}> = ({
-  sendBlocked = false,
-  quickBusy = false,
-  onQuickSend,
-  onQuickCancel,
-}) => {
+const ComposerAction: FC<{ sendBlocked: boolean }> = ({ sendBlocked }) => {
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       <div className="flex items-center gap-1">
@@ -780,26 +786,9 @@ const ComposerAction: FC<{
           </AuiIf>
         </AuiIf>
         <AuiIf condition={(s) => !s.thread.isRunning}>
-          {quickBusy && onQuickCancel ? (
+          {sendBlocked ? (
             <TooltipIconButton
-              tooltip="Stop generating"
-              side="bottom"
-              type="button"
-              variant="default"
-              size="icon"
-              className="aui-composer-cancel size-7 rounded-full"
-              aria-label="Stop generating"
-              onClick={onQuickCancel}
-            >
-              <StopIcon className="aui-composer-cancel-icon size-3.5 fill-current" />
-            </TooltipIconButton>
-          ) : sendBlocked || quickBusy ? (
-            <TooltipIconButton
-              tooltip={
-                quickBusy
-                  ? "Pearl is answering…"
-                  : "Respond to the approval above to continue"
-              }
+              tooltip="Wait for the conversation to resume or respond to the approval above"
               side="bottom"
               type="button"
               variant="default"
@@ -807,19 +796,6 @@ const ComposerAction: FC<{
               className="aui-composer-send size-7 rounded-full"
               aria-label="Send message"
               disabled
-            >
-              <SendIcon className="aui-composer-send-icon size-4" />
-            </TooltipIconButton>
-          ) : onQuickSend ? (
-            <TooltipIconButton
-              tooltip="Send message"
-              side="bottom"
-              type="button"
-              variant="default"
-              size="icon"
-              className="aui-composer-send size-7 rounded-full"
-              aria-label="Send message"
-              onClick={onQuickSend}
             >
               <SendIcon className="aui-composer-send-icon size-4" />
             </TooltipIconButton>
@@ -1029,6 +1005,7 @@ const AssistantMessage: FC = () => {
               }}
             </MessagePrimitive.GroupedParts>
           </SaveQuoteSelection>
+          <ConnectionCards />
           <MessageSources />
           <MessageError />
         </div>
@@ -1267,6 +1244,9 @@ const UserMessage: FC = () => {
   const isTaskNotification = useAuiState((s) =>
     isHiddenThreadMessage(s.message),
   );
+  useEffect(() => {
+    if (!isTaskNotification) markWebTurn("feedback");
+  }, [isTaskNotification]);
   if (isTaskNotification) return null;
 
   return (

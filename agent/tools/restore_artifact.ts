@@ -1,38 +1,18 @@
-import { readPrivateBlobText } from "@/lib/blob/private";
 import { defineTool } from "eve/tools";
 import { z } from "zod";
-import { artifactKey, artifactSandboxPath } from "#lib/artifacts.js";
+import { artifactKey, artifactSandboxPath } from "../lib/artifacts.ts";
+import { withWorkspaceFile } from "../lib/sandbox-workspace.ts";
 
-/**
- * Tool that restores a durable artifact from Vercel Blob into the sandbox.
- *
- * @remarks
- * New sessions start with artifacts restored automatically (the sandbox
- * definition pulls them in at session start); this tool covers the on-demand
- * case — the user asks for a specific earlier file, or the automatic restore
- * missed one. The destination defaults to the artifact's relative path under
- * `/workspace` (nested slugs keep their directories), so the canvas and the
- * file tools work on it like any other file. The Blob key resolves against
- * the framework-resolved principal, so a session can only restore its own
- * artifacts.
- */
 export default defineTool({
+  deferred: true,
   description:
-    "Restore a stored artifact from durable storage into the workspace so it " +
-    "can be read and edited in this session. Pass a pathname from " +
-    "list_artifacts.",
-  /**
-   * Pull one stored artifact back into the sandbox.
-   *
-   * @param input - Validated tool input.
-   * @param ctx - Tool runtime context; supplies the sandbox handle and the
-   * resolved principal.
-   * @returns The sandbox `path` the artifact now lives at, or `success: false`
-   * with an `error`.
-   */
+    "Restore one stored artifact for shell or other workspace tools. " +
+    "read_file restores missing files automatically. Existing workspace " +
+    "files are never replaced. Pass a pathname from list_artifacts.",
   async execute({ pathname, toPath }, ctx) {
     const key = artifactKey(ctx.session.auth.current, pathname);
-    if (!key) {
+    const source = key && artifactSandboxPath(key);
+    if (!source) {
       return {
         error:
           "No signed-in principal to restore artifacts for, or the pathname is not a usable artifact name.",
@@ -40,37 +20,27 @@ export default defineTool({
       };
     }
 
-    const destination =
-      toPath ??
-      artifactSandboxPath(key) ??
-      `/workspace/${key.split("/").pop() ?? "artifact.md"}`;
-
-    let content: string;
+    const destination = toPath ?? source;
     try {
-      const text = await readPrivateBlobText(key);
-      if (text === null) {
-        return {
-          error: `Artifact ${key} is not readable from storage.`,
-          success: false,
-        };
-      }
-      content = text;
+      return await withWorkspaceFile(
+        ctx,
+        destination,
+        async ({ path, status }) => {
+          if (status === "restored" || (status === "present" && path === source)) {
+            return { path, success: true };
+          }
+          return {
+            error: status === "present"
+              ? `Destination ${path} already exists. Choose another path.`
+              : `Cannot restore ${source} to ${path}. Check the artifact and workspace path.`,
+            success: false,
+          };
+        },
+        pathname,
+      );
     } catch (error) {
       return {
-        error: `Could not read ${key} from storage: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        success: false,
-      };
-    }
-
-    try {
-      const sandbox = await ctx.getSandbox();
-      await sandbox.writeTextFile({ content, path: destination });
-      return { path: destination, success: true };
-    } catch (error) {
-      return {
-        error: `Could not write ${destination} into the sandbox: ${
+        error: `Could not restore ${destination}: ${
           error instanceof Error ? error.message : String(error)
         }`,
         success: false,
@@ -88,7 +58,7 @@ export default defineTool({
       .string()
       .optional()
       .describe(
-        "Optional absolute sandbox path to restore to. Defaults to /workspace/<basename>."
+        "Optional unused path under /workspace. Defaults to the artifact's relative path under /workspace."
       ),
   }),
   outputSchema: z.object({

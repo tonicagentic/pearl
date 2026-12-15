@@ -1,14 +1,12 @@
 import { defineDynamic, defineInstructions } from "eve/instructions";
 
-import { syncTurnClientIntent } from "../lib/turn-context.ts";
+import { readTurnClientIntent } from "../lib/turn-context.ts";
 
-// Capture the composer's mode, projectId, and ephemeral flag for this turn
-// into durable session state so tools and gates can read them without
-// re-parsing messages. Contributes a privacy instruction only when ephemeral
-// chat mode is active.
+// project-context owns syncing turnClientIntent, including a verified
+// @mention. Reading the raw mode here must not overwrite that resolution.
 
 export default defineDynamic(async (ctx) => {
-  const intent = syncTurnClientIntent(await ctx.messages());
+  const intent = readTurnClientIntent(await ctx.messages());
   if (!intent.ephemeral) {
     return null;
   }

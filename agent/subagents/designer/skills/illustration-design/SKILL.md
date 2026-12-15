@@ -1,4 +1,5 @@
 ---
+deferred: true
 description: Use when the user wants an illustration, scene graphic, editorial art, or decorative visual that is not a logo or icon set.
 ---
 
