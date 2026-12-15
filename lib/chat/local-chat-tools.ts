@@ -105,6 +105,10 @@ import {
   searchWiki,
 } from "@/lib/db/wiki";
 import {
+  loadResponsibilityWorkspace,
+  readResponsibility,
+} from "@/lib/db/responsibilities";
+import {
   buildAccountsPayload,
   buildTransactionsPayload,
 } from "@/lib/finance/api-v1";
@@ -178,6 +182,8 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   update_memory: "Updating a memory",
   remove_memory: "Removing a memory",
   list_wiki_pages: "Listing wiki pages",
+  list_responsibilities: "Reading responsibilities",
+  read_responsibility: "Reading a responsibility",
   search_wiki: "Searching the wiki",
   read_wiki_page: "Reading a wiki page",
   write_wiki_page: "Saving wiki page",
@@ -1160,6 +1166,69 @@ export function createLocalChatTools(input: {
                 ? cause.message
                 : "Could not list capabilities.",
             capabilities: [] as const,
+          };
+        }
+      },
+    }),
+
+    list_responsibilities: tool({
+      description:
+        "List Responsibilities areas, routines (cadence, next due, last done, open task), and checklist templates. Does not include checklist steps — use read_responsibility.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const workspace = await loadResponsibilityWorkspace(userId);
+          return {
+            status: "ok" as const,
+            areas: workspace.areas.map((area) => ({
+              id: area.id,
+              name: area.name,
+              routines: area.routines.map((routine) => ({
+                id: routine.id,
+                name: routine.name,
+                cadence: routine.cadence,
+                scheduleLabel: routine.scheduleLabel,
+                nextDue: routine.nextDue,
+                lastDoneAt: routine.lastDoneAt,
+                lastDoneNote: routine.lastDoneNote,
+                openIssueId: routine.openIssueId,
+              })),
+            })),
+            templates: workspace.templates.map((template) => ({
+              id: template.id,
+              name: template.name,
+            })),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list responsibilities.",
+          };
+        }
+      },
+    }),
+
+    read_responsibility: tool({
+      description:
+        "Read one routine or checklist template by id from list_responsibilities. Returns the checklist and recent completion notes. Report only what comes back.",
+      inputSchema: z.object({ id: z.string().min(1) }),
+      execute: async (input) => {
+        try {
+          const row = await readResponsibility(userId, input.id.trim());
+          if (!row) {
+            return { status: "error" as const, error: "Responsibility not found." };
+          }
+          return { status: "ok" as const, responsibility: row };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not read that responsibility.",
           };
         }
       },

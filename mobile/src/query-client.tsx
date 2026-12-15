@@ -127,6 +127,7 @@ export const queryKeys = {
     ["finances-uncleared", accountId] as const,
   financesBills: ["finances-bills"] as const,
   wiki: ["wiki"] as const,
+  responsibilities: ["responsibilities"] as const,
   wikiTrash: ["wiki", "trash"] as const,
   wikiPage: (id: string) => ["wiki", "page", id] as const,
   customAgents: ["custom-agents"] as const,

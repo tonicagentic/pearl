@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BookOpenIcon,
   ClockIcon,
+  ListChecksIcon,
   FolderKanbanIcon,
   LibraryIcon,
   WalletIcon,
@@ -48,6 +49,7 @@ import { fetchAllNotes } from "@/src/notes-client";
 import { usePinnedChats } from "@/src/pinned-chats";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
+import { fetchResponsibilities } from "@/src/responsibilities-client";
 import { fetchWikiBootstrap } from "@/src/wiki-client";
 import { useCSSVariable } from "uniwind";
 
@@ -116,6 +118,12 @@ export function DrawerPanel({
   const wikiQuery = useQuery({
     queryKey: queryKeys.wiki,
     queryFn: async () => (await fetchWikiBootstrap()).pages,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
+  const responsibilitiesQuery = useQuery({
+    queryKey: queryKeys.responsibilities,
+    queryFn: ({ signal }) => fetchResponsibilities(signal),
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
@@ -202,6 +210,7 @@ export function DrawerPanel({
     const wikiCount = Array.isArray(wikiQuery.data)
       ? wikiQuery.data.length
       : 0;
+    const areaCount = responsibilitiesQuery.data?.areas.length ?? 0;
     const activeSchedules = (automationsQuery.data ?? []).filter(
       (a) => a.enabled,
     ).length;
@@ -224,6 +233,12 @@ export function DrawerPanel({
         icon: BookOpenIcon,
         badge: wikiCount > 0 ? String(wikiCount) : undefined,
       },
+      {
+        label: "Responsibilities",
+        href: "/responsibilities",
+        icon: ListChecksIcon,
+        badge: areaCount > 0 ? String(areaCount) : undefined,
+      },
       ...(FINANCES_ENABLED
         ? [
             {
@@ -245,6 +260,7 @@ export function DrawerPanel({
     automationsQuery.data,
     notesQuery.data,
     projectsQuery.data,
+    responsibilitiesQuery.data,
     wikiQuery.data,
   ]);
 

@@ -103,6 +103,14 @@ function PearlDrawerNavigator() {
         }}
       />
       <Drawer.Screen
+        name="responsibilities"
+        options={{
+          title: "Responsibilities",
+          headerShown: false,
+          drawerItemStyle: { display: "none" },
+        }}
+      />
+      <Drawer.Screen
         name="projects"
         options={{
           title: "Projects",

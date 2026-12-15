@@ -13,6 +13,7 @@ import {
   type ScreenChromeAction,
 } from "@/components/navigation/screen-chrome";
 import { PropertyPill } from "@/components/projects/project-detail/shared";
+import { TaskChecklist } from "@/components/tasks/task-checklist";
 import { TaskDateField } from "@/components/tasks/task-date-field";
 import { Icon } from "@/components/ui/icon";
 import { ErrorState } from "@/components/ui/error-state";
@@ -212,9 +213,19 @@ function TaskDetailScreenInner({
     [description, dueDate, persist, title],
   );
 
+  const [completionNoteDraft, setCompletionNote] = useState<string | null>(null);
+  const completionNote = completionNoteDraft ?? issue?.completionNote ?? "";
   const toggleResolved = useCallback(() => {
-    if (issue) resolveTask(queryClient, enqueueMutation, issue, issue.status !== "resolved");
-  }, [enqueueMutation, issue, queryClient]);
+    if (issue) {
+      resolveTask(
+        queryClient,
+        enqueueMutation,
+        issue,
+        issue.status !== "resolved",
+        issue.status === "resolved" ? undefined : completionNote,
+      );
+    }
+  }, [completionNote, enqueueMutation, issue, queryClient]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert("Delete task?", "This cannot be undone.", [
@@ -376,6 +387,14 @@ function TaskDetailScreenInner({
             />
           </View>
 
+          <TextField
+            variant="plain"
+            accessibilityLabel="Note when you finish"
+            onChangeText={setCompletionNote}
+            placeholder="Note when you finish"
+            value={completionNote}
+          />
+          <TaskChecklist issueId={issue.id} />
           <View className="gap-2">
             <TextField
               variant="plain"

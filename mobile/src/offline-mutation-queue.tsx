@@ -120,6 +120,7 @@ export type OfflineMutationOp =
       readonly kind: "task:resolve";
       readonly id: string;
       readonly resolved: boolean;
+      readonly completionNote?: string;
     }
   | {
       readonly kind: "task:delete";
@@ -541,6 +542,7 @@ async function executeQueuedOp(
         op.id,
         op.resolved,
         headers,
+        op.completionNote,
       );
       const apply = () => {
         queryClient.setQueryData<IssueDto>(queryKeys.task(updated.id), updated);

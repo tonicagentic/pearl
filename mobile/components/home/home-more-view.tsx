@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpenIcon,
   ChevronRightIcon,
+  ListChecksIcon,
   FileTextIcon,
   FolderKanbanIcon,
   LibraryIcon,
@@ -32,11 +33,12 @@ import { fetchAllNotes } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
+import { fetchResponsibilities } from "@/src/responsibilities-client";
 import { fetchWikiBootstrap } from "@/src/wiki-client";
 
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
-type WorkspaceTileKey = "projects" | "library" | "wiki" | "finances";
+type WorkspaceTileKey = "projects" | "library" | "wiki" | "responsibilities" | "finances";
 
 type MoreCard = {
   readonly key: WorkspaceTileKey;
@@ -83,6 +85,12 @@ export function HomeMoreView() {
   const wikiQuery = useQuery({
     queryKey: queryKeys.wiki,
     queryFn: async () => (await fetchWikiBootstrap()).pages,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: authed,
+  });
+  const responsibilitiesQuery = useQuery({
+    queryKey: queryKeys.responsibilities,
+    queryFn: ({ signal }) => fetchResponsibilities(signal),
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: authed,
   });
@@ -169,6 +177,19 @@ export function HomeMoreView() {
             : undefined,
         subtitle: latestWiki ? latestWiki.title : "Personal knowledge base",
       },
+      {
+        key: "responsibilities",
+        label: "Responsibilities",
+        href: "/more/responsibilities",
+        Icon: ListChecksIcon,
+        badge:
+          responsibilitiesQuery.data !== undefined
+            ? responsibilitiesQuery.data.areas.length === 1
+              ? "1 area"
+              : `${responsibilitiesQuery.data.areas.length} areas`
+            : undefined,
+        subtitle: "Areas, routines, and checklists",
+      },
     ];
 
     if (FINANCES_ENABLED) {
@@ -197,6 +218,7 @@ export function HomeMoreView() {
     financesAccountsQuery.data,
     notesQuery.data,
     projectsQuery.data,
+    responsibilitiesQuery.data,
     wikiQuery.data,
   ]);
 

@@ -87,6 +87,7 @@ async function ResolvedTask({
         areaName: issue.areaName,
         projectId: issue.projectId,
         goalId: issue.goalId,
+        completionNote: issue.completionNote,
       }}
       areas={flattenAreaOptions(tree)}
       projects={projects.map((row) => ({ id: row.id, label: row.name }))}

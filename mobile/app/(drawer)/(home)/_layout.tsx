@@ -57,6 +57,7 @@ export default function HomeStackLayout() {
         <Stack.Screen name="more/projects" options={{ title: "Projects" }} />
         <Stack.Screen name="more/library" options={{ title: "Library" }} />
         <Stack.Screen name="more/wiki" options={{ title: "Wiki" }} />
+        <Stack.Screen name="more/responsibilities" options={{ title: "Responsibilities" }} />
         <Stack.Screen
           name="more/finances/index"
           options={{ title: "Finances" }}

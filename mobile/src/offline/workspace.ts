@@ -18,6 +18,7 @@ import { guardedRead, mergePending } from "./workspace-read";
 import { currentStore } from "./store";
 import "./workspace-actions";
 import "./wiki";
+import "./responsibilities";
 
 function updatesPending(projectId?: string) {
   return queuedActions().some(({ op }) =>

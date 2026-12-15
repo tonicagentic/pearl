@@ -1523,6 +1523,18 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       return { status: "ok" as const, capabilities };
     },
 
+    list_responsibilities: async () => {
+      const err = checkInjectedError("list_responsibilities");
+      if (err) return err;
+      return { status: "ok" as const, areas: [], templates: [] };
+    },
+
+    read_responsibility: async () => {
+      const err = checkInjectedError("read_responsibility");
+      if (err) return err;
+      return { status: "error" as const, error: "Responsibility not found." };
+    },
+
     list_wiki_pages: async () => {
       const err = checkInjectedError("list_wiki_pages");
       if (err) return err;

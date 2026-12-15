@@ -25,6 +25,7 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   const list = mode === "list-builder";
   add("Open loops", /\b(?:issues?|open loops?|needs (?:my )?attention|unresolved)\b/i.test(cues));
   add("Wiki", /\b(?:wiki|configured?|setup|how (?:do|did) (?:i|we))\b/i.test(cues));
+  add("Responsibilities", /\b(?:responsibilit(?:y|ies)|routines?|prescriptions?|packing|airport|taxes|forget(?:ting)?|forgot|checklist|renew)\b/i.test(cues));
   add("Projects and plans", /\b(?:projects?|plans?|where am i across)\b/i.test(cues));
   add("Goals", goals);
   add("Vercel", /\bvercel\b/i.test(cues));

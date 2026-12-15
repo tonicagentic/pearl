@@ -413,6 +413,9 @@ export const area = pgTable(
       onDelete: "cascade",
     }),
     sortIndex: integer("sort_index").notNull().default(0),
+    // Set when the user adds this area to Responsibilities. Seeded life-tree
+    // rows and Inbox stay out of that workspace until then.
+    trackedAt: timestamp("tracked_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -491,6 +494,8 @@ export const issue = pgTable(
       { onDelete: "set null" },
     ),
     listOccurrence: date("list_occurrence"),
+    // What the user wrote when they finished a spawned routine.
+    completionNote: text("completion_note"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
     resolvedAt: timestamp("resolved_at"),
@@ -505,6 +510,12 @@ export const issue = pgTable(
       .on(table.listItemId, table.listOccurrence)
       .where(
         sql`${table.listItemId} is not null and ${table.listOccurrence} is not null`,
+      ),
+    // One bundled routine occurrence (checklist copied onto a single task).
+    uniqueIndex("idx_issue_list_occurrence_bundle")
+      .on(table.listId, table.listOccurrence)
+      .where(
+        sql`${table.listId} is not null and ${table.listOccurrence} is not null and ${table.listItemId} is null`,
       ),
   ],
 );
@@ -777,7 +788,14 @@ export const capability = pgTable(
 
 export type Capability = typeof capability.$inferSelect;
 
-export type TaskListCadence = "daily" | "weekly" | "monthly";
+export type TaskListCadence =
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "quarterly"
+  | "yearly";
+
+export type TaskListKind = "list" | "routine" | "template";
 
 // Reusable checklists (packing, apartment maintenance). Checking an item
 // only marks the list copy; a schedule (or manual spawn) materializes each
@@ -797,17 +815,33 @@ export const taskList = pgTable(
       onDelete: "set null",
     }),
     // Null cadence = manual only (no cron spawn).
-    cadence: text("cadence", { enum: ["daily", "weekly", "monthly"] }),
+    cadence: text("cadence", {
+      enum: ["daily", "weekly", "monthly", "quarterly", "yearly"],
+    }),
     // 0 = Sunday … 6 = Saturday; used when cadence is weekly.
     weekday: integer("weekday"),
-    // 1–28; used when cadence is monthly (capped so short months stay even).
+    // 1–28; used when cadence is monthly, quarterly, or yearly.
     monthDay: integer("month_day"),
+    // 1–12. Yearly month, or the quarterly cycle's anchor month.
+    month: integer("month"),
+    // list = legacy per-item inbox spawn. routine = one area task.
+    // template = copied onto a task when the user runs it.
+    kind: text("kind", { enum: ["list", "routine", "template"] })
+      .notNull()
+      .default("list"),
+    // Responsibilities area. Null for legacy lists and templates.
+    areaId: text("area_id").references(() => area.id, { onDelete: "set null" }),
+    // Create the task this many days before the due date.
+    leadDays: integer("lead_days").notNull().default(0),
+    // Optional count the user is aiming for ("ship 3"). The note records the result.
+    targetCount: integer("target_count"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_task_list_user").on(table.userId),
     index("idx_task_list_scheduled").on(table.userId, table.cadence),
+    index("idx_task_list_area").on(table.areaId),
   ],
 );
 
@@ -833,6 +867,32 @@ export const taskListItem = pgTable(
 );
 
 export type TaskListItem = typeof taskListItem.$inferSelect;
+
+/** Checklist copied onto a task from a routine or template. Not live-linked. */
+export const issueChecklistItem = pgTable(
+  "issue_checklist_item",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    issueId: text("issue_id")
+      .notNull()
+      .references(() => issue.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    sortIndex: integer("sort_index").notNull().default(0),
+    checkedAt: timestamp("checked_at"),
+    sourceItemId: text("source_item_id").references(() => taskListItem.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_issue_checklist_item_issue").on(table.issueId, table.sortIndex),
+  ],
+);
+
+export type IssueChecklistItem = typeof issueChecklistItem.$inferSelect;
 
 /** Expo push tokens registered by the mobile app for reply / HITL alerts. */
 export const devicePushToken = pgTable(

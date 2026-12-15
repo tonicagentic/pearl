@@ -3,6 +3,7 @@ import {
   listUserIdsWithScheduledLists,
   spawnDueListsForUser,
 } from "@/lib/db/lists";
+import { spawnDueRoutinesForUser } from "@/lib/db/responsibilities";
 
 export const maxDuration = 300;
 
@@ -27,9 +28,10 @@ async function handle(request: Request) {
 
     for (const userId of userIds) {
       const result = await spawnDueListsForUser(userId);
-      lists += result.lists;
-      created += result.created;
-      skipped += result.skipped;
+      const routines = await spawnDueRoutinesForUser(userId);
+      lists += result.lists + routines.lists;
+      created += result.created + routines.created;
+      skipped += result.skipped + routines.skipped;
     }
 
     return Response.json({

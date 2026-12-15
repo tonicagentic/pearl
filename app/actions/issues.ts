@@ -208,7 +208,7 @@ export async function updateIssueAction(id: string, input: IssueActionInput) {
   );
 }
 
-export async function resolveIssueAction(id: string) {
+export async function resolveIssueAction(id: string, completionNote?: string) {
   const viewer = await requireViewer();
 
   const issue = await getIssue(viewer.id, id);
@@ -217,7 +217,8 @@ export async function resolveIssueAction(id: string) {
     throw new Error("Issue not found.");
   }
 
-  await resolveIssue(viewer.id, id);
+  const note = completionNote?.trim() ? completionNote.trim() : undefined;
+  await resolveIssue(viewer.id, id, undefined, note);
   revalidateIssues(issue.projectId, issue.goalId, id);
 }
 

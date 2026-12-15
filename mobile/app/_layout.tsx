@@ -8,6 +8,7 @@ import { KeyboardProvider } from "@/src/keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { BootReveal } from "@/components/shell/boot-fade-overlay";
+import { WhatsNewCard } from "@/components/shell/whats-new-card";
 import { PearlDrawerProvider } from "@/components/navigation/drawer-context";
 import { ObserveErrorFallback } from "@/components/shell/observe-error-fallback";
 import { AppleSyncBridge } from "@/components/shell/apple-sync-bridge";
@@ -166,6 +167,7 @@ function AuthenticatedLayout() {
                   enabled={Platform.OS === "ios" && !Platform.isPad}
                 >
                   <StatusBar style="auto" />
+                  <WhatsNewCard enabled={hasAccount && !restoring} />
                   {restoring ? (
                     // Don't mount the navigator until we know the zone — otherwise
                     // restore paints sign-in then pushes (home), and the nav chrome

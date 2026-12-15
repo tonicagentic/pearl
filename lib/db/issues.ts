@@ -438,6 +438,7 @@ export type IssueWithArea = {
   readonly listItemId: string | null;
   readonly listOccurrence: string | null;
   readonly listName: string | null;
+  readonly completionNote: string | null;
 };
 
 const issueSelection = {
@@ -458,6 +459,7 @@ const issueSelection = {
   listItemId: issue.listItemId,
   listOccurrence: issue.listOccurrence,
   listName: taskList.name,
+  completionNote: issue.completionNote,
 };
 
 /** Hub lists omit body text — detail routes still use `issueSelection`. */
@@ -702,11 +704,21 @@ export async function updateIssue(
   return Boolean(row);
 }
 
-export async function resolveIssue(userId: string, id: string, version?: number) {
+export async function resolveIssue(
+  userId: string,
+  id: string,
+  version?: number,
+  completionNote?: string | null,
+) {
   const scope = and(eq(issue.userId, userId), eq(issue.id, id));
   const [row] = await db
     .update(issue)
-    .set({ status: "resolved", resolvedAt: new Date(), updatedAt: new Date() })
+    .set({
+      status: "resolved",
+      resolvedAt: new Date(),
+      updatedAt: new Date(),
+      ...(completionNote !== undefined ? { completionNote } : {}),
+    })
     .where(and(scope, isNull(issue.resolvedAt), versionGuard(issue, version)))
     .returning({ id: issue.id });
   if (!row) await checkVersionMiss(issue, scope, version);

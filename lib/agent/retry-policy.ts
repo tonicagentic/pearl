@@ -257,6 +257,18 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     "Project file upsert is last-write-wins by slug; an identical retry stores identical content.",
   ),
   // Personal Wiki (encrypted life/systems docs).
+  list_responsibilities: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "DB read of responsibilities, no side effect.",
+  ),
+  read_responsibility: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "DB read of one routine or template, no side effect.",
+  ),
   list_wiki_pages: policy(
     true,
     ["network", "timeout"],

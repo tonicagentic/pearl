@@ -99,9 +99,20 @@ export function cacheTask(client: QueryClient, id: string, row?: IssueDto) {
   }));
 }
 
-export function resolveTask(client: QueryClient, enqueue: Enqueue, task: IssueDto, resolved: boolean) {
+export function resolveTask(
+  client: QueryClient,
+  enqueue: Enqueue,
+  task: IssueDto,
+  resolved: boolean,
+  completionNote?: string,
+) {
   writeLocal(() => {
-    enqueue({ kind: "task:resolve", id: task.id, resolved });
+    enqueue({
+      kind: "task:resolve",
+      id: task.id,
+      resolved,
+      ...(completionNote !== undefined ? { completionNote } : {}),
+    });
     cacheTask(client, task.id, {
       ...task, status: resolved ? "resolved" : "open",
       state: resolved ? "resolved" : task.reviewDate && task.reviewDate > new Date().toISOString().slice(0, 10) ? "dormant" : "active",

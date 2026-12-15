@@ -243,7 +243,9 @@ export async function POST(request: Request) {
       }
 
       if (op === "resolve") {
-        await resolveIssue(viewer.id, id, expectedVersion(request));
+        const completionNote =
+          typeof body.completionNote === "string" ? body.completionNote : undefined;
+        await resolveIssue(viewer.id, id, expectedVersion(request), completionNote);
       } else {
         await reopenIssue(viewer.id, id, expectedVersion(request));
       }

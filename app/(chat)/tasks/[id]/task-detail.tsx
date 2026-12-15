@@ -11,6 +11,7 @@ import {
   resolveIssueAction,
   updateIssueAction,
 } from "@/app/actions/issues";
+import { TaskChecklist } from "@/components/tasks/task-checklist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,6 +35,7 @@ export function TaskDetail({
     readonly areaName: string;
     readonly projectId: string | null;
     readonly goalId: string | null;
+    readonly completionNote: string | null;
   };
   readonly areas: readonly Option[];
   readonly projects: readonly Option[];
@@ -47,6 +49,7 @@ export function TaskDetail({
   const [goalId, setGoalId] = useState(issue.goalId ?? "");
   const [dueDate, setDueDate] = useState(issue.dueDate ?? "");
   const [reviewDate, setReviewDate] = useState(issue.reviewDate ?? "");
+  const [completionNote, setCompletionNote] = useState(issue.completionNote ?? "");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const resolved = issue.status === "resolved";
@@ -173,6 +176,15 @@ export function TaskDetail({
           </label>
         </div>
 
+        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+          Note when you finish
+          <Input
+            placeholder="Picked up, 30 days"
+            value={completionNote}
+            onChange={(event) => setCompletionNote(event.target.value)}
+          />
+        </label>
+
         <div className="flex flex-wrap gap-2 pt-1">
           <Button disabled={pending} onClick={save} size="sm" type="button">
             {pending ? <Loader2Icon className="size-3.5 animate-spin" /> : null}
@@ -188,7 +200,7 @@ export function TaskDetail({
               startTransition(async () => {
                 try {
                   if (resolved) await reopenIssueAction(issue.id);
-                  else await resolveIssueAction(issue.id);
+                  else await resolveIssueAction(issue.id, completionNote);
                   router.refresh();
                 } catch (cause) {
                   setError(
@@ -229,6 +241,7 @@ export function TaskDetail({
           </Button>
         </div>
       </div>
+      <TaskChecklist issueId={issue.id} />
     </div>
   );
 }

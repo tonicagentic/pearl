@@ -7,6 +7,7 @@ import {
   FolderKanbanIcon,
   InboxIcon,
   BookOpenIcon,
+  ListChecksIcon,
   LibraryIcon,
   NewChatIcon,
   NewspaperIcon,
@@ -82,6 +83,7 @@ export function ChatSidebar({
   const onChatRoute = pathname === "/" || pathname?.startsWith("/chat") || false;
   const newSessionActive = activeChatId === null && onChatRoute;
   const tasksActive = pathname?.startsWith("/tasks") ?? false;
+  const responsibilitiesActive = pathname?.startsWith("/responsibilities") ?? false;
   const feedActive = pathname?.startsWith("/feed") ?? false;
   const goalsActive = pathname?.startsWith("/goals") ?? false;
   const automationsActive = pathname?.startsWith("/automations") ?? false;
@@ -217,6 +219,16 @@ export function ChatSidebar({
         >
  <InboxIcon className="size-4" />
           Tasks
+        </Link>
+        <Link
+          className={cn(
+            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+            responsibilitiesActive ? activeRowClass : inactiveRowClass,
+          )}
+          href="/responsibilities"
+        >
+          <ListChecksIcon className="size-4" />
+          Responsibilities
         </Link>
         <Link
  className={cn(

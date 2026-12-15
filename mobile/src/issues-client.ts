@@ -25,6 +25,7 @@ export type IssueDto = {
   goalId?: string | null;
   state: IssueState;
   dueSoon?: boolean;
+  completionNote?: string | null;
 };
 
 export type AreaTreeNode = {
@@ -225,10 +226,16 @@ export async function createIssueRequest(input: CreateIssueInput, headers?: Reco
   return normalizeIssueDto(json.issue);
 }
 
-export async function setIssueResolvedRequest(id: string, resolved: boolean, headers?: Record<string,string>): Promise<IssueDto> {
+export async function setIssueResolvedRequest(
+  id: string,
+  resolved: boolean,
+  headers?: Record<string, string>,
+  completionNote?: string,
+): Promise<IssueDto> {
   const { response, json } = await postIssueOp({
-    op: resolved ? 'resolve' : 'reopen',
+    op: resolved ? "resolve" : "reopen",
     id,
+    ...(resolved && completionNote !== undefined ? { completionNote } : {}),
   }, headers);
 
   if (!response.ok || !json.issue) {

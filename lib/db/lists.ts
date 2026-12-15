@@ -6,6 +6,7 @@ import {
   createIssue,
   ensureDefaultAreas,
   findAreaByName,
+  getArea,
 } from "@/lib/db/issues";
 import { getProject } from "@/lib/db/projects";
 import {
@@ -15,6 +16,7 @@ import {
   type TaskList,
   type TaskListCadence,
   type TaskListItem,
+  type TaskListKind,
 } from "@/lib/db/schema";
 import {
   isScheduleDue,
@@ -64,22 +66,48 @@ function normalizeNotes(notes: string | null | undefined): string | null {
   return trimmed.slice(0, MAX_NOTES);
 }
 
+function requireMonthDay(monthDay: number | null | undefined, label: string): number {
+  if (
+    typeof monthDay !== "number" ||
+    !Number.isInteger(monthDay) ||
+    monthDay < 1 ||
+    monthDay > 28
+  ) {
+    throw new Error(`${label} lists need a day from 1 to 28.`);
+  }
+  return monthDay;
+}
+
+function requireMonth(month: number | null | undefined, label: string): number {
+  if (
+    typeof month !== "number" ||
+    !Number.isInteger(month) ||
+    month < 1 ||
+    month > 12
+  ) {
+    throw new Error(`${label} lists need a month from 1 to 12.`);
+  }
+  return month;
+}
+
 function normalizeSchedule(input: {
   readonly cadence?: TaskListCadence | null;
   readonly weekday?: number | null;
   readonly monthDay?: number | null;
+  readonly month?: number | null;
 }): {
   cadence: TaskListCadence | null;
   weekday: number | null;
   monthDay: number | null;
+  month: number | null;
 } {
   const cadence = input.cadence === undefined ? null : input.cadence;
   if (cadence === null) {
-    return { cadence: null, weekday: null, monthDay: null };
+    return { cadence: null, weekday: null, monthDay: null, month: null };
   }
 
   if (cadence === "daily") {
-    return { cadence: "daily", weekday: null, monthDay: null };
+    return { cadence: "daily", weekday: null, monthDay: null, month: null };
   }
 
   if (cadence === "weekly") {
@@ -92,23 +120,66 @@ function normalizeSchedule(input: {
     ) {
       throw new Error("Weekly lists need a weekday from 0 (Sunday) to 6 (Saturday).");
     }
-    return { cadence: "weekly", weekday, monthDay: null };
+    return { cadence: "weekly", weekday, monthDay: null, month: null };
   }
 
   if (cadence === "monthly") {
-    const monthDay = input.monthDay;
-    if (
-      typeof monthDay !== "number" ||
-      !Number.isInteger(monthDay) ||
-      monthDay < 1 ||
-      monthDay > 28
-    ) {
-      throw new Error("Monthly lists need a day from 1 to 28.");
-    }
-    return { cadence: "monthly", weekday: null, monthDay };
+    return {
+      cadence: "monthly",
+      weekday: null,
+      monthDay: requireMonthDay(input.monthDay, "Monthly"),
+      month: null,
+    };
+  }
+
+  if (cadence === "quarterly") {
+    return {
+      cadence: "quarterly",
+      weekday: null,
+      monthDay: requireMonthDay(input.monthDay, "Quarterly"),
+      month: requireMonth(input.month, "Quarterly"),
+    };
+  }
+
+  if (cadence === "yearly") {
+    return {
+      cadence: "yearly",
+      weekday: null,
+      monthDay: requireMonthDay(input.monthDay, "Yearly"),
+      month: requireMonth(input.month, "Yearly"),
+    };
   }
 
   throw new Error("Unknown cadence.");
+}
+
+export function normalizeLeadDays(value: number | null | undefined): number {
+  if (value === undefined || value === null) return 0;
+  if (!Number.isInteger(value) || value < 0 || value > 366) {
+    throw new Error("Lead time must be a whole number of days from 0 to 366.");
+  }
+  return value;
+}
+
+export function normalizeTargetCount(
+  value: number | null | undefined,
+): number | null {
+  if (value === undefined || value === null) return null;
+  if (!Number.isInteger(value) || value < 1 || value > 10000) {
+    throw new Error("A target count must be a whole number from 1 to 10000.");
+  }
+  return value;
+}
+
+async function ownedAreaIdOrNull(
+  userId: string,
+  areaId: string | null | undefined,
+): Promise<string | null | undefined> {
+  if (areaId === undefined) return undefined;
+  if (areaId === null || areaId === "") return null;
+  const owned = await getArea(userId, areaId);
+  if (!owned) throw new Error("Unknown area id.");
+  return owned.id;
 }
 
 async function ownedProjectIdOrNull(
@@ -186,11 +257,26 @@ export async function createTaskList(
     readonly cadence?: TaskListCadence | null;
     readonly weekday?: number | null;
     readonly monthDay?: number | null;
+    readonly month?: number | null;
+    readonly kind?: TaskListKind;
+    readonly areaId?: string | null;
+    readonly leadDays?: number | null;
+    readonly targetCount?: number | null;
   },
 ): Promise<TaskListWithItems> {
   const name = requireName(input.name);
-  const schedule = normalizeSchedule(input);
+  const kind = input.kind ?? "list";
+  const schedule = normalizeSchedule(
+    kind === "template" ? { cadence: null } : input,
+  );
   const projectId = (await ownedProjectIdOrNull(userId, input.projectId)) ?? null;
+  const areaId = (await ownedAreaIdOrNull(userId, input.areaId)) ?? null;
+  if (kind === "routine" && !areaId) {
+    throw new Error("A routine needs an area.");
+  }
+  if (kind === "routine" && schedule.cadence === null) {
+    throw new Error("A routine needs a schedule.");
+  }
 
   const [row] = await db
     .insert(taskList)
@@ -201,6 +287,11 @@ export async function createTaskList(
       cadence: schedule.cadence,
       weekday: schedule.weekday,
       monthDay: schedule.monthDay,
+      month: schedule.month,
+      kind,
+      areaId: kind === "template" ? null : areaId,
+      leadDays: kind === "routine" ? normalizeLeadDays(input.leadDays) : 0,
+      targetCount: kind === "routine" ? normalizeTargetCount(input.targetCount) : null,
     })
     .returning();
 
@@ -217,6 +308,10 @@ export async function updateTaskList(
     readonly cadence?: TaskListCadence | null;
     readonly weekday?: number | null;
     readonly monthDay?: number | null;
+    readonly month?: number | null;
+    readonly areaId?: string | null;
+    readonly leadDays?: number | null;
+    readonly targetCount?: number | null;
   },
 ): Promise<TaskListWithItems> {
   const existing = await getTaskList(userId, listId);
@@ -228,6 +323,10 @@ export async function updateTaskList(
     cadence?: TaskListCadence | null;
     weekday?: number | null;
     monthDay?: number | null;
+    month?: number | null;
+    areaId?: string | null;
+    leadDays?: number;
+    targetCount?: number | null;
     updatedAt: Date;
   } = { updatedAt: new Date() };
 
@@ -239,20 +338,41 @@ export async function updateTaskList(
     patch.projectId = (await ownedProjectIdOrNull(userId, input.projectId)) ?? null;
   }
 
+  if (input.areaId !== undefined) {
+    patch.areaId = (await ownedAreaIdOrNull(userId, input.areaId)) ?? null;
+    if (existing.kind === "routine" && !patch.areaId) {
+      throw new Error("A routine needs an area.");
+    }
+  }
+
+  if (input.leadDays !== undefined) {
+    patch.leadDays = normalizeLeadDays(input.leadDays);
+  }
+
+  if (input.targetCount !== undefined) {
+    patch.targetCount = normalizeTargetCount(input.targetCount);
+  }
+
   if (
     input.cadence !== undefined ||
     input.weekday !== undefined ||
-    input.monthDay !== undefined
+    input.monthDay !== undefined ||
+    input.month !== undefined
   ) {
     const schedule = normalizeSchedule({
       cadence: input.cadence !== undefined ? input.cadence : existing.cadence,
       weekday: input.weekday !== undefined ? input.weekday : existing.weekday,
       monthDay:
         input.monthDay !== undefined ? input.monthDay : existing.monthDay,
+      month: input.month !== undefined ? input.month : existing.month,
     });
+    if (existing.kind === "routine" && schedule.cadence === null) {
+      throw new Error("A routine needs a schedule.");
+    }
     patch.cadence = schedule.cadence;
     patch.weekday = schedule.weekday;
     patch.monthDay = schedule.monthDay;
+    patch.month = schedule.month;
   }
 
   await db
@@ -521,10 +641,12 @@ export async function spawnDueListsForUser(
   let skipped = 0;
 
   for (const list of lists) {
+    if (list.kind === "routine" || list.kind === "template") continue;
     const schedule: ListSchedule = {
       cadence: list.cadence,
       weekday: list.weekday,
       monthDay: list.monthDay,
+      month: list.month,
     };
     if (!isScheduleDue(schedule, today, weekday)) continue;
     if (list.items.length === 0) continue;
@@ -557,6 +679,11 @@ export function serializeTaskList(list: TaskListWithItems) {
     cadence: list.cadence,
     weekday: list.weekday,
     monthDay: list.monthDay,
+    month: list.month,
+    kind: list.kind,
+    areaId: list.areaId,
+    leadDays: list.leadDays,
+    targetCount: list.targetCount,
     createdAt: list.createdAt.toISOString(),
     updatedAt: list.updatedAt.toISOString(),
     items: list.items.map((item) => ({
