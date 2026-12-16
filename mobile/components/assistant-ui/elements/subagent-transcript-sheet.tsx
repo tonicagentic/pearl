@@ -81,6 +81,7 @@ function waitingActionFor(
   if (!approval) return null;
   return {
     kind: "approval",
+    interactionId: approval.requestId,
     title: "The agent is paused until you respond.",
     prompt: approval.prompt,
     detail: approval.detail,

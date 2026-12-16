@@ -65,3 +65,16 @@ test("capture receipt before catch-up and confirm only that delivery", async () 
   assert.deepEqual(await sending, { outcome: "accepted", deliveryId: "expected" });
   assert.equal(ctx.calls.includes("resume"), false);
 });
+
+test("answer deliveries are consumed under eve's answers_<id> alias", async () => {
+  const ctx = context([
+    { type: "delivery.consumed", data: { deliveryId: "answers_expected" } },
+  ]);
+  const result = await sendWithRetry(
+    ctx,
+    { answers: [{ interactionId: "question-1", optionId: "yes" }] },
+    { eventBaseline: 0 },
+  );
+  assert.deepEqual(result, { outcome: "accepted", deliveryId: "expected" });
+  assert.equal(ctx.calls.includes("resume"), false);
+});

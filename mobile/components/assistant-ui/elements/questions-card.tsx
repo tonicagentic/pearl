@@ -28,6 +28,8 @@ export type WaitingQuestionItem = {
   readonly allowFreeform: boolean;
   readonly dismissible?: boolean;
   readonly skipOptionId?: string;
+  /** Optimistic submit failed; restore the action with this message. */
+  readonly error?: string;
 };
 
 export type QuestionsWaitingAction = {
@@ -90,12 +92,21 @@ export const QuestionsCard: FC<{
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [answer, setAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [error, setError] = useState<{
+    readonly itemId: string;
+    readonly message: string;
+  } | null>(null);
   const answerInputRef = useRef<ElementRef<typeof TextInput>>(null);
-  useAnnounce(error ?? undefined);
 
   const safeIndex = Math.min(index, Math.max(0, items.length - 1));
   const item = items[safeIndex];
+  const dismissed = item ? dismissedIds.has(item.id) : false;
+  const itemError =
+    error?.itemId === item?.id ? error.message : item?.error;
+  useAnnounce(itemError);
   const multi = items.length > 1;
   const last = safeIndex >= items.length - 1;
   const showQuestionBack = multi && safeIndex > 0;
@@ -154,14 +165,33 @@ export const QuestionsCard: FC<{
 
   if (!item) return null;
 
-  const run = async (work: () => void | Promise<void>) => {
-    if (submitting) return;
+  const run = async (
+    work: () => void | Promise<void>,
+    dismissOnSubmit: boolean,
+  ) => {
+    if (submitting || dismissed) return;
+    const itemId = item.id;
+    if (dismissOnSubmit) {
+      setDismissedIds((current) => new Set(current).add(itemId));
+    }
     setSubmitting(true);
     setError(null);
     try {
       await work();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      // Put the action back so the person can retry; keep the card mounted so
+      // the failure is visible instead of silently losing the request.
+      if (dismissOnSubmit) {
+        setDismissedIds((current) => {
+          const next = new Set(current);
+          next.delete(itemId);
+          return next;
+        });
+      }
+      setError({
+        itemId,
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -187,8 +217,8 @@ export const QuestionsCard: FC<{
   };
 
   const onSkip = () => {
+    const shouldDismiss = item.dismissible || item.skipOptionId != null;
     void run(async () => {
-      const shouldDismiss = item.dismissible || item.skipOptionId != null;
       if (shouldDismiss) {
         await action.onSkip?.(item.id);
       }
@@ -199,7 +229,7 @@ export const QuestionsCard: FC<{
       if (multi && !last) {
         advance();
       }
-    });
+    }, shouldDismiss && last);
   };
 
   const onNext = () => {
@@ -231,8 +261,10 @@ export const QuestionsCard: FC<{
       if (multi && !last) {
         advance();
       }
-    });
+    }, last);
   };
+
+  if (dismissed) return null;
 
   return (
     <MotionBox
@@ -460,9 +492,9 @@ export const QuestionsCard: FC<{
         </View>
       </View>
 
-      {error ? (
+      {itemError ? (
         <Text variant="caption" tone="destructive" className="mt-2" selectable>
-          {error}
+          {itemError}
         </Text>
       ) : null}
     </MotionBox>

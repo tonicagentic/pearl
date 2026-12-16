@@ -390,10 +390,29 @@ const ComposerAttachment: FC<{
   );
 };
 
-function PendingAttachmentsSync({ chatKey }: { readonly chatKey: string }) {
+export type ComposerAttachmentOwnerRef = {
+  current: string | null;
+  /** This composer has held attachments for `current` since the last switch. */
+  seen: boolean;
+};
+
+function PendingAttachmentsSync({
+  chatKey,
+  ownerRef,
+}: {
+  readonly chatKey: string;
+  readonly ownerRef: ComposerAttachmentOwnerRef;
+}) {
   const attachments = useAuiState((s) => s.composer.attachments);
-  const seenComposerAttachments = useRef(false);
+  const lastChatKey = useRef(chatKey);
   useEffect(() => {
+    if (lastChatKey.current !== chatKey) {
+      lastChatKey.current = chatKey;
+      ownerRef.seen = false;
+    }
+    // The runtime composer is shared across chats. Ignore attachments that
+    // belong to another thread until this chat's drafts are restored.
+    if (ownerRef.current !== chatKey) return;
     const previous = getPendingAttachments(chatKey);
     const drafts: PendingAttachmentDraft[] = mergePreviewUris(
       previous,
@@ -407,26 +426,28 @@ function PendingAttachmentsSync({ chatKey }: { readonly chatKey: string }) {
       })),
     );
     if (drafts.length > 0) {
-      seenComposerAttachments.current = true;
+      ownerRef.seen = true;
       setPendingAttachments(chatKey, drafts);
       return;
     }
     // Empty after the composer previously held attachments = user removed them.
     // Empty on first paint = remount; keep the durable store for restore.
-    if (seenComposerAttachments.current) {
+    if (ownerRef.seen) {
+      ownerRef.seen = false;
       clearPendingAttachments(chatKey);
     }
-  }, [attachments, chatKey]);
+  }, [attachments, chatKey, ownerRef]);
   return null;
 }
 
 export const ComposerAttachments: FC<{
   conversationId?: string | null;
-}> = ({ conversationId = null }) => {
+  ownerRef: ComposerAttachmentOwnerRef;
+}> = ({ conversationId = null, ownerRef }) => {
   const chatKey = chatAttachmentKey(conversationId);
   return (
     <>
-      <PendingAttachmentsSync chatKey={chatKey} />
+      <PendingAttachmentsSync chatKey={chatKey} ownerRef={ownerRef} />
       <AuiIf condition={(s) => s.composer.attachments.length > 0}>
         <View className="aui-composer-attachments flex-row flex-wrap gap-2 px-1 pt-1">
           <ComposerPrimitive.Attachments>
@@ -442,10 +463,15 @@ export const ComposerAddAttachment: FC<{
   preparing: boolean;
   onPreparingChange: (preparing: boolean) => void;
   conversationId?: string | null;
+  /** Changes when the composer should drop the previous chat's drafts. */
+  resetKey?: string;
+  ownerRef: ComposerAttachmentOwnerRef;
 }> = ({
   preparing,
   onPreparingChange,
   conversationId = null,
+  resetKey,
+  ownerRef,
 }) => {
   const aui = useAui();
   const canAttach = useAuiState((s) => s.composer.isEditing);
@@ -454,17 +480,22 @@ export const ComposerAddAttachment: FC<{
     (s) => s.composer.attachments.filter((a) => a.type === "image").length,
   );
   const chatKey = chatAttachmentKey(conversationId);
-  const restoringRef = useRef(false);
+  const restoreGeneration = useRef(0);
+  const restorePromise = useRef<Promise<void> | null>(null);
+  const resetToken = useRef(0);
+  const resettingRef = useRef(false);
+  const lastResetKey = useRef(resetKey);
 
-  // Rehydrate after remounts that cleared composer state but left the store.
-  useEffect(() => {
-    if (attachmentCount > 0 || restoringRef.current) return;
+  const restorePending = useCallback((): Promise<void> => {
+    if (restorePromise.current) return restorePromise.current;
     const pending = getPendingAttachments(chatKey);
-    if (pending.length === 0) return;
-    restoringRef.current = true;
-    void (async () => {
+    if (pending.length === 0) return Promise.resolve();
+    const generation = restoreGeneration.current;
+    ownerRef.current = chatKey;
+    const task = (async () => {
       try {
         for (const draft of pending) {
+          if (generation !== restoreGeneration.current) return;
           await aui.composer.addAttachment({
             name: draft.name,
             contentType: draft.contentType,
@@ -475,12 +506,60 @@ export const ComposerAddAttachment: FC<{
       } catch {
         // Keep the durable store; the next mount can retry.
       } finally {
-        restoringRef.current = false;
+        restorePromise.current = null;
       }
     })();
-  }, [attachmentCount, aui, chatKey]);
+    restorePromise.current = task;
+    return task;
+  }, [aui, chatKey, ownerRef]);
+
+  // The external-store composer survives a thread switch, so clear drafts that
+  // belong to the previous chat and restore this chat's pending attachments.
+  useEffect(() => {
+    if (lastResetKey.current === resetKey) return;
+    lastResetKey.current = resetKey;
+    const token = ++resetToken.current;
+    restoreGeneration.current += 1;
+    resettingRef.current = true;
+    void (async () => {
+      try {
+        // Let a restore for the previous chat observe the generation bump and
+        // stop before clearing, so it cannot leak drafts into this chat.
+        await restorePromise.current;
+        if (token !== resetToken.current) return;
+        // Empty is expected for the destination chat while its drafts restore;
+        // do not let the sync treat it as a user removal.
+        ownerRef.current = null;
+        ownerRef.seen = false;
+        await aui.composer.clearAttachments();
+        if (token !== resetToken.current) return;
+        await restorePending();
+      } finally {
+        if (token === resetToken.current) resettingRef.current = false;
+      }
+    })();
+  }, [aui, resetKey, restorePending, ownerRef]);
+
+  // Rehydrate after remounts that cleared composer state but left the store.
+  // The reset path above owns restoration while a chat switch is in flight.
+  useEffect(() => {
+    if (attachmentCount > 0 || resettingRef.current) return;
+    void restorePending();
+  }, [attachmentCount, restorePending]);
+
+  // A remounted composer can already hold this chat's attachments (the runtime
+  // outlives the React tree). Claim them so removals keep the durable store in
+  // sync; the reset path owns ownership while a switch is in flight.
+  useEffect(() => {
+    if (resettingRef.current || attachmentCount === 0) return;
+    if (ownerRef.current === null) {
+      ownerRef.current = chatKey;
+      ownerRef.seen = true;
+    }
+  }, [attachmentCount, chatKey, ownerRef]);
 
   const remember = (draft: PendingAttachmentDraft) => {
+    ownerRef.current = chatKey;
     appendPendingAttachment(chatKey, draft);
   };
 

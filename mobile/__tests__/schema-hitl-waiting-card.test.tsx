@@ -199,7 +199,9 @@ describe("Schema Designer mobile HITL card", () => {
         optionId: "yes",
       });
     });
-    expect(queryByTestId("waiting-action-send")).toBeTruthy();
+    // Final answer optimistically dismisses the action while the server
+    // reconciles the interaction.
+    expect(queryByTestId("waiting-action-send")).toBeNull();
   });
 
   test("multi questions Back restores the prior selection", async () => {

@@ -33,25 +33,37 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isConsumedDelivery(
+  event: SessionStore["snapshot"]["events"][number],
+  deliveryId: string | undefined,
+  answers: boolean,
+): boolean {
+  if (event.type !== "delivery.consumed") return false;
+  if (deliveryId === undefined) return true;
+  if (event.data.deliveryId === deliveryId) return true;
+  // eve rewrites answer-only delivery metadata to `answers_<id>` before it
+  // emits delivery.consumed (splitAnswers in its session runtime).
+  return answers && event.data.deliveryId === `answers_${deliveryId}`;
+}
+
 async function waitForDeliveryConsumed(
   store: SessionStore,
   eventBaseline: number,
   timeoutMs: number,
   deliveryId?: string,
+  answers = false,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const accepted = store.snapshot.events
       .slice(eventBaseline)
-      .some((event) => event.type === "delivery.consumed" &&
-        (deliveryId === undefined || event.data.deliveryId === deliveryId));
+      .some((event) => isConsumedDelivery(event, deliveryId, answers));
     if (accepted) return true;
     await sleep(WAIT_POLL_MS);
   }
   return store.snapshot.events
     .slice(eventBaseline)
-    .some((event) => event.type === "delivery.consumed" &&
-      (deliveryId === undefined || event.data.deliveryId === deliveryId));
+    .some((event) => isConsumedDelivery(event, deliveryId, answers));
 }
 
 /**
@@ -65,12 +77,20 @@ export async function sendWithRetry(
     readonly eventBaseline: number;
     readonly requestKey?: object;
     readonly kind?: "chat" | "job";
+    /** Answer deliveries are consumed under eve's `answers_<id>` alias. */
+    readonly answers?: boolean;
     /** Capture identity before waiting for consumption (queued sends may wait). */
     readonly onAccepted?: (receipt: ExpectedReply) => void;
   } = { eventBaseline: 0 },
 ): Promise<SendRetryResult> {
   const { store } = ctx;
   if (options.requestKey) sendRequest(payload, options.requestKey, options.kind);
+  // Answer-only payloads are consumed under eve's `answers_<id>` alias. Infer
+  // this from the payload so callers cannot accidentally wait on the wrong id.
+  const answerDelivery =
+    options.answers === true ||
+    (Array.isArray((payload as { answers?: unknown }).answers) &&
+      ((payload as { answers: unknown[] }).answers.length > 0));
   let attempt = 0;
   let recovered = false;
   let eventBaseline = options.eventBaseline;
@@ -143,6 +163,7 @@ export async function sendWithRetry(
           eventBaseline,
           WAIT_CONSUMED_MS,
           deliveryId,
+          answerDelivery,
         );
         if (!consumed) {
           await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" });
@@ -159,6 +180,8 @@ export async function sendWithRetry(
         store,
         eventBaseline,
         WAIT_CONSUMED_MS,
+        undefined,
+        answerDelivery,
       );
       if (consumed) {
         ctx.clearPendingMessage(store);

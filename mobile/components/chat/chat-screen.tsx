@@ -1,5 +1,12 @@
 import { traceLiveStage } from "@/src/stream-trace";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useIsFocused, usePathname } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -236,51 +243,135 @@ export function ChatScreen({
       offline,
     });
 
+  // Hide the HITL action as soon as an answer is submitted. The server's
+  // interaction.settled event is the reconciliation; until then the optimistic
+  // id keeps the card gone, and a failed submit puts it back with the error.
+  const [optimisticHitl, setOptimisticHitl] = useState<{
+    readonly answered: ReadonlySet<string>;
+    readonly errors: ReadonlyMap<string, string>;
+  }>(() => ({ answered: new Set(), errors: new Map() }));
+  const optimisticFlights = useRef(new Set<string>());
+  const pendingApprovalsRef = useRef(pendingApprovals);
+  useEffect(() => {
+    pendingApprovalsRef.current = pendingApprovals;
+  }, [pendingApprovals]);
+
+  const answerInteractionOptimistic = useCallback(
+    async (response: {
+      readonly interactionId: string;
+      readonly optionId?: string;
+      readonly text?: string;
+    }) => {
+      const id = response.interactionId;
+      if (optimisticFlights.current.has(id)) return;
+      optimisticFlights.current.add(id);
+      setOptimisticHitl((current) => {
+        const open = new Set(
+          pendingApprovalsRef.current.map((pending) => pending.requestId),
+        );
+        const answered = new Set(
+          [...current.answered].filter((answeredId) => open.has(answeredId)),
+        );
+        answered.add(id);
+        const errors = new Map(
+          [...current.errors].filter(([errorId]) => open.has(errorId)),
+        );
+        errors.delete(id);
+        return { answered, errors };
+      });
+      try {
+        await answerInteraction(response);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setOptimisticHitl((current) => {
+          const open = new Set(
+            pendingApprovalsRef.current.map((pending) => pending.requestId),
+          );
+          const answered = new Set(
+            [...current.answered].filter((answeredId) => open.has(answeredId)),
+          );
+          answered.delete(id);
+          const errors = new Map(
+            [...current.errors].filter(([errorId]) => open.has(errorId)),
+          );
+          errors.set(id, message);
+          return { answered, errors };
+        });
+        throw cause;
+      } finally {
+        optimisticFlights.current.delete(id);
+      }
+    },
+    [answerInteraction],
+  );
+
   const waitingAction = useMemo((): WaitingAction | null => {
-    const questions = composerWaitingQuestions(pendingApprovals);
+    const visiblePending = pendingApprovals.filter(
+      (pending) => !optimisticHitl.answered.has(pending.requestId),
+    );
+    const questions = composerWaitingQuestions(visiblePending);
     if (questions.length > 0) {
       return {
         kind: "questions",
-        items: questions.map((pending) => ({
-          id: pending.requestId,
-          prompt: pending.prompt,
-          ...(pending.detail ? { detail: pending.detail } : {}),
-          options: pending.options,
-          allowFreeform: pending.allowFreeform,
-          ...(pending.dismissible ? { dismissible: true } : {}),
-          ...(pending.skipOptionId ? { skipOptionId: pending.skipOptionId } : {}),
-        })),
+        items: questions.map((pending) => {
+          const error = optimisticHitl.errors.get(pending.requestId);
+          return {
+            id: pending.requestId,
+            prompt: pending.prompt,
+            ...(pending.detail ? { detail: pending.detail } : {}),
+            options: pending.options,
+            allowFreeform: pending.allowFreeform,
+            ...(pending.dismissible ? { dismissible: true } : {}),
+            ...(pending.skipOptionId ? { skipOptionId: pending.skipOptionId } : {}),
+            ...(error ? { error } : {}),
+          };
+        }),
         onRespond: async (response) => {
           if (questions.some((item) => item.requestId === response.interactionId)) {
-            await answerInteraction(response);
+            await answerInteractionOptimistic(response);
           }
         },
         onSkip: async (interactionId) => {
           const pending = questions.find((item) => item.requestId === interactionId);
           if (pending?.skipOptionId) {
-            await answerInteraction({ interactionId, optionId: pending.skipOptionId });
+            await answerInteractionOptimistic({
+              interactionId,
+              optionId: pending.skipOptionId,
+            });
           } else if (pending?.dismissible && pending.allowFreeform) {
-            await answerInteraction({ interactionId, text: "" });
+            await answerInteractionOptimistic({ interactionId, text: "" });
           }
         },
       };
     }
-    const approval = pendingApprovals.find((pending) => pending.kind === "approval");
+    const approval = visiblePending.find((pending) => pending.kind === "approval");
     if (approval) {
+      const error = optimisticHitl.errors.get(approval.requestId);
       return {
         kind: "approval",
+        interactionId: approval.requestId,
         title: "The agent is paused until you respond.",
         prompt: approval.prompt,
         detail: approval.detail,
         options: approval.options,
-        onRespond: (response) => answerInteraction({ interactionId: approval.requestId, ...response }),
+        ...(error ? { error } : {}),
+        onRespond: (response) =>
+          answerInteractionOptimistic({
+            interactionId: approval.requestId,
+            ...response,
+          }),
       };
     }
     return waitKind === "authorization" ? {
       kind: "authorization",
       title: "The agent is paused on a question or approval above — reply to continue.",
     } : null;
-  }, [answerInteraction, pendingApprovals, waitKind]);
+  }, [
+    answerInteractionOptimistic,
+    optimisticHitl,
+    pendingApprovals,
+    waitKind,
+  ]);
 
   const runtime = useExternalStoreRuntime(adapter);
   const hasLoadedHistory =

@@ -241,28 +241,46 @@ export function useChatSendPipeline({
     throw new MessageNotSentError(paidActionMessage[block]);
   }, [gate, setSignupOpen]);
 
+  // A second tap (or a tool-fallback and composer action racing) must not
+  // submit the same interaction twice while the first answer is in flight.
+  const answerFlights = useRef(new Map<string, Promise<void>>());
   const answerInteraction = useCallback(
-    async (response: {
+    (response: {
       readonly interactionId: string;
       readonly optionId?: string;
       readonly text?: string;
-    }) => {
-      requireAccess();
-      const result = await sendWithRetry({
-        store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
-        clearPendingMessage, offline, gate,
-      }, {
-        answers: [
-          {
-            interactionId: response.interactionId,
-            ...(response.optionId ? { optionId: response.optionId } : {}),
-            ...(response.text !== undefined ? { text: response.text } : {}),
-          },
-        ],
-        clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgentId, activeBuiltinSpecialistKey),
-      }, { eventBaseline: store.snapshot.events.length });
-      if (result.outcome === "failed") throw new MessageNotSentError(result.message);
-      if (isAnonymous) void gate.refresh();
+    }): Promise<void> => {
+      const existing = answerFlights.current.get(response.interactionId);
+      if (existing) return existing;
+      const flight = (async () => {
+        requireAccess();
+        const result = await sendWithRetry({
+          store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
+          clearPendingMessage, offline, gate,
+        }, {
+          answers: [
+            {
+              interactionId: response.interactionId,
+              ...(response.optionId ? { optionId: response.optionId } : {}),
+              ...(response.text !== undefined ? { text: response.text } : {}),
+            },
+          ],
+          clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgentId, activeBuiltinSpecialistKey),
+        }, {
+          eventBaseline: store.snapshot.events.length,
+          answers: true,
+        });
+        if (result.outcome === "failed") throw new MessageNotSentError(result.message);
+        if (isAnonymous) void gate.refresh();
+      })();
+      answerFlights.current.set(response.interactionId, flight);
+      const clear = () => {
+        if (answerFlights.current.get(response.interactionId) === flight) {
+          answerFlights.current.delete(response.interactionId);
+        }
+      };
+      flight.then(clear, clear);
+      return flight;
     },
     [requireAccess, store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
       clearPendingMessage, offline, gate, activeProjectId, activeChatId,
@@ -387,7 +405,10 @@ export function useChatSendPipeline({
                 gate,
               },
               payload,
-              { eventBaseline: activeStore.snapshot.events.length },
+              {
+                eventBaseline: activeStore.snapshot.events.length,
+                answers: true,
+              },
             );
             if (result.outcome === "accepted") {
               setSendError(null);
