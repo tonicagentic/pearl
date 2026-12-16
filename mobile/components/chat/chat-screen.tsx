@@ -75,7 +75,6 @@ export function ChatScreen({
   const { setChatProject } = useChatList();
   const {
     store,
-    hasActiveThread,
     activeChatId,
     activeTitle,
     activeProjectId,
@@ -336,7 +335,7 @@ export function ChatScreen({
   });
 
   const pathname = usePathname();
-  const composerBottomExtra = tabBarInsetForPath(pathname, { hasActiveThread });
+  const composerBottomExtra = tabBarInsetForPath(pathname);
 
   const body = (
     <ChatScreenBody

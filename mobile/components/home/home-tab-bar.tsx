@@ -40,9 +40,19 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import {
+  HOME_TAB_BAR_ROW,
+  isEditorPath,
+  isTabBarHiddenForPath,
+  tabBarInsetForPath,
+} from "@/components/home/home-tab-bar-layout";
 
-/** Icon row above the home indicator. Composer closed-padding adds this. */
-export const HOME_TAB_BAR_ROW = 44;
+export {
+  HOME_TAB_BAR_ROW,
+  isEditorPath,
+  isTabBarHiddenForPath,
+  tabBarInsetForPath,
+} from "@/components/home/home-tab-bar-layout";
 
 /**
  * How far list content dissolves above the icon row. Chat keeps this at
@@ -67,42 +77,6 @@ const TABS: readonly TabDef[] = [
   { key: "goals", label: "Goals", Icon: TargetIcon },
   { key: "more", label: "Workspace", Icon: LayoutGridIcon },
 ];
-
-const EDITOR_EXACT = new Set([
-  "/automations/new",
-  "/automations/edit",
-  "/scheduled-jobs/new",
-  "/scheduled-jobs/edit",
-  "/library/file",
-]);
-
-/**
- * Editors take the full screen. Lists, hubs, threads, and detail views keep
- * the tab bar.
- */
-export function isEditorPath(pathname: string): boolean {
-  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
-  if (EDITOR_EXACT.has(path)) return true;
-  if (/^\/notes\/[^/]+/.test(path)) return true;
-  if (/^\/note\/[^/]+/.test(path)) return true;
-  if (/^\/goals\/note\/[^/]+/.test(path)) return true;
-  if (/^\/projects\/[^/]+\/notes\/[^/]+/.test(path)) return true;
-  if (/^\/projects\/[^/]+\/files\/[^/]+/.test(path)) return true;
-  return false;
-}
-
-/** Closed-composer lift so the dock clears the tab row. Zero off the bar or in active threads. */
-export function tabBarInsetForPath(
-  pathname: string,
-  options?: { readonly hasActiveThread?: boolean },
-): number {
-  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
-  if (path.startsWith("/settings") || path.startsWith("/sign-in")) return 0;
-  if (path === "/chat" || path.startsWith("/chat/")) return 0;
-  if (path === "/" && options?.hasActiveThread) return 0;
-  if (isEditorPath(path)) return 0;
-  return HOME_TAB_BAR_ROW;
-}
 
 /** Keep the scrim and the row on the same curve, including drag reversals. */
 function useTabVisibility(
@@ -131,16 +105,6 @@ function composerCoversTabBar(
   return path === "/" && page === "chat";
 }
 
-function isHiddenInActiveThread(
-  pathname: string,
-  page: HomeOverviewPage,
-  hasActiveThread: boolean,
-): boolean {
-  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
-  if (path === "/chat" || path.startsWith("/chat/")) return true;
-  return path === "/" && page === "chat" && hasActiveThread;
-}
-
 /**
  * Bottom scrim for the floating tab bar. Lists dissolve above the icons;
  * chat keeps the fade inside the bar so it does not cover the composer.
@@ -153,14 +117,12 @@ export function HomeTabBarScrim({
 }) {
   const pathname = usePathname();
   const { page } = useHomeOverview();
-  const { hasActiveThread } = useActiveChat();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
   const motion = useMotion();
   const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
   const editorHidden =
-    isEditorPath(pathname) ||
-    isHiddenInActiveThread(pathname, page, hasActiveThread);
+    isEditorPath(pathname) || isTabBarHiddenForPath(pathname);
 
   const onChatComposer = composerCoversTabBar(pathname, page);
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
@@ -427,11 +389,10 @@ export function PersistentTabBar() {
   const pathname = usePathname();
   const { page } = useHomeOverview();
   const { newChat } = useActiveChatActions();
-  const { activeChatId, hasActiveThread } = useActiveChat();
+  const { activeChatId } = useActiveChat();
   const drawer = usePearlDrawerOptional();
   const hidden =
-    isEditorPath(pathname) ||
-    isHiddenInActiveThread(pathname, page, hasActiveThread);
+    isEditorPath(pathname) || isTabBarHiddenForPath(pathname);
 
   const selectTab = useCallback(
     (key: HomeOverviewPage) => {

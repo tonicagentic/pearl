@@ -16,7 +16,6 @@ import {
   PlusIcon,
   SettingsIcon,
   JobsIcon,
-  NewChatIcon,
 } from "@/components/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
@@ -55,7 +54,6 @@ import {
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
-import { focusComposerInput } from "@/src/composer-input-focus";
 import {
   getEphemeralMode,
   setEphemeralMode,
@@ -138,21 +136,6 @@ export function MailHomeScreen() {
   if (liveOpen && gate.block) setLiveOpen(false);
 
   const guestHasThread = isAnonymous && chats.length > 0;
-
-  const openNewChat = useCallback(() => {
-    // Guests keep one saved thread; another chat starts after sign-in.
-    if (isAnonymous) {
-      router.push("/sign-in");
-      return;
-    }
-    // Clear the thread and open empty-home compose (New Chat title + keyboard).
-    drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
-    newChat();
-    requestAnimationFrame(() => {
-      router.navigate("/");
-      requestAnimationFrame(() => focusComposerInput());
-    });
-  }, [drawer, isAnonymous, newChat]);
 
   useEffect(() => {
     if (!showPearlThreadChrome || !activeProjectId) {
@@ -473,13 +456,6 @@ export function MailHomeScreen() {
         hidden: !onMoreTab,
       },
       {
-        label: "New chat",
-        systemImage: "square.and.pencil",
-        icon: NewChatIcon,
-        onPress: openNewChat,
-        hidden: !showPearlThreadChrome,
-      },
-      {
         type: "spacer",
         width: 8,
         hidden: !showPersistedThreadMenu || projectAsTitle,
@@ -502,7 +478,6 @@ export function MailHomeScreen() {
     onMoreTab,
     openCreateGoal,
     openLiveVoice,
-    openNewChat,
     openNewJob,
     openSettings,
     openThreadDetails,

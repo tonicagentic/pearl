@@ -21,7 +21,10 @@ export default function HomeStackLayout() {
     <DrawerScene>
       <DrawerOpenSync />
       <Stack screenOptions={screenOptions}>
-        <Stack.Screen name="index" options={{ title: "" }} />
+        <Stack.Screen
+          name="index"
+          options={{ title: "", gestureEnabled: false }}
+        />
         <Stack.Screen name="chat" options={{ title: "Chat" }} />
         <Stack.Screen
           name="project/[id]"
