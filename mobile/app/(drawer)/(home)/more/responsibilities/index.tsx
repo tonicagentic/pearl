@@ -5,7 +5,7 @@ import { RequireSignedIn } from "@/src/require-signed-in";
 export default function MoreResponsibilitiesRoute() {
   return (
     <RequireSignedIn>
-      <ResponsibilitiesScreen leading="back" />
+      <ResponsibilitiesScreen leading="back" stack="more" />
     </RequireSignedIn>
   );
 }

@@ -12,7 +12,7 @@ export default function ResponsibilityDetailRoute() {
 
   return (
     <RequireSignedIn>
-      <ResponsibilityDetailScreen id={recordId} />
+      <ResponsibilityDetailScreen id={recordId} stack="drawer" />
     </RequireSignedIn>
   );
 }

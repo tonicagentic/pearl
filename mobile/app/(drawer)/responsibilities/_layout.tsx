@@ -15,7 +15,8 @@ export default function ResponsibilitiesStackLayout() {
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
         <Stack.Screen name="index" options={{ title: "Responsibilities" }} />
-        <Stack.Screen name="[id]" options={{ title: "Area" }} />
+        <Stack.Screen name="[id]" options={{ title: "Responsibilities" }} />
+        <Stack.Screen name="task/[id]" options={{ title: "Task" }} />
       </Stack>
     </DrawerScene>
   );

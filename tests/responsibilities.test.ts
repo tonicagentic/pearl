@@ -10,6 +10,8 @@ import {
   sourceIdsOf,
   summarizeOccurrences,
 } from "../lib/responsibilities/summary.ts";
+import { upcomingResponsibilities } from "../lib/responsibilities/upcoming.ts";
+import { addCalendarDays } from "../lib/lists/schedule.ts";
 import { shouldShowWhatsNew } from "../mobile/src/whats-new.ts";
 
 describe("responsibility evidence", () => {
@@ -59,6 +61,72 @@ describe("responsibility evidence", () => {
     ];
     const copied = itemsToCopy(sourceIdsOf([{ sourceItemId: "passport" }]), template);
     assert.deepEqual(copied.map((item) => item.id), ["charger"]);
+  });
+});
+
+describe("upcoming responsibilities", () => {
+  const today = "2026-12-15";
+
+  it("lists each occurrence due in the next 30 days", () => {
+    const rows = upcomingResponsibilities(
+      [
+        {
+          id: "rx",
+          name: "Renew prescription",
+          areaId: "health",
+          areaName: "Healthcare",
+          cadence: "monthly",
+          weekday: null,
+          monthDay: 20,
+          month: null,
+          openIssueId: "task-1",
+          openIssueDue: "2026-12-20",
+        },
+        {
+          id: "taxes",
+          name: "File taxes",
+          areaId: "money",
+          areaName: "Finances",
+          cadence: "yearly",
+          weekday: null,
+          monthDay: 15,
+          month: 4,
+          openIssueId: null,
+          openIssueDue: null,
+        },
+      ],
+      today,
+    );
+
+    assert.deepEqual(
+      rows.map((row) => [row.routineName, row.due, row.openIssueId]),
+      [["Renew prescription", "2026-12-20", "task-1"]],
+    );
+  });
+
+  it("includes a daily routine on every day of the window", () => {
+    const rows = upcomingResponsibilities(
+      [
+        {
+          id: "meds",
+          name: "Take meds",
+          areaId: "health",
+          areaName: "Healthcare",
+          cadence: "daily",
+          weekday: null,
+          monthDay: null,
+          month: null,
+          openIssueId: "today-task",
+          openIssueDue: today,
+        },
+      ],
+      today,
+    );
+    assert.equal(rows.length, 31);
+    assert.equal(rows[0]?.due, today);
+    assert.equal(rows[0]?.openIssueId, "today-task");
+    assert.equal(rows.at(-1)?.due, addCalendarDays(today, 30));
+    assert.equal(rows[1]?.openIssueId, null);
   });
 });
 
