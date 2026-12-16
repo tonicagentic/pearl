@@ -25,7 +25,7 @@ import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
 import { SavedTranscript } from "@/components/history/saved-transcript";
 import { useActiveChat } from "@/src/chat-context";
 import { SignupSheet } from "@/components/auth/signup-sheet";
-import { ComposerAccessNotice } from "@/components/chat/composer-access-notice";
+import { ComposerBillingNotice } from "@/components/chat/composer-billing-notice";
 import { ChatActionContext, type PaidActionGate } from "@/src/chat/paid-action";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { EveEventsProvider } from "@/src/chat/eve-events";
@@ -149,9 +149,14 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}
                     signupBlocked={gate.block === "signup"}
-                    composerNotice={gate.block && (
-                      <ComposerAccessNotice gate={gate} onSignup={() => setSignupOpen(true)} />
-                    )}
+                    composerNotice={
+                      gate.block ? (
+                        <ComposerBillingNotice
+                          gate={gate}
+                          onSignup={() => setSignupOpen(true)}
+                        />
+                      ) : null
+                    }
                     composerBottomExtra={composerBottomExtra}
                     composerPlaceholder={composerPlaceholder}
                   />}

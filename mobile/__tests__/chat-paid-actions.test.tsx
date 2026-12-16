@@ -2,6 +2,8 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import type { AppendMessage } from "@assistant-ui/react-native";
 import { router } from "expo-router";
 import { ComposerAccessNotice } from "../components/chat/composer-access-notice";
+import { UsageLimitCard } from "../components/chat/usage-limit-card";
+import { usageLimitPrompt } from "@/lib/billing/usage-limit-prompt";
 import { useChatSendPipeline, type UseChatSendPipelineInput } from "../components/chat/use-chat-send-pipeline";
 import { SendDenied, sendRequest } from "../src/chat/send-request";
 import { paidActionBlock, paidActionMessage, type PaidActionBlock } from "../src/chat/paid-action";
@@ -43,6 +45,69 @@ function retryContext(block: PaidActionBlock | null) {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+it("offers a spend-cap raise from the usage limit card", async () => {
+  const onRaiseCap = jest.fn();
+  const prompt = usageLimitPrompt(
+    {
+      allowed: false,
+      enabled: true,
+      reason: "cap_reached",
+      canManageCap: true,
+      usageCapCents: 10_000,
+      spentCents: 10_000,
+      periodEnd: "2026-04-01T00:00:00.000Z",
+      paymentProvider: "stripe",
+    },
+    "ios",
+  );
+  if (prompt?.kind !== "raise-cap") throw new Error("expected a raise-cap prompt");
+  await render(
+    <UsageLimitCard
+      prompt={prompt}
+      pending={null}
+      error={null}
+      onUpgrade={jest.fn()}
+      onRaiseCap={onRaiseCap}
+      onBuyPack={jest.fn()}
+      onEnableExtended={jest.fn()}
+    />,
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "Add $25" }));
+  expect(onRaiseCap).toHaveBeenCalledWith(12_500);
+  expect(screen.getByText(/usage spend cap/)).toBeTruthy();
+});
+
+it("offers App Store packs when an Apple plan is capped", async () => {
+  const onBuyPack = jest.fn();
+  const prompt = usageLimitPrompt(
+    {
+      allowed: false,
+      enabled: true,
+      reason: "cap_reached",
+      canManageCap: false,
+      paymentProvider: "apple",
+      hasAppleSubscription: true,
+      usageCapCents: 1_000,
+      spentCents: 1_000,
+    },
+    "ios",
+  );
+  if (prompt?.kind !== "apple-packs") throw new Error("expected pack actions");
+  await render(
+    <UsageLimitCard
+      prompt={prompt}
+      pending={null}
+      error={null}
+      onUpgrade={jest.fn()}
+      onRaiseCap={jest.fn()}
+      onBuyPack={onBuyPack}
+      onEnableExtended={jest.fn()}
+    />,
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "$10 usage credits" }));
+  expect(onBuyPack).toHaveBeenCalledWith("pearl_usage_10");
 });
 
 it("points capped users to billing, and explains that offline drafts need a manual send", async () => {

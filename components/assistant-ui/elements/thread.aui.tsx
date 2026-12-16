@@ -37,6 +37,10 @@ import { SaveQuoteSelection } from "@/components/assistant-ui/elements/save-quot
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.aui";
 import { DELEGATION_TOOLS } from "@/components/assistant-ui/elements/task-card.aui";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
+import {
+  UsageLimitCard,
+  useWebUsageLimit,
+} from "@/components/billing/usage-limit-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -323,6 +327,7 @@ const LegacyHistory: FC<{ turns: readonly LegacyTurn[] }> = ({ turns }) => {
 
 const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, onTyping }) => {
   const { Welcome } = useContext(ThreadComponentsContext);
+  const usageLimit = useWebUsageLimit();
 
   return (
     <ThreadPrimitive.Root
@@ -370,7 +375,21 @@ const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, onTyping }
             <ThreadScrollToBottom />
             <ThreadFollowupSuggestions />
             <WaitingActionDock />
-            <Composer autoFocus={autoFocus} onTyping={onTyping} />
+            {usageLimit.prompt ? (
+              <UsageLimitCard
+                prompt={usageLimit.prompt}
+                pending={usageLimit.pending}
+                error={usageLimit.error}
+                onUpgrade={() => void usageLimit.upgrade()}
+                onRaiseCap={(nextCapCents) => void usageLimit.raise(nextCapCents)}
+                onEnableExtended={() => void usageLimit.enableExtended()}
+              />
+            ) : null}
+            <Composer
+              autoFocus={autoFocus}
+              onTyping={onTyping}
+              limitBlocked={usageLimit.prompt != null}
+            />
           </ThreadPrimitive.ViewportFooter>
         </div>
       </ThreadPrimitive.Viewport>
@@ -694,11 +713,16 @@ const WaitingActionCard: FC<{
   );
 };
 
-const Composer: FC<{ autoFocus: boolean; onTyping?: () => void }> = ({ autoFocus, onTyping }) => {
+const Composer: FC<{
+  autoFocus: boolean;
+  onTyping?: () => void;
+  limitBlocked?: boolean;
+}> = ({ autoFocus, onTyping, limitBlocked = false }) => {
   const { onComposerPaste } = useLargePasteComposer();
-  const sendBlocked = useAuiState(
+  const composerBlocked = useAuiState(
     (s) => s.thread.isLoading || getPendingComposerApprovalKey(s) !== "",
   );
+  const sendBlocked = composerBlocked || limitBlocked;
 
   const blockSendKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) {
@@ -735,14 +759,17 @@ const Composer: FC<{ autoFocus: boolean; onTyping?: () => void }> = ({ autoFocus
               ) onTyping();
             }}
           />
-          <ComposerAction sendBlocked={sendBlocked} />
+          <ComposerAction sendBlocked={sendBlocked} limitBlocked={limitBlocked} />
         </div>
       </ComposerPrimitive.AttachmentDropzone>
     </ComposerPrimitive.Root>
   );
 };
 
-const ComposerAction: FC<{ sendBlocked: boolean }> = ({ sendBlocked }) => {
+const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
+  sendBlocked,
+  limitBlocked = false,
+}) => {
   return (
     <div className="aui-composer-action-wrapper relative flex items-center justify-between">
       <div className="flex items-center gap-1">
@@ -788,7 +815,11 @@ const ComposerAction: FC<{ sendBlocked: boolean }> = ({ sendBlocked }) => {
         <AuiIf condition={(s) => !s.thread.isRunning}>
           {sendBlocked ? (
             <TooltipIconButton
-              tooltip="Wait for the conversation to resume or respond to the approval above"
+              tooltip={
+                limitBlocked
+                  ? "You’ve reached your usage limit"
+                  : "Wait for the conversation to resume or respond to the approval above"
+              }
               side="bottom"
               type="button"
               variant="default"

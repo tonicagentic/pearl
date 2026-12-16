@@ -67,6 +67,22 @@ export async function startBillingCheckout(): Promise<string> {
   return body.url;
 }
 
+export async function startExtendedUsageBilling(): Promise<string> {
+  const response = await fetch(`${AGENT_URL}/api/billing/extended-usage`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({
+      successPath: "/billing/success",
+      cancelPath: "/billing",
+    }),
+  });
+  const body = (await response.json()) as { url?: string; error?: string };
+  if (!response.ok || !body.url) {
+    throw new Error(body.error ?? "Could not start extended usage billing.");
+  }
+  return body.url;
+}
+
 export async function startBillingPortal(): Promise<string> {
   const response = await fetch(`${AGENT_URL}/api/billing/portal`, {
     method: "POST",
