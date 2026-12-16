@@ -47,6 +47,7 @@ import {
   COMPOSER_SHELL_RADIUS,
 } from "@/components/assistant-ui/elements/composer-morph";
 import { DRAWER_SPRING_FAST } from "@/src/drawer-spring";
+import { KeyboardController } from "@/src/keyboard-controller";
 
 const CAN_USE_LIQUID_GLASS =
   Platform.OS === "ios" &&
@@ -103,10 +104,14 @@ const ROWS: readonly MenuRowDef[] = [
   },
 ];
 
+/** Three rows + vertical padding — used to clear the software keyboard. */
+const POPOVER_ESTIMATED_HEIGHT = ROWS.length * 60 + 24;
+
 type PopoverBodyProps = {
   readonly anchor: LayoutRectangle;
   readonly windowWidth: number;
   readonly windowHeight: number;
+  readonly keyboardHeight: number;
   readonly useGlass: boolean;
   readonly reducedTransparency: boolean;
   readonly foreground?: string;
@@ -120,6 +125,7 @@ function AttachmentPopoverBody({
   anchor,
   windowWidth,
   windowHeight,
+  keyboardHeight,
   useGlass,
   reducedTransparency,
   foreground,
@@ -170,8 +176,16 @@ function AttachmentPopoverBody({
     Math.max(8, anchor.x),
     windowWidth - width - 8,
   );
-  // Grow upward from the trigger; origin is the plus (bottom, button center).
-  const bottom = windowHeight - anchor.y + POPOVER_GAP;
+  // Grow upward from the trigger. FullWindowOverlay is full-screen, but iOS
+  // draws the keyboard above it — lift by at least the keyboard height.
+  const aboveTrigger = windowHeight - anchor.y + POPOVER_GAP;
+  const aboveKeyboard = keyboardHeight > 0 ? keyboardHeight + POPOVER_GAP : 0;
+  const bottom = Math.max(aboveTrigger, aboveKeyboard);
+  const popoverTop = windowHeight - bottom - POPOVER_ESTIMATED_HEIGHT;
+  const useTopAnchor = popoverTop < 12;
+  const top = useTopAnchor
+    ? Math.max(12, anchor.y - POPOVER_ESTIMATED_HEIGHT - POPOVER_GAP)
+    : undefined;
   const originX = Math.min(Math.max(0, anchor.width / 2), width);
 
   // Gesture-handler Pressable wins the arena over the composer ScrollView.
@@ -191,9 +205,11 @@ function AttachmentPopoverBody({
           styles.cardWrap,
           {
             left,
-            bottom,
             width,
-            transformOrigin: `${originX}px 100%`,
+            ...(useTopAnchor ? { top } : { bottom }),
+            transformOrigin: useTopAnchor
+              ? `${originX}px 0%`
+              : `${originX}px 100%`,
           },
           animatedStyle,
         ]}
@@ -308,6 +324,7 @@ export function AttachmentMenu({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<LayoutRectangle | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [reducedTransparency, setReducedTransparency] = useState(false);
   const foreground = useCSSVariable("--color-foreground") as string | undefined;
   const card = useCSSVariable("--color-card") as string | undefined;
@@ -350,6 +367,7 @@ export function AttachmentMenu({
   const handleDismissed = useCallback(() => {
     setOpen(false);
     setAnchor(null);
+    setKeyboardHeight(0);
     // Restore caret after the overlay unmounts.
     requestAnimationFrame(() => focusComposerInput());
   }, []);
@@ -358,10 +376,18 @@ export function AttachmentMenu({
     if (disabled) return;
     pinComposerIfKeyboardVisible(chrome);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    triggerRef.current?.measureInWindow((x, y, width, height) => {
-      setAnchor({ x, y, width, height });
-      setOpen(true);
-    });
+    const measureAndOpen = () => {
+      const kb = KeyboardController.isVisible()
+        ? KeyboardController.state().height
+        : 0;
+      triggerRef.current?.measureInWindow((x, y, width, height) => {
+        setKeyboardHeight(kb);
+        setAnchor({ x, y, width, height });
+        setOpen(true);
+      });
+    };
+    // Measure after chrome pin/layout so the anchor clears the keyboard.
+    requestAnimationFrame(measureAndOpen);
   }, [chrome, disabled]);
 
   const body =
@@ -370,6 +396,7 @@ export function AttachmentMenu({
         anchor={anchor}
         windowWidth={windowWidth}
         windowHeight={windowHeight}
+        keyboardHeight={keyboardHeight}
         useGlass={useGlass}
         reducedTransparency={reducedTransparency}
         foreground={foreground}
