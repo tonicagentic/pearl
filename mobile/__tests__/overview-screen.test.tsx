@@ -42,6 +42,12 @@ jest.mock("@/src/finances-client", () => ({
     mockFetchFinanceAccounts(...args),
 }));
 
+jest.mock("expo-haptics", () => ({
+  impactAsync: jest.fn(async () => {}),
+  selectionAsync: jest.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
+
 jest.mock("expo-router", () => ({
   router: {
     push: (...args: unknown[]) => mockPush(...args),
@@ -206,9 +212,28 @@ describe("Overview screen UI", () => {
     );
 
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start a background job" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Research a topic" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Draft or edit" })).toBeTruthy();
+    expect(screen.getByText("What can I help you with?")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Start a background job" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start a job" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Research" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Help me draft" })).toBeNull();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Start a background job" }),
+    );
+    expect(screen.getByRole("button", { name: "Start a job" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Research" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Help me draft" })).toBeTruthy();
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Close suggestions" }),
+    );
+    expect(screen.queryByRole("button", { name: "Start a job" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Start a background job" }),
+    ).toBeTruthy();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("Connect your email")).toBeNull();
     expect(screen.queryByText("Create your first goal")).toBeNull();
@@ -257,18 +282,22 @@ describe("Overview screen UI", () => {
     );
 
     expect(screen.getByText("New job")).toBeTruthy();
+    expect(screen.getByText("Tap an example to start")).toBeTruthy();
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("See what you can do")).toBeNull();
     expect(screen.queryByText("Temporary chat")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Find a quiet mechanical keyboard" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Compare options" })).toBeNull();
 
-    const firstPrompt = JOB_EXAMPLE_PROMPTS[0];
     await fireEvent.press(
-      screen.getByRole("button", {
-        name: `Start job: ${firstPrompt}`,
-      }),
+      screen.getByRole("button", { name: "Find a quiet mechanical keyboard" }),
     );
-    expect(onSendPrompt).toHaveBeenCalledWith(firstPrompt);
+    expect(screen.getByRole("button", { name: "Compare options" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Compare options" }));
+    expect(onSendPrompt).toHaveBeenCalledWith(JOB_EXAMPLE_PROMPTS[0]);
     expect(mockPush).not.toHaveBeenCalled();
   });
 
