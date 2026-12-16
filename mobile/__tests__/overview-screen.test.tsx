@@ -337,13 +337,15 @@ describe("Overview screen UI", () => {
 });
 
 describe("home tab pill geometry", () => {
-  it("computes sliding pill offsets for evenly spaced tabs", () => {
+  it("computes sliding pill offsets for the centered four-slot track", () => {
     expect(homeOverviewIndexForKey("chat")).toBe(0);
     expect(homeOverviewIndexForKey("jobs")).toBe(1);
     expect(homeOverviewIndexForKey("goals")).toBe(2);
     expect(homeOverviewIndexForKey("more")).toBe(3);
-    expect(tabPillOffset({ rowWidth: 400, index: 0, pillWidth: 48 })).toBe(26);
-    expect(tabPillOffset({ rowWidth: 400, index: 1, pillWidth: 48 })).toBe(126);
+    // 400pt row -> 40pt padding each side -> 320pt track -> 80pt slots (centers 80, 160, 240, 320).
+    expect(tabPillOffset({ rowWidth: 400, index: 0, pillWidth: 48 })).toBe(56);
+    expect(tabPillOffset({ rowWidth: 400, index: 1, pillWidth: 48 })).toBe(136);
+    expect(tabPillOffset({ rowWidth: 400, index: 0 })).toBe(47);
     expect(tabPillOffset({ rowWidth: 0, index: 2 })).toBe(0);
   });
 });

@@ -48,6 +48,7 @@ import {
 import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
 import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
+import { HOME_TAB_BAR_COMPOSER_GAP } from "@/components/home/home-tab-bar-layout";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
@@ -171,11 +172,15 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   // bottom pad still tracks the real keyboard so the dock sits correctly.
   const dockStyle = useAnimatedStyle(() => {
     const closedBottom =
-      bottomExtra > 0 ? tabBarBottom + bottomExtra + 4 : minimizedBottom;
+      bottomExtra > 0
+        ? tabBarBottom + bottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+        : minimizedBottom;
     if (!floats) {
       return {
         paddingBottom:
-          bottomExtra > 0 ? tabBarBottom + bottomExtra + 4 : safeBottom + 8,
+          bottomExtra > 0
+            ? tabBarBottom + bottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+            : safeBottom + 8,
       };
     }
     // HITL keeps the expanded floating inset (no mini-player tuck).
@@ -449,8 +454,8 @@ const Composer: FC<{
     // Collapsed hold shrink only — scaling the focused field dismisses the keyboard.
     const holdScale = composerHoldScale(progress, pressed.value, holdEnabled);
     return {
-      paddingTop: interpolate(progress, [0, 1], [8, 10]),
-      paddingBottom: interpolate(progress, [0, 1], [8, 8]),
+      paddingTop: 10,
+      paddingBottom: interpolate(progress, [0, 1], [10, 8]),
       paddingHorizontal: COMPOSER_SHELL_PAD_X,
       transform: [{ scale: holdScale }],
     };

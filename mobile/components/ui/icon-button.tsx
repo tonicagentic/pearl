@@ -10,8 +10,19 @@ export const iconButtonClassName =
 
 export const iconButtonHitSlop = 10;
 
-/** Extra touch area around the 32px chat-composer controls. */
+/** Extra touch area around the 36px chat-composer controls. */
 export const composerControlHitSlop = 8;
+
+/**
+ * Asymmetric hitSlop for composer row controls so bottom touch expansion stays
+ * inside the composer shell padding and never overlaps the tab bar below.
+ */
+export const composerControlHitSlopInsets = {
+  top: 8,
+  bottom: 6,
+  left: 8,
+  right: 8,
+} as const;
 
 // Fills the gap-1 between grouped icon buttons without reaching the neighbor.
 export const groupedIconButtonHitSlop = {

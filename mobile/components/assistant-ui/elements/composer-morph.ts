@@ -1,6 +1,6 @@
 import { Easing, Extrapolation, interpolate } from "react-native-reanimated";
 
-export const COMPOSER_SHELL_RADIUS = 26;
+export const COMPOSER_SHELL_RADIUS = 28;
 /** Side/bottom float for the iOS composer dock (expanded width). */
 export const COMPOSER_EDGE = 12;
 /** Collapsed side inset — wide ChatGPT-style capsule aligned with screen margins. */

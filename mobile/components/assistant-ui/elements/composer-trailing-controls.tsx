@@ -1,5 +1,5 @@
 import {
-  composerControlHitSlop,
+  composerControlHitSlopInsets,
   iconButtonHitSlop,
 } from "@/components/assistant-ui/elements/icon-button";
 import { useMotion } from "@/components/assistant-ui/elements/surfaces";
@@ -121,7 +121,7 @@ export const ComposerTrailingControls: FC<{
         }
         accessibilityState={{ disabled }}
         disabled={disabled}
-        hitSlop={isIos ? composerControlHitSlop : iconButtonHitSlop}
+        hitSlop={isIos ? composerControlHitSlopInsets : iconButtonHitSlop}
         onPressIn={() => {
           cancelAtPressIn.current = showCancel;
           if (animate) pressed.set(withSpring(1, COMPOSER_HOLD_SPRING));

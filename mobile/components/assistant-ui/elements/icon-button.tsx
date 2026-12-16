@@ -1,5 +1,6 @@
 export {
   composerControlHitSlop,
+  composerControlHitSlopInsets,
   groupedIconButtonHitSlop,
   IconButton,
   iconButtonClassName,

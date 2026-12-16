@@ -94,7 +94,35 @@ function sharedLibModule(moduleName) {
 }
 
 const previousResolveRequest = config.resolver.resolveRequest;
+
+/** Packages imported by `../lib` are not visible to Metro's parent walk. */
+function resolvePinnedPackage(moduleName) {
+  const packageName = moduleName.startsWith("@")
+    ? moduleName.split("/").slice(0, 2).join("/")
+    : moduleName.split("/")[0];
+  const pinnedRoot = config.resolver.extraNodeModules?.[packageName];
+  if (typeof pinnedRoot !== "string") return null;
+  try {
+    return require.resolve(moduleName, { paths: [pinnedRoot, mobileNodeModules] });
+  } catch {
+    return null;
+  }
+}
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const origin = context.originModulePath ?? "";
+  const originOutsideMobile =
+    origin.length > 0 && !origin.startsWith(`${__dirname}${path.sep}`);
+  if (
+    originOutsideMobile &&
+    !moduleName.startsWith(".") &&
+    !path.isAbsolute(moduleName)
+  ) {
+    const pinned = resolvePinnedPackage(moduleName);
+    if (pinned) {
+      return { type: "sourceFile", filePath: pinned };
+    }
+  }
   const shared = sharedLibModule(moduleName);
   if (shared) {
     return context.resolveRequest(context, shared, platform);

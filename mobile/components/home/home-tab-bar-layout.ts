@@ -1,5 +1,8 @@
 /** Icon row above the home indicator. Composer closed-padding adds this. */
-export const HOME_TAB_BAR_ROW = 44;
+export const HOME_TAB_BAR_ROW = 48;
+
+/** Clear vertical gap between the collapsed composer bottom and the tab row top. */
+export const HOME_TAB_BAR_COMPOSER_GAP = 10;
 
 const EDITOR_EXACT = new Set([
   "/automations/new",

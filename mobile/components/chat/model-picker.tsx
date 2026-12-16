@@ -23,7 +23,7 @@ import {
   useComposerChrome,
 } from "@/components/assistant-ui/elements/composer-chrome";
 import { COMPOSER_CHIP } from "@/components/assistant-ui/elements/composer-morph";
-import { composerControlHitSlop } from "@/components/assistant-ui/elements/icon-button";
+import { composerControlHitSlopInsets } from "@/components/assistant-ui/elements/icon-button";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { useActiveChat } from "@/src/chat/context-hooks";
@@ -148,7 +148,7 @@ export function ComposerModelPicker({
         accessibilityRole="button"
         accessibilityState={{ expanded: menuOpen, disabled }}
         disabled={disabled}
-        hitSlop={composerControlHitSlop}
+        hitSlop={composerControlHitSlopInsets}
         onPress={openMenu}
         style={({ pressed }) => ({
           height: COMPOSER_CHIP,

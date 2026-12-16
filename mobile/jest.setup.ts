@@ -114,3 +114,13 @@ jest.mock("react-native-reanimated", () => {
     withTiming: (value: unknown) => value,
   };
 });
+
+// Allow standalone component tests to render GestureDetector without wrapping
+// every test tree in GestureHandlerRootView.
+jest.mock("react-native-gesture-handler", () => {
+  const actual = jest.requireActual("react-native-gesture-handler");
+  return {
+    ...actual,
+    GestureDetector: ({ children }: { readonly children: unknown }) => children,
+  };
+});

@@ -38,7 +38,10 @@ import {
   pinComposerIfKeyboardVisible,
   useComposerChrome,
 } from "@/components/assistant-ui/elements/composer-chrome";
-import { composerControlHitSlop } from "@/components/assistant-ui/elements/icon-button";
+import {
+  composerControlHitSlop,
+  composerControlHitSlopInsets,
+} from "@/components/assistant-ui/elements/icon-button";
 import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { focusComposerInput } from "@/src/composer-input-focus";
@@ -425,7 +428,7 @@ export function AttachmentMenu({
           accessibilityLabel="Add attachment"
           accessibilityState={{ disabled }}
           disabled={disabled}
-          hitSlop={composerControlHitSlop}
+          hitSlop={composerControlHitSlopInsets}
           onPress={openMenu}
           style={[
             styles.trigger,
