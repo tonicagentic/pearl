@@ -27,6 +27,23 @@ export const GUEST_MESSAGE_LIMIT = 3;
 /** Rough reservation for a model turn before real usage lands. */
 export const DEFAULT_TURN_RESERVATION_CENTS = 50;
 
+/**
+ * Whether the next turn cannot start. Matches `reserve_pearl_spend`: the hold
+ * is refused when spent + reserved + hold would exceed the cap. An in-flight
+ * turn already has its hold, so only an actual overage stops it.
+ */
+export function spendBlocksNextTurn(input: {
+  readonly spentCents: number;
+  readonly reservedCents: number;
+  readonly capCents: number;
+  readonly inTurn?: boolean;
+}): boolean {
+  const committed = input.spentCents + input.reservedCents;
+  if (committed >= input.capCents) return true;
+  if (input.inTurn) return false;
+  return committed + DEFAULT_TURN_RESERVATION_CENTS > input.capCents;
+}
+
 /** Rough reservation for an Exa agent run. */
 export const DEFAULT_EXA_RESERVATION_CENTS = 100;
 

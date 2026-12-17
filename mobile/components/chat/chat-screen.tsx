@@ -309,7 +309,14 @@ export function ChatScreen({
     canResend,
     sendPreparing,
     replyVisible: isRunning || awaitingReply,
-    silentCancel: silentCancelledTurn({ events, messages }),
+    // An idle transcript that still ends on the user has the same gap when
+    // the cancel event is no longer the tail, or the log was not replayed.
+    silentCancel:
+      silentCancelledTurn({ events, messages }) ||
+      (status === "idle" &&
+        !isRunning &&
+        !awaitingReply &&
+        messages.at(-1)?.role === "user"),
     pendingMessage,
     hasLocalSend: Boolean(localSend),
     hasLoadedHistory,

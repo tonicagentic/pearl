@@ -64,14 +64,14 @@ function makeUsage(
 describe("computeDailyUsageSummary", () => {
   const now = new Date("2026-12-12T18:00:00.000Z");
 
-  it("computes percentage used from today's ledger spend and period daily cap", () => {
+  it("measures the period cap, not today's pace", () => {
     const result = computeDailyUsageSummary(
-      makeBilling({ usageCapCents: 3000 }), // $30 / 30 days = $1.00/day
+      makeBilling({ usageCapCents: 1000, spentCents: 960, remainingCents: 40 }),
       makeUsage({
         today: {
           start: "2026-12-12T00:00:00.000Z",
-          totalUsd: 0.42,
-          totalCents: 42,
+          totalUsd: 0,
+          totalCents: 0,
         },
       }),
       now,
@@ -79,56 +79,37 @@ describe("computeDailyUsageSummary", () => {
 
     expect(result.planName).toBe("Free plan");
     expect(result.hasDailyLimit).toBe(true);
-    expect(result.percentUsed).toBe(42);
-    expect(result.barPercent).toBe(42);
-    expect(result.tone).toBe("default");
-    expect(result.headlineRight).toBe("42% used");
-    expect(result.detailLeft).toBe("$0.42 of $1.00 daily limit");
+    expect(result.percentUsed).toBe(96);
+    expect(result.barPercent).toBe(96);
+    expect(result.tone).toBe("limit");
+    expect(result.headlineRight).toBe("96% used");
+    expect(result.detailLeft).toBe("$9.60 of $10.00 this period");
+    expect(result.detailRight).toBe("Cap reached");
   });
 
-  it("falls back to models.byDay when today ledger summary is absent", () => {
+  it("warns as period spend nears the cap", () => {
     const result = computeDailyUsageSummary(
-      makeBilling({ usageCapCents: 3000 }),
-      makeUsage({
-        models: {
-          ...makeUsage().models,
-          byDay: [
-            {
-              day: "2026-12-12",
-              costUsd: 0.85,
-              modelCalls: 3,
-              inputTokens: 1000,
-              outputTokens: 500,
-              cacheReadTokens: 0,
-              cacheWriteTokens: 0,
-            },
-          ],
-        },
-      }),
+      makeBilling({ usageCapCents: 1000, spentCents: 850, remainingCents: 150 }),
+      makeUsage(),
       now,
     );
 
     expect(result.percentUsed).toBe(85);
     expect(result.tone).toBe("warning");
     expect(result.headlineRight).toBe("85% used");
+    expect(result.detailRight).toBe("Resets Dec 31");
   });
 
-  it("caps progress bar at 100% and marks limit reached when exceeded", () => {
+  it("caps progress bar at 100% when the period cap is exceeded", () => {
     const result = computeDailyUsageSummary(
-      makeBilling({ usageCapCents: 3000 }),
-      makeUsage({
-        today: {
-          start: "2026-12-12T00:00:00.000Z",
-          totalUsd: 1.5,
-          totalCents: 150,
-        },
-      }),
+      makeBilling({ usageCapCents: 3000, spentCents: 3200, remainingCents: 0 }),
+      makeUsage(),
       now,
     );
 
     expect(result.percentUsed).toBe(100);
     expect(result.tone).toBe("limit");
-    expect(result.detailRight).toBe("Daily limit reached");
+    expect(result.detailRight).toBe("Cap reached");
   });
 
   it("shows unlimited state for billing-exempt free pass accounts", () => {

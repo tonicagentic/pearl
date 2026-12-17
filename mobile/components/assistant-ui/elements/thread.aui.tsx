@@ -927,6 +927,10 @@ export const Thread: FC<ThreadProps> = ({
       current === height ? current : height,
     );
   };
+  // Status sits in the composer dock. A list footer lands under the floating
+  // composer, which is the blank gap above Ask Pearl.
+  const statusNotice = notice?.kind === "status" ? notice : null;
+  const listNotice = notice && notice.kind !== "status" ? notice : null;
 
   const threadViewport = (
     <View
@@ -982,9 +986,9 @@ export const Thread: FC<ThreadProps> = ({
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             ListFooterComponent={
-              notice || runwayHeight > 0 ? (
+              listNotice || runwayHeight > 0 ? (
                 <>
-                  {notice ? <ThreadNotice {...notice} /> : null}
+                  {listNotice ? <ThreadNotice {...listNotice} /> : null}
                   {runwayHeight > 0 ? (
                     <View
                       pointerEvents="none"
@@ -1038,7 +1042,9 @@ export const Thread: FC<ThreadProps> = ({
             pointerEvents="box-none"
             onLayout={floatsComposer ? measureComposerOverlay : undefined}
           >
-            {composerNotice ?? <ThreadFollowupSuggestions />}
+            {statusNotice ? <ThreadNotice {...statusNotice} /> : null}
+            {composerNotice ??
+              (statusNotice ? null : <ThreadFollowupSuggestions />)}
             <View className="relative" pointerEvents="box-none">
               {!dockedJump && <ThreadScrollToBottom />}
               <WalkthroughHost id="composer">

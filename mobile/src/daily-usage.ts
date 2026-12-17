@@ -1,8 +1,12 @@
+import { spendBlocksNextTurn } from "@/lib/billing/config";
+
 import type { MobileBillingStatus } from "./billing-client";
 import { formatSpendCents, formatSpendUsd, type MobileUsageSummary } from "./usage-client";
 
-const MS_PER_DAY = 86_400_000;
-const DEFAULT_PERIOD_DAYS = 30;
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
 
 export type DailyUsageSummary = {
   readonly planName: string;
@@ -18,18 +22,11 @@ export type DailyUsageSummary = {
   readonly detailRight: string;
 };
 
-function periodDayCount(
-  periodStart: string | null | undefined,
-  periodEnd: string | null | undefined,
-): number {
-  if (!periodStart || !periodEnd) return DEFAULT_PERIOD_DAYS;
-  const startMs = Date.parse(periodStart);
-  const endMs = Date.parse(periodEnd);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    return DEFAULT_PERIOD_DAYS;
-  }
-  const days = Math.round((endMs - startMs) / MS_PER_DAY);
-  return Math.max(1, Math.min(366, days));
+function resetLabel(periodEnd: string | null | undefined): string | null {
+  if (!periodEnd) return null;
+  const date = new Date(periodEnd);
+  if (Number.isNaN(date.getTime())) return null;
+  return `Resets ${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
 }
 
 function readTodayUsd(
@@ -102,31 +99,38 @@ export function computeDailyUsageSummary(
     billing.usageCapCents != null &&
     billing.usageCapCents > 0
   ) {
-    const days = periodDayCount(
-      billing.periodStart ?? usage?.currentPeriod.start,
-      billing.periodEnd ?? usage?.currentPeriod.end,
-    );
-    const dailyLimitCents = Math.max(1, Math.round(billing.usageCapCents / days));
-    const dailyLimitUsd = dailyLimitCents / 100;
-    const rawPercent = dailyLimitUsd > 0 ? (todayUsd / dailyLimitUsd) * 100 : 0;
+    const reservedCents = Math.max(0, billing.reservedCents ?? 0);
+    const spentCents = Math.max(0, billing.spentCents) + reservedCents;
+    const capCents = billing.usageCapCents;
+    const blocked = spendBlocksNextTurn({
+      spentCents: billing.spentCents,
+      reservedCents,
+      capCents,
+    });
+    const rawPercent = capCents > 0 ? (spentCents / capCents) * 100 : 0;
     const percentUsed = Math.min(100, Math.max(0, Math.round(rawPercent)));
-    const barPercent =
-      todayUsd > 0 && percentUsed < 3 ? 3 : percentUsed;
+    const barPercent = spentCents > 0 && percentUsed < 3 ? 3 : percentUsed;
     const tone: DailyUsageSummary["tone"] =
-      rawPercent >= 100 ? "limit" : rawPercent >= 80 ? "warning" : "default";
+      blocked || rawPercent >= 100
+        ? "limit"
+        : rawPercent >= 80
+          ? "warning"
+          : "default";
 
     return {
       planName,
       planDetail,
       hasDailyLimit: true,
       todayUsd,
-      dailyLimitUsd,
+      dailyLimitUsd: capCents / 100,
       percentUsed,
       barPercent,
       tone,
       headlineRight: `${percentUsed}% used`,
-      detailLeft: `${formatSpendUsd(todayUsd)} of ${formatSpendCents(dailyLimitCents)} daily limit`,
-      detailRight: rawPercent >= 100 ? "Daily limit reached" : "Resets daily",
+      detailLeft: `${formatSpendCents(spentCents)} of ${formatSpendCents(capCents)} this period`,
+      detailRight: blocked
+        ? "Cap reached"
+        : resetLabel(billing.periodEnd ?? usage?.currentPeriod.end) ?? "",
     };
   }
 

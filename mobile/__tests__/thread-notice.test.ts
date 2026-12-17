@@ -119,6 +119,20 @@ describe("classifyThreadNotice", () => {
       events: [{ type: "turn.settled", data: { turnId: "t1", outcome: "completed" } }],
       messages: [],
     })).toBe(false);
+    expect(silentCancelledTurn({
+      events: [
+        { type: "turn.settled", data: { turnId: "t1", outcome: "cancelled" } },
+        { type: "delivery.settled", data: { outcome: "ignored" } },
+      ],
+      messages: [{ role: "user", parts: [{ type: "text" }], metadata: { turnId: "t1" } }],
+    })).toBe(true);
+    expect(silentCancelledTurn({
+      events: [
+        { type: "turn.settled", data: { turnId: "t1", outcome: "cancelled" } },
+        { type: "turn.started", data: { turnId: "t2" } },
+      ],
+      messages: [{ role: "user", parts: [{ type: "text" }] }],
+    })).toBe(false);
   });
 
   it("keeps Resend ahead of a preparing send", () => {

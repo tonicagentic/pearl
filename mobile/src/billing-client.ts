@@ -12,6 +12,7 @@ export type MobileBillingStatus = {
   readonly message: string | null;
   readonly usageCapCents: number | null;
   readonly spentCents: number;
+  readonly reservedCents?: number;
   readonly remainingCents: number | null;
   readonly includedUsageCents?: number;
   readonly subscriptionPriceCents?: number;

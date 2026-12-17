@@ -5,6 +5,7 @@ import {
   DEFAULT_USAGE_CAP_CENTS,
   getTrialCapCents,
   GUEST_MESSAGE_LIMIT,
+  spendBlocksNextTurn,
   isBillingExplicitlyOff,
   isBillingProvidersConfigured,
   type BillingBlockReason,
@@ -350,7 +351,12 @@ async function friendTrialAccess(userId: string, current?: CurrentTurn): Promise
     sumReservedCents(userId, period.start, current?.reservationId),
   ]);
   const usageCapCents = getTrialCapCents();
-  if (spentCents + reservedCents >= usageCapCents) {
+  if (spendBlocksNextTurn({
+    spentCents,
+    reservedCents,
+    capCents: usageCapCents,
+    inTurn: current != null,
+  })) {
     return emptyAccess({
       enabled: true,
       trial: true,
@@ -483,7 +489,12 @@ export async function getBillingAccess(
     paymentProvider === "apple" && Boolean(account!.appleOriginalTransactionId);
   const hasExtendedUsageBilling = Boolean(account!.metronomeCustomerId);
 
-  if (spentCents + reservedCents >= capCents) {
+  if (spendBlocksNextTurn({
+    spentCents,
+    reservedCents,
+    capCents,
+    inTurn: current != null,
+  })) {
     return emptyAccess({
       enabled: true,
       allowed: false,

@@ -12,6 +12,7 @@ import {
   SUBSCRIPTION_PRICE_CENTS,
   blockMessage,
   getTrialCapCents,
+  spendBlocksNextTurn,
   isEmailOnTrialAllowlist,
   WEB_SEARCH_FALLBACK_CENTS,
 } from "../lib/billing/config.ts";
@@ -23,6 +24,34 @@ function effectiveUsageCapCents(account: {
 }): number {
   return account.usageCapCents + Math.max(0, account.prepaidCreditCents ?? 0);
 }
+
+test("a turn hold blocks when the remaining cap cannot cover it", () => {
+  // $9.60 of a $10 cap cannot reserve $0.50, so status must say blocked.
+  assert.equal(spendBlocksNextTurn({
+    spentCents: 960,
+    reservedCents: 0,
+    capCents: 1000,
+  }), true);
+  // Exactly enough for the hold is still allowed. The SQL check is strict >.
+  assert.equal(spendBlocksNextTurn({
+    spentCents: 950,
+    reservedCents: 0,
+    capCents: 1000,
+  }), false);
+  // An in-flight turn already holds its reservation.
+  assert.equal(spendBlocksNextTurn({
+    spentCents: 960,
+    reservedCents: 0,
+    capCents: 1000,
+    inTurn: true,
+  }), false);
+  assert.equal(spendBlocksNextTurn({
+    spentCents: 1000,
+    reservedCents: 0,
+    capCents: 1000,
+    inTurn: true,
+  }), true);
+});
 
 test("usdToCents rounds to nearest cent and rejects negatives", () => {
   assert.equal(usdToCents(0.019), 2);
