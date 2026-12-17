@@ -9,7 +9,7 @@ import { AssistantRuntimeProvider } from "@assistant-ui/react-native";
 
 import { EveAuthorization } from "@/components/assistant-ui/elements/authorization";
 import { SubagentRunsProvider } from "@/components/assistant-ui/elements/task-card.aui";
-import { Thread } from "@/components/assistant-ui/elements/thread.aui";
+import { Thread, type ThreadHistory } from "@/components/assistant-ui/elements/thread.aui";
 import { SubagentTranscriptSheet } from "@/components/assistant-ui/elements/subagent-transcript-sheet";
 import {
   ChatEmptyOverview,
@@ -58,6 +58,7 @@ export type ChatScreenBodyProps = {
   readonly activeChatId: string | null;
   readonly embeddedContentPaddingTop?: number;
   readonly newChatEntry: number;
+  readonly history?: ThreadHistory | undefined;
   readonly notice: React.ComponentProps<typeof Thread>["notice"];
   readonly waitingAction: React.ComponentProps<typeof Thread>["waitingAction"];
   readonly onlyTextQuestionsPending: boolean;
@@ -104,6 +105,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     activeChatId,
     embeddedContentPaddingTop,
     newChatEntry,
+    history,
     notice,
     waitingAction,
     onlyTextQuestionsPending,
@@ -145,6 +147,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     contentPaddingTop={embeddedContentPaddingTop}
                     focusNewChatKey={newChatEntry}
                     components={isJob ? JOB_COMPONENTS : CHAT_COMPONENTS}
+                    history={history}
                     notice={notice}
                     waitingAction={waitingAction}
                     textReplyPending={onlyTextQuestionsPending}

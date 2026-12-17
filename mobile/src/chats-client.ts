@@ -182,7 +182,35 @@ export async function getChat(id: string): Promise<ActiveChat | null> {
     quickTurns: displayTurns(data.chat.quickTurns),
     nextEventIndex: data.chat.nextEventIndex ?? events.length,
     hydratedFromIndex: data.chat.hydratedFromIndex ?? 0,
+    hasOlder: data.chat.hasOlder ?? false,
   };
+}
+
+export type ChatHistoryPage = {
+  readonly events: readonly SessionStreamEvent[];
+  readonly nextBeforeIndex: number | null;
+  readonly hasOlder: boolean;
+};
+
+/** Read-only page above the live tail. Never a SessionStore prefix. */
+export async function getChatHistory(
+  id: string,
+  beforeIndex: number,
+): Promise<ChatHistoryPage | null> {
+  const response = await fetch(
+    `${AGENT_URL}/api/chats/${encodeURIComponent(id)}?beforeIndex=${beforeIndex}`,
+    { headers: authHeaders() },
+  );
+
+  if (response.status === 404) return null;
+
+  if (!response.ok) {
+    if (response.status === 401) sessionInvalid();
+    throw new Error(`Failed to load older messages (${response.status}).`);
+  }
+
+  const data = (await response.json()) as { history?: ChatHistoryPage | null };
+  return data.history ?? null;
 }
 
 /** Durable session cursor, files, and browser-active flag for the Computer tab. */

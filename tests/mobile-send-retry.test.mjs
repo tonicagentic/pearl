@@ -38,6 +38,57 @@ test("neither capped nor offline follow-ups are sent or scheduled for later", as
   }
 });
 
+test("answers before a session starts go out as a message", async () => {
+  const ctx = context();
+  ctx.store.snapshot.session = undefined;
+  const sent = [];
+  ctx.store.send = async (payload) => {
+    sent.push(payload);
+    ctx.store.snapshot.events.push({ type: "delivery.consumed", data: { deliveryId: "expected" } });
+    return { deliveryId: "expected", sessionId: "next" };
+  };
+  const result = await sendWithRetry(ctx, {
+    answers: [{ interactionId: "q", text: "zone defense" }],
+  });
+  assert.equal(result.outcome, "accepted");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].message, "zone defense");
+  assert.equal(sent[0].answers, undefined);
+});
+
+test("a live session still sends answers", async () => {
+  const ctx = context();
+  const sent = [];
+  ctx.store.send = async (payload) => {
+    sent.push(payload);
+    ctx.store.snapshot.events.push({ type: "delivery.consumed", data: { deliveryId: "expected" } });
+    return { deliveryId: "expected", sessionId: "session" };
+  };
+  const result = await sendWithRetry(ctx, {
+    answers: [{ interactionId: "q", text: "zone defense" }],
+  });
+  assert.equal(result.outcome, "accepted");
+  assert.deepEqual(sent[0].answers, [{ interactionId: "q", text: "zone defense" }]);
+  assert.equal(sent[0].message, undefined);
+});
+
+test("the session-not-started error retries once as a message", async () => {
+  const ctx = context();
+  let n = 0;
+  ctx.store.send = async (payload) => {
+    n += 1;
+    if (n === 1) throw new Error("Cannot answer before the session starts.");
+    assert.equal(payload.message, "zone defense");
+    ctx.store.snapshot.events.push({ type: "delivery.consumed", data: { deliveryId: "expected" } });
+    return { deliveryId: "expected", sessionId: "session" };
+  };
+  const result = await sendWithRetry(ctx, {
+    answers: [{ interactionId: "q", text: "zone defense" }],
+  });
+  assert.equal(result.outcome, "accepted");
+  assert.equal(n, 2);
+});
+
 test("queued receipts are accepted immediately, without waiting for the prior turn", async () => {
   const ctx = context();
   let receipt;

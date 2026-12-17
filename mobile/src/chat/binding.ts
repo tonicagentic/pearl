@@ -1,4 +1,4 @@
-import type { ClientSessionState, SessionStreamEvent } from "eve/client";
+import type { ClientSessionState, EveMessage, SessionStreamEvent } from "eve/client";
 import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
 import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import type { CustomAgentRef } from "../chats-client";
@@ -30,6 +30,15 @@ export type ChatBinding = {
    * full snapshot would delete unseen prefix rows.
    */
   hydratedFromIndex: number;
+  /** Older turns exist above this tail. */
+  hasOlder: boolean;
+  /** Next `beforeIndex` for a history page. Moves backward as pages load. */
+  historyBeforeIndex: number;
+  /** Read-only pages above the live tail. Never written into SessionStore. */
+  olderMessages: EveMessage[];
+  olderLoading: boolean;
+  /** Transcript kept visible when `newSession()` clears the live store. */
+  heldMessages: readonly EveMessage[] | null;
   /** Local merged event count after the last confirmed persist; skips idle saves. */
   savedEventCount: number;
   /**
@@ -41,6 +50,8 @@ export type ChatBinding = {
   sessionRecoveryAttempted: boolean;
   /** Last time a stream error tried to reattach, so a dead socket cannot loop. */
   streamResumeAt: number;
+  /** A quiet resume is already running, so a nested stream error must not start another. */
+  reconnectInFlight: boolean;
   /**
    * Text content.deltas held while status is `resuming`. Flushed when resume
    * settles — seeded into the live overlay if the turn is still busy, else dropped.
@@ -108,6 +119,7 @@ export function createChatBinding(input: {
   readonly quickTurns?: readonly SpokenTurn[];
   readonly nextEventIndex: number;
   readonly hydratedFromIndex: number;
+  readonly hasOlder?: boolean;
   readonly savedEventCount: number;
   readonly archivedEvents: SessionStreamEvent[];
 }): ChatBinding {
@@ -131,10 +143,16 @@ export function createChatBinding(input: {
     eventIndex: nextEventIndex,
     confirmedNextIndex: nextEventIndex,
     hydratedFromIndex,
+    hasOlder: input.hasOlder ?? false,
+    historyBeforeIndex: hydratedFromIndex,
+    olderMessages: [],
+    olderLoading: false,
+    heldMessages: null,
     savedEventCount: input.savedEventCount,
     archivedEvents: input.archivedEvents,
     sessionRecoveryAttempted: false,
     streamResumeAt: 0,
+    reconnectInFlight: false,
     catchUpHold: [],
     queue: Promise.resolve(),
     openLine: [],

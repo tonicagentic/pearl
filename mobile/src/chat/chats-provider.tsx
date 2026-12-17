@@ -9,7 +9,7 @@ import {
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { Client, SessionStore } from "eve/client";
+import { Client, conversationOf, SessionStore } from "eve/client";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import { authedVoid } from "../http";
@@ -39,6 +39,7 @@ import {
   createChat,
   deleteChat as deleteChatRequest,
   getChat,
+  getChatHistory,
   listChats,
   markChatRead,
   renameChat as renameChatRequest,
@@ -129,6 +130,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [transcriptRevision, setTranscriptRevision] = useState(0);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [spokenTurns, setSpokenTurns] = useState<readonly SpokenTurn[]>([]);
   const [quickTurns, setQuickTurns] = useState<readonly SpokenTurn[]>([]);
@@ -378,9 +380,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           setConnectionError(null);
         }
         return true;
-      }
-      if (activeStoreRef.current === target) {
-        setConnectionError(result.error);
       }
       return false;
     },
@@ -843,11 +842,87 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         binding.eventIndex,
         binding.confirmedNextIndex,
       );
+      const live = source.snapshot.messages;
+      binding.heldMessages = live.length > 0
+        ? live
+        : conversationOf(source.snapshot.events).messages;
       source.newSession();
+      setTranscriptRevision((revision) => revision + 1);
       return true;
     },
     [bindings],
   );
+
+  const readHeldMessages = useCallback(
+    (source: SessionStore) => {
+      const held = bindings.get(source)?.heldMessages;
+      if (!held?.length || source.snapshot.messages.length > 0) return null;
+      return held;
+    },
+    [bindings],
+  );
+
+  const clearHeldMessages = useCallback(
+    (source: SessionStore) => {
+      const binding = bindings.get(source);
+      if (!binding?.heldMessages) return;
+      binding.heldMessages = null;
+      setTranscriptRevision((revision) => revision + 1);
+    },
+    [bindings],
+  );
+
+  const readOlderTranscript = useCallback(
+    (source: SessionStore) => {
+      const binding = bindings.get(source);
+      return {
+        messages: binding?.olderMessages ?? [],
+        hasOlder: binding?.hasOlder ?? false,
+        loading: binding?.olderLoading ?? false,
+      };
+    },
+    [bindings],
+  );
+
+  const loadOlderMessages = useCallback(async () => {
+    const source = activeStoreRef.current;
+    const binding = source ? bindings.get(source) : null;
+    if (!source || !binding?.id || !binding.hasOlder || binding.olderLoading) return;
+    if (binding.historyBeforeIndex <= 0) {
+      binding.hasOlder = false;
+      setTranscriptRevision((revision) => revision + 1);
+      return;
+    }
+    binding.olderLoading = true;
+    setTranscriptRevision((revision) => revision + 1);
+    try {
+      for (let skips = 0; skips < 4; skips += 1) {
+        const page = await getChatHistory(binding.id, binding.historyBeforeIndex);
+        if (!page) {
+          binding.hasOlder = false;
+          return;
+        }
+        const folded = conversationOf([...page.events]).messages;
+        const cursor = page.nextBeforeIndex;
+        if (cursor != null && cursor < binding.historyBeforeIndex) {
+          binding.historyBeforeIndex = cursor;
+          binding.hasOlder = page.hasOlder;
+        } else {
+          binding.hasOlder = false;
+        }
+        if (folded.length > 0) {
+          binding.olderMessages = [...folded, ...binding.olderMessages];
+          break;
+        }
+        if (!binding.hasOlder) break;
+      }
+    } catch {
+      // A later scroll retries. The live tail stays put.
+    } finally {
+      binding.olderLoading = false;
+      setTranscriptRevision((revision) => revision + 1);
+    }
+  }, [bindings]);
 
   const clearSessionRecovery = useCallback(
     (source: SessionStore) => {
@@ -1161,6 +1236,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       wasSendPrepared,
       clearPendingMessage,
       recoverDeadSession,
+      transcriptRevision,
+      readHeldMessages,
+      clearHeldMessages,
+      readOlderTranscript,
+      loadOlderMessages,
       newChat,
       startNewChatWithMessage,
       savedTranscript,
@@ -1199,6 +1279,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       wasSendPrepared,
       clearPendingMessage,
       recoverDeadSession,
+      transcriptRevision,
+      readHeldMessages,
+      clearHeldMessages,
+      readOlderTranscript,
+      loadOlderMessages,
       newChat,
       startNewChatWithMessage,
       savedTranscript,

@@ -51,6 +51,7 @@ import { SendDenied, preparationTarget } from "./send-request";
 import { abandonPrewarm, claimPrewarm, hasUnusedPrewarm, pendingPrewarm } from "./intent-prewarm";
 import { applyChatMeta } from "./list-reducer";
 import { planBindingFinish, traceSend, type ChatBinding } from "./binding";
+import { reconnectSession } from "./session-reconnect";
 import { enqueueOnBinding } from "./persist-queue";
 import {
   applyCatchUpFlush,
@@ -118,7 +119,6 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     setChats,
     setActiveChatId,
     setActiveProjectIdState,
-    setConnectionError,
     reloadChats,
     touchRetained,
     evictRetainedOverflow,
@@ -399,28 +399,17 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       if (activeStoreRef.current === store && binding.pendingMessage) {
         setPendingMessage(binding.pendingMessage);
       }
+      // Lease ends and dropped sockets reattach on their own. A banner here
+      // is what made returning to a thread look like a failure.
+      if (binding.reconnectInFlight || store.snapshot.status === "resuming") return;
       const now = Date.now();
-      if (now - binding.streamResumeAt < 5_000) {
-        if (activeStoreRef.current === store) {
-          setConnectionError("Lost the connection to Pearl.");
-        }
-        return;
-      }
+      if (now - binding.streamResumeAt < 5_000) return;
       binding.streamResumeAt = now;
-      if (store.snapshot.status === "resuming") return;
-      void store.resume().then(
-        () => {
-          if (activeStoreRef.current === store) {
-            applyCatchUpFlush(store, binding);
-            setConnectionError(null);
-          }
-        },
-        (_cause: unknown) => {
-          if (activeStoreRef.current === store) {
-            setConnectionError("Lost the connection to Pearl.");
-          }
-        },
-      );
+      binding.reconnectInFlight = true;
+      void reconnectSession(store).finally(() => {
+        binding.reconnectInFlight = false;
+        if (activeStoreRef.current === store) applyCatchUpFlush(store, binding);
+      });
     },
     prepareSend: async (input) => {
       const warming = pendingPrewarm(store);

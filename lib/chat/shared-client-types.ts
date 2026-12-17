@@ -75,4 +75,6 @@ export type ActiveChat = {
    * must not rewrite the full log (older rows were never loaded).
    */
   readonly hydratedFromIndex: number;
+  /** Older turns exist above the hydrated tail. */
+  readonly hasOlder?: boolean;
 };

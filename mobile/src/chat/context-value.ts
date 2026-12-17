@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { SessionStore } from "eve/client";
+import type { EveMessage, SessionStore } from "eve/client";
 import type { WorkMode } from "../../../lib/work-mode";
 import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type {
@@ -107,6 +107,20 @@ export type ActiveChatContextValue = {
    * inactive. Returns false if recovery was already attempted for this store.
    */
   readonly recoverDeadSession: (source: SessionStore) => boolean;
+  /** Bumps when a history page or a held transcript changes. */
+  readonly transcriptRevision?: number;
+  /** Messages kept visible after `newSession()` emptied the live store. */
+  readonly readHeldMessages?: (
+    source: SessionStore,
+  ) => readonly EveMessage[] | null;
+  readonly clearHeldMessages?: (source: SessionStore) => void;
+  /** Read-only turns above the live tail. */
+  readonly readOlderTranscript?: (source: SessionStore) => {
+    readonly messages: readonly EveMessage[];
+    readonly hasOlder: boolean;
+    readonly loading: boolean;
+  };
+  readonly loadOlderMessages?: () => Promise<void>;
   /** Drop the active chat and start fresh (the row is created on first send). */
   readonly newChat: () => void;
   /**

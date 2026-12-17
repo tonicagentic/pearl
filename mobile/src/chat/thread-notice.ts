@@ -144,19 +144,7 @@ export function classifyThreadNotice(
     };
   }
 
-  if (input.connectionError) {
-    const offlineCursor = /offline/i.test(input.connectionError);
-    return {
-      kind: "connection",
-      phase: "dropped",
-      message: offlineCursor
-        ? "You’re offline."
-        : input.connectionError === "Lost the connection to Pearl."
-          ? "Connection lost. The run kept going on the server."
-          : input.connectionError,
-      onRetry: offlineCursor ? undefined : input.onReconnect,
-    };
-  }
+  // Stream drops retry in the background. Offline is handled above.
 
   if (input.persistenceError) {
     return {
@@ -218,16 +206,6 @@ export function classifyThreadNotice(
       kind: "error",
       title: "Couldn’t confirm delivery.",
       detail: "Open this chat again when you’re online.",
-    };
-  }
-
-  if (input.showReplyInterrupted) {
-    return {
-      kind: "connection",
-      phase: "dropped",
-      message:
-        "Connection lost while Pearl was replying. Your last message was saved — send a follow-up when you’re ready.",
-      onRetry: input.onReconnect,
     };
   }
 

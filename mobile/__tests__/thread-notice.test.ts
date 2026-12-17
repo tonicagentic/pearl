@@ -29,17 +29,14 @@ describe("classifyThreadNotice", () => {
     });
   });
 
-  it("routes connection drops to ConnectionState", () => {
+  it("stays quiet when a stream drop is retrying in the background", () => {
     const notice = classifyThreadNotice({
       ...base,
       connectionError: "Lost the connection to Pearl.",
+      showReplyInterrupted: true,
       onReconnect: () => {},
     });
-    expect(notice).toMatchObject({
-      kind: "connection",
-      phase: "dropped",
-      message: "Connection lost. The run kept going on the server.",
-    });
+    expect(notice).toBeNull();
   });
 
   it("keeps offline save failures visible", () => {

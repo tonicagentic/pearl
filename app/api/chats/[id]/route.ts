@@ -3,6 +3,7 @@ import { setChatRemoteAgent } from "@/lib/connected-agents/store";
 import {
   deleteChatForUser,
   getChatForUser,
+  getChatHistoryPageForUser,
   updateChatTitleForUser,
   updateChatWorkModeForUser,
 } from "@/lib/db/queries";
@@ -28,6 +29,19 @@ export async function GET(
   }
 
   const { id } = await params;
+  const beforeIndex = new URL(request.url).searchParams.get("beforeIndex");
+  if (beforeIndex != null) {
+    const cursor = Number(beforeIndex);
+    if (!Number.isSafeInteger(cursor) || cursor < 0) {
+      return NextResponse.json({ error: "Invalid beforeIndex." }, { status: 400 });
+    }
+    const history = await getChatHistoryPageForUser(id, viewer.id, cursor);
+    if (!history) {
+      return NextResponse.json({ history: null }, { status: 404 });
+    }
+    return NextResponse.json({ history });
+  }
+
   const chat = await getChatForUser(id, viewer.id);
 
   if (!chat) {

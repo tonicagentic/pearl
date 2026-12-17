@@ -4,7 +4,7 @@ import {
 } from "eve/client";
 import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import type { ActiveChat } from "../chats-client";
-import { repairSessionHydration } from "../../../lib/chat/hydration-prefix";
+import { preferRenderableHydration } from "../../../lib/chat/hydration-prefix";
 import { mobileSessionStoreOptions } from "./session-store-options";
 import { createChatBinding } from "./binding";
 import type { ChatBinding } from "./binding";
@@ -15,7 +15,7 @@ export function buildStore(input: {
   readonly touchRetained: (chatId: string, store: SessionStore) => void;
 }): SessionStore {
   const { chat, bindings, touchRetained } = input;
-  const repaired = repairSessionHydration(
+  const repaired = preferRenderableHydration(
     chat?.events ?? [],
     (chat?.session as ClientSessionState | null | undefined) ?? null,
   );
@@ -57,6 +57,7 @@ export function buildStore(input: {
       quickTurns: chat?.quickTurns,
       nextEventIndex,
       hydratedFromIndex,
+      hasOlder: chat?.hasOlder ?? false,
       savedEventCount: repaired.events.length,
       archivedEvents: [...repaired.events],
     }),

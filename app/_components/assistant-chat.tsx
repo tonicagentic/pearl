@@ -170,7 +170,7 @@ import {
   upgradeClientChatTitle,
 } from "@/lib/chat/persistence-client";
 import { chatPresence } from "@/lib/chat/events";
-import { repairSessionHydration } from "@/lib/chat/hydration-prefix";
+import { preferRenderableHydration } from "@/lib/chat/hydration-prefix";
 import { displayTurns, historyEventTurns } from "@/lib/chat/offline-history";
 import type { ActiveChat } from "@/lib/chat/types";
 
@@ -1096,7 +1096,7 @@ function AssistantChatSurfaceInner({
   // ("Saved events overlap source lines…") during useEveAgentRuntime.
   const [{ initialEvents, initialSession, archive }] = useState(() => {
     const saved = freshSession ? undefined : activeChat?.session;
-    const { events, streamIndex } = repairSessionHydration(saved ? seedEvents : EMPTY_EVENTS, saved);
+    const { events, streamIndex } = preferRenderableHydration(saved ? seedEvents : EMPTY_EVENTS, saved);
     // A replacement session starts at line zero. Seeding its store with the
     // old stream's positions would skip the new reply and revive old actions.
     return {

@@ -10,6 +10,24 @@ const SEND_BACKOFF_MS = [300, 800, 1_600] as const;
 const WAIT_CONSUMED_MS = 8_000;
 const WAIT_POLL_MS = 200;
 
+type SendInput = Parameters<SessionStore["send"]>[0];
+
+/** The typed reply on an answers-only payload. A live question keeps `answers`. */
+function answersOnlyText(payload: SendInput): string | null {
+  if (!("answers" in payload) || !payload.answers?.length) return null;
+  if ("message" in payload && payload.message !== undefined) return null;
+  for (const answer of payload.answers) {
+    if (typeof answer.text === "string" && answer.text.trim()) return answer.text.trim();
+  }
+  return null;
+}
+
+function messageInsteadOfAnswers(payload: SendInput, message: string): SendInput {
+  if (!("answers" in payload)) return { ...payload, message };
+  const { answers: _dropped, ...rest } = payload;
+  return { ...rest, message };
+}
+
 export type SendRetryContext = {
   readonly store: SessionStore;
   readonly wasSendPrepared: (source: SessionStore) => boolean;
@@ -60,7 +78,7 @@ async function waitForDeliveryConsumed(
  */
 export async function sendWithRetry(
   ctx: SendRetryContext,
-  payload: Parameters<SessionStore["send"]>[0],
+  payload: SendInput,
   options: {
     readonly eventBaseline: number;
     readonly requestKey?: object;
@@ -73,6 +91,8 @@ export async function sendWithRetry(
   if (options.requestKey) sendRequest(payload, options.requestKey, options.kind);
   let attempt = 0;
   let recovered = false;
+  let convertedAnswers = false;
+  let nextPayload = payload;
   let eventBaseline = options.eventBaseline;
 
   const denied = (): SendRetryResult => {
@@ -95,10 +115,17 @@ export async function sendWithRetry(
     const priorError = store.snapshot.error;
     const hasNewDenial = () =>
       store.snapshot.error !== priorError && isBillingDenial(store.snapshot.error);
+    if (!store.snapshot.session && !convertedAnswers) {
+      const text = answersOnlyText(nextPayload);
+      if (text) {
+        nextPayload = messageInsteadOfAnswers(nextPayload, text);
+        convertedAnswers = true;
+      }
+    }
     try {
       // Never cancel() to clear orphan busy — that reopens the stream and
       // restarts AgentStreamFollower. Observation release handles idle.
-      const delivery = await store.send(payload);
+      const delivery = await store.send(nextPayload);
 
       if (!delivery?.deliveryId && hasNewDenial()) return denied();
       if (
@@ -134,7 +161,7 @@ export async function sendWithRetry(
         ctx.clearPendingMessage(store);
         // A queued receipt is accepted but deliberately not consumed until
         // the preceding turn ends. Do not time it out or reconnect/resend it.
-        if (payload.turnPolicy === "queue") {
+        if (nextPayload.turnPolicy === "queue") {
           ctx.clearSessionRecovery(store);
           return { outcome: "accepted", deliveryId };
         }
@@ -180,6 +207,19 @@ export async function sendWithRetry(
       if (isBillingDenial(cause) || hasNewDenial()) return denied();
       if (cause instanceof SendDenied) {
         return { outcome: "failed", uncertain: false, message: cause.message };
+      }
+      if (
+        !convertedAnswers &&
+        cause instanceof Error &&
+        cause.message === "Cannot answer before the session starts."
+      ) {
+        const text = answersOnlyText(nextPayload);
+        if (text) {
+          nextPayload = messageInsteadOfAnswers(nextPayload, text);
+          convertedAnswers = true;
+          attempt += 1;
+          continue;
+        }
       }
       if (
         (isEveSessionInactive(cause) ||

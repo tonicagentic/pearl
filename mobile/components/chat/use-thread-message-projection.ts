@@ -1,6 +1,6 @@
 import { useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
-import type { SessionStoreSnapshot } from "eve/client";
+import type { EveMessage, SessionStoreSnapshot } from "eve/client";
 import { activeTurn } from "eve/events";
 
 import { withPendingAssistant } from "@/src/stream-presentation";
@@ -32,6 +32,10 @@ export type UseThreadMessageProjectionInput = {
   readonly attachmentHolds: readonly AttachmentHold[];
   readonly spokenTurns: ActiveChatContextValue["spokenTurns"];
   readonly quickTurns: ActiveChatContextValue["quickTurns"];
+  /** Shown while `newSession()` has cleared the live transcript. */
+  readonly heldMessages?: readonly EveMessage[] | null;
+  /** Read-only pages above the live tail. Never part of the eve store. */
+  readonly olderMessages?: readonly EveMessage[];
 };
 
 export type UseThreadMessageProjectionResult = {
@@ -57,8 +61,11 @@ export function useThreadMessageProjection({
   attachmentHolds,
   spokenTurns,
   quickTurns,
+  heldMessages = null,
+  olderMessages = [],
 }: UseThreadMessageProjectionInput): UseThreadMessageProjectionResult {
-  const messages = snapshot.messages;
+  const liveMessages = snapshot.messages;
+  const messages = liveMessages.length > 0 ? liveMessages : (heldMessages ?? liveMessages);
   const events = snapshot.events;
   const agents = snapshot.agents;
   // Freeze followed-child snapshots when the parent turn is settled so
@@ -90,8 +97,12 @@ export function useThreadMessageProjection({
   // every followed-child delta rebuilds the assistant-ui adapter.
   const history = useMemo(() => ({
     turns: [...spokenTurns, ...quickTurns],
-    index: visibleMessages(store.snapshot.messages).length,
-  }), [store, spokenTurns, quickTurns]);
+    index: visibleMessages(messages).length,
+  }), [messages, spokenTurns, quickTurns]);
+  const olderScope = useMemo(
+    () => ({ kind: "older-transcript" as const, store }),
+    [store],
+  );
 
   // Snapshot projection — do not depend on liveReplyVersion (avoids full
   // toThreadMessages on every coalesced text frame).
@@ -121,11 +132,16 @@ export function useThreadMessageProjection({
       isRunning,
       awaitingReply,
     );
-    return overlayHistory(
+    const overlaid = overlayHistory(
       base as ThreadMessageLike[],
       historyPendingImport(history.turns, messages),
       Math.min(history.index, localSend?.baseline ?? messages.length),
     );
+    if (olderMessages.length === 0) return overlaid;
+    return [
+      ...toThreadMessages({ messages: olderMessages }, { scope: olderScope }),
+      ...overlaid,
+    ];
   }, [
     messages,
     events,
@@ -137,6 +153,8 @@ export function useThreadMessageProjection({
     awaitingReply,
     history,
     store,
+    olderMessages,
+    olderScope,
   ]);
 
   const projectedMessages = useLiveReplyOverlay(store, messages, projectedBase);

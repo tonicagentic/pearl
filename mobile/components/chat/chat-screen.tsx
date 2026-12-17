@@ -96,6 +96,10 @@ export function ChatScreen({
     reconnect,
     spokenTurns,
     quickTurns,
+    readHeldMessages,
+    clearHeldMessages,
+    readOlderTranscript,
+    loadOlderMessages,
   } = useActiveChat();
   const { offline } = useNetworkStatus();
 
@@ -181,6 +185,11 @@ export function ChatScreen({
       || (localSend && localSend.phase === "preparing" && !confirmed),
   );
 
+  const heldMessages = readHeldMessages?.(store) ?? null;
+  const olderTranscript = readOlderTranscript?.(store);
+  useEffect(() => {
+    if (messages.length > 0) clearHeldMessages?.(store);
+  }, [clearHeldMessages, messages.length, store]);
   const { conversation, projectedMessages } = useThreadMessageProjection({
     store,
     snapshot,
@@ -192,6 +201,8 @@ export function ChatScreen({
     attachmentHolds,
     spokenTurns,
     quickTurns,
+    heldMessages,
+    olderMessages: olderTranscript?.messages,
   });
   const waitKind = useMemo(
     () => pendingWaitKind(conversation),
@@ -289,7 +300,19 @@ export function ChatScreen({
   const hasLoadedHistory =
     store.snapshot.events.length > 0 ||
     store.snapshot.messages.length > 0 ||
-    Boolean(store.snapshot.session);
+    Boolean(store.snapshot.session) ||
+    Boolean(heldMessages?.length) ||
+    Boolean(olderTranscript?.messages.length);
+  const threadHistory = olderTranscript &&
+    (olderTranscript.hasOlder || olderTranscript.loading || olderTranscript.messages.length > 0)
+    ? {
+        hasMore: olderTranscript.hasOlder,
+        isLoadingMore: olderTranscript.loading,
+        loadMore: () => {
+          void loadOlderMessages?.();
+        },
+      }
+    : undefined;
   const canResend = !confirmed &&
     Boolean(localSend?.outgoing) &&
     (localSend?.phase === "uncertain" ||
@@ -360,6 +383,7 @@ export function ChatScreen({
       activeChatId={activeChatId}
       embeddedContentPaddingTop={embeddedContentPaddingTop}
       newChatEntry={newChatEntry}
+      history={threadHistory}
       notice={baseNotice}
       waitingAction={waitingAction}
       onlyTextQuestionsPending={onlyTextQuestionsPending}

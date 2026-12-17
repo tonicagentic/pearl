@@ -13,7 +13,16 @@ import {
   isSilentTurnSettlement,
   type ChatPresence,
 } from "@/lib/chat/events";
-import { repairSessionHydration } from "@/lib/chat/hydration-prefix";
+import {
+  keepVisibleHydration,
+  preferRenderableHydration,
+} from "@/lib/chat/hydration-prefix";
+import {
+  attachSessionStarted,
+  HYDRATE_TURN_LIMIT,
+  selectTurnAlignedWindow,
+  type IndexedSessionEvent,
+} from "@/lib/chat/hydration-window";
 import type {
   ActiveChat,
   ChatListItem,
@@ -58,7 +67,7 @@ import type { CustomAgentRef } from "@/lib/custom-agents/types";
 
 const CHAT_HISTORY_PAGE_SIZE = 20;
 const CHAT_SEARCH_LIMIT = 40;
-/** Tail window for session hydrate — long threads load recent events only. */
+/** Safety cap on rows read while choosing the recent turn window. */
 const CHAT_HYDRATE_EVENT_LIMIT = 2_000;
 /** Presence-driving events kept per chat (newest first, then reordered). */
 const PRESENCE_EVENTS_PER_CHAT = 64;
@@ -660,23 +669,55 @@ export async function getChatForUser(
       ),
     )
     .orderBy(asc(chatEvent.eventIndex));
-  // Lines and delivery ids restart with each replacement session. Only the
-  // active session can be hydrated; older lines stay in the absolute archive.
-  const sessionStart = events.findLastIndex(({ event }) => event.type === "session.started");
-  const activeEvents = sessionStart > 0 ? events.slice(sessionStart) : events;
-  const hydratedFromIndex = activeEvents[0]?.eventIndex ?? nextEventIndex;
+  const indexed: IndexedSessionEvent[] = events.map((eventRow) => ({
+    eventIndex: eventRow.eventIndex,
+    event: eventRow.event,
+  }));
+  const aligned = selectTurnAlignedWindow(indexed, {
+    turnLimit: HYDRATE_TURN_LIMIT,
+    hasRowsBefore: minEventIndex > 0,
+  });
+  const tailStart = aligned.rows[0]?.eventIndex ?? nextEventIndex;
+  let started: IndexedSessionEvent | null = null;
+  if (
+    tailStart > 0 &&
+    !aligned.rows.some((eventRow) => eventRow.event.type === "session.started")
+  ) {
+    const [startedRow] = await db
+      .select({
+        event: chatEvent.event,
+        eventIndex: chatEvent.eventIndex,
+      })
+      .from(chatEvent)
+      .where(
+        and(
+          eq(chatEvent.chatId, chatId),
+          gte(chatEvent.eventIndex, 0),
+          lt(chatEvent.eventIndex, tailStart),
+          sql`${chatEvent.event}->>'type' = 'session.started'`,
+        ),
+      )
+      .orderBy(desc(chatEvent.eventIndex))
+      .limit(1);
+    if (startedRow) {
+      started = { eventIndex: startedRow.eventIndex, event: startedRow.event };
+    }
+  }
+  const attached = attachSessionStarted(aligned.rows, started, aligned.hasOlder);
+  const hydratedFromIndex = attached.rows.length === 0
+    ? nextEventIndex
+    : attached.hydratedFromIndex;
 
-  // Legacy prefix repair can synthesize missing admissions for orphaned
-  // mirrors. Never pass those generated events to a live writer: resume
-  // from the missing line and keep the source overlays until then.
-  const originals = activeEvents.map(({ event }) => event).filter(isHydratableSessionEvent);
-  const hydrated = repairSessionHydration(originals, row.eveSession);
-  const persisted = new Set(originals);
-  const missing = hydrated.events.find(event => !persisted.has(event));
-  const missingLine = missing?.meta?.position?.line;
-  const eventValues = missingLine == null
-    ? hydrated.events
-    : hydrated.events.filter(event => event.meta.position.line < missingLine);
+  // A synthesized admission is kept when dropping it would blank the tail.
+  // Otherwise resume from the missing line and keep the source overlays.
+  const originals = attached.rows
+    .map(({ event }) => event)
+    .filter(isHydratableSessionEvent);
+  const hydrated = keepVisibleHydration(
+    preferRenderableHydration(originals, row.eveSession),
+    originals,
+  );
+  const eventValues = hydrated.events;
   const visibleIds = new Set(eventValues.flatMap((event) =>
     event.type === "delivery.consumed" ? event.data.history?.map((turn) => turn.id) ?? [] : [],
   ));
@@ -726,10 +767,7 @@ export async function getChatForUser(
     session: row.eveSession
       ? {
           ...row.eveSession,
-          streamIndex: Math.min(
-            hydrated.streamIndex ?? row.eveSession.streamIndex,
-            missingLine ?? row.eveSession.streamIndex,
-          ),
+          streamIndex: hydrated.streamIndex ?? row.eveSession.streamIndex,
         }
       : undefined,
     spokenTurns: row.spokenTurns.filter((turn) => !visibleIds.has(turn.id)),
@@ -737,6 +775,77 @@ export async function getChatForUser(
     title: row.title,
     nextEventIndex,
     hydratedFromIndex,
+    hasOlder: attached.hasOlder,
+  };
+}
+
+/** Previous turn page for a thread. Not a live session prefix. */
+export async function getChatHistoryPageForUser(
+  chatId: string,
+  userId: string,
+  beforeIndex: number,
+): Promise<{
+  readonly events: readonly SessionStreamEvent[];
+  readonly nextBeforeIndex: number | null;
+  readonly hasOlder: boolean;
+} | null> {
+  const [owned] = await db
+    .select({ id: chat.id })
+    .from(chat)
+    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
+    .limit(1);
+  if (!owned || !Number.isSafeInteger(beforeIndex) || beforeIndex <= 0) return owned ? {
+    events: [],
+    nextBeforeIndex: null,
+    hasOlder: false,
+  } : null;
+
+  const fetched = await db
+    .select({
+      event: chatEvent.event,
+      eventIndex: chatEvent.eventIndex,
+    })
+    .from(chatEvent)
+    .where(
+      and(
+        eq(chatEvent.chatId, chatId),
+        gte(chatEvent.eventIndex, 0),
+        lt(chatEvent.eventIndex, beforeIndex),
+      ),
+    )
+    .orderBy(desc(chatEvent.eventIndex))
+    .limit(CHAT_HYDRATE_EVENT_LIMIT);
+  const indexed: IndexedSessionEvent[] = fetched
+    .map((eventRow) => ({
+      eventIndex: eventRow.eventIndex,
+      event: eventRow.event,
+    }))
+    .reverse();
+  const aligned = selectTurnAlignedWindow(indexed, {
+    turnLimit: HYDRATE_TURN_LIMIT,
+    hasRowsBefore: fetched.length === CHAT_HYDRATE_EVENT_LIMIT,
+  });
+  const page = aligned.rows.filter((eventRow) => isHydratableSessionEvent(eventRow.event));
+  const nextBeforeIndex = page[0]?.eventIndex ?? null;
+  let hasOlder = aligned.hasOlder;
+  if (!hasOlder && nextBeforeIndex != null && nextBeforeIndex > 0) {
+    const [earlier] = await db
+      .select({ eventIndex: chatEvent.eventIndex })
+      .from(chatEvent)
+      .where(
+        and(
+          eq(chatEvent.chatId, chatId),
+          gte(chatEvent.eventIndex, 0),
+          lt(chatEvent.eventIndex, nextBeforeIndex),
+        ),
+      )
+      .limit(1);
+    hasOlder = Boolean(earlier);
+  }
+  return {
+    events: page.map((eventRow) => eventRow.event),
+    nextBeforeIndex,
+    hasOlder,
   };
 }
 
