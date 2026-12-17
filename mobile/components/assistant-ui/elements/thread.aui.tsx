@@ -502,15 +502,8 @@ const ThreadScrollToBottom: FC<{ docked?: boolean; live?: boolean }> = ({
       </Pressable>
     </Animated.View>
   );
-  if (!docked) return control;
-  // Give the button its own touchable row above suggestions and mask the
-  // transcript behind the entire dock, including during the button fade.
-  return (
-    <>
-      <View pointerEvents="none" className="absolute inset-0 bg-background" />
-      {control}
-    </>
-  );
+  // Transcript scrolls behind the glass jump button and composer.
+  return control;
 };
 
 export { WaitingActionCard } from "@/components/assistant-ui/elements/waiting-action-card";
@@ -1014,7 +1007,6 @@ export const Thread: FC<ThreadProps> = ({
           {floatsComposer ? (
             <ThreadEdgeFades
               topHeight={48}
-              bottomHeight={Math.max(48, Math.min(composerOverlayHeight, 140))}
               bottomSolidHeight={
                 composerBottomExtra > 0
                   ? composerBottomExtra + homeTabBarBottomPadding(insets.bottom)

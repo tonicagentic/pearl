@@ -10,14 +10,12 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { KeyboardHeightContext } from "@/components/assistant-ui/elements/ios-keyboard-layout.aui";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
-/** Soft top/bottom fades so message overflow dissolves into the chrome. */
+/** Soft top fade so message overflow dissolves into the nav chrome. */
 export function ThreadEdgeFades({
   topHeight,
-  bottomHeight,
   bottomSolidHeight = 0,
 }: {
   readonly topHeight: number;
-  readonly bottomHeight: number;
   /**
    * Solid mask under a transparent bottom tab bar (sits behind ComposerDock
    * so scrolled text never bleeds through tab icons and the composer shadow
@@ -34,25 +32,6 @@ export function ThreadEdgeFades({
       opacity: interpolate(lifted, [0, 80], [1, 0], Extrapolation.CLAMP),
     };
   });
-
-  const fadeContainerStyle = useAnimatedStyle(() => {
-    const lifted = keyboardHeight?.value ?? 0;
-    const offset =
-      bottomSolidHeight > 0
-        ? interpolate(
-            lifted,
-            [0, 80],
-            [bottomSolidHeight, 0],
-            Extrapolation.CLAMP,
-          )
-        : 0;
-    return { bottom: offset };
-  });
-
-  const fadeHeight =
-    bottomSolidHeight > 0
-      ? Math.max(56, bottomHeight - bottomSolidHeight + 16)
-      : bottomHeight;
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -78,22 +57,6 @@ export function ThreadEdgeFades({
             solidMaskStyle,
           ]}
         />
-      ) : null}
-      {fadeHeight > 0 ? (
-        <Animated.View
-          style={[styles.bottom, { height: fadeHeight }, fadeContainerStyle]}
-        >
-          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-            <Defs>
-              <LinearGradient id="threadBottomFade" x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={background} stopOpacity="0" />
-                <Stop offset="0.45" stopColor={background} stopOpacity="0.55" />
-                <Stop offset="1" stopColor={background} stopOpacity="1" />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#threadBottomFade)" />
-          </Svg>
-        </Animated.View>
       ) : null}
     </View>
   );
