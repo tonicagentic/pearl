@@ -77,10 +77,9 @@ export function withPendingAssistant(
     return next;
   }
   const lastSource = source[source.length - 1];
-  const streamReady =
-    streaming
-    && lastSource?.role === "user"
-    && lastSource.metadata?.status === "complete";
+  // A running turn owns the Stop button. Show Thinking even while the user
+  // row is still "submitted" — waiting for "complete" leaves a blank thread.
+  const streamReady = streaming && lastSource?.role === "user";
   const preparingOptimistic =
     awaitingReply && next[next.length - 1]?.role === "user";
   if (!streamReady && !preparingOptimistic) {

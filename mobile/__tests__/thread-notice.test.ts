@@ -1,4 +1,4 @@
-import { classifyThreadNotice } from "../src/chat/thread-notice";
+import { classifyThreadNotice, silentCancelledTurn } from "../src/chat/thread-notice";
 
 describe("classifyThreadNotice", () => {
   const base = {
@@ -89,6 +89,36 @@ describe("classifyThreadNotice", () => {
         replyVisible: true,
       }),
     ).toBeNull();
+  });
+
+  it("explains a cancelled turn that left no reply", () => {
+    expect(
+      classifyThreadNotice({ ...base, silentCancel: true }),
+    ).toEqual({
+      kind: "status",
+      text: "Pearl stopped before it replied.",
+    });
+    expect(
+      classifyThreadNotice({ ...base, silentCancel: true, replyVisible: true }),
+    ).toBeNull();
+    expect(
+      classifyThreadNotice({ ...base, silentCancel: true, sendBlocked: true }),
+    ).toBeNull();
+  });
+
+  it("detects a cancelled turn with no assistant content", () => {
+    expect(silentCancelledTurn({
+      events: [{ type: "turn.settled", data: { turnId: "t1", outcome: "cancelled" } }],
+      messages: [{ role: "user", parts: [{ type: "text" }], metadata: { turnId: "t1" } }],
+    })).toBe(true);
+    expect(silentCancelledTurn({
+      events: [{ type: "turn.settled", data: { turnId: "t1", outcome: "cancelled" } }],
+      messages: [{ role: "assistant", parts: [{ type: "text" }], metadata: { turnId: "t1" } }],
+    })).toBe(false);
+    expect(silentCancelledTurn({
+      events: [{ type: "turn.settled", data: { turnId: "t1", outcome: "completed" } }],
+      messages: [],
+    })).toBe(false);
   });
 
   it("keeps Resend ahead of a preparing send", () => {

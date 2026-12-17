@@ -53,9 +53,15 @@ test("the accepted user turn gets one replaceable working assistant row", () => 
   assert.deepEqual(withPendingAssistant([user, response], [...accepted, { role: "assistant" }], true), [user, response]);
 });
 
-test("no assistant placeholder before acceptance or after a stopped turn", () => {
+test("a running turn shows Thinking before the user row is marked complete", () => {
   const user = { role: "user", content: [] };
-  assert.deepEqual(withPendingAssistant([user], [{ role: "user", metadata: { status: "submitted" } }], true), [user]);
+  const running = withPendingAssistant(
+    [user],
+    [{ role: "user", metadata: { status: "submitted" } }],
+    true,
+  );
+  assert.equal(running.length, 2);
+  assert.deepEqual(running[1], { role: "assistant", content: [], status: { type: "running" } });
   assert.deepEqual(withPendingAssistant([user], [{ role: "user", metadata: { status: "complete" } }], false), [user]);
 });
 

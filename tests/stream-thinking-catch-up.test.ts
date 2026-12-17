@@ -40,6 +40,18 @@ test("catchingUp suppresses tool/progress chrome during resume", () => {
   assert.equal(catchingUp.label, undefined);
 });
 
+test("catchingUp still shows Thinking when a running turn has no content", () => {
+  const state = deriveLiveThinkingState({
+    events: [],
+    parts: [],
+    statusType: "running",
+    catchingUp: true,
+    showPreContentFallback: true,
+  });
+  assert.equal(state.phase, "pre-content");
+  assert.equal(state.label, "Thinking");
+});
+
 test("catchingUp still yields to person-wait when requires-action", () => {
   const state = deriveLiveThinkingState({
     events: [],

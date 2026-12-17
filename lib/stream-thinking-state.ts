@@ -481,12 +481,21 @@ export function deriveLiveThinkingState(
     return { phase: "idle", label: undefined };
   }
 
-  // Catch-up replays historical progress. Keep chrome quiet until live.
+  const turnEvents = currentTurnEvents(events);
+
+  // Catch-up replays historical progress. Keep tool and retry chrome quiet,
+  // but a running turn with nothing on screen still needs a status line.
   if (catchingUp) {
+    if (
+      showPreContentFallback &&
+      !hasVisibleWork(parts) &&
+      latestCallProgressLabel(turnEvents) === undefined &&
+      !hasPendingModelRetry(turnEvents)
+    ) {
+      return { phase: "pre-content", label: DEFAULT_THINKING_LABEL };
+    }
     return { phase: "idle", label: undefined };
   }
-
-  const turnEvents = currentTurnEvents(events);
 
   const open = latestOpenInteraction(turnEvents);
   if (open || personWaitLabel) {

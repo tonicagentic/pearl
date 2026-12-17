@@ -26,6 +26,29 @@ export type ThreadFooterNotice =
   | ThreadErrorNotice
   | ThreadStatusNotice;
 
+export function silentCancelledTurn(input: {
+  readonly events: readonly {
+    readonly type?: string;
+    readonly data?: { readonly outcome?: string; readonly turnId?: string };
+  }[];
+  readonly messages: readonly {
+    readonly role: string;
+    readonly parts: readonly unknown[];
+    readonly metadata?: { readonly turnId?: string };
+  }[];
+}): boolean {
+  const last = input.events.at(-1);
+  if (last?.type !== "turn.settled") return false;
+  if (last.data?.outcome !== "cancelled" || !last.data.turnId) return false;
+  const turnId = last.data.turnId;
+  return !input.messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      message.metadata?.turnId === turnId &&
+      message.parts.length > 0,
+  );
+}
+
 export type ClassifyThreadNoticeInput = {
   readonly offline: boolean;
   readonly connectionError: string | null;
@@ -50,6 +73,11 @@ export type ClassifyThreadNoticeInput = {
   /** Access is already explained next to the composer. Keep draft/save recovery. */
   readonly sendBlocked?: boolean;
   readonly onClearResumed?: () => void;
+  /**
+   * The latest turn settled cancelled and left no assistant content.
+   * Billing owns that explanation when `sendBlocked` is set.
+   */
+  readonly silentCancel?: boolean;
 };
 
 /**
@@ -138,6 +166,13 @@ export function classifyThreadNotice(
 
   if (input.sendPreparing && !input.replyVisible) {
     return { kind: "status", text: "Still sending your last message…" };
+  }
+
+  if (input.silentCancel && !input.replyVisible) {
+    return {
+      kind: "status",
+      text: "Pearl stopped before it replied.",
+    };
   }
 
   if (input.sendError) {

@@ -1,5 +1,5 @@
 import { traceLiveStage } from "@/src/stream-trace";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused, usePathname } from "expo-router";
 import { AppState, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ import { isBillingDenial } from "@/src/chat/paid-action";
 import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { formatEveClientError } from "@/src/chat/eve-error";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
-import { classifyThreadNotice } from "@/src/chat/thread-notice";
+import { classifyThreadNotice, silentCancelledTurn } from "@/src/chat/thread-notice";
 import { deriveTurnRunning } from "@/src/chat/turn-running";
 import { createThreadSnapshotSelector } from "@/src/chat/thread-snapshot";
 import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
@@ -157,20 +157,23 @@ export function ChatScreen({
   const status = snapshot.status;
   const storeError = snapshot.error;
   const events = snapshot.events;
-  // A billing hook can cancel an already accepted turn. Refresh at settlement,
-  // not on each token, and leave ongoing streams alone.
-  const settled = events.at(-1)?.type === "turn.settled";
-  useEffect(() => {
-    if (!focused || offline) return;
-    if (isBillingDenial(storeError)) void refreshGuestGate("denied");
-    else if (settled) void refreshGuestGate();
-  }, [focused, offline, refreshGuestGate, storeError, settled]);
   // Prefer activeTurn(view); message heuristics cover optimistic paint gaps.
   const isRunning = deriveTurnRunning({
     status,
     messages,
     view: snapshot.view,
   });
+  // A billing hook can cancel an already accepted turn. Refresh when the turn
+  // opens and again when it settles, not on each token.
+  const settled = events.at(-1)?.type === "turn.settled";
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (!focused || offline) return;
+    const started = isRunning && !wasRunning.current;
+    wasRunning.current = isRunning;
+    if (isBillingDenial(storeError)) void refreshGuestGate("denied");
+    else if (settled || started) void refreshGuestGate();
+  }, [focused, offline, refreshGuestGate, storeError, settled, isRunning]);
   const hasError = Boolean(storeError);
   const confirmed = localSend ? hasConfirmedSend(events, localSend) : false;
   const awaitingReply = Boolean(
@@ -306,6 +309,7 @@ export function ChatScreen({
     canResend,
     sendPreparing,
     replyVisible: isRunning || awaitingReply,
+    silentCancel: silentCancelledTurn({ events, messages }),
     pendingMessage,
     hasLocalSend: Boolean(localSend),
     hasLoadedHistory,
