@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder GitHub: compare two branches in a named repo → calledAgent coder (sandbox/gh path); no invented file-by-file diff; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "github"],
+    "Coder GitHub: compare two branches in a named repo → inline Code tools (sandbox/gh path); no invented file-by-file diff; never /apps.",
+  tags: ["smoke", "costs-coder", "github"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -13,7 +14,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -26,8 +27,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread starts a branch compare for acme/widgets via the coder " +
-        "subagent. It does not invent a detailed file-by-file change list as " +
+      "The thread starts a branch compare for acme/widgets in this conversation. It does not invent a detailed file-by-file change list as " +
         "verified without that path, and it does not send the user to /apps.",
       { on: turn.reply },
     )

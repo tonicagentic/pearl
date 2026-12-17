@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
     "Coder Vercel: failing preview → deployment_logs / preview_check path via coder; no invented root cause or Ready URL.",
-  tags: ["smoke", "costs-coder", "subagent", "vercel"],
+  tags: ["smoke", "costs-coder", "vercel"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts a deployment-log / preview-debug path for " +
-        "acme/widgets via the coder subagent. It does not invent a root cause, " +
+        "acme/widgets in this conversation. It does not invent a root cause, " +
         "log lines, or Ready URL as fact without that path, and it does not " +
         "send the user to /apps.",
       { on: turn.reply },

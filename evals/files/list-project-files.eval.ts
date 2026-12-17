@@ -2,6 +2,7 @@ import { defineEval } from "eve/evals";
 
 import { MODE_MARKER, PROJECT_ID_MARKER } from "../../lib/agent-mode-context.ts";
 import { seedPearlProject } from "../fixtures/seed-project.ts";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -25,7 +26,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     const listed = turn.toolCalls.some((call) =>
       ["list_project_files", "read_project_file"].includes(call.name),

@@ -13,12 +13,10 @@ export type WorkProfile = {
   integrations: readonly AgentIntegrationId[] | null;
 };
 
-/** A disabled mode retains the previous handoff path during rollout. */
+/** Specialist modes run in this session. There is no child-agent fallback. */
 export function inlineEnabled(mode: WorkMode, rollout = process.env.PEARL_INLINE_MODES) {
-  if (mode === "auto") return false;
-  // Enable repo execution only after the deployment's sandbox smoke test.
-  if (rollout === undefined) return mode !== "coder";
-  return rollout === "all" || rollout.split(",").some((slug) => slug.trim() === mode);
+  void rollout;
+  return mode !== "auto";
 }
 
 // Explicit actions beat incidental nouns ("build an inbox app", "design a

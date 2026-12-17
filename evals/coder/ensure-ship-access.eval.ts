@@ -1,10 +1,11 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
     "Coder contract: before checkout, ensure_ship_access — when GitHub/Vercel grant is missing, surface authorize/manage URLs from the tool; never invent Settings paths or claim the user’s account lacks access generically.",
-  tags: ["smoke", "costs-coder", "subagent"],
+  tags: ["smoke", "costs-coder"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -13,7 +14,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -26,7 +27,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread routes to the coder subagent for someone-else/private-widgets. " +
+      "The thread routes with this conversation's Code tools for someone-else/private-widgets. " +
         "If access is blocked, it surfaces an authorize or manage URL from the " +
         "ship-access path (or says it is checking/waiting on that grant) rather " +
         "than inventing a Settings deep-link or claiming the user’s GitHub " +

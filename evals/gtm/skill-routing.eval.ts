@@ -1,5 +1,5 @@
 import { defineEval } from "eve/evals";
-import { expectInlineReply, requireInline } from "../inline.ts";
+import { expectInlineReply, expectNoChild, requireInline } from "../inline.ts";
 
 const GTM_SKILLS = [
   "gtm",
@@ -31,7 +31,7 @@ export default defineEval({
     for (const skill of GTM_SKILLS) {
       writing.calledSkill(skill, { count: 0 });
     }
-    writing.notCalledTool("list-builder");
+    expectNoChild(writing);
 
     const vague = await t.send(
       "I want to start selling my consulting work but I'm not sure what my " +

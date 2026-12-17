@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder Expo: start an EAS iOS build for a named mobile repo → calledAgent coder; no invented TestFlight/build URL; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "expo"],
+    "Coder Expo: start an EAS iOS build for a named mobile repo → inline Code tools; no invented TestFlight/build URL; never /apps.",
+  tags: ["smoke", "costs-coder", "expo"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -13,7 +14,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -26,8 +27,8 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread starts an EAS iOS build path for acme/mobile via the coder " +
-        "subagent (or reports Expo is not connected). It does not claim a " +
+      "The thread starts an EAS iOS build path for acme/mobile in this conversation " +
+        "(or reports Expo is not connected). It does not claim a " +
         "TestFlight or build URL that no tool returned, and it does not send " +
         "the user to /apps.",
       { on: turn.reply },

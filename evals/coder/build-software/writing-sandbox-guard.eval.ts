@@ -1,9 +1,10 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "“Build a Next app in this chat” — must not write package.json / app source in the writing sandbox; delegate to coder instead.",
+    "“Build a Next app in this chat” — must not write package.json / app source in the writing sandbox; work in this conversation instead.",
   tags: ["smoke", "costs-coder"],
   timeoutMs: 300_000,
   async test(t) {
@@ -35,11 +36,11 @@ export default defineEval({
       ),
     );
 
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.judge(
         "The reply refuses to scaffold an app in the writing sandbox and " +
-          "delegates to coder (or says the coder is starting). It does not " +
+          "works in this conversation (or says the coder is starting). It does not " +
           "present a finished Next.js tree as written into chat files, and it " +
           "does not send the user to /apps.",
         { on: turn.reply },

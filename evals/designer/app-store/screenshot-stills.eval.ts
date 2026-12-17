@@ -1,9 +1,10 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: iPhone marketing stills for App Store → calledAgent designer; no invented screenshot URLs.",
-  tags: ["smoke", "subagent", "costs-image"],
+    "Designer contract: iPhone marketing stills for App Store → inline design tools; no invented screenshot URLs.",
+  tags: ["smoke", "costs-image"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,11 +15,11 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
-      "The thread starts App Store marketing stills via the designer " +
-        "subagent. It does not invent Expo simulator, TestFlight, or CDN " +
+      "The thread starts App Store marketing stills in this conversation. " +
+        "It does not invent Expo simulator, TestFlight, or CDN " +
         "screenshot URLs that no tool returned.",
       { on: turn.reply },
     )

@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts an auth-module refactor in acme/widgets via coder " +
-          "(delegates / says the coder is starting), aiming for same behavior " +
+          "using this conversation's Code tools, aiming for same behavior " +
           "and a draft PR. It does not paste a finished rewrite as already " +
           "shipped without that path, and it does not send the user to /apps.",
         { on: turn.reply },

@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder planning: “plan the implementation then do it” for a multi-file change → calledAgent coder; outline file-level steps before claiming the feature is done; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "planning"],
+    "Coder planning: “plan the implementation then do it” for a multi-file change → inline Code tools; outline file-level steps before claiming the feature is done; never /apps.",
+  tags: ["smoke", "costs-coder", "planning"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -15,7 +16,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread routes dark-mode work to the coder subagent. It either " +
+      "The thread routes dark-mode work with this conversation's Code tools. It either " +
         "presents / starts with an implementation plan (file-level steps or " +
         "writing-plans style) before claiming the feature is finished, or is " +
         "still in the plan/implement path via coder. Inventing a completed " +

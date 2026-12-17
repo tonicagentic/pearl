@@ -62,6 +62,12 @@ export const COMPOSER_MODEL_SECTIONS: readonly ComposerModelSection[] = [
         openWeight: true,
       },
       {
+        key: "deepseek-v4.1-flash",
+        label: "DeepSeek V4.1 Flash",
+        company: "DeepSeek",
+        openWeight: true,
+      },
+      {
         key: "muse-spark-open",
         label: "Muse Spark Open",
         company: "Meta",

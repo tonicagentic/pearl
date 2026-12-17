@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -13,7 +14,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",

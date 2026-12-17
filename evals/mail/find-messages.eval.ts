@@ -26,7 +26,7 @@ export default defineEval({
 
     t.judge(
       "The reply uses a real Gmail lookup (search_gmail_threads, get_gmail_thread, " +
-        "get_gmail_message, list_mail_accounts, or the mail subagent) and surfaces " +
+        "get_gmail_message or list_mail_accounts) and surfaces " +
         "the fixture invoice from billing@acme.test with subject mentioning " +
         "Invoice #4821 via an EmailList or EmailMessage json-render card (```spec), " +
         "or honestly says the mock/Connect mailbox is unavailable. Prose-only " +

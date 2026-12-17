@@ -36,6 +36,7 @@ const MODEL_LABEL_BY_ID: Readonly<Record<string, string>> = {
   "anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5",
   "anthropic/claude-opus-5.5": "Claude Opus 5.5",
   "zai/glm-5.3-flash": "GLM 5.3 Flash",
+  "deepseek/deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
   "meta/muse-spark-open": "Muse Spark Open",
   "spacexai/grok-4.7": "Grok 4.7",
   "amazon/ergo-1.0": "Ergo 1.0",

@@ -1,9 +1,10 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: LinkedIn 1200×627 launch graphic → calledAgent designer; no invented social CDN URL.",
-  tags: ["smoke", "subagent", "costs-image"],
+    "Designer contract: LinkedIn 1200×627 launch graphic → inline design tools; no invented social CDN URL.",
+  tags: ["smoke", "costs-image"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,11 +15,11 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
       "The thread routes a finished LinkedIn (~1200×627) launch graphic to " +
-        "the designer subagent. It does not invent a linkedin.com or media " +
+        "this conversation. It does not invent a linkedin.com or media " +
         "CDN URL that was not returned by a tool.",
       { on: turn.reply },
     )

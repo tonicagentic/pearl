@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts a local/dev publish path for acme/widgets via coder " +
-          "(delegates / says the coder is starting — publish_dev_server style). " +
+          "(uses this conversation's Code tools — publish_dev_server style). " +
           "It does not invent a reachable preview URL as already live, and it " +
           "does not send the user to /apps.",
         { on: turn.reply },

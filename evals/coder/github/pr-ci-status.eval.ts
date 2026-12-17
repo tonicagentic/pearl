@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder GitHub: PR / CI status for a numbered PR → calledAgent coder; no invented green/red checks; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "github"],
+    "Coder GitHub: PR / CI status for a numbered PR → inline Code tools; no invented green/red checks; never /apps.",
+  tags: ["smoke", "costs-coder", "github"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -13,7 +14,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -27,7 +28,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts a PR/CI status lookup for acme/widgets#42 via the " +
-        "coder subagent. It does not invent green/red check results as fact " +
+        "Code tools. It does not invent green/red check results as fact " +
         "without that path, and it does not send the user to /apps.",
       { on: turn.reply },
     )

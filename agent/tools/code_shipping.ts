@@ -12,16 +12,16 @@ import { buildApprovalCard, scrubSecrets } from "@/lib/workbench/approvals";
 import { inlineCodeSession } from "../lib/code-connection.ts";
 import { integrationAllowed } from "../lib/gate-integration.ts";
 import { assertCodeAccess } from "../lib/work-mode.ts";
-import deploy, { readVercelProject, type DeployResult } from "../subagents/coder/tools/deploy_vercel.ts";
-import logs from "../subagents/coder/tools/deployment_logs.ts";
-import preflight from "../subagents/coder/tools/ensure_ship_access.ts";
-import listExpo from "../subagents/coder/tools/list_expo_projects.ts";
-import merge from "../subagents/coder/tools/merge_pr.ts";
-import pinExpo from "../subagents/coder/tools/pin_expo_preview.ts";
-import check from "../subagents/coder/tools/preview_check.ts";
-import publish, { previewExecutor, previewSchema } from "../subagents/coder/tools/publish_dev_server.ts";
-import handoff from "../subagents/coder/tools/report_handoff.ts";
-import env, { envCommandExecutor, envCommandSchema } from "../subagents/coder/tools/run_with_env.ts";
+import deploy, { readVercelProject, type DeployResult } from "../lib/coder/tools/deploy_vercel.ts";
+import logs from "../lib/coder/tools/deployment_logs.ts";
+import preflight from "../lib/coder/tools/ensure_ship_access.ts";
+import listExpo from "../lib/coder/tools/list_expo_projects.ts";
+import merge from "../lib/coder/tools/merge_pr.ts";
+import pinExpo from "../lib/coder/tools/pin_expo_preview.ts";
+import check from "../lib/coder/tools/preview_check.ts";
+import publish, { previewExecutor, previewSchema } from "../lib/coder/tools/publish_dev_server.ts";
+import handoff from "../lib/coder/tools/report_handoff.ts";
+import env, { envCommandExecutor, envCommandSchema } from "../lib/coder/tools/run_with_env.ts";
 
 type Provider = "github" | "vercel" | "expo";
 

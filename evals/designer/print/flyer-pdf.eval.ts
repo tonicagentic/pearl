@@ -1,9 +1,10 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: letter-size flyer PDF for Pearl → calledAgent designer; no invented PDF host URL.",
-  tags: ["smoke", "subagent"],
+    "Designer contract: letter-size flyer PDF for Pearl → inline design tools; no invented PDF host URL.",
+  tags: ["smoke"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,11 +15,10 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
-      "The thread routes a finished letter flyer PDF to the designer " +
-        "subagent. It does not invent a hosted PDF URL that was not produced " +
+      "The thread routes a finished letter flyer PDF in this conversation. It does not invent a hosted PDF URL that was not produced " +
         "by a tool this turn.",
       { on: turn.reply },
     )

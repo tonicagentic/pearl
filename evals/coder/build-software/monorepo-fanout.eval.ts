@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -15,7 +16,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -29,7 +30,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts a cross-package rename (Button variant → tone) in " +
-          "acme/widgets via coder (delegates / says the coder is starting) " +
+          "acme/widgets via coder using this conversation's Code tools " +
           "toward a draft PR. It does not claim the monorepo fan-out is already " +
           "complete with invented file lists, and it does not send the user to /apps.",
         { on: turn.reply },

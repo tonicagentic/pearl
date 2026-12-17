@@ -1,6 +1,6 @@
 /**
  * Pearl built-in specialists shown on Agents (many chats per slug).
- * Slugs match `agent/subagents/<slug>/` folders with a real agent.ts.
+ * Slugs are same-session work modes, not child agents.
  */
 
 import type { AgentIntegrationId } from "@/lib/custom-agents/integrations";

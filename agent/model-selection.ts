@@ -28,6 +28,7 @@ export const CLIENT_MODEL_KEYS = {
   "inkling-2-mini": "thinkingmachines/inkling-2-mini",
   "inkling-2-small": "thinkingmachines/inkling-2-small",
   "glm-5.3-flash": "zai/glm-5.3-flash",
+  "deepseek-v4.1-flash": "deepseek/deepseek-v4.1-flash",
   "muse-spark-open": "meta/muse-spark-open",
   "grok-4.7": "spacexai/grok-4.7",
   "gpt-6.3-astra": "openai/gpt-6.3-astra",

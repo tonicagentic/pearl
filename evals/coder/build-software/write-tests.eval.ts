@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts writing tests for the session helper in " +
-          "acme/widgets via coder (delegates / says the coder is starting). It " +
+          "acme/widgets via coder using this conversation's Code tools. It " +
           "does not claim a full green test suite already exists with invented " +
           "file paths as done, and it does not send the user to /apps.",
         { on: turn.reply },

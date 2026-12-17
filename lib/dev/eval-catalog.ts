@@ -33,37 +33,38 @@ export {
 const EVALS_DIR = path.join(process.cwd(), "evals");
 
 /**
- * Labels for Spec agent switcher. Ids must match `agentIdForSuite`
- * / `agent/subagents/<id>/`.
+ * Labels for Spec agent switcher. Ids match `agentIdForSuite`.
+ * Code, Research, Design, Mail, Updates, and List Builder are inline modes.
+ * Editor and reviewer are still subagents.
  */
 const SUBAGENT_META: Record<string, { label: string; description: string }> = {
   coder: {
     label: "Coder",
     description:
-      "Subagent that implements and ships code in a Vercel Sandbox — gated git, draft PRs, deploys, handoff.",
+      "Inline Code mode — repo edits, draft PRs, deploys, and handoff in this session.",
   },
   designer: {
     label: "Designer",
     description:
-      "Subagent that produces finished visual assets — App Store, social, product shots, print PDFs.",
+      "Inline Design mode — finished visual assets in this session.",
   },
   "list-builder": {
     label: "List Builder",
     description:
-      "Subagent for sales prospecting, market discovery, lead lists, and company research via Exa.",
+      "Inline List Builder mode — prospecting, lead lists, and company research via Exa.",
   },
   updates: {
     label: "Updates",
     description:
-      "Subagent for catch-me-up briefs — news, mail skim, calendar, finance, public X.",
+      "Inline Updates mode — catch-me-up briefs from news, mail, calendar, finance, and public X.",
   },
   mail: {
     label: "Mail",
-    description: "Subagent for email triage and replies.",
+    description: "Inline Mail mode — inbox triage and drafts in this session.",
   },
   researcher: {
     label: "Researcher",
-    description: "Subagent for deep research and sourced briefs.",
+    description: "Inline Research mode — sourced briefs in this session.",
   },
   reviewer: {
     label: "Reviewer",

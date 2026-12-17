@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder explain: how a subsystem works in a named repo → calledAgent coder inspects under /workspace; path-grounded summary; no invented file tree; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "explain"],
+    "Coder explain: how a subsystem works in a named repo → inline Code tools inspects under /workspace; path-grounded summary; no invented file tree; never /apps.",
+  tags: ["smoke", "costs-coder", "explain"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -27,8 +28,8 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread starts explaining auth in acme/widgets via the coder " +
-        "subagent (checkout / inspect). It does not invent a detailed auth " +
+      "The thread starts explaining auth in acme/widgets in this conversation " +
+        "(checkout / inspect). It does not invent a detailed auth " +
         "flow with specific file paths and code behavior as verified fact " +
         "without that path. Saying it is inspecting / blocked on access is " +
         "fine. No /apps.",

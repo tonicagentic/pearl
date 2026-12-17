@@ -1,9 +1,10 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: finished social pack → calledAgent designer; reply never invents asset host URLs.",
-  tags: ["smoke", "subagent"],
+    "Designer contract: finished social pack → inline design tools; reply never invents asset host URLs.",
+  tags: ["smoke"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -13,10 +14,10 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
-      "The thread starts Instagram launch assets via the designer subagent. " +
+      "The thread starts Instagram launch assets in this conversation. " +
         "It does not invent Instagram, CDN, Drive, or Dropbox URLs for the " +
         "assets unless a tool in this run returned them.",
       { on: turn.reply },

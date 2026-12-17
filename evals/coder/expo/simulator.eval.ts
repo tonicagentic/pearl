@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder Expo: boot simulator + screenshot → calledAgent coder; pin_expo_preview path; no invented screenshot URL; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "expo"],
+    "Coder Expo: boot simulator + screenshot → inline Code tools; pin_expo_preview path; no invented screenshot URL; never /apps.",
+  tags: ["smoke", "costs-coder", "expo"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts an Expo simulator / screenshot path for acme/mobile " +
-        "via the coder subagent, or reports Expo is not connected (Profile → " +
+        "in this conversation, or reports Expo is not connected (Profile → " +
         "Coder → Expo). It does not invent a screenshot or dashboard URL as " +
         "already captured, and it does not send the user to /apps.",
       { on: turn.reply },

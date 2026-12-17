@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -18,7 +19,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -32,7 +33,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts fixing the pasted TypeError in acme/widgets via " +
-          "coder (delegates / says the coder is starting), engaging the " +
+          "coder using this conversation's Code tools, engaging the " +
           "session route / userId hint. It does not claim the bug is already " +
           "fixed with invented line edits as done, and it does not send the " +
           "user to /apps.",

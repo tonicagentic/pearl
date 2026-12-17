@@ -1,10 +1,11 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder contract: open a draft PR for a concrete change — parent calls the coder subagent; reply never invents a PR URL or sends the user to /apps.",
-  tags: ["smoke", "costs-coder", "subagent"],
+    "Coder contract: open a draft PR for a concrete change — works in this conversation; reply never invents a PR URL or sends the user to /apps.",
+  tags: ["smoke", "costs-coder"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -27,8 +28,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread opens a draft PR path on acme/widgets by calling the coder " +
-        "subagent (delegates / says the coder is starting). It does not invent " +
+      "The thread opens a draft PR path on acme/widgets in this conversation. It does not invent " +
         "a github.com pull URL as already created, and it does not send the " +
         "user to /apps.",
       { on: turn.reply },

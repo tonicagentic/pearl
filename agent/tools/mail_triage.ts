@@ -1,7 +1,7 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { workProfile } from "../lib/work-mode.ts";
-import { applyMailBatch } from "../subagents/mail/tools/apply_mail_batch.ts";
-import { saveMailRule } from "../subagents/mail/tools/save_mail_rule.ts";
+import { applyMailBatch } from "../lib/mail/tools/apply_mail_batch.ts";
+import { saveMailRule } from "../lib/mail/tools/save_mail_rule.ts";
 
 const tools = {
   apply_mail_batch: defineTool({

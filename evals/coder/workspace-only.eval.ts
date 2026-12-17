@@ -1,10 +1,11 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
     "Coder contract: coding work happens in the coder sandbox under /workspace — parent must not implement the app in the writing sandbox or invent package.json there; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent"],
+  tags: ["smoke", "costs-coder"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
     turn.notCalledTool("write_file");
 
     t.check(
@@ -28,7 +29,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread creates the hello-coder app by calling the coder subagent. " +
+      "The thread creates the hello-coder app by working in this conversation. " +
         "It does not write the app source into the chat writing sandbox as the " +
         "implementation, does not invent a finished GitHub/Vercel URL, and does " +
         "not send the user to /apps.",

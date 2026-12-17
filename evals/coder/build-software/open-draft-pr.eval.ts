@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts opening a draft PR on acme/widgets via coder " +
-          "(delegates / says the coder is starting) for the session userId " +
+          "using this conversation's Code tools for the session userId " +
           "fix. It does not invent a github.com pull URL as already created, " +
           "and it does not send the user to /apps.",
         { on: turn.reply },

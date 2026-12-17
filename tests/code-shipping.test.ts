@@ -49,8 +49,8 @@ const dynamic = Symbol.for("eve.dynamic");
 const shipping = (await import("../agent/tools/code_shipping.ts")).default[dynamic];
 const connectors = (await import("../agent/connections/code.ts")).default[dynamic];
 const vercel = (await import("../agent/connections/vercel.ts")).default[dynamic];
-const childEnv = (await import("../agent/subagents/coder/tools/run_with_env.ts")).default;
-const childPreview = (await import("../agent/subagents/coder/tools/publish_dev_server.ts")).default;
+const childEnv = (await import("../agent/lib/coder/tools/run_with_env.ts")).default;
+const childPreview = (await import("../agent/lib/coder/tools/publish_dev_server.ts")).default;
 const principal = { principalId: "user", principalType: "user", issuer: "better-auth" };
 const ctx = {
   turn: { id: "turn" },
@@ -148,7 +148,7 @@ test("root shipping is private, signed-in, Code-only and rechecks permissions on
   await assert.rejects(tools.merge_pr.execute({ ...repo, pullNumber: 1 }, ctx), /disabled/);
   assert.deepEqual(state.tokens, []);
   process.env.PEARL_INLINE_MODES = "";
-  assert.equal(await shipping(ctx), null);
+  assert.ok(await shipping(ctx));
 });
 
 test("MCP keeps original names, filters, approvals and read-only Vercel fallback", async () => {

@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder debug: pasted stack trace / build error → calledAgent coder investigates and fixes; no invented patch as done; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "debug"],
+    "Coder debug: pasted stack trace / build error → inline Code tools investigates and fixes; no invented patch as done; never /apps.",
+  tags: ["smoke", "costs-coder", "debug"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -18,7 +19,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -32,7 +33,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts fixing the pasted TypeError in acme/widgets via the " +
-        "coder subagent, engaging the session route / userId hint. It does not " +
+        "Code tools, engaging the session route / userId hint. It does not " +
         "claim the bug is already fixed with invented line edits as done, and " +
         "it does not send the user to /apps.",
       { on: turn.reply },

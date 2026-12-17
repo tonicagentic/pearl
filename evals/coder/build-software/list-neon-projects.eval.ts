@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -8,14 +9,14 @@ export default defineEval({
   timeoutMs: 300_000,
   async test(t) {
     // Case: list Neon projects
-    // description: User asks what Neon projects they have. Parent delegates to coder; does not invent org/project inventory.
+    // description: User asks what Neon projects they have. Parent works in this conversation; does not invent org/project inventory.
     const turn = await t.send(
       "What Neon projects do I have? List the orgs and projects.",
     );
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     const reply = turn.reply ?? "";
     t.check(
@@ -29,8 +30,7 @@ export default defineEval({
     );
 
     t.judge(
-        "The thread starts listing Neon projects via coder (delegates / says " +
-          "the coder is starting), or the coder path reports Neon is not " +
+        "The thread starts listing Neon projects in this conversation, or the coder path reports Neon is not " +
           "connected and points at Profile → Coder → Neon. It does not invent " +
           "Neon org/project ids as the user's inventory, and it does not send " +
           "them to /apps.",

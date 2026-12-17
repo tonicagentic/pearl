@@ -14,7 +14,9 @@ import { setPearlLane } from "./lib/lane-state.ts";
 import { turnSignals } from "./lib/lane-tools.ts";
 import { profileLane } from "./lib/work-profile.ts";
 import { resolveWorkProfile } from "./lib/resolve-work-profile.ts";
+import { resolveCoderModel } from "./lib/coder/model-router.ts";
 import {
+  DEFAULT_CLIENT_MODEL_KEY,
   DEFAULT_MODEL,
   DEFAULT_MODEL_REASONING,
   isExplicitAutoSelection,
@@ -220,6 +222,18 @@ function pinnedSelection(
   return selectionWithGateway(model, gatewayPolicyForPinnedModel(model), reasoning);
 }
 
+/**
+ * Code turns use the Code router unless the composer pinned a model other
+ * than the default. The picker sends the default Sol key on ordinary sends.
+ */
+export function usesCoderRouter(messages: ScannedMessageLike): boolean {
+  if (process.env.AGENT_MODEL_OVERRIDE?.trim()) return false;
+  if (isExplicitAutoSelection(messages)) return true;
+  const pinned = readClientModelPreference(messages);
+  if (!pinned) return true;
+  return pinned.key === DEFAULT_CLIENT_MODEL_KEY;
+}
+
 /** Pure routing decision, shared with tests. Only explicit Auto runs Decide. */
 export function pearlRouteForStep(messages: ScannedMessageLike) {
   const override = process.env.AGENT_MODEL_OVERRIDE?.trim();
@@ -246,6 +260,9 @@ export async function resolvePearlModel(ctx: DynamicModelContext) {
   const profile = await resolveWorkProfile(ctx, messages);
   const { lane, selection } = pearlRouteForStep(messages);
   setPearlLane(profile.inline ? profileLane(profile.mode, lane) : lane);
+  if (profile.mode === "coder" && usesCoderRouter(messages)) {
+    return resolveCoderModel(ctx);
+  }
   return selection ?? evaluatePearlAuto(ctx);
 }
 

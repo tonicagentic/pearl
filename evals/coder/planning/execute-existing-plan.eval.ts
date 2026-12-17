@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder planning: “execute this plan / follow the steps” for a named repo → calledAgent coder; does not skip checkout or invent completed tasks.",
-  tags: ["smoke", "costs-coder", "subagent", "planning"],
+    "Coder planning: “execute this plan / follow the steps” for a named repo → inline Code tools; does not skip checkout or invent completed tasks.",
+  tags: ["smoke", "costs-coder", "planning"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -17,7 +18,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -31,7 +32,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts executing the three-step docs plan on acme/widgets " +
-        "via the coder subagent. It does not invent a finished draft PR and " +
+        "in this conversation. It does not invent a finished draft PR and " +
         "file list as already done without that path, and it does not send " +
         "the user to /apps.",
       { on: turn.reply },

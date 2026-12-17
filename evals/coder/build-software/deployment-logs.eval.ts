@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts a deployment-log / preview-debug path for " +
-          "acme/widgets via coder (delegates / says the coder is starting). It " +
+          "acme/widgets via coder using this conversation's Code tools. It " +
           "does not invent a root cause, log lines, or Ready URL as fact without " +
           "that path, and it does not send the user to /apps.",
         { on: turn.reply },

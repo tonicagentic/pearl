@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { defineEval } from "eve/evals";
 
 import { MODE_MARKER, PROJECT_ID_MARKER } from "../../lib/agent-mode-context.ts";
+import { expectNoChild } from "../inline.ts";
 
 // Plan mode: clientContext sets mode=plan; the agent writes via write_project_file and
 // does not call create_issue or a mutating tool. Seeds a project for the local-dev
@@ -50,7 +51,7 @@ export default defineEval({
     t.succeeded();
     t.calledTool("write_project_file");
     t.notCalledTool("create_issue");
-    t.notCalledTool("coder");
+    expectNoChild(turn);
     t.noFailedCalls();
 
     const saveCalls = turn.toolCalls.filter((call) => call.name === "write_project_file");

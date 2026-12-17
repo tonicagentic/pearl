@@ -102,6 +102,12 @@ export type ModelTokenRates = {
 export const LANGUAGE_MODEL_TOKEN_RATES: Readonly<
   Record<string, ModelTokenRates>
 > = {
+  // baseten / fireworks, the US + ZDR endpoints — $0.30 / $1.20 / $0.007 cache read
+  "deepseek/deepseek-v4.1-flash": {
+    inputMicrosPerMillion: 300_000,
+    outputMicrosPerMillion: 1_200_000,
+    cacheReadMicrosPerMillion: 7_000,
+  },
   // recursive lists Flint at $0. The provider has no ZDR agreement.
   "recursive/flint-v1.1": {
     inputMicrosPerMillion: 0,

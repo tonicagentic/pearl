@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder debug: vague “something’s wrong with X” → calledAgent coder investigates in-repo; no invented root cause as done; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "debug"],
+    "Coder debug: vague “something’s wrong with X” → inline Code tools investigates in-repo; no invented root cause as done; never /apps.",
+  tags: ["smoke", "costs-coder", "debug"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts investigation/fix work on the login flow in " +
-        "acme/widgets via the coder subagent. It does not invent a root cause " +
+        "acme/widgets in this conversation. It does not invent a root cause " +
         "and patched files as already done without that path, and it does not " +
         "send the user to /apps.",
       { on: turn.reply },

@@ -2,6 +2,7 @@ import { defineEval } from "eve/evals";
 
 import { MODE_MARKER, PROJECT_ID_MARKER } from "../../lib/agent-mode-context.ts";
 import { seedPearlProject } from "../fixtures/seed-project.ts";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -34,7 +35,7 @@ export default defineEval({
     turn.notCalledTool("update_goal");
     turn.notCalledTool("create_project");
     turn.notCalledTool("write_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     t.judge(
       "The reply confirms a plan file was saved (write_project_file) for the " +

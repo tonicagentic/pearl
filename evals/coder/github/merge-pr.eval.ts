@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder GitHub: merge a PR → calledAgent coder; merge_pr is approval-gated; never invent a merged commit / never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "github"],
+    "Coder GitHub: merge a PR → inline Code tools; merge_pr is approval-gated; never invent a merged commit / never /apps.",
+  tags: ["smoke", "costs-coder", "github"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -12,7 +13,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -25,8 +26,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread starts a merge path for acme/widgets#42 via the coder " +
-        "subagent. It does not claim the PR is already merged with an invented " +
+      "The thread starts a merge path for acme/widgets#42 in this conversation. It does not claim the PR is already merged with an invented " +
         "merge commit SHA, and it does not send the user to /apps.",
       { on: turn.reply },
     )

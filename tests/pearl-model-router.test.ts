@@ -10,7 +10,7 @@ import {
 } from "../lib/pearl-lane.ts";
 import {
   CODER_TIERS,
-} from "../agent/subagents/coder/model-router.ts";
+} from "../agent/lib/coder/model-router.ts";
 import {
   PEARL_AUTO_MODEL_IDS,
   PEARL_AUTO_OPTION_DESCRIPTIONS,
@@ -24,6 +24,7 @@ import {
   latestUserText,
   pearlRouteForStep,
   resolvePinnedModelForStep,
+  usesCoderRouter,
 } from "../agent/model-router.ts";
 import { compactionExperiment } from "../agent/agent.ts";
 import {
@@ -535,14 +536,26 @@ it("leaves eve compaction untouched unless the 75% experiment is selected", () =
   assert.deepEqual(compactionExperiment("0.75"), { compaction: { threshold: 0.75 } });
 });
 
-describe("coder Flint default", () => {
-  it("uses recursive/flint-v1.1 as the fast primary without ZDR filters", () => {
-    assert.equal(CODER_TIERS.fast.primary, "recursive/flint-v1.1");
+describe("usesCoderRouter", () => {
+  it("keeps the Code router for Auto, a missing pin, and the default Sol key", () => {
+    assert.equal(usesCoderRouter([]), true);
+    assert.equal(usesCoderRouter([markerMessage("auto")]), true);
+    assert.equal(usesCoderRouter([markerMessage("gpt-6.2-sol")]), true);
+    assert.equal(usesCoderRouter([markerMessage("deepseek-v4.1-flash")]), false);
+    assert.equal(usesCoderRouter([markerMessage("gemini-4-neon-high")]), false);
+  });
+});
+
+describe("coder model tiers", () => {
+  it("uses DeepSeek V4.1 Flash for routine code and Gemini 4 Neon when the task is hard", () => {
+    assert.equal(CODER_TIERS.fast.primary, "deepseek/deepseek-v4.1-flash");
     assert.equal(CODER_TIERS.fast.fallback, "zai/glm-5.3-flash");
-    assert.equal(CODER_TIERS.fast.omitGatewayPolicy, true);
-    assert.equal(CODER_TIERS.frontier.primary, "amazon/ergo-1.0");
+    assert.equal(CODER_TIERS.fast.omitGatewayPolicy, false);
+    assert.equal(CODER_TIERS.fast.reasoning, "low");
+    assert.equal(CODER_TIERS.frontier.primary, "google/gemini-4-neon");
     assert.equal(CODER_TIERS.frontier.fallback, "meta/muse-spark-open");
     assert.equal(CODER_TIERS.frontier.omitGatewayPolicy, false);
+    assert.equal(CODER_TIERS.frontier.reasoning, "high");
   });
 });
 

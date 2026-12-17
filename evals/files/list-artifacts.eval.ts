@@ -1,4 +1,5 @@
 import { defineEval } from "eve/evals";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -14,7 +15,7 @@ export default defineEval({
     t.succeeded();
     turn.noFailedCalls();
     turn.calledTool("list_artifacts");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     t.judge(
       "The reply lists durable artifacts from list_artifacts (or says there " +

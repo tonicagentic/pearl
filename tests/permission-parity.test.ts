@@ -42,8 +42,7 @@ async function productionTools(): Promise<Set<string>> {
     for (const [, name] of source.matchAll(/^\s+(\w+):\s*defineTool\(/gm)) tools.add(name);
   }
   // Declared subagents are callable as tools named after their folder
-  // (agent/subagents/<name>/) — the editor, reviewer, and researcher surface
-  // as tool calls the same way authored tools do.
+  // (agent/subagents/<name>/). Editor and reviewer are the remaining ones.
   for (const entry of await readdir("agent/subagents", {
     withFileTypes: true,
   })) {

@@ -4,12 +4,11 @@ import type { DynamicModelContext } from "eve/models";
 import { GATEWAY_PROVIDER_OPTIONS } from "../../gateway-policy.ts";
 
 /**
- * Cost↔correctness router for the coder subagent.
+ * Cost↔correctness router for inline Code turns.
  *
- * Mirrors Switchyard's stage/composite idea on AI Gateway:
  * 1. Free heuristics (hard task text, tool/check failures) escalate to frontier.
  * 2. Cold start only: one Decision API call via Gateway when heuristics are
- *    ambiguous; memoized for the child session so later steps do not re-decide.
+ *    ambiguous; memoized for the session so later steps do not re-decide.
  * 3. Never de-escalate mid-task (prompt caches are per model).
  */
 
@@ -17,20 +16,22 @@ export type CoderTier = "fast" | "frontier";
 
 export const CODER_TIERS = {
   fast: {
-    primary: "recursive/flint-v1.1",
+    primary: "deepseek/deepseek-v4.1-flash",
     fallback: "zai/glm-5.3-flash",
-    // Flint's only provider has no ZDR, no-training, or US zone pin.
-    // The filter applies to the fallback too, so this tier omits it.
-    omitGatewayPolicy: true,
+    // Baseten and Fireworks serve DeepSeek with US zone + ZDR, and GLM's
+    // fallback endpoints do too, so the filter applies to both.
+    omitGatewayPolicy: false,
+    reasoning: "low",
     profile:
       "Routine coding for this stack: scaffolding, renames, docs, " +
       "straightforward Next.js and React Native / Expo edits, green-loop " +
       "fixups when the failure is clear.",
   },
   frontier: {
-    primary: "amazon/ergo-1.0",
+    primary: "google/gemini-4-neon",
     fallback: "meta/muse-spark-open",
     omitGatewayPolicy: false,
+    reasoning: "high",
     profile:
       "Hard coding: races, auth, multi-package refactors, unclear bugs, " +
       "architecture, flaky CI, or synthesis across many constraints.",
@@ -196,6 +197,7 @@ function modelForTier(tier: CoderTier) {
     : GATEWAY_PROVIDER_OPTIONS;
   return {
     model: primary,
+    reasoning: CODER_TIERS[tier].reasoning,
     modelOptions: {
       providerOptions: {
         gateway: {
@@ -209,7 +211,7 @@ function modelForTier(tier: CoderTier) {
 }
 
 /**
- * Resolve the coder model for one model call. Precedence:
+ * Resolve the Code model for one model call. Precedence:
  * AGENT_MODEL_OVERRIDE → user coderModelMode override → escalate-from-history → memoized cold-start tier.
  */
 export async function resolveCoderModel(ctx: DynamicModelContext) {

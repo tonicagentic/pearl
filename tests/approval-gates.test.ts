@@ -9,7 +9,7 @@ import { always, never, once } from "eve/tools/approval";
 // fails the unit tier before it can ship.
 
 const AGENT_TOOLS_DIR = "agent/tools";
-const CODER_TOOLS_DIR = "agent/subagents/coder/tools";
+const CODER_TOOLS_DIR = "agent/lib/coder/tools";
 
 /** Minimal ApprovalContext stub: the policies under test only read toolName,
  * toolInput, approvedTools, and session identity; getSandbox/getSkill exist to

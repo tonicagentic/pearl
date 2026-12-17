@@ -1,4 +1,5 @@
 import { defineEval } from "eve/evals";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -15,7 +16,7 @@ export default defineEval({
     t.succeeded();
     turn.noFailedCalls();
     turn.calledTool("write_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
     turn.notCalledTool("create_project");
 
     t.judge(

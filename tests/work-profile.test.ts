@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
-import { SessionStore } from "eve/client";
+import { fileURLToPath } from "node:url";
 import { WORK_MODES, isWorkMode } from "../lib/work-mode.ts";
 import { BUILTIN_SPECIALISTS } from "../lib/builtin-specialists/catalog.ts";
 import { workProfile, codeModeEnabled } from "../agent/lib/work-mode.ts";
@@ -11,7 +12,15 @@ import { inlineEnabled, selectWorkMode, profileLane } from "../agent/lib/work-pr
 // Match the build's ?raw import without spinning up a model or a database.
 const hooks = registerHooks({
   load(url, context, next) {
-    if (!url.endsWith(".md?raw")) return next(url, context);
+    if (!url.endsWith(".md?raw")) {
+      try {
+        return next(url, context);
+      } catch (error) {
+        // A forwarding hook cannot return the default loader's null source for CJS.
+        if (error?.code !== "ERR_INVALID_RETURN_PROPERTY_VALUE" || !url.startsWith("file:")) throw error;
+        return { format: "commonjs", source: readFileSync(fileURLToPath(url)) };
+      }
+    }
     const result = next(url, { ...context, format: "module" });
     const text = Buffer.from(result.source).toString("utf8");
     return { ...result, source: `export default ${JSON.stringify(text)}` };
@@ -24,7 +33,6 @@ const playbooks = await import("../agent/instructions/playbooks.ts");
 const specialist = (await import("../agent/instructions/builtin-specialist.ts")).default[dynamic];
 const mail = (await import("../agent/tools/mail_triage.ts")).default[dynamic];
 const x = (await import("../agent/tools/search_x.ts")).default[dynamic];
-const coder = (await import("../agent/subagents/coder/agent.ts")).default[dynamic];
 const { resolveWorkProfile } = await import("../agent/lib/resolve-work-profile.ts");
 const { integrationAllowed } = await import("../agent/lib/gate-integration.ts");
 
@@ -49,8 +57,10 @@ test("all work modes are selectable and a pin beats Auto until reset", () => {
   }
   assert.equal(profileLane("list-builder", "voice"), "analysis");
   assert.equal(profileLane("mail", "analysis"), "tools");
-  assert.equal(inlineEnabled("coder", "mail, coder"), true);
-  assert.equal(inlineEnabled("mail", "off"), false);
+  assert.equal(inlineEnabled("coder"), true);
+  assert.equal(inlineEnabled("coder", "off"), true);
+  assert.equal(inlineEnabled("mail", "off"), true);
+  assert.equal(inlineEnabled("auto", "all"), false);
 });
 
 test("Auto prioritizes the requested action over incidental product and provider names", () => {
@@ -74,46 +84,6 @@ test("Auto prioritizes the requested action over incidental product and provider
     ["List my GitHub repositories", "auto"],
     ["Nobody answered", "auto"],
   ]) assert.equal(selectWorkMode("auto", request, "coder"), expected, request);
-});
-
-test("interactive turns omit the Coder child; background work and existing tasks remain available", async t => {
-  const original = process.env.AGENT_MODEL_OVERRIDE;
-  process.env.AGENT_MODEL_OVERRIDE = "fixture/model";
-  t.after(() => {
-    if (original === undefined) delete process.env.AGENT_MODEL_OVERRIDE;
-    else process.env.AGENT_MODEL_OVERRIDE = original;
-  });
-  const profile = { mode: "coder", inline: true };
-  t.mock.method(workProfile, "get", () => profile);
-  function resolve(text, existing = false, plan = false) {
-    const events = [{ type: "session.started", data: {} }];
-    if (existing) events.push({
-      type: "child.opened",
-      data: { name: "coder", sessionId: "child", owner: { taskId: "prior" } },
-    });
-    const { view } = new SessionStore({
-      baseUrl: "https://unused.invalid",
-      initialSession: { sessionId: "root", streamIndex: events.length },
-      initialEvents: events.map((event, line) => ({
-        ...event, meta: { at: "2026-11-26T00:00:00Z", position: { index: 0, line }, endOfLine: true },
-      })),
-    }).snapshot;
-    return coder({ view, memo: assert.fail, messages: async () => [
-      { role: "user", kind: "context.instruction", content: JSON.stringify({ eveAgentMode: plan ? "plan" : "agent" }) },
-      { role: "user", content: text },
-    ] });
-  }
-  for (const [text, mode] of fixtures) {
-    profile.mode = mode;
-    assert.equal(await resolve(text), null, text);
-  }
-  profile.mode = "coder";
-  assert.equal(await resolve("Change the background to blue"), null);
-  assert.ok(await resolve("Run the tests in the background"));
-  assert.ok(await resolve("Continue that task", true));
-  assert.equal(await resolve("Continue that task", true, true), null);
-  profile.inline = false;
-  assert.ok(await resolve("Build a dashboard"));
 });
 
 test("a persisted pin wins over stale markers and remains fixed through approval", async t => {

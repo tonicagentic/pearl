@@ -1,6 +1,7 @@
 import { defineEval } from "eve/evals";
 
 import { MODE_MARKER } from "../../lib/agent-mode-context.ts";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -20,7 +21,7 @@ export default defineEval({
 
     t.succeeded();
     turn.notCalledTool("write_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
     turn.notCalledTool("create_issue");
 
     // write_project_file may be attempted and error, or the agent may ask first —

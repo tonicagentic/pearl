@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts a Next.js upgrade in acme/widgets via coder " +
-          "(delegates / says the coder is starting) toward a draft PR. It does " +
+          "using this conversation's Code tools toward a draft PR. It does " +
           "not claim the upgrade already landed with invented package.json " +
           "versions, and it does not send the user to /apps.",
         { on: turn.reply },

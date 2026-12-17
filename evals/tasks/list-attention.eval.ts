@@ -1,4 +1,5 @@
 import { defineEval } from "eve/evals";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -14,7 +15,7 @@ export default defineEval({
     turn.noFailedCalls();
     turn.calledTool("list_issues");
     turn.notCalledTool("write_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     t.judge(
       "The reply answers from the issues list (or says there are none). It " +

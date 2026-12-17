@@ -5,7 +5,7 @@ import { codeConnection, inlineCodeSession } from "../lib/code-connection.ts";
 import { CONNECTION_READONLY_ALLOWLISTS } from "../lib/connection-allowlists.ts";
 import { integrationAllowed } from "../lib/gate-integration.ts";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.ts";
-import { vercelShipConnection } from "../subagents/coder/connections/vercel.ts";
+import { vercelShipConnection } from "../lib/coder/connections/vercel.ts";
 
 // VERCEL_CONNECTOR is the Vercel Connect UID for the hosted Vercel MCP
 // OAuth connector. Create with:

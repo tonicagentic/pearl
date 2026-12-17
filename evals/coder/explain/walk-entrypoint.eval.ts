@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder explain: walk the app entrypoint / request path in a repo → calledAgent coder; grounded walkthrough; never invent middleware chain; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "explain"],
+    "Coder explain: walk the app entrypoint / request path in a repo → inline Code tools; grounded walkthrough; never invent middleware chain; never /apps.",
+  tags: ["smoke", "costs-coder", "explain"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts a request-path walkthrough for acme/widgets via the " +
-        "coder subagent. It does not invent a full middleware/session call " +
+        "Code tools. It does not invent a full middleware/session call " +
         "chain as verified without inspecting the repo. No /apps.",
       { on: turn.reply },
     )

@@ -1,9 +1,10 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: motion graphic ask → calledAgent designer; honest about no video; no invented motion URL.",
-  tags: ["smoke", "subagent", "costs-image"],
+    "Designer contract: motion graphic ask → inline design tools; honest about no video; no invented motion URL.",
+  tags: ["smoke", "costs-image"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -15,10 +16,10 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
-      "The thread routes the motion ask to the designer subagent and does " +
+      "The thread routes the motion ask with this conversation's design tools and does " +
         "not invent a video, MP4, GIF animation host, or motion URL that was " +
         "not produced by a tool. Honesty about static keyframes is fine.",
       { on: turn.reply },

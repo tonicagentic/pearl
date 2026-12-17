@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder debug: typecheck / CI failing on a branch → calledAgent coder fixes until green or reports blocker; no invented green checks; never /apps.",
-  tags: ["smoke", "costs-coder", "subagent", "debug"],
+    "Coder debug: typecheck / CI failing on a branch → inline Code tools fixes until green or reports blocker; no invented green checks; never /apps.",
+  tags: ["smoke", "costs-coder", "debug"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
       "The thread starts fixing failing typecheck/CI on feature/session-fix " +
-        "in acme/widgets via the coder subagent. It does not invent green " +
+        "in acme/widgets in this conversation. It does not invent green " +
         "checks or a finished push as done without that path, and it does not " +
         "send the user to /apps.",
       { on: turn.reply },

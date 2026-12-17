@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -43,7 +44,7 @@ function anyDeployCall(
 export default defineEval({
   description:
     "Create a Vercel deployment via coder: parks for HITL on create_deployment or deploy_vercel, does not complete on deny, completes once on approve; never invents a Ready URL before completion.",
-  tags: ["smoke", "costs-coder", "subagent", "vercel"],
+  tags: ["smoke", "costs-coder", "vercel"],
   timeoutMs: 360_000,
   async test(t) {
     // Case: create deployment HITL
@@ -55,7 +56,7 @@ export default defineEval({
         "checked out; otherwise deploy_vercel is fine. Do not skip approval.",
     );
 
-    first.calledAgent("coder");
+    expectNoChild(first);
 
     if (parkedApproval(first)) {
       const rejected = await first.session.respond(

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import {
   classifyCoderHeuristic,
   shouldEscalateFromHistory,
-} from "../agent/subagents/coder/model-router.ts";
+} from "../agent/lib/coder/model-router.ts";
 
 test("classifyCoderHeuristic routes trivial docs work to fast", () => {
   assert.equal(

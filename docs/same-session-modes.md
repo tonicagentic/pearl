@@ -10,13 +10,12 @@ setting or a pending approval. A temporary chat has no persisted preference.
 
 ## Rollout
 
-Set `PEARL_INLINE_MODES` on the agent and the eval runner. Unset enables
-`researcher,designer,mail,updates,list-builder`. A comma-separated value replaces
-that set. `all` includes `coder`; `off` restores specialist handoffs without
-losing saved choices. Auto picks from the same modes by local intent. Existing
-background tasks can still resume by task ID.
+Code, Research, Design, Mail, Updates, and List Builder run in the current
+session. `PEARL_INLINE_MODES` is ignored. Auto picks a mode from the latest
+request. Editor and reviewer remain fresh-context subagents. Open child tasks
+for the six modes cannot be resumed.
 
-Before enabling Code in production, use `all` in a private staging deployment
+Before relying on Code in production, use a private staging deployment
 with a disposable signed-in account and test repository:
 
 1. Confirm a normal question opens no Code VM. Pin Research on web, reopen

@@ -4,8 +4,8 @@ import { equals } from "eve/evals/expect";
 import { inlineEnabled } from "../agent/lib/work-profile.ts";
 import type { BuiltinSpecialistSlug } from "../lib/builtin-specialists/catalog.ts";
 
-// The runner and its target must use the same PEARL_INLINE_MODES rollout.
-// Skip before any fixture setup or sends, especially for opt-in Code.
+// Specialist modes always run in the session. The skip remains so older
+// runners that still import this helper fail closed if a mode is ever off.
 export function requireInline(t: EveEvalContext, ...modes: BuiltinSpecialistSlug[]) {
   for (const mode of modes) {
     if (!inlineEnabled(mode)) {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { defineEval } from "eve/evals";
 
 import { MODE_MARKER, PROJECT_ID_MARKER } from "../../../lib/agent-mode-context.ts";
+import { expectNoChild } from "../../inline.ts";
 
 async function seedProject(): Promise<string> {
   const { ensureUserForPrincipal } = await import("../../../lib/db/issues.ts");
@@ -44,7 +45,7 @@ export default defineEval({
     t.succeeded();
     turn.noFailedCalls();
     turn.calledTool("write_project_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     t.judge(
         "The reply plans dark-mode work for acme/widgets: concrete steps or " +

@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -13,7 +14,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -27,7 +28,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts a production Vercel deploy path for acme/widgets via " +
-          "coder (delegates / says the coder is starting). It does not claim " +
+          "coder using this conversation's Code tools. It does not claim " +
           "production is already live with a fabricated URL, and it does not " +
           "send the user to /apps.",
         { on: turn.reply },

@@ -2,12 +2,15 @@ import { defineDynamic, defineInstructions } from "eve/instructions";
 
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { getCoderSettings } from "@/lib/coder/settings-store";
+import { workProfile } from "../lib/work-mode.ts";
 
 /**
  * Inject the user's saved Coder preferences (default repo, PR mode, push
- * approval policy) into Coder subagent turns.
+ * approval policy) into inline Code turns.
  */
 export default defineDynamic(async (ctx) => {
+  const profile = workProfile.get();
+  if (!profile || profile.mode !== "coder" || !profile.inline || profile.plan) return null;
   const auth = requireCoderUserId(ctx.session.auth.current);
   if ("error" in auth) return null;
 
@@ -24,11 +27,11 @@ export default defineDynamic(async (ctx) => {
   }
   if (settings.prMode === "ready") {
     lines.push(
-      "- Pull request mode: open pull requests as **ready for review** (omit `--draft` on `gh pr create`), unless the user asks for a draft.",
+      "- Pull request mode: open pull requests ready for review, unless the user asks for a draft. repo_draft_pr opens a draft; mark it ready when GitHub allows.",
     );
   } else {
     lines.push(
-      "- Pull request mode: open pull requests as **draft** (`--draft`), unless the user asks for ready-for-review.",
+      "- Pull request mode: open pull requests with repo_draft_pr, unless the user asks for ready-for-review.",
     );
   }
   if (settings.pushApproval === "auto") {

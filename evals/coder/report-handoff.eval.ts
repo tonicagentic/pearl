@@ -1,10 +1,11 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
     "Coder contract: after a ship task, report_handoff carries the structured receipt (summary, repo, draft PR, files, preview) — parent must call coder; reply should not invent a finished handoff without that path.",
-  tags: ["smoke", "costs-coder", "subagent"],
+  tags: ["smoke", "costs-coder"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -27,7 +28,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread starts the README/license change via the coder subagent. " +
+      "The thread starts the README/license change in this conversation. " +
         "It either is still working through coder or summarizes a handoff-style " +
         "receipt (repo, draft PR, files changed) from tool output — inventing a " +
         "completed PR URL and file list with no coder path fails. No /apps.",

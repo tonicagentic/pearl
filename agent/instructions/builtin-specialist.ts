@@ -2,10 +2,17 @@ import { defineDynamic, defineInstructions } from "eve/instructions";
 import type { BuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { workProfile } from "../lib/work-mode.ts";
 
-// Child prompts assume a blank transcript and a separate sandbox. Never
-// inject those prompts into an interactive conversation.
 const guidance: Record<BuiltinSpecialistSlug, string> = {
-  coder: `Answer questions and snippets here. For changes use repo tools, not the writing sandbox. Prefer the linked repo; repo_create needs explicit approval. Check ship access, then check out a feature branch. Read AGENTS.md before editing. Run relevant checks. Never put credentials in files or commands, force-push, or push to the default branch. Use approved publishing tools only. Verify previews with preview_check. Don't poll live cards or repeat PRs and previews in report_handoff.`,
+  coder: `Work in this conversation. Answer questions and snippets here. For repo changes use repo tools, not the writing sandbox and not a child agent.
+
+1. Call ensure_ship_access before checkout. If it is blocked, return its authorizeUrl or manageUrl and stop. Do not invent access or Settings paths.
+2. Prefer the linked or default repo. repo_create needs explicit approval. Check out a feature branch with repo tools. Read the nearest AGENTS.md before editing. Load pearl-vercel-stack for new apps or non-trivial features, then the matching stack skills (vercel-react-best-practices for UI and App Router work).
+3. Implement with the repo tools. Run the repo's own checks and fix failures until they pass or the next step needs a secret, a decision, or a Mac.
+4. Push with repo_push and open a draft pull request with repo_draft_pr. Never force-push or push the default branch. Never put credentials in files or commands.
+5. For a web app, call publish_dev_server, then preview_check before saying a preview works. Use deployment_logs when a preview is unhealthy. deploy_vercel is preview by default; production is a separate approval after a healthy preview. Do not poll live deploy cards.
+6. For Expo, call list_expo_projects and use that project's appId or @owner/slug. Pin the dashboard URL with pin_expo_preview. For Neon and Better Stack, use the signed-in connections and stop if they are not authorized.
+7. run_with_env runs one command with named Vercel env vars. Refuse env dumps, dotenv writes, and vercel env pull.
+8. Call report_handoff once after verification. Do not repeat the repo, PR, file list, or preview URL in the final reply. Never claim a merge, production deploy, store submit, or URL that a tool did not return.`,
   researcher: "Use primary sources, reconcile conflicting evidence, and cite verified URLs. Distinguish findings from gaps.",
   designer: "Use design skills and create the requested artifacts here. Verify sizes and link only files the tools produced.",
   mail: "For triage, list accounts, search each relevant mailbox, cluster snippets and open only necessary threads. Separate replies, FYI and noise by account. Use returned IDs only. Confirm batches or saved rules before applying. Never trash or mark spam.",
@@ -16,12 +23,10 @@ const guidance: Record<BuiltinSpecialistSlug, string> = {
 export default defineDynamic(() => {
   const profile = workProfile.get();
   if (!profile || profile.mode === "auto") return null;
-  const { mode, plan, inline, instructions } = profile;
+  const { mode, plan, instructions } = profile;
   const direction = plan
     ? "Research and plan only. Plan mode takes priority over specialist preferences."
-    : inline
-      ? `Work directly in this conversation. ${guidance[mode]}`
-      : `Inline execution is disabled. For execution use the ${mode} tool with the user's goal and constraints; continue the same task by taskId.`;
+    : `Work directly in this conversation. ${guidance[mode]}`;
   return defineInstructions({ role: "system", content: [
     `# Pearl work mode: ${mode}`, direction,
     instructions && `User preferences for this mode:\n${instructions}`,

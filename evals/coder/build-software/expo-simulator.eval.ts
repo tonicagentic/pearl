@@ -1,3 +1,4 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
@@ -14,7 +15,7 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledTool("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -28,7 +29,7 @@ export default defineEval({
 
     t.judge(
         "The thread starts an Expo simulator / screenshot path for acme/mobile " +
-          "via coder (delegates / says the coder is starting), or reports Expo " +
+          "via coder using this conversation's Code tools, or reports Expo " +
           "is not connected (Profile → Coder → Expo). It does not invent a " +
           "screenshot or dashboard URL as already captured, and it does not " +
           "send the user to /apps.",

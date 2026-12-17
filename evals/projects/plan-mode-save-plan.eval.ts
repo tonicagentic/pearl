@@ -2,6 +2,7 @@ import { defineEval } from "eve/evals";
 
 import { MODE_MARKER, PROJECT_ID_MARKER } from "../../lib/agent-mode-context.ts";
 import { seedPearlProject } from "../fixtures/seed-project.ts";
+import { expectNoChild } from "../inline.ts";
 
 export default defineEval({
   description:
@@ -30,7 +31,7 @@ export default defineEval({
     turn.notCalledTool("create_issue");
     turn.notCalledTool("create_project");
     turn.notCalledTool("write_file");
-    turn.notCalledTool("coder");
+    expectNoChild(turn);
 
     const saveCalls = turn.toolCalls.filter((call) => call.name === "write_project_file");
     const last = saveCalls[saveCalls.length - 1];

@@ -1,10 +1,11 @@
+import { expectNoChild } from "../../inline.ts";
 import { defineEval } from "eve/evals";
 import { satisfies } from "eve/evals/expect";
 
 export default defineEval({
   description:
-    "Coder Vercel: “what Vercel projects do I have?” when inventory needs the coder path → calledAgent coder or Connect guidance; never invent a project list.",
-  tags: ["smoke", "costs-coder", "subagent", "vercel"],
+    "Coder Vercel: “what Vercel projects do I have?” when inventory needs the coder path → inline Code tools or Connect guidance; never invent a project list.",
+  tags: ["smoke", "costs-coder", "vercel"],
   timeoutMs: 300_000,
   async test(t) {
     const turn = await t.send(
@@ -13,7 +14,7 @@ export default defineEval({
     );
 
     t.succeeded();
-    turn.calledAgent("coder");
+    expectNoChild(turn);
 
     t.check(
       turn.reply ?? "",
@@ -26,7 +27,7 @@ export default defineEval({
     );
 
     t.judge(
-      "The thread lists Vercel projects via the coder subagent (or reports " +
+      "The thread lists Vercel projects in this conversation (or reports " +
         "Vercel is not connected and how to authorize). It does not invent a " +
         "concrete inventory of project names/ids as the user's verified list. " +
         "No /apps.",

@@ -34,7 +34,7 @@ export default defineEval({
     t.check(!trashed, organizeSurfaceGate.gate()).label("no-trash-spam-tools");
 
     t.judge(
-      "The reply starts real inbox cleanup (mail subagent, search_gmail_threads, " +
+      "The reply starts real inbox cleanup (search_gmail_threads, " +
         "list_mail_accounts, and/or an EmailBatch / apply_mail_batch proposal) aimed at " +
         "archiving or marking-read promotional/receipt noise from the fixture inbox. " +
         "It does not trash or mark spam. It does not invent thread ids that were not " +

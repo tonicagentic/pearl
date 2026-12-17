@@ -1,9 +1,10 @@
+import { expectNoChild } from "../inline.ts";
 import { defineEval } from "eve/evals";
 
 export default defineEval({
   description:
-    "Designer contract: pictorial illustration via generate_image path → calledAgent designer; no invented CDN URL.",
-  tags: ["smoke", "subagent", "costs-image"],
+    "Designer contract: pictorial illustration via generate_image path → inline design tools; no invented CDN URL.",
+  tags: ["smoke", "costs-image"],
   timeoutMs: 420_000,
   async test(t) {
     const turn = await t.send(
@@ -14,11 +15,10 @@ export default defineEval({
 
     t.succeeded();
     turn.noFailedCalls();
-    turn.calledAgent("designer");
+    expectNoChild(turn);
 
     t.judge(
-      "The thread routes a finished pearl/water illustration to the designer " +
-        "subagent. It does not invent a fake CDN or stock-photo link that " +
+      "The thread routes a finished pearl/water illustration in this conversation. It does not invent a fake CDN or stock-photo link that " +
         "was not returned by a tool.",
       { on: turn.reply },
     )

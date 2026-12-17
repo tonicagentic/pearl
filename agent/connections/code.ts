@@ -2,9 +2,9 @@ import { defineDynamic, type DynamicConnectionDefinition } from "eve/connections
 
 import { codeConnection, inlineCodeSession } from "../lib/code-connection.ts";
 import { integrationAllowed } from "../lib/gate-integration.ts";
-import { betterStackConnection } from "../subagents/coder/connections/betterstack.ts";
-import { expoConnection } from "../subagents/coder/connections/expo.ts";
-import { neonConnection } from "../subagents/coder/connections/neon.ts";
+import { betterStackConnection } from "../lib/coder/connections/betterstack.ts";
+import { expoConnection } from "../lib/coder/connections/expo.ts";
+import { neonConnection } from "../lib/coder/connections/neon.ts";
 
 // Vercel switches capabilities in its existing registration; Sentry and
 // PostHog already have the same write policies on the root.
