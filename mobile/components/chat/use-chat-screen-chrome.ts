@@ -1,23 +1,22 @@
 import {
-  createElement,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type Dispatch,
-  type ReactElement,
   type RefObject,
   type SetStateAction,
 } from "react";
-import { Alert, Platform, type ImageSourcePropType } from "react-native";
+import { Platform, type ImageSourcePropType } from "react-native";
 import { router, useNavigation } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import { type BottomSheetModal as BottomSheetModalRef } from "@expo/ui/community/bottom-sheet";
 import {
   ComputerIcon,
   DrawerMenuIcon,
+  MoreHorizontalIcon,
   NewChatIcon,
 } from "@/components/ui/icons";
 
@@ -27,10 +26,9 @@ import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { type ScreenChromeAction } from "@/components/navigation/screen-chrome";
 import {
-  PEARL_IDENTITY_ACCENT,
-  PEARL_MARK_HEIGHT_RATIO,
-  ThreadIdentityMenu,
-} from "@/components/chat/thread-identity-menu";
+  getEphemeralMode,
+  subscribeEphemeralMode,
+} from "@/src/ephemeral-mode";
 import { getAgentMode } from "@/src/agent-mode";
 import {
   drawerProjectHref,
@@ -40,7 +38,6 @@ import {
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import { chatChromeActionVisibility } from "@/src/chat/chat-presentation";
 import { useWorkspace } from "@/src/workspace-context";
-import { useChatList } from "@/src/chat-context";
 import type { ActiveChatContextValue } from "@/src/chat-context";
 
 // The iOS toolbar tints the 24pt Computer master as a native template image.
@@ -56,7 +53,6 @@ export type UseChatScreenChromeInput = {
   readonly activeChatId: ActiveChatContextValue["activeChatId"];
   readonly activeTitle?: string;
   readonly activeProjectId: ActiveChatContextValue["activeProjectId"];
-  readonly setActiveProjectId: ActiveChatContextValue["setActiveProjectId"];
   readonly newChatEntry: ActiveChatContextValue["newChatEntry"];
   readonly newChat: ActiveChatContextValue["newChat"];
 };
@@ -86,7 +82,9 @@ export type UseChatScreenChromeResult = {
   /** Plan mode needs a project: resolves immediately or opens the picker. */
   readonly ensureProjectForPlanMode: () => Promise<string | null>;
   // Chrome
-  readonly titleSlot: ReactElement;
+  readonly title: string;
+  readonly detailsOpen: boolean;
+  readonly setDetailsOpen: Dispatch<SetStateAction<boolean>>;
   readonly chromeActions: readonly ScreenChromeAction[];
   readonly leaveToReturnProject: () => void;
 };
@@ -101,11 +99,9 @@ export function useChatScreenChrome({
   activeChatId,
   activeTitle,
   activeProjectId,
-  setActiveProjectId,
   newChatEntry,
   newChat,
 }: UseChatScreenChromeInput): UseChatScreenChromeResult {
-  const { deleteChat, setChatProject } = useChatList();
   const { setChatId, tabs, preferDetail, canvasOpen, openFile } =
     useWorkspace();
   const [computerOpen, setComputerOpen] = useState(false);
@@ -251,45 +247,7 @@ export function useChatScreenChrome({
   } | null>(null);
   const [costOpen, setCostOpen] = useState(false);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-
-  const [projectLabel, setProjectLabel] = useState<string | null>(null);
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    if (!activeProjectId) {
-      setProjectLabel(null);
-      return;
-    }
-    let cancelled = false;
-    void Promise.all([
-      import("@/src/projects-client"),
-      import("@/src/query-client"),
-    ])
-      .then(([{ fetchProjects }, { DOMAIN_LIST_STALE_MS, queryKeys }]) =>
-        queryClient.ensureQueryData({
-          queryKey: queryKeys.projects,
-          queryFn: fetchProjects,
-          staleTime: DOMAIN_LIST_STALE_MS,
-        }),
-      )
-      .then((projects) => {
-        if (cancelled) return;
-        setProjectLabel(
-          projects.find((project) => project.id === activeProjectId)?.name ??
-            "Project",
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setProjectLabel("Project");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProjectId, queryClient]);
-
-  const openProjectPicker = useCallback(() => {
-    setProjectPickerOpen(true);
-  }, []);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const ensureProjectForPlanMode = useCallback(async (): Promise<string | null> => {
     if (getAgentMode() !== "plan") return activeProjectId;
@@ -299,45 +257,6 @@ export function useChatScreenChrome({
       setProjectPickerOpen(true);
     });
   }, [activeProjectId]);
-
-  const openCost = useCallback(() => {
-    dismissKeyboard();
-    setCostOpen(true);
-  }, []);
-
-  const performDelete = useCallback(() => {
-    if (!activeChatId) return;
-    void deleteChat(activeChatId)
-      .then(() => {
-        void queryClient.invalidateQueries({ queryKey: ["jobs"] });
-      })
-      .catch(() => {
-        Alert.alert("Could not delete", "Check your connection and try again.");
-      });
-  }, [activeChatId, deleteChat, queryClient]);
-
-  const confirmDelete = useCallback(() => {
-    if (!activeChatId) return;
-    Alert.alert(
-      "Delete thread?",
-      "This cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: performDelete,
-        },
-      ],
-    );
-  }, [activeChatId, performDelete]);
-
-  const clearProject = useCallback(() => {
-    setActiveProjectId(null);
-    if (activeChatId) {
-      void setChatProject(activeChatId, null).catch(() => {});
-    }
-  }, [activeChatId, setActiveProjectId, setChatProject]);
 
   const drawer = usePearlDrawerOptional();
   const historyOpen = drawer?.open ?? false;
@@ -383,43 +302,18 @@ export function useChatScreenChrome({
     }
     router.navigate("/history");
   }, [drawer]);
-  const projectAsTitle = Boolean(activeProjectId) && Boolean(projectLabel);
-  const displayTitle =
-    projectAsTitle && projectLabel
-      ? projectLabel
-      : activeTitle && activeTitle !== "New chat"
-        ? activeTitle
-        : "Pearl";
-
-  const titleSlot = useMemo(
-    () =>
-      createElement(ThreadIdentityMenu, {
-        name: displayTitle,
-        accent: PEARL_IDENTITY_ACCENT,
-        heightRatio: PEARL_MARK_HEIGHT_RATIO,
-        projectAsTitle,
-        projectLabel,
-        hasProject: Boolean(activeProjectId),
-        canManageThread: Boolean(activeChatId),
-        showAgentSettings: false,
-        onAddOrChangeProject: openProjectPicker,
-        onRemoveProject: clearProject,
-        onViewCost: openCost,
-        onDelete: confirmDelete,
-        allowAgentSwitch: false,
-      }),
-    [
-      activeChatId,
-      activeProjectId,
-      clearProject,
-      confirmDelete,
-      displayTitle,
-      openCost,
-      openProjectPicker,
-      projectAsTitle,
-      projectLabel,
-    ],
+  const ephemeral = useSyncExternalStore(
+    subscribeEphemeralMode,
+    getEphemeralMode,
+    getEphemeralMode,
   );
+  const title = ephemeral
+    ? "Temporary chat"
+    : activeTitle?.trim() || "New chat";
+  const openThreadDetails = useCallback(() => {
+    dismissKeyboard();
+    setDetailsOpen(true);
+  }, []);
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     const { hideHistory, hideNewChat, hideComputer, hideComputerSpacer } =
       chatChromeActionVisibility({
@@ -458,6 +352,13 @@ export function useChatScreenChrome({
         selected: computerOpen,
         hidden: hideComputer,
       },
+      {
+        label: "Thread details",
+        systemImage: "ellipsis",
+        icon: MoreHorizontalIcon,
+        onPress: openThreadDetails,
+        hidden: !activeChatId,
+      },
     ];
   }, [
     activeChatId,
@@ -467,6 +368,7 @@ export function useChatScreenChrome({
     isJob,
     openCompose,
     openHistory,
+    openThreadDetails,
     returnProjectId,
     toggleComputer,
   ]);
@@ -485,7 +387,9 @@ export function useChatScreenChrome({
     setProjectPickerOpen,
     projectPickWaiter,
     ensureProjectForPlanMode,
-    titleSlot,
+    title,
+    detailsOpen,
+    setDetailsOpen,
     chromeActions,
     leaveToReturnProject,
   };

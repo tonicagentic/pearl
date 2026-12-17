@@ -89,7 +89,7 @@ it("removes covered tabs from touch and accessibility until fully closed", async
   expect(bar().props.accessibilityElementsHidden).toBe(false);
   await fireEvent.press(screen.getByLabelText("New chat"));
   expect(Haptics.selectionAsync).not.toHaveBeenCalled();
-  await fireEvent.press(screen.getByLabelText("Jobs"));
+  await fireEvent.press(screen.getByLabelText("Projects"));
   expect(select).toHaveBeenLastCalledWith("jobs");
   expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
 });

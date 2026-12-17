@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
-import { JobsHubBody } from "@/components/jobs/jobs-hub-body";
+import { ProjectsSessionsHub } from "@/components/projects/projects-sessions-hub";
 import {
   HOME_TAB_BAR_FADE,
   homeTabBarHeight,
@@ -12,7 +12,7 @@ import { overviewGoalHref } from "@/src/overview-ui";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /**
- * Jobs or Goals on the empty home, under the nav and above the tab bar.
+ * Projects or Goals on the empty home, under the nav and above the tab bar.
  */
 export function HomeOverviewHub({
   page,
@@ -33,7 +33,10 @@ export function HomeOverviewHub({
   return (
     <View style={{ flex: 1, paddingTop: top }}>
       {page === "jobs" ? (
-        <JobsHubBody contentBottom={bottom} onStartNewJob={onStartNewJob} />
+        <ProjectsSessionsHub
+          contentBottom={bottom}
+          onStartNewJob={onStartNewJob}
+        />
       ) : (
         <GoalsHubBody
           scrollable

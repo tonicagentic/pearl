@@ -8,7 +8,7 @@ export type HomeOverviewPageDef = {
 /** Ordered home overview destinations (matches bottom tab order). */
 export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
   { key: "chat", label: "Home" },
-  { key: "jobs", label: "Jobs" },
+  { key: "jobs", label: "Projects" },
   { key: "goals", label: "Goals" },
   { key: "more", label: "More" },
 ];

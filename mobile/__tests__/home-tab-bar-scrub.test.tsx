@@ -136,7 +136,7 @@ describe("home tab bar tap, hold-preview, and drag-scrub", () => {
     await render(<HomeTabBar onSelectTab={onSelect} />);
     await layoutRow(393);
 
-    await fireEvent.press(screen.getByLabelText("Jobs"));
+    await fireEvent.press(screen.getByLabelText("Projects"));
 
     expect(onSelect).toHaveBeenCalledWith("jobs");
     expect(getTabScrubState()).toEqual({
@@ -168,7 +168,7 @@ describe("home tab bar tap, hold-preview, and drag-scrub", () => {
       lastHoveredPage: "jobs",
       onCommittedPage: false,
     });
-    expect(screen.getByText("Jobs")).toBeTruthy();
+    expect(screen.getByText("Projects")).toBeTruthy();
     expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
 
     // Drag across to Goals

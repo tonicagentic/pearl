@@ -43,6 +43,7 @@ import {
   previewCopyForJob,
   type JobsListActionHandlers,
   type JobsListProps,
+  type JobsListSection,
 } from "@/components/jobs/jobs-list-types";
 import {
   CHAT_PRESENCE_AMBER,
@@ -72,6 +73,8 @@ const FULL_ROW_HIT = [
 /** Native iOS SwiftUI List for Jobs: status dots, pull-to-refresh, swipe-to-archive, swipe-to-link project. */
 export function JobsList({
   jobs,
+  sections,
+  showProjectChip = true,
   projectNames,
   contentBottom,
   hasNextPage,
@@ -103,30 +106,20 @@ export function JobsList({
     <View style={{ flex: 1, backgroundColor: pageBackground }}>
       <Host style={{ flex: 1, backgroundColor: pageBackground }}>
         <List modifiers={listModifiers}>
+          {(sections ?? [{ id: "jobs", jobs }]).map((section) => (
+            <JobSection
+              key={section.id}
+              section={section}
+              pageBackground={pageBackground}
+              mutedColor={mutedColor}
+              primaryColor={primaryColor}
+              projectNames={projectNames}
+              showProjectChip={showProjectChip}
+              onOpenJob={onOpenJob}
+              actions={actions}
+            />
+          ))}
           <Section>
-            <List.ForEach
-              data={jobs}
-              keyExtractor={(job) => job.id}
-              estimatedItemSize={72}
-              recycling={false}
-            >
-              {({ item: job }) => (
-                <JobRow
-                  job={job}
-                  pageBackground={pageBackground}
-                  mutedColor={mutedColor}
-                  primaryColor={primaryColor}
-                  projectName={
-                    job.projectId
-                      ? (projectNames.get(job.projectId) ?? "Project")
-                      : null
-                  }
-                  onOpen={() => onOpenJob(job)}
-                  actions={actions}
-                />
-              )}
-            </List.ForEach>
-
             {hasNextPage ? (
               <Button
                 label={isFetchingNextPage ? "Loading…" : "Load more"}
@@ -171,6 +164,54 @@ export function JobsList({
       </Host>
     </View>
   );
+}
+
+function JobSection({
+  section,
+  pageBackground,
+  mutedColor,
+  primaryColor,
+  projectNames,
+  showProjectChip,
+  onOpenJob,
+  actions,
+}: {
+  readonly section: JobsListSection;
+  readonly pageBackground: string;
+  readonly mutedColor: string;
+  readonly primaryColor: string;
+  readonly projectNames: ReadonlyMap<string, string>;
+  readonly showProjectChip: boolean;
+  readonly onOpenJob: (job: ChatListItem) => void;
+  readonly actions: JobsListActionHandlers;
+}) {
+  if (section.jobs.length === 0) return null;
+  const rows = (
+    <List.ForEach
+      data={section.jobs}
+      keyExtractor={(job) => job.id}
+      estimatedItemSize={72}
+      recycling={false}
+    >
+      {({ item: job }) => (
+        <JobRow
+          job={job}
+          pageBackground={pageBackground}
+          mutedColor={mutedColor}
+          primaryColor={primaryColor}
+          projectName={
+            showProjectChip && job.projectId
+              ? (projectNames.get(job.projectId) ?? "Project")
+              : null
+          }
+          onOpen={() => onOpenJob(job)}
+          actions={actions}
+        />
+      )}
+    </List.ForEach>
+  );
+  if (!section.title) return <Section>{rows}</Section>;
+  return <Section title={section.title}>{rows}</Section>;
 }
 
 function JobRow({

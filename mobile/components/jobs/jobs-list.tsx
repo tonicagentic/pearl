@@ -13,7 +13,9 @@ import {
   formatJobTimestamp,
   previewCopyForJob,
   type JobsListProps,
+  type JobsListSection,
 } from "@/components/jobs/jobs-list-types";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { PlatformSheet } from "@/components/ui/platform-sheet";
@@ -37,9 +39,39 @@ function presenceDotClass(item: ChatListItem): string | null {
   }
 }
 
+type ListRow =
+  | {
+      readonly kind: "header";
+      readonly id: string;
+      readonly title: string;
+      readonly icon?: "folder";
+    }
+  | { readonly kind: "job"; readonly job: ChatListItem };
+
+function rowsForSections(sections: readonly JobsListSection[]): readonly ListRow[] {
+  const rows: ListRow[] = [];
+  for (const section of sections) {
+    if (section.jobs.length === 0) continue;
+    if (section.title) {
+      rows.push({
+        kind: "header",
+        id: `header:${section.id}`,
+        title: section.title,
+        icon: section.icon,
+      });
+    }
+    for (const job of section.jobs) {
+      rows.push({ kind: "job", job });
+    }
+  }
+  return rows;
+}
+
 /** Android / web fallback Jobs list (iOS uses native SwiftUI `jobs-list.ios.tsx`). */
 export function JobsList({
   jobs,
+  sections,
+  showProjectChip = true,
   projectNames,
   contentBottom,
   hasNextPage,
@@ -63,6 +95,9 @@ export function JobsList({
     openActionMenu(null);
     if (selected) action(selected);
   };
+  const rows: readonly ListRow[] = sections
+    ? rowsForSections(sections)
+    : jobs.map((job) => ({ kind: "job", job }));
 
   return (
     <>
@@ -86,8 +121,8 @@ export function JobsList({
       </View>
     </PlatformSheet>
     <FlatList
-      data={jobs}
-      keyExtractor={(item) => item.id}
+      data={rows}
+      keyExtractor={(item) => (item.kind === "header" ? item.id : item.job.id)}
       contentContainerStyle={{
         paddingBottom: contentBottom,
       }}
@@ -106,15 +141,17 @@ export function JobsList({
           onLoadMore();
         }
       }}
-      ItemSeparatorComponent={() => (
-        <View
-          className="bg-border/60"
-          style={{
-            height: StyleSheet.hairlineWidth,
-            marginLeft: 32,
-          }}
-        />
-      )}
+      ItemSeparatorComponent={({ leadingItem, trailingItem }) =>
+        leadingItem?.kind === "header" || trailingItem?.kind === "header" ? null : (
+          <View
+            className="bg-border/60"
+            style={{
+              height: StyleSheet.hairlineWidth,
+              marginLeft: 32,
+            }}
+          />
+        )
+      }
       ListFooterComponent={
         isFetchingNextPage ? (
           <View className="py-4">
@@ -123,20 +160,32 @@ export function JobsList({
         ) : undefined
       }
       renderItem={({ item }) => {
-        const presence = chatListPresence(item);
-        const dotClass = presenceDotClass(item);
-        const timestamp = formatJobTimestamp(item.updatedAt);
-        const preview = previewCopyForJob(item);
-        const projectName = item.projectId
-          ? (projectNames.get(item.projectId) ?? "Project")
-          : null;
+        if (item.kind === "header") {
+          return (
+            <View className="flex-row items-center gap-2 px-4 pb-1 pt-5">
+              {item.icon === "folder" ? (
+                <Icon as={FolderIcon} size={14} className="text-muted-foreground" />
+              ) : null}
+              <SectionLabel>{item.title}</SectionLabel>
+            </View>
+          );
+        }
+        const job = item.job;
+        const presence = chatListPresence(job);
+        const dotClass = presenceDotClass(job);
+        const timestamp = formatJobTimestamp(job.updatedAt);
+        const preview = previewCopyForJob(job);
+        const projectName =
+          showProjectChip && job.projectId
+            ? (projectNames.get(job.projectId) ?? "Project")
+            : null;
 
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${chatPresenceAccessibilityLabel(item.title, presence)}, ${preview}`}
-            onPress={() => onOpenJob(item)}
-            onLongPress={() => openActionMenu(item)}
+            accessibilityLabel={`${chatPresenceAccessibilityLabel(job.title, presence)}, ${preview}`}
+            onPress={() => onOpenJob(job)}
+            onLongPress={() => openActionMenu(job)}
             className="flex-row items-start gap-2.5 px-3 py-3 active:bg-muted/50"
           >
             <View className="mt-1.5 w-2.5 items-center justify-center">
@@ -152,7 +201,7 @@ export function JobsList({
                   numberOfLines={1}
                   className="text-foreground flex-1 text-[16px] font-semibold"
                 >
-                  {item.title}
+                  {job.title}
                 </Text>
                 <View className="flex-row items-center gap-0.5">
                   {timestamp ? (

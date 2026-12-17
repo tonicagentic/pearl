@@ -7,8 +7,19 @@ export interface JobsListActionHandlers {
   readonly onRename: (job: ChatListItem) => void;
 }
 
+export interface JobsListSection {
+  readonly id: string;
+  readonly title?: string;
+  /** Project folders show a folder mark. The Sessions header does not. */
+  readonly icon?: "folder";
+  readonly jobs: readonly ChatListItem[];
+}
+
 export interface JobsListProps {
   readonly jobs: readonly ChatListItem[];
+  readonly sections?: readonly JobsListSection[];
+  /** Folder headers already name the project, so rows can skip the chip. */
+  readonly showProjectChip?: boolean;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly contentBottom: number;
   readonly hasNextPage: boolean;
@@ -64,5 +75,5 @@ export function previewCopyForJob(item: ChatListItem): string {
     return preview ? `Working · ${preview}` : "Pearl is working on this…";
   }
   if (preview) return preview;
-  return item.isAutomation ? "Scheduled job run" : "Pearl job";
+  return item.isAutomation ? "Scheduled job run" : "Session";
 }

@@ -125,10 +125,10 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/jobs/jobs-hub-body", () => {
+jest.mock("@/components/projects/projects-sessions-hub", () => {
   const { Text } = require("react-native");
   return {
-    JobsHubBody: () => <Text>Jobs body</Text>,
+    ProjectsSessionsHub: () => <Text>Projects body</Text>,
   };
 });
 
@@ -192,10 +192,10 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Temporary chat")).toBeNull();
     expect(screen.queryByText("New job")).toBeNull();
     expect(screen.getByRole("button", { name: "New chat" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Jobs" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Workspace" })).toBeTruthy();
-    expect(screen.queryByText("Jobs body")).toBeNull();
+    expect(screen.queryByText("Projects body")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Unified Tasks view was removed from mobile.
     expect(screen.queryByText("Tasks")).toBeNull();
@@ -301,16 +301,16 @@ describe("Overview screen UI", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("hides the greeting on Jobs and switches to Goals and Workspace", async () => {
+  it("hides the greeting on Projects and switches to Goals and Workspace", async () => {
     await render(
       <QueryClientProvider client={client}>
         <TrackScreen />
       </QueryClientProvider>,
     );
 
-    fireEvent.press(screen.getByRole("button", { name: "Jobs" }));
+    fireEvent.press(screen.getByRole("button", { name: "Projects" }));
     await waitFor(() => {
-      expect(screen.getByText("Jobs body")).toBeTruthy();
+      expect(screen.getByText("Projects body")).toBeTruthy();
     });
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
 
@@ -331,7 +331,13 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Agents")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
 
-    fireEvent.press(screen.getByRole("button", { name: /^Projects/ }));
+    const projectButtons = screen.getAllByRole("button", { name: "Projects" });
+    const workspaceProjects = projectButtons.find(
+      (button) =>
+        button.props.accessibilityHint === "Organize goals, tasks & chats",
+    );
+    expect(workspaceProjects).toBeTruthy();
+    fireEvent.press(workspaceProjects!);
     expect(mockPush).toHaveBeenCalledWith("/more/projects");
   });
 });

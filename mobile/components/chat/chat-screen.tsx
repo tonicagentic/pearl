@@ -29,6 +29,7 @@ import type { WaitingAction } from "@/components/assistant-ui/elements/waiting-a
 import { hasConfirmedSend, hasUnresolvedSend, visibleMessages } from "@/src/send-feedback";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { ChatScreenBody } from "@/components/chat/chat-screen-body";
+import { SessionDetailsSheet } from "@/components/chat/session-details-sheet";
 import { LiveReplyContext } from "@/src/live-reply-text";
 import { useNetworkStatus } from "@/src/network-status";
 import { useThreadMessageProjection } from "@/components/chat/use-thread-message-projection";
@@ -123,7 +124,6 @@ export function ChatScreen({
     activeChatId,
     activeTitle,
     activeProjectId,
-    setActiveProjectId,
     newChatEntry,
     newChat,
   });
@@ -393,10 +393,16 @@ export function ChatScreen({
       leading="back"
       onBack={returnProjectId ? chrome.leaveToReturnProject : undefined}
       contentPaddingTop={0}
-      titleSlot={chrome.titleSlot}
+      title={chrome.title}
       actions={chrome.chromeActions}
     >
       {liveBody}
+      <SessionDetailsSheet
+        open={chrome.detailsOpen}
+        onClose={() => chrome.setDetailsOpen(false)}
+        onViewCost={() => chrome.setCostOpen(true)}
+        onChangeProject={() => chrome.setProjectPickerOpen(true)}
+      />
     </ScreenChrome>
   );
 }

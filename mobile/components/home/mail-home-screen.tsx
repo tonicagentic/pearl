@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { ActionSheetIOS, Alert, Platform, View } from "react-native";
+import { Alert, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
 import {
@@ -17,7 +17,6 @@ import {
   SettingsIcon,
   JobsIcon,
 } from "@/components/ui/icons";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import * as Haptics from "expo-haptics";
 
@@ -45,12 +44,8 @@ import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
+import { SessionDetailsSheet } from "@/components/chat/session-details-sheet";
 import { ThreadCostDrawer } from "@/components/chat/thread-cost-drawer";
-import {
-  PEARL_IDENTITY_ACCENT,
-  PEARL_MARK_HEIGHT_RATIO,
-  ThreadIdentityMenu,
-} from "@/components/chat/thread-identity-menu";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
@@ -61,9 +56,6 @@ import {
   toggleEphemeralMode,
 } from "@/src/ephemeral-mode";
 import { VOICE_MODE_ENABLED } from "@/src/feature-flags";
-import { fetchProjects } from "@/src/projects-client";
-import { usePinnedChats } from "@/src/pinned-chats";
-import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
@@ -76,17 +68,15 @@ export function MailHomeScreen() {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
-  const queryClient = useQueryClient();
   const { authHandOff, completeAuthHandOff, isAnonymous } = useAuth();
   const gate = usePaidActionGate();
   const { page: overviewPage } = useHomeOverview();
   const { setHomeChatHandler } = usePearlDrawer();
   const drawer = usePearlDrawerOptional();
-  const { chats, deleteChat, reloadChats, setChatProject } = useChatList();
-  const { isPinned, togglePin } = usePinnedChats();
+  const { chats, reloadChats, setChatProject } = useChatList();
   const {
     activeChatId,
-    activeProjectId,
+    activeTitle,
     getActiveStore,
     setActiveProjectId,
     newChat,
@@ -99,7 +89,7 @@ export function MailHomeScreen() {
     [],
   );
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
-  const [projectLabel, setProjectLabel] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [createGoalOpen, setCreateGoalOpen] = useState(false);
   const reloadChatsRef = useRef(reloadChats);
@@ -107,9 +97,8 @@ export function MailHomeScreen() {
     reloadChatsRef.current = reloadChats;
   }, [reloadChats]);
 
-  // Thread chrome on the chat tab. Jobs / Goals / More replace it.
+  // Thread chrome on the chat tab. Projects / Goals / Workspace replace it.
   const hasVisibleChat = overviewPage === "chat" && hasActiveThread;
-  const showPearlThreadChrome = hasVisibleChat;
   const showPersistedThreadMenu =
     overviewPage === "chat" && activeChatId != null;
 
@@ -136,33 +125,6 @@ export function MailHomeScreen() {
   if (liveOpen && gate.block) setLiveOpen(false);
 
   const guestHasThread = isAnonymous && chats.length > 0;
-
-  useEffect(() => {
-    if (!showPearlThreadChrome || !activeProjectId) {
-      setProjectLabel(null);
-      return;
-    }
-    let cancelled = false;
-    void queryClient
-      .ensureQueryData({
-        queryKey: queryKeys.projects,
-        queryFn: fetchProjects,
-        staleTime: DOMAIN_LIST_STALE_MS,
-      })
-      .then((projects) => {
-        if (cancelled) return;
-        setProjectLabel(
-          projects.find((project) => project.id === activeProjectId)?.name ??
-            "Project",
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setProjectLabel("Project");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProjectId, showPearlThreadChrome, queryClient]);
 
   const openCost = useCallback(() => {
     if (!activeChatId) return;
@@ -198,35 +160,10 @@ export function MailHomeScreen() {
     setProjectPickerOpen(true);
   }, []);
 
-  const clearProject = useCallback(() => {
-    if (!activeChatId) return;
-    setActiveProjectId(null);
-    void setChatProject(activeChatId, null).catch(() => {
-      Alert.alert(
-        "Could not update project",
-        "Check your connection and try again.",
-      );
-    });
-  }, [activeChatId, setActiveProjectId, setChatProject]);
-
-  const confirmDelete = useCallback(() => {
-    if (!activeChatId) return;
-    Alert.alert("Delete thread?", "This cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void deleteChat(activeChatId).catch(() => {
-            Alert.alert(
-              "Could not delete",
-              "Check your connection and try again.",
-            );
-          });
-        },
-      },
-    ]);
-  }, [activeChatId, deleteChat]);
+  const openThreadDetails = useCallback(() => {
+    dismissKeyboard();
+    setDetailsOpen(true);
+  }, []);
 
   const openCreateGoal = useCallback(() => {
     if (isAnonymous) {
@@ -247,126 +184,6 @@ export function MailHomeScreen() {
     drawer?.notifyChatSelectedFromDrawer,
     isAnonymous,
     startNewChatWithMessage,
-  ]);
-
-  const activeChatPinned = activeChatId ? isPinned(activeChatId) : false;
-
-  const toggleActiveChatPin = useCallback(() => {
-    if (!activeChatId) return;
-    void Haptics.selectionAsync().catch(() => {});
-    togglePin(activeChatId);
-  }, [activeChatId, togglePin]);
-
-  const threadMenuItems = useMemo(
-    () =>
-      [
-        {
-          label: activeChatPinned ? "Unpin thread" : "Pin thread",
-          systemImage: activeChatPinned ? "pin.slash" : "pin",
-          onPress: toggleActiveChatPin,
-        },
-        {
-          label: projectLabel ? "Change project" : "Add to project",
-          systemImage: "folder",
-          onPress: openProjectPicker,
-        },
-        {
-          label: "Remove from project",
-          systemImage: "folder.badge.minus",
-          onPress: clearProject,
-          hidden: !activeProjectId,
-        },
-        {
-          label: "View cost",
-          systemImage: "dollarsign.circle",
-          onPress: openCost,
-        },
-        {
-          label: "Delete",
-          systemImage: "trash",
-          destructive: true as const,
-          onPress: confirmDelete,
-        },
-      ] as const,
-    [
-      activeChatPinned,
-      activeProjectId,
-      clearProject,
-      confirmDelete,
-      openCost,
-      openProjectPicker,
-      projectLabel,
-      toggleActiveChatPin,
-    ],
-  );
-
-  const openThreadDetails = useCallback(() => {
-    const visible = threadMenuItems.filter(
-      (item) => !("hidden" in item && item.hidden),
-    );
-    if (Platform.OS === "ios") {
-      const options = [...visible.map((item) => item.label), "Cancel"];
-      const destructiveButtonIndex = visible.findIndex(
-        (item) => "destructive" in item && item.destructive,
-      );
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options,
-          cancelButtonIndex: options.length - 1,
-          destructiveButtonIndex:
-            destructiveButtonIndex >= 0 ? destructiveButtonIndex : undefined,
-        },
-        (buttonIndex) => {
-          visible[buttonIndex]?.onPress();
-        },
-      );
-      return;
-    }
-    Alert.alert("Thread actions", undefined, [
-      ...visible.map((item) => ({
-        text: item.label,
-        onPress: item.onPress,
-        ...("destructive" in item && item.destructive
-          ? { style: "destructive" as const }
-          : {}),
-      })),
-      { text: "Cancel", style: "cancel" as const },
-    ]);
-  }, [threadMenuItems]);
-
-  // Project-linked Pearl thread: title is the project (identity menu owns
-  // change/remove/cost/delete). Unlinked Pearl keeps the ellipsis menu.
-  const projectAsTitle =
-    showPearlThreadChrome &&
-    Boolean(activeProjectId) &&
-    Boolean(projectLabel);
-
-  const projectTitleSlot = useMemo(() => {
-    if (!projectAsTitle || !projectLabel) return null;
-    return (
-      <ThreadIdentityMenu
-        name={projectLabel}
-        accent={PEARL_IDENTITY_ACCENT}
-        heightRatio={PEARL_MARK_HEIGHT_RATIO}
-        projectAsTitle
-        projectLabel={projectLabel}
-        hasProject
-        canManageThread={Boolean(activeChatId)}
-        onAddOrChangeProject={openProjectPicker}
-        onRemoveProject={clearProject}
-        onViewCost={openCost}
-        onDelete={confirmDelete}
-        allowAgentSwitch={false}
-      />
-    );
-  }, [
-    activeChatId,
-    clearProject,
-    confirmDelete,
-    openCost,
-    openProjectPicker,
-    projectAsTitle,
-    projectLabel,
   ]);
 
   const onJobsTab = overviewPage === "jobs";
@@ -435,7 +252,7 @@ export function MailHomeScreen() {
         hidden: !showTemporaryChatAction,
       },
       {
-        label: "New job",
+        label: "New session",
         systemImage: "square.and.pencil",
         icon: JobsIcon,
         onPress: openNewJob,
@@ -456,18 +273,11 @@ export function MailHomeScreen() {
         hidden: !onMoreTab,
       },
       {
-        type: "spacer",
-        width: 8,
-        hidden: !showPersistedThreadMenu || projectAsTitle,
-      },
-      {
-        type: "menu",
         label: "Thread details",
         systemImage: "ellipsis",
         icon: MoreHorizontalIcon,
-        hidden: !showPersistedThreadMenu || projectAsTitle,
+        hidden: !showPersistedThreadMenu,
         onPress: openThreadDetails,
-        items: [...threadMenuItems],
       },
     ];
   }, [
@@ -481,24 +291,24 @@ export function MailHomeScreen() {
     openNewJob,
     openSettings,
     openThreadDetails,
-    projectAsTitle,
-    showPearlThreadChrome,
     showPersistedThreadMenu,
     showTemporaryChatAction,
     showVoiceAction,
-    threadMenuItems,
     toggleTemporaryChat,
   ]);
 
+  const sessionTitle = activeTitle.trim() || "New chat";
   const overviewTitle = onJobsTab
-    ? "Jobs"
+    ? "Projects"
     : onGoalsTab
       ? "Goals"
       : onMoreTab
         ? "Workspace"
         : ephemeral
           ? "Temporary chat"
-          : "";
+          : hasVisibleChat
+            ? sessionTitle
+            : "";
 
   return (
     <HomeOverviewProvider>
@@ -506,8 +316,7 @@ export function MailHomeScreen() {
         <ScreenChrome
           wrapBody={false}
           leading="history"
-          title={projectTitleSlot ? "" : overviewTitle}
-          titleSlot={projectTitleSlot}
+          title={overviewTitle}
           actions={chromeActions}
         >
           <View style={{ flex: 1, zIndex: 0, overflow: "hidden" }}>
@@ -541,6 +350,12 @@ export function MailHomeScreen() {
             <SignInForNewChatCard />
           ) : null}
 
+          <SessionDetailsSheet
+            open={detailsOpen}
+            onClose={() => setDetailsOpen(false)}
+            onViewCost={openCost}
+            onChangeProject={openProjectPicker}
+          />
           <ThreadCostDrawer
             open={costOpen}
             events={costEvents}
@@ -557,7 +372,6 @@ export function MailHomeScreen() {
               setProjectPickerOpen(false);
               if (!chatId) return;
               setActiveProjectId(project.id);
-              setProjectLabel(project.name);
               void setChatProject(chatId, project.id).catch(() => {
                 Alert.alert(
                   "Could not update project",
