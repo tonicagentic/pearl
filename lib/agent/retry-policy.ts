@@ -506,6 +506,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
   repo_read: policy(true, ["network", "timeout"], 2, "Read-only checkout file access."),
   repo_edit: policy(false, [], 1, "Check the current file before applying another edit."),
   repo_shell: policy(false, [], 1, "Commands may be non-idempotent."),
+  repo_sync: policy(false, [], 1, "Inspect the checkout after a failed sync before merging again."),
   repo_push: policy(false, [], 1, "Verify the remote commit before retrying a push."),
   repo_draft_pr: policy(false, [], 1, "Check for an existing pull request before creating another."),
   code_shipping: policy(false, [], 1, "Shipping includes approved deployments and merge actions."),

@@ -7,7 +7,7 @@ import { requireCoderUserId } from "@/lib/coder/principal";
 import { CODE_REPO_DIR, getCodeWorkspace, verifyCodeWorkspaceOwner } from "@/lib/coder/workspace";
 import { repoCommand, repoFile, repoPath } from "@/lib/coder/workspace-files";
 import {
-  branchName, commitSha, featureBranch, openDraftPr, pushRepo, repoSlug,
+  branchName, commitSha, featureBranch, openDraftPr, pushRepo, repoSlug, syncRepo,
 } from "@/lib/coder/workspace-git";
 import { scrubSecrets } from "@/lib/workbench/approvals";
 
@@ -72,12 +72,25 @@ const tools = {
   }),
   repo_shell: defineTool({
     availableInSubagents: false,
-    description: "Run local bash in the Code checkout for search, installs, tests, builds, git diff and local commits. No credentials. Never use for remote writes or secrets; use repo_push and repo_draft_pr.",
+    description: "Run local bash in the Code checkout for search, installs, tests, builds, git diff and local commits. No credentials. Never use for remote writes or secrets; use repo_sync, repo_push and repo_draft_pr.",
     inputSchema: z.object({
       repo: repoSlug, command: z.string().min(1).max(16_000),
       timeoutMs: z.number().int().min(1000).max(300_000).nullish(),
     }),
     execute: ({ repo, command, timeoutMs }, ctx) => repoCommand(ctx, repo, command, timeoutMs ?? undefined),
+  }),
+  repo_sync: defineTool({
+    availableInSubagents: false,
+    description: "Fetch a feature branch and its base, then merge the base into the feature branch in this checkout. Does not push. A conflict leaves markers in the worktree and lists the unmerged paths.",
+    inputSchema: z.strictObject({
+      repo: repoSlug,
+      branch: featureBranch,
+      base: branchName,
+    }),
+    async execute({ repo, branch, base }, ctx) {
+      const sandbox = await getCodeWorkspace(ctx, repo);
+      return syncRepo(ctx, sandbox, CODE_REPO_DIR, { repo, branch, base });
+    },
   }),
   repo_push: defineTool({
     availableInSubagents: false,

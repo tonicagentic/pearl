@@ -159,10 +159,11 @@ export const SessionTimelineSegment: FC<{
   );
   // Questions own the status line ("Asking questions"); fold the timeline.
   // Approvals / sign-in keep the live shimmer until the user answers.
+  // Resume hides settled steps. The open segment stays live so the current
+  // tool is visible while the session is still catching up.
   const showLive =
     live &&
-    !catchingUp &&
-    (streaming || (awaitingInput && !askingQuestions));
+    (streaming || (!catchingUp && awaitingInput && !askingQuestions));
   // Event-log span once the turn settles; while the answer is still printing
   // we reuse the frozen live clock from TurnElapsedProvider instead.
   const settledDuration = useMemo(() => {

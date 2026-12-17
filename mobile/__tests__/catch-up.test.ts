@@ -37,11 +37,17 @@ it("publishes the resumed prefix and suffix atomically, then continues the same 
 });
 
 describe("routeCatchUpDelta", () => {
-  it("holds text deltas while resuming", () => {
+  it("holds text deltas while resuming a settled turn", () => {
     expect(routeCatchUpDelta({ status: "resuming" })).toEqual({ kind: "hold" });
     expect(routeCatchUpDelta({ status: "resuming", kind: "text" })).toEqual({
       kind: "hold",
     });
+  });
+
+  it("pushes text deltas while resuming an open turn", () => {
+    expect(
+      routeCatchUpDelta({ status: "resuming", kind: "text", turnRunning: true }),
+    ).toEqual({ kind: "push" });
   });
 
   it("pushes text deltas when live", () => {

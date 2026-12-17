@@ -46,10 +46,12 @@ export type CatchUpDeltaAction =
 export function routeCatchUpDelta(input: {
   readonly status: SessionStatus;
   readonly kind?: string;
+  /** Open turn: paint text now. A settled resume still holds, then drops. */
+  readonly turnRunning?: boolean;
 }): CatchUpDeltaAction {
   // Reasoning and other non-text kinds never enter the live reply buffer.
   if (input.kind && input.kind !== "text") return { kind: "ignore" };
-  if (input.status === "resuming") return { kind: "hold" };
+  if (input.status === "resuming" && !input.turnRunning) return { kind: "hold" };
   return { kind: "push" };
 }
 

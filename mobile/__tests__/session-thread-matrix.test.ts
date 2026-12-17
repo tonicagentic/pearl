@@ -210,10 +210,13 @@ describe("session/thread matrix", () => {
     ).toBe("seed");
   });
 
-  it("resuming holds content deltas", () => {
+  it("resuming holds content deltas unless the turn is still open", () => {
     expect(
       routeCatchUpDelta({ status: "resuming", kind: "text" }).kind,
     ).toBe("hold");
+    expect(
+      routeCatchUpDelta({ status: "resuming", kind: "text", turnRunning: true }).kind,
+    ).toBe("push");
     expect(
       routeCatchUpDelta({ status: "busy", kind: "text" }).kind,
     ).toBe("push");

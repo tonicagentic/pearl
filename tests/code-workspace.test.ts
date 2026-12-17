@@ -277,6 +277,7 @@ test("file actions reject traversal, links, duplicate creates and ambiguous edit
 test("shell/test executes only on the named checkout with bounded timeout and redacted output", async () => {
   const { repo_shell } = await group(ctx);
   await assert.rejects(repo_shell.execute({ repo, command: "git push origin main" }, ctx), /repo_push/);
+  await assert.rejects(repo_shell.execute({ repo, command: "git fetch origin main" }, ctx), /repo_sync/);
   assert.deepEqual(state.options, []);
   const result = await repo_shell.execute({ repo, command: "pnpm test", timeoutMs: 3000 }, ctx);
   const call = state.commands.at(-1);

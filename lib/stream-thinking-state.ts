@@ -483,16 +483,21 @@ export function deriveLiveThinkingState(
 
   const turnEvents = currentTurnEvents(events);
 
-  // Catch-up replays historical progress. Keep tool and retry chrome quiet,
-  // but a running turn with nothing on screen still needs a status line.
+  // A settled resume stays quiet so old steps do not replay. An open turn
+  // still shows its current step, or Thinking when nothing has landed yet.
   if (catchingUp) {
-    if (
-      showPreContentFallback &&
-      !hasVisibleWork(parts) &&
-      latestCallProgressLabel(turnEvents) === undefined &&
-      !hasPendingModelRetry(turnEvents)
-    ) {
-      return { phase: "pre-content", label: DEFAULT_THINKING_LABEL };
+    if (statusType === "running") {
+      const progress = latestCallProgressLabel(turnEvents);
+      if (progress) return { phase: "tool", label: progress };
+      const tool = runningToolLabel(parts);
+      if (tool) return { phase: "tool", label: tool };
+      if (
+        showPreContentFallback &&
+        !hasVisibleWork(parts) &&
+        !hasPendingModelRetry(turnEvents)
+      ) {
+        return { phase: "pre-content", label: DEFAULT_THINKING_LABEL };
+      }
     }
     return { phase: "idle", label: undefined };
   }

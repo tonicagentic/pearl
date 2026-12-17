@@ -96,10 +96,17 @@ export default defineTool({
       }
     }
 
+    if (prMeta.mergeable_state === "dirty") {
+      return {
+        status: "error",
+        error: "Pull request conflicts with its base. Use repo_sync to merge the base into the feature branch, resolve the listed files, test, and push that branch. Call merge_pr only after the new checks are green. Do not push the default branch, force-push, or retry merge_pr while GitHub still reports a conflict.",
+      };
+    }
+
     // Refuse explicit unstable mergeable states when GitHub reports them.
     if (
       prMeta.mergeable_state &&
-      ["dirty", "blocked", "unstable"].includes(prMeta.mergeable_state)
+      ["blocked", "unstable"].includes(prMeta.mergeable_state)
     ) {
       return {
         status: "error",

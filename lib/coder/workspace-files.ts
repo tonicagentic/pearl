@@ -82,6 +82,9 @@ export async function repoFile(ctx: ToolContext, input: FileInput) {
 export async function repoCommand(ctx: ToolContext, repo: string, command: string, timeoutMs = 120_000) {
   // Route common mistakes to the approval tools. The boundary is the VM's
   // unauthenticated baseline, not trying to parse arbitrary shell syntax.
+  if (/\bgit\s+(?:fetch|pull)\b/i.test(command)) {
+    throw new Error("Use repo_sync to fetch and merge the base branch. repo_shell has no GitHub credentials.");
+  }
   if (/\b(?:git\s+push|gh\s+pr\s+(?:create|merge)|gh\s+auth\s+login)\b/i.test(command)) {
     throw new Error("Use repo_push, repo_draft_pr or merge_pr for GitHub writes.");
   }

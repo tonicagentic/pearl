@@ -4,6 +4,7 @@ import type {
   SessionStore,
   SessionStoreSnapshot,
 } from "eve/client";
+import { activeTurn } from "eve/events";
 import { persistWithRetry } from "../../../lib/chat/persistence-retry";
 import {
   beginConnectingLateWatch,
@@ -277,6 +278,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             const route = routeCatchUpDelta({
               status: store.snapshot.status,
               kind,
+              turnRunning: activeTurn(store.snapshot.view) !== undefined,
             });
             const before = __DEV__ ? getLiveReplyVersion(store) : 0;
             const absorbed = absorbContentDelta(store, route.kind, {

@@ -17,6 +17,12 @@ description: >
 - Never commit secrets, `.env` files, or credentials.
 - Open draft pull requests only. Squash-merge through `merge_pr` after
   approval when checks are green.
+- When `merge_pr` reports a conflict (`dirty`), call `repo_sync` with the
+  feature branch and its base. Resolve every file it lists, keeping every
+  symbol both sides added, including imports. Test, commit, then `repo_push`
+  the feature branch. Wait until the new checks are green, then ask to merge.
+  Do not push the default branch, force-push, or call `merge_pr` again while
+  GitHub still reports a conflict.
 - Preview deploys are the default. Propose production only after a healthy
   preview; the approval card is the confirmation.
 - EAS is iOS-only here. Propose TestFlight after a successful build; App Store

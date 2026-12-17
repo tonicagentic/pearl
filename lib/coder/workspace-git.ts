@@ -37,10 +37,10 @@ async function tokenFor(userId: string) {
 // Session (not the named Sandbox) also keeps grants out of resume defaults.
 async function runGit(
   ctx: ToolContext, sandbox: Sandbox, repo: string, token: string,
-  action: "clone" | "push", script: string, args: string[],
+  action: "clone" | "fetch" | "push", script: string, args: string[],
 ) {
   const session = sandbox.currentSession();
-  const service = action === "clone" ? "git-upload-pack" : "git-receive-pack";
+  const service = action === "push" ? "git-receive-pack" : "git-upload-pack";
   const marker = randomUUID();
   const auth = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
   const headers = [{ key: { exact: "x-pearl-git" }, value: { exact: marker } }];
@@ -69,6 +69,7 @@ async function runGit(
       timeoutMs: 180_000, signal: ctx.abortSignal,
     });
     if (result.exitCode !== 0) throw new Error("git failed");
+    return (await result.stdout()).trim();
   } catch {
     // SDK errors may include the policy request; never forward it to eve.
     ctx.abortSignal?.throwIfAborted();
@@ -169,5 +170,124 @@ git init --quiet --bare --template= "$tmp"
 GIT_ALTERNATE_OBJECT_DIRECTORIES="$2/.git/objects" git -C "$tmp" -c core.hooksPath=/dev/null push --no-verify -- "$1" "$3:refs/heads/$4"
 `, [dir, sha, branch]);
     return { status: "ok", repo, branch, sha };
+  });
+}
+
+export type RepoSyncParse =
+  | { readonly status: "ok"; readonly sha: string }
+  | { readonly status: "conflict"; readonly paths: readonly string[] }
+  | { readonly status: "dirty" }
+  | { readonly status: "diverged" }
+  | { readonly status: "error"; readonly error: string };
+
+/** Read the status line from a sync script. Paths after a conflict are unmerged files. */
+export function parseSyncOutput(stdout: string): RepoSyncParse {
+  const lines = stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+  const marker = lines.findIndex((line) => line.startsWith("PEARL_SYNC "));
+  if (marker < 0) return { status: "error", error: "Git sync did not report a result." };
+  const head = lines[marker] ?? "";
+  if (head === "PEARL_SYNC dirty") return { status: "dirty" };
+  if (head === "PEARL_SYNC diverged") return { status: "diverged" };
+  if (head === "PEARL_SYNC failed") {
+    return { status: "error", error: "Git merge failed before producing a commit." };
+  }
+  if (head.startsWith("PEARL_SYNC clean ")) {
+    const sha = head.slice("PEARL_SYNC clean ".length).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) {
+      return { status: "error", error: "Git sync returned an unexpected commit." };
+    }
+    return { status: "ok", sha };
+  }
+  if (head === "PEARL_SYNC conflict") {
+    const paths = lines.slice(marker + 1).filter((line) => !line.startsWith("PEARL_SYNC "));
+    if (paths.length === 0) {
+      return { status: "error", error: "Git merge failed before producing a commit." };
+    }
+    return { status: "conflict", paths };
+  }
+  return { status: "error", error: "Git sync returned an unexpected result." };
+}
+
+type SyncInput = { repo: string; branch: string; base: string };
+
+/**
+ * Fetch the feature branch and its base, then merge the base locally.
+ * A conflict stays in the worktree so the caller can edit it. Nothing is pushed.
+ */
+export async function syncRepo(
+  ctx: ToolContext, sandbox: Sandbox, dir: string, input: SyncInput,
+) {
+  const repo = repoSlug.parse(input.repo);
+  const branch = featureBranch.parse(input.branch);
+  const base = branchName.parse(input.base);
+  if (base.toLowerCase() === branch.toLowerCase()) {
+    throw new Error("Choose a different base branch.");
+  }
+  const token = await tokenFor(ctx.session.auth.current!.principalId);
+  return withFileLock(sandbox.name, async () => {
+    const stdout = await runGit(ctx, sandbox, repo, token, "fetch", `
+dir=$2
+branch=$3
+base=$4
+export GIT_AUTHOR_NAME=Pearl GIT_AUTHOR_EMAIL=pearl@pearl.invalid
+export GIT_COMMITTER_NAME=Pearl GIT_COMMITTER_EMAIL=pearl@pearl.invalid
+if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+  printf 'PEARL_SYNC dirty\\n'
+  exit 0
+fi
+git -C "$dir" -c core.hooksPath=/dev/null fetch --quiet --no-tags -- "$1" \\
+  "+refs/heads/\${branch}:refs/remotes/pearl/\${branch}" \\
+  "+refs/heads/\${base}:refs/remotes/pearl/\${base}"
+if git -C "$dir" show-ref --verify --quiet "refs/heads/$branch"; then
+  git -C "$dir" -c core.hooksPath=/dev/null checkout --quiet "$branch"
+  if git -C "$dir" merge-base --is-ancestor HEAD "refs/remotes/pearl/$branch"; then
+    git -C "$dir" -c core.hooksPath=/dev/null merge --ff-only --quiet "refs/remotes/pearl/$branch"
+  elif ! git -C "$dir" merge-base --is-ancestor "refs/remotes/pearl/$branch" HEAD; then
+    printf 'PEARL_SYNC diverged\\n'
+    exit 0
+  fi
+else
+  git -C "$dir" -c core.hooksPath=/dev/null checkout --quiet -b "$branch" "refs/remotes/pearl/$branch"
+fi
+if git -C "$dir" -c core.hooksPath=/dev/null merge --no-edit --quiet "refs/remotes/pearl/$base"; then
+  printf 'PEARL_SYNC clean %s\\n' "$(git -C "$dir" rev-parse HEAD)"
+  exit 0
+fi
+paths=$(git -C "$dir" diff --name-only --diff-filter=U)
+if [ -z "$paths" ]; then
+  git -C "$dir" merge --abort || true
+  printf 'PEARL_SYNC failed\\n'
+  exit 0
+fi
+printf 'PEARL_SYNC conflict\\n'
+printf '%s\\n' "$paths"
+`, [dir, branch, base]);
+    const parsed = parseSyncOutput(stdout);
+    if (parsed.status === "ok") {
+      return { status: "ok" as const, repo, branch, base, sha: parsed.sha };
+    }
+    if (parsed.status === "conflict") {
+      return {
+        status: "conflict" as const,
+        repo,
+        branch,
+        base,
+        paths: [...parsed.paths],
+        error: "Merge stopped with conflicts. Edit the listed files, test, commit, and push the feature branch. Nothing was pushed.",
+      };
+    }
+    if (parsed.status === "dirty") {
+      return {
+        status: "error" as const,
+        error: "The checkout has uncommitted changes. Commit or discard them before repo_sync.",
+      };
+    }
+    if (parsed.status === "diverged") {
+      return {
+        status: "error" as const,
+        error: "The local feature branch diverged from GitHub. Inspect it before syncing. Nothing was reset or pushed.",
+      };
+    }
+    return { status: "error" as const, error: parsed.error };
   });
 }

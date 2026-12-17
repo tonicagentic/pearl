@@ -21,7 +21,7 @@ const progressEvents = [
   },
 ] as const;
 
-test("catchingUp suppresses tool/progress chrome during resume", () => {
+test("catchingUp shows the current tool while the turn is still running", () => {
   const live = deriveLiveThinkingState({
     events: [...progressEvents],
     parts: [],
@@ -36,8 +36,19 @@ test("catchingUp suppresses tool/progress chrome during resume", () => {
     statusType: "running",
     catchingUp: true,
   });
-  assert.equal(catchingUp.phase, "idle");
-  assert.equal(catchingUp.label, undefined);
+  assert.equal(catchingUp.phase, "tool");
+  assert.equal(catchingUp.label, "Searching the web…");
+});
+
+test("catchingUp stays quiet once the turn is no longer running", () => {
+  const settled = deriveLiveThinkingState({
+    events: [...progressEvents],
+    parts: [],
+    statusType: "complete",
+    catchingUp: true,
+  });
+  assert.equal(settled.phase, "idle");
+  assert.equal(settled.label, undefined);
 });
 
 test("catchingUp still shows Thinking when a running turn has no content", () => {
