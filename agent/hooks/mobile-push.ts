@@ -150,7 +150,7 @@ async function notifyAutomationSettled(input: {
 
   // Surface the run in Feed only when it actually replied or failed.
   try {
-    const { upsertActionCard } = await import("@/lib/feed/action-cards");
+    const { upsertActionCard } = await import("@/lib/feed/upsert-action-card");
     await upsertActionCard(input.userId, {
       source: "automation",
       title,

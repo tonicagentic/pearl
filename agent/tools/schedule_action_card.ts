@@ -1,7 +1,7 @@
 import { defineTool } from "eve/tools";
 import { z } from "zod";
 
-import { upsertActionCard } from "@/lib/feed/action-cards";
+import { upsertActionCard } from "@/lib/feed/upsert-action-card";
 import { requirePrincipalUser } from "#lib/principal.js";
 import { isPlanMode, planModeBlocked } from "#lib/turn-context.js";
 

@@ -29,7 +29,7 @@ export type ThreadFooterNotice =
 export function silentCancelledTurn(input: {
   readonly events: readonly {
     readonly type?: string;
-    readonly data?: { readonly outcome?: string; readonly turnId?: string };
+    readonly data?: unknown;
   }[];
   readonly messages: readonly {
     readonly role: string;
@@ -37,10 +37,25 @@ export function silentCancelledTurn(input: {
     readonly metadata?: { readonly turnId?: string };
   }[];
 }): boolean {
-  const last = input.events.at(-1);
-  if (last?.type !== "turn.settled") return false;
-  if (last.data?.outcome !== "cancelled" || !last.data.turnId) return false;
-  const turnId = last.data.turnId;
+  // A cancel settles the turn, then settles the delivery. The last event is
+  // often `delivery.settled`, so walk back to the turn that just closed.
+  let settled: { readonly outcome?: unknown; readonly turnId?: unknown } | null =
+    null;
+  for (let index = input.events.length - 1; index >= 0; index -= 1) {
+    const event = input.events[index];
+    if (event?.type === "turn.started") return false;
+    if (event?.type !== "turn.settled") continue;
+    const data = event.data;
+    settled =
+      data && typeof data === "object"
+        ? (data as { readonly outcome?: unknown; readonly turnId?: unknown })
+        : null;
+    break;
+  }
+  if (settled?.outcome !== "cancelled" || typeof settled.turnId !== "string") {
+    return false;
+  }
+  const turnId = settled.turnId;
   return !input.messages.some(
     (message) =>
       message.role === "assistant" &&
