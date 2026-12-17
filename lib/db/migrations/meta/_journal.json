@@ -624,6 +624,13 @@
       "when": 1799500000000,
       "tag": "0091_responsibilities",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1799600000000,
+      "tag": "0092_chat_transcript",
+      "breakpoints": true
     }
   ]
 }

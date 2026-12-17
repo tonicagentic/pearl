@@ -94,26 +94,24 @@ export function useChatSendState({
     expectingAssistant,
     emptyReplyError,
   } = useExpectedReplies(store, snapshot);
-  const messages = snapshot.messages;
 
-  // Drop attachment holds once eve's user row carries a displayable image.
-  useEffect(() => {
-    if (attachmentHolds.length === 0) return;
-    const remaining = attachmentHolds.filter(
-      (hold) => !holdSatisfied(messages, hold),
-    );
-    if (remaining.length === attachmentHolds.length) return;
-    setAttachmentHoldsByStore((current) => {
-      const existing = current.get(store);
-      if (!existing || existing.length === 0) return current;
-      const nextHolds = existing.filter((hold) => !holdSatisfied(messages, hold));
-      if (nextHolds.length === existing.length) return current;
-      const next = new Map(current);
-      if (nextHolds.length === 0) next.delete(store);
-      else next.set(store, nextHolds);
-      return next;
-    });
-  }, [attachmentHolds, messages, store]);
+  // Discard confirmed previews and satisfied holds while we still have their
+  // evidence. Resetting the live event window must not revive a Resend button.
+  if (reconciled) {
+    const next = new Map(localSends);
+    next.delete(store);
+    setLocalSends(next);
+    if (sendError?.store === store) setSendError(null);
+  }
+  if (attachmentHolds.length) {
+    const remaining = attachmentHolds.filter((hold) => !holdSatisfied(snapshot.messages, hold));
+    if (remaining.length !== attachmentHolds.length) {
+      const next = new Map(attachmentHoldsByStore);
+      if (remaining.length) next.set(store, remaining);
+      else next.delete(store);
+      setAttachmentHoldsByStore(next);
+    }
+  }
 
   return {
     sendError: reconciled && sendError?.store === store ? null : sendError,
@@ -241,33 +239,9 @@ export function useChatSendPipeline({
     throw new MessageNotSentError(paidActionMessage[block]);
   }, [gate, setSignupOpen]);
 
-  const answerInteraction = useCallback(
-    async (response: {
-      readonly interactionId: string;
-      readonly optionId?: string;
-      readonly text?: string;
-    }) => {
-      requireAccess();
-      const result = await sendWithRetry({
-        store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
-        clearPendingMessage, offline, gate,
-      }, {
-        answers: [
-          {
-            interactionId: response.interactionId,
-            ...(response.optionId ? { optionId: response.optionId } : {}),
-            ...(response.text !== undefined ? { text: response.text } : {}),
-          },
-        ],
-        clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgentId, activeBuiltinSpecialistKey),
-      }, { eventBaseline: store.snapshot.events.length });
-      if (result.outcome === "failed") throw new MessageNotSentError(result.message);
-      if (isAnonymous) void gate.refresh();
-    },
-    [requireAccess, store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
-      clearPendingMessage, offline, gate, activeProjectId, activeChatId,
-      activeCustomAgentId, activeBuiltinSpecialistKey, isAnonymous],
-  );
+  // Interaction ids can repeat after replacement. Bind the handler to the
+  // session that rendered this card, not the one attached at tap time.
+  const sessionId = store.snapshot.session?.sessionId;
 
   // Callbacks read from this ref so the adapter object only rebuilds when
   // messages / run flags change — not on every localSend or project id tick.
@@ -277,6 +251,7 @@ export function useChatSendPipeline({
     isJob,
     onJobAccepted,
     store,
+    sessionId,
     localSend,
     unresolvedSend,
     onlyTextQuestionsPending,
@@ -298,6 +273,51 @@ export function useChatSendPipeline({
     sendCtxRef.current = sendCtx;
   });
 
+  const answerInteraction = useCallback(
+    async (response: {
+      readonly interactionId: string;
+      readonly optionId?: string;
+      readonly text?: string;
+    }) => {
+      requireAccess();
+      const result = await sendWithRetry({
+        store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
+        clearPendingMessage, offline, gate,
+        isCurrent: () => sendCtxRef.current.store === store,
+      }, {
+        answers: [response],
+        clientContext: buildTurnClientContext(activeProjectId, activeChatId, activeCustomAgentId, activeBuiltinSpecialistKey),
+      }, {
+        eventBaseline: store.snapshot.events.length,
+        answerSource: {
+          sessionId,
+          pending: pendingApprovals.find((item) => item.requestId === response.interactionId),
+        },
+      });
+      if (result.outcome === "failed") throw new MessageNotSentError(result.message);
+      if (isAnonymous) void gate.refresh();
+    },
+    [requireAccess, store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
+      clearPendingMessage, offline, gate, activeProjectId, activeChatId,
+      activeCustomAgentId, activeBuiltinSpecialistKey, isAnonymous, sessionId, pendingApprovals],
+  );
+
+  // Archived rows are outside the new live store. Keep the preview, file
+  // chips and request key, but reconcile against the new session's first row.
+  const resetSendBaseline = useCallback((pending: LocalSend) => {
+    setLocalSends((current) => {
+      const row = current.get(pending.store);
+      if (row?.preview !== pending.preview) return current;
+      return new Map(current).set(pending.store, { ...row, baseline: 0, eventBaseline: 0 });
+    });
+    setAttachmentHoldsByStore((current) => {
+      const holds = current.get(pending.store);
+      if (!holds?.length) return current;
+      const retained = holds.filter((hold) => hold.baseline === pending.baseline);
+      return new Map(current).set(pending.store, retained.map((hold) => ({ ...hold, baseline: 0 })));
+    });
+  }, [setAttachmentHoldsByStore, setLocalSends]);
+
   const adapter = useMemo(
     () => ({
       messages: projectedMessages,
@@ -314,6 +334,7 @@ export function useChatSendPipeline({
       onNew: async (message: AppendMessage) => {
         const ctx = sendCtxRef.current;
         const { store: activeStore } = ctx;
+        const isCurrent = () => sendCtxRef.current.store === activeStore;
         requireAccess();
         setSendError(null);
         if (ctx.unresolvedSend) {
@@ -336,13 +357,14 @@ export function useChatSendPipeline({
         if (!projectIdForTurn) {
           try {
             projectIdForTurn = await ctx.ensureProjectForPlanMode();
-            if (projectIdForTurn) ctx.setActiveProjectId(projectIdForTurn);
+            if (projectIdForTurn && isCurrent()) ctx.setActiveProjectId(projectIdForTurn);
           } catch {
             const reason = "Plan mode needs a project before sending.";
             setSendError({ store: activeStore, message: reason });
             throw new MessageNotSentError(reason);
           }
         }
+        if (!isCurrent()) throw new MessageNotSentError("The active chat changed before sending.");
         requireAccess();
         let turn: ReturnType<typeof toEveTurn>;
         try {
@@ -384,10 +406,15 @@ export function useChatSendPipeline({
                 clearSessionRecovery: ctx.clearSessionRecovery,
                 clearPendingMessage: ctx.clearPendingMessage,
                 offline: ctx.offline,
+                isCurrent,
                 gate,
               },
               payload,
-              { eventBaseline: activeStore.snapshot.events.length },
+              {
+                eventBaseline: activeStore.snapshot.events.length,
+                answerSource: { sessionId: ctx.sessionId, pending },
+                kind: ctx.isJob ? "job" : "chat",
+              },
             );
             if (result.outcome === "accepted") {
               setSendError(null);
@@ -447,6 +474,7 @@ export function useChatSendPipeline({
             clearSessionRecovery: ctx.clearSessionRecovery,
             clearPendingMessage: ctx.clearPendingMessage,
             offline: ctx.offline,
+            isCurrent,
             gate,
           },
           sendPayload,
@@ -454,6 +482,7 @@ export function useChatSendPipeline({
             eventBaseline: preview.eventBaseline,
             requestKey: preview.preview,
             kind: ctx.isJob ? "job" : "chat",
+            onRecovered: () => resetSendBaseline(preview),
             onAccepted: (receipt) => acceptExpectedReply(activeStore, preview.preview, receipt),
           },
         );
@@ -483,7 +512,7 @@ export function useChatSendPipeline({
             const existing = current.get(activeStore);
             if (!existing?.length) return current;
             const nextHolds = existing.filter(
-              (hold) => hold.baseline !== preview.baseline,
+              (hold) => hold.preview.content !== preview.preview.content,
             );
             if (nextHolds.length === existing.length) return current;
             const next = new Map(current);
@@ -495,9 +524,10 @@ export function useChatSendPipeline({
           throw new MessageNotSentError(result.message);
         }
         setLocalSends((current) => {
-          if (current.get(activeStore)?.preview !== preview.preview) return current;
+          const row = current.get(activeStore);
+          if (row?.preview !== preview.preview) return current;
           return new Map(current).set(activeStore, {
-            ...preview,
+            ...row,
             phase: "uncertain",
           });
         });
@@ -529,6 +559,10 @@ export function useChatSendPipeline({
       beginExpectedReply,
       acceptExpectedReply,
       forgetExpectedReply,
+      resetSendBaseline,
+      setAttachmentHoldsByStore,
+      setLocalSends,
+      setSendError,
     ],
   );
 
@@ -562,6 +596,7 @@ export function useChatSendPipeline({
         clearSessionRecovery,
         clearPendingMessage,
         offline,
+        isCurrent: () => sendCtxRef.current.store === store,
         gate,
       },
       {
@@ -577,6 +612,7 @@ export function useChatSendPipeline({
         eventBaseline: pending.eventBaseline,
         requestKey: pending.preview,
         kind: isJob ? "job" : "chat",
+        onRecovered: () => resetSendBaseline(pending),
         onAccepted: (receipt) => acceptExpectedReply(store, pending.preview, receipt),
       },
     );
@@ -619,17 +655,27 @@ export function useChatSendPipeline({
     beginExpectedReply,
     acceptExpectedReply,
     forgetExpectedReply,
+    resetSendBaseline,
+    setAttachmentHoldsByStore,
+    setLocalSends,
+    setSendError,
   ]);
 
   const retrying = useRef(new WeakSet<object>());
   const resendStoredMessage = useCallback(async () => {
-    if (!localSend?.outgoing || gate.getBlock() || retrying.current.has(localSend.preview)) return;
+    if (localSend?.phase !== "uncertain" || !localSend.outgoing || gate.getBlock() ||
+        retrying.current.has(localSend.preview)) return;
     retrying.current.add(localSend.preview);
     try {
-      if (!hasConfirmedSend(store.snapshot.events, localSend) &&
-          store.snapshot.session && !(await reconnect(store))) return;
+      const before = store.snapshot.session?.sessionId;
+      // Even a cold POST may have bound a writer before its response was lost.
+      // Let the provider revalidate the chat before a manual resend.
+      if (hasConfirmedSend(store.snapshot.events, localSend) || !(await reconnect(store))) return;
       if (hasConfirmedSend(store.snapshot.events, localSend) ||
-          gate.getBlock() || sendCtxRef.current.store !== store) return;
+          store.snapshot.events.slice(localSend.eventBaseline).some((event) => event.type === "delivery.admitted") ||
+          store.snapshot.session?.sessionId !== before ||
+          gate.getBlock() || sendCtxRef.current.store !== store ||
+          sendCtxRef.current.localSend?.preview !== localSend.preview) return;
       await resend(localSend);
     } finally {
       retrying.current.delete(localSend.preview);

@@ -9,7 +9,7 @@ import {
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { Client, conversationOf, SessionStore } from "eve/client";
+import { Client, SessionStore } from "eve/client";
 import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import { authedVoid } from "../http";
@@ -51,12 +51,10 @@ import {
   type ChatPresence,
   type CustomAgentRef,
 } from "../chats-client";
-import {
-  ensureObservation,
-  releaseObservation,
-  syncObservationToView,
-} from "./observe-lifecycle";
-import { mergeEventsForSnapshot } from "../../../lib/chat/eve-session-recovery";
+import { releaseObservation } from "./observe-lifecycle";
+import { cancelConnectingLateWatch } from "../../../lib/chat/connecting-late";
+import { createReconnectController } from "../../../lib/chat/session-reconnect";
+import { displayArchive, mergeTranscript } from "../../../lib/chat/transcript";
 import { chatListNeedsPresencePoll } from "../../../lib/chat/presence-poll";
 import { useAuth } from "../auth";
 import {
@@ -67,8 +65,11 @@ import {
 } from "./list-reducer";
 import { useNetworkStatus } from "../network-status";
 import { abandonPrewarm, hasUnusedPrewarm, prewarmOnIntent } from "./intent-prewarm";
-import { reconnectSession } from "./session-reconnect";
-import { applyCatchUpFlush } from "./catch-up";
+import {
+  disposeSessionReconnect,
+  pauseSessionReconnect,
+  requestSessionReconnect,
+} from "./session-reconnect";
 import { failedSubmission } from "../send-feedback";
 import { eventsMayChangeWait } from "./presence-sync";
 import { IDLE_POLL_MS, PRESENCE_POLL_MS } from "./constants";
@@ -106,6 +107,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   // LRU of hydrated stores (Map insertion order = oldest → newest). Reselecting
   // a retained id must not create a second writer for the same chat.
   const [retainedStores] = useState(() => new Map<string, SessionStore>());
+  const [freshlyLoaded] = useState(() => new WeakSet<SessionStore>());
+  const [pushReads] = useState(() => new Map<string, ReturnType<typeof createReconnectController>>());
+  const reconnectReady = useRef(false);
   const activeStoreRef = useRef<SessionStore | null>(null);
   /** Unsubscribe helpers for background working observers (warm transcript sync). */
   const backgroundPresenceUnsubs = useRef(
@@ -155,24 +159,44 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     }
   }, [bindings]);
 
+  const detachStore = useCallback((candidate: SessionStore) => {
+    disposeSessionReconnect(candidate);
+    cancelConnectingLateWatch(candidate);
+    backgroundPresenceUnsubs.current.get(candidate)?.();
+    backgroundPresenceUnsubs.current.delete(candidate);
+    const binding = bindings.get(candidate);
+    if (binding) {
+      releaseObservation(binding);
+      if (binding.timer !== null) clearTimeout(binding.timer);
+      binding.timer = null;
+    }
+    abandonPrewarm(candidate);
+  }, [bindings]);
+
   const releaseRetained = useCallback(
     (chatId: string, candidate: SessionStore) => {
+      // The LRU rechecks eligibility after the persistence queue drains.
+      // Its captured activeStore may no longer be the selected one.
+      if (activeStoreRef.current === candidate) return;
+      detachStore(candidate);
       releaseRetainedStore(chatId, candidate, bindings, retainedStores);
     },
-    [bindings, retainedStores],
+    [bindings, retainedStores, detachStore],
   );
 
   const evictRetainedOverflow = useCallback(() => {
     evictRetainedOverflowMap({
       bindings,
       retainedStores,
-      activeStore: activeStoreRef.current,
+      get activeStore() { return activeStoreRef.current; },
       release: releaseRetained,
     });
   }, [bindings, retainedStores, releaseRetained]);
 
   const touchRetained = useCallback(
     (chatId: string, next: SessionStore) => {
+      const previous = retainedStores.get(chatId);
+      if (previous && previous !== next) detachStore(previous);
       touchRetainedMap({
         chatId,
         next,
@@ -181,13 +205,16 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         evict: evictRetainedOverflow,
       });
     },
-    [bindings, retainedStores, evictRetainedOverflow],
+    [bindings, retainedStores, evictRetainedOverflow, detachStore],
   );
 
   const buildStore = useCallback(
-    (chat: ActiveChat | null) =>
-      buildStoreFromChat({ chat, bindings, touchRetained }),
-    [bindings, touchRetained],
+    (chat: ActiveChat | null) => {
+      const next = buildStoreFromChat({ chat, bindings, touchRetained });
+      if (chat) freshlyLoaded.add(next);
+      return next;
+    },
+    [bindings, touchRetained, freshlyLoaded],
   );
 
   const reloadChats = useCallback(async (options?: { readonly silent?: boolean }) => {
@@ -325,12 +352,83 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     });
   }, []);
 
-  // Each callback closes over its own binding. A stream finishing after a chat
-  // switch must NEVER write its events into the newly selected chat.
-  useEffect(() => {
-    if (readerRef.current === store) return;
+  const reconnect = useCallback((source?: SessionStore): Promise<boolean> => {
+    const target = source ?? activeStoreRef.current;
+    if (!target || !reconnectReady.current || readerRef.current === target) {
+      return Promise.resolve(false);
+    }
+    if (hasUnusedPrewarm(target)) return Promise.resolve(true);
+    return requestSessionReconnect(target);
+  }, []);
+
+  // A reopened writer is immediately readable, but a different device may
+  // have replaced its handle. Validate before observing, including on push.
+  const attachWriter = useCallback(function attachWriter(target: SessionStore, background = false) {
     return runActiveStoreEffect({
-      store,
+      store: target,
+      background,
+      canReconnect: (candidate) => {
+        if (!reconnectReady.current || candidate === readerRef.current) return false;
+        const id = bindings.get(candidate)?.id;
+        return id ? retainedStores.get(id) === candidate : activeStoreRef.current === candidate;
+      },
+      revalidate: async (candidate, current) => {
+        const binding = bindings.get(candidate)!;
+        const id = binding.id;
+        if (!id || freshlyLoaded.delete(candidate)) return true;
+        const refreshMode = binding.workMode.captureRefresh();
+        const previousRemote = binding.remoteAgentId;
+        // A newly accepted handle can still be on the ordered write queue.
+        // Don't let the previous server handle win that race.
+        if (binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId) {
+          await binding.queue;
+          if (!current()) return false;
+        }
+        const fresh = await getChat(id);
+        if (!current() || !fresh || fresh.id !== id) return false;
+        const selected = activeStoreRef.current === candidate && activeChatIdRef.current === id;
+        if (fresh.session?.sessionId !== candidate.snapshot.session?.sessionId) {
+          // Don't replace a writer underneath a send or discard a local tail.
+          if (binding.syncFailed || binding.sessionRecoveryAttempted) return false;
+          if (binding.workMode.getSnapshot().locked || binding.batch.length ||
+              binding.openLine.length || binding.eventIndex !== binding.confirmedNextIndex ||
+              binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId ||
+              (binding.pendingMessage && candidate.snapshot.status !== "idle")) {
+            throw Object.assign(new Error("Waiting for local changes."), { code: "session_not_ready" });
+          }
+          const pendingUserMessage = binding.pendingMessage ?? fresh.pendingUserMessage;
+          const next = buildStore({ ...fresh, pendingUserMessage });
+          if (!selected) {
+            attachWriter(next, true);
+            return false;
+          }
+          activeStoreRef.current = next;
+          setActiveTitle(fresh.title);
+          activeProjectIdRef.current = fresh.projectId;
+          setActiveProjectIdState(fresh.projectId);
+          setPendingMessage(pendingUserMessage);
+          setPersistenceError(null);
+          setStore(next);
+        } else {
+          refreshMode(fresh.workMode);
+          binding.spokenTurns = fresh.spokenTurns;
+          binding.quickTurns = fresh.quickTurns;
+          binding.customAgent = fresh.customAgent;
+          binding.builtinSpecialistKey = fresh.builtinSpecialistKey;
+          if (!selected || getRemoteAgentSelection() === previousRemote) {
+            binding.remoteAgentId = fresh.remoteAgentId;
+          }
+        }
+        if (!selected) return true;
+        if (getRemoteAgentSelection() === previousRemote) setRemoteAgentSelection(fresh.remoteAgentId);
+        setSpokenTurns(fresh.spokenTurns);
+        setQuickTurns(fresh.quickTurns);
+        activeCustomAgentRef.current = fresh.customAgent;
+        setActiveCustomAgentState(fresh.customAgent);
+        activeBuiltinSpecialistKeyRef.current = fresh.builtinSpecialistKey;
+        setActiveBuiltinSpecialistKeyState(fresh.builtinSpecialistKey);
+        return current();
+      },
       bindings,
       activeStoreRef,
       activeChatIdRef,
@@ -351,7 +449,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       markActiveChatRead,
     });
   }, [
-    store,
+    buildStore,
+    freshlyLoaded,
+    retainedStores,
     reloadChats,
     bindings,
     touchRetained,
@@ -360,77 +460,68 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     markActiveChatRead,
   ]);
 
-  const reconnect = useCallback(
-    async (source?: SessionStore): Promise<boolean> => {
-      const target = source ?? activeStoreRef.current;
-      if (!target?.snapshot.session || hasUnusedPrewarm(target)) return true;
-      const binding = bindings.get(target);
-      if (binding) ensureObservation(binding, () => target.observe());
-      const result = await reconnectSession(target);
-      if (result.ok) {
-        if (activeStoreRef.current === target) {
-          if (binding) {
-            applyCatchUpFlush(target, binding);
-            syncObservationToView(
-              binding,
-              target.snapshot.view,
-              () => target.observe(),
-            );
-          }
-          setConnectionError(null);
-        }
-        return true;
-      }
-      return false;
-    },
-    [bindings],
-  );
-
-  // Catch up the active writer and live background work. Idle retained
-  // sessions can wait until opened or notified by a push.
+  // Pausing a retry never sends a control to eve. Keep live deliveries and
+  // active turns attached; foreground/online will recheck their handles.
   useEffect(() => {
-    const onChange = (next: AppStateStatus) => {
-      if (next !== "active" || !signedIn || offline) return;
+    const onChange = (next: string | null | undefined, initial = false) => {
+      const wasReady = reconnectReady.current;
+      const ready = signedIn && !offline && next === "active";
+      reconnectReady.current = ready;
+      if (!ready) {
+        for (const push of pushReads.values()) push.dispose();
+        pushReads.clear();
+      }
       const active = activeStoreRef.current;
       for (const candidate of new Set([active, ...retainedStores.values()])) {
-        if (!candidate?.snapshot.session) continue;
+        if (!candidate) continue;
+        if (!ready) {
+          pauseSessionReconnect(candidate);
+          continue;
+        }
+        if (wasReady || (initial && !wasOfflineRef.current)) continue;
         if (candidate !== active && candidate.snapshot.status === "idle") continue;
         void reconnect(candidate);
       }
     };
+    onChange(AppState.currentState, true);
     const subscription = AppState.addEventListener("change", onChange);
-    return () => {
-      subscription.remove();
-    };
-  }, [retainedStores, reconnect, signedIn, offline]);
+    return () => subscription.remove();
+  }, [pushReads, retainedStores, reconnect, signedIn, offline]);
+
+  useEffect(() => {
+    if (!signedIn || readerRef.current === store) return;
+    return attachWriter(store);
+  }, [attachWriter, signedIn, store]);
 
   const resumeChatFromPush = useCallback(
     (chatId: string) => {
+      if (!reconnectReady.current || pushReads.has(chatId)) return;
       const candidate =
         (activeChatIdRef.current === chatId
           ? activeStoreRef.current
           : null) ??
         retainedStores.get(chatId) ??
         null;
-      if (candidate?.snapshot.session) {
+      if (candidate) {
         void reconnect(candidate);
         return;
       }
       // Evicted store: hydrate so presence / HITL can resume without opening.
-      void getChat(chatId)
-        .then((chat) => {
-          if (!chat?.session) return;
-          if (retainedStores.has(chatId) || activeChatIdRef.current === chatId) {
-            return;
-          }
-          const next = buildStore(chat);
-          void reconnect(next);
-        })
-        .catch(() => {
-          // Presence poll / next open will catch up.
-        });
+      let fresh: ActiveChat | null = null;
+      const push = createReconnectController({
+        eligible: () => reconnectReady.current && !retainedStores.has(chatId) &&
+          activeChatIdRef.current !== chatId,
+        resume: async () => { fresh = await getChat(chatId); },
+        onSuccess: () => {
+          if (fresh?.session && fresh.id === chatId) attachWriter(buildStore(fresh), true);
+        },
+      });
+      pushReads.set(chatId, push);
+      void push.request().finally(() => {
+        if (pushReads.get(chatId) === push) pushReads.delete(chatId);
+      });
     },
-    [retainedStores, reconnect, buildStore],
+    [retainedStores, reconnect, buildStore, attachWriter, pushReads],
   );
 
   const selectChat = useCallback(
@@ -439,6 +530,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       options?: { readonly switchToChatTab?: boolean },
     ): Promise<boolean> => {
       const switchToChatTab = options?.switchToChatTab ?? true;
+      pushReads.get(chatId)?.dispose();
+      pushReads.delete(chatId);
       setEphemeralMode(false);
       const generation = ++selectionGeneration.current;
       const openSaved = () => {
@@ -475,16 +568,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         // Specialist threads open on Home with the thread visible.
         if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         if (offline) return true;
-        if (active?.snapshot.session) {
-          // Reconnect flushes catch-up; mark read after the gap has painted.
-          void reconnect(active).then((ok) => {
-            if (ok && activeChatIdRef.current === chatId) {
-              markActiveChatRead(chatId);
-            }
-          });
-        } else {
-          markActiveChatRead(chatId);
-        }
+        if (active) void reconnect(active);
         return true;
       }
       setSelectionError(null);
@@ -520,35 +604,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         touchRetained(chatId, retained);
         setStore(retained);
         pruneIdleStore(prior);
-        // Sessioned stores mark read after resume in the observe effect.
-        if (!retained.snapshot.session) markActiveChatRead(chatId);
-        // Keep cached history visible until the refreshed transcript arrives.
-        const refreshMode = binding.workMode.captureRefresh();
-        const previousRemote = binding.remoteAgentId;
-        void getChat(chatId).then((fresh) => {
-          if (generation === selectionGeneration.current && activeStoreRef.current === retained && fresh) {
-            refreshMode(fresh.workMode);
-            if (getRemoteAgentSelection() === previousRemote) {
-              binding.remoteAgentId = fresh.remoteAgentId ?? null;
-              setRemoteAgentSelection(binding.remoteAgentId);
-            }
-            binding.spokenTurns = fresh.spokenTurns;
-            binding.quickTurns = fresh.quickTurns;
-            setSpokenTurns(binding.spokenTurns);
-            setQuickTurns(binding.quickTurns);
-            binding.customAgent = fresh.customAgent ?? null;
-            activeCustomAgentRef.current = fresh.customAgent ?? null;
-            setActiveCustomAgentState(fresh.customAgent ?? null);
-            binding.builtinSpecialistKey = fresh.builtinSpecialistKey ?? null;
-            activeBuiltinSpecialistKeyRef.current =
-              fresh.builtinSpecialistKey ?? null;
-            setActiveBuiltinSpecialistKeyState(
-              fresh.builtinSpecialistKey ?? null,
-            );
-          }
-        }).catch(() => {
-          // A reconnect can race another outage. Keep the retained session.
-        });
         return true;
       }
       try {
@@ -584,8 +639,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setPersistenceError(null);
         setStore(nextStore);
         pruneIdleStore(prior);
-        // Sessioned stores mark read after resume in the observe effect.
-        if (!chat.session) markActiveChatRead(chat.id);
         return true;
       } catch {
         if (generation === selectionGeneration.current) {
@@ -601,8 +654,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       retainedStores,
       touchRetained,
       pruneIdleStore,
-      markActiveChatRead,
       reconnect,
+      pushReads,
       offline,
     ],
   );
@@ -729,9 +782,10 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       // Retire the server session when we still hold a writer, then drop Pearl
       // persistence. New Chat must not end(); delete must.
       const retained = retainedStores.get(chatId);
+      pushReads.get(chatId)?.dispose();
+      pushReads.delete(chatId);
       if (retained) {
-        const binding = bindings.get(retained);
-        releaseObservation(binding ?? { stopObserving: null });
+        detachStore(retained);
         if (!wasOfflineRef.current && retained.snapshot.session) {
           void retained.end().catch(() => {});
         }
@@ -743,7 +797,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         newChat();
       }
     },
-    [bindings, newChat, retainedStores, queryClient],
+    [detachStore, newChat, retainedStores, queryClient, pushReads],
   );
 
   const renameChat = useCallback(
@@ -827,47 +881,31 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   );
 
   const recoverDeadSession = useCallback(
-    (source: SessionStore) => {
+    async (source: SessionStore) => {
       const binding = bindings.get(source);
-      if (!binding || binding.sessionRecoveryAttempted) return false;
+      const sessionId = source.snapshot.session?.sessionId;
+      if (!binding || !sessionId || binding.sessionRecoveryAttempted || activeStoreRef.current !== source) return false;
+      // Drain the old handle's complete lines before resetting line numbers.
+      // Another writer may have won or navigation may have happened while saving.
+      if (binding.id) await binding.retrySync?.();
+      if (activeStoreRef.current !== source || source.snapshot.session?.sessionId !== sessionId ||
+          binding.sessionRecoveryAttempted || binding.syncFailed || binding.batch.length ||
+          binding.eventIndex !== binding.confirmedNextIndex || binding.workMode.getSnapshot().locked) return false;
       binding.sessionRecoveryAttempted = true;
-      binding.archivedEvents = [
-        ...mergeEventsForSnapshot(
-          binding.archivedEvents,
-          source.snapshot.events,
-        ),
-      ];
-      // Keep absolute next index — archived length is only a local window.
-      binding.eventIndex = Math.max(
-        binding.eventIndex,
-        binding.confirmedNextIndex,
-      );
-      const live = source.snapshot.messages;
-      binding.heldMessages = live.length > 0
-        ? live
-        : conversationOf(source.snapshot.events).messages;
+      // Read-only text survives the first optimistic submission and every later turn.
+      // Old interaction IDs must never reach the replacement's composer.
+      binding.olderMessages = mergeTranscript(binding.olderMessages, binding.transcript);
+      binding.transcript = [];
+      binding.replayIds = undefined;
+      binding.replayThrough = 0;
+      binding.catchUpHold = [];
       source.newSession();
+      binding.hydratedFromIndex = binding.eventIndex;
+      binding.acknowledgedLiveCount = 0;
+      binding.archivedEvents = [];
+      binding.savedEventCount = 0;
       setTranscriptRevision((revision) => revision + 1);
       return true;
-    },
-    [bindings],
-  );
-
-  const readHeldMessages = useCallback(
-    (source: SessionStore) => {
-      const held = bindings.get(source)?.heldMessages;
-      if (!held?.length || source.snapshot.messages.length > 0) return null;
-      return held;
-    },
-    [bindings],
-  );
-
-  const clearHeldMessages = useCallback(
-    (source: SessionStore) => {
-      const binding = bindings.get(source);
-      if (!binding?.heldMessages) return;
-      binding.heldMessages = null;
-      setTranscriptRevision((revision) => revision + 1);
     },
     [bindings],
   );
@@ -877,6 +915,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       const binding = bindings.get(source);
       return {
         messages: binding?.olderMessages ?? [],
+        replayIds: binding?.replayIds,
         hasOlder: binding?.hasOlder ?? false,
         loading: binding?.olderLoading ?? false,
       };
@@ -884,9 +923,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     [bindings],
   );
 
-  const loadOlderMessages = useCallback(async () => {
-    const source = activeStoreRef.current;
-    const binding = source ? bindings.get(source) : null;
+  const loadOlderMessages = useCallback(async (source: SessionStore) => {
+    if (source !== activeStoreRef.current) return;
+    const binding = bindings.get(source);
     if (!source || !binding?.id || !binding.hasOlder || binding.olderLoading) return;
     if (binding.historyBeforeIndex <= 0) {
       binding.hasOlder = false;
@@ -897,12 +936,16 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setTranscriptRevision((revision) => revision + 1);
     try {
       for (let skips = 0; skips < 4; skips += 1) {
-        const page = await getChatHistory(binding.id, binding.historyBeforeIndex);
+        const before = binding.historyBeforeIndex;
+        const page = await getChatHistory(binding.id, before);
+        if (source !== activeStoreRef.current || bindings.get(source) !== binding) return;
         if (!page) {
           binding.hasOlder = false;
           return;
         }
-        const folded = conversationOf([...page.events]).messages;
+        const folded = page.turns ?? displayArchive(page.events.map((event, i) => ({
+          event, eventIndex: (page.nextBeforeIndex ?? before - page.events.length) + i,
+        })));
         const cursor = page.nextBeforeIndex;
         if (cursor != null && cursor < binding.historyBeforeIndex) {
           binding.historyBeforeIndex = cursor;
@@ -911,7 +954,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           binding.hasOlder = false;
         }
         if (folded.length > 0) {
-          binding.olderMessages = [...folded, ...binding.olderMessages];
+          binding.olderMessages = mergeTranscript(folded, binding.olderMessages);
           break;
         }
         if (!binding.hasOlder) break;
@@ -958,8 +1001,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   useEffect(() => {
     const chatId = activeChatId;
     if (!chatId) return;
-    let wasBusy =
-      store.snapshot.status === "busy" || store.snapshot.status === "resuming";
+    let wasBusy = store.snapshot.status === "busy";
     let lastWaiting = hasPendingAction(store.snapshot);
     let lastStatus = store.snapshot.status;
     let lastEvents = store.snapshot.events;
@@ -980,10 +1022,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
           ? "working"
           : "idle";
       // A turn that just finished while this chat is open stays read.
-      if (wasBusy && !busy && !waiting) {
+      if (wasBusy && !busy && !waiting && !store.snapshot.error &&
+          activeStoreRef.current === store && reconnectReady.current) {
         void markChatRead(chatId).catch(() => {});
       }
-      wasBusy = busy;
+      wasBusy = status === "busy";
       patchChatPresence(chatId, presence);
     };
     syncPresence();
@@ -991,39 +1034,16 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, [store, activeChatId, patchChatPresence]);
 
   const detachAllStores = useCallback(() => {
-    for (const unsub of backgroundPresenceUnsubs.current.values()) {
-      unsub();
+    reconnectReady.current = false;
+    for (const push of pushReads.values()) push.dispose();
+    pushReads.clear();
+    for (const candidate of new Set([
+      ...retainedStores.values(), ...backgroundPresenceUnsubs.current.keys(), activeStoreRef.current,
+    ])) {
+      if (candidate) detachStore(candidate);
     }
-    backgroundPresenceUnsubs.current.clear();
-    for (const [chatId, candidate] of [...retainedStores.entries()]) {
-      const binding = bindings.get(candidate);
-      binding?.stopObserving?.();
-      if (binding) {
-        binding.stopObserving = null;
-        if (binding.timer) {
-          clearTimeout(binding.timer);
-          binding.timer = null;
-        }
-      }
-      if (hasUnusedPrewarm(candidate)) abandonPrewarm(candidate);
-      else void candidate.cancel().catch(() => {});
-      retainedStores.delete(chatId);
-    }
-    const active = activeStoreRef.current;
-    if (active) {
-      const binding = bindings.get(active);
-      binding?.stopObserving?.();
-      if (binding) {
-        binding.stopObserving = null;
-        if (binding.timer) {
-          clearTimeout(binding.timer);
-          binding.timer = null;
-        }
-      }
-      if (hasUnusedPrewarm(active)) abandonPrewarm(active);
-      else void active.cancel().catch(() => {});
-    }
-  }, [bindings, retainedStores]);
+    retainedStores.clear();
+  }, [detachStore, retainedStores, pushReads]);
 
   const prewarmOnTyping = useCallback((source: SessionStore) => {
     const credential = getAuthCookie();
@@ -1151,13 +1171,10 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     if (!signedIn || offline || !wasOffline) return;
     setConnectionError(null);
     void reloadChats({ silent: true });
-    const active = activeStoreRef.current;
     if (readerRef.current && activeChatIdRef.current) {
       void selectChat(activeChatIdRef.current, { switchToChatTab: false });
-    } else if (active?.snapshot.session) {
-      void reconnect(active);
     }
-  }, [offline, signedIn, reloadChats, reconnect, selectChat]);
+  }, [offline, signedIn, reloadChats, selectChat]);
 
   const getActiveStore = useCallback(() => {
     const current = activeStoreRef.current;
@@ -1237,8 +1254,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       clearPendingMessage,
       recoverDeadSession,
       transcriptRevision,
-      readHeldMessages,
-      clearHeldMessages,
       readOlderTranscript,
       loadOlderMessages,
       newChat,
@@ -1280,8 +1295,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       clearPendingMessage,
       recoverDeadSession,
       transcriptRevision,
-      readHeldMessages,
-      clearHeldMessages,
       readOlderTranscript,
       loadOlderMessages,
       newChat,

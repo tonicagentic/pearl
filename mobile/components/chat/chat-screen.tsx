@@ -2,13 +2,15 @@ import { traceLiveStage } from "@/src/stream-trace";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused, usePathname } from "expo-router";
 import { AppState, Platform } from "react-native";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
 import { tabBarInsetForPath } from "@/components/home/home-tab-bar";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { useAuth } from "@/src/auth";
+import { fetchBillingStatus } from "@/src/billing-client";
+import { usageCapReachedText } from "@/src/daily-usage";
 import { type ProjectEntryFrom } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
 import {
@@ -64,6 +66,11 @@ export function ChatScreen({
   returnEntryFrom?: ProjectEntryFrom;
 } = {}) {
   const queryClient = useQueryClient();
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
+    staleTime: 0,
+  });
   const headerHeight = useStableHeaderHeight();
   // Home is full-bleed under Liquid Glass — pass the stable nav height so
   // the list rests below the compose / … buttons from frame 1. Pushed /chat
@@ -96,8 +103,6 @@ export function ChatScreen({
     reconnect,
     spokenTurns,
     quickTurns,
-    readHeldMessages,
-    clearHeldMessages,
     readOlderTranscript,
     loadOlderMessages,
   } = useActiveChat();
@@ -176,8 +181,11 @@ export function ChatScreen({
     const started = isRunning && !wasRunning.current;
     wasRunning.current = isRunning;
     if (isBillingDenial(storeError)) void refreshGuestGate("denied");
-    else if (settled || started) void refreshGuestGate();
-  }, [focused, offline, refreshGuestGate, storeError, settled, isRunning]);
+    else if (settled || started) {
+      void refreshGuestGate();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.billingStatus });
+    }
+  }, [focused, offline, queryClient, refreshGuestGate, storeError, settled, isRunning]);
   const hasError = Boolean(storeError);
   const confirmed = localSend ? hasConfirmedSend(events, localSend) : false;
   const awaitingReply = Boolean(
@@ -185,11 +193,7 @@ export function ChatScreen({
       || (localSend && localSend.phase === "preparing" && !confirmed),
   );
 
-  const heldMessages = readHeldMessages?.(store) ?? null;
   const olderTranscript = readOlderTranscript?.(store);
-  useEffect(() => {
-    if (messages.length > 0) clearHeldMessages?.(store);
-  }, [clearHeldMessages, messages.length, store]);
   const { conversation, projectedMessages } = useThreadMessageProjection({
     store,
     snapshot,
@@ -201,7 +205,7 @@ export function ChatScreen({
     attachmentHolds,
     spokenTurns,
     quickTurns,
-    heldMessages,
+    replayIds: olderTranscript?.replayIds,
     olderMessages: olderTranscript?.messages,
   });
   const waitKind = useMemo(
@@ -301,16 +305,13 @@ export function ChatScreen({
     store.snapshot.events.length > 0 ||
     store.snapshot.messages.length > 0 ||
     Boolean(store.snapshot.session) ||
-    Boolean(heldMessages?.length) ||
     Boolean(olderTranscript?.messages.length);
   const threadHistory = olderTranscript &&
     (olderTranscript.hasOlder || olderTranscript.loading || olderTranscript.messages.length > 0)
     ? {
         hasMore: olderTranscript.hasOlder,
         isLoadingMore: olderTranscript.loading,
-        loadMore: () => {
-          void loadOlderMessages?.();
-        },
+        loadMore: () => loadOlderMessages?.(store),
       }
     : undefined;
   const canResend = !confirmed &&
@@ -340,6 +341,7 @@ export function ChatScreen({
         !isRunning &&
         !awaitingReply &&
         messages.at(-1)?.role === "user"),
+    capReachedText: usageCapReachedText(billingQuery.data),
     pendingMessage,
     hasLocalSend: Boolean(localSend),
     hasLoadedHistory,

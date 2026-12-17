@@ -1,3 +1,4 @@
+import { isPendingSubmission, isTransportError } from "../../../lib/chat/session-reconnect";
 import { errorSummary } from "../agent-debug-log";
 
 /**
@@ -10,10 +11,13 @@ export function formatEveClientError(input: {
   readonly sendError?: string | null;
   readonly persistenceError?: string | null;
 }): string | null {
-  if (input.sendError) return input.sendError;
-  if (input.connectionError) return input.connectionError;
-  const fromStore = errorSummary(input.storeError);
-  if (fromStore) return fromStore;
+  if (input.sendError && !isTransportError(input.sendError)) return input.sendError;
+  if (input.connectionError && !isTransportError(input.connectionError)) return input.connectionError;
+  if (!isTransportError(input.storeError) && !isPendingSubmission(input.storeError) &&
+      (input.storeError as Error | undefined)?.name !== "AbortError") {
+    const fromStore = errorSummary(input.storeError);
+    if (fromStore) return fromStore;
+  }
   if (input.persistenceError) return input.persistenceError;
   return null;
 }

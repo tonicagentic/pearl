@@ -96,6 +96,16 @@ describe("classifyThreadNotice", () => {
       text: "Pearl stopped before it replied.",
     });
     expect(
+      classifyThreadNotice({
+        ...base,
+        silentCancel: true,
+        capReachedText: "You’ve reached your usage spend cap. $9.60 of $10.00 this period.",
+      }),
+    ).toEqual({
+      kind: "status",
+      text: "You’ve reached your usage spend cap. $9.60 of $10.00 this period.",
+    });
+    expect(
       classifyThreadNotice({ ...base, silentCancel: true, replyVisible: true }),
     ).toBeNull();
     expect(

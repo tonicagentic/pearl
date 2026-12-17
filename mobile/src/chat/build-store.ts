@@ -4,7 +4,7 @@ import {
 } from "eve/client";
 import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import type { ActiveChat } from "../chats-client";
-import { preferRenderableHydration } from "../../../lib/chat/hydration-prefix";
+import { projectChatWindow } from "../../../lib/chat/hydration-window";
 import { mobileSessionStoreOptions } from "./session-store-options";
 import { createChatBinding } from "./binding";
 import type { ChatBinding } from "./binding";
@@ -15,18 +15,18 @@ export function buildStore(input: {
   readonly touchRetained: (chatId: string, store: SessionStore) => void;
 }): SessionStore {
   const { chat, bindings, touchRetained } = input;
-  const repaired = preferRenderableHydration(
-    chat?.events ?? [],
-    (chat?.session as ClientSessionState | null | undefined) ?? null,
+  const hydratedFromIndex = chat?.hydratedFromIndex ?? 0;
+  const saved = chat?.session as ClientSessionState | undefined;
+  // Older servers return only raw events. Apply the same isolation locally;
+  // never re-fold a window that the server already validated.
+  const seed = chat?.transcript ? chat : projectChatWindow(
+    (chat?.events ?? []).map((event, i) => ({ event, eventIndex: hydratedFromIndex + i })),
+    saved,
   );
-  const initialSession = chat?.session
-    ? {
-        ...(chat.session as ClientSessionState),
-        streamIndex:
-          repaired.streamIndex ??
-          (chat.session as ClientSessionState).streamIndex,
-      }
-    : undefined;
+  const initialSession = saved && {
+    ...saved,
+    streamIndex: "streamIndex" in seed ? seed.streamIndex : saved.streamIndex,
+  };
   const store = new SessionStore(
     mobileSessionStoreOptions({
       baseUrl: AGENT_URL,
@@ -36,12 +36,11 @@ export function buildStore(input: {
           ? { authorization: `Bearer ${credential}` }
           : ({} as Record<string, string>);
       },
-      ...(repaired.events.length ? { initialEvents: repaired.events } : {}),
+      ...(seed.events.length ? { initialEvents: seed.events } : {}),
       ...(initialSession ? { initialSession } : {}),
     }),
   );
-  const nextEventIndex = chat?.nextEventIndex ?? repaired.events.length;
-  const hydratedFromIndex = chat?.hydratedFromIndex ?? 0;
+  const nextEventIndex = chat?.nextEventIndex ?? chat?.events.length ?? 0;
   bindings.set(
     store,
     createChatBinding({
@@ -58,8 +57,10 @@ export function buildStore(input: {
       nextEventIndex,
       hydratedFromIndex,
       hasOlder: chat?.hasOlder ?? false,
-      savedEventCount: repaired.events.length,
-      archivedEvents: [...repaired.events],
+      initialSession,
+      seed,
+      savedEventCount: seed.events.length,
+      archivedEvents: [...seed.events],
     }),
   );
   if (chat) touchRetained(chat.id, store);

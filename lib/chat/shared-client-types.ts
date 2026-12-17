@@ -53,7 +53,7 @@ export type CustomAgentRef = {
   readonly instructions: string;
 };
 
-export type ActiveChat = {
+export type ActiveChat = import("./transcript").TranscriptSeed & {
   readonly events: readonly SessionStreamEvent[];
   readonly id: string;
   readonly pendingUserMessage: string | null;

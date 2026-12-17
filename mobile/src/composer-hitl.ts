@@ -2,6 +2,49 @@ import {
   isTextOnlyPendingQuestion,
   type PendingApproval,
 } from "./message-projection";
+import type { SendTurnPayload } from "eve/client";
+import { openInteractions, type SessionView } from "eve/events";
+
+/** The card the user saw, before project selection, preparation or backoff. */
+export type AnswerSource = {
+  readonly sessionId: string | undefined;
+  readonly pending: PendingApproval | undefined;
+};
+
+/** A decision can carry explanatory text. That text is never a standalone turn. */
+export function typedQuestionReply(
+  payload: SendTurnPayload,
+  pending: PendingApproval | undefined,
+): string | undefined {
+  const answer = payload.answers?.[0];
+  if (!answer || payload.answers?.length !== 1 || payload.message !== undefined ||
+      answer.optionId !== undefined || pending?.kind !== "question" ||
+      pending.requestId !== answer.interactionId || !pending.allowFreeform) return;
+  return answer.text?.trim() || undefined;
+}
+
+/** The live parent view, not the displayed archive or child transcript, owns responses. */
+export function canAnswerNow(
+  view: SessionView,
+  payload: SendTurnPayload,
+  source: AnswerSource | undefined,
+): boolean {
+  if (!payload.answers?.length || payload.message !== undefined) return false;
+  const open = openInteractions(view);
+  return payload.answers.every((answer) => {
+    const current = open.find((item) => item.interactionId === answer.interactionId);
+    if (!current || current.answer || current.request.kind === "sign-in") return false;
+    const { request } = current;
+    if (source && (source.pending?.requestId !== answer.interactionId ||
+        source.pending.kind !== (request.kind === "question" ? "question" : "approval"))) return false;
+    if (answer.optionId !== undefined) {
+      if (request.options?.length) return request.options.some(({ id }) => id === answer.optionId);
+      return request.kind === "approval" && ["approve", "cancel"].includes(answer.optionId);
+    }
+    return request.kind === "question" && typeof answer.text === "string" &&
+      (request.allowFreeform ?? !request.options?.length);
+  });
+}
 
 /**
  * Free-text ask_question parks answer through the normal composer. While the

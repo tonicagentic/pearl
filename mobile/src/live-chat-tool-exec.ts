@@ -39,7 +39,7 @@ export type AskPearlContext = {
   readonly selectChat: (chatId: string) => Promise<boolean>;
   readonly wasSendPrepared: (source: SessionStore) => boolean;
   readonly clearPendingMessage: (source: SessionStore, reason?: "denied") => void;
-  readonly recoverDeadSession: (source: SessionStore) => boolean;
+  readonly recoverDeadSession: (source: SessionStore) => boolean | Promise<boolean>;
   /**
    * Fired when prepareSend first materializes a chat id on the voice anchor
    * (null → id). Does not retarget spoken save away from the anchor.
@@ -153,7 +153,7 @@ export async function runAskPearl(
       !delivery?.deliveryId &&
       isEveSessionInactive(store.snapshot.error) &&
       !ctx.gate.getBlock() &&
-      ctx.recoverDeadSession(store)
+      await ctx.recoverDeadSession(store)
     ) {
       delivery = await send();
     }

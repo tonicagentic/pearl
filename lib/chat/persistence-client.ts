@@ -17,6 +17,7 @@ import {
 } from "@/app/actions/chat";
 import {
   appendLocalChatEvent,
+  appendLocalBatch,
   clearLocalChatPendingMessage,
   createLocalChat,
   deleteLocalChat,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/chat/local-store";
 import type { StorageMode } from "@/lib/chat/types";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
+import { reconcileBatch } from "@/lib/chat/transcript";
 import { isWorkMode, normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
 
 export type PrepareChatResult =
@@ -202,6 +204,9 @@ export async function appendClientChatEvents(
   storageMode: StorageMode,
   input: {
     readonly chatId: string;
+    readonly session?: ClientSessionState;
+    readonly expectedNextIndex?: number;
+    readonly expectedSessionId?: string | null;
     readonly events: readonly {
       readonly event: SessionStreamEvent;
       readonly eventIndex: number;
@@ -209,17 +214,24 @@ export async function appendClientChatEvents(
   },
 ) {
   if (storageMode === "browser") {
-    for (const entry of input.events) {
-      appendLocalChatEvent({
-        chatId: input.chatId,
-        event: entry.event,
-        eventIndex: entry.eventIndex,
-      });
-    }
+    appendLocalBatch(input);
     return;
   }
 
-  await appendChatEventsAction(input);
+  const result = await appendChatEventsAction(input);
+  if (result && !result.ok) {
+    const fresh = await getClientChat(storageMode, input.chatId);
+    const suffix = reconcileBatch(fresh, input.events, input.session);
+    if (suffix) {
+      if (!suffix.length) return;
+      const retry = await appendChatEventsAction({
+        ...input, events: suffix, expectedNextIndex: suffix[0]!.eventIndex,
+        expectedSessionId: input.session!.sessionId,
+      });
+      if (retry.ok) return;
+    }
+    throw new Error("This conversation changed on another device. Your unsaved messages are still here.");
+  }
 }
 
 export async function saveClientChatSession(

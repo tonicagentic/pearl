@@ -54,7 +54,7 @@ export function historyEventTurns(event: unknown, position: number): SpokenTurn[
   const turns = displayTurns(data.history);
   const text = (Array.isArray(data.parts) ? data.parts : [])
     .filter((part) =>
-      part?.type === "text" && typeof part.text === "string" &&
+      (part?.type === "text" || part?.kind === "text") && typeof part.text === "string" &&
       !/^\[(?:mobile-attachment:|Attached PDF:|Attached text file:|Pasted text\]\n)/.test(part.text),
     )
     .map((part) => part.text)

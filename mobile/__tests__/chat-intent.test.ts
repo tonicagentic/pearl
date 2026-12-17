@@ -5,6 +5,7 @@ import {
   hasUnusedPrewarm,
   pendingPrewarm,
   prewarmOnIntent,
+  protectPrewarm,
 } from "../src/chat/intent-prewarm";
 import { isJobListItem, isAssistantFooterVisible } from "../src/chat/chat-presentation";
 import { historyPendingImport, overlayHistory } from "../src/message-projection";
@@ -114,6 +115,48 @@ it("falls through to a cold send on concurrent prewarm failure", async () => {
   await expect(ready).resolves.toBeUndefined();
   expect(hasUnusedPrewarm(store)).toBe(false);
   expect(newSession).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("protects a prewarm through idle retry backoff (allowed=%s)", async (allowed) => {
+  const { store, snapshot, resolve, newSession, retire } = writer();
+  prewarmOnIntent(store, retire);
+  const release = protectPrewarm(store);
+  abandonPrewarm(store);
+  snapshot.session = cursor;
+  resolve();
+  await pendingPrewarm(store);
+  expect(snapshot.session).toBe(cursor);
+  expect(newSession).not.toHaveBeenCalled();
+  if (allowed) claimPrewarm(store);
+  release();
+  await Promise.resolve();
+  expect(retire).toHaveBeenCalledTimes(allowed ? 0 : 1);
+  expect(snapshot.session).toBe(allowed ? cursor : undefined);
+});
+
+it("never resets an in-flight cold send on prewarm failure", async () => {
+  const { store, reject, newSession, retire } = writer();
+  prewarmOnIntent(store, retire);
+  const release = protectPrewarm(store);
+  reject(new Error("unavailable"));
+  await pendingPrewarm(store);
+  release();
+  expect(hasUnusedPrewarm(store)).toBe(false);
+  expect(newSession).not.toHaveBeenCalled();
+});
+
+it("does not abandon the replacement when the unused prewarm changed under it", async () => {
+  const { store, snapshot, resolve, newSession, retire } = writer();
+  prewarmOnIntent(store, retire);
+  snapshot.session = cursor;
+  resolve();
+  await pendingPrewarm(store);
+  abandonPrewarm(store);
+  snapshot.session = { ...cursor, sessionId: "replacement" };
+  await Promise.resolve();
+  expect(newSession).not.toHaveBeenCalled();
+  expect(retire).not.toHaveBeenCalled();
+  expect(hasUnusedPrewarm(store)).toBe(false);
 });
 
 it("keeps mixed history read-only and ahead of the new user row until each id imports", () => {

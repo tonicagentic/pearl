@@ -24,6 +24,17 @@ describe("isLivePrefixExtension", () => {
 });
 
 describe("planTurnPersist", () => {
+  it("does not write a flushed tail again when its session marker was prepended", () => {
+    const archived = [event("session.started"), event("turn.started")];
+    const plan = planTurnPersist({
+      archived, live: [...archived, event("turn.settled")],
+      hydratedFromIndex: 100, confirmedNextIndex: 102, savedEventCount: 2,
+      acknowledgedLiveCount: 3, session: undefined,
+    });
+    assert.equal(plan.kind, "append");
+    if (plan.kind === "append") assert.deepEqual(plan.events, []);
+  });
+
   it("returns noop when nothing grew", () => {
     const live = [event("a"), event("b")];
     assert.deepEqual(

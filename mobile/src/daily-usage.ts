@@ -83,6 +83,31 @@ export function billingPlanDetail(status: MobileBillingStatus | null): string {
   return `${formatWholeDollars(status.spentCents)} of ${formatWholeDollars(status.usageCapCents)}`;
 }
 
+/** Explains a stopped turn when the next hold would exceed the period cap. */
+export function usageCapReachedText(
+  billing: Pick<
+    MobileBillingStatus,
+    "enabled" | "exempt" | "trial" | "usageCapCents" | "spentCents" | "reservedCents"
+  > | null | undefined,
+): string | null {
+  if (!billing?.enabled || billing.exempt) return null;
+  if (billing.usageCapCents == null || billing.usageCapCents <= 0) return null;
+  const spentCents = Math.max(0, billing.spentCents ?? 0);
+  const reservedCents = Math.max(0, billing.reservedCents ?? 0);
+  if (!spendBlocksNextTurn({
+    spentCents,
+    reservedCents,
+    capCents: billing.usageCapCents,
+  })) {
+    return null;
+  }
+  const figures = `${formatSpendCents(spentCents + reservedCents)} of ${formatSpendCents(billing.usageCapCents)} this period.`;
+  if (billing.trial) {
+    return `You’ve used this month’s included usage. ${figures}`;
+  }
+  return `You’ve reached your usage spend cap. ${figures}`;
+}
+
 export function computeDailyUsageSummary(
   billing: MobileBillingStatus | null,
   usage: MobileUsageSummary | null,

@@ -1,5 +1,5 @@
 import type { MobileBillingStatus } from "../src/billing-client";
-import { computeDailyUsageSummary } from "../src/daily-usage";
+import { computeDailyUsageSummary, usageCapReachedText } from "../src/daily-usage";
 import type { MobileUsageSummary } from "../src/usage-client";
 
 function makeBilling(
@@ -129,5 +129,35 @@ describe("computeDailyUsageSummary", () => {
     expect(result.hasDailyLimit).toBe(false);
     expect(result.headlineRight).toBe("Unlimited");
     expect(result.detailLeft).toBe("$0.25 used today");
+  });
+});
+
+describe("usageCapReachedText", () => {
+  it("names the cap when the next hold would exceed it", () => {
+    expect(usageCapReachedText(makeBilling({
+      trial: false,
+      allowed: true,
+      usageCapCents: 1000,
+      spentCents: 960,
+      remainingCents: 40,
+    }))).toBe("You’ve reached your usage spend cap. $9.60 of $10.00 this period.");
+  });
+
+  it("stays quiet when the remaining cap covers a turn", () => {
+    expect(usageCapReachedText(makeBilling({
+      trial: false,
+      usageCapCents: 1000,
+      spentCents: 400,
+      remainingCents: 600,
+    }))).toBeNull();
+  });
+
+  it("uses the trial sentence on a friend trial", () => {
+    expect(usageCapReachedText(makeBilling({
+      trial: true,
+      usageCapCents: 2000,
+      spentCents: 2000,
+      remainingCents: 0,
+    }))).toBe("You’ve used this month’s included usage. $20.00 of $20.00 this period.");
   });
 });

@@ -4,6 +4,7 @@ import type { ClientSessionState, SessionStreamEvent } from "eve/client";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { drainPresence } from "@/lib/push/presence-outbox";
+import { ChatWriteConflict, type ChatWriteGuard } from "@/lib/db/chat-write";
 import {
   appendChatEvent,
   appendChatEvents,
@@ -106,7 +107,7 @@ export async function checkSendLimitAction(input?: { readonly message?: string }
   }
 }
 
-export async function saveChatSnapshotAction(input: {
+export async function saveChatSnapshotAction(input: ChatWriteGuard & {
   readonly chatId: string;
   readonly events: readonly SessionStreamEvent[];
   readonly session: ClientSessionState | undefined;
@@ -114,9 +115,7 @@ export async function saveChatSnapshotAction(input: {
   const viewer = await requireViewer();
 
   await saveChatSnapshot({
-    chatId: input.chatId,
-    events: input.events,
-    session: input.session,
+    ...input,
     userId: viewer.id,
   });
   flushPresenceAfterResponse(input.chatId);
@@ -183,7 +182,7 @@ export async function markChatReadAction(chatId: string) {
   return result;
 }
 
-export async function skipChatAuthorizationAction(input: {
+export async function skipChatAuthorizationAction(input: ChatWriteGuard & {
   readonly chatId: string;
   readonly events: readonly SessionStreamEvent[];
   readonly session: ClientSessionState | undefined;
@@ -191,64 +190,59 @@ export async function skipChatAuthorizationAction(input: {
   const viewer = await requireViewer();
 
   return skipChatAuthorization({
-    chatId: input.chatId,
-    events: input.events,
-    session: input.session,
+    ...input,
     userId: viewer.id,
   });
 }
 
-export async function appendChatEventAction(input: {
+type WriteResult = { readonly ok: true } | { readonly ok: false; readonly conflict: true };
+
+async function tryWrite(write: () => Promise<void>): Promise<WriteResult> {
+  try {
+    await write();
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ChatWriteConflict) return { ok: false, conflict: true };
+    throw error;
+  }
+}
+
+export async function appendChatEventAction(input: ChatWriteGuard & {
   readonly chatId: string;
+  readonly session?: ClientSessionState;
   readonly event: SessionStreamEvent;
   readonly eventIndex: number;
 }) {
   const viewer = await requireViewer();
-
-  await appendChatEvent({
-    chatId: input.chatId,
-    event: input.event,
-    eventIndex: input.eventIndex,
-    userId: viewer.id,
-  });
-
-  return { ok: true };
+  return tryWrite(() => appendChatEvent({ ...input, userId: viewer.id }));
 }
 
-export async function appendChatEventsAction(input: {
+export async function appendChatEventsAction(input: ChatWriteGuard & {
   readonly chatId: string;
+  readonly session?: ClientSessionState;
   readonly events: readonly {
     readonly event: SessionStreamEvent;
     readonly eventIndex: number;
   }[];
-}) {
+}): Promise<WriteResult> {
   const viewer = await requireViewer();
 
-  await appendChatEvents({
-    chatId: input.chatId,
-    events: input.events,
-    userId: viewer.id,
-  });
+  const result = await tryWrite(() => appendChatEvents({ ...input, userId: viewer.id }));
+  if (!result.ok) return result;
   if (input.events.some(({ event }) => event.type === "turn.settled" || event.type === "turn.paused")) {
     flushPresenceAfterResponse(input.chatId);
   }
 
-  return { ok: true };
+  return result;
 }
 
-export async function saveChatSessionStateAction(input: {
+export async function saveChatSessionStateAction(input: ChatWriteGuard & {
   readonly chatId: string;
   readonly session: ClientSessionState;
 }) {
   const viewer = await requireViewer();
 
-  await saveChatSessionState({
-    chatId: input.chatId,
-    session: input.session,
-    userId: viewer.id,
-  });
-
-  return { ok: true };
+  return tryWrite(() => saveChatSessionState({ ...input, userId: viewer.id }));
 }
 
 export async function deleteChatAction(chatId: string) {

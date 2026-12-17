@@ -37,6 +37,7 @@ type LiveReplyState = {
 
 type SessionBucket = {
   state: LiveReplyState;
+  beforeOpenLine?: LiveReplyState;
   readonly listeners: Set<() => void>;
   /** True when state changed since the last listener notify. */
   dirty: boolean;
@@ -164,6 +165,30 @@ function commit(
     return;
   }
   schedulePublish(key);
+}
+
+/** Call before applying each event. States are immutable, so keeping a
+ * checkpoint for an unfinished line doesn't copy the accumulating text. */
+export function trackLiveReplyLine(key: LiveReplySessionKey, endOfLine?: boolean): void {
+  if (endOfLine === false) {
+    const bucket = bucketFor(key);
+    bucket.beforeOpenLine ??= bucket.state;
+  } else {
+    const bucket = buckets.get(key);
+    if (bucket) bucket.beforeOpenLine = undefined;
+  }
+}
+
+/** Roll back only what eve will replay. Keep committed prefixes, non-text
+ * part identities and the reveal state of words already on screen. */
+export function discardLiveReplyLine(key: LiveReplySessionKey): void {
+  const bucket = buckets.get(key);
+  const prior = bucket?.beforeOpenLine;
+  if (!bucket || !prior) return;
+  bucket.beforeOpenLine = undefined;
+  if (prior !== bucket.state) {
+    commit(key, { ...prior, version: bucket.state.version + 1 });
+  }
 }
 
 /**

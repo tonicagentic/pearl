@@ -56,6 +56,8 @@ test("create session POST omits history and keeps eveChatId", async () => {
       });
     } catch {
       // Stream 404 is expected; we only care about the create POST body.
+    } finally {
+      store.newSession();
     }
 
     assert.equal(posts.length, 1, "exactly one create POST");
@@ -117,6 +119,8 @@ test("continuation send POST includes inbox and omits history", async () => {
       });
     } catch {
       // Stream 404 expected.
+    } finally {
+      store.newSession();
     }
 
     assert.equal(posts.length, 1, "exactly one continuation POST");

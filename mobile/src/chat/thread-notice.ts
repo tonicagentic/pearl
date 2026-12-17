@@ -93,6 +93,11 @@ export type ClassifyThreadNoticeInput = {
    * Billing owns that explanation when `sendBlocked` is set.
    */
   readonly silentCancel?: boolean;
+  /**
+   * Client-side period check. Used when the server still reports the account
+   * as allowed, so the credit-pack card is not on screen.
+   */
+  readonly capReachedText?: string | null;
 };
 
 /**
@@ -174,7 +179,7 @@ export function classifyThreadNotice(
   if (input.silentCancel && !input.replyVisible) {
     return {
       kind: "status",
-      text: "Pearl stopped before it replied.",
+      text: input.capReachedText?.trim() || "Pearl stopped before it replied.",
     };
   }
 

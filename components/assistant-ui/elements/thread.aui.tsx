@@ -32,6 +32,8 @@ import {
   SourcePart,
 } from "@/components/assistant-ui/elements/citation";
 import { historyIndexes, remainingLegacyTurns, type LegacyTurn } from "./legacy-history";
+import { mergeTranscript, remainingArchive, type TranscriptSeed } from "@/lib/chat/transcript";
+import { displayTurns } from "@/lib/chat/offline-history";
 import { MarkdownContent } from "./markdown-content";
 import { SaveQuoteSelection } from "@/components/assistant-ui/elements/save-quote-selection";
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback.aui";
@@ -100,6 +102,7 @@ import {
   type FC,
   type KeyboardEvent,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 
@@ -245,6 +248,7 @@ export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   legacyTurns?: readonly LegacyTurn[];
+  history?: { chatId: string; before: number; replayIds?: TranscriptSeed["replayIds"] };
   onTyping?: () => void;
 };
 
@@ -291,11 +295,12 @@ export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
   legacyTurns,
+  history,
   onTyping,
 }) => {
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot autoFocus={autoFocus} legacyTurns={legacyTurns} onTyping={onTyping} />
+      <ThreadRoot autoFocus={autoFocus} legacyTurns={legacyTurns} history={history} onTyping={onTyping} />
     </ThreadComponentsContext.Provider>
   );
 };
@@ -314,18 +319,78 @@ const LegacyBubble: FC<Pick<LegacyTurn, "role" | "text">> = ({ role, text }) =>
     </div>
   );
 
-const LegacyHistory: FC<{ turns: readonly LegacyTurn[] }> = ({ turns }) => {
+const LegacyHistory: FC<{ turns: readonly LegacyTurn[]; history?: ThreadProps["history"] }> = ({ turns, history }) => {
   const messages = useAuiState((s) => s.thread.messages);
-  const remaining = remainingLegacyTurns(turns, messages);
-  if (!remaining.length) return null;
+  const events = useEveEvents();
+  const [older, setOlder] = useState<readonly LegacyTurn[]>([]);
+  const [before, setBefore] = useState(history?.before ?? 0);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const flight = useRef<AbortController | null>(null);
+  const edge = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ node: Element; top: number } | null>(null);
+  const all = useMemo(() => mergeTranscript(older, turns), [older, turns]);
+  const remaining = remainingLegacyTurns(
+    history?.replayIds ? remainingArchive(all, events, history.replayIds) : all, messages,
+  );
+  useEffect(() => () => { flight.current?.abort(); }, []);
+  useLayoutEffect(() => {
+    const held = anchor.current;
+    anchor.current = null;
+    if (!held?.node.isConnected) return;
+    const viewport = held.node.closest('[data-slot="aui_thread-viewport"]');
+    viewport?.scrollBy({ top: held.node.getBoundingClientRect().top - held.top, behavior: "instant" });
+  }, [older]);
+
+  const load = async () => {
+    if (!before || !history || flight.current) return;
+    const controller = new AbortController();
+    flight.current = controller;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const response = await fetch(`/api/chats/${encodeURIComponent(history.chatId)}?beforeIndex=${before}`, {
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("History unavailable");
+      const { history: page } = await response.json();
+      if (controller.signal.aborted) return;
+      // On the first page there may be no legacy rows yet. Hold the live
+      // group in that case rather than jumping to the start of the page.
+      const node = edge.current?.nextElementSibling ?? edge.current?.parentElement?.nextElementSibling;
+      if (node) anchor.current = { node, top: node.getBoundingClientRect().top };
+      const rows = displayTurns(page.turns);
+      setOlder(previous => mergeTranscript(rows, previous));
+      setBefore(page.hasOlder && page.nextBeforeIndex > 0 && page.nextBeforeIndex < before
+        ? page.nextBeforeIndex : 0);
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      flight.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
+  useEffect(() => {
+    const viewport = edge.current?.closest('[data-slot="aui_thread-viewport"]');
+    if (!before || !viewport) return;
+    const scroll = () => { if (!failed && viewport.scrollTop < 80) void load(); };
+    viewport.addEventListener("scroll", scroll, { passive: true });
+    return () => viewport.removeEventListener("scroll", scroll);
+  }, [before, failed, history?.chatId]);
+  if (!remaining.length && !before) return null;
   return (
     <div data-slot="aui_legacy-history" className="mb-6 flex flex-col gap-y-6 px-2">
+      <div ref={edge} hidden={!before} className="text-muted-foreground text-center text-sm">
+        <button type="button" disabled={loading} onClick={() => void load()}>
+          {loading ? "Loading…" : failed ? "Retry loading earlier messages" : "Load earlier messages"}
+        </button>
+      </div>
       {remaining.map((turn) => <LegacyBubble key={turn.id} role={turn.role} text={turn.text} />)}
     </div>
   );
 };
 
-const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, onTyping }) => {
+const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, history, onTyping }) => {
   const { Welcome } = useContext(ThreadComponentsContext);
   const usageLimit = useWebUsageLimit();
 
@@ -354,7 +419,9 @@ const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, onTyping }
             <ThreadHistorySkeleton />
           </AuiIf>
 
-          {legacyTurns?.length ? <LegacyHistory turns={legacyTurns} /> : null}
+          {legacyTurns?.length || history?.before ? (
+            <LegacyHistory key={history?.chatId} turns={legacyTurns ?? []} history={history} />
+          ) : null}
 
           <div
             data-slot="aui_message-group"

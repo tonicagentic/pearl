@@ -5,17 +5,19 @@ import {
   useEveError,
   useEveSession,
 } from "@assistant-ui/eve";
-import {
-  isEveSessionInactive,
-  mergeEventsForSnapshot,
-} from "@/lib/chat/eve-session-recovery";
-import { planTurnPersist } from "@/lib/chat/persist-turn";
+import { isEveSessionInactive } from "@/lib/chat/eve-session-recovery";
+import { createStreamWriter } from "@/lib/chat/stream-writer";
+import { createReconnectController, isTransportError } from "@/lib/chat/session-reconnect";
+import { mergeTranscript } from "@/lib/chat/transcript";
+import { discardLiveReplyLine, trackLiveReplyLine } from "@/lib/chat/live-reply-text";
+import type { SpokenTurn } from "@/lib/chat/spoken-turns";
 import { beginWebTurn, markWebTurn } from "@/lib/chat/web-turn-trace";
 import { persistWithRetry } from "@/lib/chat/persistence-retry";
 import {
   absorbWebContentDelta,
   clearWebLiveReply,
   flushWebLiveReply,
+  webLiveReplyKey,
 } from "@/lib/chat/web-live-reply";
 import { cn } from "@/lib/utils";
 import {
@@ -164,8 +166,6 @@ import {
   markClientChatPendingMessage,
   markClientChatRead,
   prepareClientChat,
-  saveClientChatSession,
-  saveClientChatSnapshot,
   setClientChatWorkMode,
   upgradeClientChatTitle,
 } from "@/lib/chat/persistence-client";
@@ -402,6 +402,7 @@ type RejectedTurn = {
   message: MessageContent;
   pendingText: string;
   clientContext: Record<string, string>;
+  recovery?: { transcript: readonly SpokenTurn[]; nextIndex: number; sessionId: string };
 };
 
 /**
@@ -413,14 +414,8 @@ export function AssistantChatSurface(props: AssistantChatSurfaceProps) {
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [freshSession, setFreshSession] = useState(false);
   const [retryMessage, setRetryMessage] = useState<RejectedTurn | null>(null);
-  const archivedEventsRef = useRef<readonly SessionStreamEvent[]>(
-    props.activeChat?.events ?? EMPTY_EVENTS,
-  );
-  const recoveryAttemptedRef = useRef(false);
 
   useEffect(() => {
-    archivedEventsRef.current = props.activeChat?.events ?? EMPTY_EVENTS;
-    recoveryAttemptedRef.current = false;
     setFreshSession(false);
     setRetryMessage(null);
     setSessionEpoch(0);
@@ -432,12 +427,11 @@ export function AssistantChatSurface(props: AssistantChatSurfaceProps) {
       {...props}
       freshSession={freshSession}
       retryMessage={retryMessage}
-      seedEvents={archivedEventsRef.current}
+      seedEvents={props.activeChat?.events ?? EMPTY_EVENTS}
       onRetryConsumed={() => setRetryMessage(null)}
-      onDeadSession={(message, events) => {
-        if (recoveryAttemptedRef.current) return;
-        recoveryAttemptedRef.current = true;
-        archivedEventsRef.current = events;
+      onDeadSession={(message) => {
+        // Only original sends arm lastOutgoingMessageRef. The replacement
+        // consumes retryRef once; a later independent send can recover too.
         setFreshSession(true);
         setRetryMessage(message);
         setSessionEpoch((epoch) => epoch + 1);
@@ -463,10 +457,7 @@ function AssistantChatSurfaceInner({
   readonly retryMessage: RejectedTurn | null;
   readonly seedEvents: readonly SessionStreamEvent[];
   readonly onRetryConsumed: () => void;
-  readonly onDeadSession: (
-    message: RejectedTurn,
-    events: readonly SessionStreamEvent[],
-  ) => void;
+  readonly onDeadSession: (message: RejectedTurn) => void;
 }) {
   const { activeChatId, requestSignIn, setActiveChatId, setupStatus, touchChat, viewer } =
     useChatShell();
@@ -516,28 +507,37 @@ function AssistantChatSurfaceInner({
     () => activeChat?.customAgent ? null : { ...workView, select: selectWorkMode },
     [activeChat?.customAgent, selectWorkMode, workView],
   );
-  const nextEventIndex =
+  const nextEventIndex = retryMessage?.recovery?.nextIndex ??
     activeChat?.nextEventIndex ??
     Math.max(seedEvents.length, activeChat?.events.length ?? 0);
   // A replacement session only owns its suffix. Its source positions start
   // over, whereas absolute chat event indexes must keep advancing.
   const replacing = !writer.bound && seedEvents.length > 0;
-  const hydratedFromIndexRef = useRef(
-    replacing ? nextEventIndex : activeChat?.hydratedFromIndex ?? 0,
-  );
-  const confirmedNextIndexRef = useRef(nextEventIndex);
-  const eventIndexRef = useRef(nextEventIndex);
-  const savedEventCountRef = useRef(replacing ? 0 : seedEvents.length);
-  const archivedEventsRef = useRef<readonly SessionStreamEvent[]>(
-    replacing ? EMPTY_EVENTS : seedEvents,
-  );
+  const hydratedFromIndexRef = useRef(activeChat?.hydratedFromIndex ?? 0);
+  const [stream] = useState(() => createStreamWriter({
+    nextIndex: nextEventIndex,
+    sessionId: retryMessage?.recovery?.sessionId ?? activeChat?.session?.sessionId ?? null,
+    inbox: activeChat?.session?.inbox,
+    seedLength: replacing ? 0 : seedEvents.length,
+    replayThrough: freshSession ? 0 : activeChat?.replayThrough ?? 0,
+    save: input => persistWithRetry(() => appendClientChatEvents(storageMode, input)),
+  }));
+  const [transcript] = useState(() => retryMessage?.recovery?.transcript ??
+    activeChat?.transcript ?? seedEvents.flatMap((event, index) =>
+      historyEventTurns(event, (activeChat?.hydratedFromIndex ?? 0) + index)));
+  const [archive] = useState<readonly SpokenTurn[]>(() =>
+    freshSession || !activeChat?.session ? transcript : activeChat.archive ?? []);
+  const reconnectRef = useRef<ReturnType<typeof createReconnectController> | null>(null);
+  const interrupted = useRef<Error | null>(null);
+  const expired = useRef(false);
   const lastOutgoingMessageRef = useRef<RejectedTurn | null>(null);
+  const [inactiveSend, setInactiveSend] = useState<RejectedTurn | null>(null);
+  const failedRow = useRef<string | undefined>(undefined);
+  const previousFailure = useRef<string | undefined>(undefined);
   const pendingWriteRef = useRef<{ text: string } | null>(null);
   const retryRef = useRef(retryMessage);
+  const sendingReplacement = useRef(false);
   const currentTitleRef = useRef(activeChat?.title ?? "New chat");
-  const eventBufferRef = useRef<
-    { event: SessionStreamEvent; eventIndex: number }[]
-  >([]);
   const eventFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const projectPickWaiterRef = useRef<{
     resolve: (projectId: string) => void;
@@ -547,9 +547,19 @@ function AssistantChatSurfaceInner({
   const isDisabled = !viewer || !setupStatus.appReady;
 
   const mounted = useRef(false);
+  const flushStream = useCallback(() => {
+    if (eventFlushTimerRef.current !== null) clearTimeout(eventFlushTimerRef.current);
+    eventFlushTimerRef.current = null;
+    const id = activeChatIdRef.current;
+    if (!writer.bound || !id) return;
+    void stream.flush(id, writer.session).catch((error) => {
+      if (mounted.current) setClientError(error instanceof Error ? error.message : "Failed to save stream progress.");
+    });
+  }, [stream, writer]);
   useEffect(() => {
     mounted.current = true;
     const onPageHide = (event: PageTransitionEvent) => {
+      flushStream();
       if (!event.persisted) writer.abandon();
     };
     window.addEventListener("pagehide", onPageHide);
@@ -558,10 +568,13 @@ function AssistantChatSurfaceInner({
       mounted.current = false;
       // Ignore Strict Mode's synchronous setup/cleanup replay.
       queueMicrotask(() => {
-        if (!mounted.current) writer.abandon();
+        if (!mounted.current) {
+          flushStream();
+          writer.abandon();
+        }
       });
     };
-  }, [writer]);
+  }, [writer, flushStream]);
 
   useEffect(() => {
     // Mid-line live overlay and waiting state belong to one chat — drop on switch.
@@ -590,9 +603,15 @@ function AssistantChatSurfaceInner({
 
   const persistSessionChange = useCallback(
     (session: ClientSessionState | undefined) => {
-      if (writer.bound && session && writer.session?.sessionId === session.sessionId) {
+      if (writer.bound && session && writer.session?.sessionId === session.sessionId &&
+          writer.session.streamIndex === session.streamIndex) {
+        // eve also publishes session changes after every received line.
+        // A receipt, unlike an unrelated line, does not advance the read cursor.
         lastOutgoingMessageRef.current = null;
+        sendingReplacement.current = false;
       }
+      const bind = writer.session?.sessionId !== session?.sessionId;
+      const inboxChanged = writer.session?.inbox !== session?.inbox;
       writer.observe(session);
       const id = activeChatIdRef.current;
 
@@ -600,20 +619,20 @@ function AssistantChatSurfaceInner({
         return;
       }
 
-      void saveClientChatSession(storageMode, { chatId: id, session }).catch(
-        () => {},
-      );
+      if (bind || inboxChanged || !session.streamIndex) flushStream();
     },
-    [storageMode, writer],
+    [flushStream, writer],
   );
 
   const persistStreamEvent = useCallback(
     (event: SessionStreamEvent) => {
-      if (!writer.bound) return;
+      if (!writer.bound || writer.abandoned) return;
+      trackLiveReplyLine(webLiveReplyKey, event.meta.endOfLine);
       if (event.type === "delivery.admitted" || event.type === "delivery.consumed") {
         markWebTurn("accepted", writer);
         // A later disconnect is not a rejection of this message.
         lastOutgoingMessageRef.current = null;
+        sendingReplacement.current = false;
       }
       if (event.type === "model.requested") markWebTurn("model", writer);
       if (event.type === "call.requested") markWebTurn("tool", writer);
@@ -664,76 +683,11 @@ function AssistantChatSurfaceInner({
         return;
       }
 
-      const eventIndex = eventIndexRef.current;
-      eventIndexRef.current += 1;
-
-      if (storageMode === "browser") {
-        void persistWithRetry(() =>
-          appendClientChatEvents(storageMode, {
-            chatId: id,
-            events: [{ event, eventIndex }],
-          }),
-        )
-          .then(() => {
-            confirmedNextIndexRef.current = Math.max(
-              confirmedNextIndexRef.current,
-              eventIndex + 1,
-            );
-          })
-          .catch((error) => {
-            setClientError(
-              error instanceof Error
-                ? error.message
-                : "Failed to save stream progress.",
-            );
-          });
-        return;
-      }
-
-      // Database mode: buffer events and flush on a timer — one server action
-      // per streamed event produced ~6 invocations/second in production logs
-      // (docs: checkpoint-optimization-plan.md). Ordinary turn end appends
-      // only the unsaved tail; a full snapshot is reserved for prefix changes.
-      eventBufferRef.current.push({ event, eventIndex });
-
-      if (eventFlushTimerRef.current !== null) {
-        return;
-      }
-
-      eventFlushTimerRef.current = setTimeout(() => {
-        eventFlushTimerRef.current = null;
-        const batch = eventBufferRef.current;
-        eventBufferRef.current = [];
-
-        if (batch.length === 0) {
-          return;
-        }
-
-        void persistWithRetry(() =>
-          appendClientChatEvents(storageMode, {
-            chatId: id,
-            events: batch,
-          }),
-        )
-          .then(() => {
-            const last = batch[batch.length - 1]!.eventIndex;
-            confirmedNextIndexRef.current = Math.max(
-              confirmedNextIndexRef.current,
-              last + 1,
-            );
-          })
-          .catch((error) => {
-            // Requeue so the next flush / turn-end plan can resend.
-            eventBufferRef.current = [...batch, ...eventBufferRef.current];
-            setClientError(
-              error instanceof Error
-                ? error.message
-                : "Failed to save stream progress.",
-            );
-          });
-      }, EVENT_FLUSH_INTERVAL_MS);
+      if (!stream.receive(event)) return;
+      eventFlushTimerRef.current ??= setTimeout(flushStream,
+        storageMode === "browser" ? 0 : EVENT_FLUSH_INTERVAL_MS);
     },
-    [storageMode, writer],
+    [storageMode, writer, stream, flushStream],
   );
 
   const persistSnapshot = useCallback(
@@ -747,104 +701,22 @@ function AssistantChatSurfaceInner({
 
       void (async () => {
         try {
-          // Flush any buffered stream events before planning the turn end.
           if (eventFlushTimerRef.current !== null) {
             clearTimeout(eventFlushTimerRef.current);
             eventFlushTimerRef.current = null;
           }
-          const buffered = eventBufferRef.current.splice(0);
-          if (buffered.length > 0) {
-            await persistWithRetry(() =>
-              appendClientChatEvents(storageMode, {
-                chatId: id,
-                events: buffered,
-              }),
-            );
-            const last = buffered[buffered.length - 1]!.eventIndex;
-            confirmedNextIndexRef.current = Math.max(
-              confirmedNextIndexRef.current,
-              last + 1,
-            );
+          // Only onEvent assigns durable indices. A finish must never re-index
+          // synthesized admissions, session markers or a replayed history row.
+          const eventsForPresence = snapshot.events;
+          const savedTranscript = mergeTranscript(transcript, stream.transcript);
+          const { confirmed } = await stream.flush(id, snapshot.session);
+          if (pending?.text) {
+            const upgraded = await upgradeClientChatTitle(storageMode, {
+              chatId: id, firstUserText: pending.text,
+            });
+            if (upgraded.title) currentTitleRef.current = upgraded.title;
           }
-
-          const plan = planTurnPersist({
-            archived: archivedEventsRef.current,
-            live: snapshot.events,
-            hydratedFromIndex: hydratedFromIndexRef.current,
-            confirmedNextIndex: confirmedNextIndexRef.current,
-            savedEventCount: savedEventCountRef.current,
-            session: snapshot.session,
-          });
-
-          if (plan.kind === "noop") {
-            onPendingUserMessageSettled?.();
-            return;
-          }
-
-          let title: string | undefined;
-          let eventsForPresence: readonly SessionStreamEvent[];
-
-          if (plan.kind === "append") {
-            if (plan.events.length > 0) {
-              await persistWithRetry(() =>
-                appendClientChatEvents(storageMode, {
-                  chatId: id,
-                  events: plan.events,
-                }),
-              );
-              confirmedNextIndexRef.current = Math.max(
-                confirmedNextIndexRef.current,
-                plan.confirmedNextIndex,
-              );
-              eventIndexRef.current = Math.max(
-                eventIndexRef.current,
-                plan.confirmedNextIndex,
-              );
-            }
-            if (plan.session) {
-              await persistWithRetry(() =>
-                saveClientChatSession(storageMode, {
-                  chatId: id,
-                  session: plan.session!,
-                }),
-              );
-            }
-            if (plan.firstUserText) {
-              const upgraded = await upgradeClientChatTitle(storageMode, {
-                chatId: id,
-                firstUserText: plan.firstUserText,
-              });
-              title = upgraded.title;
-            }
-            eventsForPresence = mergeEventsForSnapshot(
-              archivedEventsRef.current,
-              snapshot.events,
-            );
-            archivedEventsRef.current = eventsForPresence;
-            savedEventCountRef.current = plan.savedEventCount;
-          } else {
-            const saved = await persistWithRetry(() =>
-              saveClientChatSnapshot(storageMode, {
-                chatId: id,
-                events: plan.events,
-                session: plan.session,
-              }),
-            );
-            title = saved.title;
-            eventsForPresence = plan.events;
-            archivedEventsRef.current = plan.events;
-            savedEventCountRef.current = plan.savedEventCount;
-            confirmedNextIndexRef.current = plan.confirmedNextIndex;
-            eventIndexRef.current = Math.max(
-              eventIndexRef.current,
-              plan.confirmedNextIndex,
-            );
-            hydratedFromIndexRef.current = 0;
-          }
-
-          if (title) {
-            currentTitleRef.current = title;
-          }
+          if (!mounted.current || id !== activeChatIdRef.current || confirmed < stream.confirmed) return;
           const presence = chatPresence(eventsForPresence, {
             lastReadAt: new Date().toISOString(),
           });
@@ -870,8 +742,13 @@ function AssistantChatSurfaceInner({
             customAgent: activeChat?.customAgent ?? null,
             builtinSpecialistKey: builtinSpecialistKeyRef.current,
             workMode: work.mode,
-            session: plan.session,
-            nextEventIndex: confirmedNextIndexRef.current,
+            session: snapshot.session,
+            transcript: savedTranscript,
+            archive,
+            replayIds: freshSession ? undefined : activeChat?.replayIds,
+            replayThrough: freshSession ? 0 : activeChat?.replayThrough,
+            hasOlder: activeChat?.hasOlder,
+            nextEventIndex: confirmed,
             hydratedFromIndex: hydratedFromIndexRef.current,
             // Keep the source readable until each ID appears in eve's projection.
             spokenTurns: activeChat?.spokenTurns ?? [],
@@ -887,6 +764,13 @@ function AssistantChatSurfaceInner({
       })();
     },
     [
+      stream,
+      transcript,
+      archive,
+      activeChat?.hasOlder,
+      activeChat?.replayIds,
+      activeChat?.replayThrough,
+      freshSession,
       activeChat?.customAgent,
       activeChat?.quickTurns,
       activeChat?.spokenTurns,
@@ -905,6 +789,11 @@ function AssistantChatSurfaceInner({
         requestSignIn();
         throw new Error("Sign in to send messages.");
       }
+      // eve checks that the interaction is open before prepareSend. Never
+      // replay a decision against a missing or known-inactive session.
+      if (input.answers && (!writer.session || expired.current)) {
+        throw new Error("This request expired. Send a new message to continue.");
+      }
 
       beginWebTurn(writer);
       setPrewarm(false);
@@ -913,6 +802,7 @@ function AssistantChatSurfaceInner({
       const retry = retryRef.current;
       if (retry && input.message !== undefined) {
         retryRef.current = null;
+        sendingReplacement.current = true;
         pendingWriteRef.current = { text: retry.pendingText };
         writer.bind();
         return { ...input, message: retry.message, clientContext: retry.clientContext };
@@ -927,7 +817,10 @@ function AssistantChatSurfaceInner({
       const mode = getAgentMode();
       const selected = getExplicitModelSelection();
       const ephemeral = !activeChatIdRef.current && getEphemeralMode();
+      sendingReplacement.current = false;
       lastOutgoingMessageRef.current = null;
+      previousFailure.current = failedRow.current;
+      setInactiveSend(null);
 
       // A dismissed project picker must not consume quota or create a chat.
       if (input.message !== undefined && mode === "plan" && !projectIdRef.current) {
@@ -987,6 +880,7 @@ function AssistantChatSurfaceInner({
       if (writer.abandoned) throw new Error("Chat closed before sending.");
       markWebTurn("prepared", writer);
       writer.bind();
+      if (cursor && storageMode === "database") stream.bind(cursor.sessionId);
       pendingWriteRef.current = messageText ? { text: messageText } : null;
       if (created) {
         activeChatIdRef.current = created.id;
@@ -1080,6 +974,7 @@ function AssistantChatSurfaceInner({
     },
     [
       writer,
+      stream,
       persistSessionChange,
       onChatCreated,
       requestSignIn,
@@ -1094,7 +989,7 @@ function AssistantChatSurfaceInner({
   // Repair before hydrate: a presence mirror or meta.next jump in the saved
   // log can leave events on already-covered lines, and SessionStore throws
   // ("Saved events overlap source lines…") during useEveAgentRuntime.
-  const [{ initialEvents, initialSession, archive }] = useState(() => {
+  const [{ initialEvents, initialSession }] = useState(() => {
     const saved = freshSession ? undefined : activeChat?.session;
     const { events, streamIndex } = preferRenderableHydration(saved ? seedEvents : EMPTY_EVENTS, saved);
     // A replacement session starts at line zero. Seeding its store with the
@@ -1102,9 +997,6 @@ function AssistantChatSurfaceInner({
     return {
       initialEvents: saved ? events : EMPTY_EVENTS,
       initialSession: saved && { ...saved, streamIndex: streamIndex ?? saved.streamIndex },
-      archive: saved ? [] : seedEvents.flatMap((event, index) =>
-        historyEventTurns(event, (activeChat?.hydratedFromIndex ?? 0) + index),
-      ),
     };
   });
 
@@ -1128,7 +1020,8 @@ function AssistantChatSurfaceInner({
         new PdfAttachmentAdapter(),
       ]),
     },
-    resume: Boolean(initialSession),
+    // The coordinator below owns the first resume as well as subsequent retries.
+    resume: false,
     prewarm,
     followWhile: followWebTurn,
     initialEvents,
@@ -1144,13 +1037,41 @@ function AssistantChatSurfaceInner({
         prewarmError.current = error;
         return;
       }
+      if (writer.abandoned) return;
+      if (isTransportError(error)) {
+        interrupted.current = error;
+        // A lost POST response must never turn into an automatic resend
+        // when a subsequent GET reports an expired session.
+        if (lastOutgoingMessageRef.current || sendingReplacement.current) {
+          lastOutgoingMessageRef.current = null;
+          sendingReplacement.current = false;
+          setClientError("Delivery couldn’t be confirmed. Check the conversation before sending again.");
+        }
+        stream.discardLine();
+        discardLiveReplyLine(webLiveReplyKey);
+        void reconnectRef.current?.request();
+        return;
+      }
       if (!isEveSessionInactive(error)) return;
-      const message = lastOutgoingMessageRef.current;
-      if (!message) return;
-      lastOutgoingMessageRef.current = null;
-      onDeadSession(message, archivedEventsRef.current);
+      expired.current = true;
+      if (sendingReplacement.current) {
+        sendingReplacement.current = false;
+        setClientError("The new session could not accept your message. Please try again.");
+      }
+      setInactiveSend(lastOutgoingMessageRef.current);
     },
-    prepareSend,
+    prepareSend: async (input: Parameters<PrepareSend>[0]) => {
+      try {
+        return await prepareSend(input);
+      } catch (error) {
+        // This failure precedes the message POST. Do not hide it as a
+        // dropped read stream or report an ambiguous delivery.
+        if (isTransportError(error)) {
+          throw new Error("Could not prepare this conversation. Your message wasn’t sent.");
+        }
+        throw error;
+      }
+    },
     isDisabled,
     // Follow child agent sessions so live subagent tool/status phases
     // reach the thinking-states line and session timeline.
@@ -1167,24 +1088,61 @@ function AssistantChatSurfaceInner({
   }, [thread, initialDraft]);
 
   useEffect(() => {
-    const update = () => setIsRunning(thread.getState().isRunning);
+    const update = () => {
+      const state = thread.getState();
+      setIsRunning(state.isRunning);
+      const last = state.messages.findLast(message => message.role === "user");
+      failedRow.current = last?.metadata.custom.optimistic && last.metadata.custom.status === "failed"
+        ? last.id : undefined;
+      // The stream and POST share onError. Require a newly failed submission,
+      // not just a 410 on a concurrent stream, before replaying the message.
+      const session = writer.session;
+      if (!inactiveSend || !session || lastOutgoingMessageRef.current !== inactiveSend ||
+          !failedRow.current || previousFailure.current === failedRow.current) return;
+      lastOutgoingMessageRef.current = null;
+      const recover = () => {
+        if (!mounted.current || writer.session?.sessionId !== session.sessionId || lastOutgoingMessageRef.current) return;
+        onDeadSession({
+          ...inactiveSend,
+          recovery: {
+            sessionId: session.sessionId, nextIndex: stream.confirmed,
+            transcript: mergeTranscript(transcript, stream.transcript),
+          },
+        });
+      };
+      if (!inactiveSend.chatId) recover();
+      else void stream.flush(inactiveSend.chatId, session).then(recover, () => {
+        if (mounted.current) setClientError("Could not save this conversation. Your message has not been resent.");
+      });
+    };
     update();
     return thread.subscribe(update);
-  }, [thread]);
+  }, [thread, inactiveSend, writer, stream, transcript, onDeadSession]);
 
   useEffect(() => {
-    const catchUp = () => {
-      if (!writer.bound || !writer.session || document.visibilityState !== "visible" ||
-          !navigator.onLine || thread.getState().isRunning || thread.getState().isLoading) return;
-      void runtime.threads.reloadMainThread().catch(() => {});
-    };
+    const controller = createReconnectController({
+      eligible: () => mounted.current && writer.bound && !!writer.session && !expired.current &&
+        !writer.abandoned && document.visibilityState === "visible" && navigator.onLine,
+      resume: async () => {
+        interrupted.current = null;
+        await runtime.threads.reloadMainThread();
+        if (interrupted.current) throw interrupted.current;
+      },
+      onSuccess: flushStream,
+      onTerminal: error => { if (isEveSessionInactive(error)) expired.current = true; },
+    });
+    reconnectRef.current = controller;
+    const catchUp = () => { void controller.request(); };
+    if (initialSession) catchUp();
     document.addEventListener("visibilitychange", catchUp);
     window.addEventListener("online", catchUp);
     return () => {
+      controller.dispose();
+      reconnectRef.current = null;
       document.removeEventListener("visibilitychange", catchUp);
       window.removeEventListener("online", catchUp);
     };
-  }, [runtime, thread, writer]);
+  }, [runtime, initialSession, writer, flushStream]);
 
   const submittedPending = useRef<string | null>(null);
   useEffect(() => {
@@ -1275,7 +1233,15 @@ function AssistantChatSurfaceInner({
           <GenerateImageToolUI />
           <GenerateSvgToolUI />
           <SessionStatusBanner isRunning={isRunning} />
-          <CanvasLayout legacyTurns={legacyTurns} onTyping={prewarm ? undefined : onTyping} />
+          <CanvasLayout
+            legacyTurns={legacyTurns}
+            history={activeChat ? {
+              chatId: activeChat.id,
+              before: storageMode === "database" && activeChat.hasOlder ? activeChat.hydratedFromIndex : 0,
+              replayIds: freshSession ? undefined : activeChat.replayIds,
+            } : undefined}
+            onTyping={prewarm ? undefined : onTyping}
+          />
 
           <EveAuthorization />
           <ProjectPickerDialog
@@ -1627,7 +1593,7 @@ function CanvasBrowserChrome({
   );
 }
 
-function CanvasLayout({ legacyTurns, onTyping }: Pick<ThreadProps, "legacyTurns" | "onTyping">) {
+function CanvasLayout({ legacyTurns, history, onTyping }: Pick<ThreadProps, "legacyTurns" | "history" | "onTyping">) {
   const {
     chatId,
     tabs,
@@ -1874,7 +1840,7 @@ function CanvasLayout({ legacyTurns, onTyping }: Pick<ThreadProps, "legacyTurns"
               : "flex-1",
           )}
         >
-          <Thread components={{ TaskGroup }} legacyTurns={legacyTurns} onTyping={onTyping} />
+          <Thread components={{ TaskGroup }} legacyTurns={legacyTurns} history={history} onTyping={onTyping} />
         </div>
         {open && (
           <div className="border-border/60 bg-background flex min-h-0 flex-1 flex-col max-md:h-80 max-md:shrink-0 max-md:border-t md:border-l">
@@ -2047,7 +2013,7 @@ function EveErrorToast({ prewarmError }: { prewarmError?: Error }) {
   }, [eveError]);
 
   // Dead-session recovery remounts silently — don't flash the inactive error.
-  if (eveError === prewarmError || isEveSessionInactive(eveError)) {
+  if (eveError === prewarmError || isEveSessionInactive(eveError) || isTransportError(eveError)) {
     return null;
   }
 

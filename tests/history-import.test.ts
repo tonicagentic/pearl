@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import type { Pool } from "pg";
 import { buildHistoryImport, HISTORY_IMPORT_BYTES } from "../lib/chat/history-import.ts";
-import { getDb } from "../lib/db/client.ts";
+import { chatPostgres } from "./fixtures/chat-postgres.ts";
+import { ChatWriteConflict } from "../lib/db/chat-write.ts";
 import { claimChatHistory, HistoryClaimBusy } from "../lib/db/history-import.ts";
 import { historyPage, transcriptPage } from "../lib/db/offline-history.ts";
 import {
-  appendChatEvent, clearChatPendingMessage, createChat, getChatForUser, listChatsPageByUser,
+  appendChatEvent, appendChatEventForSession, clearChatPendingMessage, createChat, getChatForUser, listChatsPageByUser,
   markChatPendingMessage, persistSpokenTurnsForUser, saveChatSessionState, saveChatSnapshot, saveQuickTurnsForUser,
   saveSpokenTurnsForUser, searchChatsForUser,
 } from "../lib/db/queries.ts";
@@ -67,24 +67,13 @@ test("oversized histories have a bounded, retry-stable suffix without deleting s
   }), []);
 });
 
-// As with scheduled-chat-sync, use only temporary tables inside a rolled-back
-// transaction, and never take the connection string from a deployment.
+// Use only a temporary cluster, never a configured connection.
 test("chat kind, ownership, migration, receipt races and expired context on PostgreSQL", {
   skip: process.env.PEARL_TEST_POSTGRES !== "1",
 }, async (t) => {
-  process.env.DATABASE_URL = "postgresql://localhost/postgres";
-  const pool = (getDb() as unknown as { $client: Pool }).$client;
-  const client = await pool.connect();
-  t.after(async () => {
-    await client.query("ROLLBACK");
-    client.release();
-    await pool.end();
-  });
-  t.mock.method(pool, "query", client.query.bind(client));
+  const client = await chatPostgres(t);
   await client.query(`
-    BEGIN;
-    SET LOCAL search_path = pg_temp;
-    CREATE TEMP TABLE chat (
+    CREATE TABLE chat (
       id text PRIMARY KEY, user_id text, title text, eve_session jsonb,
       pending_user_message text, pending_user_message_created_at timestamp,
       browser_sandbox_name text, browser_control_secret text, desktop_sandbox_name text,
@@ -94,12 +83,12 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
       project_id text, goal_id text, custom_agent_id text, remote_agent_id text,
       builtin_specialist_key text, quick_turns jsonb default '[]', spoken_turns jsonb default '[]'
     );
-    CREATE TEMP TABLE custom_agent (id text, name text, accent text, instructions text,
+    CREATE TABLE custom_agent (id text, name text, accent text, instructions text,
       mark_shape text, mark_talk text, mark_brows text, mark_gaze text);
-    CREATE TEMP TABLE chat_event (id text, chat_id text, event_index int, event jsonb,
+    CREATE TABLE chat_event (id text, chat_id text, event_index int, event jsonb,
       created_at timestamp default now(), UNIQUE(chat_id,event_index));
-    CREATE TEMP TABLE pearl_automation (user_id text, last_chat_id text);
-    CREATE TEMP TABLE feed_action_card (user_id text, chat_id text, source text);
+    CREATE TABLE pearl_automation (user_id text, last_chat_id text);
+    CREATE TABLE feed_action_card (user_id text, chat_id text, source text);
     INSERT INTO chat (id, user_id, title, eve_session) VALUES ('old', 'u', 'Legacy', '{"sessionId":"old"}'),
       ('c', 'u', 'Chat', null), ('linked', 'u', 'Job link', null);
     UPDATE chat SET spoken_turns = '[{"id":"live:old:0","role":"user","text":"New recording"}]'
@@ -110,8 +99,9 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
       "startedSession":{"chatId":"linked"},"jobHandoff":{"prompt":"not searchable"}}]' WHERE id='c';
   `);
   const migration = await readFile("lib/db/migrations/0084_chat_history.sql", "utf8");
-  await client.query(migration.replaceAll("EXECUTE FUNCTION ", "EXECUTE FUNCTION pg_temp."));
+  await client.query(migration);
   await client.query(await readFile("lib/db/migrations/0087_chat_work_mode.sql", "utf8"));
+  await client.query(await readFile("lib/db/migrations/0092_chat_transcript.sql", "utf8"));
   const older = await claimChatHistory({ userId: "u", chatId: "old", sessionId: "old" });
   assert.deepEqual(older.map(t => t.text), ["New recording"]);
   assert.notEqual(older[0].id, "live:old:0");
@@ -122,7 +112,8 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   await saveChatSessionState({
     chatId: normal.id, userId: "u", session: { sessionId: "warm", streamIndex: 0 },
   });
-  assert.deepEqual((await getChatForUser(normal.id, "u"))?.session, prewarmed);
+  const warm = (await client.query("select eve_session from chat where id=$1", [normal.id])).rows[0];
+  assert.deepEqual(warm.eve_session, { ...prewarmed, _archiveStart: 0 });
   const job = await createChat("u", { kind: "job" });
   const legacy = await createChat("u", { pendingUserMessage: "Delegated" });
   await createChat("u", { automationTitle: "Hidden" });
@@ -165,8 +156,9 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   assert.deepEqual(replacement.map(t => t.text), [
     "earlier", "Voice line", "Quick line", "first question", "Another voice line", "follow-up",
   ]);
-  await saveChatSessionState({ ...scope, session: { sessionId: "second", streamIndex: 0 } });
-  await appendChatEvent({ ...scope, eventIndex: 3, event: consumed(replacement, "next question") });
+  await saveChatSessionState({ ...scope, session: { sessionId: "second", streamIndex: 0 },
+    expectedSessionId: "first", expectedNextIndex: 3 });
+  await appendChatEvent({ ...scope, eventIndex: 3, expectedSessionId: "second", event: consumed(replacement, "next question") });
   assert.deepEqual(await claimChatHistory({ ...scope, sessionId: "second" }), []);
   const list = await historyPage("u", null, ["c"]);
   assert.equal(list.chats[0].mode, "quick");
@@ -178,13 +170,13 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   assert.equal((await searchChatsForUser("u", "Voice line"))[0]?.id, "c");
   const original = await getChatForUser("c", "u");
   assert.equal(original?.quickTurns[0]?.startedSession?.chatId, "linked");
-  await saveChatSnapshot({ ...scope, events: [], session: undefined });
+  await assert.rejects(saveChatSnapshot({ ...scope, events: [], session: undefined }), ChatWriteConflict);
   assert.equal((await getChatForUser("c", "u"))?.nextEventIndex, 4);
 
-  // The replacement's consumed event can arrive before its session cursor.
+  // Bind a replacement and acknowledge the cold claim in the same write.
   const next = await claimChatHistory(scope);
-  await appendChatEvent({ ...scope, eventIndex: 4, event: consumed(next, "cold") });
-  await saveChatSessionState({ ...scope, session: { sessionId: "third", streamIndex: 0 } });
+  await appendChatEvent({ ...scope, eventIndex: 4, event: consumed(next, "cold"),
+    expectedSessionId: "second", expectedNextIndex: 4, session: { sessionId: "third", streamIndex: 0 } });
   assert.deepEqual(await claimChatHistory({ ...scope, sessionId: "third" }), []);
 
   // Simulate the server mirror winning an import with no client observer.
@@ -193,7 +185,7 @@ test("chat kind, ownership, migration, receipt races and expired context on Post
   const third = { ...scope, sessionId: "third" };
   const excerpt = await claimChatHistory(third);
   assert.ok(excerpt[0].id.startsWith("excerpt:"));
-  await appendChatEvent({ ...scope, eventIndex: -33, event: consumed(excerpt, "large") });
+  await appendChatEventForSession({ sessionId: "third", eventIndex: -33, event: consumed(excerpt, "large") });
   assert.deepEqual(await claimChatHistory(third), []);
   assert.equal((await getChatForUser("c", "u"))?.spokenTurns.at(-1)?.text, oversized.text);
 

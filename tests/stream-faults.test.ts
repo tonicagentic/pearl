@@ -3,6 +3,10 @@ import { test } from "node:test";
 import { conversationOf, type ConversationState, type SessionStreamEvent } from "eve/client";
 import { failure } from "eve/events";
 import { isChatTurnSettledEvent } from "../lib/chat/events.ts";
+import {
+  discardLiveReplyLine, flushLiveReplyPublish, getLivePartText, getLiveReplyText,
+  pushLiveReplyDelta, reconcileLiveReplyWithSnapshot, trackLiveReplyLine,
+} from "../lib/chat/live-reply-text.ts";
 
 // Part 5 (fault injection, streaming): these tests inject stream faults at
 // the app's real boundary — eve's conversation projection + lib/chat/events.ts,
@@ -69,6 +73,33 @@ const toolInput = (callId: string, delta: string, first = false): RawEvent => ({
 
 const assistantOf = (data: ConversationState) =>
   data.messages.find((message) => message.role === "assistant");
+
+test("repeated mid-line drops replay the suffix exactly once and preserve committed text", () => {
+  const store = {};
+  const push = (delta: string) =>
+    pushLiveReplyDelta(store, { partId: "p1", turnId: TURN, delta });
+  push("The answer ");
+  pushLiveReplyDelta(store, { turnId: TURN, partId: "r", kind: "reasoning", delta: "private" });
+  reconcileLiveReplyWithSnapshot(store, feed([...turnStart(), textDelta("The answer ", true)]).messages);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    trackLiveReplyLine(store, false);
+    push("is ");
+    trackLiveReplyLine(store, false);
+    push("forty");
+    flushLiveReplyPublish(store);
+    assert.equal(getLivePartText(store, TURN, "p1"), "The answer is forty");
+    discardLiveReplyLine(store);
+    assert.equal(getLivePartText(store, TURN, "p1"), "The answer ");
+  }
+  trackLiveReplyLine(store, false);
+  push("is ");
+  trackLiveReplyLine(store, true);
+  push("forty-two.");
+  discardLiveReplyLine(store);
+  pushLiveReplyDelta(store, { turnId: TURN, partId: "r", delta: "still private" });
+  flushLiveReplyPublish(store);
+  assert.equal(getLiveReplyText(store), "The answer is forty-two.");
+});
 
 test("mid-stream connection drop: partial text stays streaming, never presented as complete", () => {
   const data = feed([

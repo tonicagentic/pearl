@@ -330,6 +330,27 @@ it("never splits one large line or assumes a cursor equals an event count", asyn
   expect(append.mock.calls[0]?.[2]?.session?.streamIndex).toBe(5);
 });
 
+it("counts a replayed line only on commit and never appends its archived text", async () => {
+  const { binding, callbacks, emit, state, cursor, line, finish } = harness(140, 100);
+  binding.replayThrough = 2;
+  emit("delivery.consumed", false);
+  state.events.pop();
+  callbacks.onError!(new Error("interrupted"));
+  expect(binding.acknowledgedLiveCount).toBe(0);
+  emit("delivery.consumed", false);
+  emit();
+  cursor(2);
+  line("turn.settled");
+  finish();
+  await binding.queue;
+  expect(append.mock.calls.flatMap(([, rows]) => rows)).toEqual([
+    { eventIndex: 140, event: state.events[2] },
+  ]);
+  expect(binding.acknowledgedLiveCount).toBe(3);
+  expect(binding.confirmedNextIndex).toBe(141);
+  expect(binding.transcript).toEqual([]);
+});
+
 it("persists cursor-only updates, including inbox changes, without duplicates or rewinds", async () => {
   const { cursor, finish, binding, store } = harness();
   cursor(9);
@@ -340,6 +361,7 @@ it("persists cursor-only updates, including inbox changes, without duplicates or
   await binding.queue;
   expect(append).toHaveBeenCalledTimes(1);
   expect(append).toHaveBeenCalledWith("chat", [], {
+    expectedNextIndex: 0, expectedSessionId: null,
     session: { sessionId: "session", streamIndex: 9, inbox: "opaque" },
   });
   cursor(9, "session", "updated");
@@ -383,6 +405,7 @@ it("combines title, cursor and rows when the size threshold lands on finish", as
   expect(append).toHaveBeenCalledTimes(1);
   expect(append.mock.calls[0]?.[1]).toHaveLength(20);
   expect(append.mock.calls[0]?.[2]).toEqual({
+    expectedNextIndex: 0, expectedSessionId: null,
     session: { sessionId: "session", streamIndex: 20, inbox: "opaque" },
     upgradeTitleFrom: "Hello",
   });
@@ -504,6 +527,7 @@ it.each([0, 90])("preserves recovered history hydrated from index %i", async (st
   const archived = { type: "turn.started" } as SessionStreamEvent;
   binding.archivedEvents = [archived];
   binding.savedEventCount = 1;
+  binding.acknowledgedLiveCount = 1;
   binding.hydratedFromIndex = start;
   binding.eventIndex = binding.confirmedNextIndex = binding.queuedNextIndex = start + 1;
   line();

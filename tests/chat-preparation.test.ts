@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import type { Pool } from "pg";
-import { getDb } from "../lib/db/client.ts";
+import { chatPostgres } from "./fixtures/chat-postgres.ts";
 import { prepareChat, prepareChatInput } from "../lib/db/prepare-chat.ts";
 import { createChat, updateChatWorkModeForUser } from "../lib/db/queries.ts";
 import * as schema from "../lib/db/schema.ts";
@@ -36,25 +34,7 @@ test("concurrent retries create one conversation and mirrored presence coalesces
   skip: process.env.PEARL_TEST_POSTGRES !== "1",
 }, async t => {
   // Exercise real concurrent writers without requiring a migrated app database.
-  const socket = mkdtempSync("/tmp/pearl-prepare-");
-  const data = `${socket}/data`;
-  const previous = process.env.DATABASE_URL;
-  let started = false;
-  let dbPool: Pool | undefined;
-  t.after(async () => {
-    await dbPool?.end();
-    if (previous === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = previous;
-    if (started) execFileSync("pg_ctl", ["-D", data, "-m", "fast", "-w", "stop"]);
-    rmSync(socket, { recursive: true, force: true });
-  });
-  execFileSync("initdb", ["-D", data, "-U", "tester", "-A", "trust", "--no-sync", "--locale=C", "-E", "UTF8"]);
-  execFileSync("pg_ctl", ["-D", data, "-l", `${socket}/log`, "-o", `-k ${socket} -h '' -p 5432`, "-w", "start"]);
-  started = true;
-  process.env.DATABASE_URL = `postgresql://tester@localhost:5432/postgres?host=${encodeURIComponent(socket)}`;
-  const pool = (getDb() as unknown as { $client: Pool }).$client;
-  dbPool = pool;
-  assert.equal((await pool.query("SHOW unix_socket_directories")).rows[0].unix_socket_directories, socket);
+  const pool = await chatPostgres(t);
   const { generateDrizzleJson, generateMigration } = await import("drizzle-kit/api");
   const empty = generateDrizzleJson({});
   const { project, projectGoal, customAgent, connectedAgent, chat, chatEvent, devicePushToken } = schema;
@@ -62,6 +42,7 @@ test("concurrent retries create one conversation and mirrored presence coalesces
     connectedAgent, chat, chatEvent, devicePushToken }, empty.id);
   await pool.query((await generateMigration(empty, base)).join("\n"));
   await pool.query(readFileSync("lib/db/migrations/0085_chat_delivery.sql", "utf8"));
+  await pool.query(readFileSync("lib/db/migrations/0092_chat_transcript.sql", "utf8"));
   const user = randomUUID();
   await pool.query('insert into "user" (id,name,email) values ($1,$1,$2)',[user,`${user}@example.com`]);
   const input = prepareChatInput.parse({
@@ -83,7 +64,7 @@ test("concurrent retries create one conversation and mirrored presence coalesces
   const row = (await pool.query("select * from chat where id=$1",[first.id])).rows[0];
   assert.equal(row.eve_only,true);
   assert.equal(row.kind,"chat");
-  assert.deepEqual(row.eve_session,input.session);
+  assert.deepEqual(row.eve_session, { ...input.session, _archiveStart: 0 });
   assert.equal(row.pending_user_message,"Follow up");
   await pool.query(`insert into chat_event(id,chat_id,event_index,event)
     values ($1,$3,-1,'{"type":"turn.started"}'),($2,$3,-2,'{"type":"turn.settled"}')`,

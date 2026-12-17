@@ -5,7 +5,10 @@ import type {
   SessionStoreSnapshot,
 } from "eve/client";
 import { activeTurn } from "eve/events";
+import { discardLiveReplyLine, trackLiveReplyLine } from "../../../lib/chat/live-reply-text";
+import { isTransportError } from "../../../lib/chat/session-reconnect";
 import { persistWithRetry } from "../../../lib/chat/persistence-retry";
+import { historyEventTurns } from "../../../lib/chat/offline-history";
 import {
   beginConnectingLateWatch,
   cancelConnectingLateWatch,
@@ -41,17 +44,18 @@ import {
   flushLiveReplyPublish,
   getLiveReplyVersion,
 } from "../live-reply-text";
-import { hasPendingAction, pendingMessageLabel } from "../message-projection";
+import { hasPendingAction } from "../message-projection";
 import {
   ensureObservation,
+  releaseObservation,
   syncObservationToView,
 } from "./observe-lifecycle";
 import { enrichPrepareSendPayload } from "./prepare-send";
-import { SendDenied, preparationTarget } from "./send-request";
+import { SendDenied, preparationMessage, preparationTarget } from "./send-request";
 import { abandonPrewarm, claimPrewarm, hasUnusedPrewarm, pendingPrewarm } from "./intent-prewarm";
 import { applyChatMeta } from "./list-reducer";
 import { planBindingFinish, traceSend, type ChatBinding } from "./binding";
-import { reconnectSession } from "./session-reconnect";
+import { bindSessionReconnect } from "./session-reconnect";
 import { enqueueOnBinding } from "./persist-queue";
 import {
   applyCatchUpFlush,
@@ -60,6 +64,9 @@ import {
   shouldKeepBackgroundSubscription,
 } from "./catch-up";
 import { eventsMayChangeWait } from "./presence-sync";
+
+// A live retained stream may change React owners halfway through a line.
+const heldBeforeLine = new WeakMap<ChatBinding, { hold: ChatBinding["catchUpHold"]; length: number }>();
 
 function sessionChanged(
   previous: ClientSessionState | undefined,
@@ -74,6 +81,9 @@ function sessionChanged(
 
 export type ActiveStoreEffectDeps = {
   readonly store: SessionStore;
+  readonly background?: boolean;
+  readonly canReconnect?: (store: SessionStore) => boolean;
+  readonly revalidate?: (store: SessionStore, current: () => boolean) => Promise<boolean>;
   readonly bindings: WeakMap<SessionStore, ChatBinding>;
   readonly activeStoreRef: MutableRefObject<SessionStore | null>;
   readonly activeChatIdRef: MutableRefObject<string | null>;
@@ -127,7 +137,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
   } = deps;
 
   const binding = bindings.get(store)!;
-  activeStoreRef.current = store;
+  if (!deps.background) activeStoreRef.current = store;
   const markSaveFailed = () => {
     binding.syncFailed = true;
     if (activeStoreRef.current === store) setPersistenceError("Save failed");
@@ -159,11 +169,13 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     // only when this job runs. A failed prefix stays ahead of every later cursor.
     const through = binding.eventIndex;
     const cursor = binding.latestSession;
+    const generation = binding.transcript;
     binding.queuedNextIndex = through;
     enqueueOnBinding(binding, async () => {
       // A foreground retry on this queue can already have saved a later snapshot.
       if (through < binding.confirmedNextIndex) return;
-      const turn = finish && planBindingFinish(binding, finish.events, cursor);
+      const turn = generation === binding.transcript && finish
+        ? planBindingFinish(binding, finish.events, cursor) : undefined;
       const plan = turn?.plan;
       // Snapshots replace the stored session (undefined would clear it).
       const session =
@@ -180,6 +192,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             return saveChatSnapshot(id, plan.events, session);
           });
           binding.confirmedNextIndex = plan.confirmedNextIndex;
+          binding.acknowledgedLiveCount = plan.savedEventCount;
           binding.hydratedFromIndex = 0;
           applyTitle(id, saved.title);
           traceSend(binding, "snapshot saved");
@@ -199,11 +212,14 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
               traceLiveSync(store, rows.length, Boolean(session));
               return appendChatEvents(id, rows, {
                 session,
+                expectedNextIndex: binding.confirmedNextIndex,
+                expectedSessionId: binding.confirmedSession?.sessionId ?? null,
                 ...(upgradeTitleFrom ? { upgradeTitleFrom } : {}),
               });
             });
             if (rows.length) {
               binding.confirmedNextIndex = rows[rows.length - 1]!.eventIndex + 1;
+              if (generation === binding.transcript) binding.acknowledgedLiveCount += rows.length;
             }
             applyTitle(id, saved.title);
           }
@@ -218,7 +234,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         if (batch.length || session || (plan && plan.kind !== "noop")) {
           clearSaveFailed();
         }
-        if (turn) {
+        if (turn && generation === binding.transcript) {
           if (turn.plan.kind !== "noop") {
             binding.archivedEvents = [...turn.merged];
             binding.savedEventCount = turn.plan.savedEventCount;
@@ -245,10 +261,57 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     return binding.queue;
   };
 
-  const syncObs = () =>
+  const syncObs = () => {
+    // Releasing eve's last observer also aborts pending submissions. In
+    // particular a receipt can be live before its turn has been admitted.
+    if (store.snapshot.status === "busy" && !activeTurn(store.snapshot.view)) return;
     syncObservationToView(binding, store.snapshot.view, () => store.observe());
+  };
+  const discardOpenLine = () => {
+    discardLiveReplyLine(store);
+    const prior = heldBeforeLine.get(binding);
+    if (prior) {
+      binding.catchUpHold = prior.hold;
+      binding.catchUpHold.length = prior.length;
+      heldBeforeLine.delete(binding);
+    }
+    binding.openLine.length = 0;
+  };
+  const releaseIdle = () => {
+    if (store.snapshot.status === "busy") return;
+    discardOpenLine();
+    releaseObservation(binding);
+  };
+  const { revalidate } = deps;
+  const reconnect = bindSessionReconnect(store, {
+    eligible: () => !hasUnusedPrewarm(store) && (deps.canReconnect?.(store) ?? true),
+    revalidate: revalidate && ((current) => revalidate(store, current)),
+    observe: () => ensureObservation(binding, () => store.observe()),
+    onSuccess: () => {
+      if (activeStoreRef.current === store) {
+        applyCatchUpFlush(store, binding);
+        deps.setConnectionError(null);
+        if (binding.id && activeChatIdRef.current === binding.id) {
+          markActiveChatRead(binding.id);
+        }
+      } else {
+        binding.catchUpHold = [];
+        if (store.snapshot.status === "busy") watchBackground();
+      }
+      syncObs();
+    },
+    onPause: releaseIdle,
+    onTerminal: releaseIdle,
+  });
   store.setCallbacks({
     onEvent: (event) => {
+      if (!reconnect.current()) return;
+      trackLiveReplyLine(store, event.meta.endOfLine);
+      if (event.meta.endOfLine !== false) {
+        heldBeforeLine.delete(binding);
+      } else if (!heldBeforeLine.has(binding)) {
+        heldBeforeLine.set(binding, { hold: binding.catchUpHold, length: binding.catchUpHold.length });
+      }
       if (__DEV__) {
         if (event.type === "model.requested") traceLiveStage(store, "model");
         if (event.type === "call.requested") traceLiveStage(store, "tool");
@@ -326,7 +389,6 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
           binding.catchUpHold = [];
           clearLiveReplyText(store);
         }
-        syncObs();
         if (__DEV__) finishLiveTrace(store);
       } else if (event.type === "session.ended") {
         flushLiveReplyPublish(store);
@@ -334,29 +396,38 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         resetWaitingLabel(store);
         binding.catchUpHold = [];
         clearLiveReplyText(store);
-        syncObs();
       }
       if (!binding.id) return;
-      if (event.type === "delivery.consumed") {
+      binding.openLine.push(event);
+      if (event.meta.endOfLine === false) return;
+      // Catch-up may replay a damaged prefix. It belongs to the live view only.
+      if (event.meta.position.line < binding.replayThrough) {
+        binding.acknowledgedLiveCount += binding.openLine.length;
+        binding.openLine.length = 0;
+        return;
+      }
+      if (binding.openLine.some(part => part.type === "delivery.consumed")) {
         traceSend(binding, "eve accepted");
         binding.pendingMessage = null;
         if (activeStoreRef.current === store) setPendingMessage(null);
       }
-      if (event.meta.endOfLine === false) {
-        binding.openLine.push(event);
-        return;
-      }
       for (const part of binding.openLine) {
+        binding.transcript.push(...historyEventTurns(part, binding.eventIndex));
         binding.batch.push({ event: part, eventIndex: binding.eventIndex++ });
       }
       binding.openLine.length = 0;
-      binding.batch.push({ event, eventIndex: binding.eventIndex++ });
       scheduleFlush();
     },
     onSessionChange: (session) => {
+      if (!reconnect.current()) return;
+      if (!session) {
+        reconnect.pause();
+        discardOpenLine();
+        clearLiveReplyText(store);
+        binding.catchUpHold = [];
+      }
       if (!binding.id || hasUnusedPrewarm(store)) return;
       if (!session) {
-        binding.openLine.length = 0;
         flush();
         binding.latestSession = undefined;
         return;
@@ -375,6 +446,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       }
     },
     onFinish: (snapshot) => {
+      if (!reconnect.current()) return;
       syncObs();
       // The final snapshot is now published. Do not discard the prefix in
       // onEvent before the last line commits, or during a subsequent turn.
@@ -392,24 +464,22 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       flush(binding.pendingMessage ? undefined : snapshot);
     },
     onError: (error) => {
-      if (hasUnusedPrewarm(store) || error instanceof SendDenied) return;
+      if (!reconnect.current() || hasUnusedPrewarm(store) || error instanceof SendDenied) return;
       // eve abandons the incomplete line and replays it from the last cursor.
-      binding.openLine.length = 0;
+      discardOpenLine();
       flush();
       if (activeStoreRef.current === store && binding.pendingMessage) {
         setPendingMessage(binding.pendingMessage);
       }
-      // Lease ends and dropped sockets reattach on their own. A banner here
-      // is what made returning to a thread look like a failure.
-      if (binding.reconnectInFlight || store.snapshot.status === "resuming") return;
-      const now = Date.now();
-      if (now - binding.streamResumeAt < 5_000) return;
-      binding.streamResumeAt = now;
-      binding.reconnectInFlight = true;
-      void reconnectSession(store).finally(() => {
-        binding.reconnectInFlight = false;
-        if (activeStoreRef.current === store) applyCatchUpFlush(store, binding);
-      });
+      // Explicit POST rejection belongs to send-retry. Racing it with a
+      // resume would cause eve to reject the next attempt as "resuming".
+      if ((error as { code?: string }).code === "session_not_ready" &&
+          store.snapshot.status === "busy" && binding.sendPrepared) return;
+      // A settled model failure also calls onError. Resuming would erase it.
+      if (store.snapshot.session && isTransportError(error) &&
+          (activeStoreRef.current === store || binding.stopObserving)) {
+        void reconnect.request();
+      }
     },
     prepareSend: async (input) => {
       const warming = pendingPrewarm(store);
@@ -417,7 +487,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       binding.sendStartedAt = performance.now();
       if (__DEV__) beginLiveTrace(store);
       ensureObservation(binding, () => store.observe());
-      const message = pendingMessageLabel(input.message);
+      const message = preparationMessage(input);
       if (message && activeStoreRef.current === store) {
         setWaitingLabel(waitingLabelForText(message), store);
       }
@@ -459,24 +529,27 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         }
       } else {
         const isNew = !binding.id;
+        if (warming) await warming;
         const target = preparationTarget(input, {
           chatId: binding.id,
           projectId,
+          session: store.snapshot.session,
+          expectedSessionId: isNew || hasUnusedPrewarm(store) ? null :
+            store.snapshot.session?.sessionId ?? binding.confirmedSession?.sessionId ?? null,
           builtinSpecialistKey: binding.builtinSpecialistKey,
           ...(isNew && supportsWorkMode ? { workMode } : {}),
         });
         const { result, mode } = await binding.workMode.prepare(async () => {
-          if (warming) await warming;
           return prepareChatSend({
             ...target,
             message: message || undefined,
-            session: store.snapshot.session,
           });
         });
         if (!result.allowed) {
           throw new SendDenied(`${result.message} Retry in ${result.retryAfter}s.`, 429);
         }
         const created = result.chat;
+        if (target.session && (isNew || hasUnusedPrewarm(store))) binding.confirmedSession = target.session;
         workMode = mode;
         binding.id = created.id;
         binding.projectId = created.projectId;
@@ -541,44 +614,13 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
     backgroundPresenceUnsubs.current.delete(store);
   }
 
-  if (store.snapshot.session) {
-    ensureObservation(binding, () => store.observe());
-    void store.resume().then(
-      () => {
-        if (activeStoreRef.current !== store) return;
-        applyCatchUpFlush(store, binding);
-        syncObs();
-        if (binding.id && activeChatIdRef.current === binding.id) {
-          markActiveChatRead(binding.id);
-        }
-      },
-      () => {
-        if (
-          activeStoreRef.current === store &&
-          binding.id &&
-          activeChatIdRef.current === binding.id
-        ) {
-          markActiveChatRead(binding.id);
-        }
-      },
-    );
-  } else if (binding.id && activeChatIdRef.current === binding.id) {
-    markActiveChatRead(binding.id);
-  }
-
-  return () => {
-    abandonPrewarm(store);
-    flush();
-    const stillWorking = shouldKeepBackgroundSubscription({
-      status: store.snapshot.status,
-      pendingMessage: Boolean(binding.pendingMessage),
-    });
-    if (stillWorking) {
+  function watchBackground() {
+    if (!backgroundPresenceUnsubs.current.has(store)) {
       let lastWaiting = hasPendingAction(store.snapshot);
       let lastStatus = store.snapshot.status;
       let lastEvents = store.snapshot.events;
       const stopBackground = store.subscribe(() => {
-        if (activeStoreRef.current === store) return;
+        if (!reconnect.current() || activeStoreRef.current === store) return;
         const { status, events } = store.snapshot;
         const busy = status === "busy" || status === "resuming";
         const statusChanged = status !== lastStatus;
@@ -596,19 +638,36 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
             waiting ? "waiting" : status === "busy" ? "working" : "idle",
           );
         }
-        if (busy && !waiting) return;
+        if (busy) return;
         flush();
-        binding.openLine.length = 0;
-        binding.stopObserving?.();
-        binding.stopObserving = null;
+        discardOpenLine();
+        releaseObservation(binding);
         backgroundPresenceUnsubs.current.delete(store);
         stopBackground();
       });
       backgroundPresenceUnsubs.current.set(store, stopBackground);
+    }
+  }
+
+  if (store.snapshot.session || (binding.id && deps.revalidate)) {
+    void reconnect.request();
+  } else if (binding.id && activeChatIdRef.current === binding.id) {
+    markActiveChatRead(binding.id);
+  }
+
+  return () => {
+    if (!reconnect.current()) return;
+    abandonPrewarm(store);
+    flush();
+    if (shouldKeepBackgroundSubscription({
+      status: store.snapshot.status,
+      pendingMessage: Boolean(binding.pendingMessage) && store.snapshot.status !== "idle",
+    }) || activeTurn(store.snapshot.view)) {
+      watchBackground();
       return;
     }
-    binding.openLine.length = 0;
-    binding.stopObserving?.();
-    binding.stopObserving = null;
+    reconnect.pause();
+    discardOpenLine();
+    releaseObservation(binding);
   };
 }

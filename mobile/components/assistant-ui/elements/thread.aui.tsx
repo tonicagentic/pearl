@@ -592,7 +592,6 @@ export const Thread: FC<ThreadProps> = ({
   });
   const pendingAnchorScrollRef = useRef(false);
   const anchorFrameRef = useRef<number | null>(null);
-  const historyAnchorRef = useRef<{ y: number; height: number } | null>(null);
   // Track which message IDs arrived via thread hydration vs. live sends in this
   // session so historical bubbles never replay drop-in animations.
   const hydratedIdsRef = useRef<Set<string>>(new Set());
@@ -836,20 +835,8 @@ export const Thread: FC<ThreadProps> = ({
       }
       metricsRef.current.scrollY = contentOffset.y;
       publishDescent();
-      if (
-        history?.hasMore &&
-        !history.isLoadingMore &&
-        !historyAnchorRef.current &&
-        contentOffset.y < 80
-      ) {
-        historyAnchorRef.current = {
-          y: contentOffset.y,
-          height: contentSize.height,
-        };
-        history.loadMore();
-      }
     },
-    [dockedJump, history, publishDescent],
+    [dockedJump, publishDescent],
   );
 
   const onListContentSizeChange = useCallback(
@@ -857,15 +844,6 @@ export const Thread: FC<ThreadProps> = ({
       metricsRef.current.contentHeight = height;
       follow.resize(metricsRef.current);
       publishDescent();
-      const historyAnchor = historyAnchorRef.current;
-      if (historyAnchor && !history?.isLoadingMore) {
-        historyAnchorRef.current = null;
-        if (height > historyAnchor.height) {
-          const offset = historyAnchor.y + (height - historyAnchor.height);
-          metricsRef.current.scrollY = offset;
-          listRef.current?.scrollToOffset({ offset, animated: false });
-        }
-      }
       // ChatGPT-style turn-top glide: fire one smooth animated scroll when a
       // newly sent follow-up turn and its bottom runway finish laying out,
       // then keep the viewport calm while the assistant streams into the
@@ -888,7 +866,7 @@ export const Thread: FC<ThreadProps> = ({
         });
       });
     },
-    [animateScroll, follow, history?.isLoadingMore, listRef, publishDescent, topInset],
+    [animateScroll, follow, listRef, publishDescent, topInset],
   );
 
   const onManualScrollStart = useCallback(() => {
@@ -1022,7 +1000,8 @@ export const Thread: FC<ThreadProps> = ({
               onViewableItemsChanged,
               viewabilityConfig: MESSAGE_VIEWABILITY,
             } : {})}
-            {...(history ? { history } : {})}
+            // MessagesFlatList owns both onStartReached and native visible-row anchoring.
+            {...(history ? { history, onStartReachedThreshold: 0.15 } : {})}
           >
             {renderThreadMessage}
           </ThreadPrimitive.MessagesFlatList>

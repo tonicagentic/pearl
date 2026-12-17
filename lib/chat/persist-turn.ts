@@ -80,6 +80,8 @@ export function planTurnPersist(input: {
   readonly hydratedFromIndex: number;
   readonly confirmedNextIndex: number;
   readonly savedEventCount: number;
+  /** Seed length plus confirmed stream rows, independent of the absolute archive cursor. */
+  readonly acknowledgedLiveCount?: number;
   readonly session: ClientSessionState | undefined;
 }): PersistTurnPlan {
   if (input.live.length === 0) {
@@ -99,12 +101,8 @@ export function planTurnPersist(input: {
     // Truncated hydrate + prefix change: still append-only — never rewrite
     // rows this device never loaded.
     const source = extension ? merged : input.live;
-    const localStart = extension
-      ? Math.max(0, input.confirmedNextIndex - input.hydratedFromIndex)
-      : 0;
-    const absoluteStart = extension
-      ? input.hydratedFromIndex + localStart
-      : input.confirmedNextIndex;
+    const localStart = extension ? input.acknowledgedLiveCount ?? input.savedEventCount : 0;
+    const absoluteStart = input.confirmedNextIndex;
     const tail = source.slice(localStart);
     const events = tail.map((event, offset) => ({
       event,

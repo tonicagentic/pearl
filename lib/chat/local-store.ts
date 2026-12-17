@@ -2,6 +2,8 @@
 
 import type { ClientSessionState, SessionStreamEvent } from "eve/client";
 import { chatPresence } from "@/lib/chat/events";
+import { projectChatWindow } from "@/lib/chat/hydration-window";
+import type { IndexedEvent } from "@/lib/chat/transcript";
 import { createFallbackTitle, DEFAULT_CHAT_TITLE } from "@/lib/chat/title";
 import type { ActiveChat, ChatListItem } from "@/lib/chat/types";
 import { normalizeWorkMode, type WorkMode } from "@/lib/work-mode";
@@ -135,6 +137,26 @@ export function appendLocalChatEvent({
   });
 }
 
+export function appendLocalBatch(input: {
+  chatId: string; events: readonly IndexedEvent[]; session?: ClientSessionState;
+  expectedNextIndex?: number; expectedSessionId?: string | null;
+}) {
+  updateChat(input.chatId, chat => {
+    const next = chat.events.length;
+    if ((input.expectedNextIndex !== undefined && input.expectedNextIndex !== next) ||
+        (input.expectedSessionId !== undefined && input.expectedSessionId !== (chat.session?.sessionId ?? null)) ||
+        input.events.some((row, i) => row.eventIndex !== next + i)) {
+      throw new Error("This conversation changed in another tab. Reopen it before saving.");
+    }
+    const events = [...chat.events, ...input.events.map(row => row.event)];
+    const session = !input.session ? chat.session :
+      chat.session?.sessionId === input.session.sessionId
+        ? { ...chat.session, ...input.session }
+        : { ...input.session, _archiveStart: next };
+    return { ...chat, events, session, nextEventIndex: events.length };
+  });
+}
+
 export function saveLocalChatSession(chatId: string, session: ClientSessionState) {
   updateChat(chatId, (chat) => ({ ...chat, session }));
 }
@@ -257,8 +279,9 @@ function isStoredChat(value: unknown): value is StoredChat {
 
 function toActiveChat(chat: StoredChat): ActiveChat {
   const events = chat.events;
+  const window = projectChatWindow(events.map((event, eventIndex) => ({ event, eventIndex })), chat.session);
   return {
-    events,
+    ...window,
     id: chat.id,
     pendingUserMessage: chat.pendingUserMessage ?? null,
     projectId: chat.projectId ?? null,
@@ -266,7 +289,7 @@ function toActiveChat(chat: StoredChat): ActiveChat {
     customAgent: null,
     builtinSpecialistKey: null,
     workMode: normalizeWorkMode(chat.workMode),
-    session: chat.session,
+    session: chat.session && { ...chat.session, streamIndex: window.streamIndex },
     spokenTurns: chat.spokenTurns ?? [],
     quickTurns: chat.quickTurns ?? [],
     title: chat.title,

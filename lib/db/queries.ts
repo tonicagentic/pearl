@@ -13,12 +13,10 @@ import {
   isSilentTurnSettlement,
   type ChatPresence,
 } from "@/lib/chat/events";
-import {
-  keepVisibleHydration,
-  preferRenderableHydration,
-} from "@/lib/chat/hydration-prefix";
+import { displayArchive } from "@/lib/chat/transcript";
 import {
   attachSessionStarted,
+  projectChatWindow,
   HYDRATE_TURN_LIMIT,
   selectTurnAlignedWindow,
   type IndexedSessionEvent,
@@ -623,6 +621,8 @@ export async function getChatForUser(
       kind: chat.kind,
       eveOnly: chat.eveOnly,
       eveSession: chat.eveSession,
+      nextIndex: sql<number>`coalesce((select max(e.event_index) + 1 from chat_event e
+        where e.chat_id = ${chat.id} and e.event_index >= 0), 0)`,
       pendingUserMessage: chat.pendingUserMessage,
       pendingUserMessageCreatedAt: chat.pendingUserMessageCreatedAt,
       projectId: chat.projectId,
@@ -649,7 +649,7 @@ export async function getChatForUser(
     return null;
   }
 
-  const nextEventIndex = await nextTranscriptIndex(chatId);
+  const nextEventIndex = Number(row.nextIndex);
   const minEventIndex = Math.max(
     0,
     nextEventIndex - CHAT_HYDRATE_EVENT_LIMIT,
@@ -666,6 +666,7 @@ export async function getChatForUser(
       and(
         eq(chatEvent.chatId, chatId),
         gte(chatEvent.eventIndex, minEventIndex),
+        lt(chatEvent.eventIndex, nextEventIndex),
       ),
     )
     .orderBy(asc(chatEvent.eventIndex));
@@ -708,15 +709,7 @@ export async function getChatForUser(
     ? nextEventIndex
     : attached.hydratedFromIndex;
 
-  // A synthesized admission is kept when dropping it would blank the tail.
-  // Otherwise resume from the missing line and keep the source overlays.
-  const originals = attached.rows
-    .map(({ event }) => event)
-    .filter(isHydratableSessionEvent);
-  const hydrated = keepVisibleHydration(
-    preferRenderableHydration(originals, row.eveSession),
-    originals,
-  );
+  const hydrated = projectChatWindow(attached.rows, row.eveSession);
   const eventValues = hydrated.events;
   const visibleIds = new Set(eventValues.flatMap((event) =>
     event.type === "delivery.consumed" ? event.data.history?.map((turn) => turn.id) ?? [] : [],
@@ -755,6 +748,11 @@ export async function getChatForUser(
 
   return {
     events: eventValues,
+    eventIndices: hydrated.eventIndices,
+    transcript: hydrated.transcript,
+    archive: hydrated.archive,
+    replayIds: hydrated.replayIds,
+    replayThrough: hydrated.replayThrough,
     id: row.id,
     kind: row.kind,
     eveOnly: row.eveOnly,
@@ -775,7 +773,7 @@ export async function getChatForUser(
     title: row.title,
     nextEventIndex,
     hydratedFromIndex,
-    hasOlder: attached.hasOlder,
+    hasOlder: hydratedFromIndex > 0 && attached.hasOlder,
   };
 }
 
@@ -786,6 +784,7 @@ export async function getChatHistoryPageForUser(
   beforeIndex: number,
 ): Promise<{
   readonly events: readonly SessionStreamEvent[];
+  readonly turns: readonly SpokenTurn[];
   readonly nextBeforeIndex: number | null;
   readonly hasOlder: boolean;
 } | null> {
@@ -796,6 +795,7 @@ export async function getChatHistoryPageForUser(
     .limit(1);
   if (!owned || !Number.isSafeInteger(beforeIndex) || beforeIndex <= 0) return owned ? {
     events: [],
+    turns: [],
     nextBeforeIndex: null,
     hasOlder: false,
   } : null;
@@ -826,7 +826,7 @@ export async function getChatHistoryPageForUser(
     hasRowsBefore: fetched.length === CHAT_HYDRATE_EVENT_LIMIT,
   });
   const page = aligned.rows.filter((eventRow) => isHydratableSessionEvent(eventRow.event));
-  const nextBeforeIndex = page[0]?.eventIndex ?? null;
+  const nextBeforeIndex = aligned.rows[0]?.eventIndex ?? null;
   let hasOlder = aligned.hasOlder;
   if (!hasOlder && nextBeforeIndex != null && nextBeforeIndex > 0) {
     const [earlier] = await db
@@ -844,8 +844,9 @@ export async function getChatHistoryPageForUser(
   }
   return {
     events: page.map((eventRow) => eventRow.event),
+    turns: displayArchive(aligned.rows),
     nextBeforeIndex,
-    hasOlder,
+    hasOlder: hasOlder && nextBeforeIndex != null && nextBeforeIndex > 0,
   };
 }
 
@@ -1026,185 +1027,52 @@ export async function clearChatPendingMessage({
     ));
 }
 
-export async function skipChatAuthorization({
-  chatId,
-  events,
-  session,
-  userId,
-}: {
-  readonly chatId: string;
+import { ChatWriteConflict, writeChat, type ChatWrite } from "@/lib/db/chat-write";
+
+export async function skipChatAuthorization(input: ChatWrite & {
   readonly events: readonly SessionStreamEvent[];
-  readonly session: ClientSessionState | undefined;
-  readonly userId: string;
 }) {
-  if (events.length === 0) {
+  if (input.events.length === 0) {
     throw new Error("No authorization events to save.");
   }
-
-  const [ownedChat] = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .limit(1);
-
-  if (!ownedChat) {
-    throw new Error("Chat not found.");
-  }
-
-  const eventIndex = await nextTranscriptIndex(chatId);
-
-  await db
-    .insert(chatEvent)
-    .values(
-      events.map((event, offset) => ({
-        chatId,
-        event,
-        eventIndex: eventIndex + offset,
-        id: randomUUID(),
-      })),
-    )
-    .onConflictDoUpdate({
-      set: { event: sql`excluded.event` },
-      target: [chatEvent.chatId, chatEvent.eventIndex],
-    });
-
-  const [row] = await db
-    .update(chat)
-    .set({
-      eveSession: session ?? null,
-      pendingUserMessage: null,
-      pendingUserMessageCreatedAt: null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .returning({
-      id: chat.id,
-      title: chat.title,
-      updatedAt: chat.updatedAt,
-    });
-
-  if (!row) {
-    throw new Error("Chat not found.");
-  }
-
+  const row = await writeChat(input, "authorization", input.events);
   return {
     chat: {
       id: row.id,
       title: row.title,
-      updatedAt: row.updatedAt.toISOString(),
+      updatedAt: new Date(row.updatedAt).toISOString(),
     },
-    eventCount: events.length,
-    eventIndex,
+    eventCount: input.events.length,
+    eventIndex: row.eventIndex,
   };
 }
 
-/** An idle/prewarm callback must not rewind an active writer or lose inbox. */
-function savedCursor(session: ClientSessionState) {
-  const incoming = JSON.stringify(session);
-  return sql<ClientSessionState>`case
-    when ${chat.eveSession}->>'sessionId' is distinct from ${session.sessionId}
-      then ${incoming}::jsonb
-    when (${chat.eveSession}->>'streamIndex')::bigint > ${session.streamIndex}
-      then ${chat.eveSession}
-    else ${chat.eveSession} || ${incoming}::jsonb end`;
-}
-
-export async function saveChatSessionState({
-  chatId,
-  session,
-  userId,
-}: {
-  readonly chatId: string;
+export async function saveChatSessionState(input: ChatWrite & {
   readonly session: ClientSessionState;
-  readonly userId: string;
 }) {
-  await db
-    .update(chat)
-    .set({
-      eveSession: savedCursor(session),
-    })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
+  await writeChat(input, "append", []);
 }
 
-export async function appendChatEvent({
-  chatId,
-  event,
-  eventIndex,
-  userId,
-}: {
-  readonly chatId: string;
+export async function appendChatEvent(input: ChatWrite & {
   readonly event: SessionStreamEvent;
   readonly eventIndex: number;
-  readonly userId: string;
 }) {
-  const [ownedChat] = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .limit(1);
-
-  if (!ownedChat) {
-    throw new Error("Chat not found.");
-  }
-
-  await db
-    .insert(chatEvent)
-    .values({
-      chatId,
-      event,
-      eventIndex,
-      id: randomUUID(),
-    })
-    .onConflictDoUpdate({
-      set: { event },
-      target: [chatEvent.chatId, chatEvent.eventIndex],
-    });
+  await appendChatEvents({ ...input, events: [input] });
 }
 
-export async function appendChatEvents({
-  chatId,
-  events,
-  userId,
-}: {
-  readonly chatId: string;
+export async function appendChatEvents(input: ChatWrite & {
   readonly events: readonly {
     readonly event: SessionStreamEvent;
     readonly eventIndex: number;
   }[];
-  readonly userId: string;
 }) {
-  if (events.length === 0) {
-    return;
+  const { events } = input;
+  const start = events?.[0]?.eventIndex;
+  if (!Array.isArray(events) || (events.length && !Number.isSafeInteger(start))
+    || events.some((item, offset) => item?.eventIndex !== start + offset)) {
+    throw new ChatWriteConflict();
   }
-
-  const [ownedChat] = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .limit(1);
-
-  if (!ownedChat) {
-    throw new Error("Chat not found.");
-  }
-
-  // One multi-row insert per flush instead of one roundtrip per streamed
-  // event (docs: checkpoint-optimization-plan.md). The conflict target keeps
-  // the same upsert semantics as the single-event append, so a flush that
-  // races a retry stays idempotent per (chat, eventIndex).
-  await db
-    .insert(chatEvent)
-    .values(
-      events.map((entry) => ({
-        chatId,
-        event: entry.event,
-        eventIndex: entry.eventIndex,
-        id: randomUUID(),
-      })),
-    )
-    .onConflictDoUpdate({
-      set: { event: sql`excluded.event` },
-      target: [chatEvent.chatId, chatEvent.eventIndex],
-    });
+  await writeChat(input, "append", events.map(entry => entry.event), start);
 }
 
 /** Event types that drive Recents presence (matches presenceByChatIds filter). */
@@ -1228,7 +1096,8 @@ export function isChatPresenceEventType(
 
 /**
  * Upsert a presence-relevant stream event from an eve agent hook (no cookie).
- * Idempotent on (chatId, eventIndex) so client flushes can race safely.
+ * Only negative keys belong to hooks. Recheck the binding while writing so
+ * an old session cannot acknowledge a replacement session's history claim.
  * Returns null when no chat row is linked to the session yet.
  */
 export async function appendChatEventForSession({
@@ -1247,6 +1116,7 @@ export async function appendChatEventForSession({
   readonly presence: ChatPresence;
   readonly hidden: boolean;
 } | null> {
+  if (!Number.isSafeInteger(eventIndex) || eventIndex >= 0) return null;
   const [row] = await db
     .select({
       id: chat.id,
@@ -1265,14 +1135,18 @@ export async function appendChatEventForSession({
 
   const [mirrored] = await db
     .insert(chatEvent)
-    .values({
-      chatId: row.id,
-      event,
-      eventIndex,
-      id: randomUUID(),
-    })
+    .select(db.select({
+      id: sql<string>`gen_random_uuid()::text`.as("mirror_id"),
+      chatId: chat.id,
+      eventIndex: sql<number>`${eventIndex}::integer`.as("event_index"),
+      event: sql<SessionStreamEvent>`${JSON.stringify(event)}::jsonb`.as("event"),
+      createdAt: sql<Date>`now()`.as("created_at"),
+    }).from(chat).where(and(
+      eq(chat.id, row.id),
+      sql`${chat.eveSession} ->> 'sessionId' = ${sessionId}`,
+    )).for("no key update"))
     .onConflictDoUpdate({
-      set: { event },
+      set: { event: sql`excluded.event` },
       target: [chatEvent.chatId, chatEvent.eventIndex],
     })
     .returning({ createdAt: chatEvent.createdAt });
@@ -1298,7 +1172,7 @@ export async function appendChatEventForSession({
         ...(reveal ? { automationHidden: false } : {}),
         ...(recordCheck ? { quietCheckedAt: mirrored.createdAt } : {}),
       })
-      .where(eq(chat.id, row.id))
+      .where(and(eq(chat.id, row.id), sql`${chat.eveSession} ->> 'sessionId' = ${sessionId}`))
       .returning({ hidden: chat.automationHidden });
     if (!updated) return null;
     hidden = updated.hidden;
@@ -1319,56 +1193,10 @@ export async function appendChatEventForSession({
   };
 }
 
-export async function saveChatSnapshot({
-  chatId,
-  events,
-  session,
-  userId,
-}: {
-  readonly chatId: string;
+export async function saveChatSnapshot(input: ChatWrite & {
   readonly events: readonly SessionStreamEvent[];
-  readonly session: ClientSessionState | undefined;
-  readonly userId: string;
 }) {
-  const [ownedChat] = await db
-    .select({ id: chat.id })
-    .from(chat)
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)))
-    .limit(1);
-
-  if (!ownedChat) {
-    throw new Error("Chat not found.");
-  }
-
-  const previousLength = await nextTranscriptIndex(chatId);
-  // An expired/partial read is not a request to delete the archive. A
-  // replacement session appends after the old prefix at absolute indices.
-  if (events.length < previousLength) return;
-  const streamChanged = events.length > previousLength;
-
-  if (events.length > 0) {
-    await db
-      .insert(chatEvent)
-      .values(
-        events.map((event, eventIndex) => ({
-          chatId,
-          event,
-          eventIndex,
-          id: randomUUID(),
-        })),
-      )
-      .onConflictDoNothing({ target: [chatEvent.chatId, chatEvent.eventIndex] });
-  }
-
-  await db
-    .update(chat)
-    .set({
-      ...(session ? { eveSession: savedCursor(session) } : {}),
-      pendingUserMessage: null,
-      pendingUserMessageCreatedAt: null,
-      ...(streamChanged ? { updatedAt: new Date() } : {}),
-    })
-    .where(and(eq(chat.id, chatId), eq(chat.userId, userId)));
+  await writeChat(input, "snapshot", input.events, 0);
 }
 
 export async function deleteChatForUser(

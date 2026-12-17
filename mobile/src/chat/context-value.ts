@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { EveMessage, SessionStore } from "eve/client";
+import type { SessionStore } from "eve/client";
 import type { WorkMode } from "../../../lib/work-mode";
 import type { LiveSpokenDraft, SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type {
@@ -106,21 +106,17 @@ export type ActiveChatContextValue = {
    * Archive Pearl events and call `newSession()` once when the eve session is
    * inactive. Returns false if recovery was already attempted for this store.
    */
-  readonly recoverDeadSession: (source: SessionStore) => boolean;
+  readonly recoverDeadSession: (source: SessionStore) => Promise<boolean>;
   /** Bumps when a history page or a held transcript changes. */
   readonly transcriptRevision?: number;
-  /** Messages kept visible after `newSession()` emptied the live store. */
-  readonly readHeldMessages?: (
-    source: SessionStore,
-  ) => readonly EveMessage[] | null;
-  readonly clearHeldMessages?: (source: SessionStore) => void;
   /** Read-only turns above the live tail. */
   readonly readOlderTranscript?: (source: SessionStore) => {
-    readonly messages: readonly EveMessage[];
+    readonly messages: readonly SpokenTurn[];
+    readonly replayIds: import("../../../lib/chat/transcript").TranscriptSeed["replayIds"];
     readonly hasOlder: boolean;
     readonly loading: boolean;
   };
-  readonly loadOlderMessages?: () => Promise<void>;
+  readonly loadOlderMessages?: (source: SessionStore) => Promise<void>;
   /** Drop the active chat and start fresh (the row is created on first send). */
   readonly newChat: () => void;
   /**

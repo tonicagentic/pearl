@@ -6,6 +6,7 @@ import type { ClientSessionState, SessionStreamEvent } from 'eve/client';
 
 import type { LiveSpokenDraft, SpokenTurn } from '../../lib/chat/spoken-turns';
 import { displayTurns } from '../../lib/chat/offline-history';
+import { reconcileBatch } from '../../lib/chat/transcript';
 import type { WorkMode } from "../../lib/work-mode";
 import type {
   ActiveChat as SharedActiveChat,
@@ -188,6 +189,7 @@ export async function getChat(id: string): Promise<ActiveChat | null> {
 
 export type ChatHistoryPage = {
   readonly events: readonly SessionStreamEvent[];
+  readonly turns?: readonly SpokenTurn[];
   readonly nextBeforeIndex: number | null;
   readonly hasOlder: boolean;
 };
@@ -440,23 +442,28 @@ export async function appendChatEvents(
   events: readonly { readonly event: SessionStreamEvent; readonly eventIndex: number }[],
   options?: {
     readonly session?: ClientSessionState;
+    readonly expectedNextIndex?: number;
+    readonly expectedSessionId?: string | null;
     readonly upgradeTitleFrom?: string;
   },
 ): Promise<{ readonly ok: true; readonly title?: string }> {
   if (events.length === 0 && !options?.session && !options?.upgradeTitleFrom) {
     return { ok: true };
   }
-  const response = await fetch(`${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/sync`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify({
-      ...(events.length > 0 ? { append: events } : {}),
-      ...(options?.session ? { session: options.session } : {}),
-      ...(options?.upgradeTitleFrom
-        ? { upgradeTitleFrom: options.upgradeTitleFrom }
-        : {}),
-    }),
-  });
+  const post = (append: typeof events, expectedNextIndex?: number, expectedSessionId?: string | null) =>
+    fetch(`${AGENT_URL}/api/chats/${encodeURIComponent(chatId)}/sync`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ ...options, append, expectedNextIndex, expectedSessionId }),
+    });
+  let response = await post(events, options?.expectedNextIndex, options?.expectedSessionId);
+  if (response.status === 409 && options?.session) {
+    const suffix = reconcileBatch(await getChat(chatId), events, options.session);
+    if (suffix) {
+      if (!suffix.length) return { ok: true };
+      response = await post(suffix, suffix[0]!.eventIndex, options.session.sessionId);
+    }
+  }
   if (!response.ok) {
     if (response.status === 401) sessionInvalid();
     throw new ChatPersistError(
@@ -595,6 +602,7 @@ type PrepareResult =
 /** One authenticated operation for quota, chat binding and the pending marker. */
 export async function prepareChatSend(input: {
   chatId: string | null;
+  expectedSessionId?: string | null;
   requestId: string;
   kind?: "chat" | "job";
   message?: string;
