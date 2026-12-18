@@ -1,7 +1,6 @@
-import { useCallback } from "react";
 import { View } from "react-native";
 import { usePathname } from "expo-router";
-import { useAui, useAuiState } from "@assistant-ui/react-native";
+import { useAuiState } from "@assistant-ui/react-native";
 import { useCSSVariable } from "uniwind";
 
 import { HomeMoreView } from "@/components/home/home-more-view";
@@ -15,21 +14,7 @@ import {
   HomeTabBar,
   tabBarInsetForPath,
 } from "@/components/home/home-tab-bar";
-import {
-  JobExamplesWelcome,
-  NewChatWelcome,
-} from "@/components/home/home-new-chat-welcome";
-
-function useSendEmptyStatePrompt(): (prompt: string) => void {
-  const aui = useAui();
-  return useCallback(
-    (prompt: string) => {
-      aui.composer.setText(prompt);
-      aui.composer.send();
-    },
-    [aui],
-  );
-}
+import { NewChatWelcome } from "@/components/home/home-new-chat-welcome";
 
 function usePrefillEmptyStatePrompt(): (prompt: string) => void {
   const aui = useAui();
@@ -54,12 +39,6 @@ export function ChatEmptyOverview() {
       onPrefillPrompt={prefillPrompt}
     />
   );
-}
-
-/** Prompt examples for explicit New Job entry. */
-export function JobEmptyOverview() {
-  const sendPrompt = useSendEmptyStatePrompt();
-  return <JobExamplesWelcome bottomInset={88} onSendPrompt={sendPrompt} />;
 }
 
 /**

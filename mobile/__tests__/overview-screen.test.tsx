@@ -133,8 +133,6 @@ jest.mock("@/components/projects/projects-hub-body", () => {
 });
 
 import {
-  JOB_EXAMPLE_PROMPTS,
-  JobExamplesWelcome,
   NewChatWelcome,
 } from "@/components/home/home-new-chat-welcome";
 import { resetHomeOverviewIndex } from "@/components/home/home-overview-context";
@@ -214,25 +212,26 @@ describe("Overview screen UI", () => {
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.getByText("What can I help you with?")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Start a long-running chat" }),
+      screen.getByRole("button", { name: "What needs my attention?" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start a session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plan today" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Think it through" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Research" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Help me draft" })).toBeNull();
 
     await fireEvent.press(
-      screen.getByRole("button", { name: "Start a long-running chat" }),
+      screen.getByRole("button", { name: "What needs my attention?" }),
     );
-    expect(screen.getByRole("button", { name: "Start a session" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Plan today" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Think it through" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Research" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Help me draft" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review inbox" })).toBeTruthy();
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Close suggestions" }),
     );
-    expect(screen.queryByRole("button", { name: "Start a session" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plan today" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Start a long-running chat" }),
+      screen.getByRole("button", { name: "What needs my attention?" }),
     ).toBeTruthy();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("Connect your email")).toBeNull();
@@ -270,35 +269,22 @@ describe("Overview screen UI", () => {
     ).toBeTruthy();
   });
 
-  it("renders only job examples on explicit New Job entry", async () => {
-    mockAuthState.signedIn = true;
-    mockAuthState.isAnonymous = false;
-    const onSendPrompt = jest.fn();
+  it("prefills the full selected prompt from the unified suggestion deck", async () => {
+    const onPrefillPrompt = jest.fn();
 
     await render(
       <QueryClientProvider client={client}>
-        <JobExamplesWelcome onSendPrompt={onSendPrompt} />
+        <NewChatWelcome onPrefillPrompt={onPrefillPrompt} />
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("New session")).toBeTruthy();
-    expect(screen.getByText("Tap an example to start")).toBeTruthy();
-    expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
-    expect(screen.queryByText("Get set up")).toBeNull();
-    expect(screen.queryByText("See what you can do")).toBeNull();
-    expect(screen.queryByText("Temporary chat")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Find a quiet mechanical keyboard" }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Compare options" })).toBeNull();
-
     await fireEvent.press(
-      screen.getByRole("button", { name: "Find a quiet mechanical keyboard" }),
+      screen.getByRole("button", { name: "What needs my attention?" }),
     );
-    expect(screen.getByRole("button", { name: "Compare options" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Compare options" }));
-    expect(onSendPrompt).toHaveBeenCalledWith(JOB_EXAMPLE_PROMPTS[0]);
-    expect(mockPush).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole("button", { name: "Plan today" }));
+    expect(onPrefillPrompt).toHaveBeenCalledWith(
+      "Look at my goals, active projects, responsibilities, and recent work. Tell me what needs my attention today and suggest the next three steps.",
+    );
   });
 
   it("hides the greeting on Projects and switches to Goals and Workspace", async () => {
