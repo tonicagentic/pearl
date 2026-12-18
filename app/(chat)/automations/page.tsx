@@ -5,7 +5,7 @@ import { Loader2Icon } from "@/components/ui/icons";
 import { AutomationsPanel } from "./automations-panel";
 
 export const metadata: Metadata = {
-  title: "Automations",
+  title: "Scheduled Jobs",
 };
 
 /**

@@ -68,6 +68,7 @@ import {
   type ImageMessagePartComponent,
   type TextMessagePartComponent,
   type ToolCallMessagePartComponent,
+  unstable_useComposerInput,
   useAui,
   useAuiState,
 } from "@assistant-ui/react";
@@ -251,6 +252,9 @@ export type ThreadProps = {
   legacyTurns?: readonly LegacyTurn[];
   history?: { chatId: string; before: number; replayIds?: TranscriptSeed["replayIds"] };
   onTyping?: () => void;
+  /** Written into the composer once. Does not send. */
+  composerDraft?: string | null;
+  onComposerDraftApplied?: () => void;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -298,10 +302,19 @@ export const Thread: FC<ThreadProps> = ({
   legacyTurns,
   history,
   onTyping,
+  composerDraft = null,
+  onComposerDraftApplied,
 }) => {
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot autoFocus={autoFocus} legacyTurns={legacyTurns} history={history} onTyping={onTyping} />
+      <ThreadRoot
+        autoFocus={autoFocus}
+        composerDraft={composerDraft}
+        history={history}
+        legacyTurns={legacyTurns}
+        onComposerDraftApplied={onComposerDraftApplied}
+        onTyping={onTyping}
+      />
     </ThreadComponentsContext.Provider>
   );
 };
@@ -391,7 +404,14 @@ const LegacyHistory: FC<{ turns: readonly LegacyTurn[]; history?: ThreadProps["h
   );
 };
 
-const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, history, onTyping }) => {
+const ThreadRoot: FC<ThreadProps> = ({
+  autoFocus = true,
+  legacyTurns,
+  history,
+  onTyping,
+  composerDraft = null,
+  onComposerDraftApplied,
+}) => {
   const { Welcome } = useContext(ThreadComponentsContext);
   const usageLimit = useWebUsageLimit();
 
@@ -454,6 +474,7 @@ const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, history, o
               />
             ) : null}
             <CancelledTurnNotice />
+            <ComposerDraft text={composerDraft} onApplied={onComposerDraftApplied} />
             <Composer
               autoFocus={autoFocus}
               onTyping={onTyping}
@@ -781,6 +802,25 @@ const WaitingActionCard: FC<{
     </div>
   );
 };
+
+function ComposerDraft({
+  onApplied,
+  text,
+}: {
+  readonly text: string | null;
+  readonly onApplied?: () => void;
+}) {
+  const { setText } = unstable_useComposerInput();
+  const applied = useRef<string | null>(null);
+  useEffect(() => {
+    const draft = text?.trim() ?? "";
+    if (!draft || applied.current === draft) return;
+    applied.current = draft;
+    setText(draft);
+    onApplied?.();
+  }, [onApplied, setText, text]);
+  return null;
+}
 
 const Composer: FC<{
   autoFocus: boolean;

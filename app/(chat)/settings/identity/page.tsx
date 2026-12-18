@@ -8,7 +8,7 @@ import { getSetupStatus } from "@/lib/setup";
 
 import { IdentitySettings } from "./identity-client";
 
-export const metadata: Metadata = { title: "Identity" };
+export const metadata: Metadata = { title: "Personal profile" };
 
 export default function IdentityPage() {
   return (
@@ -16,7 +16,7 @@ export default function IdentityPage() {
       <div className="h-full overflow-y-auto px-4 pt-14 pb-8">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
           <header>
-            <h1 className="text-lg font-semibold">Identity</h1>
+            <h1 className="text-lg font-semibold">Personal profile</h1>
             <p className="text-sm text-muted-foreground">
               Structured facts about you — name, body, health notes, and home.
               Pearl loads them on demand for fit and health context, not on

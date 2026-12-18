@@ -69,7 +69,12 @@ export const metadata: Metadata = {
 const themeScript = `
 (() => {
   try {
-    const theme = window.matchMedia("(prefers-color-scheme: dark)").matches
+    const stored = localStorage.getItem("pearl.theme.v1");
+    const preference = stored === "light" || stored === "dark" || stored === "system"
+      ? stored
+      : "system";
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const theme = preference === "dark" || (preference === "system" && systemDark)
       ? "dark"
       : "light";
     const root = document.documentElement;

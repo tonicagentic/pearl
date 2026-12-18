@@ -2,13 +2,17 @@
 
 import {
   ArrowRightIcon,
+  BookmarkIcon,
+  BookOpenIcon,
   BotIcon,
+  BriefcaseIcon,
+  ChevronDownIcon,
+  ClockIcon,
   EllipsisIcon,
   FolderKanbanIcon,
   InboxIcon,
-  BookOpenIcon,
-  ListChecksIcon,
   LibraryIcon,
+  ListChecksIcon,
   NewChatIcon,
   NewspaperIcon,
   PanelLeftIcon,
@@ -17,15 +21,21 @@ import {
   TargetIcon,
   Trash2Icon,
   WalletIcon,
-  ZapIcon } from "@/components/ui/icons";
+} from "@/components/ui/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AuthDisplayLoggedIn,
   AuthDisplayLoggedOut } from "@/components/auth/auth-display";
 import { UserMenu } from "@/components/auth/user-menu";
 import { PearlIcon } from "@/components/icons";
+import {
+  getPinnedChatIds,
+  getServerPinnedChatIds,
+  subscribePinnedChats,
+  togglePinnedChat,
+} from "@/components/chat/pinned-chats";
 import { openGlobalSearch } from "@/components/search/global-search-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -91,7 +101,31 @@ export function ChatSidebar({
   const wikiActive = pathname?.startsWith("/wiki") ?? false;
   const projectsActive = pathname?.startsWith("/projects") ?? false;
   const financesActive = pathname?.startsWith("/finances") ?? false;
+  const jobsActive = pathname?.startsWith("/jobs") ?? false;
+  const moreActive = feedActive || tasksActive;
+  const [moreOpen, setMoreOpen] = useState(moreActive);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const pinnedIds = useSyncExternalStore(
+    subscribePinnedChats,
+    getPinnedChatIds,
+    getServerPinnedChatIds,
+  );
+  const pinnedChats = useMemo(() => {
+    if (pinnedIds.length === 0) return [];
+    const byId = new Map(chats.map((chat) => [chat.id, chat]));
+    const pinned = [];
+    for (const id of pinnedIds) {
+      const chat = byId.get(id);
+      if (chat) pinned.push(chat);
+    }
+    return pinned;
+  }, [chats, pinnedIds]);
+  const pinnedIdSet = useMemo(() => new Set(pinnedChats.map((chat) => chat.id)), [pinnedChats]);
+  const recentChats = chats.filter((chat) => !pinnedIdSet.has(chat.id));
+
+  useEffect(() => {
+    if (moreActive) setMoreOpen(true);
+  }, [moreActive]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -178,98 +212,106 @@ export function ChatSidebar({
             ⌘K
           </kbd>
         </button>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            projectsActive ? activeRowClass : inactiveRowClass,
-          )}
+        <SidebarDestination
+          active={projectsActive}
           href="/projects"
+          icon={FolderKanbanIcon}
+          onNavigate={onNavigate}
         >
- <FolderKanbanIcon className="size-4" />
           Projects
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            financesActive ? activeRowClass : inactiveRowClass,
-          )}
-          href="/finances"
-        >
- <WalletIcon className="size-4" />
-          Finances
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            feedActive ? activeRowClass : inactiveRowClass,
-          )}
-          href="/feed"
-        >
- <NewspaperIcon className="size-4" />
-          Feed
-        </Link>
-        {/* Tasks inbox: styled like the chat rows but anchored to its own
-            route rather than the chat list. */}
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            tasksActive ? activeRowClass : inactiveRowClass,
-          )}
-          href="/tasks"
-        >
- <InboxIcon className="size-4" />
-          Tasks
-        </Link>
-        <Link
-          className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            responsibilitiesActive ? activeRowClass : inactiveRowClass,
-          )}
-          href="/responsibilities"
-        >
-          <ListChecksIcon className="size-4" />
-          Responsibilities
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            goalsActive ? activeRowClass : inactiveRowClass,
-          )}
+        </SidebarDestination>
+        <SidebarDestination
+          active={goalsActive}
           href="/goals"
+          icon={TargetIcon}
+          onNavigate={onNavigate}
         >
- <TargetIcon className="size-4" />
           Goals
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            automationsActive ? activeRowClass : inactiveRowClass,
-          )}
-          href="/automations"
-        >
- <ZapIcon className="size-4" />
-          Automations
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            libraryActive ? activeRowClass : inactiveRowClass,
-          )}
+        </SidebarDestination>
+        <SidebarDestination
+          active={libraryActive}
           href="/library"
+          icon={LibraryIcon}
+          onNavigate={onNavigate}
         >
- <LibraryIcon className="size-4" />
           Library
-        </Link>
-        <Link
- className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
-            wikiActive ? activeRowClass : inactiveRowClass,
-          )}
+        </SidebarDestination>
+        <SidebarDestination
+          active={wikiActive}
           href="/wiki"
+          icon={BookOpenIcon}
+          onNavigate={onNavigate}
         >
- <BookOpenIcon className="size-4" />
           Wiki
-        </Link>
+        </SidebarDestination>
+        <SidebarDestination
+          active={responsibilitiesActive}
+          href="/responsibilities"
+          icon={ListChecksIcon}
+          onNavigate={onNavigate}
+        >
+          Responsibilities
+        </SidebarDestination>
+        <SidebarDestination
+          active={financesActive}
+          href="/finances"
+          icon={WalletIcon}
+          onNavigate={onNavigate}
+        >
+          Finances
+        </SidebarDestination>
+        <SidebarDestination
+          active={automationsActive}
+          href="/automations"
+          icon={ClockIcon}
+          onNavigate={onNavigate}
+        >
+          Scheduled Jobs
+        </SidebarDestination>
+        <SidebarDestination
+          active={jobsActive}
+          href="/jobs"
+          icon={BriefcaseIcon}
+          onNavigate={onNavigate}
+        >
+          Jobs
+        </SidebarDestination>
+        <div>
+          <button
+            aria-expanded={moreOpen}
+            className={cn(
+              "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+              moreActive ? activeRowClass : inactiveRowClass,
+            )}
+            onClick={() => setMoreOpen((open) => !open)}
+            type="button"
+          >
+            <ChevronDownIcon
+              className={cn("size-4 transition-transform", moreOpen ? "rotate-0" : "-rotate-90")}
+            />
+            More
+          </button>
+          {moreOpen ? (
+            <div className="mt-0.5 flex flex-col gap-0.5 pl-4">
+              <SidebarDestination
+                active={feedActive}
+                href="/feed"
+                icon={NewspaperIcon}
+                onNavigate={onNavigate}
+              >
+                Feed
+              </SidebarDestination>
+              <SidebarDestination
+                active={tasksActive}
+                href="/tasks"
+                icon={InboxIcon}
+                onNavigate={onNavigate}
+              >
+                Tasks
+              </SidebarDestination>
+            </div>
+          ) : null}
+        </div>
       </div>
 
  <div className="flex-1 overflow-y-auto px-2 py-2">
@@ -319,65 +361,39 @@ export function ChatSidebar({
           </div>
         ) : null}
 
-        {chats.length ? (
+        {pinnedChats.length > 0 ? (
+          <div className="mb-3">
+            <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+              Pinned
+            </div>
+            {pinnedChats.map((chat) => (
+              <SidebarChatRow
+                active={activeChatId === chat.id}
+                chat={chat}
+                key={chat.id}
+                pinned
+                onDeleteChat={onDeleteChat}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        ) : null}
+
+        {recentChats.length ? (
           <div>
- <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
+            <div className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
               Chats
             </div>
-            {chats.map((chat) => {
-              const active = activeChatId === chat.id;
-
-              return (
-                <div
- className={cn(
-                    "group/session relative mb-0.5 rounded-md transition-colors hover:bg-muted/50 hover:text-foreground",
-                    active ? activeRowClass : inactiveRowClass,
-                  )}
-                  key={chat.id}
-                >
-                  <Link
- className="flex h-8 min-w-0 items-center gap-2 px-2 pr-8 text-sm"
-                    href={`/chat/${chat.id}`}
-                    onClick={() => onNavigate?.(chat.id)}
-                  >
- <span className="block min-w-0 flex-1 truncate">{chat.title}</span>
-                    {chat.waitingForInput ? (
-                      <span
-                        aria-label="Waiting for your reply"
- className="size-1.5 shrink-0 rounded-full bg-amber-500"
-                        title="Waiting for your reply"
-                      />
-                    ) : null}
- <span className="sr-only">Updated {formatHistoryTime(chat.updatedAt)}</span>
-                  </Link>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        aria-label="Chat actions"
- className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity hover:bg-muted group-hover/session:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                        size="icon-xs"
-                        type="button"
-                        variant="ghost"
-                      >
- <EllipsisIcon className="size-3.5" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" sideOffset={6}>
-                      <DropdownMenuItem
-                        onSelect={(event) => {
-                          event.preventDefault();
-                          void onDeleteChat(chat.id);
-                        }}
-                        variant="destructive"
-                      >
- <Trash2Icon className="size-4" />
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              );
-            })}
+            {recentChats.map((chat) => (
+              <SidebarChatRow
+                active={activeChatId === chat.id}
+                chat={chat}
+                key={chat.id}
+                pinned={false}
+                onDeleteChat={onDeleteChat}
+                onNavigate={onNavigate}
+              />
+            ))}
           </div>
         ) : null}
         {hasMoreChats ? (
@@ -422,6 +438,102 @@ export function ChatSidebar({
         )}
       </div>
     </aside>
+  );
+}
+
+function SidebarChatRow({
+  active,
+  chat,
+  onDeleteChat,
+  onNavigate,
+  pinned,
+}: {
+  readonly active: boolean;
+  readonly chat: ChatListItem;
+  readonly onDeleteChat: (chatId: string) => void | Promise<void>;
+  readonly onNavigate?: (chatId?: string | null) => void;
+  readonly pinned: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "group/session relative mb-0.5 rounded-md transition-colors hover:bg-muted/50 hover:text-foreground",
+        active ? activeRowClass : inactiveRowClass,
+      )}
+    >
+      <Link
+        className="flex h-8 min-w-0 items-center gap-2 px-2 pr-8 text-sm"
+        href={`/chat/${chat.id}`}
+        onClick={() => onNavigate?.(chat.id)}
+      >
+        <span className="block min-w-0 flex-1 truncate">{chat.title}</span>
+        {chat.waitingForInput ? (
+          <span
+            aria-label="Waiting for your reply"
+            className="size-1.5 shrink-0 rounded-full bg-amber-500"
+            title="Waiting for your reply"
+          />
+        ) : null}
+        <span className="sr-only">Updated {formatHistoryTime(chat.updatedAt)}</span>
+      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label="Chat actions"
+            className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity hover:bg-muted group-hover/session:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <EllipsisIcon className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={6}>
+          <DropdownMenuItem onSelect={() => togglePinnedChat(chat.id)}>
+            <BookmarkIcon className="size-4" />
+            {pinned ? "Unpin" : "Pin"}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              void onDeleteChat(chat.id);
+            }}
+            variant="destructive"
+          >
+            <Trash2Icon className="size-4" />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+function SidebarDestination({
+  active,
+  children,
+  href,
+  icon: Icon,
+  onNavigate,
+}: {
+  readonly active: boolean;
+  readonly children: ReactNode;
+  readonly href: string;
+  readonly icon: typeof FolderKanbanIcon;
+  readonly onNavigate?: (chatId?: string | null) => void;
+}) {
+  return (
+    <Link
+      className={cn(
+        "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+        active ? activeRowClass : inactiveRowClass,
+      )}
+      href={href}
+      onClick={() => onNavigate?.()}
+    >
+      <Icon className="size-4" />
+      {children}
+    </Link>
   );
 }
 

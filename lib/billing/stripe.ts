@@ -140,7 +140,7 @@ export async function createCustomerPortalSession(input: {
   }
 
   const origin = getEffectiveAppUrl().replace(/\/$/, "");
-  const returnPath = input.returnPath ?? "/settings";
+  const returnPath = input.returnPath ?? "/settings/usage";
 
   const session = await stripe.billingPortal.sessions.create({
     customer: input.stripeCustomerId,

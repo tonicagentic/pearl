@@ -40,7 +40,7 @@ async function ResolvedBilling() {
   }
 
   if (access.allowed) {
-    redirect("/settings");
+    redirect("/settings/usage");
   }
 
   return (

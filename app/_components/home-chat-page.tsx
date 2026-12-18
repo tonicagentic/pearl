@@ -43,6 +43,16 @@ export function HomeChatPage() {
     window.history.replaceState(null, "", url);
   }, []);
 
+  const handleDraftApplied = useCallback(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("draft")) return;
+    url.searchParams.delete("draft");
+    window.history.replaceState(null, "", url);
+  }, []);
+
+  const threadKind = searchParams.get("kind") === "job" ? "job" : "chat";
+  const composerDraft = searchParams.get("draft")?.trim() || null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {toastError ? (
@@ -56,7 +66,10 @@ export function HomeChatPage() {
         <AssistantChatSurface
           activeChat={null}
           chatId={null}
+          composerDraft={composerDraft}
           pendingUserMessage={pendingUserMessage}
+          threadKind={threadKind}
+          onComposerDraftApplied={handleDraftApplied}
           onPendingUserMessageSettled={handlePendingSettled}
           onChatCreated={handleChatCreated}
         />

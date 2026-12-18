@@ -103,7 +103,7 @@ function spendSentence(status: UsageLimitStatus): string | null {
 }
 
 function settingsHref(platform: UsageLimitPlatform): string {
-  return platform === "web" ? "/settings" : "/settings/billing";
+  return platform === "web" ? "/settings/usage" : "/settings/billing";
 }
 
 function capIncrements(currentCapCents: number): UsageLimitIncrement[] {

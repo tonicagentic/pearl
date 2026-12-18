@@ -9,7 +9,7 @@ import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
 export const metadata: Metadata = {
-  title: "Profile",
+  title: "Memory",
 };
 
 export default function ProfilePage() {
@@ -50,9 +50,9 @@ async function ResolvedProfile() {
     <>
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold">Profile</h1>
+          <h1 className="text-lg font-semibold">Memory</h1>
           <p className="text-sm text-muted-foreground">
-            Manage your name, birthday and home in <a className="underline" href="/settings/identity">Identity</a>.
+            Manage your name, birthday and home in <a className="underline" href="/settings/identity">Personal profile</a>.
             Saved preferences and past conversations are separate.
           </p>
         </div>

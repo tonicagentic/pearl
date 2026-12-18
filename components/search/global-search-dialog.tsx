@@ -3,6 +3,8 @@
 import {
   BookOpenIcon,
   BotIcon,
+  BriefcaseIcon,
+  ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
   LibraryIcon,
@@ -17,7 +19,6 @@ import {
   TasksIcon,
   WalletIcon,
   XIcon,
-  ZapIcon,
 } from "@/components/ui/icons";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -52,7 +53,8 @@ const QUICK_JUMPS: readonly QuickJump[] = [
   { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: LibraryIcon },
   { id: "wiki", label: "Wiki", detail: "Encrypted procedures", href: "/wiki", Icon: BookOpenIcon },
   { id: "agents", label: "Agents", detail: "Specialists and custom agents", href: "/agents", Icon: BotIcon },
-  { id: "automations", label: "Automations", detail: "Scheduled runs", href: "/automations", Icon: ZapIcon },
+  { id: "automations", label: "Scheduled Jobs", detail: "Recurring runs", href: "/automations", Icon: ClockIcon },
+  { id: "jobs", label: "Jobs", detail: "Background sessions", href: "/jobs", Icon: BriefcaseIcon },
   { id: "finances", label: "Finances", detail: "Accounts, spend, tax", href: "/finances", Icon: WalletIcon },
   { id: "activity", label: "Activity log", detail: "Approvals, actions & edits", href: "/settings/activity", Icon: ShieldCheckIcon },
 ];

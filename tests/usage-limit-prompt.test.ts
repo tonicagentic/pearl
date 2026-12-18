@@ -70,7 +70,7 @@ test("stripe cap offers $25, $50, and $100 raises plus settings", () => {
   assert.match(prompt?.detail ?? "", /Resets Apr 1/);
   assert.match(prompt?.detail ?? "", /bill to your card/);
   if (prompt?.kind !== "raise-cap") return;
-  assert.equal(prompt.settingsHref, "/settings");
+  assert.equal(prompt.settingsHref, "/settings/usage");
   assert.deepEqual(
     prompt.increments.map((increment) => [increment.label, increment.nextCapCents]),
     [

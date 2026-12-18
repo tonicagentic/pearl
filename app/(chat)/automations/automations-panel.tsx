@@ -209,14 +209,14 @@ export function AutomationsPanel() {
     <div className="flex flex-col gap-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Automations</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Scheduled Jobs</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Schedule prompts for Pearl and get notified when they finish.
           </p>
         </div>
         <Button type="button" onClick={openCreate}>
           <PlusIcon />
-          New Automation
+          New scheduled job
         </Button>
       </div>
 
@@ -230,7 +230,7 @@ export function AutomationsPanel() {
         <section className="rounded-xl border border-border bg-card p-4 shadow-xs">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">
-              {editor.id ? "Edit automation" : "New automation"}
+              {editor.id ? "Edit scheduled job" : "New scheduled job"}
             </h2>
             <div className="flex gap-2">
               <Button
@@ -268,7 +268,7 @@ export function AutomationsPanel() {
                   name: event.target.value,
                 }))
               }
-              placeholder="Automation Name"
+              placeholder="Job name"
             />
           </label>
 
@@ -364,15 +364,15 @@ export function AutomationsPanel() {
             <ZapIcon className="size-6 text-foreground" />
           </div>
           <h2 className="text-lg font-semibold">
-            Start by adding an automation
+            Start a scheduled job
           </h2>
           <p className="mt-2 max-w-md text-sm text-muted-foreground">
-            Schedule an automation to run any prompt and get reminded when it
-            completes
+            Schedule a prompt to run on its own and get reminded when it
+            finishes
           </p>
           <Button type="button" className="mt-6" variant="outline" onClick={openCreate}>
             <PlusIcon />
-            New Automation
+            New scheduled job
           </Button>
         </div>
       ) : (

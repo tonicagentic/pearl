@@ -7,7 +7,7 @@ import { getSetupStatus } from "@/lib/setup";
 
 import { SkillsSettings } from "./skills-client";
 
-export const metadata: Metadata = { title: "Specialties" };
+export const metadata: Metadata = { title: "Skills" };
 
 export default function SkillsPage() {
   return (
@@ -15,7 +15,7 @@ export default function SkillsPage() {
       <div className="h-full overflow-y-auto px-4 pt-14 pb-8">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
           <header>
-            <h1 className="text-lg font-semibold">Specialties</h1>
+            <h1 className="text-lg font-semibold">Skills</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Reusable workflows Pearl can learn and reload on later turns.
             </p>

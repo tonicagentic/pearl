@@ -136,7 +136,7 @@ export function ThreadCostDrawer({
                 upgradeLabel="Upgrade"
                 onUpgrade={() => {
                   onOpenChange(false);
-                  router.push("/settings");
+                  router.push("/settings/usage");
                 }}
               />
             ) : null}

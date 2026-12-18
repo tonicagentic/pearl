@@ -1,115 +1,81 @@
 "use client";
 
 import { useChatShell } from "@/app/_components/chat-shell-context";
-import type { SuggestedPrompt } from "@/lib/chat/suggested-prompts";
-import { AuiIf, ThreadPrimitive } from "@assistant-ui/react";
-import {
-  ClapperboardIcon,
-  CompassIcon,
-  ImageIcon,
-  LightbulbIcon,
-  MessageCircleIcon,
-  SparklesIcon,
-  type LucideIcon,
-} from "@/components/ui/icons";
-import { useEffect, useState, type FC } from "react";
+import { jobComposerHref } from "@/lib/chat/job-starters";
+import { unstable_useComposerInput } from "@assistant-ui/react";
+import { useRouter } from "next/navigation";
+import { type FC } from "react";
 
-let cachedPrompts: readonly SuggestedPrompt[] = [];
-
-const SUGGESTION_ICONS: readonly LucideIcon[] = [
-  SparklesIcon,
-  ImageIcon,
-  ClapperboardIcon,
-  LightbulbIcon,
-  MessageCircleIcon,
-  CompassIcon,
+const CHAT_STARTERS: readonly {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly kind: "job" | "prefill";
+  readonly prefill?: string;
+}[] = [
+  {
+    id: "job",
+    title: "Start a job",
+    body: "Run multi-step research or recurring tasks. Pearl keeps going after you leave the chat.",
+    kind: "job",
+  },
+  {
+    id: "research",
+    title: "Research a topic",
+    body: "Compare options with sources and notes.",
+    kind: "prefill",
+    prefill: "Research ",
+  },
+  {
+    id: "draft",
+    title: "Draft or edit",
+    body: "Write an email, plan, or summary.",
+    kind: "prefill",
+    prefill: "Help me draft ",
+  },
 ];
 
-async function fetchSuggestedPrompts(): Promise<readonly SuggestedPrompt[]> {
-  const response = await fetch("/api/chat/suggested-prompts", {
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    return [];
-  }
-  const data = (await response.json()) as {
-    prompts?: SuggestedPrompt[];
-  };
-  if (!Array.isArray(data.prompts)) {
-    return [];
-  }
-  return data.prompts.filter(
-    (item): item is SuggestedPrompt =>
-      typeof item?.title === "string" &&
-      typeof item?.prompt === "string" &&
-      item.title.trim().length > 0 &&
-      item.prompt.trim().length > 0,
-  );
+function greeting(name: string | null | undefined): string {
+  const hour = new Date().getHours();
+  const base = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const first = name?.trim().split(/\s+/)[0];
+  return first ? `${base}, ${first}` : base;
 }
 
-const SuggestedPromptsRow: FC = () => {
+/** Empty-thread greeting and starters, in place of generic prompt chips. */
+export const ThreadSuggestedPrompts: FC = () => {
+  const router = useRouter();
+  const { setText } = unstable_useComposerInput();
   const { viewer } = useChatShell();
-  const [prompts, setPrompts] = useState<readonly SuggestedPrompt[]>(
-    () => cachedPrompts,
-  );
-  const [ready, setReady] = useState(cachedPrompts.length > 0);
-
-  useEffect(() => {
-    if (!viewer) {
-      cachedPrompts = [];
-      setPrompts([]);
-      setReady(false);
-      return;
-    }
-
-    let cancelled = false;
-    void fetchSuggestedPrompts().then((next) => {
-      if (cancelled) return;
-      cachedPrompts = next;
-      setPrompts(next);
-      setReady(true);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [viewer]);
-
-  if (!viewer || !ready || prompts.length === 0) {
-    return null;
-  }
-
-  // Grok-style: a short left-aligned vertical stack above the composer.
-  const visible = prompts.slice(0, 3);
 
   return (
-    <div className="aui-thread-suggested-prompts fade-in slide-in-from-bottom-2 animate-in flex w-full flex-col items-start gap-2.5 fill-mode-both duration-200">
-      {visible.map((suggestion, index) => {
-        const Glyph = SUGGESTION_ICONS[index % SUGGESTION_ICONS.length]!;
-        return (
-          <ThreadPrimitive.Suggestion
-            key={suggestion.prompt}
-            className="aui-thread-suggested-prompt text-muted-foreground hover:bg-muted/70 inline-flex max-w-full items-center gap-2.5 rounded-full bg-muted px-3.5 py-2.5 text-[15px] leading-5 transition-colors ease-in"
-            prompt={suggestion.prompt}
-            send
+    <div className="flex flex-1 flex-col items-center justify-center gap-6 py-8">
+      <div className="text-center">
+        <h1 className="text-2xl font-medium tracking-tight">{greeting(viewer?.name)}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">What can I help you with?</p>
+      </div>
+      <div className="grid w-full max-w-xl gap-2">
+        {CHAT_STARTERS.map((starter) => (
+          <button
+            className="rounded-lg border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
+            key={starter.id}
+            onClick={() => {
+              if (starter.kind === "job") {
+                router.push(jobComposerHref());
+                return;
+              }
+              if (starter.prefill) {
+                setText(starter.prefill);
+                document.querySelector<HTMLTextAreaElement>(".aui-composer-input")?.focus();
+              }
+            }}
+            type="button"
           >
-            <Glyph className="text-foreground/70 size-4 shrink-0" aria-hidden />
-            <span className="truncate">{suggestion.title}</span>
-          </ThreadPrimitive.Suggestion>
-        );
-      })}
+            <span className="block text-sm font-medium">{starter.title}</span>
+            <span className="mt-0.5 block text-sm text-muted-foreground">{starter.body}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 };
-
-/** Personalized starter chips above the composer on an empty new chat. */
-export const ThreadSuggestedPrompts: FC = () => (
-  <AuiIf
-    condition={(s) =>
-      s.thread.messages.length === 0 &&
-      (!s.thread.isLoading || s.threads.isLoading)
-    }
-  >
-    <SuggestedPromptsRow />
-  </AuiIf>
-);

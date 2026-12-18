@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { ChevronsUpDownIcon, Loader2Icon, LogOutIcon } from "@/components/ui/icons";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PearlIcon } from "@/components/icons";
+import { signOutOfPearl } from "@/components/auth/sign-out";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +14,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { authClient } from "@/lib/auth-client";
 import type { AuthMode, Viewer } from "@/lib/chat/types";
 
 export function UserMenu({
@@ -27,17 +28,20 @@ export function UserMenu({
 
   if (authMode === "local-dev") {
     return (
-      <div className="flex w-full items-center gap-2 rounded-md px-2 py-1.5">
+      <Link
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-muted/50"
+        href="/settings"
+      >
         <UserAvatar viewer={viewer} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs font-medium text-foreground">
             Local development
           </span>
           <span className="block truncate text-[11px] text-muted-foreground">
-            Browser storage
+            Settings
           </span>
         </span>
-      </div>
+      </Link>
     );
   }
 
@@ -69,98 +73,10 @@ export function UserMenu({
         <DropdownMenuItem
           onSelect={(event) => {
             event.preventDefault();
-            router.push("/profile");
-          }}
-        >
-          Profile
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/identity");
-          }}
-        >
-          Identity
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/capabilities");
-          }}
-        >
-          Capabilities
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/library");
-          }}
-        >
-          Library
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/wiki");
-          }}
-        >
-          Wiki
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
             router.push("/settings");
           }}
         >
-          Usage
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/activity");
-          }}
-        >
-          Activity & data
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/money");
-          }}
-        >
-          Money
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/connections");
-          }}
-        >
-          Plugins
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/agents");
-          }}
-        >
-          Connected agents
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/computer");
-          }}
-        >
-          Computer Use
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault();
-            router.push("/settings/skills");
-          }}
-        >
-          Specialties
+          Settings
         </DropdownMenuItem>
         <DropdownMenuItem
           aria-busy={signingOut}
@@ -173,16 +89,7 @@ export function UserMenu({
             }
 
             setSigningOut(true);
-            const signOut =
-              authMode === "password"
-                ? fetch("/api/password-auth/logout", { method: "POST" }).then((response) => {
-                    if (!response.ok) {
-                      throw new Error("Failed to sign out.");
-                    }
-                  })
-                : authClient.signOut().then(() => undefined);
-
-            void signOut
+            void signOutOfPearl(authMode)
               .then(() => {
                 router.replace("/");
                 router.refresh();

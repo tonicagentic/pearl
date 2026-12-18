@@ -84,6 +84,7 @@ import {
 import { postWebAttention } from "@/lib/attention/web-client";
 import { waitingLabelForText } from "@/lib/pearl-lane";
 import { resetWaitingLabel, setWaitingLabel } from "@/lib/waiting-label";
+import { ThreadSuggestedPrompts } from "@/components/assistant-ui/elements/suggested-prompts.aui";
 import { Thread, type ThreadProps } from "@/components/assistant-ui/elements/thread.aui";
 import {
   EditFileToolUI,
@@ -391,6 +392,11 @@ type AssistantChatSurfaceProps = {
   /** Loaded chat used to seed the runtime. Callers must remount (key) when it loads. */
   readonly activeChat: ActiveChat | null;
   readonly pendingUserMessage?: string | null;
+  /** First prepare of a new thread. Existing chats keep their stored kind. */
+  readonly threadKind?: "chat" | "job";
+  /** Prefill the composer once, without sending. */
+  readonly composerDraft?: string | null;
+  readonly onComposerDraftApplied?: () => void;
   readonly onChatCreated?: (chatId: string) => void;
   readonly onPendingUserMessageSettled?: (message?: string) => void;
   readonly onActiveChatUpdated?: (chat: ActiveChat) => void;
@@ -444,6 +450,9 @@ function AssistantChatSurfaceInner({
   chatId,
   activeChat,
   pendingUserMessage = null,
+  threadKind = "chat",
+  composerDraft = null,
+  onComposerDraftApplied,
   onChatCreated,
   onPendingUserMessageSettled,
   onActiveChatUpdated,
@@ -477,6 +486,8 @@ function AssistantChatSurfaceInner({
   const [boundChatId, setBoundChatId] = useState(retryMessage?.chatId ?? chatId);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const activeChatIdRef = useRef<string | null>(boundChatId);
+  const threadKindRef = useRef(threadKind);
+  threadKindRef.current = threadKind;
   const projectIdRef = useRef<string | null>(retryMessage?.projectId ?? activeChat?.projectId ?? null);
   const customAgentIdRef = useRef<string | null>(
     activeChat?.customAgent?.id ?? null,
@@ -816,7 +827,9 @@ function AssistantChatSurfaceInner({
           : "";
       const mode = getAgentMode();
       const selected = getExplicitModelSelection();
-      const ephemeral = !activeChatIdRef.current && getEphemeralMode();
+      const startingJob = !activeChatIdRef.current && threadKindRef.current === "job";
+      if (startingJob) setEphemeralMode(false);
+      const ephemeral = !activeChatIdRef.current && !startingJob && getEphemeralMode();
       sendingReplacement.current = false;
       lastOutgoingMessageRef.current = null;
       previousFailure.current = failedRow.current;
@@ -835,6 +848,10 @@ function AssistantChatSurfaceInner({
           setProjectPickerOpen(true);
         });
         projectIdRef.current = projectId;
+      }
+
+      if (startingJob && storageMode !== "database") {
+        throw new Error("Jobs need durable storage. Sign in to start one.");
       }
 
       const id = activeChatIdRef.current;
@@ -859,6 +876,7 @@ function AssistantChatSurfaceInner({
           builtinSpecialistKey: builtinSpecialistKeyRef.current,
           workMode: !id && !customAgentIdRef.current && !remoteAgentId ? turnWorkMode : undefined,
           session: cursor,
+          kind: !id && startingJob ? "job" : undefined,
         }));
         if (!result.allowed) {
           writer.denied();
@@ -893,6 +911,7 @@ function AssistantChatSurfaceInner({
           updatedAt: new Date().toISOString(),
           waitingForInput: false,
           presence: "working",
+          ...(startingJob ? { mode: "durable" as const } : {}),
         });
         onChatCreated?.(created.id);
         if (remoteAgentId && storageMode === "database") {
@@ -1234,12 +1253,14 @@ function AssistantChatSurfaceInner({
           <GenerateSvgToolUI />
           <SessionStatusBanner isRunning={isRunning} />
           <CanvasLayout
-            legacyTurns={legacyTurns}
+            composerDraft={composerDraft}
             history={activeChat ? {
               chatId: activeChat.id,
               before: storageMode === "database" && activeChat.hasOlder ? activeChat.hydratedFromIndex : 0,
               replayIds: freshSession ? undefined : activeChat.replayIds,
             } : undefined}
+            legacyTurns={legacyTurns}
+            onComposerDraftApplied={onComposerDraftApplied}
             onTyping={prewarm ? undefined : onTyping}
           />
 
@@ -1593,7 +1614,13 @@ function CanvasBrowserChrome({
   );
 }
 
-function CanvasLayout({ legacyTurns, history, onTyping }: Pick<ThreadProps, "legacyTurns" | "history" | "onTyping">) {
+function CanvasLayout({
+  composerDraft,
+  history,
+  legacyTurns,
+  onComposerDraftApplied,
+  onTyping,
+}: Pick<ThreadProps, "composerDraft" | "history" | "legacyTurns" | "onComposerDraftApplied" | "onTyping">) {
   const {
     chatId,
     tabs,
@@ -1840,7 +1867,17 @@ function CanvasLayout({ legacyTurns, history, onTyping }: Pick<ThreadProps, "leg
               : "flex-1",
           )}
         >
-          <Thread components={{ TaskGroup }} legacyTurns={legacyTurns} history={history} onTyping={onTyping} />
+          <Thread
+            components={{
+              TaskGroup,
+              ...(chatId ? {} : { Welcome: ThreadSuggestedPrompts }),
+            }}
+            composerDraft={composerDraft}
+            history={history}
+            legacyTurns={legacyTurns}
+            onComposerDraftApplied={onComposerDraftApplied}
+            onTyping={onTyping}
+          />
         </div>
         {open && (
           <div className="border-border/60 bg-background flex min-h-0 flex-1 flex-col max-md:h-80 max-md:shrink-0 max-md:border-t md:border-l">

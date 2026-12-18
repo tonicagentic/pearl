@@ -44,7 +44,7 @@ export async function POST() {
 
     const session = await createCustomerPortalSession({
       stripeCustomerId: access.stripeCustomerId,
-      returnPath: "/settings",
+      returnPath: "/settings/usage",
     });
 
     return NextResponse.json({ url: session.url });
