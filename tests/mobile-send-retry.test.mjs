@@ -563,3 +563,22 @@ test("capture receipt before catch-up and confirm only that delivery", async () 
   assert.deepEqual(await sending, { outcome: "accepted", deliveryId: "expected" });
   assert.equal(ctx.calls.includes("resume"), false);
 });
+
+test("a live answer is accepted without reconnecting when eve consumes answers_<id>", async () => {
+  const pending = {
+    kind: "approval",
+    requestId: "q",
+    options: [{ id: "yes", label: "Yes" }],
+  };
+  const ctx = context([
+    { type: "delivery.consumed", data: { deliveryId: "answers_expected" } },
+  ]);
+  ctx.store.snapshot.view = withRequest(pending);
+  const result = await sendWithRetry(
+    ctx,
+    { answers: [{ interactionId: "q", optionId: "yes" }] },
+    { eventBaseline: 0, answerSource: { sessionId: "session", pending } },
+  );
+  assert.deepEqual(result, { outcome: "accepted", deliveryId: "expected" });
+  assert.equal(ctx.calls.includes("resume"), false);
+});

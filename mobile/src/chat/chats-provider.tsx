@@ -32,6 +32,11 @@ import { hasStore } from "../offline/store";
 import { getEphemeralMode, setEphemeralMode, subscribeEphemeralMode } from "../ephemeral-mode";
 import { hasPendingAction } from "../message-projection";
 import { setPendingSeedMessage } from "../pending-seed-message";
+import {
+  clearPendingAttachments,
+  chatAttachmentKey,
+  PENDING_ATTACHMENTS_DRAFT_KEY,
+} from "../pending-attachments";
 import { toSpokenTurns, type LiveSpokenDraft, type SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type { WorkMode } from "../../../lib/work-mode";
 import { chatWorkMode } from "./work-mode";
@@ -736,12 +741,10 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setPersistenceError(null);
     setSelectionError(null);
     // Drop durable composer attachments for the prior chat and the draft key.
-    void import("../pending-attachments").then(
-      ({ clearPendingAttachments, chatAttachmentKey, PENDING_ATTACHMENTS_DRAFT_KEY }) => {
-        clearPendingAttachments(chatAttachmentKey(priorChatId));
-        clearPendingAttachments(PENDING_ATTACHMENTS_DRAFT_KEY);
-      },
-    );
+    // Do this synchronously: the composer's new-chat reset must not restore the
+    // drafts that were just discarded.
+    clearPendingAttachments(chatAttachmentKey(priorChatId));
+    clearPendingAttachments(PENDING_ATTACHMENTS_DRAFT_KEY);
     const nextStore = buildStore(null);
     const prior = activeStoreRef.current;
     activeStoreRef.current = nextStore;

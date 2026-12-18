@@ -1,6 +1,7 @@
 import {
   ComposerAddAttachment,
   ComposerAttachments,
+  type ComposerAttachmentOwnerRef,
 } from "@/components/assistant-ui/elements/attachment.aui";
 import { useComposerChrome } from "@/components/assistant-ui/elements/composer-chrome";
 import {
@@ -51,6 +52,7 @@ import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
 import { HOME_TAB_BAR_COMPOSER_GAP } from "@/components/home/home-tab-bar-layout";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
+import { chatAttachmentKey } from "@/src/pending-attachments";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
 import {
@@ -300,6 +302,13 @@ const Composer: FC<{
   const keyboardHeight = useContext(KeyboardHeightContext);
   const keyboardSpan = useContext(KeyboardSpanContext);
   const chromeApi = useComposerChrome();
+  // Composer runtime state outlives a thread switch (the external-store runtime
+  // is reused). The attachment control keys its clear/restore cycle off this.
+  const attachmentSessionKey = `${chatAttachmentKey(conversationId)}:${focusNewChatKey}`;
+  const [attachmentOwner] = useState<ComposerAttachmentOwnerRef>(() => ({
+    current: null,
+    seen: false,
+  }));
   // Prefer glass immediately; only swap to the solid card if Reduce
   // Transparency is actually on.
   const [reducedTransparency, setReducedTransparency] = useState(false);
@@ -638,7 +647,10 @@ const Composer: FC<{
                   borderColor: shellRimColor,
                 }}
               />
-              <ComposerAttachments conversationId={conversationId} />
+              <ComposerAttachments
+                conversationId={conversationId}
+                ownerRef={attachmentOwner}
+              />
               <ComposerInput
                 key={focusNewChatKey}
                 autoFocus={autoFocus}
@@ -653,6 +665,8 @@ const Composer: FC<{
                     preparing={preparingAttachment}
                     onPreparingChange={setPreparingAttachment}
                     conversationId={conversationId}
+                    resetKey={attachmentSessionKey}
+                    ownerRef={attachmentOwner}
                   />
                   <ComposerRemoteAgentPicker disabled={preparingAttachment} />
                 </View>
@@ -734,7 +748,10 @@ const Composer: FC<{
                       borderColor: shellRimColor,
                     }}
                   />
-                  <ComposerAttachments conversationId={conversationId} />
+                  <ComposerAttachments
+                    conversationId={conversationId}
+                    ownerRef={attachmentOwner}
+                  />
                   <View collapsable={false}>
                     <Animated.View
                       pointerEvents="none"
@@ -750,6 +767,8 @@ const Composer: FC<{
                           preparing={preparingAttachment}
                           onPreparingChange={setPreparingAttachment}
                           conversationId={conversationId}
+                          resetKey={attachmentSessionKey}
+                          ownerRef={attachmentOwner}
                         />
                         <ComposerRemoteAgentPicker
                           disabled={preparingAttachment}

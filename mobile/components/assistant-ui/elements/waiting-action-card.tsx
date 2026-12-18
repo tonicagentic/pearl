@@ -33,12 +33,15 @@ export type WaitingAction =
     }
   | {
       readonly kind: "approval";
+      /** Stable request id, used to reset optimistic UI between approvals. */
       readonly requestId?: string;
       readonly sessionId?: string;
       readonly title: string;
       readonly detail?: string;
       readonly prompt?: string;
       readonly options?: readonly WaitingActionOption[];
+      /** Optimistic submit failed; restore the action with this message. */
+      readonly error?: string;
       readonly onRespond?: (response: {
         readonly optionId?: string;
         readonly text?: string;
@@ -103,8 +106,10 @@ const ApprovalOrAuthCard: FC<{
 }> = ({ action, variant }) => {
   const motion = useMotion();
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useAnnounce(error ?? undefined);
+  const actionError = action.kind === "approval" ? action.error : undefined;
+  useAnnounce(error ?? actionError ?? undefined);
 
   const headline = action.prompt ?? action.title;
   const responding = useRef(false);
@@ -119,14 +124,17 @@ const ApprovalOrAuthCard: FC<{
     readonly optionId?: string;
     readonly text?: string;
   }) => {
-    if (responding.current || action.kind !== "approval" || !action.onRespond) return;
+    if (responding.current || dismissed || action.kind !== "approval" || !action.onRespond) return;
     responding.current = true;
+    setDismissed(true);
     setSubmitting(response.optionId ?? "text");
     setError(null);
     void (async () => {
       try {
         await action.onRespond!(response);
       } catch (cause) {
+        // Restore the action so the user can retry the failed response.
+        setDismissed(false);
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {
         responding.current = false;
@@ -134,6 +142,8 @@ const ApprovalOrAuthCard: FC<{
       }
     })();
   };
+
+  if (dismissed && action.kind === "approval") return null;
 
   return (
     <MotionBox
@@ -219,9 +229,9 @@ const ApprovalOrAuthCard: FC<{
           })}
         </View>
       ) : null}
-      {error ? (
+      {(error ?? actionError) ? (
         <Text variant="caption" tone="destructive" className="mt-2" selectable>
-          {error}
+          {error ?? actionError}
         </Text>
       ) : null}
     </MotionBox>

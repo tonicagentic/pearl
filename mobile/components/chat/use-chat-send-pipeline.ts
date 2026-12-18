@@ -294,12 +294,17 @@ export function useChatSendPipeline({
     sendCtxRef.current = sendCtx;
   });
 
+  // A second tap must not submit the same interaction twice while the first is in flight.
+  const answerFlights = useRef(new Map<string, Promise<void>>());
   const answerInteraction = useCallback(
-    async (response: {
+    (response: {
       readonly interactionId: string;
       readonly optionId?: string;
       readonly text?: string;
-    }) => {
+    }): Promise<void> => {
+      const existing = answerFlights.current.get(response.interactionId);
+      if (existing) return existing;
+      const flight = (async () => {
       requireAccess();
       const result = await sendWithRetry({
         store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
@@ -317,6 +322,15 @@ export function useChatSendPipeline({
       });
       if (result.outcome === "failed") throw new MessageNotSentError(result.message);
       if (isAnonymous) void gate.refresh();
+      })();
+      answerFlights.current.set(response.interactionId, flight);
+      const clear = () => {
+        if (answerFlights.current.get(response.interactionId) === flight) {
+          answerFlights.current.delete(response.interactionId);
+        }
+      };
+      flight.then(clear, clear);
+      return flight;
     },
     [requireAccess, store, wasSendPrepared, recoverDeadSession, clearSessionRecovery,
       clearPendingMessage, offline, gate, activeProjectId, activeChatId,

@@ -199,7 +199,9 @@ describe("Schema Designer mobile HITL card", () => {
         optionId: "yes",
       });
     });
-    expect(queryByTestId("waiting-action-send")).toBeTruthy();
+    // Final answer optimistically dismisses the action while the server
+    // reconciles the interaction.
+    expect(queryByTestId("waiting-action-send")).toBeNull();
   });
 
   test("multi questions Back restores the prior selection", async () => {
@@ -273,7 +275,7 @@ describe("Schema Designer mobile HITL card", () => {
     expect(view.queryByText("First goal failed")).toBeNull();
     onRespond.mockReturnValueOnce(new Promise(() => {}));
     await fireEvent.press(view.getByLabelText("Approve"));
-    expect(view.getByLabelText("Approve")).toBeDisabled();
+    expect(view.queryByLabelText("Approve")).toBeNull();
     await view.rerender(card("three"));
     expect(view.getByLabelText("Approve")).toBeEnabled();
   });
