@@ -13,7 +13,6 @@ import {
   AudioLinesIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
-  MessageCircleIcon,
   PlusIcon,
   SettingsIcon,
 } from "@/components/ui/icons";
@@ -41,6 +40,7 @@ import { HomeMoreView } from "@/components/home/home-more-view";
 import { HomeOverviewHub } from "@/components/home/home-overview-hub";
 import { SignInForNewChatCard } from "@/components/home/sign-in-for-new-chat-card";
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
+import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { ProjectPickerModal } from "@/components/chat/project-picker-modal";
 import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
@@ -51,13 +51,17 @@ import { useActiveChat, useChatList } from "@/src/chat-context";
 import { getChat } from "@/src/chats-client";
 import {
   getEphemeralMode,
-  setEphemeralMode,
   subscribeEphemeralMode,
   toggleEphemeralMode,
 } from "@/src/ephemeral-mode";
 import { VOICE_MODE_ENABLED } from "@/src/feature-flags";
+import { isTempId } from "@/src/offline-mutation-queue";
+import type { ProjectDto } from "@/src/projects-client";
+import { queryKeys } from "@/src/query-client";
 import { startGoalChat } from "@/src/start-goal-chat";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
+import { overviewProjectHref } from "@/src/overview-ui";
+import { useQueryClient } from "@tanstack/react-query";
 
 /**
  * Mail-style home: history sidebar left; empty home is New chat, Feed,
@@ -69,6 +73,7 @@ export function MailHomeScreen() {
     | string
     | undefined;
   const { authHandOff, completeAuthHandOff, isAnonymous } = useAuth();
+  const queryClient = useQueryClient();
   const gate = usePaidActionGate();
   const { page: overviewPage } = useHomeOverview();
   const { setHomeChatHandler } = usePearlDrawer();
@@ -79,7 +84,6 @@ export function MailHomeScreen() {
     activeTitle,
     getActiveStore,
     setActiveProjectId,
-    newChat,
     startNewChatWithMessage,
     hasActiveThread,
   } = useActiveChat();
@@ -92,6 +96,7 @@ export function MailHomeScreen() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [liveOpen, setLiveOpen] = useState(false);
   const [createGoalOpen, setCreateGoalOpen] = useState(false);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const reloadChatsRef = useRef(reloadChats);
   useEffect(() => {
     reloadChatsRef.current = reloadChats;
@@ -216,16 +221,14 @@ export function MailHomeScreen() {
     toggleEphemeralMode();
   }, []);
 
-  const openNewSession = useCallback(() => {
+  const openCreateProject = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (isAnonymous) {
       router.push("/sign-in");
       return;
     }
-    setEphemeralMode(false);
-    newChat();
-    router.push("/chat");
-  }, [isAnonymous, newChat]);
+    setCreateProjectOpen(true);
+  }, [isAnonymous]);
 
   const openSettings = useCallback(() => {
     router.push((isAnonymous ? "/sign-in" : "/settings") as never);
@@ -249,10 +252,10 @@ export function MailHomeScreen() {
         hidden: !showTemporaryChatAction,
       },
       {
-        label: "New session",
-        systemImage: "square.and.pencil",
-        icon: MessageCircleIcon,
-        onPress: openNewSession,
+        label: "New project",
+        systemImage: "plus",
+        icon: PlusIcon,
+        onPress: openCreateProject,
         hidden: !onJobsTab || isAnonymous,
       },
       {
@@ -284,8 +287,8 @@ export function MailHomeScreen() {
     onJobsTab,
     onMoreTab,
     openCreateGoal,
+    openCreateProject,
     openLiveVoice,
-    openNewSession,
     openSettings,
     openThreadDetails,
     showPersistedThreadMenu,
@@ -328,7 +331,7 @@ export function MailHomeScreen() {
               >
                 <HomeOverviewHub
                   page={onJobsTab ? "jobs" : "goals"}
-                  onStartNewJob={openNewSession}
+                  onCreateProject={openCreateProject}
                   onCreateGoal={openCreateGoal}
                   onPlanGoalWithPearl={planGoalWithPearl}
                 />
@@ -381,6 +384,24 @@ export function MailHomeScreen() {
             open={createGoalOpen}
             onClose={() => setCreateGoalOpen(false)}
             onPlanWithPearl={planGoalWithPearl}
+          />
+          <CreateProjectModal
+            open={createProjectOpen}
+            onClose={() => setCreateProjectOpen(false)}
+            onCreated={(project) => {
+              setCreateProjectOpen(false);
+              queryClient.setQueryData<readonly ProjectDto[]>(
+                queryKeys.projects,
+                (current) =>
+                  current
+                    ? [project, ...current.filter((row) => row.id !== project.id)]
+                    : [project],
+              );
+              if (!isTempId(project.id)) {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+              }
+              router.push(overviewProjectHref(project.id) as never);
+            }}
           />
         </ScreenChrome>
         {liveOpen && !gate.block ? (

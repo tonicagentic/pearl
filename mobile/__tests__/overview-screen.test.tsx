@@ -125,10 +125,10 @@ jest.mock("@/components/goals/goals-hub-body", () => {
   };
 });
 
-jest.mock("@/components/projects/projects-sessions-hub", () => {
+jest.mock("@/components/projects/projects-hub-body", () => {
   const { Text } = require("react-native");
   return {
-    ProjectsSessionsHub: () => <Text>Projects body</Text>,
+    ProjectsHubBody: () => <Text>Projects list</Text>,
   };
 });
 
@@ -195,7 +195,7 @@ describe("Overview screen UI", () => {
     expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Goals" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Workspace" })).toBeTruthy();
-    expect(screen.queryByText("Projects body")).toBeNull();
+    expect(screen.queryByText("Projects list")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
     // Unified Tasks view was removed from mobile.
     expect(screen.queryByText("Tasks")).toBeNull();
@@ -214,25 +214,25 @@ describe("Overview screen UI", () => {
     expect(screen.getByText(/Good (morning|afternoon|evening), Alex/)).toBeTruthy();
     expect(screen.getByText("What can I help you with?")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Start a background job" }),
+      screen.getByRole("button", { name: "Start a long-running chat" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start a job" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a session" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Research" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Help me draft" })).toBeNull();
 
     await fireEvent.press(
-      screen.getByRole("button", { name: "Start a background job" }),
+      screen.getByRole("button", { name: "Start a long-running chat" }),
     );
-    expect(screen.getByRole("button", { name: "Start a job" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start a session" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Research" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Help me draft" })).toBeTruthy();
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Close suggestions" }),
     );
-    expect(screen.queryByRole("button", { name: "Start a job" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a session" })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Start a background job" }),
+      screen.getByRole("button", { name: "Start a long-running chat" }),
     ).toBeTruthy();
     expect(screen.queryByText("Get set up")).toBeNull();
     expect(screen.queryByText("Connect your email")).toBeNull();
@@ -281,7 +281,7 @@ describe("Overview screen UI", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText("New job")).toBeTruthy();
+    expect(screen.getByText("New session")).toBeTruthy();
     expect(screen.getByText("Tap an example to start")).toBeTruthy();
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
     expect(screen.queryByText("Get set up")).toBeNull();
@@ -310,7 +310,7 @@ describe("Overview screen UI", () => {
 
     fireEvent.press(screen.getByRole("button", { name: "Projects" }));
     await waitFor(() => {
-      expect(screen.getByText("Projects body")).toBeTruthy();
+      expect(screen.getByText("Projects list")).toBeTruthy();
     });
     expect(screen.queryByText(/Good (morning|afternoon|evening), Alex/)).toBeNull();
 
@@ -321,7 +321,7 @@ describe("Overview screen UI", () => {
 
     fireEvent.press(screen.getByRole("button", { name: "Workspace" }));
     await waitFor(() => {
-      expect(screen.getByText("Projects")).toBeTruthy();
+      expect(screen.getByText("Library")).toBeTruthy();
     });
     expect(screen.queryByText("Automations")).toBeNull();
     expect(screen.queryByText("Scheduled Jobs")).toBeNull();
@@ -331,14 +331,12 @@ describe("Overview screen UI", () => {
     expect(screen.queryByText("Agents")).toBeNull();
     expect(screen.queryByText("Active goals")).toBeNull();
 
-    const projectButtons = screen.getAllByRole("button", { name: "Projects" });
-    const workspaceProjects = projectButtons.find(
+    const projectButtons = screen.queryAllByRole("button", { name: "Projects" });
+    const workspaceProjectsCard = projectButtons.find(
       (button) =>
         button.props.accessibilityHint === "Organize goals, tasks & chats",
     );
-    expect(workspaceProjects).toBeTruthy();
-    fireEvent.press(workspaceProjects!);
-    expect(mockPush).toHaveBeenCalledWith("/more/projects");
+    expect(workspaceProjectsCard).toBeUndefined();
   });
 });
 

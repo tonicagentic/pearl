@@ -38,7 +38,7 @@ import { fetchWikiBootstrap } from "@/src/wiki-client";
 
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
-type WorkspaceTileKey = "projects" | "library" | "wiki" | "responsibilities" | "finances";
+type WorkspaceTileKey = "library" | "wiki" | "responsibilities" | "finances";
 
 type MoreCard = {
   readonly key: WorkspaceTileKey;
@@ -123,34 +123,14 @@ export function HomeMoreView() {
   }, [authed, queryClient]);
 
   const cards = useMemo((): readonly MoreCard[] => {
-    const projects = projectsQuery.data ?? [];
-    const activeProjects = projects.filter(
-      (p) => p.status !== "completed" && p.status !== "canceled",
-    );
     const notes = notesQuery.data ?? [];
     const wikiPages = Array.isArray(wikiQuery.data) ? wikiQuery.data : [];
     const feeds = financesAccountsQuery.data?.feeds ?? [];
 
-    const latestProject = activeProjects[0] ?? projects[0];
     const latestNote = notes[0];
     const latestWiki = wikiPages[0];
 
     const list: MoreCard[] = [
-      {
-        key: "projects",
-        label: "Projects",
-        href: "/more/projects",
-        Icon: FolderKanbanIcon,
-        badge:
-          projectsQuery.data !== undefined
-            ? activeProjects.length === 1
-              ? "1 active"
-              : `${activeProjects.length} active`
-            : undefined,
-        subtitle: latestProject
-          ? latestProject.name
-          : "Organize goals, tasks & chats",
-      },
       {
         key: "library",
         label: "Library",
@@ -217,7 +197,6 @@ export function HomeMoreView() {
   }, [
     financesAccountsQuery.data,
     notesQuery.data,
-    projectsQuery.data,
     responsibilitiesQuery.data,
     wikiQuery.data,
   ]);

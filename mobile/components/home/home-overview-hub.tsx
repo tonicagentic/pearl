@@ -2,13 +2,13 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
-import { ProjectsSessionsHub } from "@/components/projects/projects-sessions-hub";
+import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
 import {
   HOME_TAB_BAR_FADE,
   homeTabBarHeight,
 } from "@/components/home/home-tab-bar";
 import type { HomeOverviewPage } from "@/components/home/home-overview-pages";
-import { overviewGoalHref } from "@/src/overview-ui";
+import { overviewGoalHref, overviewProjectHref } from "@/src/overview-ui";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /**
@@ -16,12 +16,12 @@ import { useStableHeaderHeight } from "@/src/use-stable-header-height";
  */
 export function HomeOverviewHub({
   page,
-  onStartNewJob,
+  onCreateProject,
   onCreateGoal,
   onPlanGoalWithPearl,
 }: {
   readonly page: Extract<HomeOverviewPage, "jobs" | "goals">;
-  readonly onStartNewJob?: () => void;
+  readonly onCreateProject?: () => void;
   readonly onCreateGoal?: () => void;
   readonly onPlanGoalWithPearl?: () => void;
 }) {
@@ -33,9 +33,11 @@ export function HomeOverviewHub({
   return (
     <View style={{ flex: 1, paddingTop: top }}>
       {page === "jobs" ? (
-        <ProjectsSessionsHub
+        <ProjectsHubBody
+          scrollable
+          projectHref={overviewProjectHref}
+          onCreatePress={onCreateProject}
           contentBottom={bottom}
-          onStartNewJob={onStartNewJob}
         />
       ) : (
         <GoalsHubBody
