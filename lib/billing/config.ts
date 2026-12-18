@@ -173,7 +173,7 @@ export function isAppleIapConfigured(): boolean {
 function sandboxTesters(): string[] {
   return (process.env.APPLE_IAP_SANDBOX_USER_IDS ?? "")
     .split(",")
-    .map((id) => id.trim())
+    .map((id: string) => id.trim())
     .filter(Boolean);
 }
 
@@ -234,7 +234,7 @@ export function getTrialAllowlist(): readonly string[] {
   }
   return raw
     .split(",")
-    .map((entry) => entry.trim().toLowerCase())
+    .map((entry: string) => entry.trim().toLowerCase())
     .filter(Boolean);
 }
 
