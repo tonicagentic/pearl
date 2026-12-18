@@ -15,6 +15,7 @@ import {
   pendingMessageLabel,
 } from "@/src/message-projection";
 import { resolveTurnPolicy } from "@/src/chat/prepare-send";
+import { needsDraftReview } from "@/src/chat/send-request";
 import { paidActionMessage, type PaidActionGate } from "@/src/chat/paid-action";
 import {
   buildTextReplyAnswerPayload,
@@ -57,6 +58,9 @@ export type UseChatSendStateResult = {
   >;
   /** In-flight local send for the active store. */
   readonly localSend: LocalSend | null;
+  /** A lost receipt cannot be retried on a different writer. */
+  readonly reviewOnly: boolean;
+  readonly releaseReviewedDraft: () => void;
   /** Composer image chips kept for the active store until eve echoes the file. */
   readonly attachmentHolds: AttachmentHold[];
   readonly beginExpectedReply: ReturnType<typeof useExpectedReplies>["begin"];
@@ -86,6 +90,8 @@ export function useChatSendState({
   // Late confirmation belongs to the original submission, not a new retry.
   const reconciled = currentSend?.phase === "uncertain" && hasConfirmedSend(snapshot.events, currentSend);
   const localSend = reconciled ? null : currentSend;
+  const reviewOnly = localSend?.phase === "uncertain" &&
+    needsDraftReview(localSend.preview, snapshot.session?.sessionId);
   const attachmentHolds = attachmentHoldsByStore.get(store) ?? NO_HOLDS;
   const {
     begin: beginExpectedReply,
@@ -120,6 +126,22 @@ export function useChatSendState({
     setLocalSends,
     setAttachmentHoldsByStore,
     localSend,
+    reviewOnly,
+    releaseReviewedDraft: () => {
+      if (!reviewOnly || !localSend) return;
+      setLocalSends(current => {
+        if (current.get(store) !== localSend) return current;
+        const next = new Map(current);
+        next.delete(store);
+        return next;
+      });
+      setAttachmentHoldsByStore(current => {
+        const next = new Map(current);
+        next.delete(store);
+        return next;
+      });
+      setSendError(current => current?.store === store ? null : current);
+    },
     attachmentHolds,
     beginExpectedReply,
     acceptExpectedReply,

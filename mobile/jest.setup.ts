@@ -25,6 +25,7 @@ jest.mock("eve/events", () => ({
     return turn;
   },
   idle: () => true,
+  session: (view: { session?: object }) => view.session ?? { status: "active" },
   openInteractions: () => [],
   waiting: () => undefined,
 }));

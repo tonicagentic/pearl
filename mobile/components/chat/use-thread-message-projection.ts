@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import type { SessionStoreSnapshot } from "eve/client";
-import { isEveSessionInactive } from "@/lib/chat/eve-session-recovery";
+import { inactiveWriter } from "@/src/chat/session-recovery";
 import { remainingArchive, type TranscriptSeed } from "@/lib/chat/transcript";
 import { activeTurn } from "eve/events";
 
@@ -69,7 +69,7 @@ export function useThreadMessageProjection({
 }: UseThreadMessageProjectionInput): UseThreadMessageProjectionResult {
   const { messages, view } = snapshot;
   // An expired writer can retain the last open turn until the next send.
-  const session = snapshot.error && isEveSessionInactive(snapshot.error) ? undefined : snapshot.session;
+  const session = inactiveWriter(snapshot) ? undefined : snapshot.session;
   const events = snapshot.events;
   const agents = snapshot.agents;
   // Freeze followed-child snapshots when the parent turn is settled so

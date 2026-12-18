@@ -130,3 +130,19 @@ it("revalidates an unconfirmed cold POST before allowing manual resend", async (
   expect(send).toHaveBeenCalledTimes(1);
   expect(result.current.localSend?.phase).toBe("uncertain");
 });
+
+it("a lost receipt followed by expiry leaves a reviewable draft without resending", async () => {
+  const { result, snapshot, send, rerender } = await setup();
+  send.mockRejectedValueOnce(new Error("lost response"));
+  await act(async () => result.current.adapter.onNew(photo));
+  expect(result.current.reviewOnly).toBe(false);
+  snapshot.session = undefined;
+  await rerender(undefined);
+  expect(result.current.reviewOnly).toBe(true);
+  expect(result.current.localSend?.preview.attachments).toEqual(photo.attachments);
+  await act(async () => result.current.releaseReviewedDraft());
+  expect(result.current.localSend).toBeNull();
+  expect(result.current.attachmentHolds).toHaveLength(0);
+  expect(clearPendingAttachments).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledTimes(1);
+});

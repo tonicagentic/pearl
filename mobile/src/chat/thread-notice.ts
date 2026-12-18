@@ -84,7 +84,15 @@ export type ClassifyThreadNoticeInput = {
   readonly onReconnect?: () => void;
   readonly onRetrySave?: () => void;
   readonly onResend?: () => void;
+  readonly onReviewUnconfirmed?: () => void;
   readonly onReviewPending?: (text: string) => void;
+  readonly interrupted?: {
+    readonly goals: boolean;
+    readonly draft: string | null;
+    readonly checking: boolean;
+    readonly retryCheck?: () => void;
+    readonly onReview: (draft: string) => void;
+  };
   /** Access is already explained next to the composer. Keep draft/save recovery. */
   readonly sendBlocked?: boolean;
   readonly onClearResumed?: () => void;
@@ -108,13 +116,15 @@ export function classifyThreadNotice(
   input: ClassifyThreadNoticeInput,
 ): ThreadFooterNotice | null {
   const { pendingMessage, onReviewPending } = input;
-  if (pendingMessage && !input.hasLocalSend && onReviewPending) {
+  const reviewPending = input.onReviewUnconfirmed ??
+    (pendingMessage && !input.hasLocalSend && onReviewPending ? () => onReviewPending(pendingMessage) : undefined);
+  if (reviewPending) {
     return {
       kind: "error",
       title: "Delivery wasn’t confirmed.",
       detail: "Review the message before sending it again.",
       actionLabel: "Review draft",
-      onRetry: () => onReviewPending(pendingMessage),
+      onRetry: reviewPending,
     };
   }
   if (input.sendBlocked && !input.persistenceError) return null;
@@ -174,6 +184,27 @@ export function classifyThreadNotice(
 
   if (input.sendPreparing && !input.replyVisible) {
     return { kind: "status", text: "Still sending your last message…" };
+  }
+
+  const review = input.interrupted;
+  if (review && !input.replyVisible && !input.hasLocalSend && !input.pendingMessage && !input.sendError) {
+    if (review.checking) return { kind: "status", text: "Checking which goals are already saved…" };
+    if (review.retryCheck) return {
+      kind: "error", title: "Couldn’t check your saved goals.",
+      detail: "Try again before reviewing the remaining goals.",
+      actionLabel: "Retry", onRetry: review.retryCheck,
+    };
+    const draft = review.draft;
+    if (!draft) return { kind: "status", text: "All the proposed goal titles are already on your list." };
+    return {
+      kind: "error",
+      title: "Your request was interrupted.",
+      detail: review.goals
+        ? "Review the remaining goals before asking Pearl to save them."
+        : "Review a draft to pick up where you left off.",
+      actionLabel: review.goals ? "Review goals" : "Review draft",
+      onRetry: () => review.onReview(draft),
+    };
   }
 
   if (input.silentCancel && !input.replyVisible) {

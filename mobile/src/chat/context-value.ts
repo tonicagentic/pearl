@@ -112,6 +112,7 @@ export type ActiveChatContextValue = {
   /** Read-only turns above the live tail. */
   readonly readOlderTranscript?: (source: SessionStore) => {
     readonly messages: readonly SpokenTurn[];
+    readonly interrupted?: import("./session-recovery").InterruptedRequest;
     readonly replayIds: import("../../../lib/chat/transcript").TranscriptSeed["replayIds"];
     readonly hasOlder: boolean;
     readonly loading: boolean;

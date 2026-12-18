@@ -143,6 +143,7 @@ export function LiveSession({ gate, onClose }: {
     selectChat,
     wasSendPrepared,
     clearPendingMessage,
+    clearSessionRecovery,
     recoverDeadSession,
   } = useChats();
   const cameraRef = useRef<CameraView>(null);
@@ -238,6 +239,7 @@ export function LiveSession({ gate, onClose }: {
     selectChat,
     wasSendPrepared,
     clearPendingMessage,
+    clearSessionRecovery,
     recoverDeadSession,
     defaultChatId: voiceAnchorChatIdRef.current,
     onAnchorEnsured: (chatId) => {

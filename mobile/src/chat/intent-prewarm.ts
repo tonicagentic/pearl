@@ -13,6 +13,18 @@ type Warmup = {
 const unused = new WeakMap<SessionStore, Warmup>();
 const prepared = new WeakSet<SessionStore>();
 const sending = new WeakMap<SessionStore, number>();
+const afterSend = new WeakMap<SessionStore, () => void>();
+
+/** A stream can report expiry before the POST resolves. newSession() aborts
+ * pending submissions, so let their receipt/rejection handlers finish first. */
+export function afterSubmissions(store: SessionStore, run: () => void) {
+  if (sending.has(store)) afterSend.set(store, run);
+  else run();
+}
+
+export function submissionCount(store: SessionStore) {
+  return sending.get(store) ?? 0;
+}
 
 /** A send owns the writer across idle gaps between attempts. It does not
  * claim a prewarm until the durable preparation actually succeeds. */
@@ -25,6 +37,9 @@ export function protectPrewarm(store: SessionStore) {
       return;
     }
     sending.delete(store);
+    const run = afterSend.get(store);
+    afterSend.delete(store);
+    run?.();
     if (unused.get(store)?.abandoned) abandonPrewarm(store);
   };
 }

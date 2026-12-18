@@ -64,7 +64,8 @@ import {
   isCurrentGeneration,
 } from "./list-reducer";
 import { useNetworkStatus } from "../network-status";
-import { abandonPrewarm, hasUnusedPrewarm, prewarmOnIntent } from "./intent-prewarm";
+import { abandonPrewarm, afterSubmissions, hasUnusedPrewarm, prewarmOnIntent, submissionCount } from "./intent-prewarm";
+import { interruptedRequest } from "./session-recovery";
 import {
   disposeSessionReconnect,
   pauseSessionReconnect,
@@ -361,12 +362,60 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     return requestSessionReconnect(target);
   }, []);
 
+  const recoverDeadSession = useCallback(
+    async (source: SessionStore, fromStream = false) => {
+      const binding = bindings.get(source);
+      const sessionId = source.snapshot.session?.sessionId;
+      if (!binding || !sessionId || binding.sessionRecoveryAttempted || activeStoreRef.current !== source) return false;
+      binding.inactiveSessionId = sessionId;
+      // Drain the old handle's complete lines before resetting line numbers.
+      // Another writer may have won or navigation may have happened while saving.
+      if (binding.id) await binding.retrySync?.();
+      if (activeStoreRef.current !== source || source.snapshot.session?.sessionId !== sessionId ||
+          binding.sessionRecoveryAttempted || binding.syncFailed || binding.batch.length ||
+          binding.eventIndex !== binding.confirmedNextIndex || binding.workMode.getSnapshot().locked ||
+          submissionCount(source) > (fromStream ? 0 : 1)) return false;
+      binding.sessionRecoveryAttempted = true;
+      binding.interrupted = interruptedRequest(source.snapshot);
+      // Keep the old confirmed handle as the compare-and-swap guard, but
+      // never feed its events or approvals to the replacement writer.
+      // Temporary chats have no persistence queue. Keep their text in memory only.
+      const transcript = binding.id ? binding.transcript : displayArchive(
+        source.snapshot.events.map((event, eventIndex) => ({ event, eventIndex })),
+      ).map(turn => ({ ...turn, id: `temporary:${sessionId}:${turn.id}` }));
+      binding.olderMessages = mergeTranscript(binding.olderMessages, transcript);
+      binding.transcript = [];
+      binding.replayIds = undefined;
+      binding.replayThrough = 0;
+      binding.catchUpHold = [];
+      const error = source.snapshot.error as (Error & { code?: string }) | undefined;
+      const credential = (error?.code ?? error?.name) === "session_stranded" && getAuthCookie();
+      if (credential) {
+        // Only a stranded workflow needs explicit retirement. Pin the old id
+        // so late completion cannot end its replacement.
+        const client = new Client({ baseUrl: AGENT_URL, auth: { bearer: credential } });
+        void client.sessions.attach(sessionId, source.snapshot.session).end().catch(() => {});
+      }
+      source.newSession();
+      releaseObservation(binding);
+      binding.hydratedFromIndex = binding.eventIndex;
+      binding.acknowledgedLiveCount = 0;
+      binding.archivedEvents = [];
+      binding.savedEventCount = 0;
+      setConnectionError(null);
+      setTranscriptRevision((revision) => revision + 1);
+      return true;
+    },
+    [bindings],
+  );
+
   // A reopened writer is immediately readable, but a different device may
   // have replaced its handle. Validate before observing, including on push.
   const attachWriter = useCallback(function attachWriter(target: SessionStore, background = false) {
     return runActiveStoreEffect({
       store: target,
       background,
+      onInactive: (source) => { void recoverDeadSession(source, true); },
       canReconnect: (candidate) => {
         if (!reconnectReady.current || candidate === readerRef.current) return false;
         const id = bindings.get(candidate)?.id;
@@ -380,7 +429,8 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         const previousRemote = binding.remoteAgentId;
         // A newly accepted handle can still be on the ordered write queue.
         // Don't let the previous server handle win that race.
-        if (binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId) {
+        const retired = binding.sessionRecoveryAttempted && !candidate.snapshot.session;
+        if (!retired && binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId) {
           await binding.queue;
           if (!current()) return false;
         }
@@ -389,10 +439,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         const selected = activeStoreRef.current === candidate && activeChatIdRef.current === id;
         if (fresh.session?.sessionId !== candidate.snapshot.session?.sessionId) {
           // Don't replace a writer underneath a send or discard a local tail.
-          if (binding.syncFailed || binding.sessionRecoveryAttempted) return false;
+          if (binding.syncFailed || (retired && fresh.session?.sessionId === binding.confirmedSession?.sessionId)) return false;
           if (binding.workMode.getSnapshot().locked || binding.batch.length ||
               binding.openLine.length || binding.eventIndex !== binding.confirmedNextIndex ||
-              binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId ||
+              submissionCount(candidate) > 0 ||
+              (!retired && binding.latestSession?.sessionId !== binding.confirmedSession?.sessionId) ||
               (binding.pendingMessage && candidate.snapshot.status !== "idle")) {
             throw Object.assign(new Error("Waiting for local changes."), { code: "session_not_ready" });
           }
@@ -458,6 +509,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     evictRetainedOverflow,
     patchChatPresence,
     markActiveChatRead,
+    recoverDeadSession,
   ]);
 
   // Pausing a retry never sends a control to eve. Keep live deliveries and
@@ -880,41 +932,12 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     [bindings],
   );
 
-  const recoverDeadSession = useCallback(
-    async (source: SessionStore) => {
-      const binding = bindings.get(source);
-      const sessionId = source.snapshot.session?.sessionId;
-      if (!binding || !sessionId || binding.sessionRecoveryAttempted || activeStoreRef.current !== source) return false;
-      // Drain the old handle's complete lines before resetting line numbers.
-      // Another writer may have won or navigation may have happened while saving.
-      if (binding.id) await binding.retrySync?.();
-      if (activeStoreRef.current !== source || source.snapshot.session?.sessionId !== sessionId ||
-          binding.sessionRecoveryAttempted || binding.syncFailed || binding.batch.length ||
-          binding.eventIndex !== binding.confirmedNextIndex || binding.workMode.getSnapshot().locked) return false;
-      binding.sessionRecoveryAttempted = true;
-      // Read-only text survives the first optimistic submission and every later turn.
-      // Old interaction IDs must never reach the replacement's composer.
-      binding.olderMessages = mergeTranscript(binding.olderMessages, binding.transcript);
-      binding.transcript = [];
-      binding.replayIds = undefined;
-      binding.replayThrough = 0;
-      binding.catchUpHold = [];
-      source.newSession();
-      binding.hydratedFromIndex = binding.eventIndex;
-      binding.acknowledgedLiveCount = 0;
-      binding.archivedEvents = [];
-      binding.savedEventCount = 0;
-      setTranscriptRevision((revision) => revision + 1);
-      return true;
-    },
-    [bindings],
-  );
-
   const readOlderTranscript = useCallback(
     (source: SessionStore) => {
       const binding = bindings.get(source);
       return {
         messages: binding?.olderMessages ?? [],
+        interrupted: binding?.interrupted,
         replayIds: binding?.replayIds,
         hasOlder: binding?.hasOlder ?? false,
         loading: binding?.olderLoading ?? false,
@@ -970,7 +993,14 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const clearSessionRecovery = useCallback(
     (source: SessionStore) => {
       const binding = bindings.get(source);
-      if (binding) binding.sessionRecoveryAttempted = false;
+      if (binding) {
+        binding.sessionRecoveryAttempted = false;
+        binding.inactiveSessionId = undefined;
+        if (binding.interrupted) {
+          binding.interrupted = undefined;
+          setTranscriptRevision((revision) => revision + 1);
+        }
+      }
     },
     [bindings],
   );
@@ -980,8 +1010,14 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   }, []);
 
   const retrySync = useCallback(async () => {
-    await bindings.get(store)?.retrySync?.();
-  }, [store, bindings]);
+    const binding = bindings.get(store);
+    await binding?.retrySync?.();
+    const id = binding?.inactiveSessionId;
+    if (!id || binding?.syncFailed) return;
+    afterSubmissions(store, () => {
+      if (store.snapshot.session?.sessionId === id) void recoverDeadSession(store, true);
+    });
+  }, [store, bindings, recoverDeadSession]);
 
   // Foreground: retry a stuck save the same way Resume reattaches the stream.
   useEffect(() => {

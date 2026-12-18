@@ -21,7 +21,10 @@ import {
 } from "../src/chats-client";
 
 // The shared recovery module resolves its own ESM copy of eve outside mobile.
-jest.mock(require.resolve("eve/client", { paths: [__dirname + "/../../lib"] }), () => ({}));
+jest.mock(require.resolve("eve/client", { paths: [__dirname + "/../../lib"] }), () => ({
+  SessionNotActiveError: { is: () => false },
+  ClientError: { is: () => false },
+}));
 jest.mock("../src/chats-client", () => ({
   appendChatEvents: jest.fn(),
   prepareChatSend: jest.fn(),

@@ -1,7 +1,7 @@
 import { traceLiveStage } from "@/src/stream-trace";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useIsFocused, usePathname } from "expo-router";
-import { AppState, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
@@ -10,6 +10,8 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { useAuth } from "@/src/auth";
 import { fetchBillingStatus } from "@/src/billing-client";
+import { fetchAllGoals } from "@/src/goals-client";
+import { inactiveWriter, reviewDraft } from "@/src/chat/session-recovery";
 import { usageCapReachedText } from "@/src/daily-usage";
 import { type ProjectEntryFrom } from "@/src/overview-ui";
 import { queryKeys } from "@/src/query-client";
@@ -83,6 +85,7 @@ export function ChatScreen({
   const { setChatProject } = useChatList();
   const {
     store,
+    getActiveStore,
     activeChatId,
     activeTitle,
     activeProjectId,
@@ -164,10 +167,11 @@ export function ChatScreen({
     if (__DEV__ && localSend) traceLiveStage(store, "feedback");
   }, [localSend, store]);
   const status = snapshot.status;
-  const storeError = snapshot.error;
+  const inactive = inactiveWriter(snapshot);
+  const storeError = inactive ? undefined : snapshot.error;
   const events = snapshot.events;
   // Prefer activeTurn(view); message heuristics cover optimistic paint gaps.
-  const isRunning = deriveTurnRunning({
+  const isRunning = !inactive && deriveTurnRunning({
     status,
     messages,
     view: snapshot.view,
@@ -186,14 +190,22 @@ export function ChatScreen({
       void queryClient.invalidateQueries({ queryKey: queryKeys.billingStatus });
     }
   }, [focused, offline, queryClient, refreshGuestGate, storeError, settled, isRunning]);
-  const hasError = Boolean(storeError);
+  const hasError = inactive || Boolean(storeError);
   const confirmed = localSend ? hasConfirmedSend(events, localSend) : false;
-  const awaitingReply = Boolean(
+  const awaitingReply = !inactive && Boolean(
     expectingAssistant
       || (localSend && localSend.phase === "preparing" && !confirmed),
   );
 
   const olderTranscript = readOlderTranscript?.(store);
+  const interrupted = olderTranscript?.interrupted;
+  const checkGoals = Boolean(interrupted?.goalTitles.length);
+  const goals = useQuery({
+    queryKey: queryKeys.goals,
+    queryFn: fetchAllGoals,
+    enabled: checkGoals && focused && !offline,
+    staleTime: 0,
+  });
   const { conversation, projectedMessages } = useThreadMessageProjection({
     store,
     snapshot,
@@ -367,6 +379,50 @@ export function ChatScreen({
       void retrySync().finally(() => setSaveRetrying(false));
     },
     onResend: () => void resendStoredMessage(),
+    onReviewUnconfirmed: sendState.reviewOnly && localSend ? async () => {
+      if (store !== getActiveStore()) return;
+      const composer = runtime.thread.composer;
+      const { content, attachments } = localSend.preview;
+      const text = typeof content === "string" ? content :
+        content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n");
+      const existing = composer.getState().text;
+      if (existing && existing !== text) {
+        Alert.alert("Finish your current draft first", "Your draft hasn’t been changed.");
+        return;
+      }
+      try {
+        for (const file of attachments ?? []) {
+          if (store !== getActiveStore()) return;
+          if (composer.getState().attachments.some(item => item.id === file.id || item.content === file.content)) continue;
+          const parts = file.content.filter(part => part.type === "image" || part.type === "text" || part.type === "file");
+          if (parts.length !== file.content.length) throw new Error("Unsupported attachment");
+          await composer.addAttachment({ ...file, content: parts });
+        }
+      } catch {
+        Alert.alert("Couldn’t restore an attachment", "Your message is still here.");
+        return;
+      }
+      if (store !== getActiveStore() || composer.getState().text !== existing) return;
+      composer.setText(text);
+      sendState.releaseReviewedDraft();
+      clearPendingMessage(store);
+    } : undefined,
+    interrupted: interrupted && !snapshot.session ? {
+      goals: checkGoals,
+      checking: checkGoals && (goals.isPending || goals.isFetching),
+      retryCheck: checkGoals && goals.isError ? () => { void goals.refetch(); } : undefined,
+      draft: reviewDraft(interrupted, goals.data),
+      onReview: (draft) => {
+        if (store !== getActiveStore() || store.snapshot.session || readOlderTranscript?.(store).interrupted !== interrupted) return;
+        const composer = runtime.thread.composer;
+        const existing = composer.getState().text;
+        if (existing && existing !== draft) {
+          Alert.alert("Finish your current draft first", "Your draft hasn’t been changed.");
+          return;
+        }
+        composer.setText(draft);
+      },
+    } : undefined,
     onReviewPending: isRunning || status === "resuming" ? undefined : (text) => {
       const composer = runtime.thread.composer;
       const existing = composer.getState().text;

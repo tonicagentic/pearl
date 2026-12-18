@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 register("./mobile-ts-resolve.mjs", pathToFileURL("./tests/"));
 const { sendWithRetry } = await import("../mobile/src/send-retry.ts");
+const { interruptedRequest, reviewDraft, inactiveWriter } = await import("../mobile/src/chat/session-recovery.ts");
 const { preparationMessage, preparationTarget, sendRequest } = await import("../mobile/src/chat/send-request.ts");
 // An opaque view must come from the same eve package instance as the selectors.
 const mobile = createRequire(new URL("../mobile/package.json", import.meta.url));
@@ -83,6 +84,21 @@ const submitted = {
   data: { responseId: "r", deliveryId: "answer", interactionId: "ask-goal-0", value: { optionId: "approve" } },
 };
 
+test("review offers only unanswered goals not found on the saved list, without old approval data", () => {
+  const before = goalSnapshot(4, [submitted]);
+  const request = interruptedRequest(before);
+  assert.deepEqual(request, { goalTitles: ["goal-1", "goal-2", "goal-3"] });
+  const draft = reviewDraft(request, [{ title: " GOAL-2 " }]);
+  assert.match(draft, /fresh approval/);
+  assert.match(draft, /goal-1.*goal-3/);
+  assert.doesNotMatch(draft, /goal-0|goal-2|ask-|interactionId|optionId/);
+  assert.equal(reviewDraft(request, request.goalTitles.map(title => ({ title }))), null);
+  assert.equal(inactiveWriter(before), false);
+  assert.equal(inactiveWriter({ ...before, error: new SessionNotActiveError({ retryable: true }) }), false);
+  assert.equal(inactiveWriter({ ...before, error: new SessionNotActiveError() }), true);
+  assert.equal(inactiveWriter(goalSnapshot(1, [minimalByType["session.ended"]])), true);
+});
+
 test("four parallel goals: a submitted but still open decision yields to the next goal", async () => {
   const before = goalSnapshot(4);
   const after = goalSnapshot(4, [submitted, { type: "response.admitted", data: { responseId: "r" } }]);
@@ -139,11 +155,54 @@ test("a terminal session error invalidates the last open goal even before a new 
   const before = goalSnapshot(1);
   const ctx = context();
   ctx.store.snapshot = { ...before, error: new SessionNotActiveError() };
+  ctx.recoverDeadSession = () => { ctx.calls.push("recover"); return true; };
   const pending = getPendingApprovals(before)[0];
   const result = await sendWithRetry(ctx, { answers: [{ interactionId: pending.requestId, optionId: "approve" }] },
     { eventBaseline: 0, answerSource: { sessionId: "session", pending } });
   assert.equal(result.outcome, "failed");
-  assert.deepEqual(ctx.calls, []);
+  assert.deepEqual(ctx.calls, ["recover"]);
+});
+
+test("a 409 on goal approval resets the real store, never forwarding the decision to the next session", async t => {
+  const { events, session } = goalSnapshot(4, [submitted]);
+  const ctx = context();
+  const store = new SessionStore({ baseUrl: "https://example.test", initialEvents: events,
+    initialSession: { ...session, inbox: "old-inbox" } });
+  ctx.store = store;
+  const posted = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (init?.method !== "POST") return new Response(null, { status: 404 });
+    posted.push({ path: new URL(url).pathname, body: JSON.parse(init.body) });
+    if (posted.length === 1) return Response.json({ code: "session_not_active" }, { status: 409 });
+    return Response.json({ sessionId: "new", deliveryId: "next", inbox: "new-inbox" },
+      { status: 202, headers: { "x-eve-session-id": "new" } });
+  });
+  store.setCallbacks({ prepareSend: async input => ({ ...input, clientContext: { eveChatId: "same-chat" } }) });
+  const pending = getPendingApprovals(store.snapshot)[0];
+  ctx.recoverDeadSession = () => {
+    assert.deepEqual(getPendingApprovals(store.snapshot).map(p => p.requestId),
+      ["ask-goal-1", "ask-goal-2", "ask-goal-3"]);
+    store.newSession();
+    return true;
+  };
+  const approval = { answers: [{ interactionId: pending.requestId, optionId: "approve" }] };
+  const options = { eventBaseline: events.length, answerSource: { sessionId: "session", pending } };
+  const result = await sendWithRetry(ctx, approval, options);
+  assert.equal(result.outcome, "failed");
+  assert.equal(store.snapshot.session, undefined);
+  assert.equal(store.snapshot.error, undefined);
+  assert.equal(store.snapshot.status, "idle");
+  assert.deepEqual(getPendingApprovals(store.snapshot), []);
+  await sendWithRetry(ctx, approval, options);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].body.answers, approval.answers);
+  const delivery = await store.send({ message: "Review what is left" });
+  assert.equal(delivery.sessionId, "new");
+  assert.deepEqual(posted.map(p => p.path), ["/eve/v1/session/session", "/eve/v1/session"]);
+  assert.deepEqual(posted[1].body.clientContext, { eveChatId: "same-chat" });
+  assert.equal(posted[1].body.answers, undefined);
+  assert.equal(posted[1].body.inbox, undefined);
+  store.newSession();
 });
 
 test("a local answer blocks a second tap before the stream catches up and retracts on failure", async () => {
@@ -320,12 +379,16 @@ test("a missing writer cannot turn decisions, skips, auth, or mixed answers into
   }
 });
 
-test("inactive decisions with explanatory text stop before replacement", async () => {
+test("inactive decisions retire the writer without replaying the option or explanatory text", async () => {
   for (const kind of ["question", "approval"]) {
     const ctx = context();
     const pending = { ...question, kind, options: [{ id: "cancel" }] };
     ctx.store.snapshot.view = withRequest(pending);
-    ctx.recoverDeadSession = () => assert.fail("unexpected replacement");
+    ctx.recoverDeadSession = () => {
+      ctx.calls.push("recover");
+      ctx.store.snapshot.session = undefined;
+      return true;
+    };
     ctx.store.send = async () => {
       ctx.calls.push("send");
       throw new SessionNotActiveError();
@@ -335,7 +398,7 @@ test("inactive decisions with explanatory text stop before replacement", async (
     }, { eventBaseline: 0, answerSource: { sessionId: "session", pending } });
     assert.equal(result.outcome, "failed");
     assert.equal(result.uncertain, false);
-    assert.deepEqual(ctx.calls, ["send"]);
+    assert.deepEqual(ctx.calls, ["send", "recover"]);
   }
 });
 
@@ -413,11 +476,15 @@ test("session_not_ready retries in place and revalidates the interaction", async
   }
 });
 
-test("neither stale inactivity nor a concurrent stream failure permits replay after dispatch", async () => {
+test("known inactivity is handled before dispatch; a concurrent stream failure never permits replay", async () => {
   for (const throws of [true, false]) {
     const ctx = context();
     ctx.store.snapshot.error = new SessionNotActiveError();
-    ctx.recoverDeadSession = () => assert.fail("unexpected replacement");
+    ctx.recoverDeadSession = () => {
+      ctx.calls.push("recover");
+      ctx.store.snapshot = { ...ctx.store.snapshot, session: undefined, error: undefined };
+      return true;
+    };
     ctx.store.send = async () => {
       ctx.calls.push("send");
       if (throws) {
@@ -427,9 +494,21 @@ test("neither stale inactivity nor a concurrent stream failure permits replay af
     };
     const result = await sendWithRetry(ctx, { message: "hello" });
     assert.equal(result.uncertain, true);
-    assert.equal(ctx.calls.filter((call) => call === "send").length, 1);
+    assert.deepEqual(ctx.calls, ["recover", "send"]);
     assert.ok(!ctx.calls.includes("clearPending"));
   }
+});
+
+test("expiry on a concurrent read cannot authorize a second POST after a missing receipt", async () => {
+  const ctx = context();
+  ctx.recoverDeadSession = () => assert.fail("a read is not a POST rejection");
+  ctx.store.send = async () => {
+    ctx.calls.push("send");
+    ctx.store.snapshot.error = new SessionNotActiveError();
+  };
+  const result = await sendWithRetry(ctx, { message: "hello" });
+  assert.equal(result.uncertain, true);
+  assert.deepEqual(ctx.calls, ["send", "resume"]);
 });
 
 test("queued receipts are accepted immediately, without waiting for the prior turn", async () => {

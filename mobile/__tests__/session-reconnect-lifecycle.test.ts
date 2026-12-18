@@ -2,13 +2,16 @@ import { act, renderHook } from "@testing-library/react-native";
 import { AppState, type AppStateStatus } from "react-native";
 import type { SessionStore } from "eve/client";
 import { ChatsProvider, useChats } from "../src/chat-context";
-import { getChat, getChatHistory, markChatRead, type ActiveChat } from "../src/chats-client";
+import { appendChatEvents, getChat, getChatHistory, markChatRead, prepareChatSend, type ActiveChat } from "../src/chats-client";
+import { protectPrewarm } from "../src/chat/intent-prewarm";
+import { asStreamEvent, minimalByType } from "../src/chat/stream-event-fixtures";
 
 let mockOffline = false;
 let mockSignedIn = true;
 const mockResume = jest.fn(async (_session: string) => {});
 const mockStop = jest.fn();
 const mockCancel = jest.fn();
+const mockReset = jest.fn();
 jest.mock("eve/client", () => ({
   SessionStore: class {
     snapshot;
@@ -18,17 +21,27 @@ jest.mock("eve/client", () => ({
     subscribe = () => () => {};
     setCallbacks = (callbacks: object) => Object.assign(this, { callbacks });
     observe = () => mockStop;
+    newSession = () => {
+      mockReset();
+      Object.assign(this.snapshot, { session: undefined, error: undefined, status: "idle", events: [], messages: [], view: {} });
+      callbacks(this as unknown as SessionStore).onSessionChange!(undefined);
+    };
     resume = () => mockResume(this.snapshot.session!.sessionId);
     cancel = () => mockCancel();
   },
 }));
-jest.mock(require.resolve("eve/client", { paths: [__dirname + "/../../lib"] }), () => ({}));
+jest.mock(require.resolve("eve/client", { paths: [__dirname + "/../../lib"] }), () => ({
+  SessionNotActiveError: { is: (error?: Error) => error?.name === "SessionNotActiveError" },
+  ClientError: { is: () => false },
+}));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 jest.mock("../src/auth", () => ({ useAuth: () => ({ signedIn: mockSignedIn }) }));
 jest.mock("../src/network-status", () => ({ useNetworkStatus: () => ({ offline: mockOffline }) }));
 jest.mock("../src/chats-client", () => ({
   getChat: jest.fn(),
   getChatHistory: jest.fn(),
+  prepareChatSend: jest.fn(),
+  appendChatEvents: jest.fn(async () => ({ ok: true })),
   listChats: async () => ({ chats: [], nextCursor: null }),
   markChatRead: jest.fn(async () => {}),
 }));
@@ -41,7 +54,9 @@ jest.mock("../src/query-client", () => ({}));
 jest.mock("../src/goals-client", () => ({}));
 jest.mock("../src/projects-client", () => ({}));
 jest.mock("../src/issues-client", () => ({}));
-jest.mock("../src/message-projection", () => ({ hasPendingAction: () => false }));
+jest.mock("../src/message-projection", () => ({
+  hasPendingAction: () => false, liveRequests: () => [], pendingMessageLabel: (message: string) => message,
+}));
 jest.mock("../src/eve-transport", () => ({}));
 jest.mock("../src/http", () => ({}));
 jest.mock("../src/connected-agents-client", () => ({}));
@@ -180,6 +195,81 @@ test("a waiting turn survives navigation, then releases observation on idle catc
   expect(markChatRead).toHaveBeenLastCalledWith("other");
   await unmount();
   expect(mockCancel).not.toHaveBeenCalled();
+});
+
+const inactive = Object.assign(new Error("expired"), { name: "SessionNotActiveError", retryable: false });
+
+test("expiry waits for dispatch, preserves history and prepares the next send against the retired writer", async () => {
+  const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+  const text = { id: "event:2", role: "user" as const, text: "Save those goals" };
+  load.mockResolvedValueOnce({ ...chat("goals"), nextEventIndex: 3, transcript: [text], archive: [] });
+  await act(async () => { await result.current.selectChat("goals"); });
+  const writer = result.current.store;
+  const release = protectPrewarm(writer);
+  Object.assign(writer.snapshot, { error: inactive, status: "busy",
+    view: { session: { latestTurnId: "t" }, turns: { t: { status: "paused" } } } });
+  await act(async () => { callbacks(writer).onError!(inactive); });
+  expect(mockReset).not.toHaveBeenCalled();
+  await act(async () => { release(); });
+  expect(mockReset).toHaveBeenCalledTimes(1);
+  expect(mockCancel).not.toHaveBeenCalled();
+  expect(writer.snapshot).toMatchObject({ status: "idle", error: undefined, session: undefined });
+  expect(result.current.readOlderTranscript!(writer)).toMatchObject({ messages: [text], interrupted: { goalTitles: [] } });
+  await act(async () => { await result.current.reconnect(writer); });
+  expect(mockResume).toHaveBeenCalledTimes(1);
+  jest.mocked(prepareChatSend).mockResolvedValueOnce({ allowed: true, chat: chat("goals") });
+  await act(async () => {
+    await callbacks(writer).prepareSend!({ message: "Review the missing goals" });
+    const replacement = { sessionId: "new", streamIndex: 0 };
+    Object.assign(writer.snapshot, { session: replacement });
+    callbacks(writer).onSessionChange!(replacement);
+    result.current.clearSessionRecovery(writer);
+    await result.current.retrySync();
+  });
+  expect(prepareChatSend).toHaveBeenCalledWith(expect.objectContaining({
+    chatId: "goals", session: undefined, expectedSessionId: "goals",
+  }));
+  expect(appendChatEvents).toHaveBeenCalledWith("goals", [], expect.objectContaining({
+    session: { sessionId: "new", streamIndex: 0 }, expectedSessionId: "goals", expectedNextIndex: 3,
+  }));
+  expect(result.current.readOlderTranscript!(writer).interrupted).toBeUndefined();
+  await unmount();
+});
+
+test("a terminal resume retires the active handle, then adopts another device's replacement", async () => {
+  const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+  mockResume.mockRejectedValueOnce(inactive);
+  await act(async () => { await result.current.selectChat("a"); });
+  expect(mockReset).toHaveBeenCalledTimes(1);
+  expect(result.current.store.snapshot.session).toBeUndefined();
+  load.mockResolvedValueOnce(chat("a", "other-device"));
+  await act(async () => { await result.current.reconnect(); });
+  expect(result.current.store.snapshot.session?.sessionId).toBe("other-device");
+  expect(mockReset).toHaveBeenCalledTimes(1);
+  await unmount();
+});
+
+test("an ended writer is retained until its last durable line saves successfully", async () => {
+  const { result, unmount } = await renderHook(() => useChats(), { wrapper: ChatsProvider });
+  await act(async () => { await result.current.selectChat("ended"); });
+  const writer = result.current.store;
+  const event = asStreamEvent(minimalByType["session.ended"], 0);
+  const session = { sessionId: "ended", streamIndex: 1 };
+  const append = jest.mocked(appendChatEvents);
+  append.mockRejectedValue(new Error("Save failed"));
+  await act(async () => {
+    Object.assign(writer.snapshot, { status: "busy", events: [event], session });
+    callbacks(writer).onEvent!(event);
+    callbacks(writer).onSessionChange!(session);
+  });
+  expect(mockReset).not.toHaveBeenCalled();
+  expect(result.current.persistenceError).toBe("Save failed");
+  append.mockResolvedValue({ ok: true });
+  await act(async () => { await result.current.retrySync(); });
+  expect(append).toHaveBeenLastCalledWith("ended", [{ event, eventIndex: 0 }], expect.objectContaining({ session }));
+  expect(mockReset).toHaveBeenCalledTimes(1);
+  expect(result.current.persistenceError).toBeNull();
+  await unmount();
 });
 
 test("history retries the same cursor, skips empty pages and ignores a late page after navigation", async () => {

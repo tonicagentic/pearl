@@ -3,6 +3,8 @@
 import type { SessionStore } from "eve/client";
 
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
+import { protectPrewarm } from "./chat/intent-prewarm";
+import { inactiveWriter } from "./chat/session-recovery";
 import { isBillingDenial, paidActionMessage, type PaidActionGate } from "./chat/paid-action";
 import {
   createChat,
@@ -40,6 +42,7 @@ export type AskPearlContext = {
   readonly wasSendPrepared: (source: SessionStore) => boolean;
   readonly clearPendingMessage: (source: SessionStore, reason?: "denied") => void;
   readonly recoverDeadSession: (source: SessionStore) => boolean | Promise<boolean>;
+  readonly clearSessionRecovery: (source: SessionStore) => void;
   /**
    * Fired when prepareSend first materializes a chat id on the voice anchor
    * (null → id). Does not retarget spoken save away from the anchor.
@@ -135,28 +138,37 @@ export async function runAskPearl(
     ),
   };
 
+  const deadline = Date.now() + sendTimeoutMs;
   const send = async () => {
+    if (Date.now() >= deadline) throw new Error("ask_pearl send timed out.");
     const denied = ctx.gate.getBlock();
     if (denied) throw new Error(paidActionMessage[denied]);
-    const delivery = await raceWithTimeout(
-      store.send(sendPayload),
-      sendTimeoutMs,
-      "ask_pearl send",
-    );
+    if (ctx.getStore() !== store) throw new Error("The active chat changed before sending.");
+    const delivery = await store.send(sendPayload);
     if (!delivery?.deliveryId && isBillingDenial(store.snapshot.error)) throw store.snapshot.error;
     return delivery;
   };
 
-  try {
-    let delivery = await send();
-    if (
-      !delivery?.deliveryId &&
-      isEveSessionInactive(store.snapshot.error) &&
-      !ctx.gate.getBlock() &&
-      await ctx.recoverDeadSession(store)
-    ) {
-      delivery = await send();
+  const dispatch = async () => {
+    const id = store.snapshot.session?.sessionId;
+    if (id && inactiveWriter(store.snapshot)) {
+      if (!await ctx.recoverDeadSession(store)) throw new Error("Could not resume the conversation.");
+      return send();
     }
+    try {
+      return await send();
+    } catch (error) {
+      if (!id || Date.now() >= deadline || !isEveSessionInactive(error) || store.snapshot.session?.sessionId !== id ||
+          ctx.gate.getBlock() || !await ctx.recoverDeadSession(store)) throw error;
+      return send();
+    }
+  };
+
+  try {
+    const release = protectPrewarm(store);
+    const delivery = await raceWithTimeout(
+      dispatch().finally(release), sendTimeoutMs, "ask_pearl send",
+    );
     if (!delivery?.deliveryId && shouldRestoreUnsentDraft(store.snapshot.error, ctx.wasSendPrepared(store))) {
       return {
         status: "error",
@@ -166,6 +178,7 @@ export async function runAskPearl(
     }
     if (delivery?.deliveryId) {
       ctx.clearPendingMessage(store);
+      ctx.clearSessionRecovery(store);
     }
 
     chatId = ctx.getActiveChatId() ?? chatId;

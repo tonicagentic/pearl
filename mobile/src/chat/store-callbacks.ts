@@ -7,6 +7,7 @@ import type {
 import { activeTurn } from "eve/events";
 import { discardLiveReplyLine, trackLiveReplyLine } from "../../../lib/chat/live-reply-text";
 import { isTransportError } from "../../../lib/chat/session-reconnect";
+import { isEveSessionInactive } from "../../../lib/chat/eve-session-recovery";
 import { persistWithRetry } from "../../../lib/chat/persistence-retry";
 import { historyEventTurns } from "../../../lib/chat/offline-history";
 import {
@@ -52,7 +53,8 @@ import {
 } from "./observe-lifecycle";
 import { enrichPrepareSendPayload } from "./prepare-send";
 import { SendDenied, preparationMessage, preparationTarget } from "./send-request";
-import { abandonPrewarm, claimPrewarm, hasUnusedPrewarm, pendingPrewarm } from "./intent-prewarm";
+import { abandonPrewarm, afterSubmissions, claimPrewarm, hasUnusedPrewarm, pendingPrewarm } from "./intent-prewarm";
+import { inactiveWriter } from "./session-recovery";
 import { applyChatMeta } from "./list-reducer";
 import { planBindingFinish, traceSend, type ChatBinding } from "./binding";
 import { bindSessionReconnect } from "./session-reconnect";
@@ -82,6 +84,7 @@ function sessionChanged(
 export type ActiveStoreEffectDeps = {
   readonly store: SessionStore;
   readonly background?: boolean;
+  readonly onInactive?: (store: SessionStore) => void;
   readonly canReconnect?: (store: SessionStore) => boolean;
   readonly revalidate?: (store: SessionStore, current: () => boolean) => Promise<boolean>;
   readonly bindings: WeakMap<SessionStore, ChatBinding>;
@@ -251,6 +254,16 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
   const scheduleFlush = () => {
     if (binding.timer === null) binding.timer = setTimeout(flush, 250);
   };
+  const retire = () => {
+    const id = store.snapshot.session?.sessionId;
+    if (!id || !deps.onInactive || hasUnusedPrewarm(store)) return;
+    binding.inactiveSessionId = id;
+    // onError also runs inside send(), before eve publishes the retraction.
+    void Promise.resolve().then(() => afterSubmissions(store, () => {
+      if (reconnect.current() && activeStoreRef.current === store &&
+          store.snapshot.session?.sessionId === id) deps.onInactive?.(store);
+    }));
+  };
   binding.retrySync = () => {
     const snapshot = store.snapshot;
     // While live, retry only fully received lines. An idle failed finish also
@@ -285,9 +298,22 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
   const { revalidate } = deps;
   const reconnect = bindSessionReconnect(store, {
     eligible: () => !hasUnusedPrewarm(store) && (deps.canReconnect?.(store) ?? true),
-    revalidate: revalidate && ((current) => revalidate(store, current)),
+    revalidate: revalidate && (async (current) => {
+      if (!await revalidate(store, current)) return false;
+      if (!current()) return false;
+      if (store.snapshot.session && (binding.inactiveSessionId === store.snapshot.session.sessionId ||
+          inactiveWriter(store.snapshot))) {
+        retire();
+        return false;
+      }
+      return true;
+    }),
     observe: () => ensureObservation(binding, () => store.observe()),
     onSuccess: () => {
+      if (inactiveWriter(store.snapshot)) {
+        retire();
+        return;
+      }
       if (activeStoreRef.current === store) {
         applyCatchUpFlush(store, binding);
         deps.setConnectionError(null);
@@ -301,7 +327,10 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       syncObs();
     },
     onPause: releaseIdle,
-    onTerminal: releaseIdle,
+    onTerminal: (error) => {
+      if (isEveSessionInactive(error)) retire();
+      else releaseIdle();
+    },
   });
   store.setCallbacks({
     onEvent: (event) => {
@@ -396,6 +425,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         resetWaitingLabel(store);
         binding.catchUpHold = [];
         clearLiveReplyText(store);
+        if (event.meta.endOfLine !== false) retire();
       }
       if (!binding.id) return;
       binding.openLine.push(event);
@@ -424,6 +454,8 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         reconnect.pause();
         discardOpenLine();
         clearLiveReplyText(store);
+        cancelConnectingLateWatch(store);
+        resetWaitingLabel(store);
         binding.catchUpHold = [];
       }
       if (!binding.id || hasUnusedPrewarm(store)) return;
@@ -470,6 +502,10 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
       flush();
       if (activeStoreRef.current === store && binding.pendingMessage) {
         setPendingMessage(binding.pendingMessage);
+      }
+      if (isEveSessionInactive(error)) {
+        retire();
+        return;
       }
       // Explicit POST rejection belongs to send-retry. Racing it with a
       // resume would cause eve to reject the next attempt as "resuming".

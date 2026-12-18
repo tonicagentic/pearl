@@ -52,6 +52,30 @@ describe("classifyThreadNotice", () => {
     expect(classifyThreadNotice(base)).toBeNull();
   });
 
+  it("offers an editable review only after checking saved goals", () => {
+    const onReview = jest.fn();
+    const interrupted = { goals: true, draft: "Review goals", checking: false, onReview };
+    expect(classifyThreadNotice({ ...base, interrupted: { ...interrupted, checking: true } })?.kind).toBe("status");
+    const retryCheck = jest.fn();
+    const failed = classifyThreadNotice({ ...base, interrupted: { ...interrupted, retryCheck } });
+    if (failed?.kind === "error") failed.onRetry?.();
+    expect(retryCheck).toHaveBeenCalledTimes(1);
+    expect(classifyThreadNotice({ ...base, interrupted: { ...interrupted, draft: null } })?.kind).toBe("status");
+    const notice = classifyThreadNotice({ ...base, interrupted });
+    expect(notice).toMatchObject({ actionLabel: "Review goals" });
+    expect(onReview).not.toHaveBeenCalled();
+    if (notice?.kind === "error") notice.onRetry?.();
+    expect(onReview).toHaveBeenCalledWith("Review goals");
+  });
+
+  it("offers draft review instead of resend when the original writer is gone", () => {
+    const onReviewUnconfirmed = jest.fn();
+    const notice = classifyThreadNotice({ ...base, canResend: true, hasLocalSend: true, onReviewUnconfirmed });
+    expect(notice).toMatchObject({ actionLabel: "Review draft" });
+    if (notice?.kind === "error") notice.onRetry?.();
+    expect(onReviewUnconfirmed).toHaveBeenCalledTimes(1);
+  });
+
   it("maps empty-turn copy to a short error", () => {
     const notice = classifyThreadNotice({
       ...base,

@@ -27,6 +27,11 @@ type SendRequest = {
 // but still owns the same preview. Neither identifier goes into model context.
 const requests = new WeakMap<object, SendRequest>();
 
+export function needsDraftReview(key: object, sessionId: string | undefined) {
+  const writer = requests.get(key)?.uncertainWriter;
+  return writer !== undefined && writer !== (sessionId ?? null);
+}
+
 export function sendRequest(
   input: object,
   key = input,

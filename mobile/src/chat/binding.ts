@@ -5,6 +5,7 @@ import { planTurnPersist } from "../../../lib/chat/persist-turn";
 import type { CustomAgentRef } from "../chats-client";
 import type { SpokenTurn } from "../../../lib/chat/spoken-turns";
 import type { HeldDelta } from "./catch-up";
+import type { InterruptedRequest } from "./session-recovery";
 import { ChatWorkMode, chatWorkMode } from "./work-mode";
 import type { WorkMode } from "../../../lib/work-mode";
 
@@ -48,6 +49,9 @@ export type ChatBinding = {
   archivedEvents: SessionStreamEvent[];
   /** Guards a single seamless dead-session recovery per send attempt. */
   sessionRecoveryAttempted: boolean;
+  /** A successful read cannot revive a writer that already rejected a POST. */
+  inactiveSessionId?: string;
+  interrupted?: InterruptedRequest;
   /**
    * Text content.deltas held while status is `resuming`. Flushed when resume
    * settles — seeded into the live overlay if the turn is still busy, else dropped.

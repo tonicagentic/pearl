@@ -18,7 +18,9 @@ jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("@assistant-ui/react-native", () => ({ MessageNotSentError: class extends Error {} }));
 jest.mock("@/src/eve-transport", () => ({ AGENT_URL: "https://test.invalid", getAuthCookie: () => null }));
 jest.mock("@/src/chats-client", () => ({}));
-jest.mock("../../lib/chat/eve-session-recovery", () => ({ isEveSessionInactive: () => false }));
+jest.mock("../../lib/chat/eve-session-recovery", () => ({
+  isEveSessionInactive: (error?: Error) => error?.name === "SessionNotActiveError",
+}));
 jest.mock("@/src/turn-client-context", () => ({ buildTurnClientContext: () => ({}) }));
 jest.mock("@/src/model-selection", () => ({ DEFAULT_MODEL_KEY: "auto", getModelSelection: () => "auto" }));
 jest.mock("@/src/remote-agent-selection", () => ({ getRemoteAgentSelection: () => null }));
@@ -176,6 +178,32 @@ it("checks access again after retry backoff and never sends on recovery", async 
   jest.mocked(ctx.gate.getBlock).mockReturnValue(null);
   await jest.runAllTimersAsync();
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("voice retries only an explicit rejection, never a timeout with a concurrent stream error", async () => {
+  for (const rejected of [true, false]) {
+    const { ctx, send } = retryContext(null);
+    const error = Object.assign(new Error("inactive"), { name: "SessionNotActiveError" });
+    Object.assign(ctx.store.snapshot, { session: { sessionId: "old" } });
+    send.mockImplementationOnce(async () => {
+      Object.assign(ctx.store.snapshot, { error });
+      throw rejected ? error : new Error("timeout");
+    }).mockResolvedValueOnce({
+      deliveryId: "accepted", sessionId: "new", result: async () => ({ status: "completed", reply: "Done" }),
+    });
+    const recoverDeadSession = jest.fn(() => {
+      Object.assign(ctx.store.snapshot, { session: undefined, error: undefined });
+      return true;
+    });
+    const result = await runAskPearl({
+      ...ctx, recoverDeadSession, getStore: () => ctx.store, getActiveChatId: () => "chat",
+      activeProjectId: null, selectChat: async () => true,
+    }, { message: "Continue" });
+    expect(result.status).toBe(rejected ? "ok" : "error");
+    expect(send).toHaveBeenCalledTimes(rejected ? 2 : 1);
+    expect(recoverDeadSession).toHaveBeenCalledTimes(rejected ? 1 : 0);
+    expect(ctx.clearSessionRecovery).toHaveBeenCalledTimes(rejected ? 1 : 0);
+  }
 });
 
 it("refreshes on a durable denial instead of retrying an unprepared send", async () => {

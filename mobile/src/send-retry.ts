@@ -1,6 +1,6 @@
 import type { SessionStore } from "eve/client";
-import { session } from "eve/events";
 import { isEveSessionInactive } from "../../lib/chat/eve-session-recovery";
+import { inactiveWriter } from "./chat/session-recovery";
 import { reconnectSession } from "./chat/session-reconnect";
 import { protectPrewarm } from "./chat/intent-prewarm";
 import { SendDenied, sendRequest } from "./chat/send-request";
@@ -48,7 +48,7 @@ async function waitForDeliveryConsumed(
     if (store.snapshot.events.slice(eventBaseline).some((event) =>
       (event.type === "delivery.consumed" || event.type === "delivery.settled") &&
       event.data.deliveryId === receipt.deliveryId)) return true;
-    if (Date.now() >= deadline) break;
+    if (inactiveWriter(store.snapshot) || Date.now() >= deadline) break;
     await sleep(WAIT_POLL_MS);
   }
   return false;
@@ -133,12 +133,14 @@ async function dispatch(
     return true;
   };
 
-  const recover = async (sessionId: string) => {
-    if (recovered || (nextPayload.answers && !reply) ||
+  const recoverForRetry = async (sessionId: string) => {
+    if (recovered || request.uncertainWriter !== undefined ||
         store.snapshot.session?.sessionId !== sessionId || ctx.isCurrent?.() === false ||
         !await ctx.recoverDeadSession(store)) return false;
     recovered = true;
-    if (nextPayload.answers) convertReply();
+    // Retire the writer even for a decision. Only a standalone free-text
+    // reply can cross the session boundary; never post the old answer again.
+    if (nextPayload.answers && !convertReply()) return false;
     writer = store.snapshot.session?.sessionId;
     eventBaseline = 0;
     options.onRecovered?.();
@@ -161,15 +163,14 @@ async function dispatch(
     if (nextPayload.answers && sessionId && sessionId !== answerSession) return expired;
     if (!nextPayload.answers && writer && sessionId !== writer) return unsent;
     writer ??= sessionId;
-    if (sessionId && session(store.snapshot.view).status === "ended") {
-      if (!await recover(sessionId)) return nextPayload.answers ? expired : unsent;
+    if (sessionId && inactiveWriter(store.snapshot)) {
+      if (!await recoverForRetry(sessionId)) return nextPayload.answers ? expired : unsent;
       continue;
     }
     if (nextPayload.answers) {
       if (!sessionId) {
         if (!convertReply()) return expired;
-      } else if ((store.snapshot.error && isEveSessionInactive(store.snapshot.error)) ||
-          !canAnswerNow(store.snapshot, nextPayload, answerSource)) {
+      } else if (!canAnswerNow(store.snapshot, nextPayload, answerSource)) {
         return expired;
       }
     }
@@ -179,7 +180,12 @@ async function dispatch(
     let cause: unknown;
     try {
       delivery = await store.send(nextPayload);
-      if (!delivery?.deliveryId && store.snapshot.error !== priorError) cause = store.snapshot.error;
+      // Only a rejection of this submission proves it failed. A snapshot
+      // error after preparation can be from the concurrent read stream.
+      if (!delivery?.deliveryId && store.snapshot.error !== priorError &&
+          (!ctx.wasSendPrepared(store) || isBillingDenial(store.snapshot.error))) {
+        cause = store.snapshot.error;
+      }
     } catch (error) {
       // A concurrent stream failure cannot override a transport timeout.
       cause = error;
@@ -198,7 +204,8 @@ async function dispatch(
       // ever producing delivery.consumed. Neither should delay the composer.
       if (!nextPayload.answers && nextPayload.turnPolicy !== "queue" &&
           !await waitForDeliveryConsumed(store, eventBaseline, receipt) &&
-          store.snapshot.session?.sessionId === receipt.sessionId && ctx.isCurrent?.() !== false) {
+          store.snapshot.session?.sessionId === receipt.sessionId && !inactiveWriter(store.snapshot) &&
+          ctx.isCurrent?.() !== false) {
         await reconnectSession(store, { offline: ctx.gate.getBlock() === "offline" }).catch(() => {});
       }
       return { outcome: "accepted", deliveryId };
@@ -217,7 +224,7 @@ async function dispatch(
     }
     if (isEveSessionInactive(cause)) {
       rejected = true;
-      if (!sessionId || !await recover(sessionId)) return nextPayload.answers ? expired : restoreDraft();
+      if (!sessionId || !await recoverForRetry(sessionId)) return nextPayload.answers ? expired : restoreDraft();
       continue;
     }
     if (nextPayload.answers && cause instanceof Error &&
