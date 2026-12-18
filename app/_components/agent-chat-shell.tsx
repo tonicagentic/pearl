@@ -13,14 +13,12 @@ import {
   type ReactNode,
 } from "react";
 import {
-  CHAT_AGENTS_CHANGED_EVENT,
   CHAT_BOOTSTRAP_SYNC_EVENT,
   type ChatBootstrapSyncDetail,
 } from "@/app/_components/agent-chat-events";
 import {
   ChatShellProvider,
   SidebarOpenProvider,
-  useChatShell,
 } from "@/app/_components/chat-shell-context";
 import { AuthDisplayLoggedOut } from "@/components/auth/auth-display";
 import { SignInModal } from "@/components/auth/sign-in-modal";
@@ -39,7 +37,6 @@ import {
 import type {
   ChatListItem,
   SetupStatus,
-  SidebarAgentItem,
   Viewer,
 } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
@@ -48,21 +45,18 @@ export function AgentChatShell({
   children,
   initialChats,
   initialNextCursor,
-  initialAgents,
   setupStatus,
   viewer,
 }: {
   readonly children: ReactNode;
   readonly initialChats: readonly ChatListItem[];
   readonly initialNextCursor: string | null;
-  readonly initialAgents: readonly SidebarAgentItem[];
   readonly setupStatus: SetupStatus;
   readonly viewer: Viewer | null;
 }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [history, setHistory] = useState<ChatListItem[]>([...initialChats]);
-  const [agents, setAgents] = useState<SidebarAgentItem[]>([...initialAgents]);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -220,7 +214,6 @@ export function AgentChatShell({
     ({
       chats,
       nextCursor: incomingNextCursor,
-      agents: incomingAgents,
       setupStatus: incomingSetupStatus,
       viewer: incomingViewer,
     }: ChatBootstrapSyncDetail) => {
@@ -233,43 +226,12 @@ export function AgentChatShell({
           : chats;
 
       setHistory((items) => (incomingViewer ? mergeChatHistory(nextChats, items) : []));
-      setAgents(incomingViewer ? [...(incomingAgents ?? [])] : []);
       setNextCursor(usesBrowserStorage ? null : incomingNextCursor);
       setHistoryLoading(false);
       cursorRef.current = usesBrowserStorage ? null : incomingNextCursor;
     },
     [],
   );
-
-  const refreshAgents = useCallback(async () => {
-    if (!viewerState || setupStatusState.storageMode !== "database") {
-      setAgents([]);
-      return;
-    }
-
-    try {
-      const response = await fetch("/api/custom-agents");
-      if (!response.ok) return;
-      const data = (await response.json()) as {
-        readonly agents?: readonly {
-          readonly id: string;
-          readonly name: string;
-          readonly chatId: string;
-          readonly projectName: string | null;
-        }[];
-      };
-      setAgents(
-        (data.agents ?? []).map((row) => ({
-          id: row.id,
-          name: row.name,
-          chatId: row.chatId,
-          projectName: row.projectName,
-        })),
-      );
-    } catch {
-      // Sidebar agent list is best-effort; bootstrap still provides a first paint.
-    }
-  }, [setupStatusState.storageMode, viewerState]);
 
   useEffect(() => {
     const target = window as Window & {
@@ -278,21 +240,16 @@ export function AgentChatShell({
     const handleBootstrapSync = (event: Event) => {
       setBootstrapData((event as CustomEvent<ChatBootstrapSyncDetail>).detail);
     };
-    const handleAgentsChanged = () => {
-      void refreshAgents();
-    };
 
     window.addEventListener(CHAT_BOOTSTRAP_SYNC_EVENT, handleBootstrapSync);
-    window.addEventListener(CHAT_AGENTS_CHANGED_EVENT, handleAgentsChanged);
     if (target.__eveChatBootstrapSync) {
       setBootstrapData(target.__eveChatBootstrapSync);
     }
 
     return () => {
       window.removeEventListener(CHAT_BOOTSTRAP_SYNC_EVENT, handleBootstrapSync);
-      window.removeEventListener(CHAT_AGENTS_CHANGED_EVENT, handleAgentsChanged);
     };
-  }, [refreshAgents, setBootstrapData]);
+  }, [setBootstrapData]);
 
   const contextValue = useMemo(
     () => ({
@@ -334,7 +291,6 @@ export function AgentChatShell({
     <Suspense fallback={<SidebarShellFallback className="w-64 border-r-0" />}>
       <ChatSidebar
         activeChatId={activeChatId}
-        agents={agents}
         // Border lives on the desktop pane wrapper so it collapses cleanly.
         className="border-r-0"
         chats={history}
@@ -452,7 +408,6 @@ export function AgentChatShell({
             >
               <ChatSidebar
                 activeChatId={activeChatId}
-                agents={agents}
                 chats={history}
                 className="w-[84vw] max-w-80"
                 hasMoreChats={Boolean(nextCursor)}

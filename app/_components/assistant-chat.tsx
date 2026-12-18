@@ -119,8 +119,6 @@ import {
   RefreshCwIcon,
   XIcon,
 } from "@/components/ui/icons";
-import { ActiveCustomAgentProvider } from "@/components/custom-agents/active-custom-agent-context";
-import { AgentThreadChrome } from "@/components/custom-agents/agent-thread-chrome";
 import { ThreadActionsMenu } from "@/components/chat/thread-actions-menu";
 import { EveAuthorization } from "@/components/eve-authorization";
 
@@ -1209,15 +1207,11 @@ function AssistantChatSurfaceInner({
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ActiveCustomAgentProvider agent={activeChat?.customAgent ?? null}>
       <ComposerWorkModeContext.Provider value={workSelection}>
       <CanvasProvider chatId={boundChatId}>
       <ChatQuotesProvider chatId={boundChatId}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex h-[var(--chat-chrome-height)] items-center gap-2 px-2 md:px-3">
-            <AgentThreadChrome />
-            {/* ml-auto keeps canvas/thread actions on the right even when
-                AgentThreadChrome is null (no left sibling for justify-between). */}
             <div className="pointer-events-auto ml-auto flex items-center gap-1">
               <CanvasSidebarToggle />
               <ThreadActionsMenu chatId={boundChatId} />
@@ -1276,7 +1270,6 @@ function AssistantChatSurfaceInner({
       </ChatQuotesProvider>
       </CanvasProvider>
       </ComposerWorkModeContext.Provider>
-      </ActiveCustomAgentProvider>
     </AssistantRuntimeProvider>
   );
 }

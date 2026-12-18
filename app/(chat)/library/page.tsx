@@ -4,7 +4,6 @@ import { list } from "@vercel/blob";
 import { Loader2Icon } from "@/components/ui/icons";
 
 import { artifactsPrefix } from "@/agent/lib/artifacts";
-import { listAgentTemplates } from "@/lib/custom-agents/templates";
 import { listLibraryQuotes } from "@/lib/db/library-quotes";
 import { listAllGoals } from "@/lib/db/project-goals";
 import { listAllNotes } from "@/lib/db/project-notes";
@@ -28,7 +27,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * Library: documents, durable files/images, Quotes, and agent templates.
+ * Library: documents, durable files/images, and quotes.
  */
 export default function LibraryPage() {
   return (
@@ -121,15 +120,13 @@ async function ResolvedLibrary() {
     // Scope chips degrade gracefully without projects/goals.
   }
 
-  const templates = await listAgentTemplates(viewer.id);
-
   return (
     <>
       <header>
         <h1 className="text-lg font-semibold">Library</h1>
         <p className="text-sm text-muted-foreground">
           Documents, files and images Pearl saved to durable storage, quotes from
-          chat, and agent templates you can add into a project.
+          chat.
         </p>
       </header>
 
@@ -141,7 +138,6 @@ async function ResolvedLibrary() {
           projectLinks={projectLinks}
           projects={projects}
           goals={goals}
-          templates={templates}
           artifactsError={artifactsError}
           quotesError={quotesError}
           notesError={notesError}

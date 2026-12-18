@@ -2,7 +2,6 @@
 
 import {
   BookOpenIcon,
-  BotIcon,
   ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
@@ -51,7 +50,6 @@ const QUICK_JUMPS: readonly QuickJump[] = [
   { id: "tasks", label: "Tasks", detail: "Open loops and reviews", href: "/tasks", Icon: TasksIcon },
   { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: LibraryIcon },
   { id: "wiki", label: "Wiki", detail: "Encrypted procedures", href: "/wiki", Icon: BookOpenIcon },
-  { id: "agents", label: "Agents", detail: "Specialists and custom agents", href: "/agents", Icon: BotIcon },
   { id: "automations", label: "Scheduled Jobs", detail: "Recurring runs", href: "/automations", Icon: ClockIcon },
   { id: "finances", label: "Finances", detail: "Accounts, spend, tax", href: "/finances", Icon: WalletIcon },
   { id: "activity", label: "Activity log", detail: "Approvals, actions & edits", href: "/settings/activity", Icon: ShieldCheckIcon },

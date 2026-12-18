@@ -3,12 +3,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AgentDirectory } from "@/components/custom-agents/agent-directory";
 import { cn } from "@/lib/utils";
 import type { ArtifactKind } from "@/lib/library/artifact-kind";
 import type { LibraryQuoteDto } from "@/lib/db/library-quotes";
 import type { ProjectNoteSummaryDto } from "@/lib/db/project-notes";
-import type { AgentTemplateSummary } from "@/lib/custom-agents/template-types";
 import { isEditableCanvasPath } from "@/lib/design/file-preview";
 import { DeleteArtifactButton } from "./delete-artifact-button";
 import { DeleteQuoteButton } from "./delete-quote-button";
@@ -46,8 +44,7 @@ type KindFilter =
   | "notes"
   | "files"
   | "images"
-  | "quotes"
-  | "templates";
+  | "quotes";
 
 type ScopeFilter =
   | "all"
@@ -65,7 +62,6 @@ export function LibraryBrowser({
   projectLinks = [],
   projects = [],
   goals = [],
-  templates = [],
   artifactsError = null,
   quotesError = null,
   notesError = null,
@@ -76,7 +72,6 @@ export function LibraryBrowser({
   readonly projectLinks?: readonly LibraryProjectLink[];
   readonly projects?: readonly LibraryProjectOption[];
   readonly goals?: readonly LibraryGoalOption[];
-  readonly templates?: readonly AgentTemplateSummary[];
   readonly artifactsError?: string | null;
   readonly quotesError?: string | null;
   readonly notesError?: string | null;
@@ -87,8 +82,7 @@ export function LibraryBrowser({
     kindParam === "notes" ||
     kindParam === "files" ||
     kindParam === "images" ||
-    kindParam === "quotes" ||
-    kindParam === "templates"
+    kindParam === "quotes"
       ? kindParam
       : "all";
 
@@ -142,8 +136,7 @@ export function LibraryBrowser({
     if (
       filter === "files" ||
       filter === "images" ||
-      filter === "quotes" ||
-      filter === "templates"
+      filter === "quotes"
     ) {
       return [];
     }
@@ -166,7 +159,6 @@ export function LibraryBrowser({
   const visibleArtifacts = useMemo(() => {
     if (
       filter === "quotes" ||
-      filter === "templates" ||
       filter === "notes"
     ) {
       return [];
@@ -189,7 +181,6 @@ export function LibraryBrowser({
     if (
       filter === "files" ||
       filter === "images" ||
-      filter === "templates" ||
       filter === "notes"
     ) {
       return [];
@@ -205,7 +196,6 @@ export function LibraryBrowser({
 
   const images = visibleArtifacts.filter((item) => item.kind === "image");
   const files = visibleArtifacts.filter((item) => item.kind === "file");
-  const showTemplates = filter === "templates" && scopeFilter === "all";
 
   function removeItem(pathname: string) {
     setItems((current) => current.filter((item) => item.pathname !== pathname));
@@ -218,10 +208,8 @@ export function LibraryBrowser({
   const hasAnything =
     items.length > 0 ||
     quotes.length > 0 ||
-    notes.length > 0 ||
-    templates.length > 0;
+    notes.length > 0;
   const hasVisible =
-    showTemplates ||
     images.length > 0 ||
     files.length > 0 ||
     visibleQuotes.length > 0 ||
@@ -288,7 +276,6 @@ export function LibraryBrowser({
               ["files", "Files"],
               ["images", "Images"],
               ["quotes", "Quotes"],
-              ["templates", "Templates"],
             ] as const
           ).map(([value, label]) => (
             <button
@@ -308,7 +295,7 @@ export function LibraryBrowser({
         </div>
       </div>
 
-      {filter !== "quotes" && filter !== "templates" ? (
+      {filter !== "quotes" ? (
         <div className="flex flex-wrap gap-1.5">
           <ScopeChip
             label="All"
@@ -345,14 +332,6 @@ export function LibraryBrowser({
             />
           ))}
         </div>
-      ) : null}
-
-      {showTemplates ? (
-        <AgentDirectory
-          description="Add a ready-made role into one of your projects."
-          heading="Agent templates"
-          templates={templates}
-        />
       ) : null}
 
       {!hasVisible ? (

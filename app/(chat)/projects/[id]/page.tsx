@@ -3,8 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { listCustomAgents } from "@/lib/custom-agents/store";
-import { listAgentTemplates } from "@/lib/custom-agents/templates";
 import {
   ensureUserForPrincipal,
   listProjectIssues,
@@ -79,8 +77,6 @@ async function ResolvedProject({
     artifacts,
     chats,
     pins,
-    agents,
-    templates,
     labels,
     catalog,
     updates,
@@ -91,8 +87,6 @@ async function ResolvedProject({
     listProjectArtifacts(viewer.id, owned.id),
     listProjectChats(viewer.id, owned.id),
     listProjectPins(viewer.id, owned.id),
-    listCustomAgents(viewer.id, { projectId: owned.id }),
-    listAgentTemplates(viewer.id, { projectId: owned.id }),
     listLabelsForProject(viewer.id, owned.id),
     listProjectLabels(viewer.id),
     listProjectUpdates(viewer.id, owned.id),
@@ -111,18 +105,6 @@ async function ResolvedProject({
         <span className="text-foreground">{owned.name}</span>
       </div>
       <ProjectWorkspace
-        agents={agents.map((row) => ({
-          id: row.id,
-          name: row.name,
-          role: row.role,
-          instructions: row.instructions,
-          accent: row.accent,
-          markShape: row.markShape,
-          markTalk: row.markTalk,
-          markBrows: row.markBrows,
-          markGaze: row.markGaze,
-          chatId: row.chatId,
-        }))}
         catalog={catalog}
         chats={chats.map((row) => ({
           id: row.id,
@@ -171,7 +153,6 @@ async function ResolvedProject({
           iconKey: owned.iconKey ?? null,
           color: owned.color ?? null,
         }}
-        templates={templates}
         updates={updates}
       />
     </>
