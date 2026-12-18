@@ -33,6 +33,8 @@ export type WaitingAction =
     }
   | {
       readonly kind: "approval";
+      readonly requestId?: string;
+      readonly sessionId?: string;
       readonly title: string;
       readonly detail?: string;
       readonly prompt?: string;
@@ -42,7 +44,7 @@ export type WaitingAction =
         readonly text?: string;
       }) => void | Promise<void>;
     }
-  | QuestionsWaitingAction;
+  | (QuestionsWaitingAction & { readonly sessionId?: string });
 
 type MotionBoxProps = {
   readonly children: ReactNode;
@@ -79,13 +81,16 @@ export const WaitingActionCard: FC<{
   readonly variant?: "composer" | "card";
 }> = ({ action, variant = "composer" }) => {
   if (action.kind === "questions") {
-    return <QuestionsCard action={action} variant={variant} />;
+    // A late Next from the previous queue must not advance the new first ask.
+    return <QuestionsCard key={JSON.stringify([action.sessionId, action.items[0]?.id])} action={action} variant={variant} />;
   }
 
-  const options = action.kind === "approval" ? action.options?.map((opt) => opt.id) : null;
+  const identity = action.kind === "approval" && action.requestId
+    ? [action.sessionId, action.requestId]
+    : [action.prompt ?? action.title, action.detail];
   return (
     <ApprovalOrAuthCard
-      key={JSON.stringify([action.kind, action.prompt ?? action.title, options])}
+      key={JSON.stringify([action.kind, ...identity])}
       action={action}
       variant={variant}
     />

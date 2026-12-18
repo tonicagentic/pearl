@@ -258,6 +258,26 @@ describe("Schema Designer mobile HITL card", () => {
     ).toMatchObject({ selected: true });
   });
 
+  test("identical goal prompts never share an error or a pending tap", async () => {
+    const onRespond = jest.fn().mockRejectedValueOnce(new Error("First goal failed"));
+    const card = (requestId: string) => (
+      <WaitingActionCard action={{
+        kind: "approval", requestId, title: "Save this goal?", detail: requestId,
+        options: [{ id: "approve", label: "Approve" }], onRespond,
+      }} />
+    );
+    const view = await render(card("one"));
+    await fireEvent.press(view.getByLabelText("Approve"));
+    await waitFor(() => expect(view.getByText("First goal failed")).toBeTruthy());
+    await view.rerender(card("two"));
+    expect(view.queryByText("First goal failed")).toBeNull();
+    onRespond.mockReturnValueOnce(new Promise(() => {}));
+    await fireEvent.press(view.getByLabelText("Approve"));
+    expect(view.getByLabelText("Approve")).toBeDisabled();
+    await view.rerender(card("three"));
+    expect(view.getByLabelText("Approve")).toBeEnabled();
+  });
+
   test("propose_schema approval shows statement and submits approve/deny", async () => {
     const onRespond = jest.fn().mockResolvedValue(undefined);
 

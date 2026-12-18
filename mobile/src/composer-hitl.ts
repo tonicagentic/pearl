@@ -1,9 +1,9 @@
 import {
   isTextOnlyPendingQuestion,
+  liveRequests,
   type PendingApproval,
 } from "./message-projection";
-import type { SendTurnPayload } from "eve/client";
-import { openInteractions, type SessionView } from "eve/events";
+import type { SendTurnPayload, SessionStoreSnapshot } from "eve/client";
 
 /** The card the user saw, before project selection, preparation or backoff. */
 export type AnswerSource = {
@@ -25,15 +25,16 @@ export function typedQuestionReply(
 
 /** The live parent view, not the displayed archive or child transcript, owns responses. */
 export function canAnswerNow(
-  view: SessionView,
+  snapshot: SessionStoreSnapshot,
   payload: SendTurnPayload,
   source: AnswerSource | undefined,
 ): boolean {
   if (!payload.answers?.length || payload.message !== undefined) return false;
-  const open = openInteractions(view);
+  const open = liveRequests(snapshot);
+  if (!open?.length) return false;
   return payload.answers.every((answer) => {
     const current = open.find((item) => item.interactionId === answer.interactionId);
-    if (!current || current.answer || current.request.kind === "sign-in") return false;
+    if (!current || current.request.kind === "sign-in") return false;
     const { request } = current;
     if (source && (source.pending?.requestId !== answer.interactionId ||
         source.pending.kind !== (request.kind === "question" ? "question" : "approval"))) return false;
@@ -73,16 +74,11 @@ export function preferSendOnHitlPending(input: {
   return input.hitlPending && !input.composerEmpty && input.canSend;
 }
 
-/**
- * Oldest open text-only question. `getPendingApprovals` is newest-first, so
- * the last text-only entry is the first the person should answer.
- */
+/** The live parent selector returns requests oldest first. */
 export function oldestTextOnlyQuestion(
   pending: readonly PendingApproval[],
 ): PendingApproval | null {
-  const texts = pending.filter(isTextOnlyPendingQuestion);
-  if (texts.length === 0) return null;
-  return texts[texts.length - 1] ?? null;
+  return pending.find(isTextOnlyPendingQuestion) ?? null;
 }
 
 /** True when composer Send should settle the open text ask via `answers`. */

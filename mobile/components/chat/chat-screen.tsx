@@ -208,13 +208,13 @@ export function ChatScreen({
     replayIds: olderTranscript?.replayIds,
     olderMessages: olderTranscript?.messages,
   });
-  const waitKind = useMemo(
-    () => pendingWaitKind(conversation),
-    [conversation],
-  );
   const pendingApprovals = useMemo(
     () => getPendingApprovals(conversation),
     [conversation],
+  );
+  const waitKind = useMemo(
+    () => pendingWaitKind(conversation, pendingApprovals),
+    [conversation, pendingApprovals],
   );
 
   // Text-only asks answer through the normal composer; choice / approval /
@@ -224,6 +224,7 @@ export function ChatScreen({
     pendingApprovals.every(isTextOnlyPendingQuestion);
   const unresolvedSend = hasUnresolvedSend(events, localSend, pendingMessage);
   const sendPreparing = unresolvedSend && localSend?.phase === "preparing";
+  const answerSessionId = conversation.session?.sessionId;
 
   const { adapter, answerInteraction, resendStoredMessage } =
     useChatSendPipeline({
@@ -240,6 +241,7 @@ export function ChatScreen({
       unresolvedSend,
       onlyTextQuestionsPending,
       pendingApprovals,
+      answerSessionId,
       activeChatId,
       activeProjectId,
       activeCustomAgentId: activeCustomAgent?.id,
@@ -259,6 +261,7 @@ export function ChatScreen({
     if (questions.length > 0) {
       return {
         kind: "questions",
+        sessionId: answerSessionId,
         items: questions.map((pending) => ({
           id: pending.requestId,
           prompt: pending.prompt,
@@ -287,6 +290,8 @@ export function ChatScreen({
     if (approval) {
       return {
         kind: "approval",
+        requestId: approval.requestId,
+        sessionId: answerSessionId,
         title: "The agent is paused until you respond.",
         prompt: approval.prompt,
         detail: approval.detail,
@@ -298,7 +303,7 @@ export function ChatScreen({
       kind: "authorization",
       title: "The agent is paused on a question or approval above — reply to continue.",
     } : null;
-  }, [answerInteraction, pendingApprovals, waitKind]);
+  }, [answerInteraction, answerSessionId, pendingApprovals, waitKind]);
 
   const runtime = useExternalStoreRuntime(adapter);
   const hasLoadedHistory =

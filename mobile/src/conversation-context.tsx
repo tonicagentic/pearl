@@ -4,14 +4,11 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import type { ConversationAgentSession, EveMessage } from "eve/client";
+import type { ConversationAgentSession } from "eve/client";
 
-import type { PendingWaitKind } from "./message-projection";
+import type { ConversationMessages, PendingWaitKind } from "./message-projection";
 
-export type ChatConversation = {
-  readonly messages: readonly EveMessage[];
-  readonly agents?: Readonly<Record<string, ConversationAgentSession>>;
-};
+export type ChatConversation = ConversationMessages;
 
 type ConversationContextValue = {
   readonly conversation: ChatConversation;

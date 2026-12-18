@@ -151,6 +151,8 @@ export type UseChatSendPipelineInput = {
   readonly unresolvedSend: boolean;
   readonly onlyTextQuestionsPending: boolean;
   readonly pendingApprovals: ReturnType<typeof getPendingApprovals>;
+  /** Use the same snapshot that produced the card, never the writer at tap time. */
+  readonly answerSessionId: string | undefined;
 
   // Active chat
   readonly activeChatId: ActiveChatContextValue["activeChatId"];
@@ -209,6 +211,7 @@ export function useChatSendPipeline({
   unresolvedSend,
   onlyTextQuestionsPending,
   pendingApprovals,
+  answerSessionId: sessionId,
   activeChatId,
   activeProjectId,
   activeCustomAgentId,
@@ -238,10 +241,6 @@ export function useChatSendPipeline({
     if (block === "signup") setSignupOpen(true);
     throw new MessageNotSentError(paidActionMessage[block]);
   }, [gate, setSignupOpen]);
-
-  // Interaction ids can repeat after replacement. Bind the handler to the
-  // session that rendered this card, not the one attached at tap time.
-  const sessionId = store.snapshot.session?.sessionId;
 
   // Callbacks read from this ref so the adapter object only rebuilds when
   // messages / run flags change — not on every localSend or project id tick.
@@ -539,9 +538,13 @@ export function useChatSendPipeline({
       onRespondToToolApproval: async (response: { approvalId: string; optionId?: string; approved?: boolean; text?: string }) => {
         const hasDecision =
           response.optionId !== undefined || response.approved !== undefined;
+        const denyId = response.approved === false && response.optionId === undefined
+          ? pendingApprovals.find(item => item.requestId === response.approvalId)
+              ?.options.find(option => option.id === "deny" || option.id === "cancel")?.id
+          : undefined;
         const optionId = hasDecision
           ? (response.optionId ??
-            (response.approved ? "approve" : "cancel"))
+            (response.approved ? "approve" : denyId ?? "cancel"))
           : undefined;
         await answerInteraction({ interactionId: response.approvalId, optionId, text: response.text });
       },
@@ -555,6 +558,7 @@ export function useChatSendPipeline({
       gate,
       requireAccess,
       answerInteraction,
+      pendingApprovals,
       isAnonymous,
       beginExpectedReply,
       acceptExpectedReply,

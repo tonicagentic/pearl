@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import type { SessionStoreSnapshot } from "eve/client";
+import { isEveSessionInactive } from "@/lib/chat/eve-session-recovery";
 import { remainingArchive, type TranscriptSeed } from "@/lib/chat/transcript";
 import { activeTurn } from "eve/events";
 
@@ -43,6 +44,8 @@ export type UseThreadMessageProjectionResult = {
   readonly conversation: {
     readonly messages: SessionStoreSnapshot["messages"];
     readonly agents: SessionStoreSnapshot["agents"];
+    readonly view: SessionStoreSnapshot["view"];
+    readonly session: SessionStoreSnapshot["session"];
   };
   /** Snapshot projection — never depends on the live-reply version. */
   readonly projectedBase: ThreadMessageLike[];
@@ -64,7 +67,9 @@ export function useThreadMessageProjection({
   replayIds,
   olderMessages,
 }: UseThreadMessageProjectionInput): UseThreadMessageProjectionResult {
-  const messages = snapshot.messages;
+  const { messages, view } = snapshot;
+  // An expired writer can retain the last open turn until the next send.
+  const session = snapshot.error && isEveSessionInactive(snapshot.error) ? undefined : snapshot.session;
   const events = snapshot.events;
   const agents = snapshot.agents;
   // Freeze followed-child snapshots when the parent turn is settled so
@@ -88,8 +93,8 @@ export function useThreadMessageProjection({
   };
   const agentsForUi = agentsSelection.agents;
   const conversation = useMemo(
-    () => ({ messages, agents: agentsForUi }),
-    [messages, agentsForUi],
+    () => ({ messages, agents: agentsForUi, view, session }),
+    [messages, agentsForUi, view, session],
   );
 
   // Parent transcript only — do not depend on `agents` / `conversation` or
@@ -115,7 +120,7 @@ export function useThreadMessageProjection({
         : localSend;
     const projected = projectSendMessages(
       toThreadMessages(
-        { messages },
+        { messages, view, session },
         { isRunning, hasError, events, scope: store },
       ),
       messages,
@@ -141,6 +146,8 @@ export function useThreadMessageProjection({
     return olderThread.length ? [...olderThread, ...overlaid] : overlaid;
   }, [
     messages,
+    view,
+    session,
     events,
     localSend,
     attachmentHolds,

@@ -19,13 +19,15 @@ jest.mock("../../lib/chat/eve-session-recovery", () => ({
 }));
 jest.mock("eve/events", () => ({
   activeTurn: () => undefined, delivery: () => undefined, session: () => ({ status: "open" }),
-  openInteractions: () => [{ interactionId: "q", request: { kind: "approval" } }],
+  openInteractions: () => [{ interactionId: "q", request: {
+    kind: "approval", options: [{ id: "approve" }, { id: "deny" }],
+  } }],
 }));
 
 async function setup() {
   const snapshot = {
     view: {}, status: "idle", session: { sessionId: "old" } as { sessionId: string } | undefined,
-    events: [{ type: "turn.settled" }], messages: [{ role: "assistant" }],
+    events: [{ type: "turn.settled" }], messages: [{ role: "assistant", parts: [] }],
   };
   const send = jest.fn();
   const reconnect = jest.fn(async () => true);
@@ -38,7 +40,8 @@ async function setup() {
     store, reconnect, recoverDeadSession, projectedMessages: [], activeChatId: "chat",
     wasSendPrepared: () => true, clearPendingMessage: jest.fn(), clearSessionRecovery: jest.fn(),
     ensureProjectForPlanMode: async () => null, gate: { getBlock: () => null, block: null },
-    pendingApprovals: [{ requestId: "q", kind: "approval" }],
+    answerSessionId: "old",
+    pendingApprovals: [{ requestId: "q", kind: "approval", options: [{ id: "approve" }, { id: "deny" }] }],
   };
   const hook = await renderHook(() => {
     const sendState = useChatSendState({ store, snapshot: store.snapshot });
@@ -57,6 +60,13 @@ const photo = {
 } as unknown as AppendMessage;
 
 beforeEach(() => jest.clearAllMocks());
+
+it("uses the live approval's declared deny option for boolean refusals", async () => {
+  const { result, send } = await setup();
+  send.mockResolvedValue({ sessionId: "old", deliveryId: "accepted" });
+  await act(async () => result.current.adapter.onRespondToToolApproval({ approvalId: "q", approved: false }));
+  expect(send.mock.calls[0][0].answers).toEqual([{ interactionId: "q", optionId: "deny" }]);
+});
 
 it("does not apply a captured approval handler to a replacement with the same request id", async () => {
   const { result, snapshot, send } = await setup();

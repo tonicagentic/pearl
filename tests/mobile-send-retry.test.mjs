@@ -9,7 +9,13 @@ const { preparationMessage, preparationTarget, sendRequest } = await import("../
 // An opaque view must come from the same eve package instance as the selectors.
 const mobile = createRequire(new URL("../mobile/package.json", import.meta.url));
 const { emptySessionView, foldEvents } = await import(mobile.resolve("eve/events"));
-const { SessionNotActiveError } = await import(mobile.resolve("eve/client"));
+const { SessionNotActiveError, SessionStore } = await import(mobile.resolve("eve/client"));
+const { getPendingApprovals, hasPendingAction, pendingForChild, pendingWaitKind, toThreadMessages } =
+  await import("../mobile/src/message-projection.ts");
+const { oldestTextOnlyQuestion } = await import("../mobile/src/composer-hitl.ts");
+const { asStreamEvents, minimalByType } =
+  await import("../mobile/src/chat/stream-event-fixtures.ts");
+const { eventsMayChangeWait } = await import("../mobile/src/chat/presence-sync.ts");
 const question = { kind: "question", allowFreeform: true, requestId: "q" };
 const replyOptions = {
   eventBaseline: 0,
@@ -29,7 +35,7 @@ function withRequest(request = question, settled = false) {
 function context(events = []) {
   const calls = [];
   const store = {
-    snapshot: { events, session: { sessionId: "session" }, view: emptySessionView() },
+    snapshot: { events, messages: [], session: { sessionId: "session" }, view: emptySessionView() },
     send: async () => {
       calls.push("send");
       return { deliveryId: "expected", sessionId: "session" };
@@ -47,6 +53,168 @@ function context(events = []) {
     gate: { block: null, getBlock: () => null, refresh: async () => {} },
   };
 }
+
+function goalSnapshot(count, extra = []) {
+  const ids = Array.from({ length: count }, (_, i) => `goal-${i}`);
+  const events = asStreamEvents([
+    ...["session.started", "delivery.admitted", "delivery.consumed", "turn.started",
+      "model.requested", "model.started"].map(type => minimalByType[type]),
+    ...ids.map(callId => ({
+      ...minimalByType["call.requested"],
+      data: { ...minimalByType["call.requested"].data, callId,
+        capability: { kind: "tool", name: "create_goal" }, input: { title: callId } },
+    })),
+    minimalByType["model.settled"],
+    ...ids.map(callId => ({
+      ...minimalByType["interaction.opened"],
+      data: { interactionId: `ask-${callId}`, subject: { callId },
+        request: { kind: "approval", display: "confirmation", prompt: `Save this goal?\n${callId}`,
+          options: [{ id: "approve", label: "Approve" }, { id: "deny", label: "Deny" }] } },
+    })),
+    minimalByType["turn.paused"],
+    ...extra,
+  ]);
+  return new SessionStore({ baseUrl: "https://example.test", initialEvents: events,
+    initialSession: { sessionId: "session", streamIndex: events.length } }).snapshot;
+}
+
+const submitted = {
+  type: "response.submitted",
+  data: { responseId: "r", deliveryId: "answer", interactionId: "ask-goal-0", value: { optionId: "approve" } },
+};
+
+test("four parallel goals: a submitted but still open decision yields to the next goal", async () => {
+  const before = goalSnapshot(4);
+  const after = goalSnapshot(4, [submitted, { type: "response.admitted", data: { responseId: "r" } }]);
+  assert.equal(getPendingApprovals(before)[0].requestId, "ask-goal-0");
+  const pending = getPendingApprovals(after);
+  assert.deepEqual(pending.map(p => p.requestId), ["ask-goal-1", "ask-goal-2", "ask-goal-3"]);
+  const ctx = context();
+  ctx.store.snapshot = after;
+  const sent = [];
+  ctx.store.send = async ({ answers }) => {
+    sent.push(...answers);
+    return { deliveryId: "d", sessionId: "session" };
+  };
+  for (const item of [getPendingApprovals(before)[0], pending[0]]) {
+    await sendWithRetry(ctx, { answers: [{ interactionId: item.requestId, optionId: "deny" }] },
+      { eventBaseline: 0, answerSource: { sessionId: "session", pending: item } });
+  }
+  assert.deepEqual(sent, [{ interactionId: "ask-goal-1", optionId: "deny" }]);
+});
+
+test("an answer changes the cached row and presence before interaction.settled", () => {
+  const before = goalSnapshot(1);
+  const after = goalSnapshot(1, [submitted]);
+  const scope = {};
+  assert.equal(toThreadMessages(before, { scope }).at(-1).status.type, "requires-action");
+  const row = toThreadMessages(after, { scope }).at(-1);
+  assert.notEqual(row.status.type, "requires-action");
+  assert.equal(row.content.find(p => p.type === "tool-call").approval, undefined);
+  assert.equal(hasPendingAction(after), false);
+  assert.equal(pendingWaitKind(after), null);
+  assert.equal(eventsMayChangeWait(before.events, after.events), true);
+  const reopened = goalSnapshot(1, [submitted,
+    { type: "response.settled", data: { responseId: "r", outcome: "refused" } }]);
+  assert.equal(getPendingApprovals(reopened).length, 1);
+  assert.equal(toThreadMessages(reopened, { scope }).at(-1).status.type, "requires-action");
+});
+
+test("only the current writer's requests are actionable, even with stale or missing message parts", () => {
+  const before = goalSnapshot(1);
+  const answered = goalSnapshot(1, [submitted]);
+  for (const snapshot of [
+    { ...before, session: undefined },
+    { ...before, view: emptySessionView() },
+    { ...answered, messages: before.messages },
+  ]) {
+    assert.deepEqual(getPendingApprovals(snapshot), []);
+    assert.equal(hasPendingAction(snapshot), false);
+    assert.notEqual(toThreadMessages(snapshot).at(-1).status.type, "requires-action");
+  }
+  assert.equal(getPendingApprovals({ ...before, messages: [] })[0].requestId, "ask-goal-0");
+});
+
+test("a terminal session error invalidates the last open goal even before a new writer attaches", async () => {
+  const before = goalSnapshot(1);
+  const ctx = context();
+  ctx.store.snapshot = { ...before, error: new SessionNotActiveError() };
+  const pending = getPendingApprovals(before)[0];
+  const result = await sendWithRetry(ctx, { answers: [{ interactionId: pending.requestId, optionId: "approve" }] },
+    { eventBaseline: 0, answerSource: { sessionId: "session", pending } });
+  assert.equal(result.outcome, "failed");
+  assert.deepEqual(ctx.calls, []);
+});
+
+test("a local answer blocks a second tap before the stream catches up and retracts on failure", async () => {
+  const { session, events } = goalSnapshot(1);
+  const store = new SessionStore({ baseUrl: "https://example.test", initialSession: session, initialEvents: events });
+  const prepare = Promise.withResolvers();
+  store.setCallbacks({ prepareSend: () => prepare.promise });
+  const pending = getPendingApprovals(store.snapshot)[0];
+  const payload = { answers: [{ interactionId: pending.requestId, optionId: "approve" }] };
+  const submission = store.send(payload);
+  try {
+    assert.deepEqual(getPendingApprovals(store.snapshot), []);
+    const ctx = context();
+    ctx.store.snapshot = store.snapshot;
+    const second = await sendWithRetry(ctx, payload, {
+      eventBaseline: events.length, answerSource: { sessionId: "session", pending },
+    });
+    assert.equal(second.outcome, "failed");
+    assert.deepEqual(ctx.calls, []);
+  } finally {
+    prepare.reject(new Error("not prepared"));
+    await assert.rejects(submission, /not prepared/);
+  }
+  assert.deepEqual(getPendingApprovals(store.snapshot), [pending]);
+});
+
+test("two child requests on one call use distinct live parent ids, never the child's id", async () => {
+  const relay = i => ({
+    ...minimalByType["interaction.opened"],
+    data: {
+      interactionId: `parent-${i}`, subject: { callId: "delegate" },
+      origin: { sessionId: "child", interactionId: `child-${i}`,
+        call: { callId: `create-${i}`, name: "create_goal", input: { title: `Goal ${i}` } } },
+      request: { kind: "approval", prompt: `Save this goal?\nGoal ${i}`, options: [{ id: "approve", label: "Approve" }] },
+    },
+  });
+  const snapshot = goalSnapshot(0, [
+    { ...minimalByType["call.requested"], data: { ...minimalByType["call.requested"].data,
+      callId: "delegate", capability: { kind: "agent", name: "helper" } } },
+    relay(1), relay(2),
+  ]);
+  const child = pendingForChild(snapshot, "delegate");
+  assert.deepEqual(child.map(p => p.requestId), ["parent-1", "parent-2"]);
+  assert.deepEqual(child, getPendingApprovals(snapshot));
+  assert.deepEqual(pendingForChild(snapshot, "other"), []);
+  assert.equal(child[0].toolName, "create_goal");
+  assert.equal(child[0].detail, "Goal 1");
+  const ctx = context();
+  ctx.store.snapshot = snapshot;
+  for (const interactionId of ["child-1", "parent-1"]) {
+    const result = await sendWithRetry(ctx, { answers: [{ interactionId, optionId: "approve" }] },
+      { eventBaseline: 0, answerSource: { sessionId: "session", pending: child[0] } });
+    assert.equal(result.outcome, interactionId === "parent-1" ? "accepted" : "failed");
+  }
+  assert.equal(ctx.calls.filter(c => c === "send").length, 1);
+});
+
+test("the oldest unanswered free-text question owns the composer", () => {
+  const asks = ["first", "second"].map(interactionId => ({
+    ...minimalByType["interaction.opened"],
+    data: { interactionId, subject: { turnId: "turn_fix" },
+      request: { kind: "question", prompt: interactionId, allowFreeform: true } },
+  }));
+  const first = goalSnapshot(0, asks);
+  const next = goalSnapshot(0, [...asks, {
+    ...submitted, data: { ...submitted.data, interactionId: "first", value: { text: "yes" } },
+  }]);
+  assert.equal(oldestTextOnlyQuestion(getPendingApprovals(first)).requestId, "first");
+  assert.equal(oldestTextOnlyQuestion(getPendingApprovals(next)).requestId, "second");
+  assert.equal(getPendingApprovals({ messages: next.messages }).length, 1);
+});
 
 test("neither capped nor offline follow-ups are sent or scheduled for later", async () => {
   for (const reason of ["billing", "offline"]) {

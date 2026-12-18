@@ -64,8 +64,8 @@ describe("preferSendOnTextReplyPark", () => {
 });
 
 describe("oldestTextOnlyQuestion", () => {
-  it("returns the oldest text ask from a newest-first list", () => {
-    const pending = [textAsk("new"), textAsk("old")];
+  it("returns the oldest text ask in live session order", () => {
+    const pending = [textAsk("old"), textAsk("new")];
     expect(oldestTextOnlyQuestion(pending)?.requestId).toBe("old");
   });
 

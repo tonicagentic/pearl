@@ -13,8 +13,9 @@ import {
   type WaitingAction,
 } from "@/components/assistant-ui/elements/waiting-action-card";
 import { Text } from "@/components/ui/text";
+import { useChatConversation } from "@/src/conversation-context";
 import {
-  getPendingApprovals,
+  pendingForChild,
   composerWaitingQuestions,
   type PendingApproval,
 } from "@/src/message-projection";
@@ -50,6 +51,7 @@ function observationLabel(agent: ConversationAgentSession | undefined): string {
 
 function waitingActionFor(
   pending: readonly PendingApproval[],
+  sessionId: string | undefined,
   onRespond: (pending: PendingApproval, response: {
     readonly optionId?: string;
     readonly text?: string;
@@ -59,6 +61,7 @@ function waitingActionFor(
   if (questions.length > 0) {
     return {
       kind: "questions",
+      sessionId,
       items: questions.map((item) => ({
         id: item.requestId,
         prompt: item.prompt,
@@ -81,6 +84,8 @@ function waitingActionFor(
   if (!approval) return null;
   return {
     kind: "approval",
+    sessionId,
+    requestId: approval.requestId,
     title: "The agent is paused until you respond.",
     prompt: approval.prompt,
     detail: approval.detail,
@@ -106,25 +111,29 @@ export function SubagentTranscriptSheet({
 }) {
   const insets = useSafeAreaInsets();
   const agent = target?.agent;
-  const messages =
+  const blocks = useMemo(() => subagentMessageBlocks(
     agent && agent.observation.status !== "not-followed"
       ? agent.observation.conversation.messages
-      : [];
-  const blocks = useMemo(() => subagentMessageBlocks(messages), [messages]);
+      : [],
+  ), [agent]);
+  const { conversation } = useChatConversation();
+  const child = target && conversation.agents?.[target.sessionId];
+  const callId = child?.callId ?? (child && "callId" in child.owner ? child.owner.callId : undefined);
   const pending = useMemo(
-    () => getPendingApprovals({ messages }),
-    [messages],
+    () => pendingForChild(conversation, callId),
+    [conversation, callId],
   );
+  const sessionId = conversation.session?.sessionId;
   const waitingAction = useMemo(
     () =>
-      waitingActionFor(pending, async (item, response) => {
+      waitingActionFor(pending, sessionId, async (item, response) => {
         await onAnswer({
           interactionId: item.requestId,
           ...(response.optionId ? { optionId: response.optionId } : {}),
           ...(response.text !== undefined ? { text: response.text } : {}),
         });
       }),
-    [pending, onAnswer],
+    [pending, sessionId, onAnswer],
   );
 
   if (!target) return null;

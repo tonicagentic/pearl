@@ -4,6 +4,7 @@ import type {
   EveMessagePart,
   EveToolPart,
 } from "eve/client";
+import { openInteractions as sessionInteractions, type SessionView } from "eve/events";
 import type { ThreadMessageLike } from "@assistant-ui/react-native";
 import {
   isLiveHistoryId,
@@ -18,8 +19,11 @@ import { isAttachmentMarker } from "./attachment-content";
 
 type Part = Exclude<ThreadMessageLike["content"], string>[number];
 
-type ConversationMessages = {
+export type ConversationMessages = {
   readonly messages: readonly EveMessage[];
+  /** A live conversation can answer only through this parent writer. */
+  readonly view?: SessionView;
+  readonly session?: { readonly sessionId: string };
   /** Followed child sessions from SessionStore (`followAgents`). */
   readonly agents?: Readonly<Record<string, ConversationAgentSession>>;
 };
@@ -107,7 +111,7 @@ function convertToolPart(part: EveToolPart): Part {
     argsText:
       part.state === "streaming" ? part.inputText : argsText(part.input),
     ...(part.label ? { label: part.label } : {}),
-    ...(part.interaction
+    ...(part.interaction && (part.interaction.status === "settled" || !part.interaction.answer)
       ? { approval: toolApprovalFromInteraction(part.interaction) }
       : {}),
   };
@@ -199,7 +203,7 @@ function assistantPart(part: EveMessagePart): Part | null {
         toolName: part.call?.name ?? part.request.kind,
         args: argsObject(part.call?.input),
         argsText: argsText(part.call?.input),
-        approval: toolApprovalFromInteraction(part),
+        ...(part.status === "settled" || !part.answer ? { approval: toolApprovalFromInteraction(part) } : {}),
         ...(part.status === "settled"
           ? {
               result: part.answer ?? { outcome: part.outcome, reason: part.reason },
@@ -244,6 +248,28 @@ export function pendingMessageLabel(content: string | readonly { type: string; t
 
 type OpenInteraction = NonNullable<EveToolPart["interaction"]>;
 
+/** A submitted answer stays open while eve evaluates it. Both card selection
+ * and dispatch must exclude those requests, even during reconnect. */
+export function liveRequests(data: ConversationMessages, callId?: string) {
+  // Message-only previews have no view and use the transcript fallback.
+  if (!data.view) return undefined;
+  if (!data.session?.sessionId) return [];
+  const open = sessionInteractions(data.view, callId ? { about: { callId } } : {})
+    .filter((item) => item.answer === undefined);
+  if (!open.length) return open;
+  // Before response.submitted, eve projects a local answer in messages only.
+  // A failed POST retracts it. Never use a child projection to veto a relay.
+  const submitting = new Set<string>();
+  for (const message of data.messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.parts) {
+      const wait = part.type === "tool" ? part.interaction : part.type === "interaction" ? part : undefined;
+      if (wait?.status === "open" && wait.answer) submitting.add(wait.interactionId);
+    }
+  }
+  return open.filter(item => !submitting.has(item.interactionId));
+}
+
 type OpenPartHit = {
   readonly interaction: OpenInteraction;
   readonly part: EveMessagePart;
@@ -258,13 +284,13 @@ function openPartHits(message: EveMessage): readonly OpenPartHit[] {
   if (message.metadata?.status === "failed") return [];
   const hits: OpenPartHit[] = [];
   for (const part of message.parts) {
-    if (part.type === "interaction" && part.status === "open") {
+    if (part.type === "interaction" && part.status === "open" && !part.answer) {
       // EveInteractionPart extends Interaction with `type`; strip the discriminant.
       const { type: _type, ...interaction } = part;
       hits.push({ interaction, part });
       continue;
     }
-    if (part.type === "tool" && part.interaction?.status === "open") {
+    if (part.type === "tool" && part.interaction?.status === "open" && !part.interaction.answer) {
       hits.push({ interaction: part.interaction, part });
     }
   }
@@ -337,6 +363,8 @@ function conversationMessageSources(
  * turn settles; failed / cancelled parent tools never block the next send.
  */
 export function hasPendingAction(data: ConversationMessages): boolean {
+  const requests = liveRequests(data);
+  if (requests) return requests.length > 0;
   for (const messages of conversationMessageSources(data)) {
     for (const message of messages) {
       if (hasOpenApproval(message) || hasOpenAuthorization(message)) {
@@ -352,11 +380,13 @@ export type PendingWaitKind = "approval" | "question" | "authorization";
 
 export function pendingWaitKind(
   data: ConversationMessages,
+  approvals = getPendingApprovals(data),
 ): PendingWaitKind | null {
-  const approvals = getPendingApprovals(data);
   // Choice questions only — text-only freeform answers in the normal composer.
   if (approvals.some(isChoicePendingQuestion)) return "question";
   if (approvals.some((item) => item.kind === "approval")) return "approval";
+  const requests = liveRequests(data);
+  if (requests) return requests.some(item => item.request.kind === "sign-in") ? "authorization" : null;
   for (const messages of conversationMessageSources(data)) {
     for (const message of messages) {
       if (hasOpenAuthorization(message)) return "authorization";
@@ -456,8 +486,10 @@ function pendingDisplay(
   return "text";
 }
 
-function pendingFromHit(hit: OpenPartHit): PendingApproval | null {
-  const { interaction, part } = hit;
+function pendingFromHit({ interaction, part }: {
+  readonly interaction: OpenInteraction;
+  readonly part?: EveMessagePart;
+}): PendingApproval | null {
   const request = interaction.request;
   if (request.kind === "sign-in") return null;
 
@@ -466,9 +498,7 @@ function pendingFromHit(hit: OpenPartHit): PendingApproval | null {
   const display = pendingDisplay(request);
   const allowFreeform =
     kind === "question" &&
-    (request.allowFreeform === true ||
-      display === "text" ||
-      !request.options?.length);
+    (request.allowFreeform ?? !request.options?.length);
 
   // Approvals without declared options get Approve/Cancel. Questions keep
   // only their real options (or none, for free-text).
@@ -485,20 +515,12 @@ function pendingFromHit(hit: OpenPartHit): PendingApproval | null {
 
   // Prefer the parked call on the interaction — when a coder (or other
   // parent) relays a child wait, part.name/input are the parent tool.
-  const askedCall = interaction.call ?? (part.type === "interaction" ? part.call : undefined);
-  const toolName =
-    askedCall?.name ??
-    (part.type === "tool"
-      ? part.name
-      : part.type === "interaction"
-        ? part.call?.name ?? request.kind
-        : request.kind);
+  const toolName = interaction.call?.name ?? (part?.type === "tool" ? part.name : request.kind);
   const rawInput =
-    askedCall?.input ??
-    (part.type === "tool" && part.state !== "streaming"
+    interaction.call?.input ??
+    (part?.type === "tool" && part.state !== "streaming"
       ? part.input
-      : undefined) ??
-    (part.type === "interaction" ? part.call?.input : undefined);
+      : undefined);
   const input =
     rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
       ? (rawInput as Record<string, unknown>)
@@ -568,14 +590,22 @@ function pendingFromHit(hit: OpenPartHit): PendingApproval | null {
   };
 }
 
-/**
- * Open approval / question parks across the parent thread and followed
- * subagents. Newest messages win; interaction ids are deduped so a child
- * relay of the same wait does not double-card the composer.
- */
+/** A child can ask several questions on a single parent call. The message
+ * projection has one interaction slot per tool; the view retains all relays. */
+function pendingFromRequests(requests: readonly OpenInteraction[]) {
+  const pending: PendingApproval[] = [];
+  for (const interaction of requests) {
+    const item = pendingFromHit({ interaction });
+    if (item) pending.push(item);
+  }
+  return pending;
+}
+
 export function getPendingApprovals(
   data: ConversationMessages,
 ): readonly PendingApproval[] {
+  const requests = liveRequests(data);
+  if (requests) return pendingFromRequests(requests);
   const seen = new Set<string>();
   const pending: PendingApproval[] = [];
   for (const messages of conversationMessageSources(data)) {
@@ -592,11 +622,18 @@ export function getPendingApprovals(
   return pending;
 }
 
+/** A followed child is read-only. Only its parent relay id can be sent. */
+export function pendingForChild(data: ConversationMessages, callId: string | undefined) {
+  return callId ? pendingFromRequests(liveRequests(data, callId) ?? []) : [];
+}
+
 /** Open person-wait belonging to a specific tool call (delegation or tool). */
 export function pendingForToolCall(
   data: ConversationMessages,
   toolCallId: string,
 ): PendingApproval | null {
+  const requests = liveRequests(data, toolCallId);
+  if (requests) return pendingFromRequests(requests)[0] ?? null;
   for (const messages of conversationMessageSources(data)) {
     for (const message of messages) {
       for (const hit of openPartHits(message)) {
@@ -626,7 +663,7 @@ export function pendingForDelegation(
 ): PendingApproval | null {
   if (!toolCallId) return null;
   const direct = pendingForToolCall(data, toolCallId);
-  if (direct) return direct;
+  if (direct || data.view) return direct;
   if (!data.agents) return null;
   for (const agent of Object.values(data.agents)) {
     const ownsCall =
@@ -695,11 +732,12 @@ function messageFingerprint(
       // reuse another session's projected row under the same message id.
       partsKey += `${part.type}:${part.text.length}:${part.text.slice(0, 24)}:${part.text.slice(-24)};`;
     } else if (part.type === "tool") {
-      partsKey += `tool:${part.callId}:${part.state}:${part.interaction?.status ?? ""};`;
+      const wait = part.interaction;
+      partsKey += `tool:${part.callId}:${part.state}:${wait?.interactionId ?? ""}:${wait?.status ?? ""}:${!!wait?.answer}:${wait?.outcome ?? ""};`;
     } else if (part.type === "file") {
       partsKey += `file:${part.url?.length ?? 0};`;
     } else if (part.type === "interaction") {
-      partsKey += `interaction:${part.interactionId}:${part.status};`;
+      partsKey += `interaction:${part.interactionId}:${part.status}:${!!part.answer}:${part.outcome ?? ""};`;
     } else {
       partsKey += `${(part as { type: string }).type};`;
     }
@@ -906,6 +944,23 @@ export function overlayHistory(
   return [...projected.slice(0, index), ...overlay, ...projected.slice(index)];
 }
 
+/** Do not let an outdated tool part re-enable an inline button when the
+ * composer has advanced. Keep the tool row and any settled history intact. */
+function reconcileMessageRequests(message: EveMessage, live: ReadonlySet<string> | undefined): EveMessage {
+  if (!live || message.role !== "assistant") return message;
+  let parts: EveMessagePart[] | undefined;
+  for (const [i, part] of message.parts.entries()) {
+    const wait = part.type === "tool" ? part.interaction : part.type === "interaction" ? part : undefined;
+    if (wait?.status === "open" && !live.has(wait.interactionId)) {
+      parts ??= message.parts.slice(0, i);
+      if (part.type === "tool") parts.push({ ...part, interaction: undefined });
+    } else {
+      parts?.push(part);
+    }
+  }
+  return parts ? { ...message, parts } : message;
+}
+
 // Omit the message id: eve replaces the optimistic user id on acceptance, and
 // this external-store runtime would otherwise retain an extra sibling branch.
 export function toThreadMessages(
@@ -927,7 +982,10 @@ export function toThreadMessages(
   const { projectionCache, createdAtByMessageId, turnTimestampCache } = maps;
   const turnTimestamps = collectTurnTimestamps(events, turnTimestampCache);
   const seen = new Set<string>();
-  const projected = state.messages.map((message, index) => {
+  const requests = liveRequests(state);
+  const live = requests && new Set(requests.map(item => item.interactionId));
+  const projected = state.messages.map((original, index) => {
+    const message = reconcileMessageRequests(original, live);
     const last = index === state.messages.length - 1;
     const createdAt = resolveCreatedAt(
       message,

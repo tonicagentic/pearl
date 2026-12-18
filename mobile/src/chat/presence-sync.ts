@@ -10,6 +10,7 @@ export function eventsMayChangeWait(
     if (
       typeof type === "string" &&
       (type.startsWith("interaction.") ||
+        type.startsWith("response.") ||
         type.startsWith("tool.") ||
         type === "turn.settled" ||
         type === "session.ended")

@@ -168,7 +168,8 @@ async function dispatch(
     if (nextPayload.answers) {
       if (!sessionId) {
         if (!convertReply()) return expired;
-      } else if (!canAnswerNow(store.snapshot.view, nextPayload, answerSource)) {
+      } else if ((store.snapshot.error && isEveSessionInactive(store.snapshot.error)) ||
+          !canAnswerNow(store.snapshot, nextPayload, answerSource)) {
         return expired;
       }
     }
