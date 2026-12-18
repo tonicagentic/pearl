@@ -692,6 +692,14 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Read-only Ticketmaster Discovery API event search, no side effect.",
   ),
+  publish_eas_update: policy(
+    false, [], 1,
+    "Publishing an update can create a second group if it is repeated without checking the saved release.",
+  ),
+  watch_release: policy(
+    true, ["network", "timeout"], 2,
+    "Reads GitHub check status and does not merge or publish.",
+  ),
   search_apple_music: policy(
     true,
     ["network", "timeout"],

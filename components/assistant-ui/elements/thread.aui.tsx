@@ -91,6 +91,7 @@ import {
 import { CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useEveEvents } from "@assistant-ui/eve";
 import { chatNeedsAuthorization } from "@/lib/chat/events";
+import { cancellationNotice } from "@/lib/chat/turn-stop";
 import type { SessionStreamEvent } from "eve/client";
 import {
   createContext,
@@ -452,6 +453,7 @@ const ThreadRoot: FC<ThreadProps> = ({ autoFocus = true, legacyTurns, history, o
                 onEnableExtended={() => void usageLimit.enableExtended()}
               />
             ) : null}
+            <CancelledTurnNotice />
             <Composer
               autoFocus={autoFocus}
               onTyping={onTyping}
@@ -930,6 +932,34 @@ const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
     </div>
   );
 };
+
+function CancelledTurnNotice() {
+  const events = useEveEvents();
+  const running = useAuiState((s) => s.thread.isRunning);
+  const last = useAuiState((s) => s.thread.messages.at(-1));
+  const aui = useAui();
+  const notice = cancellationNotice(events);
+  if (running || !notice || last?.role !== "user") return null;
+  const text = last.parts
+    ?.filter((part) => part.type === "text")
+    .map((part) => ("text" in part ? part.text : ""))
+    .join("\n")
+    .trim();
+  return (
+    <div role="status" className="text-muted-foreground flex items-center gap-3 px-1 text-sm">
+      <p>{notice.text}</p>
+      {notice.retry && text ? (
+        <button
+          type="button"
+          className="text-foreground shrink-0 rounded-full px-2.5 py-1 text-xs font-medium"
+          onClick={() => aui.thread.append(text)}
+        >
+          Retry
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 const MessageError: FC = () => {
   const retrying = useAuiState((s) => s.thread.isRunning);

@@ -2,6 +2,7 @@ import {
   bareToolName,
   isDeployVercelTool,
   isEasBuildRunTool,
+  isEasUpdateTool,
   watchFromToolOutput,
   type WatchSnapshot,
 } from "../watch/deploy.ts";
@@ -15,7 +16,8 @@ export function inlineCodeToolName(toolName: string): string | null {
     name === "publish_dev_server" ||
     name === "pin_expo_preview" ||
     isDeployVercelTool(name) ||
-    isEasBuildRunTool(name)
+    isEasBuildRunTool(name) ||
+    isEasUpdateTool(name)
     ? name
     : null;
 }
@@ -52,7 +54,7 @@ export function inlineCodeResult(part: {
     }
   }
 
-  if (isDeployVercelTool(name) || isEasBuildRunTool(name)) {
+  if (isDeployVercelTool(name) || isEasBuildRunTool(name) || isEasUpdateTool(name)) {
     const handle = watchFromToolOutput(name, output, part.args);
     return handle ? { kind: "watch", handle } : null;
   }

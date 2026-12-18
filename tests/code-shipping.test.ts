@@ -238,15 +238,16 @@ test("merge, logs and preview checks delegate to the child implementations using
   state.fetch = async (url, options) => {
     requests.push({ url, ...options });
     if (url.endsWith("/pulls/7")) {
-      return Response.json({ title: "Change", head: { sha: "a" }, mergeable_state: "clean" });
+      return Response.json({ title: "Change", head: { sha: "a".repeat(40) }, mergeable_state: "clean", draft: false });
     }
-    if (url.endsWith("/commits/a/status")) return Response.json({ state: "success" });
+    if (url.endsWith(`/commits/${"a".repeat(40)}/status`)) return Response.json({ state: "success" });
+    if (url.includes("/check-runs")) return Response.json({ check_runs: [{ name: "unit", status: "completed", conclusion: "success" }] });
     if (url.endsWith("/pulls/7/merge")) return Response.json({ merged: true, sha: "merged" });
     if (url.includes("/deployments/")) return Response.json([{ text: "MY_KEY=hidden" }]);
     if (url === "https://test.vercel.app") return new Response("OK");
     assert.fail("Unexpected provider request");
   };
-  const merge = await tools.merge_pr.execute({ ...repo, pullNumber: 7 }, ctx);
+  const merge = await tools.merge_pr.execute({ ...repo, pullNumber: 7, sha: "a".repeat(40) }, ctx);
   assert.equal(merge.sha, "merged");
   const action = requests.at(-1);
   assert.equal(action.method, "PUT");

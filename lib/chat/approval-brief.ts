@@ -125,6 +125,8 @@ function shipBrief(
       return createDeploymentBrief(args);
     case "merge_pr":
       return mergePrBrief(args);
+    case "publish_eas_update":
+      return publishUpdateBrief(args);
     case "simulator_start":
       return simulatorStartBrief(args);
     case "simulator_stop":
@@ -390,7 +392,26 @@ function mergePrBrief(args: Record<string, unknown>): ApprovalBrief {
   });
   const lines = [card.summary];
   if (title) lines.push(`Title: ${truncate(title, MAX_VALUE_CHARS)}`);
+  const sha = asString(args.sha);
+  if (sha) lines.push(`Commit: ${sha}`);
   return { headline: card.title, detail: lines.join("\n") };
+}
+
+function publishUpdateBrief(args: Record<string, unknown>): ApprovalBrief {
+  const channel = asString(args.channel) ?? "preview";
+  const method = asString(args.method) === "cli" ? "EAS CLI" : "Expo workflow";
+  const sha = asString(args.sha);
+  return {
+    headline: channel === "production"
+      ? "Publish this production update?"
+      : "Publish this preview update?",
+    detail: [
+      `Channel: ${channel}`,
+      `Method: ${method}`,
+      sha ? `Commit: ${sha}` : "",
+      "This publishes the update. It does not install it on a device.",
+    ].filter(Boolean).join("\n"),
+  };
 }
 
 function runWithEnvBrief(args: Record<string, unknown>): ApprovalBrief {

@@ -135,6 +135,19 @@ describe("classifyThreadNotice", () => {
     expect(
       classifyThreadNotice({ ...base, silentCancel: true, sendBlocked: true }),
     ).toBeNull();
+    expect(
+      classifyThreadNotice({
+        ...base,
+        silentCancel: true,
+        canResend: true,
+        onResend: () => {},
+        cancellation: { text: "Pearl stopped before it replied. Nothing from this turn was published.", retry: true },
+      }),
+    ).toMatchObject({
+      kind: "error",
+      title: "Pearl stopped before it replied. Nothing from this turn was published.",
+      actionLabel: "Retry",
+    });
   });
 
   it("detects a cancelled turn with no assistant content", () => {

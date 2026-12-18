@@ -12,6 +12,7 @@ test("only Code result tools split the timeline, including connection-prefixed c
     "pin_expo_preview",
     "create_deployment",
     "build_run",
+    "publish_eas_update",
   ];
   for (const name of names) {
     assert.equal(inlineCodeToolName(name), name);
@@ -95,6 +96,16 @@ test("preliminary Vercel output and MCP deployment/build results retain watch in
   assert.equal(build?.kind, "watch");
   assert.equal(build.handle.buildId, buildId);
   assert.equal(build.handle.title, "EAS iOS preview");
+
+  const update = inlineCodeResult({
+    toolName: "publish_eas_update",
+    args: { channel: "preview" },
+    result: { status: "published", channel: "preview", url: "https://expo.dev/accounts/example/projects/pearl/updates/group" },
+  });
+  assert.equal(update?.kind, "watch");
+  assert.equal(update.handle.title, "preview update");
+  assert.equal(update.handle.state, "ready");
+  assert.equal(update.handle.provider, "eas");
 });
 
 test("approval controls and failed calls never get replaced by stale deploy cards", () => {

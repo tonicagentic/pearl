@@ -4,8 +4,11 @@ import type { ToolContext } from "eve/tools";
 import { z } from "zod";
 
 import { withFileLock } from "@/lib/agent/file-mutex";
+import { GitFailure, classifyGitFailure } from "@/lib/coder/git-errors";
 import { CODER_BASELINE_NETWORK_POLICY } from "@/lib/coder/network-policy";
 import { DEFAULT_BRANCH_NAMES } from "@/lib/workbench/ship-gates";
+
+type GitContext = { readonly abortSignal?: AbortSignal };
 
 export const repoSlug = z.string().max(140)
   .regex(/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[a-z0-9_.-]{1,100}$/i)
@@ -36,7 +39,7 @@ async function tokenFor(userId: string) {
 // token in a command, file, URL or process environment. Updating the live
 // Session (not the named Sandbox) also keeps grants out of resume defaults.
 async function runGit(
-  ctx: ToolContext, sandbox: Sandbox, repo: string, token: string,
+  ctx: GitContext, sandbox: Sandbox, repo: string, token: string,
   action: "clone" | "fetch" | "push", script: string, args: string[],
 ) {
   const session = sandbox.currentSession();
@@ -58,7 +61,12 @@ async function runGit(
     { match: { method: ["POST"], path: { exact: `${path}/${service}` }, headers }, transform },
   ];
   try {
-    await session.update({ networkPolicy }, { signal: ctx.abortSignal });
+    try {
+      await session.update({ networkPolicy }, { signal: ctx.abortSignal });
+    } catch {
+      ctx.abortSignal?.throwIfAborted();
+      throw new GitFailure("Could not open GitHub access for this repository. Reconnect GitHub and retry.");
+    }
     const result = await session.runCommand({
       cmd: "bash", args: ["-eu", "-c", script, "git", `https://github.com${path}`, ...args],
       env: {
@@ -68,12 +76,16 @@ async function runGit(
       },
       timeoutMs: 180_000, signal: ctx.abortSignal,
     });
-    if (result.exitCode !== 0) throw new Error("git failed");
+    if (result.exitCode !== 0) {
+      const output = `${await result.stdout().catch(() => "")}\n${await result.stderr().catch(() => "")}`;
+      throw new GitFailure(classifyGitFailure(action, output));
+    }
     return (await result.stdout()).trim();
-  } catch {
+  } catch (error) {
     // SDK errors may include the policy request; never forward it to eve.
     ctx.abortSignal?.throwIfAborted();
-    throw new Error(`Git ${action} failed. Check access, branch history and repository rules.`);
+    if (error instanceof GitFailure) throw error;
+    throw new GitFailure(classifyGitFailure(action, ""));
   } finally {
     try {
       await session.update({ networkPolicy: baselinePolicy() });
@@ -84,8 +96,20 @@ async function runGit(
   }
 }
 
+export async function checkoutCommit(
+  ctx: GitContext, sandbox: Sandbox, repo: string, dir: string, userId: string,
+  branch: string, sha: string,
+) {
+  await checkoutRepo(ctx, sandbox, repo, dir, userId);
+  await runGit(ctx, sandbox, repo, await tokenFor(userId), "fetch", `
+git -C "$2" -c core.hooksPath=/dev/null fetch --quiet --no-tags -- "$1" "+refs/heads/$3:refs/remotes/pearl/$3"
+git -C "$2" -c core.hooksPath=/dev/null checkout --quiet --detach "$4"
+test "$(git -C "$2" rev-parse HEAD)" = "$4"
+`, [dir, branch, sha]);
+}
+
 export async function checkoutRepo(
-  ctx: ToolContext, sandbox: Sandbox, repo: string, dir: string, userId: string,
+  ctx: GitContext, sandbox: Sandbox, repo: string, dir: string, userId: string,
 ) {
   // Stage beside the destination. Cancellation must not leave a partial tree
   // at the checkout path or overwrite work from another concurrent opener.
@@ -99,11 +123,13 @@ mv -Tn -- "$tmp" "$2"
 `, [dir]);
 }
 
-async function github<T>(ctx: ToolContext, repo: string, token: string, path: string, body?: object) {
+async function github<T>(ctx: GitContext, repo: string, token: string, path: string, body?: object) {
   const response = await fetch(`https://api.github.com/repos/${repo}${path}`, {
     method: body ? "POST" : "GET",
     redirect: "error", cache: "no-store",
-    signal: AbortSignal.any([ctx.abortSignal, AbortSignal.timeout(20_000)]),
+    signal: ctx.abortSignal
+      ? AbortSignal.any([ctx.abortSignal, AbortSignal.timeout(20_000)])
+      : AbortSignal.timeout(20_000),
     headers: {
       authorization: `Bearer ${token}`, accept: "application/vnd.github+json",
       "content-type": "application/json", "x-github-api-version": "2022-11-28",
@@ -115,7 +141,7 @@ async function github<T>(ctx: ToolContext, repo: string, token: string, path: st
 }
 
 type PublishInput = { repo: string; branch: string; sha: string };
-type DraftInput = PublishInput & { base: string; title: string; body: string };
+type DraftInput = PublishInput & { base: string; title: string; body: string; draft?: boolean };
 
 async function publishTarget(ctx: ToolContext, input: PublishInput) {
   const repo = repoSlug.parse(input.repo);
@@ -140,14 +166,37 @@ export async function openDraftPr(ctx: ToolContext, input: DraftInput) {
     ctx, repo, token, `/git/ref/heads/${branch}`,
   );
   if (head.object.sha !== sha) throw new Error("Remote branch changed. Review the new HEAD first.");
+  const owner = repo.slice(0, repo.indexOf("/"));
+  const open = await github<unknown>(
+    ctx, repo, token, `/pulls?head=${encodeURIComponent(`${owner}:${branch}`)}&state=open`,
+  );
+  const existing = Array.isArray(open) ? open.find((item) => item && typeof item === "object") as {
+    html_url?: string; number?: number; draft?: boolean; head?: { sha?: string }; title?: string;
+  } | undefined : undefined;
+  if (existing?.number && existing.html_url) {
+    if (existing.head?.sha !== sha) {
+      throw new Error("A pull request already exists at a different commit. Review it before opening another.");
+    }
+    return {
+      status: "ok", repo, branch, sha, number: existing.number, url: existing.html_url,
+      handoff: {
+        summary: `Found the existing pull request in ${repo}.`,
+        pullRequest: {
+          number: existing.number, url: existing.html_url,
+          title: existing.title || input.title, draft: existing.draft !== false,
+        },
+      },
+    };
+  }
+  const draft = input.draft !== false;
   const pr = await github<{ html_url: string; number: number }>(ctx, repo, token, "/pulls", {
-    head: branch, base, title: input.title, body: input.body, draft: true,
+    head: branch, base, title: input.title, body: input.body, draft,
   });
   return {
     status: "ok", repo, branch, sha, number: pr.number, url: pr.html_url,
     handoff: {
-      summary: `Opened a draft pull request in ${repo}.`,
-      pullRequest: { number: pr.number, url: pr.html_url, title: input.title, draft: true },
+      summary: draft ? `Opened a draft pull request in ${repo}.` : `Opened a pull request in ${repo}.`,
+      pullRequest: { number: pr.number, url: pr.html_url, title: input.title, draft },
     },
   };
 }

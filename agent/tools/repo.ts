@@ -6,6 +6,8 @@ import { inlineCodeSession } from "@/agent/lib/code-connection";
 import { requireCoderUserId } from "@/lib/coder/principal";
 import { CODE_REPO_DIR, getCodeWorkspace, verifyCodeWorkspaceOwner } from "@/lib/coder/workspace";
 import { repoCommand, repoFile, repoPath } from "@/lib/coder/workspace-files";
+import { inspectRepoFiles } from "@/lib/coder/repo-inspection";
+import { summarizeChecks } from "@/lib/coder/github-checks";
 import {
   branchName, commitSha, featureBranch, openDraftPr, pushRepo, repoSlug, syncRepo,
 } from "@/lib/coder/workspace-git";
@@ -42,6 +44,58 @@ const tools = {
       const repo = repoSlug.parse(result.full_name);
       if (result.private !== true) throw new Error("Could not verify repository visibility. Stop before publishing any files.");
       return { status: "ok", repo, url: `https://github.com/${repo}` };
+    },
+  }),
+  repo_inspect: defineTool({
+    availableInSubagents: false,
+    description: "Read package manifests, instructions and CI for this checkout and return the commands Pearl should run. Does not install or test.",
+    inputSchema: z.object({ repo: repoSlug }),
+    async execute({ repo }, ctx) {
+      await verifyCodeWorkspaceOwner(ctx);
+      const read = async (path: string) => {
+        try {
+          const file = await repoFile(ctx, { repo, path });
+          return "text" in file ? file.text : null;
+        } catch {
+          return null;
+        }
+      };
+      const [rootPackage, mobilePackage, appJson, easJson, workflow, rootGuide, mobileGuide] = await Promise.all([
+        read("package.json"), read("mobile/package.json"), read("mobile/app.json"),
+        read("mobile/eas.json"), read(".github/workflows/ci.yml"), read("AGENTS.md"), read("mobile/AGENTS.md"),
+      ]);
+      return inspectRepoFiles({
+        rootPackage, mobilePackage, appJson, easJson, workflow,
+        instructions: [rootGuide ? "AGENTS.md" : "", mobileGuide ? "mobile/AGENTS.md" : ""].filter(Boolean),
+      });
+    },
+  }),
+  repo_checks: defineTool({
+    availableInSubagents: false,
+    description: "Read GitHub check runs and commit status for one commit. Returns redacted failure summaries and whether it is green, pending, failed or unknown.",
+    inputSchema: z.object({ repo: repoSlug, sha: commitSha }),
+    async execute({ repo, sha }, ctx) {
+      const { userId } = await verifyCodeWorkspaceOwner(ctx);
+      const { getGithubUserToken } = await import("@/lib/connections/tokens");
+      const token = await getGithubUserToken(userId);
+      const headers = {
+        authorization: `Bearer ${token}`, accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+      };
+      const signal = AbortSignal.any([ctx.abortSignal, AbortSignal.timeout(20_000)]);
+      const [statusResponse, runsResponse] = await Promise.all([
+        fetch(`https://api.github.com/repos/${repo}/commits/${sha}/status`, { headers, signal, cache: "no-store" }),
+        fetch(`https://api.github.com/repos/${repo}/commits/${sha}/check-runs?per_page=100`, { headers, signal, cache: "no-store" }),
+      ]);
+      if (statusResponse.status === 404 || runsResponse.status === 404) {
+        return { status: "error", error: "GitHub could not find that commit. Check repository access." };
+      }
+      if (!statusResponse.ok || !runsResponse.ok) {
+        return { status: "error", error: "GitHub could not return the checks. Retry before merging." };
+      }
+      const status = await statusResponse.json() as { state?: string };
+      const runs = await runsResponse.json() as { check_runs?: Parameters<typeof summarizeChecks>[0]["runs"] };
+      return { status: "ok", ...summarizeChecks({ sha, status: status.state, runs: runs.check_runs }) };
     },
   }),
   repo_checkout: defineTool({
@@ -116,6 +170,7 @@ const tools = {
     description: "Open a GitHub draft pull request from an already-pushed feature branch at the specified commit. Always asks for approval.",
     inputSchema: z.strictObject({
       ...target, base: branchName, title: z.string().trim().min(1).max(256), body: z.string().max(32_000),
+      draft: z.boolean().default(true),
     }),
     approval: {
       request: always(),

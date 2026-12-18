@@ -500,7 +500,7 @@ test("fail-closed MCP prefix approval allows reads and gates writes", () => {
   );
 });
 
-test("vault credential providers cover all 7 non-OAuth real-API connectors and encrypt round-trip", () => {
+test("vault credential providers cover all non-OAuth real-API connectors and encrypt round-trip", () => {
   assert.deepEqual(VAULT_PROVIDER_IDS, [
     "typefully",
     "luma",
@@ -509,6 +509,7 @@ test("vault credential providers cover all 7 non-OAuth real-API connectors and e
     "shopify",
     "ticketmaster",
     "apple-music",
+    "expo-publish",
   ]);
   for (const id of VAULT_PROVIDER_IDS) {
     assert.equal(isVaultProviderId(id), true);

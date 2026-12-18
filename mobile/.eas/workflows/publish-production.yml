@@ -1,0 +1,16 @@
+name: Publish production update
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Publish production
+    type: update
+    environment: production
+    permissions:
+      account:
+        role: release_manager
+    params:
+      channel: production
+      platform: ios

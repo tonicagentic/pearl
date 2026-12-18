@@ -132,6 +132,26 @@ export async function validateAndLabelCredential(
     return { normalized, accountLabel: email };
   }
 
+  if (providerId === "expo-publish") {
+    const res = await fetch("https://api.expo.dev/graphql", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${normalized.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ query: "query { me { username } }" }),
+      cache: "no-store",
+    });
+    const data = await res.json().catch(() => null) as {
+      data?: { me?: { username?: string } };
+      errors?: readonly { message?: string }[];
+    } | null;
+    if (res.status === 401 || res.status === 403 || !data?.data?.me?.username) {
+      throw new Error("Expo rejected this access token.");
+    }
+    return { normalized, accountLabel: data.data.me.username };
+  }
+
   if (providerId === "apple-music") {
     const res = await fetch(
       "https://api.music.apple.com/v1/catalog/us/search?term=jazz&types=songs&limit=1",

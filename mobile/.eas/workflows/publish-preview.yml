@@ -1,0 +1,16 @@
+name: Publish preview update
+
+on:
+  workflow_dispatch:
+
+jobs:
+  publish:
+    name: Publish preview
+    type: update
+    environment: preview
+    permissions:
+      account:
+        role: release_manager
+    params:
+      channel: preview
+      platform: ios

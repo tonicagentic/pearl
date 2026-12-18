@@ -20,6 +20,7 @@ import { requireCoderUserId } from "@/lib/coder/principal";
  */
 import { githubPushDeniedMessage } from "@/lib/connections/grant-errors";
 import { getGithubUserToken } from "@/lib/connections/tokens";
+import { mergeBlocker, summarizeChecks } from "@/lib/coder/github-checks";
 
 export default defineTool({
   approval: {
@@ -43,6 +44,7 @@ export default defineTool({
     owner: z.string().min(1).describe("GitHub owner (user or org)."),
     repo: z.string().min(1).describe("Repository name."),
     pullNumber: z.number().int().positive().describe("Pull request number."),
+    sha: z.string().regex(/^[a-f0-9]{40}$/).describe("Approved head commit."),
     title: z
       .string()
       .nullish()
@@ -68,51 +70,23 @@ export default defineTool({
       mergeable_state?: string;
       draft?: boolean;
       html_url: string;
+      head: { sha: string };
     }>(token, `/repos/${repoFull}/pulls/${input.pullNumber}`);
-
-    const checks = await githubJson<{
-      state?: string;
-      statuses?: Array<{ state: string }>;
-      check_runs?: Array<{ conclusion: string | null; status: string }>;
-    }>(
-      token,
-      `/repos/${repoFull}/commits/${encodeURIComponent(
-        (
-          await githubJson<{ head: { sha: string } }>(
-            token,
-            `/repos/${repoFull}/pulls/${input.pullNumber}`,
-          )
-        ).head.sha,
-      )}/status`,
-    ).catch(() => null);
-
-    if (checks?.state && checks.state !== "success" && checks.state !== "pending") {
-      // pending is allowed to continue to check runs; failure blocks.
-      if (checks.state === "failure" || checks.state === "error") {
-        return {
-          status: "error",
-          error: `Checks are not green (combined status: ${checks.state}). Fix CI before merging.`,
-        };
-      }
-    }
-
-    if (prMeta.mergeable_state === "dirty") {
-      return {
-        status: "error",
-        error: "Pull request conflicts with its base. Use repo_sync to merge the base into the feature branch, resolve the listed files, test, and push that branch. Call merge_pr only after the new checks are green. Do not push the default branch, force-push, or retry merge_pr while GitHub still reports a conflict.",
-      };
-    }
-
-    // Refuse explicit unstable mergeable states when GitHub reports them.
-    if (
-      prMeta.mergeable_state &&
-      ["blocked", "unstable"].includes(prMeta.mergeable_state)
-    ) {
-      return {
-        status: "error",
-        error: `Pull request is not mergeable (state: ${prMeta.mergeable_state}).`,
-      };
-    }
+    const [status, runs] = await Promise.all([
+      githubJson<{ state?: string }>(token, `/repos/${repoFull}/commits/${prMeta.head.sha}/status`),
+      githubJson<{ check_runs?: Parameters<typeof summarizeChecks>[0]["runs"] }>(
+        token, `/repos/${repoFull}/commits/${prMeta.head.sha}/check-runs?per_page=100`,
+      ),
+    ]);
+    const summary = summarizeChecks({
+      sha: prMeta.head.sha,
+      draft: prMeta.draft,
+      mergeable: prMeta.mergeable_state,
+      status: status.state,
+      runs: runs.check_runs,
+    });
+    const blocked = mergeBlocker(summary, input.sha);
+    if (blocked) return { status: "error", error: blocked };
 
     const merged = await githubJson<{
       merged?: boolean;

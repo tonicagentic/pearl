@@ -11,12 +11,10 @@ import { checkShipAccess } from "@/lib/coder/ship-access";
  */
 export default defineTool({
   description:
-    "Verify Pearl's GitHub (and Vercel) Connect grants can ship to " +
-    "owner/repo before cloning or editing. Call at the start of a ship " +
-    "task and again before the first push if a prior git__gh call returned " +
-    "403. When status is blocked, open the returned authorizeUrl / " +
-    "manageUrl for the user and stop — do not invent access. After ok, " +
-    "still use gated_git for the first push and draft PR.",
+    "Verify the signed-in GitHub grant can ship to owner/repo. Vercel is " +
+    "checked unless checkVercel is false. Expo is checked only when " +
+    "checkExpo is true. When status is blocked, return the authorizeUrl or " +
+    "manageUrl and stop. After ok, use repo_push and repo_draft_pr.",
   inputSchema: z.object({
     owner: z.string().min(1).describe("GitHub owner (user or organization)."),
     repo: z.string().min(1).describe("Repository name."),
@@ -26,6 +24,10 @@ export default defineTool({
       .describe(
         "When false, only check GitHub (PR-only tasks). Default true.",
       ),
+    checkExpo: z
+      .boolean()
+      .nullish()
+      .describe("When true, also verify the Expo connection. Default false."),
   }),
   async execute(input, ctx) {
     const auth = requireCoderUserId(ctx.session.auth.current);
@@ -36,12 +38,14 @@ export default defineTool({
       owner: input.owner,
       repo: input.repo,
       checkVercel: input.checkVercel ?? true,
+      checkExpo: input.checkExpo ?? false,
     });
 
     return {
       status: result.status,
       github: result.github,
       vercel: result.vercel,
+      expo: result.expo,
       nextStep: result.nextStep,
       owner: input.owner.trim(),
       repo: input.repo.trim(),

@@ -670,6 +670,23 @@ export const userCoderSettings = pgTable("user_coder_settings", {
 
 export type UserCoderSettings = typeof userCoderSettings.$inferSelect;
 
+/** One in-flight or finished code release. Payload holds ids and URLs, never credentials. */
+export const codeRelease = pgTable("code_release", {
+  id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  chatId: text("chat_id").notNull().references(() => chat.id, { onDelete: "cascade" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  status: text("status").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("idx_code_release_user_key").on(table.userId, table.dedupeKey),
+  index("idx_code_release_chat").on(table.chatId),
+]);
+
+export type CodeRelease = typeof codeRelease.$inferSelect;
+
 export type ProjectStatus =
   | "backlog"
   | "planned"

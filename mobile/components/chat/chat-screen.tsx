@@ -26,6 +26,7 @@ import { isBillingDenial } from "@/src/chat/paid-action";
 import { usePaidActionGate } from "@/src/chat/use-paid-action-gate";
 import { formatEveClientError } from "@/src/chat/eve-error";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
+import { cancellationNotice } from "@/lib/chat/turn-stop";
 import { classifyThreadNotice, silentCancelledTurn } from "@/src/chat/thread-notice";
 import { deriveTurnRunning } from "@/src/chat/turn-running";
 import { createThreadSnapshotSelector } from "@/src/chat/thread-snapshot";
@@ -358,6 +359,7 @@ export function ChatScreen({
         !isRunning &&
         !awaitingReply &&
         messages.at(-1)?.role === "user"),
+    cancellation: cancellationNotice(events),
     capReachedText: usageCapReachedText(billingQuery.data),
     pendingMessage,
     hasLocalSend: Boolean(localSend),

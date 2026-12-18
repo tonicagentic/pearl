@@ -343,6 +343,10 @@ export function isEasBuildRunTool(name: string): boolean {
   return bareToolName(name) === "build_run";
 }
 
+export function isEasUpdateTool(name: string): boolean {
+  return bareToolName(name) === "publish_eas_update";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -501,7 +505,30 @@ export function watchFromToolOutput(
       profile: asString(args?.profile) ?? asString(args?.buildProfile),
     });
   }
+  if (isEasUpdateTool(name)) return watchFromEasUpdateOutput(output, args);
   return null;
+}
+
+function watchFromEasUpdateOutput(
+  output: unknown,
+  args?: Record<string, unknown>,
+): WatchSnapshot | null {
+  if (!isRecord(output)) return null;
+  const status = asString(output.status);
+  const channel = asString(output.channel) ?? asString(args?.channel) ?? "preview";
+  const state: WatchState = status === "published" ? "ready"
+    : status === "failed" || status === "error" || status === "unknown" || status === "needs_workflow" || status === "needs_token"
+      ? "error"
+      : "building";
+  return {
+    provider: "eas",
+    state,
+    title: `${channel} update`,
+    target: channel,
+    url: asString(output.url),
+    dashboardUrl: asString(output.url),
+    error: state === "error" ? asString(output.error) ?? "The update did not finish." : null,
+  };
 }
 
 type ChildMessagePart = {

@@ -46,6 +46,7 @@ export type ShipAccessResult = {
   readonly status: "ok" | "blocked";
   readonly github: ShipAccessProviderResult;
   readonly vercel: ShipAccessProviderResult;
+  readonly expo: ShipAccessProviderResult;
   /** Short instruction for the coder model. */
   readonly nextStep: string;
 };
@@ -247,6 +248,8 @@ export async function checkShipAccess(args: {
   readonly repo: string;
   /** When false, only GitHub is checked (PR-only tasks). Default true. */
   readonly checkVercel?: boolean;
+  /** When true, also verify the Expo connection. Default false. */
+  readonly checkExpo?: boolean;
 }): Promise<ShipAccessResult> {
   const owner = args.owner.trim();
   const repo = args.repo.trim();
@@ -256,15 +259,19 @@ export async function checkShipAccess(args: {
   const vercel = checkVercel
     ? await checkVercelAccess(args.userId, owner, repo)
     : { ok: true, projectFound: false, reason: "Skipped (checkVercel=false)." };
+  const expo = args.checkExpo
+    ? await checkExpoAccess(args.userId)
+    : { ok: true, reason: "Skipped." };
 
-  if (github.ok && vercel.ok) {
+  if (github.ok && vercel.ok && expo.ok) {
     return {
       status: "ok",
       github,
       vercel,
+      expo,
       nextStep:
-        "Ship access is ready. Continue checkout/edits, then use gated_git " +
-        "before the first push and draft PR.",
+        "Ship access is ready. Continue with repo_checkout, then repo_push and repo_draft_pr. " +
+        "Pass checkVercel:false for a pull request that does not deploy.",
     };
   }
 
@@ -288,15 +295,27 @@ export async function checkShipAccess(args: {
         : vercel.reason ?? vercelTokenUnavailableMessage(),
     );
   }
+  if (!expo.ok) parts.push(expo.reason ?? "Reconnect Expo before publishing an update.");
 
   return {
     status: "blocked",
     github,
     vercel,
+    expo,
     nextStep:
       parts.join(" ") +
       " Do not clone or edit until ensure_ship_access returns status ok.",
   };
+}
+
+async function checkExpoAccess(userId: string): Promise<ShipAccessProviderResult> {
+  try {
+    const { getExpoUserToken } = await import("@/lib/connections/tokens");
+    const token = await getExpoUserToken(userId);
+    return token ? { ok: true } : { ok: false, reason: "Reconnect Expo before publishing an update." };
+  } catch {
+    return { ok: false, reason: "Reconnect Expo before publishing an update." };
+  }
 }
 
 async function checkGithubAccess(

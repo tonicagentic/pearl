@@ -165,7 +165,8 @@ const githubTools = {
   merge_pr: guarded({
     ...merge,
     inputSchema: z.object({
-      ...repository, pullNumber: z.number().int().positive(), title: z.string().nullish(),
+      ...repository, pullNumber: z.number().int().positive(),
+      sha: z.string().regex(/^[a-f0-9]{40}$/), title: z.string().nullish(),
     }),
   }, "github"),
   preview_check: guarded(check, "github"),

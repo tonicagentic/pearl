@@ -312,6 +312,10 @@ const CREDENTIAL_CAPABILITIES: Partial<
     ],
     needsApproval: [],
   },
+  "expo-publish": {
+    canDo: ["Publish an EAS Update from an isolated sandbox when no Expo workflow exists"],
+    needsApproval: ["Publish a preview or production update"],
+  },
   "apple-music": {
     canDo: [
       "Search the Apple Music catalog for songs, albums, and artists",

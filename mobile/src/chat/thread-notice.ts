@@ -101,6 +101,7 @@ export type ClassifyThreadNoticeInput = {
    * Billing owns that explanation when `sendBlocked` is set.
    */
   readonly silentCancel?: boolean;
+  readonly cancellation?: { readonly text: string; readonly retry: boolean } | null;
   /**
    * Client-side period check. Used when the server still reports the account
    * as allowed, so the credit-pack card is not on screen.
@@ -172,6 +173,22 @@ export function classifyThreadNotice(
     };
   }
 
+  if (input.silentCancel && !input.replyVisible) {
+    const text = input.capReachedText?.trim()
+      || input.cancellation?.text
+      || "Pearl stopped before it replied.";
+    if (input.cancellation?.retry && !input.capReachedText) {
+      return {
+        kind: "error",
+        title: text,
+        detail: "Send the same message again. This does not repeat a publish.",
+        actionLabel: input.onResend ? "Retry" : undefined,
+        onRetry: input.onResend,
+      };
+    }
+    return { kind: "status", text };
+  }
+
   if (input.canResend) {
     return {
       kind: "error",
@@ -204,13 +221,6 @@ export function classifyThreadNotice(
         : "Review a draft to pick up where you left off.",
       actionLabel: review.goals ? "Review goals" : "Review draft",
       onRetry: () => review.onReview(draft),
-    };
-  }
-
-  if (input.silentCancel && !input.replyVisible) {
-    return {
-      kind: "status",
-      text: input.capReachedText?.trim() || "Pearl stopped before it replied.",
     };
   }
 

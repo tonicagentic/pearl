@@ -15,8 +15,11 @@ description: >
 - Follow the repo's own `AGENTS.md` and package scripts before inventing a
   workflow.
 - Never commit secrets, `.env` files, or credentials.
-- Open draft pull requests only. Squash-merge through `merge_pr` after
-  approval when checks are green.
+- Call `repo_inspect` before choosing install and test commands. For this
+  repo, CI uses Node 26, pnpm at the root, and npm in `mobile/`.
+- Open a draft pull request unless the user asked for a ready one. Pass the
+  approved head SHA to `merge_pr` only after `repo_checks` or `watch_release`
+  reports green.
 - When `merge_pr` reports a conflict (`dirty`), call `repo_sync` with the
   feature branch and its base. Resolve every file it lists, keeping every
   symbol both sides added, including imports. Test, commit, then `repo_push`
@@ -25,8 +28,13 @@ description: >
   GitHub still reports a conflict.
 - Preview deploys are the default. Propose production only after a healthy
   preview; the approval card is the confirmation.
-- EAS is iOS-only here. Propose TestFlight after a successful build; App Store
-  submit only when the user asked for the store.
+- Publish an EAS Update with `publish_eas_update` on the approved commit.
+  Use the Expo workflow first. Offer the returned setup file when the commit
+  has none. Use the CLI method only before dispatch, with its own approval,
+  and do not fall back after an uncertain submission. The result is published,
+  not installed.
+- EAS builds are iOS-only here. Propose TestFlight after a successful build;
+  App Store submit only when the user asked for the store.
 - Inject secrets with `run_with_env` for one command. Never print them or write
   them into the workspace.
 - Return the repo, branch, pull request URL, and any deploy or EAS URL tools

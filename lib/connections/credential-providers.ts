@@ -11,6 +11,7 @@ export const VAULT_PROVIDER_IDS = [
   "shopify",
   "ticketmaster",
   "apple-music",
+  "expo-publish",
 ] as const;
 
 export type VaultProviderId = (typeof VAULT_PROVIDER_IDS)[number];
@@ -154,6 +155,22 @@ export const VAULT_PROVIDER_SPECS: Record<VaultProviderId, VaultProviderSpec> =
           key: "apiKey",
           label: "Discovery API key",
           placeholder: "Paste your Consumer Key",
+          secret: true,
+          autoCapitalize: "none",
+        },
+      ],
+    },
+    "expo-publish": {
+      id: "expo-publish",
+      label: "Expo publishing token",
+      helpText:
+        "Create a limited Expo access token for the EAS CLI fallback. Expo Workflows use the connected Expo account and do not need this token.",
+      docsUrl: "https://docs.expo.dev/accounts/programmatic-access/",
+      fields: [
+        {
+          key: "accessToken",
+          label: "Access token",
+          placeholder: "Paste a limited Expo access token",
           secret: true,
           autoCapitalize: "none",
         },

@@ -58,7 +58,8 @@ export type CredentialPluginId =
   | "apple-developer"
   | "shopify"
   | "ticketmaster"
-  | "apple-music";
+  | "apple-music"
+  | "expo-publish";
 
 export type ComingSoonPluginId = "pearl-cloud" | "postgres" | "x";
 
@@ -519,6 +520,14 @@ export const CREDENTIAL_PLUGINS: readonly CredentialPluginEntry[] = [
       "Connect a Ticketmaster Discovery API key so Pearl can search upcoming concerts, sports, venues, and ticket availability.",
   },
   {
+    id: "expo-publish",
+    kind: "credential",
+    label: "Expo publishing token",
+    detail: "Fallback credential for EAS Update",
+    description:
+      "Connect a limited Expo access token so Pearl can publish an EAS Update from an isolated sandbox when the repository has no Expo workflow.",
+  },
+  {
     id: "apple-music",
     kind: "credential",
     label: "Apple Music",
@@ -599,6 +608,7 @@ export const PLUGIN_SECTIONS: readonly PluginSection[] = [
       "vercel",
       "neon",
       "expo",
+      "expo-publish",
       "betterstack",
       "sentry",
       "posthog",
