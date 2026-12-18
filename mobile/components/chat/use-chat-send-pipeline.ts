@@ -156,8 +156,6 @@ export function useChatSendState({
 /* -------------------------------------------------------------------------- */
 
 export type UseChatSendPipelineInput = {
-  readonly isJob: boolean;
-  readonly onJobAccepted?: () => void;
   readonly sendState: UseChatSendStateResult;
   readonly store: ActiveChatContextValue["store"];
   readonly status: SessionStoreSnapshot["status"];
@@ -220,8 +218,6 @@ export type UseChatSendPipelineResult = {
 };
 
 export function useChatSendPipeline({
-  isJob,
-  onJobAccepted,
   sendState,
   store,
   status,
@@ -269,8 +265,6 @@ export function useChatSendPipeline({
   // assistant-ui compares `adapter.messages` by reference inside setAdapter,
   // so projectedMessages must still be a direct property (not a shared getter).
   const sendCtx = {
-    isJob,
-    onJobAccepted,
     store,
     sessionId,
     localSend,
@@ -448,7 +442,7 @@ export function useChatSendPipeline({
               {
                 eventBaseline: activeStore.snapshot.events.length,
                 answerSource: { sessionId: ctx.sessionId, pending },
-                kind: ctx.isJob ? "job" : "chat",
+                kind: "chat",
               },
             );
             if (result.outcome === "accepted") {
@@ -516,7 +510,7 @@ export function useChatSendPipeline({
           {
             eventBaseline: preview.eventBaseline,
             requestKey: preview.preview,
-            kind: ctx.isJob ? "job" : "chat",
+            kind: "chat",
             onRecovered: () => resetSendBaseline(preview),
             onAccepted: (receipt) => acceptExpectedReply(activeStore, preview.preview, receipt),
           },
@@ -530,7 +524,6 @@ export function useChatSendPipeline({
             return next;
           });
           setSendError(null);
-          if (ctx.isJob) ctx.onJobAccepted?.();
           if (isAnonymous) void gate.refresh();
           clearPendingAttachments(chatAttachmentKey(ctx.activeChatId));
           return;
@@ -651,7 +644,7 @@ export function useChatSendPipeline({
       {
         eventBaseline: pending.eventBaseline,
         requestKey: pending.preview,
-        kind: isJob ? "job" : "chat",
+        kind: "chat",
         onRecovered: () => resetSendBaseline(pending),
         onAccepted: (receipt) => acceptExpectedReply(store, pending.preview, receipt),
       },
@@ -665,7 +658,6 @@ export function useChatSendPipeline({
         return next;
       });
       setSendError(null);
-      if (isJob) onJobAccepted?.();
       if (isAnonymous) void gate.refresh();
       clearPendingAttachments(chatAttachmentKey(activeChatId));
       return;
@@ -679,8 +671,6 @@ export function useChatSendPipeline({
     setSendError({ store, message: result.message });
   }, [
     store,
-    isJob,
-    onJobAccepted,
     activeProjectId,
     activeChatId,
     activeCustomAgentId,

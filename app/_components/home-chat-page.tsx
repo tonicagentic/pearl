@@ -50,7 +50,6 @@ export function HomeChatPage() {
     window.history.replaceState(null, "", url);
   }, []);
 
-  const threadKind = searchParams.get("kind") === "job" ? "job" : "chat";
   const composerDraft = searchParams.get("draft")?.trim() || null;
 
   return (
@@ -68,7 +67,6 @@ export function HomeChatPage() {
           chatId={null}
           composerDraft={composerDraft}
           pendingUserMessage={pendingUserMessage}
-          threadKind={threadKind}
           onComposerDraftApplied={handleDraftApplied}
           onPendingUserMessageSettled={handlePendingSettled}
           onChatCreated={handleChatCreated}

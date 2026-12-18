@@ -1089,11 +1089,13 @@ function ProjectDetailScreenInner({
             ])}
             onSelect={(chatId) => {
               setActiveProjectId(projectId);
-              revealChatThread({
-                returnProjectId: projectId,
-                entryFrom,
+              void selectChat(chatId, { switchToChatTab: false }).then((selected) => {
+                if (!selected) return;
+                revealChatThread({
+                  returnProjectId: projectId,
+                  entryFrom,
+                });
               });
-              void selectChat(chatId);
             }}
           />
         ) : null}

@@ -7,7 +7,6 @@ import {
   HOME_TAB_BAR_ROW,
 } from "@/components/home/home-tab-bar";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
-import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useStackSearch } from "@/src/use-stack-search";
 
 /** Full chat history list (former home Recents). */
@@ -27,15 +26,8 @@ export function ChatHistoryScreen() {
       }}
     >
       <ChatHistoryContent
-        onOpenChat={(_chatId, chat) => {
-          if (!chat || !isJobListItem(chat)) {
-            router.navigate("/");
-            return;
-          }
-          router.push(
-            { pathname: "/chat", params: { mode: "job" } },
-            { withAnchor: true },
-          );
+        onOpenChat={() => {
+          router.navigate("/");
         }}
         search={search}
         showInlineSearch={Platform.OS !== "ios"}

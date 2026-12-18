@@ -42,7 +42,6 @@ import { historyEmptyLabel, type ChatHistorySearchFeed } from "@/components/hist
 import type { HistoryChatActionHandlers } from "@/components/home/history-list";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { useAuth } from "@/src/auth";
-import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import {
@@ -165,7 +164,7 @@ export function ChatHistoryListIOS({
   const openChat = useCallback(
     (chat: ChatListItem) => {
       void selectChat(chat.id, {
-        switchToChatTab: !isJobListItem(chat),
+        switchToChatTab: true,
         openAnchor: {
           chatId: chat.id,
           mode: chat.presence === "unread" ? "first-unread" : "latest",
@@ -320,7 +319,6 @@ function RecentChatRow({
   readonly chrome?: "page" | "drawer";
 }) {
   const presence = chatListPresence(chat);
-  const isJob = isJobListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const projectId = chat.projectId ?? null;
   const isDrawer = chrome === "drawer";
@@ -351,12 +349,12 @@ function RecentChatRow({
       />
     ) : (
       <Image
-        systemName={isJob ? "cpu" : "bubble.left"}
+        systemName="bubble.left"
         size={13}
         modifiers={[
           frame({ width: PRESENCE_SLOT, height: PRESENCE_SLOT }),
           tint(mutedColor),
-          opacity(isJob ? 0.95 : 0.65),
+          opacity(0.65),
         ]}
       />
     );
@@ -381,22 +379,8 @@ function RecentChatRow({
           >
             {chat.title}
           </SwiftText>
-          {!isDrawer && (isJob || projectName) ? (
+          {!isDrawer && projectName ? (
             <HStack spacing={6} alignment="center">
-              {isJob ? (
-                <SwiftText
-                  modifiers={[
-                    lineLimit(1),
-                    font({ size: 12 }),
-                    foregroundStyle({
-                      type: "hierarchical",
-                      style: "secondary",
-                    }),
-                  ]}
-                >
-                  Job
-                </SwiftText>
-              ) : null}
               {projectName ? (
                 <HStack spacing={4} alignment="center">
                   <Image

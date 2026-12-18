@@ -54,7 +54,6 @@ import { useChatScreenChrome } from "@/components/chat/use-chat-screen-chrome";
 export function ChatScreen({
   chromeRevealed = true,
   embedded = false,
-  isJob = false,
   returnProjectId = null,
   returnEntryFrom,
 }: {
@@ -62,8 +61,6 @@ export function ChatScreen({
   chromeRevealed?: boolean;
   /** Home Pearl tab: skip stack header/toolbar; autofocus without waiting for push. */
   embedded?: boolean;
-  /** Explicit delegation changes the welcome and list classification, not transport. */
-  isJob?: boolean;
   /** Opened from a project — Back returns there and history stays hidden. */
   returnProjectId?: string | null;
   returnEntryFrom?: ProjectEntryFrom;
@@ -125,13 +122,8 @@ export function ChatScreen({
     return () => subscription.remove();
   }, [focused, offline, refreshGuestGate]);
 
-  const handleJobAccepted = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
-  }, [queryClient]);
-
   const chrome = useChatScreenChrome({
     embedded,
-    isJob,
     chromeRevealed,
     returnProjectId,
     returnEntryFrom,
@@ -243,8 +235,6 @@ export function ChatScreen({
 
   const { adapter, answerInteraction, resendStoredMessage } =
     useChatSendPipeline({
-      isJob,
-      onJobAccepted: handleJobAccepted,
       sendState,
       store,
       status,
@@ -524,7 +514,6 @@ export function ChatScreen({
 
   const body = (
     <ChatScreenBody
-      isJob={isJob}
       gate={gate}
       events={events}
       conversation={conversation}

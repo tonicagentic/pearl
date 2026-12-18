@@ -31,7 +31,6 @@ import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { SearchField, TextField } from "@/components/ui/text-field";
-import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useAuth } from "@/src/auth";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import { listChats, type ChatListItem } from "@/src/chats-client";
@@ -78,7 +77,7 @@ export function ProjectsSessionsHub({
   const [saved, setSaved] = useState<ChatListItem[]>([]);
   useEffect(() => {
     if (!offline || !signedIn || isAnonymous) return;
-    const refresh = () => setSaved(savedHistory().filter(isJobListItem));
+    const refresh = () => setSaved(savedHistory());
     refresh();
     return subscribeHistory(refresh);
   }, [offline, signedIn, isAnonymous]);
@@ -112,7 +111,7 @@ export function ProjectsSessionsHub({
   const sessionsQuery = useInfiniteQuery({
     queryKey: queryKeys.jobs,
     queryFn: async ({ pageParam }) => {
-      const page = await listChats(pageParam ?? null, { mode: "durable" });
+      const page = await listChats(pageParam ?? null);
       return { ...page, chats: reconcileHistory(page.chats) };
     },
     initialPageParam: null as string | null,
@@ -167,7 +166,6 @@ export function ProjectsSessionsHub({
     for (const page of offline ? [...pages, { chats: saved }] : pages) {
       for (const item of page.chats) {
         const live = liveById.get(item.id);
-        if (!isJobListItem(live ?? item)) continue;
         if (seen.has(item.id)) continue;
         seen.add(item.id);
         out.push(
@@ -207,11 +205,7 @@ export function ProjectsSessionsHub({
     const seen = new Set(localMatches.map((session) => session.id));
     const merged = [...localMatches];
     for (const hit of remoteSearchHits) {
-      if (
-        !isJobListItem(sessionsById.get(hit.id) ?? hit) ||
-        seen.has(hit.id) ||
-        archivedIds.has(hit.id)
-      ) {
+      if (seen.has(hit.id) || archivedIds.has(hit.id)) {
         continue;
       }
       seen.add(hit.id);
@@ -271,10 +265,7 @@ export function ProjectsSessionsHub({
       void Haptics.selectionAsync().catch(() => {});
       void selectChat(item.id, { switchToChatTab: false }).then((selected) => {
         if (!selected) return;
-        router.push({
-          pathname: "/chat",
-          params: { mode: "job" },
-        });
+        router.push("/chat");
       });
     },
     [selectChat],
@@ -292,10 +283,7 @@ export function ProjectsSessionsHub({
     }
     setEphemeralMode(false);
     newChat();
-    router.push({
-      pathname: "/chat",
-      params: { mode: "job" },
-    });
+    router.push("/chat");
   }, [isAnonymous, newChat, onStartNewJob]);
 
   const updateSessionInCache = useCallback(

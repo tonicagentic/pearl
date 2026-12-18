@@ -13,7 +13,6 @@ import { router, useNavigation } from "expo-router";
 import { useDrawerStatus } from "expo-router/drawer";
 import * as Haptics from "expo-haptics";
 
-import { isJobListItem } from "@/src/chat/chat-presentation";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListMode } from "@/src/chats-client";
 
@@ -168,25 +167,16 @@ export function usePearlDrawer() {
   }, [navigation]);
 
   const onSelectChatFromDrawer = useCallback(
-    async (chatId: string, options?: { readonly mode?: ChatListMode }) => {
-      const matched = chats.find((row) => row.id === chatId);
-      const isJob = isJobListItem(options?.mode ? options : matched ?? {});
-      const ok = await selectChat(chatId, { switchToChatTab: !isJob });
+    async (chatId: string, _options?: { readonly mode?: ChatListMode }) => {
+      const ok = await selectChat(chatId, { switchToChatTab: true });
       if (!ok) return;
       closeDrawer();
-      if (isJob) {
-        router.push({
-          pathname: "/chat",
-          params: { mode: "job" },
-        });
-        return;
-      }
       ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.
       router.navigate("/");
     },
-    [chats, closeDrawer, ctx, selectChat],
+    [closeDrawer, ctx, selectChat],
   );
 
   return {
@@ -249,20 +239,11 @@ export function usePearlDrawerOptional() {
     notifyChatSelectedFromDrawer: ctx.notifyChatSelectedFromDrawer,
     onSelectChatFromDrawer: async (
       chatId: string,
-      options?: { readonly mode?: ChatListMode },
+      _options?: { readonly mode?: ChatListMode },
     ) => {
-      const matched = chats.find((row) => row.id === chatId);
-      const isJob = isJobListItem(options?.mode ? options : matched ?? {});
-      const ok = await selectChat(chatId, { switchToChatTab: !isJob });
+      const ok = await selectChat(chatId, { switchToChatTab: true });
       if (!ok) return;
       closeDrawer();
-      if (isJob) {
-        router.push({
-          pathname: "/chat",
-          params: { mode: "job" },
-        });
-        return;
-      }
       ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.

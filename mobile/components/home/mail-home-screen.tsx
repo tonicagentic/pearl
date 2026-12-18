@@ -13,9 +13,9 @@ import {
   AudioLinesIcon,
   EyeOffIcon,
   MoreHorizontalIcon,
+  MessageCircleIcon,
   PlusIcon,
   SettingsIcon,
-  JobsIcon,
 } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 import * as Haptics from "expo-haptics";
@@ -216,7 +216,7 @@ export function MailHomeScreen() {
     toggleEphemeralMode();
   }, []);
 
-  const openNewJob = useCallback(() => {
+  const openNewSession = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     if (isAnonymous) {
       router.push("/sign-in");
@@ -224,10 +224,7 @@ export function MailHomeScreen() {
     }
     setEphemeralMode(false);
     newChat();
-    router.push({
-      pathname: "/chat",
-      params: { mode: "job" },
-    });
+    router.push("/chat");
   }, [isAnonymous, newChat]);
 
   const openSettings = useCallback(() => {
@@ -254,8 +251,8 @@ export function MailHomeScreen() {
       {
         label: "New session",
         systemImage: "square.and.pencil",
-        icon: JobsIcon,
-        onPress: openNewJob,
+        icon: MessageCircleIcon,
+        onPress: openNewSession,
         hidden: !onJobsTab || isAnonymous,
       },
       {
@@ -288,7 +285,7 @@ export function MailHomeScreen() {
     onMoreTab,
     openCreateGoal,
     openLiveVoice,
-    openNewJob,
+    openNewSession,
     openSettings,
     openThreadDetails,
     showPersistedThreadMenu,
@@ -331,7 +328,7 @@ export function MailHomeScreen() {
               >
                 <HomeOverviewHub
                   page={onJobsTab ? "jobs" : "goals"}
-                  onStartNewJob={openNewJob}
+                  onStartNewJob={openNewSession}
                   onCreateGoal={openCreateGoal}
                   onPlanGoalWithPearl={planGoalWithPearl}
                 />

@@ -92,9 +92,9 @@ const CHAT_STARTERS: readonly ChatStarter[] = [
   {
     id: "job",
     emoji: "⚙️",
-    title: "Start a background job",
+    title: "Start a long-running chat",
     body: "Run multi-step research or recurring tasks. Pearl keeps going after you leave the chat.",
-    cta: "Start a job",
+    cta: "Start a session",
     kind: "job",
   },
   {
@@ -130,7 +130,7 @@ export function NewChatWelcome({
   readonly composerHasText?: boolean;
   /** Prefill the active composer and focus the keyboard. */
   readonly onPrefillPrompt?: (text: string) => void;
-  /** Start a durable background job thread. */
+  /** Start a persisted session thread. */
   readonly onStartJob?: () => void;
 } = {}) {
   const { isAnonymous, viewerName, viewerProfileReady = true } = useAuth();
@@ -157,7 +157,7 @@ export function NewChatWelcome({
         }
         setEphemeralMode(false);
         newChat();
-        router.push({ pathname: "/chat", params: { mode: "job" } });
+        router.push("/chat");
         return;
       }
       if (action.prefill && onPrefillPrompt) {
@@ -207,14 +207,14 @@ export function NewChatWelcome({
   );
 }
 
-/** Prompt examples for New Job. */
+/** Prompt examples for New Session. */
 export function JobExamplesWelcome({
   bottomInset = 0,
   onSendPrompt,
 }: {
   /** Clearance so scrolled content clears the composer. */
   readonly bottomInset?: number;
-  /** Send a prompt directly in the active job thread. */
+  /** Send a prompt directly in the active session thread. */
   readonly onSendPrompt?: (prompt: string) => void;
 } = {}) {
   const { isAnonymous } = useAuth();
@@ -267,7 +267,7 @@ export function JobExamplesWelcome({
           className="items-center px-2 pb-1"
         >
           <Text variant="title" weight="regular" className="text-center">
-            New job
+            New session
           </Text>
           <Text
             variant="label"
@@ -276,7 +276,7 @@ export function JobExamplesWelcome({
             className="mt-1 text-center"
           >
             {gate?.block
-              ? "Example background jobs"
+              ? "Example sessions"
               : "Tap an example to start"}
           </Text>
         </Animated.View>

@@ -9,15 +9,14 @@ export function isJobListItem(
 }
 
 export function chatChromeActionVisibility(input: {
-  readonly isJob: boolean;
   readonly activeChatId: string | null;
   readonly activeProjectId: string | null;
   readonly historyOpen: boolean;
   readonly returnProjectId: string | null;
 }) {
   const hideComputer = !input.activeChatId || Boolean(input.activeProjectId);
-  const hideHistory = input.isJob || input.historyOpen || Boolean(input.returnProjectId);
-  const hideNewChat = input.isJob || !input.activeChatId;
+  const hideHistory = input.historyOpen || Boolean(input.returnProjectId);
+  const hideNewChat = !input.activeChatId;
   return {
     hideHistory,
     hideNewChat,

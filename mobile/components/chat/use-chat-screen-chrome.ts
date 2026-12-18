@@ -45,7 +45,6 @@ const COMPUTER_TOOLBAR_ICON: ImageSourcePropType = require("../../assets/compute
 
 export type UseChatScreenChromeInput = {
   readonly embedded: boolean;
-  readonly isJob: boolean;
   readonly chromeRevealed: boolean;
   readonly returnProjectId: string | null;
   readonly returnEntryFrom: ProjectEntryFrom | undefined;
@@ -91,7 +90,6 @@ export type UseChatScreenChromeResult = {
 
 export function useChatScreenChrome({
   embedded,
-  isJob,
   chromeRevealed,
   returnProjectId,
   returnEntryFrom,
@@ -317,7 +315,6 @@ export function useChatScreenChrome({
   const chromeActions = useMemo((): readonly ScreenChromeAction[] => {
     const { hideHistory, hideNewChat, hideComputer, hideComputerSpacer } =
       chatChromeActionVisibility({
-        isJob,
         activeChatId,
         activeProjectId,
         historyOpen,
@@ -365,7 +362,6 @@ export function useChatScreenChrome({
     activeProjectId,
     computerOpen,
     historyOpen,
-    isJob,
     openCompose,
     openHistory,
     openThreadDetails,

@@ -250,10 +250,7 @@ export function JobsHubBody({
       void Haptics.selectionAsync().catch(() => {});
       void selectChat(item.id, { switchToChatTab: false }).then((selected) => {
         if (!selected) return;
-        router.push({
-          pathname: "/chat",
-          params: { mode: "job" },
-        });
+        router.push("/chat");
       });
     },
     [selectChat],
@@ -271,10 +268,7 @@ export function JobsHubBody({
     }
     setEphemeralMode(false);
     newChat();
-    router.push({
-      pathname: "/chat",
-      params: { mode: "job" },
-    });
+    router.push("/chat");
   }, [isAnonymous, newChat, onStartNewJob]);
 
   const updateJobInCache = useCallback(

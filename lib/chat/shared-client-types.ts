@@ -15,6 +15,7 @@ import type {
 
 export type ChatPresence = "working" | "waiting" | "unread" | "idle";
 
+// Legacy wire values still accepted by APIs; clients should treat all rows as chats.
 export type ChatListMode = "quick" | "durable";
 
 export type ChatListItem = {

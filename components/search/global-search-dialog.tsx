@@ -3,7 +3,6 @@
 import {
   BookOpenIcon,
   BotIcon,
-  BriefcaseIcon,
   ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
@@ -54,7 +53,6 @@ const QUICK_JUMPS: readonly QuickJump[] = [
   { id: "wiki", label: "Wiki", detail: "Encrypted procedures", href: "/wiki", Icon: BookOpenIcon },
   { id: "agents", label: "Agents", detail: "Specialists and custom agents", href: "/agents", Icon: BotIcon },
   { id: "automations", label: "Scheduled Jobs", detail: "Recurring runs", href: "/automations", Icon: ClockIcon },
-  { id: "jobs", label: "Jobs", detail: "Background sessions", href: "/jobs", Icon: BriefcaseIcon },
   { id: "finances", label: "Finances", detail: "Accounts, spend, tax", href: "/finances", Icon: WalletIcon },
   { id: "activity", label: "Activity log", detail: "Approvals, actions & edits", href: "/settings/activity", Icon: ShieldCheckIcon },
 ];

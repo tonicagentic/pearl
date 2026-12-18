@@ -5,7 +5,6 @@ import {
   BookmarkIcon,
   BookOpenIcon,
   BotIcon,
-  BriefcaseIcon,
   ChevronDownIcon,
   ClockIcon,
   EllipsisIcon,
@@ -101,7 +100,6 @@ export function ChatSidebar({
   const wikiActive = pathname?.startsWith("/wiki") ?? false;
   const projectsActive = pathname?.startsWith("/projects") ?? false;
   const financesActive = pathname?.startsWith("/finances") ?? false;
-  const jobsActive = pathname?.startsWith("/jobs") ?? false;
   const moreActive = feedActive || tasksActive;
   const [moreOpen, setMoreOpen] = useState(moreActive);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -267,14 +265,6 @@ export function ChatSidebar({
           onNavigate={onNavigate}
         >
           Scheduled Jobs
-        </SidebarDestination>
-        <SidebarDestination
-          active={jobsActive}
-          href="/jobs"
-          icon={BriefcaseIcon}
-          onNavigate={onNavigate}
-        >
-          Jobs
         </SidebarDestination>
         <div>
           <button

@@ -5,7 +5,6 @@ import {
   type GestureResponderEvent,
 } from "react-native";
 import {
-  JobsIcon,
   MessageCircleIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
@@ -16,7 +15,6 @@ import {
   MatrixDotLoader,
 } from "@/components/ui/matrix-dot-loader";
 import { Text } from "@/components/ui/text";
-import { isJobListItem } from "@/src/chat/chat-presentation";
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
@@ -127,7 +125,6 @@ export function DrawerChatRow({
   readonly onLongPress?: () => void;
 }) {
   const presence = chatListPresence(chat);
-  const isJob = isJobListItem(chat);
   const when = formatChatUpdatedAt(chat.updatedAt);
   const selectedBg = usePearlDrawerSelectedBackground();
   const pressWash = usePearlPressWash();
@@ -138,7 +135,7 @@ export function DrawerChatRow({
         ? CHAT_PRESENCE_BLUE
         : null;
   const baseA11y = chatPresenceAccessibilityLabel(chat.title, presence);
-  const accessibilityLabel = `${baseA11y}, ${isJob ? "job" : "chat"}`;
+  const accessibilityLabel = `${baseA11y}, chat`;
 
   return (
     <Pressable
@@ -168,10 +165,6 @@ export function DrawerChatRow({
           >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
-        ) : isJob ? (
-          <View className="bg-foreground/10 size-6 items-center justify-center rounded-full">
-            <Icon as={JobsIcon} size={13} className="text-foreground" />
-          </View>
         ) : (
           <Icon
             as={MessageCircleIcon}
@@ -193,19 +186,6 @@ export function DrawerChatRow({
       >
         {chat.title}
       </Text>
-      {isJob ? (
-        <View className="bg-foreground/[0.07] shrink-0 rounded-md px-1.5 py-0.5">
-          <Text
-            variant="caption"
-            tone="muted"
-            weight="medium"
-            className="text-[11px] leading-[13px]"
-            numberOfLines={1}
-          >
-            Job
-          </Text>
-        </View>
-      ) : null}
       {when ? (
         <Text
           variant="secondary"

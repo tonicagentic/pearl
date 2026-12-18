@@ -392,8 +392,6 @@ type AssistantChatSurfaceProps = {
   /** Loaded chat used to seed the runtime. Callers must remount (key) when it loads. */
   readonly activeChat: ActiveChat | null;
   readonly pendingUserMessage?: string | null;
-  /** First prepare of a new thread. Existing chats keep their stored kind. */
-  readonly threadKind?: "chat" | "job";
   /** Prefill the composer once, without sending. */
   readonly composerDraft?: string | null;
   readonly onComposerDraftApplied?: () => void;
@@ -450,7 +448,6 @@ function AssistantChatSurfaceInner({
   chatId,
   activeChat,
   pendingUserMessage = null,
-  threadKind = "chat",
   composerDraft = null,
   onComposerDraftApplied,
   onChatCreated,
@@ -486,8 +483,6 @@ function AssistantChatSurfaceInner({
   const [boundChatId, setBoundChatId] = useState(retryMessage?.chatId ?? chatId);
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const activeChatIdRef = useRef<string | null>(boundChatId);
-  const threadKindRef = useRef(threadKind);
-  threadKindRef.current = threadKind;
   const projectIdRef = useRef<string | null>(retryMessage?.projectId ?? activeChat?.projectId ?? null);
   const customAgentIdRef = useRef<string | null>(
     activeChat?.customAgent?.id ?? null,
@@ -827,9 +822,7 @@ function AssistantChatSurfaceInner({
           : "";
       const mode = getAgentMode();
       const selected = getExplicitModelSelection();
-      const startingJob = !activeChatIdRef.current && threadKindRef.current === "job";
-      if (startingJob) setEphemeralMode(false);
-      const ephemeral = !activeChatIdRef.current && !startingJob && getEphemeralMode();
+      const ephemeral = !activeChatIdRef.current && getEphemeralMode();
       sendingReplacement.current = false;
       lastOutgoingMessageRef.current = null;
       previousFailure.current = failedRow.current;
@@ -848,10 +841,6 @@ function AssistantChatSurfaceInner({
           setProjectPickerOpen(true);
         });
         projectIdRef.current = projectId;
-      }
-
-      if (startingJob && storageMode !== "database") {
-        throw new Error("Jobs need durable storage. Sign in to start one.");
       }
 
       const id = activeChatIdRef.current;
@@ -876,7 +865,6 @@ function AssistantChatSurfaceInner({
           builtinSpecialistKey: builtinSpecialistKeyRef.current,
           workMode: !id && !customAgentIdRef.current && !remoteAgentId ? turnWorkMode : undefined,
           session: cursor,
-          kind: !id && startingJob ? "job" : undefined,
         }));
         if (!result.allowed) {
           writer.denied();
@@ -911,7 +899,6 @@ function AssistantChatSurfaceInner({
           updatedAt: new Date().toISOString(),
           waitingForInput: false,
           presence: "working",
-          ...(startingJob ? { mode: "durable" as const } : {}),
         });
         onChatCreated?.(created.id);
         if (remoteAgentId && storageMode === "database") {

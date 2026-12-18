@@ -15,7 +15,6 @@ export default function ChatRoute() {
     guestEntry?: string;
     returnProject?: string;
     from?: string;
-    mode?: string;
   }>();
   const settleFromHome = params.settle === "1" || params.guestEntry === "1";
   const returnProjectRaw = parseSingleParam(params.returnProject);
@@ -35,7 +34,6 @@ export default function ChatRoute() {
         />
         <ChatScreen
           chromeRevealed={!authHandOff}
-          isJob={parseSingleParam(params.mode) === "job"}
           returnProjectId={returnProjectId}
           returnEntryFrom={returnEntryFrom}
         />

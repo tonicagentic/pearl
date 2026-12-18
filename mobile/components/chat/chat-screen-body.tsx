@@ -13,7 +13,6 @@ import { Thread, type ThreadHistory } from "@/components/assistant-ui/elements/t
 import { SubagentTranscriptSheet } from "@/components/assistant-ui/elements/subagent-transcript-sheet";
 import {
   ChatEmptyOverview,
-  JobEmptyOverview,
 } from "@/components/home/track-screen";
 import {
   ComputerPanel,
@@ -44,10 +43,8 @@ import {
 
 const COMPUTER_SHEET_SNAP_POINTS = ["92%"] as const;
 const CHAT_COMPONENTS = { Welcome: ChatEmptyOverview } as const;
-const JOB_COMPONENTS = { Welcome: JobEmptyOverview } as const;
 
 export type ChatScreenBodyProps = {
-  readonly isJob: boolean;
   readonly gate: PaidActionGate;
   readonly events: readonly unknown[];
   readonly conversation: ChatConversation;
@@ -97,7 +94,6 @@ export type ChatScreenBodyProps = {
 export function ChatScreenBody(props: ChatScreenBodyProps) {
   const { savedTranscript } = useActiveChat();
   const {
-    isJob,
     gate,
     events,
     conversation,
@@ -150,7 +146,7 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                     openAnchor={openAnchor}
                     contentPaddingTop={threadContentPaddingTop}
                     focusNewChatKey={newChatEntry}
-                    components={isJob ? JOB_COMPONENTS : CHAT_COMPONENTS}
+                    components={CHAT_COMPONENTS}
                     history={history}
                     notice={notice}
                     waitingAction={waitingAction}

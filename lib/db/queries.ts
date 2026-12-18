@@ -133,8 +133,8 @@ export async function listChatsPageByUser(
   const parsedCursor = cursorValue ? decodeChatCursor(cursorValue) : null;
   const specialistKey = options?.builtinSpecialistKey?.trim() || null;
   const mode = options?.mode;
-  // Wire names are retained for older clients, not execution paths.
-  const modeFilter = mode && eq(chat.kind, mode === "durable" ? "job" : "chat");
+  // Wire names are retained for older clients, but list behavior is unified.
+  void mode;
   const rows = await db
     .select({
       id: chat.id,
@@ -158,7 +158,6 @@ export async function listChatsPageByUser(
         specialistKey
           ? eq(chat.builtinSpecialistKey, specialistKey)
           : isNull(chat.builtinSpecialistKey),
-        modeFilter,
         parsedCursor
           ? or(
               lt(chat.updatedAt, parsedCursor.updatedAt),
@@ -182,17 +181,13 @@ export async function listChatsPageByUser(
           lastReadAt: row.lastReadAt,
         })),
       ),
-      mode === "durable"
-        ? lastMessagePreviewByChatIds(
-            pageRows.map((row) => ({
-              id: row.id,
-              pendingUserMessage: row.pendingUserMessage,
-            })),
-          )
-        : Promise.resolve(null),
-      mode === "durable"
-        ? automationChatIdsForUser(userId, chatIds)
-        : Promise.resolve(null),
+      lastMessagePreviewByChatIds(
+        pageRows.map((row) => ({
+          id: row.id,
+          pendingUserMessage: row.pendingUserMessage,
+        })),
+      ),
+      automationChatIdsForUser(userId, chatIds),
     ]);
 
   return {
@@ -209,13 +204,9 @@ export async function listChatsPageByUser(
         workMode: row.workMode,
         waitingForInput: presence === "waiting",
         presence,
-        mode: row.kind === "job" ? "durable" : "quick",
-        ...(previewByChatId
-          ? { lastMessagePreview: previewByChatId.get(row.id) ?? null }
-          : {}),
-        ...(automationChatIds
-          ? { isAutomation: automationChatIds.has(row.id) }
-          : {}),
+        mode: "quick",
+        lastMessagePreview: previewByChatId.get(row.id) ?? null,
+        isAutomation: automationChatIds.has(row.id),
       };
     }),
     nextCursor: hasMore && last ? encodeChatCursor(last.updatedAt, last.id) : null,
@@ -532,9 +523,9 @@ export async function createChat(
     .insert(chat)
     .values({
       id: randomUUID(),
-      // Legacy Job handoffs only passed pendingUserMessage. New senders
-      // explicitly choose "chat" even when preparing the first message.
-      kind: automationTitle ? "job" : (kind ?? (pendingMessage ? "job" : "chat")),
+      // User-visible threads are unified as chats. Hidden automation rows keep
+      // legacy "job" kind so scheduled-run internals remain compatible.
+      kind: automationTitle ? "job" : (kind ?? "chat"),
       eveSession: eveSession ?? null,
       eveOnly: kind !== undefined,
       pendingUserMessage: pendingMessage || null,
@@ -567,7 +558,7 @@ export async function createChat(
 
   return {
     id: row.id,
-    mode: row.kind === "job" ? "durable" as const : "quick" as const,
+    mode: "quick" as const,
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
     projectId: row.projectId ?? null,
@@ -1344,7 +1335,7 @@ export async function searchChatsForUser(
       workMode: row.workMode,
       waitingForInput: presence === "waiting",
       presence,
-      mode: row.kind === "job" ? "durable" : "quick",
+      mode: "quick",
       snippet,
     };
   });

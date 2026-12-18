@@ -604,7 +604,7 @@ export async function prepareChatSend(input: {
   chatId: string | null;
   expectedSessionId?: string | null;
   requestId: string;
-  kind?: "chat" | "job";
+  kind?: "chat";
   message?: string;
   projectId: string | null;
   builtinSpecialistKey: string | null;

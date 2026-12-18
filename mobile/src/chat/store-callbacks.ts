@@ -578,6 +578,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
         const { result, mode } = await binding.workMode.prepare(async () => {
           return prepareChatSend({
             ...target,
+            kind: "chat",
             message: message || undefined,
           });
         });
@@ -614,7 +615,7 @@ export function runActiveStoreEffect(deps: ActiveStoreEffectDeps): () => void {
               remoteAgentId,
               waitingForInput: false,
               presence: "working" as const,
-              mode: target.kind === "job" ? "durable" : "quick",
+              mode: "quick",
             },
             ...current.filter((chat) => chat.id !== created.id),
           ]);
