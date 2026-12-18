@@ -1,11 +1,12 @@
 "use client";
 
-import { CapabilityBands } from "@/components/marketing/capability-bands";
+import { ControlSection } from "@/components/marketing/control-section";
 import { FaqSection } from "@/components/marketing/faq-section";
 import { FinalCtaSection } from "@/components/marketing/final-cta-section";
 import { HeroSection } from "@/components/marketing/hero-section";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { PricingSection } from "@/components/marketing/pricing-section";
+import { ProductStorySection } from "@/components/marketing/product-story-section";
 import type { AuthMode } from "@/lib/chat/types";
 
 export function MarketingHomePage({
@@ -20,7 +21,8 @@ export function MarketingHomePage({
       {({ onGetStarted }) => (
         <>
           <HeroSection onGetStarted={onGetStarted} />
-          <CapabilityBands />
+          <ProductStorySection />
+          <ControlSection />
           <PricingSection onGetStarted={onGetStarted} />
           <FaqSection />
           <FinalCtaSection onGetStarted={onGetStarted} />

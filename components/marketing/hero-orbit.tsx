@@ -22,81 +22,107 @@ type OrbitCardDef = {
 const CARD_SHELL =
   "overflow-hidden rounded-2xl border border-border bg-card shadow-[0_18px_50px_-24px_rgba(0,0,0,0.45)]";
 
-function ChatFace() {
-  return (
-    <div className={cn(CARD_SHELL, "flex flex-col gap-2 p-3")}>
-      <p className="ml-auto max-w-[90%] rounded-2xl bg-foreground px-2.5 py-1.5 text-[11px] leading-snug text-background">
-        What’s on my plate for Northline?
-      </p>
-      <div className="flex items-start gap-2">
-        <div className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
-          <PearlIcon className="size-2.5 text-foreground" />
-        </div>
-        <p className="rounded-2xl bg-muted px-2.5 py-1.5 text-[11px] leading-snug text-foreground">
-          Retainer hours + logo options due Thu.
-        </p>
-      </div>
-    </div>
-  );
-}
+function MemoryFace() {
+  const rows = [
+    { source: "Goal", detail: "Grow recurring client work" },
+    { source: "Preference", detail: "Be direct; show the tradeoffs" },
+    { source: "Project", detail: "Northline launch is Thursday" },
+  ] as const;
 
-function ProjectsFace() {
-  return (
-    <div className={cn(CARD_SHELL, "p-3")}>
-      <ul className="flex flex-col gap-1.5">
-        {[
-          "Northline brand refresh",
-          "Harbor Co. retainer",
-          "Personal taxes Q1" ].map((name) => (
-          <li
-            className="truncate rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-foreground"
-            key={name}
-          >
-            {name}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function GoalsFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
       <p className="text-[10px] tracking-wide text-muted-foreground">
-        Goal
+        Memory you control
       </p>
-      <p className="mt-1 text-xs font-medium tracking-tight text-foreground">
-        Hit $12k months by June
-      </p>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className="h-full w-[62%] rounded-full bg-foreground" />
-      </div>
-      <p className="mt-1.5 text-[10px] text-muted-foreground">$7.4k of $12k</p>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {rows.map((row) => (
+          <li className="min-w-0" key={row.source}>
+            <p className="text-[10px] text-muted-foreground">{row.source}</p>
+            <p className="text-[11px] font-medium leading-snug text-foreground">
+              {row.detail}
+            </p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-function TasksFace() {
+function MailFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
-      <ul className="flex flex-col gap-1.5">
-        {[
-          "Send revised logo options",
-          "Reply to Harbor invoice Q",
-          "Book dentist · Thu" ].map((task) => (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[10px] tracking-wide text-muted-foreground">Inbox</p>
+        <p className="text-[10px] font-medium text-foreground">3 need a reply</p>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-foreground">
+        Draft ready for the Harbor invoice question.
+      </p>
+      <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[10px] font-medium text-foreground">
+        Review before sending
+      </p>
+    </div>
+  );
+}
+
+function JobFace() {
+  return (
+    <div className={cn(CARD_SHELL, "p-3")}>
+      <div className="flex items-center gap-2">
+        <div className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
+          <PearlIcon className="size-2.5 text-foreground" />
+        </div>
+        <p className="text-[11px] font-medium text-foreground">Coder job</p>
+      </div>
+      <p className="mt-2 text-[11px] leading-snug text-foreground">
+        Draft pull request is ready. Shipping waits for you.
+      </p>
+      <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[10px] font-medium text-foreground">
+        Pearl needs you
+      </p>
+    </div>
+  );
+}
+
+function WorkspaceFace() {
+  return (
+    <div className={cn(CARD_SHELL, "p-3")}>
+      <p className="text-xs font-medium leading-snug text-foreground">
+        Northline brand refresh
+      </p>
+      <ul className="mt-2 flex flex-col gap-1.5">
+        {["Task · Logo options due Thu", "Wiki · Client handoff"].map((item) => (
           <li
-            className="flex items-center gap-2 text-[11px] text-foreground"
-            key={task}
+            className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-foreground"
+            key={item}
           >
-            <span
-              aria-hidden
-              className="size-3.5 shrink-0 rounded border border-border"
-            />
-            <span className="min-w-0 truncate">{task}</span>
+            {item}
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function DeployFace() {
+  return (
+    <div className={cn(CARD_SHELL, "p-3")}>
+      <p className="text-[10px] tracking-wide text-muted-foreground">
+        Build and run
+      </p>
+      <p className="mt-1 text-xs font-medium text-foreground">
+        PR #48 · landing rewrite
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {["Vercel preview", "Expo build", "Sentry"].map((item) => (
+          <span
+            className="rounded-md bg-muted px-2 py-1 text-[10px] text-foreground"
+            key={item}
+          >
+            {item}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -122,51 +148,7 @@ function FinancesFace() {
         </div>
       </div>
       <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-        Mercury · Synced · 1099 tax $2,105
-      </p>
-    </div>
-  );
-}
-
-function AutomationsFace() {
-  return (
-    <div className={cn(CARD_SHELL)}>
-      <div className="flex items-center gap-1.5 border-b border-border px-2.5 py-1.5">
-        <span className="size-1.5 rounded-full bg-muted-foreground/30" />
-        <span className="size-1.5 rounded-full bg-muted-foreground/30" />
-        <span className="size-1.5 rounded-full bg-muted-foreground/30" />
-        <span className="ml-1 text-[10px] text-muted-foreground">Inbox</span>
-      </div>
-      <p className="px-2.5 py-2.5 text-[11px] leading-snug text-foreground">
-        3 client threads need a reply this morning…
-      </p>
-    </div>
-  );
-}
-
-function CreateFace() {
-  return (
-    <div className={cn(CARD_SHELL)}>
-      <div
-        aria-hidden
-        className="h-16 bg-[linear-gradient(135deg,oklch(0.78_0.08_70),oklch(0.62_0.12_40),oklch(0.45_0.06_250))]"
-      />
-      <p className="px-2.5 py-2 text-[11px] text-muted-foreground">
-        Image ready in chat
-      </p>
-    </div>
-  );
-}
-
-function ShipFace() {
-  return (
-    <div className={cn(CARD_SHELL, "p-3")}>
-      <p className="text-xs font-medium text-foreground">PR #48 · landing</p>
-      <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-        Cloud computer · waiting to merge
-      </p>
-      <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[10px] font-medium text-foreground">
-        Vercel preview live
+        Estimated tax · $2,105
       </p>
     </div>
   );
@@ -174,83 +156,73 @@ function ShipFace() {
 
 const ORBIT_CARDS: readonly OrbitCardDef[] = [
   {
-    id: "chat",
-    label: "Chat",
-    face: <ChatFace />,
+    id: "memory",
+    label: "Knows your work",
+    face: <MemoryFace />,
     left: "1%",
-    top: "14%",
+    top: "12%",
     width: 188,
-    rotate: -12,
-    mobile: true },
+    rotate: -10,
+    mobile: true,
+  },
   {
-    id: "projects",
-    label: "Projects",
-    face: <ProjectsFace />,
+    id: "mail",
+    label: "Mail",
+    face: <MailFace />,
     left: "78%",
     top: "6%",
-    width: 168,
-    rotate: 14,
-    mobile: true },
-  {
-    id: "goals",
-    label: "Goals",
-    face: <GoalsFace />,
-    left: "84%",
-    top: "48%",
-    width: 156,
-    rotate: -8,
-    mobile: false },
-  {
-    id: "tasks",
-    label: "Tasks",
-    face: <TasksFace />,
-    left: "0%",
-    top: "46%",
     width: 176,
-    rotate: 10,
-    mobile: true },
+    rotate: 12,
+    mobile: true,
+  },
+  {
+    id: "job",
+    label: "Job",
+    face: <JobFace />,
+    left: "82%",
+    top: "48%",
+    width: 168,
+    rotate: -8,
+    mobile: true,
+  },
+  {
+    id: "workspace",
+    label: "Workspace",
+    face: <WorkspaceFace />,
+    left: "0%",
+    top: "48%",
+    width: 184,
+    rotate: 8,
+    mobile: true,
+  },
   {
     id: "finances",
     label: "Finances",
     face: <FinancesFace />,
-    left: "72%",
-    top: "72%",
-    width: 172,
-    rotate: 16,
-    mobile: true },
+    left: "70%",
+    top: "74%",
+    width: 176,
+    rotate: 14,
+    mobile: false,
+  },
   {
-    id: "automations",
-    label: "Automations",
-    face: <AutomationsFace />,
+    id: "deploy",
+    label: "Build and run",
+    face: <DeployFace />,
     left: "6%",
     top: "76%",
-    width: 168,
-    rotate: -14,
-    mobile: false },
-  {
-    id: "create",
-    label: "Create",
-    face: <CreateFace />,
-    left: "88%",
-    top: "26%",
-    width: 140,
-    rotate: -16,
-    mobile: false },
-  {
-    id: "ship",
-    label: "Ship",
-    face: <ShipFace />,
-    left: "28%",
-    top: "2%",
-    width: 160,
-    rotate: 8,
-    mobile: false } ];
+    width: 176,
+    rotate: -12,
+    mobile: false,
+  },
+];
 
 function OrbitCardShell({
   card,
   animate,
   reduceMotion,
-  index }: {
+  index,
+}: {
   readonly card: OrbitCardDef;
   readonly animate: boolean;
   readonly reduceMotion: boolean;
@@ -288,7 +260,8 @@ function OrbitCardShell({
                 duration: 5.5 + (index % 3),
                 ease: "easeInOut",
                 repeat: Number.POSITIVE_INFINITY,
-                delay: 1.2 + index * 0.15 }
+                delay: 1.2 + index * 0.15,
+              }
         }
       >
         {body}
@@ -299,7 +272,8 @@ function OrbitCardShell({
 
 export function HeroOrbitCards({
   animate,
-  reduceMotion }: {
+  reduceMotion,
+}: {
   readonly animate: boolean;
   readonly reduceMotion: boolean;
 }) {
@@ -317,7 +291,8 @@ export function HeroOrbitCards({
             style={{
               left: card.left,
               top: card.top,
-              transform: `rotate(${card.rotate}deg)` }}
+              transform: `rotate(${card.rotate}deg)`,
+            }}
           >
             <OrbitCardShell
               animate={animate}
@@ -339,7 +314,8 @@ export function HeroOrbitCards({
             className="flex justify-center"
             key={card.id}
             style={{
-              transform: `rotate(${index % 2 === 0 ? -4 : 5}deg)` }}
+              transform: `rotate(${index % 2 === 0 ? -4 : 5}deg)`,
+            }}
           >
             <OrbitCardShell
               animate={animate}

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 const NAV_LINKS = [
   { href: "/download", label: "Download" },
   { href: "/pricing", label: "Pricing" },
+  { href: "/changelog", label: "Changelog" },
 ] as const;
 
 export function MarketingHeader({

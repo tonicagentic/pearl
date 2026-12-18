@@ -18,6 +18,7 @@ const PRODUCT_LINKS: readonly FooterNavLink[] = [
 
 const RESOURCE_LINKS: readonly FooterNavLink[] = [
   { href: "/#faq", label: "FAQ" },
+  { href: "/changelog", label: "Changelog" },
   { href: GITHUB_URL, label: "GitHub", external: true },
 ];
 
@@ -91,7 +92,7 @@ export function MarketingFooter() {
               <span className="text-sm font-medium tracking-tight">Pearl</span>
             </Link>
             <p className="mt-4 max-w-xs font-serif text-base leading-relaxed text-foreground/90 italic">
-              An AI assistant for self-employed professionals.
+              Pearl is the AI assistant for self-employed professionals.
             </p>
           </div>
 

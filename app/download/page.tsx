@@ -5,8 +5,9 @@ import { getGithubStars } from "@/lib/github-stars";
 import { getInitialSetupStatus } from "@/lib/setup";
 
 export const metadata: Metadata = {
-  title: "Download — Pearl",
-  description: "Use Pearl on the web and on iOS. Self-host from GitHub.",
+  title: "Download",
+  description:
+    "Use Pearl, the AI assistant for self-employed professionals, on the web and on iPhone. The open-source project can also be self-hosted.",
 };
 
 export default function Page() {

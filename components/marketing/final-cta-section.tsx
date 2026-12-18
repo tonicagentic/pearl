@@ -12,8 +12,12 @@ export function FinalCtaSection({
     <MarketingSection id="get-started">
       <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
         <h2 className={marketingType.sectionTitle}>
-          Keep the work and the life in one place.
+          Keep the work moving.
         </h2>
+        <p className={`mt-4 ${marketingType.body}`}>
+          Pearl is the AI assistant for self-employed professionals. Pick up
+          where you left off, or hand Pearl the next step.
+        </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <Button
             className="rounded-full"

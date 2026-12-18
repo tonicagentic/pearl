@@ -8,26 +8,60 @@ import { MarketingContainer } from "@/components/marketing/section";
 import { marketingType } from "@/components/marketing/type";
 import { cn } from "@/lib/utils";
 
-const chatSpec: Spec = {
+const worldSpec: Spec = {
   root: "card",
   elements: {
     card: {
       type: "Card",
       props: { title: null, description: null },
-      children: ["table"] },
+      children: ["table"],
+    },
     table: {
       type: "Table",
       props: {
-        columns: ["Client", "Scope", "Status"],
+        columns: ["Client", "Open work", "Next"],
         rows: [
-          ["Northline Studio", "Brand refresh", "In progress"],
-          ["Harbor Co.", "Q2 retainer", "Invoiced"],
-          ["Mira Design", "Website rewrite", "Discovery"] ] },
-      children: [] } } };
+          ["Northline Studio", "Brand refresh", "Thursday review"],
+          ["Harbor Co.", "Invoice question", "Draft reply"],
+          ["Mira Design", "Website rewrite", "Discovery"],
+        ],
+      },
+      children: [],
+    },
+  },
+};
+
+const SPECIALISTS = [
+  {
+    name: "Updates",
+    prompt: "Catch me up on today",
+  },
+  {
+    name: "Mail",
+    prompt: "Triage my inbox and draft the replies",
+  },
+  {
+    name: "Researcher",
+    prompt: "Research this decision and cite the sources",
+  },
+  {
+    name: "List Builder",
+    prompt: "Build a prospect list for this offer",
+  },
+  {
+    name: "Designer",
+    prompt: "Design the launch assets",
+  },
+  {
+    name: "Coder",
+    prompt: "Fix this issue and open a draft pull request",
+  },
+] as const;
 
 function BandVisual({
   children,
-  className }: {
+  className,
+}: {
   readonly children: ReactNode;
   readonly className?: string;
 }) {
@@ -44,7 +78,34 @@ function BandVisual({
   );
 }
 
-function ChatVisual() {
+function AttentionVisual() {
+  const rows = [
+    { source: "Mail", detail: "Harbor still needs an answer" },
+    { source: "Calendar", detail: "Northline review at 2:00" },
+    { source: "Tasks", detail: "Logo options are due Thursday" },
+    { source: "Finances", detail: "Estimated tax set-aside is short" },
+  ] as const;
+
+  return (
+    <BandVisual>
+      <div className="mx-auto w-full max-w-sm rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <p className="text-[11px] tracking-wide text-muted-foreground">
+          What needs you today
+        </p>
+        <ul className="mt-3 flex flex-col gap-3">
+          {rows.map((row) => (
+            <li className="min-w-0" key={row.source}>
+              <p className="text-xs text-muted-foreground">{row.source}</p>
+              <p className="text-sm leading-snug text-foreground">{row.detail}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </BandVisual>
+  );
+}
+
+function WorldVisual() {
   return (
     <BandVisual>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
@@ -59,10 +120,10 @@ function ChatVisual() {
           </div>
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <p className="rounded-2xl bg-card px-3.5 py-2.5 text-sm leading-5 text-foreground shadow-sm">
-              Using your lingo — deliverables, retainer hours, and the open
-              threads.
+              Thursday’s review, the open logo task, and the last decision in
+              the project chat.
             </p>
-            <MarketingJsonCard spec={chatSpec} />
+            <MarketingJsonCard spec={worldSpec} />
           </div>
         </div>
       </div>
@@ -70,27 +131,54 @@ function ChatVisual() {
   );
 }
 
-function ProjectsVisual() {
-  const actions = [
-    { verb: "Goal", rest: "Hit $12k months by June" },
-    { verb: "Project", rest: "Northline brand refresh" },
-    { verb: "Task", rest: "Send revised logo options" },
-    { verb: "Project", rest: "Personal taxes Q1" },
-    { verb: "Task", rest: "Book dentist · Thu" } ] as const;
+function JobVisual() {
+  return (
+    <BandVisual>
+      <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
+        <p className="rounded-2xl bg-foreground px-3.5 py-2.5 text-sm leading-5 text-background">
+          Open a draft pull request for the landing rewrite, then wait for me.
+        </p>
+        <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium text-foreground">Coder job</p>
+            <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
+              Needs you
+            </span>
+          </div>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+            Draft PR #48 is ready. The preview is live. Merging waits for your
+            approval.
+          </p>
+        </div>
+        <p className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground shadow-sm">
+          Same thread on iPhone and the web
+        </p>
+      </div>
+    </BandVisual>
+  );
+}
+
+function PracticeVisual() {
+  const rows = [
+    { kind: "Project", detail: "Northline brand refresh" },
+    { kind: "Task", detail: "Send revised logo options" },
+    { kind: "Responsibility", detail: "Quarterly taxes · due Friday" },
+    { kind: "Responsibility", detail: "Client check-in · last done in March" },
+  ] as const;
 
   return (
     <BandVisual>
       <ul className="mx-auto flex w-full max-w-sm flex-col gap-2.5">
-        {actions.map((action) => (
+        {rows.map((row) => (
           <li
             className="flex items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
-            key={action.verb + action.rest}
+            key={row.kind + row.detail}
           >
             <span className="inline-flex shrink-0 rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium text-foreground">
-              {action.verb}
+              {row.kind}
             </span>
             <span className="min-w-0 text-sm leading-snug text-muted-foreground">
-              {action.rest}
+              {row.detail}
             </span>
           </li>
         ))}
@@ -99,136 +187,24 @@ function ProjectsVisual() {
   );
 }
 
-function FinancesVisual() {
+function SpecialistsVisual() {
   return (
     <BandVisual>
-      <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
-        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-          <p className="text-[11px] tracking-wide text-muted-foreground">
-            This month
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <div>
-              <p className="text-xs text-muted-foreground">Income</p>
-              <p className="mt-0.5 text-lg font-medium tracking-tight text-foreground">
-                $8,420
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Spend</p>
-              <p className="mt-0.5 text-lg font-medium tracking-tight text-foreground">
-                $2,180
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 border-t border-border pt-3">
-            <p className="text-xs text-muted-foreground">Estimated tax set aside</p>
-            <p className="mt-0.5 text-sm font-medium text-foreground">
-              $2,105 · 1099 income
-            </p>
-          </div>
-        </div>
-        <ul className="flex flex-col gap-2">
-          {[
-            { label: "Client deposit · Harbor Co.", amount: "+$2,400" },
-            { label: "Adobe Creative Cloud", amount: "−$59.99" },
-            { label: "Mercury business checking", amount: "Synced" } ].map((row) => (
-            <li
-              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-sm shadow-sm"
-              key={row.label}
-            >
-              <span className="min-w-0 truncate text-muted-foreground">
-                {row.label}
-              </span>
-              <span className="shrink-0 font-medium text-foreground">
-                {row.amount}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </BandVisual>
-  );
-}
-
-function AutomationsVisual() {
-  const windows = [
-    {
-      title: "Competitors",
-      body: "Northline peer launched a pricing page rewrite…" },
-    {
-      title: "Inbox",
-      body: "3 client threads need a reply this morning…" },
-    {
-      title: "Signals",
-      body: "Industry newsletter flagged a grant deadline…" } ] as const;
-
-  return (
-    <BandVisual>
-      <div className="relative mx-auto flex min-h-[280px] w-full max-w-md items-center justify-center">
-        {windows.map((window, index) => (
-          <div
-            className={cn(
-              "absolute w-[88%] overflow-hidden rounded-xl border border-border bg-card shadow-sm",
-              index === 0 && "z-30 translate-y-0",
-              index === 1 && "z-20 translate-x-3 translate-y-6 opacity-95",
-              index === 2 && "z-10 -translate-x-2 translate-y-12 opacity-80",
-            )}
-            key={window.title}
-            style={{ top: `${index * 18}%` }}
+      <ul className="mx-auto grid w-full max-w-lg gap-2.5 sm:grid-cols-2">
+        {SPECIALISTS.map((specialist) => (
+          <li
+            className="rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
+            key={specialist.name}
           >
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-              <span className="size-2 rounded-full bg-muted-foreground/25" />
-              <span className="size-2 rounded-full bg-muted-foreground/25" />
-              <span className="size-2 rounded-full bg-muted-foreground/25" />
-              <span className="ml-1 text-[11px] text-muted-foreground">
-                {window.title}
-              </span>
-            </div>
-            <p className="px-3 py-3 text-xs leading-relaxed text-foreground">
-              {window.body}
+            <p className="text-xs font-medium text-foreground">
+              {specialist.name}
             </p>
-          </div>
+            <p className="mt-1 text-sm leading-snug text-muted-foreground">
+              {specialist.prompt}
+            </p>
+          </li>
         ))}
-      </div>
-    </BandVisual>
-  );
-}
-
-function CreateVisual() {
-  return (
-    <BandVisual>
-      <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-        <div className="flex justify-end">
-          <p className="max-w-[85%] rounded-2xl bg-foreground px-3.5 py-2.5 text-sm leading-5 text-background">
-            Draft a hero image and open a PR for the landing rewrite.
-          </p>
-        </div>
-        <div className="flex items-start gap-2.5">
-          <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-            <PearlIcon className="size-3.5 text-foreground" />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-              <div
-                aria-hidden
-                className="h-24 bg-[linear-gradient(135deg,oklch(0.78_0.08_70),oklch(0.62_0.12_40),oklch(0.45_0.06_250))]"
-              />
-              <p className="px-3.5 py-2.5 text-xs text-muted-foreground">
-                Image ready in chat
-              </p>
-            </div>
-            <div className="rounded-2xl border border-border bg-card px-3.5 py-3 shadow-sm">
-              <p className="text-xs font-medium text-foreground">
-                PR #48 · landing-copy-reposition
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Cloud computer · waiting to merge · Vercel preview live
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+      </ul>
     </BandVisual>
   );
 }
@@ -237,7 +213,8 @@ function CapabilityBand({
   title,
   body,
   visual,
-  copyFirst }: {
+  copyFirst,
+}: {
   readonly title: string;
   readonly body: ReactNode;
   readonly visual: ReactNode;
@@ -246,12 +223,10 @@ function CapabilityBand({
   return (
     <div className="grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
       <div className={cn(copyFirst ? "lg:order-1" : "lg:order-2")}>
-        <h2 className={marketingType.sectionTitle}>{title}</h2>
+        <h3 className={marketingType.sectionTitle}>{title}</h3>
         <div className={`mt-4 space-y-4 ${marketingType.body}`}>{body}</div>
       </div>
-      <div className={cn(copyFirst ? "lg:order-2" : "lg:order-1")}>
-        {visual}
-      </div>
+      <div className={cn(copyFirst ? "lg:order-2" : "lg:order-1")}>{visual}</div>
     </div>
   );
 }
@@ -260,71 +235,81 @@ export function CapabilityBands() {
   return (
     <section className="py-16 sm:py-24" id="capabilities">
       <MarketingContainer className="flex flex-col gap-20 sm:gap-28">
+        <div className="mx-auto max-w-3xl text-center">
+          <h2 className={marketingType.sectionTitle}>
+            Too much of your work lives in your head.
+          </h2>
+          <p className={`mt-4 ${marketingType.body}`}>
+            The email is in one app. The decision is buried in a chat. The
+            deadline is on a calendar. The context is in a document. You are
+            the only thing holding it together.
+          </p>
+        </div>
+
         <CapabilityBand
           body={
             <p>
-              Chat is a place for reliable answers and conversation tailored to
-              you. Pearl learns your lingo and builds a model of your world as
-              you use it, so its reasoning and analysis stay grounded in your
-              context.
+              Ask what needs you today. Pearl pulls a short brief from the
+              mail, calendar, tasks, and finances you have connected, so the
+              morning does not start in five different tabs.
             </p>
           }
           copyFirst
-          title="Chat that knows your world"
-          visual={<ChatVisual />}
+          title="Know what needs attention today"
+          visual={<AttentionVisual />}
         />
 
         <CapabilityBand
           body={
             <p>
-              Goals, projects, and tasks live in the Pearl app, so you always
-              have up-to-date context about work and life — without the overkill
-              of most project management tools.
+              Pearl keeps the project, the last conversation, the open task,
+              and the preferences you saved. Ask about a client and the answer
+              starts from that context.
             </p>
           }
           copyFirst={false}
-          title="Goals, projects, and tasks"
-          visual={<ProjectsVisual />}
+          title="Stop re-explaining your world"
+          visual={<WorldVisual />}
         />
 
         <CapabilityBand
           body={
             <p>
-              Connect your bank feeds and use Pearl as the books for a small
-              practice. Track spend and income, plan estimated tax, and work in
-              an interface shaped for 1099 income.
+              Start a Job for research, a deliverable, or a code change. Pearl
+              keeps working, notifies you when a decision is needed, and the
+              same thread is waiting on the web and on iPhone.
             </p>
           }
           copyFirst
-          title="Finances for a small practice"
-          visual={<FinancesVisual />}
+          title="Hand off work that keeps going"
+          visual={<JobVisual />}
         />
 
         <CapabilityBand
           body={
             <p>
-              Set up automations to watch competitors, industry signals, the
-              news, X, and your inbox — so the important things surface without
-              you refreshing every tab.
+              A project holds the goal, tasks, notes, files, and chats that
+              belong to it. Responsibilities bring recurring work back when it
+              is due, with a note from the last time you handled it.
             </p>
           }
           copyFirst={false}
-          title="Automations that keep watch"
-          visual={<AutomationsVisual />}
+          title="Keep projects and responsibilities moving"
+          visual={<PracticeVisual />}
         />
 
         <CapabilityBand
           body={
             <p>
-              Create easier with image generation in chat, and a coder that can
-              open and merge GitHub pull requests from a cloud computer. Manage
-              Vercel deployments, Neon databases, and Expo apps from the same
-              thread.
+              Open the specialist that fits the job: inbox triage, a sourced
+              brief, a prospect list, launch assets, a draft pull request, or
+              a catch-up across your day. Each one works from the context Pearl
+              already has.
             </p>
           }
           copyFirst
-          title="Create, ship, and manage"
-          visual={<CreateVisual />}
+          title="Use a specialist for the work in front of you"
+          visual={<SpecialistsVisual />}
         />
       </MarketingContainer>
     </section>

@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Pearl — an AI assistant for self-employed professionals",
+  title: "About",
   description:
-    "Pearl is an AI assistant for self-employed professionals — chat, projects, finances, and email triage. Connect your own Gmail and other accounts; your data stays under your account.",
+    "Pearl is the AI assistant for self-employed professionals: chat, durable Jobs, projects, email, connected services, and finances on the web and iPhone.",
 };
 
 /**
@@ -18,14 +18,14 @@ export default function AboutPage() {
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">Pearl by Tonic Agentic</p>
         <h1 className="text-3xl font-semibold tracking-tight">
-          An AI assistant for self-employed professionals
+          Pearl is the AI assistant for self-employed professionals.
         </h1>
         <p className="text-base leading-7 text-muted-foreground">
           Pearl helps independent professionals think, research, write, keep
-          projects current, and manage email. It runs as your own assistant on
-          the web and on mobile. You sign in with your own account and
-          optionally connect services such as Gmail so Pearl can search, draft,
-          send, and organize mail on your behalf.
+          projects and responsibilities current, build products, manage email,
+          and understand their finances. It runs on the web and on iPhone.
+          Durable Jobs continue on Pearl’s server and return when they have a
+          result or need approval.
         </p>
       </div>
 
@@ -33,15 +33,20 @@ export default function AboutPage() {
         <h2 className="text-lg font-medium tracking-tight">What Pearl does</h2>
         <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
           <li>
-            Chat for research, writing, planning, and day-to-day decisions.
+            Chat with controllable memory for research, writing, planning, and
+            day-to-day decisions.
           </li>
           <li>
             Connect your Gmail to triage inbox threads, draft replies, send
             messages you approve, and apply labels or archive in bulk.
           </li>
           <li>
-            Use other optional connections (Calendar, Drive, GitHub, and more)
-            when you authorize them from Settings.
+            Keep goals, projects, tasks, files, wiki documentation,
+            responsibilities, and scheduled work together.
+          </li>
+          <li>
+            Use optional connections such as Calendar, Drive, GitHub, Vercel,
+            Expo, Neon, Figma, and Plaid when you authorize them.
           </li>
         </ul>
       </section>

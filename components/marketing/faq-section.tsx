@@ -12,12 +12,27 @@ const FAQS = [
   {
     question: "Who is Pearl for?",
     answer:
-      "Self-employed professionals — freelancers, consultants, solo founders, and anyone balancing client work with the rest of life. Pearl was built by someone who’s self-employed, for people with the same kind of independence.",
+      "Pearl is the AI assistant for self-employed professionals: freelancers, consultants, solo founders, and anyone balancing client work with the rest of life. It keeps the context of that practice and helps carry the work forward.",
+  },
+  {
+    question: "Do I have to replace the tools I already use?",
+    answer:
+      "No. Connect the accounts you want Pearl to understand, such as Gmail, calendar, GitHub, or your bank. Pearl works from that context, and you can keep using the tools themselves.",
+  },
+  {
+    question: "Will Pearl act on my accounts without asking?",
+    answer:
+      "Pearl can read connected context and keep everyday notes, tasks, and drafts current. Sending mail, changing inbox state, shipping code, deploying, and other consequential actions wait for your approval. You can review what happened in Activity.",
+  },
+  {
+    question: "Does Pearl keep working when I leave the app?",
+    answer:
+      "Durable Jobs run on Pearl’s server, not in the background on your phone. You can leave the iOS app, receive a notification when a Job needs you, and return to the same thread to inspect the work or approve the next action.",
   },
   {
     question: "Can I self-host Pearl?",
     answer:
-      "Yes. Pearl is open source under Apache-2.0. Clone the repo, configure your environment, and run it on your own machine or deployment.",
+      "Yes. Pearl is open source under Apache-2.0. Clone the project, configure your environment and model routing, and run it on your own infrastructure. The hosted App Store build connects to hosted Pearl.",
   },
   {
     question: "What happens when I connect Gmail?",
@@ -25,14 +40,19 @@ const FAQS = [
       "Pearl only uses the Gmail scopes needed to read mail, create drafts, send messages you approve, and apply labels or archive. Mail is not sold or used for advertising. You can disconnect Gmail or delete your account from Settings.",
   },
   {
-    question: "Which models does Pearl use?",
+    question: "Can I choose which AI model Pearl uses?",
     answer:
-      "Pearl routes work through the Vercel AI Gateway. You can choose models such as Auto, Sol, and Astra depending on the task. Image generation uses Grok Imagine where available.",
+      "Hosted Pearl offers a supported model picker and routes work through the Vercel AI Gateway. If you self-host Pearl, you can configure the gateway and providers available to your deployment.",
+  },
+  {
+    question: "Does Pearl replace an accountant or financial advisor?",
+    answer:
+      "No. Pearl can help organize transactions, reconcile accounts, estimate what to set aside, and track tax deadlines. Those outputs can be wrong and do not replace a qualified financial or tax professional.",
   },
   {
     question: "What does Get started do?",
     answer:
-      "Get started opens sign-in. After you sign in, the same URL loads the Pearl app so you can start a conversation, connect accounts, and create agents.",
+      "Get started opens sign-in. After you sign in, the same URL loads Pearl so you can start a conversation, connect accounts, and open a specialist or durable Job.",
   },
 ] as const;
 

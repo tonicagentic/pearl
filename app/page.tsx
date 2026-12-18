@@ -7,12 +7,14 @@ import { getGithubStars } from "@/lib/github-stars";
 import { getServerViewer } from "@/lib/session";
 import { getInitialSetupStatus } from "@/lib/setup";
 
-const HOME_TITLE = "Pearl — an AI assistant for self-employed professionals";
+const HOME_TITLE = "Keep work moving without holding it all in your head";
 const HOME_DESCRIPTION =
-  "Pearl is an AI assistant for self-employed professionals — chat grounded in your world, goals and projects in one place, and books for a small practice.";
+  "Pearl is the AI assistant for self-employed professionals. It keeps track of what you decided, what is still open, and what needs your attention so you can keep moving without starting over.";
 
 export const metadata: Metadata = {
-  title: HOME_TITLE,
+  title: {
+    absolute: `${HOME_TITLE} · Pearl`,
+  },
   description: HOME_DESCRIPTION,
 };
 

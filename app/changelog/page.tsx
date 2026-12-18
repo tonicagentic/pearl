@@ -1,58 +1,89 @@
 import type { Metadata } from "next";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Suspense } from "react";
+import { ChangelogPage } from "@/components/marketing/changelog-page";
+import {
+  changelogId,
+  type ChangelogRelease,
+} from "@/lib/changelog";
+import { getGithubStars } from "@/lib/github-stars";
+import { getInitialSetupStatus } from "@/lib/setup";
 
 export const metadata: Metadata = {
-  title: "Pearl changelog",
-  description: "What changed in Pearl.",
+  title: "Changelog",
+  description:
+    "New capabilities, product changes, and fixes across Pearl on the web and iPhone.",
 };
 
-type Section = {
-  readonly heading: string;
-  readonly body: readonly string[];
-};
-
-function loadSections(): readonly Section[] {
+function loadReleases(): readonly ChangelogRelease[] {
   const raw = readFileSync(join(process.cwd(), "CHANGELOG.md"), "utf8");
   return raw
     .split(/\n(?=## )/)
     .slice(1)
     .map((block) => {
-      const [headingLine, ...rest] = block.trim().split("\n");
+      const [headingLine, ...lines] = block.trim().split("\n");
+      const heading = (headingLine ?? "").replace(/^##\s+/, "");
+      const categories: { heading: string; items: string[] }[] = [];
+      let current: { heading: string; items: string[] } | undefined;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || /^\[[^\]]+\]:/.test(line)) continue;
+
+        if (line.startsWith("### ")) {
+          current = { heading: line.replace(/^###\s+/, ""), items: [] };
+          categories.push(current);
+          continue;
+        }
+
+        if (line.startsWith("- ")) {
+          current?.items.push(line.replace(/^-\s+/, ""));
+          continue;
+        }
+
+        if (current?.items.length) {
+          const lastIndex = current.items.length - 1;
+          current.items[lastIndex] = `${current.items[lastIndex]} ${line}`;
+        }
+      }
+
       return {
-        heading: (headingLine ?? "").replace(/^##\s+/, ""),
-        body: rest.filter((line) => line.trim().length > 0),
+        heading,
+        id: changelogId(heading),
+        categories: categories.filter((category) => category.items.length > 0),
       };
     })
-    .filter((section) => section.heading !== "Unreleased");
+    .filter((release) => release.heading !== "Unreleased");
 }
 
-export default function ChangelogPage() {
-  const sections = loadSections();
+export default function Page() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col gap-8 px-6 py-16">
-      <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">Pearl by Tonic Agentic</p>
-        <h1 className="text-3xl font-semibold tracking-tight">What's new</h1>
-      </div>
-      <div className="space-y-8 text-sm leading-6 text-muted-foreground">
-        {sections.map((section) => (
-          <section key={section.heading} className="space-y-3">
-            <h2 className="text-base font-medium text-foreground">{section.heading}</h2>
-            {section.body.map((line, index) => {
-              const text = line.replace(/^- /, "").replace(/^### /, "");
-              if (line.startsWith("### ")) {
-                return (
-                  <h3 key={`${section.heading}-${index}`} className="text-sm font-medium text-foreground">
-                    {text}
-                  </h3>
-                );
-              }
-              return <p key={`${section.heading}-${index}`}>{text}</p>;
-            })}
-          </section>
-        ))}
-      </div>
-    </main>
+    <Suspense fallback={<ChangelogFallback />}>
+      <ResolvedChangelog />
+    </Suspense>
+  );
+}
+
+async function ResolvedChangelog() {
+  const setupStatus = getInitialSetupStatus();
+  const githubStars = await getGithubStars();
+  return (
+    <ChangelogPage
+      authMode={setupStatus.authMode}
+      githubStars={githubStars}
+      releases={loadReleases()}
+    />
+  );
+}
+
+function ChangelogFallback() {
+  const setupStatus = getInitialSetupStatus();
+  return (
+    <ChangelogPage
+      authMode={setupStatus.authMode}
+      githubStars={null}
+      releases={loadReleases()}
+    />
   );
 }

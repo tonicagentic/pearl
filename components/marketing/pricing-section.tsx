@@ -35,9 +35,8 @@ export function PricingSection({
         <div className="mx-auto max-w-2xl text-center">
           <TitleTag className={marketingType.sectionTitle}>Pricing</TitleTag>
           <p className={`mt-4 ${marketingType.body}`}>
-            Built for self-employed professionals. Open source under Apache-2.0 —
-            run Pearl yourself with your own models, or start hosted and move
-            anytime.
+            Built for a practice you run yourself. Open source under Apache-2.0:
+            run Pearl with your own models, or start hosted and move anytime.
           </p>
         </div>
 

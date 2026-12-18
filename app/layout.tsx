@@ -11,7 +11,7 @@ import "./globals.css";
 
 const title = "Pearl";
 const description =
-  "Your personal workspace for thinking, research, writing, projects, and life admin.";
+  "Pearl is the AI assistant for self-employed professionals. Keep decisions, open work, and the next step moving across the web and iPhone.";
 
 function resolveMetadataBase() {
   const configuredUrl =

@@ -13,14 +13,14 @@ const ROWS = [
   {
     id: "web",
     title: "Web",
-    body: "Pearl in the browser — chat, projects, finances, connections, and agents.",
+    body: "Chat, durable Jobs, projects, files, connections, specialists, and finances in the browser.",
     icon: GlobeIcon,
     cta: "Open",
   },
   {
     id: "ios",
     title: "iOS",
-    body: "The Expo app ships in the repo. Hosted get started today; App Store link when it is live.",
+    body: "Start and revisit Jobs, approve actions, open files, and keep up with projects, responsibilities, email, and finances from iPhone.",
     icon: SmartphoneIcon,
     cta: "Get started",
   },
@@ -56,8 +56,8 @@ function DownloadPageContent({
       <div className="mx-auto max-w-2xl">
         <h1 className={marketingType.sectionTitle}>Download</h1>
         <p className={`mt-4 ${marketingType.body}`}>
-          The same AI assistant for self-employed professionals — on the web
-          and on iOS.
+          Pearl is the AI assistant for self-employed professionals—on the web
+          and on iPhone.
         </p>
 
         <ul className="mt-12">
@@ -91,7 +91,7 @@ function DownloadPageContent({
         </ul>
 
         <p className={`mt-8 ${marketingType.caption}`}>
-          Prefer to run it yourself?{" "}
+          Prefer to run Pearl on your own infrastructure?{" "}
           <a
             className="underline underline-offset-4 transition-colors hover:text-foreground"
             href={GITHUB_URL}

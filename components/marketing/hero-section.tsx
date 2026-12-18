@@ -1,13 +1,21 @@
 "use client";
 
 import { motion } from "motion/react";
+import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
-import { HeroOrbitCards } from "@/components/marketing/hero-orbit";
+import { ChatCardOrbit } from "@/components/marketing/chat-card-orbit";
 import { EASE, HeroWords } from "@/components/marketing/hero-word";
 import { MarketingContainer } from "@/components/marketing/section";
 import { marketingType } from "@/components/marketing/type";
 import { usePrefersReducedMotion } from "@/components/marketing/use-prefers-reduced-motion";
 import { Button } from "@/components/ui/button";
+import { LATEST_CHANGELOG_ITEM } from "@/lib/changelog";
+
+const HERO_HEADLINE = "Keep work moving without holding it all in your head.";
+const HERO_CATEGORY =
+  "Pearl is the AI assistant for self-employed professionals.";
+const HERO_PROMISE =
+  "It keeps track of what you decided, what’s still open, and what needs your attention, so you can pick up where you left off and hand Pearl the next step without starting over.";
 
 const blurHidden = {
   opacity: 0,
@@ -37,26 +45,25 @@ export function HeroSection({
         copy={
           <div className="flex flex-col items-center">
             <p className="mb-4 opacity-0">
-              <HeroBetaBadge />
+              <HeroChangelogBadge />
             </p>
             <h1 className={marketingType.display} style={{ perspective: 1200 }}>
-              <span className="inline-block opacity-0">
-                Keep work and life in one place.
-              </span>
+              <span className="inline-block opacity-0">{HERO_HEADLINE}</span>
             </h1>
             <p
               className={`mt-4 max-w-xl opacity-0 sm:mt-5 sm:max-w-2xl ${marketingType.body}`}
             >
-              Pearl is an AI assistant for self-employed professionals. It
-              learns your world — chat, projects, finances, and the rest — so
-              less stays stuck in your head or scattered across tools.
+              <span className="block font-medium text-foreground">
+                {HERO_CATEGORY}
+              </span>
+              <span className="mt-2 block">{HERO_PROMISE}</span>
             </p>
-            <div className="mt-6 flex items-center justify-center gap-2 opacity-0 sm:mt-7 md:gap-3">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2 opacity-0 sm:mt-7 md:gap-3">
               <HeroActions onGetStarted={onGetStarted} />
             </div>
           </div>
         }
-        orbit={<HeroOrbitCards animate={false} reduceMotion />}
+        orbit={<ChatCardOrbit animate={false} reduceMotion />}
       />
     );
   }
@@ -73,11 +80,11 @@ export function HeroSection({
               reduceMotion ? { duration: 0 } : { duration: 0.8, ease: EASE }
             }
           >
-            <HeroBetaBadge />
+            <HeroChangelogBadge />
           </motion.p>
 
           <h1 className={marketingType.display} style={{ perspective: 1200 }}>
-            <HeroWords>Keep work and life in one place.</HeroWords>
+            <HeroWords>{HERO_HEADLINE}</HeroWords>
           </h1>
 
           <motion.p
@@ -88,14 +95,15 @@ export function HeroSection({
               reduceMotion ? { duration: 0 } : { duration: 1.1, ease: EASE }
             }
           >
-            Pearl is an AI assistant for self-employed professionals. It learns
-            your world — chat, projects, finances, and the rest — so less stays
-            stuck in your head or scattered across tools.
+            <span className="block font-medium text-foreground">
+              {HERO_CATEGORY}
+            </span>
+            <span className="mt-2 block">{HERO_PROMISE}</span>
           </motion.p>
 
           <motion.div
             animate={blurVisible}
-            className="mt-6 flex items-center justify-center gap-2 sm:mt-7 md:gap-3"
+            className="mt-6 flex flex-wrap items-center justify-center gap-2 sm:mt-7 md:gap-3"
             initial={reduceMotion ? false : blurHidden}
             transition={
               reduceMotion
@@ -107,7 +115,7 @@ export function HeroSection({
           </motion.div>
         </div>
       }
-      orbit={<HeroOrbitCards animate reduceMotion={reduceMotion} />}
+      orbit={<ChatCardOrbit animate reduceMotion={reduceMotion} />}
     />
   );
 }
@@ -136,11 +144,15 @@ function HeroStage({
   );
 }
 
-function HeroBetaBadge() {
+function HeroChangelogBadge() {
   return (
-    <span className="inline-flex items-center rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground">
-      Now in beta
-    </span>
+    <Link
+      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-3 py-1 text-xs font-medium tracking-wide text-muted-foreground transition-colors hover:text-foreground"
+      href={LATEST_CHANGELOG_ITEM.href}
+    >
+      <span>New: {LATEST_CHANGELOG_ITEM.title}</span>
+      <span aria-hidden>→</span>
+    </Link>
   );
 }
 
@@ -164,7 +176,7 @@ function HeroActions({ onGetStarted }: { readonly onGetStarted: () => void }) {
         type="button"
         variant="secondary"
       >
-        See what it does
+        See what Pearl can do
       </Button>
     </>
   );

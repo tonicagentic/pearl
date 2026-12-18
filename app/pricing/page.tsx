@@ -5,7 +5,7 @@ import { getGithubStars } from "@/lib/github-stars";
 import { getInitialSetupStatus } from "@/lib/setup";
 
 export const metadata: Metadata = {
-  title: "Pricing — Pearl",
+  title: "Pricing",
   description:
     "Self-host Pearl for free, or use hosted Pearl at $29.99/mo with $10 included usage.",
 };
