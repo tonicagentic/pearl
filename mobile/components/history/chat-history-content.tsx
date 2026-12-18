@@ -490,11 +490,16 @@ export function ChatHistoryListAndroid({
   const renderChatItem = useCallback(
     ({ item: chat }: { item: ChatListItem }) => {
       const open = () => {
-        void selectChat(chat.id, { switchToChatTab: !isJobListItem(chat) }).then(
-          (selected) => {
-            if (selected) onOpenChat(chat.id, chat);
+        void selectChat(chat.id, {
+          switchToChatTab: !isJobListItem(chat),
+          openAnchor: {
+            chatId: chat.id,
+            mode: chat.presence === "unread" ? "first-unread" : "latest",
+            lastReadAt: chat.lastReadAt ?? null,
           },
-        );
+        }).then((selected) => {
+          if (selected) onOpenChat(chat.id, chat);
+        });
       };
       if (isDrawer) {
         return (

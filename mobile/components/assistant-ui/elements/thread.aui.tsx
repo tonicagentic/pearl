@@ -68,6 +68,7 @@ import {
 import { type WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ConnectionState } from "@/components/assistant-ui/elements/connection-state";
 import { ConnectionCards } from "./connection-cards";
+import type { ChatOpenAnchor } from "@/src/chat/context-value";
 import { ErrorState } from "@/components/assistant-ui/elements/error-state";
 import { isAssistantFooterVisible } from "@/src/chat/chat-presentation";
 import {
@@ -83,6 +84,7 @@ import { isTaskNotification } from "@/src/message-projection";
 import type { ThreadFooterNotice } from "@/src/chat/thread-notice";
 import {
   createThreadFollow,
+  firstUnreadMessageId,
   followEndOffset,
   isLiveTrailingUserMessage,
   isTurnAnchorEligible,
@@ -190,6 +192,8 @@ export type ThreadProps = {
   autoFocus?: boolean | undefined;
   /** Reset bottom-follow when selecting a different conversation. */
   conversationId?: string | null | undefined;
+  /** One-shot opening position hint captured when the chat row was tapped. */
+  openAnchor?: ChatOpenAnchor | null | undefined;
   /** Remount only the input when entering a new chat, not on every render. */
   focusNewChatKey?: number | undefined;
   /**
@@ -511,6 +515,7 @@ export { WaitingActionCard } from "@/components/assistant-ui/elements/waiting-ac
 export const Thread: FC<ThreadProps> = ({
   autoFocus = true,
   conversationId,
+  openAnchor,
   focusNewChatKey = 0,
   chromeRevealed = true,
   contentPaddingTop,
@@ -592,6 +597,7 @@ export const Thread: FC<ThreadProps> = ({
   });
   const pendingAnchorScrollRef = useRef(false);
   const anchorFrameRef = useRef<number | null>(null);
+  const initialOpenPositionedRef = useRef<string | null | undefined>(undefined);
   // Track which message IDs arrived via thread hydration vs. live sends in this
   // session so historical bubbles never replay drop-in animations.
   const hydratedIdsRef = useRef<Set<string>>(new Set());
@@ -612,6 +618,7 @@ export const Thread: FC<ThreadProps> = ({
     if (!boundNewChatInPlace) {
       hydratedIdsRef.current = new Set();
       hydratedForConvRef.current = conversationId == null;
+      initialOpenPositionedRef.current = undefined;
     }
   }
   if (!hydratedForConvRef.current && messageCount > 0) {
@@ -691,6 +698,7 @@ export const Thread: FC<ThreadProps> = ({
       prev == null && conversationId != null && messageCount > 0;
     if (boundNewChatInPlace) return;
     pendingAnchorScrollRef.current = false;
+    initialOpenPositionedRef.current = undefined;
     setAnchoredUserIndex(null);
     anchoredTurnHeights.current = { user: 0, assistant: 0 };
     metricsRef.current = { ...metricsRef.current, contentHeight: 0, scrollY: 0 };
@@ -718,14 +726,14 @@ export const Thread: FC<ThreadProps> = ({
   useLayoutEffect(updateRunway, [updateRunway]);
 
   const jumpTo = useCallback(
-    (id: string) => {
+    (id: string, animated = animateScroll) => {
       const index = aui.thread
         .getState()
         .messages.findIndex((message) => message.id === id);
       if (index === -1) return;
       listRef.current?.scrollToIndex({
         index,
-        animated: animateScroll,
+        animated,
         viewPosition: 0,
       });
     },
@@ -805,6 +813,45 @@ export const Thread: FC<ThreadProps> = ({
     }
   }, [dockedJump, follow, store]);
 
+  const runInitialOpenPosition = useCallback(() => {
+    if (!conversationId || messageCount <= 0) return;
+    if (metricsRef.current.viewportHeight <= 0 || metricsRef.current.contentHeight <= 0) return;
+    if (initialOpenPositionedRef.current === conversationId) return;
+
+    const anchor =
+      openAnchor && openAnchor.chatId === conversationId
+        ? openAnchor
+        : { chatId: conversationId, mode: "latest" as const, lastReadAt: null };
+    const allMessages = aui.thread.getState().messages;
+
+    if (anchor.mode === "first-unread" && anchor.lastReadAt) {
+      const firstUnreadId = firstUnreadMessageId({
+        messages: allMessages,
+        lastReadAt: anchor.lastReadAt,
+        isHidden: isHiddenThreadMessage,
+      });
+      if (firstUnreadId) {
+        follow.detach();
+        clearTimeout(jumpRef.current?.timer);
+        jumpRef.current = { id: firstUnreadId, retried: false, timer: undefined };
+        jumpTo(firstUnreadId, false);
+        initialOpenPositionedRef.current = conversationId;
+        requestAnimationFrame(() => publishDescent());
+        return;
+      }
+    }
+
+    const { contentHeight, viewportHeight } = metricsRef.current;
+    const offset = followEndOffset({ contentHeight, viewportHeight, topInset });
+    follow.detach();
+    clearTimeout(jumpRef.current?.timer);
+    jumpRef.current = undefined;
+    metricsRef.current.scrollY = offset;
+    listRef.current?.scrollToOffset({ offset, animated: false });
+    store.publish({ nearBottom: true, descent: 1 });
+    initialOpenPositionedRef.current = conversationId;
+  }, [aui, conversationId, follow, jumpTo, listRef, messageCount, openAnchor, publishDescent, store, topInset]);
+
   useLayoutEffect(() => {
     const wasFollowing = follow.isFollowing();
     follow.setTurn(
@@ -853,6 +900,7 @@ export const Thread: FC<ThreadProps> = ({
         metricsRef.current.viewportHeight <= 0 ||
         anchorFrameRef.current !== null
       ) {
+        runInitialOpenPosition();
         return;
       }
       anchorFrameRef.current = requestAnimationFrame(() => {
@@ -864,9 +912,10 @@ export const Thread: FC<ThreadProps> = ({
           offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
           animated: animateScroll,
         });
+        runInitialOpenPosition();
       });
     },
-    [animateScroll, follow, listRef, publishDescent, topInset],
+    [animateScroll, follow, listRef, publishDescent, runInitialOpenPosition, topInset],
   );
 
   const onManualScrollStart = useCallback(() => {
@@ -890,9 +939,14 @@ export const Thread: FC<ThreadProps> = ({
         store.publish({ height, top: y });
       }
       publishDescent();
+      runInitialOpenPosition();
     },
-    [follow, publishDescent, store, updateRunway],
+    [follow, publishDescent, runInitialOpenPosition, store, updateRunway],
   );
+
+  useLayoutEffect(() => {
+    runInitialOpenPosition();
+  }, [runInitialOpenPosition]);
 
   const viewport = useMemo(
     () => ({
@@ -946,8 +1000,8 @@ export const Thread: FC<ThreadProps> = ({
         </View>
       </AuiIf>
       <AuiIf condition={(s) => s.thread.messages.length > 0 || !!notice}>
-        {history?.isLoadingMore && <HistoryEdge />}
         <View className="relative flex-1">
+          {history?.isLoadingMore ? <HistoryEdge overlay /> : null}
           <ThreadPrimitive.MessagesFlatList
             // Viewability props cannot change once a FlatList is mounted.
             key={Rail ? "tracked" : "plain"}
@@ -1364,12 +1418,18 @@ const SpokenActionBar: FC = () => (
 // The edge sits above the list rather than inside it as a header: the list
 // keeps its first visible row anchored, so a header inserted above that row
 // would land outside the viewport instead of pushing into it.
-const HistoryEdge: FC = () => {
+const HistoryEdge: FC<{ overlay?: boolean }> = ({ overlay = false }) => {
   useAnnounce("Loading earlier messages");
 
   return (
     <View
-      className="aui-thread-history-edge items-center pb-4"
+      pointerEvents="none"
+      className={cn(
+        "aui-thread-history-edge items-center",
+        overlay
+          ? "absolute inset-x-0 top-0 z-10 pb-2 pt-1"
+          : "pb-4",
+      )}
       accessibilityLiveRegion={webLiveRegion}
     >
       <ShimmerLabel variant="secondary" tone="muted">

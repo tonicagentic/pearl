@@ -21,6 +21,7 @@ export type ChatListItem = {
   readonly id: string;
   readonly title: string;
   readonly updatedAt: string;
+  readonly lastReadAt?: string | null;
   readonly projectId?: string | null;
   readonly remoteAgentId?: string | null;
   readonly builtinSpecialistKey?: string | null;
@@ -35,6 +36,7 @@ export type ChatSearchHit = {
   readonly id: string;
   readonly title: string;
   readonly updatedAt: string;
+  readonly lastReadAt?: string | null;
   readonly projectId: string | null;
   readonly waitingForInput: boolean;
   readonly presence: ChatPresence;
@@ -56,6 +58,7 @@ export type CustomAgentRef = {
 export type ActiveChat = import("./transcript").TranscriptSeed & {
   readonly events: readonly SessionStreamEvent[];
   readonly id: string;
+  readonly lastReadAt?: string | null;
   readonly pendingUserMessage: string | null;
   readonly projectId: string | null;
   readonly remoteAgentId: string | null;

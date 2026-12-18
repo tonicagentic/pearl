@@ -39,6 +39,12 @@ export type ChatListContextValue = {
   ) => Promise<void>;
 };
 
+export type ChatOpenAnchor = {
+  readonly chatId: string;
+  readonly mode: "latest" | "first-unread";
+  readonly lastReadAt: string | null;
+};
+
 export type ActiveChatContextValue = {
   /** The active eve store (one React-mounted store; others may be LRU-retained). */
   readonly store: SessionStore;
@@ -55,6 +61,8 @@ export type ActiveChatContextValue = {
   /** Synchronous active custom-agent ref (after `selectChat`). */
   readonly getActiveCustomAgent: () => CustomAgentRef | null;
   readonly activeChatId: string | null;
+  /** One-shot open-position hint for the current active chat thread. */
+  readonly openAnchor: ChatOpenAnchor | null;
   /** Project linked to the active chat (Plan mode / project chats). */
   readonly activeProjectId: string | null;
   readonly setActiveProjectId: (projectId: string | null) => void;
@@ -79,7 +87,10 @@ export type ActiveChatContextValue = {
   /** Open a stored chat (replays its events, attaches its session). */
   readonly selectChat: (
     chatId: string,
-    options?: { readonly switchToChatTab?: boolean },
+    options?: {
+      readonly switchToChatTab?: boolean;
+      readonly openAnchor?: ChatOpenAnchor;
+    },
   ) => Promise<boolean>;
   readonly selectionError: string | null;
   readonly persistenceError: string | null;

@@ -76,9 +76,10 @@ export function ChatScreen({
   });
   const headerHeight = useStableHeaderHeight();
   // Home is full-bleed under Liquid Glass — pass the stable nav height so
-  // the list rests below the compose / … buttons from frame 1. Pushed /chat
-  // keeps Thread's default because ScreenChrome already pads the body.
-  const embeddedContentPaddingTop = embedded ? headerHeight + 16 : undefined;
+  // the list rests below the compose / ... buttons from frame 1. Pushed /chat
+  // already gets nav padding from ScreenChrome, so pass only a small visual
+  // gap and avoid doubling the header inset inside Thread.
+  const threadContentPaddingTop = embedded ? headerHeight + 16 : 16;
   const { isAnonymous } = useAuth();
   const gate = usePaidActionGate();
   const { refresh: refreshGuestGate } = gate;
@@ -88,6 +89,7 @@ export function ChatScreen({
     store,
     getActiveStore,
     activeChatId,
+    openAnchor,
     activeTitle,
     activeProjectId,
     setActiveProjectId,
@@ -530,7 +532,8 @@ export function ChatScreen({
       runtime={runtime}
       chromeRevealed={chromeRevealed}
       activeChatId={activeChatId}
-      embeddedContentPaddingTop={embeddedContentPaddingTop}
+      openAnchor={openAnchor}
+      threadContentPaddingTop={threadContentPaddingTop}
       newChatEntry={newChatEntry}
       history={threadHistory}
       notice={baseNotice}

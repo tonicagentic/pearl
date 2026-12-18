@@ -29,6 +29,7 @@ import { ComposerBillingNotice } from "@/components/chat/composer-billing-notice
 import { ChatActionContext, type PaidActionGate } from "@/src/chat/paid-action";
 import { OfflineBanner } from "@/components/shell/offline-banner";
 import { EveEventsProvider } from "@/src/chat/eve-events";
+import type { ChatOpenAnchor } from "@/src/chat/context-value";
 import {
   ConversationProvider,
   agentForCall,
@@ -56,7 +57,8 @@ export type ChatScreenBodyProps = {
   >["runtime"];
   readonly chromeRevealed: boolean;
   readonly activeChatId: string | null;
-  readonly embeddedContentPaddingTop?: number;
+  readonly openAnchor: ChatOpenAnchor | null;
+  readonly threadContentPaddingTop?: number;
   readonly newChatEntry: number;
   readonly history?: ThreadHistory | undefined;
   readonly notice: React.ComponentProps<typeof Thread>["notice"];
@@ -103,7 +105,8 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
     runtime,
     chromeRevealed,
     activeChatId,
-    embeddedContentPaddingTop,
+    openAnchor,
+    threadContentPaddingTop,
     newChatEntry,
     history,
     notice,
@@ -139,12 +142,13 @@ export function ChatScreenBody(props: ChatScreenBodyProps) {
                   <EveAuthorization />
                   {gate.block !== "offline" && <OfflineBanner />}
                   {savedTranscript ? (
-                    <SavedTranscript top={embeddedContentPaddingTop} />
+                    <SavedTranscript top={threadContentPaddingTop} />
                   ) : <Thread
                     autoFocus={false}
                     chromeRevealed={chromeRevealed}
                     conversationId={activeChatId}
-                    contentPaddingTop={embeddedContentPaddingTop}
+                    openAnchor={openAnchor}
+                    contentPaddingTop={threadContentPaddingTop}
                     focusNewChatKey={newChatEntry}
                     components={isJob ? JOB_COMPONENTS : CHAT_COMPONENTS}
                     history={history}

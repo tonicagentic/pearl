@@ -164,11 +164,16 @@ export function ChatHistoryListIOS({
 
   const openChat = useCallback(
     (chat: ChatListItem) => {
-      void selectChat(chat.id, { switchToChatTab: !isJobListItem(chat) }).then(
-        (selected) => {
-          if (selected) onOpenChat(chat.id, chat);
+      void selectChat(chat.id, {
+        switchToChatTab: !isJobListItem(chat),
+        openAnchor: {
+          chatId: chat.id,
+          mode: chat.presence === "unread" ? "first-unread" : "latest",
+          lastReadAt: chat.lastReadAt ?? null,
         },
-      );
+      }).then((selected) => {
+        if (selected) onOpenChat(chat.id, chat);
+      });
     },
     [onOpenChat, selectChat],
   );

@@ -155,3 +155,48 @@ export function isLiveTrailingUserMessage({
 export function isTurnAnchorEligible(userTurnIndex: number): boolean {
   return userTurnIndex > 0;
 }
+
+type TimestampLike = Date | string | number | null | undefined;
+
+type UnreadAnchorMessage = {
+  readonly id: string;
+  readonly createdAt?: TimestampLike;
+};
+
+function timestampMs(value: TimestampLike): number | null {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Returns the earliest visible message newer than lastReadAt.
+ * Null means there is no unread anchor in the currently loaded window.
+ */
+export function firstUnreadMessageId<TMessage extends UnreadAnchorMessage>({
+  messages,
+  lastReadAt,
+  isHidden,
+}: {
+  readonly messages: readonly TMessage[];
+  readonly lastReadAt: TimestampLike;
+  readonly isHidden?: (message: TMessage) => boolean;
+}): string | null {
+  const readAtMs = timestampMs(lastReadAt);
+  if (readAtMs == null) return null;
+  for (const message of messages) {
+    if (isHidden?.(message)) continue;
+    const messageMs = timestampMs(message.createdAt);
+    if (messageMs != null && messageMs > readAtMs) return message.id;
+  }
+  return null;
+}

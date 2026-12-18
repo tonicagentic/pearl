@@ -1,5 +1,6 @@
 import {
   createThreadFollow,
+  firstUnreadMessageId,
   followEndOffset,
   isLiveTrailingUserMessage,
   isTurnAnchorEligible,
@@ -254,5 +255,37 @@ describe("isTurnAnchorEligible", () => {
   it("skips anchoring on a brand-new first turn and enables it for follow-ups", () => {
     expect(isTurnAnchorEligible(0)).toBe(false);
     expect(isTurnAnchorEligible(2)).toBe(true);
+  });
+});
+
+describe("firstUnreadMessageId", () => {
+  it("returns the earliest message after lastReadAt", () => {
+    const messages = [
+      { id: "m1", createdAt: new Date("2026-01-01T10:00:00.000Z") },
+      { id: "m2", createdAt: new Date("2026-01-01T11:00:00.000Z") },
+      { id: "m3", createdAt: new Date("2026-01-01T12:00:00.000Z") },
+    ];
+    expect(firstUnreadMessageId({
+      messages,
+      lastReadAt: "2026-01-01T10:30:00.000Z",
+    })).toBe("m2");
+  });
+
+  it("skips hidden messages when requested", () => {
+    const messages = [
+      { id: "h1", createdAt: new Date("2026-01-01T11:00:00.000Z"), hidden: true },
+      { id: "m2", createdAt: new Date("2026-01-01T12:00:00.000Z"), hidden: false },
+    ];
+    expect(firstUnreadMessageId({
+      messages,
+      lastReadAt: "2026-01-01T10:30:00.000Z",
+      isHidden: (message) => message.hidden,
+    })).toBe("m2");
+  });
+
+  it("returns null for missing or invalid read markers", () => {
+    const messages = [{ id: "m1", createdAt: new Date("2026-01-01T11:00:00.000Z") }];
+    expect(firstUnreadMessageId({ messages, lastReadAt: null })).toBeNull();
+    expect(firstUnreadMessageId({ messages, lastReadAt: "not-a-date" })).toBeNull();
   });
 });

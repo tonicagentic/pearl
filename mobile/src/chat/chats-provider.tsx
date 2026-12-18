@@ -90,6 +90,7 @@ import {
   ActiveChatActionsContext,
   ActiveChatContext,
   ChatListContext,
+  type ChatOpenAnchor,
   type ActiveChatActionsValue,
   type ActiveChatContextValue,
   type ChatListContextValue,
@@ -122,6 +123,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     new Map<SessionStore, () => void>(),
   );
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [openAnchor, setOpenAnchor] = useState<ChatOpenAnchor | null>(null);
   const [activeProjectId, setActiveProjectIdState] = useState<string | null>(null);
   const activeProjectIdRef = useRef<string | null>(null);
   const [activeCustomAgent, setActiveCustomAgentState] =
@@ -584,9 +586,16 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
   const selectChat = useCallback(
     async (
       chatId: string,
-      options?: { readonly switchToChatTab?: boolean },
+      options?: {
+        readonly switchToChatTab?: boolean;
+        readonly openAnchor?: ChatOpenAnchor;
+      },
     ): Promise<boolean> => {
       const switchToChatTab = options?.switchToChatTab ?? true;
+      const requestedOpenAnchor =
+        options?.openAnchor && options.openAnchor.chatId === chatId
+          ? options.openAnchor
+          : { chatId, mode: "latest" as const, lastReadAt: null };
       pushReads.get(chatId)?.dispose();
       pushReads.delete(chatId);
       setEphemeralMode(false);
@@ -602,6 +611,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeStoreRef.current = reader;
         activeChatIdRef.current = chatId;
         setActiveChatId(chatId);
+        setOpenAnchor(requestedOpenAnchor);
         setActiveTitle(saved.row.title);
         activeProjectIdRef.current = saved.row.projectId;
         setActiveProjectIdState(saved.row.projectId);
@@ -624,6 +634,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         const active = activeStoreRef.current;
         // Specialist threads open on Home with the thread visible.
         if (switchToChatTab) setHomeOverviewPage("chat", "tap");
+        setOpenAnchor(requestedOpenAnchor);
         if (offline) return true;
         if (active) void reconnect(active);
         return true;
@@ -643,6 +654,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeStoreRef.current = retained;
         activeChatIdRef.current = chatId;
         setActiveChatId(chatId);
+        setOpenAnchor(requestedOpenAnchor);
         setActiveTitle(binding.title);
         activeProjectIdRef.current = binding.projectId;
         setActiveProjectIdState(binding.projectId);
@@ -680,6 +692,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeStoreRef.current = nextStore;
         activeChatIdRef.current = chat.id;
         setActiveChatId(chat.id);
+        setOpenAnchor(requestedOpenAnchor);
         setActiveTitle(chat.title);
         activeProjectIdRef.current = chat.projectId ?? null;
         setActiveProjectIdState(chat.projectId ?? null);
@@ -726,6 +739,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setSavedTranscript(null);
     activeChatIdRef.current = null;
     setActiveChatId(null);
+    setOpenAnchor(null);
     activeProjectIdRef.current = null;
     setActiveProjectIdState(null);
     activeCustomAgentRef.current = null;
@@ -1269,6 +1283,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       getActiveChatId,
       getActiveCustomAgent,
       activeChatId,
+      openAnchor,
       activeProjectId,
       setActiveProjectId,
       activeCustomAgent,
@@ -1310,6 +1325,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
       getActiveChatId,
       getActiveCustomAgent,
       activeChatId,
+      openAnchor,
       activeProjectId,
       setActiveProjectId,
       activeCustomAgent,
