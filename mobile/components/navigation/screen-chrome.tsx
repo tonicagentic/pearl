@@ -12,10 +12,8 @@ import { useCSSVariable } from "uniwind";
 
 import {
   DRAWER_BUTTON_SIZE,
-  DRAWER_TOOLBAR_ICON,
-  DrawerButton,
+  MorphingDrawerLeadingButton,
 } from "@/components/navigation/drawer-button";
-import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { useLockDrawerSwipeOnStackBack } from "@/components/navigation/drawer-swipe-sync";
 import { Icon } from "@/components/ui/icon";
 import { StackScreen } from "@/components/ui/stack-screen";
@@ -107,21 +105,6 @@ type ScreenChromeProps = {
   readonly contentPaddingTop?: number;
   readonly children: ReactNode;
 };
-
-function HistoryLeadingButton({
-  variant = "disc",
-}: {
-  readonly variant?: "disc" | "bare";
-}) {
-  const { openDrawer } = usePearlDrawer();
-  return (
-    <DrawerButton
-      onPress={openDrawer}
-      accessibilityLabel="Open menu"
-      variant={variant}
-    />
-  );
-}
 
 function AndroidHeaderControl({
   label,
@@ -268,7 +251,6 @@ export function ScreenChrome({
   contentPaddingTop = 12,
   children,
 }: ScreenChromeProps) {
-  const { openDrawer } = usePearlDrawer();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -287,7 +269,7 @@ export function ScreenChrome({
   const bodyPadTop = headerHeight + contentPaddingTop;
 
   const androidLeading = showDrawerLeading ? (
-    <HistoryLeadingButton variant="disc" />
+    <MorphingDrawerLeadingButton variant="disc" />
   ) : showCustomBack ? (
     <AndroidHeaderControl label="Back" onPress={onBack!}>
       <Icon as={ChevronLeftIcon} className="size-6 text-foreground" />
@@ -341,13 +323,13 @@ export function ScreenChrome({
       />
       {IS_IOS && showDrawerLeading ? (
         <Stack.Toolbar placement="left">
-          {/* The 24pt Pearl Drawer Menu template keeps the native glass and back transition. */}
-          <Stack.Toolbar.Button
-            icon={DRAWER_TOOLBAR_ICON}
-            iconRenderingMode="template"
-            accessibilityLabel="Open menu"
-            onPress={openDrawer}
-          />
+          {/*
+            hidesSharedBackground avoids the toolbar squircle stretch; the button
+            paints its own LiquidGlassShell disc (see MorphingDrawerLeadingButton).
+          */}
+          <Stack.Toolbar.View hidesSharedBackground>
+            <MorphingDrawerLeadingButton variant="bare" />
+          </Stack.Toolbar.View>
         </Stack.Toolbar>
       ) : null}
       {IS_IOS && showCustomBack ? (

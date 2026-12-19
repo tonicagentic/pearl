@@ -9,10 +9,8 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
-import { XIcon } from "@/components/ui/icons";
-
 import { useMotion } from "@/components/assistant-ui/elements/surfaces";
-import { Icon } from "@/components/ui/icon";
+import { setSuggestionDeckChrome } from "@/components/home/suggestion-deck-chrome";
 import { Text } from "@/components/ui/text";
 
 export type SuggestionItem = {
@@ -270,6 +268,11 @@ export function SuggestionDeck({
     animateTo(false);
   }, [animateTo, expanded]);
 
+  useEffect(() => {
+    setSuggestionDeckChrome({ expanded, collapse });
+    return () => setSuggestionDeckChrome({ expanded: false, collapse: null });
+  }, [collapse, expanded]);
+
   const stackStyle = useAnimatedStyle(() => {
     const p = progress.value;
     const collapsed = collapsedStackHeight(items.length);
@@ -278,25 +281,6 @@ export function SuggestionDeck({
       height: interpolate(p, [0, 1], [collapsed, open], Extrapolation.CLAMP),
     };
   }, [heights, items.length]);
-
-  const closeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      progress.value,
-      [0.4, 0.75],
-      [0, 1],
-      Extrapolation.CLAMP,
-    ),
-    transform: [
-      {
-        scale: interpolate(
-          progress.value,
-          [0.4, 1],
-          [0.84, 1],
-          Extrapolation.CLAMP,
-        ),
-      },
-    ],
-  }));
 
   const first = items[0];
   const showDeck = !hidden && items.length > 0;
@@ -387,32 +371,6 @@ export function SuggestionDeck({
           </View>
         ) : null}
       </ScrollView>
-
-      {showDeck ? (
-        <Animated.View
-          pointerEvents={expanded ? "auto" : "none"}
-          style={[
-            {
-              position: "absolute",
-              top: Math.max(8, paddingTop - 8),
-              left: 16,
-              zIndex: 20,
-            },
-            closeStyle,
-          ]}
-        >
-          <Pressable
-            testID="suggestion-close"
-            accessibilityRole="button"
-            accessibilityLabel="Close suggestions"
-            accessible={expanded}
-            onPress={collapse}
-            className="size-10 items-center justify-center rounded-full bg-muted"
-          >
-            <Icon as={XIcon} size={18} className="text-foreground" />
-          </Pressable>
-        </Animated.View>
-      ) : null}
     </View>
   );
 }
