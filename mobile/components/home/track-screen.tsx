@@ -1,6 +1,7 @@
+import { useCallback } from "react";
 import { View } from "react-native";
 import { usePathname } from "expo-router";
-import { useAuiState } from "@assistant-ui/react-native";
+import { useAui, useAuiState } from "@assistant-ui/react-native";
 import { useCSSVariable } from "uniwind";
 
 import { HomeMoreView } from "@/components/home/home-more-view";
