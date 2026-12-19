@@ -1,3 +1,5 @@
+import { cancelledTurnWithoutReply } from "@/lib/chat/turn-stop";
+
 export type ThreadConnectionNotice = {
   readonly kind: "connection";
   readonly phase: "dropped" | "reconnecting" | "resumed";
@@ -37,31 +39,7 @@ export function silentCancelledTurn(input: {
     readonly metadata?: { readonly turnId?: string };
   }[];
 }): boolean {
-  // A cancel settles the turn, then settles the delivery. The last event is
-  // often `delivery.settled`, so walk back to the turn that just closed.
-  let settled: { readonly outcome?: unknown; readonly turnId?: unknown } | null =
-    null;
-  for (let index = input.events.length - 1; index >= 0; index -= 1) {
-    const event = input.events[index];
-    if (event?.type === "turn.started") return false;
-    if (event?.type !== "turn.settled") continue;
-    const data = event.data;
-    settled =
-      data && typeof data === "object"
-        ? (data as { readonly outcome?: unknown; readonly turnId?: unknown })
-        : null;
-    break;
-  }
-  if (settled?.outcome !== "cancelled" || typeof settled.turnId !== "string") {
-    return false;
-  }
-  const turnId = settled.turnId;
-  return !input.messages.some(
-    (message) =>
-      message.role === "assistant" &&
-      message.metadata?.turnId === turnId &&
-      message.parts.length > 0,
-  );
+  return cancelledTurnWithoutReply(input.events, input.messages);
 }
 
 export type ClassifyThreadNoticeInput = {

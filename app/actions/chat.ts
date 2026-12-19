@@ -27,6 +27,7 @@ import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
+import { exportDiagnosticsForSettledTurns } from "@/lib/diagnostics/trace-export";
 
 const SEND_LIMIT = 25;
 const SEND_WINDOW_SECONDS = 60 * 60;
@@ -231,6 +232,19 @@ export async function appendChatEventsAction(input: ChatWriteGuard & {
   if (!result.ok) return result;
   if (input.events.some(({ event }) => event.type === "turn.settled" || event.type === "turn.paused")) {
     flushPresenceAfterResponse(input.chatId);
+  }
+  if (input.events.some(({ event }) => event.type === "turn.settled")) {
+    after(async () => {
+      try {
+        await exportDiagnosticsForSettledTurns({
+          userId: viewer.id,
+          chatId: input.chatId,
+          events: input.events,
+        });
+      } catch {
+        // Diagnostics export is best-effort and must not block chat writes.
+      }
+    });
   }
 
   return result;

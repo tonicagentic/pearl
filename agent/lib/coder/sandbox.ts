@@ -48,6 +48,15 @@ export default defineSandbox(async ({ session }) => {
   const settings = principalId
     ? await getSandboxSettings(principalId)
     : DEFAULT_SANDBOX_SETTINGS;
+  const maxTimeoutMinutes = Number.parseInt(
+    process.env.PEARL_CODER_TIMEOUT_MAX_MINUTES ?? "45",
+    10,
+  );
+  const timeoutMs = Math.min(
+    coderTimeoutMs(settings),
+    Math.max(5, Number.isFinite(maxTimeoutMinutes) ? maxTimeoutMinutes : 45) *
+      60_000,
+  );
 
   let mounts: Record<string, { readonly name: string }> | undefined;
   if (principalId) {
@@ -68,7 +77,7 @@ export default defineSandbox(async ({ session }) => {
   const sandbox = await environment.open({
     networkPolicy: CODER_BASELINE_NETWORK_POLICY,
     resources: { vcpus: settings.coderVcpus },
-    timeout: coderTimeoutMs(settings),
+    timeout: timeoutMs,
     // Publish common web-dev ports so publish_dev_server can call domain(port).
     ports: [3000, 3001, 4000, 5173, 8080],
     ...(mounts ? { mounts } : {}),

@@ -54,6 +54,41 @@ export async function withFinanceUserRead<T>(
   }
 }
 
+/** Resolve the signed-in user and run a finance mutation under RLS. */
+export async function withFinanceUserWrite<T>(
+  principal: Principal,
+  fn: (userId: string) => Promise<T>,
+): Promise<
+  | { readonly ok: true; readonly data: T }
+  | { readonly ok: false; readonly error: string; readonly needsConnect?: boolean }
+> {
+  if (!financeConfigured()) {
+    return {
+      ok: false,
+      error:
+        "Pearl Finances is not configured on this deploy " +
+        "(FINANCE_DATABASE_URL missing). Tell the user finances are unavailable " +
+        "here; do not invent numbers.",
+    };
+  }
+  const auth = await requirePrincipalUser(principal);
+  if ("error" in auth) {
+    return { ok: false, error: "No signed-in user for Finances." };
+  }
+  try {
+    const data = await withUserDb(auth.userId, () => fn(auth.userId));
+    return { ok: true, data };
+  } catch (cause) {
+    return {
+      ok: false,
+      error:
+        cause instanceof Error
+          ? cause.message
+          : "Could not update Pearl Finances.",
+    };
+  }
+}
+
 /** True when the user has at least one ledger account (Plaid or otherwise). */
 export async function countFinanceAccounts(): Promise<number> {
   return prisma.account.count();

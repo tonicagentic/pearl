@@ -10,6 +10,9 @@ export type CancellationNotice = {
 
 const BILLING_STOP = /subscribe|usage spend cap|payment failed|sign up to continue|billing is not configured/i;
 const SECRET = /bearer |token|secret|password|authorization/i;
+const USER_INTERRUPTED = /new (message|turn)|another (message|turn)|superseded|interrupted by user|cancelled by user|aborted by user|follow[- ]?up/i;
+const FOLLOW_UP_QUESTION =
+  /^(what happened|what just happened|why did you stop|why did it stop|why'?d you stop|did you stop)\??$/i;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -38,10 +41,66 @@ export function cancellationNotice(events: readonly StopEvent[]): CancellationNo
   const error = record(settled.error);
   const message = typeof error?.message === "string" ? error.message.trim() : "";
   const safe = message.length > 0 && message.length <= 400 && !SECRET.test(message);
+  const userInterrupted = safe && USER_INTERRUPTED.test(message);
   return {
-    text: safe
+    text: userInterrupted
+      ? "Previous response stopped because you sent another message."
+      : safe
       ? message
       : "Pearl stopped before it replied. Nothing from this turn was published.",
-    retry: !writes && !(safe && BILLING_STOP.test(message)),
+    retry: !userInterrupted && !writes && !(safe && BILLING_STOP.test(message)),
   };
+}
+
+type StopMessage = {
+  readonly role: string;
+  readonly parts: readonly unknown[];
+  readonly metadata?: { readonly turnId?: string };
+};
+
+/** True when the latest settled turn was cancelled and produced no assistant message. */
+export function cancelledTurnWithoutReply(
+  events: readonly StopEvent[],
+  messages: readonly StopMessage[],
+): boolean {
+  let settled: { readonly outcome?: unknown; readonly turnId?: unknown } | null =
+    null;
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (event?.type === "turn.started") return false;
+    if (event?.type !== "turn.settled") continue;
+    const data = event.data;
+    settled =
+      data && typeof data === "object"
+        ? (data as { readonly outcome?: unknown; readonly turnId?: unknown })
+        : null;
+    break;
+  }
+  if (settled?.outcome !== "cancelled" || typeof settled.turnId !== "string") {
+    return false;
+  }
+  const turnId = settled.turnId;
+  return !messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      message.metadata?.turnId === turnId &&
+      message.parts.length > 0,
+  );
+}
+
+/**
+ * Keep "what happened?" follow-ups local after a cancelled turn with no reply.
+ * Prevents a second paid run for explanatory copy we already know.
+ */
+export function shortCircuitCancellationFollowUp(input: {
+  readonly text: string;
+  readonly events: readonly StopEvent[];
+  readonly messages: readonly StopMessage[];
+}): string | null {
+  if (!FOLLOW_UP_QUESTION.test(input.text.trim())) return null;
+  if (!cancelledTurnWithoutReply(input.events, input.messages)) return null;
+  return (
+    cancellationNotice(input.events)?.text ??
+    "Previous response stopped before it replied."
+  );
 }

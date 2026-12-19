@@ -36,6 +36,7 @@ import {
 import { sendWithRetry } from "@/src/send-retry";
 import { useExpectedReplies } from "@/src/chat/use-expected-replies";
 import { projectIdFromSendMessage } from "../../../lib/chat/project-mentions";
+import { shortCircuitCancellationFollowUp } from "../../../lib/chat/turn-stop";
 
 const NO_HOLDS: AttachmentHold[] = [];
 
@@ -374,11 +375,24 @@ export function useChatSendPipeline({
           setSendError({ store: activeStore, message: reason });
           throw new MessageNotSentError(reason);
         }
+        const messageText = pendingMessageLabel(message.content);
+        const cancellationFollowUp = shortCircuitCancellationFollowUp({
+          text: messageText,
+          events: activeStore.snapshot.events,
+          messages: activeStore.snapshot.messages,
+        });
+        if (cancellationFollowUp) {
+          setSendError({
+            store: activeStore,
+            message: `${cancellationFollowUp} Ask your next question directly and I will continue from here.`,
+          });
+          throw new MessageNotSentError(cancellationFollowUp);
+        }
         // Chat project wins; a single @project chip files an unlinked thread
         // before plan-mode gating (so the picker is skipped when a chip is present).
         let projectIdForTurn = projectIdFromSendMessage({
           chatProjectId: ctx.activeProjectId,
-          messageText: pendingMessageLabel(message.content),
+          messageText,
         });
         if (projectIdForTurn && projectIdForTurn !== ctx.activeProjectId) {
           ctx.setActiveProjectId(projectIdForTurn);

@@ -65,7 +65,11 @@ async function runGit(
       await session.update({ networkPolicy }, { signal: ctx.abortSignal });
     } catch {
       ctx.abortSignal?.throwIfAborted();
-      throw new GitFailure("Could not open GitHub access for this repository. Reconnect GitHub and retry.");
+      throw new GitFailure({
+        code: "sandbox_runtime",
+        message:
+          "Could not open GitHub access for this repository. Reconnect GitHub and retry.",
+      });
     }
     const result = await session.runCommand({
       cmd: "bash", args: ["-eu", "-c", script, "git", `https://github.com${path}`, ...args],
@@ -85,7 +89,10 @@ async function runGit(
     // SDK errors may include the policy request; never forward it to eve.
     ctx.abortSignal?.throwIfAborted();
     if (error instanceof GitFailure) throw error;
-    throw new GitFailure(classifyGitFailure(action, ""));
+    const diagnostic =
+      `${(error as Error | undefined)?.name ?? ""} ` +
+      `${(error as Error | undefined)?.message ?? ""}`.trim();
+    throw new GitFailure(classifyGitFailure(action, diagnostic));
   } finally {
     try {
       await session.update({ networkPolicy: baselinePolicy() });

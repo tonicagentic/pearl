@@ -9,6 +9,7 @@ import { coderTimeoutMs } from "@/lib/sandbox/settings";
 import { baselinePolicy, checkoutRepo, repoSlug } from "./workspace-git.ts";
 
 export const CODE_REPO_DIR = "/vercel/sandbox/repo";
+const DEFAULT_MAX_CODER_TIMEOUT_MINUTES = 45;
 
 function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -76,6 +77,22 @@ async function prepareCheckout(ctx: ToolContext, sandbox: Sandbox, slug: string,
   }
 }
 
+function normalizeWorkspaceAttachError(error: unknown): Error {
+  const message =
+    error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  const text = message.toLowerCase();
+  if (
+    /sandbox template|template .* not available to this runtime|sandboxtemplatenotprovisionederror/.test(
+      text,
+    )
+  ) {
+    return new Error(
+      "Code workspace template is unavailable on this deployment. Run `eve build` and redeploy, then retry.",
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 export async function getCodeWorkspace(ctx: ToolContext, repo: string): Promise<Sandbox> {
   const slug = repoSlug.parse(repo);
   const { userId, sessionId, chatId } = await verifyCodeWorkspaceOwner(ctx);
@@ -89,10 +106,14 @@ export async function getCodeWorkspace(ctx: ToolContext, repo: string): Promise<
     const { ensureProjectDrive, PROJECT_DRIVE_MOUNT } = await import("@/lib/project-drive");
     const { noteSandboxOpened, noteSandboxStopped } = await import("@/lib/billing/sandbox-meter");
     const settings = await getSandboxSettings(userId);
+    await closeSiblingCodeWorkspaces(sessionId, name).catch(() => {});
     const drive = projectId ? await ensureProjectDrive({ userId, projectId }) : null;
     if (projectId && !drive) throw new Error("Could not open this project's Drive.");
 
-    const timeout = coderTimeoutMs(settings);
+    const timeout = Math.min(
+      coderTimeoutMs(settings),
+      maxCoderTimeoutMs(),
+    );
     let openedHere = false;
     const opened = async (sandbox: Sandbox) => {
       openedHere = true;
@@ -132,9 +153,53 @@ export async function getCodeWorkspace(ctx: ToolContext, repo: string): Promise<
       if (openedHere) {
         await sandbox.stop().then(() => noteSandboxStopped({ sandboxId: name })).catch(() => {});
       }
-      throw error;
+      throw normalizeWorkspaceAttachError(error);
     }
   });
+}
+
+function maxCoderTimeoutMs(): number {
+  const cap =
+    Number.parseInt(
+      process.env.PEARL_CODER_TIMEOUT_MAX_MINUTES ??
+        `${DEFAULT_MAX_CODER_TIMEOUT_MINUTES}`,
+      10,
+    ) || DEFAULT_MAX_CODER_TIMEOUT_MINUTES;
+  return Math.max(5, cap) * 60_000;
+}
+
+async function closeSiblingCodeWorkspaces(
+  sessionId: string,
+  keepName: string,
+): Promise<void> {
+  const { db, isDatabaseConfigured } = await import("@/lib/db/client");
+  if (!isDatabaseConfigured()) return;
+  const { like, and, ne } = await import("drizzle-orm");
+  const { sandboxOpen } = await import("@/lib/db/schema");
+  const prefix = sessionPrefix(sessionId);
+  const siblings = await db
+    .select({ name: sandboxOpen.sandboxId })
+    .from(sandboxOpen)
+    .where(
+      and(
+        like(sandboxOpen.sandboxId, `${prefix}%`),
+        ne(sandboxOpen.sandboxId, keepName),
+      ),
+    );
+  if (!siblings.length) return;
+  const { Sandbox } = await import("@vercel/sandbox");
+  const { noteSandboxStopped } = await import("@/lib/billing/sandbox-meter");
+  await Promise.allSettled(
+    siblings.map(async ({ name }) => {
+      if (!name.startsWith(prefix)) return;
+      try {
+        const vm = await Sandbox.get({ name, resume: false });
+        await vm.delete({ deleteOrphanSnapshots: true });
+      } finally {
+        await noteSandboxStopped({ sandboxId: name });
+      }
+    }),
+  );
 }
 
 /** Use the durable meter index; ordinary chats should never call the Sandbox API. */

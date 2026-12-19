@@ -65,6 +65,7 @@ test("read integrations respect the specialist allowlist and remain deferred", a
   }
   const tools = { ...await github(ctx), ...await vercel(ctx), ...await gmail(ctx) };
   assert.deepEqual(Object.keys(tools).sort(), [
+    "create_github_issue",
     "get_github_file_contents", "get_github_issue", "get_github_pull_request",
     "get_vercel_deployment", "get_vercel_project", "list_gmail_drafts", "list_gmail_labels",
     "list_vercel_deployments", "list_vercel_project_domains", "list_vercel_projects",

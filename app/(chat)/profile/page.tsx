@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { DownloadIcon, Loader2Icon } from "@/components/ui/icons";
 
 import { listProfileMemory } from "@/lib/memory/profile-document";
+import DiagnosticsSettings from "./diagnostics-settings";
 import MemoryImport from "./memory-import";
 import MemorySettings from "./memory-settings";
 import { getServerViewer } from "@/lib/session";
@@ -67,6 +68,7 @@ async function ResolvedProfile() {
       </header>
 
       <MemoryImport />
+      <DiagnosticsSettings />
       <MemorySettings entries={result.entries} historyEnabled={result.historyEnabled} version={result.version} />
     </>
   );

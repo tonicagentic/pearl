@@ -115,6 +115,9 @@ export async function getGithubFileContents(
     readonly repo: string;
     readonly path: string;
     readonly ref?: string | null;
+    readonly startLine?: number | null;
+    readonly maxLines?: number | null;
+    readonly maxChars?: number | null;
   },
 ): Promise<{
   readonly path: string;
@@ -143,21 +146,31 @@ export async function getGithubFileContents(
     download_url?: string | null;
   }>(token, path);
 
+  const maxChars = Math.min(Math.max(input.maxChars ?? 12_000, 500), 40_000);
+  const startLine = Math.max(input.startLine ?? 1, 1);
+  const maxLines = Math.min(Math.max(input.maxLines ?? 300, 10), 2_000);
+
   let content: string | null = null;
   let truncated = false;
   if (data.encoding === "base64" && typeof data.content === "string") {
     const decoded = Buffer.from(data.content.replace(/\n/g, ""), "base64").toString(
       "utf8",
     );
-    if (decoded.length > 40_000) {
-      content = `${decoded.slice(0, 40_000)}\n…[truncated]`;
+    const lines = decoded.split("\n");
+    const from = Math.min(startLine - 1, Math.max(lines.length - 1, 0));
+    const through = Math.min(from + maxLines, lines.length);
+    const sliced = lines.slice(from, through).join("\n");
+    if (sliced.length > maxChars) {
+      content = `${sliced.slice(0, maxChars)}\n…[truncated]`;
       truncated = true;
     } else {
-      content = decoded;
+      content = sliced;
+      truncated = through < lines.length;
     }
   } else if (typeof data.content === "string") {
-    content = data.content.slice(0, 40_000);
-    truncated = data.content.length > 40_000;
+    const sliced = data.content.slice(0, maxChars);
+    content = sliced;
+    truncated = data.content.length > maxChars;
   }
 
   return {
@@ -273,5 +286,69 @@ export async function getGithubPullRequest(
     body: data.body?.slice(0, 12_000) ?? null,
     createdAt: data.created_at ?? null,
     updatedAt: data.updated_at ?? null,
+  };
+}
+
+export async function getGithubRepository(
+  token: string,
+  input: {
+    readonly owner: string;
+    readonly repo: string;
+  },
+): Promise<{
+  readonly fullName: string;
+  readonly private: boolean;
+  readonly htmlUrl: string | null;
+}> {
+  const data = await githubFetch<{
+    full_name?: string;
+    private?: boolean;
+    html_url?: string;
+  }>(
+    token,
+    `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}`,
+  );
+
+  return {
+    fullName: data.full_name ?? `${input.owner}/${input.repo}`,
+    private: Boolean(data.private),
+    htmlUrl: data.html_url ?? null,
+  };
+}
+
+export async function createGithubIssue(
+  token: string,
+  input: {
+    readonly owner: string;
+    readonly repo: string;
+    readonly title: string;
+    readonly body?: string | null;
+    readonly labels?: readonly string[] | null;
+  },
+): Promise<{
+  readonly number: number;
+  readonly title: string;
+  readonly htmlUrl: string | null;
+}> {
+  const data = await githubFetch<{
+    number?: number;
+    title?: string;
+    html_url?: string;
+  }>(
+    token,
+    `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/issues`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        title: input.title,
+        ...(input.body?.trim() ? { body: input.body.trim() } : {}),
+        ...(input.labels?.length ? { labels: input.labels } : {}),
+      }),
+    },
+  );
+  return {
+    number: data.number ?? 0,
+    title: data.title ?? input.title,
+    htmlUrl: data.html_url ?? null,
   };
 }

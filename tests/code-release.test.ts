@@ -11,10 +11,13 @@ import { cancellationNotice } from "../lib/chat/turn-stop.ts";
 const sha = "a".repeat(40);
 
 test("git failures name the stage without returning command output", () => {
-  assert.match(classifyGitFailure("clone", "remote: HTTP 403"), /denied/);
-  assert.match(classifyGitFailure("clone", "repository not found"), /could not find/);
-  assert.match(classifyGitFailure("push", "protected branch hook declined"), /repository rules/);
-  assert.equal(classifyGitFailure("clone", "bearer secret-value"), "Git clone failed. Check access, branch history, and repository rules.");
+  assert.match(classifyGitFailure("clone", "remote: HTTP 403").message, /denied/);
+  assert.match(classifyGitFailure("clone", "repository not found").message, /could not find/);
+  assert.match(classifyGitFailure("push", "protected branch hook declined").message, /repository rules/);
+  assert.equal(
+    classifyGitFailure("clone", "bearer secret-value").message,
+    "Git clone failed. Check access, branch history, and repository rules.",
+  );
 });
 
 test("repo inspection follows the Pearl CI shape", () => {
@@ -89,4 +92,14 @@ test("a cancelled turn can be retried only when it published nothing", () => {
     { type: "turn.started" },
     { type: "turn.settled", data: { outcome: "cancelled", error: { message: "You’ve reached your usage spend cap." } } },
   ])?.retry, false);
+  assert.deepEqual(cancellationNotice([
+    { type: "turn.started" },
+    {
+      type: "turn.settled",
+      data: { outcome: "cancelled", error: { message: "Turn cancelled by user after another message arrived." } },
+    },
+  ]), {
+    text: "Previous response stopped because you sent another message.",
+    retry: false,
+  });
 });

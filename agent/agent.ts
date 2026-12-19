@@ -26,6 +26,35 @@ export const WORKFLOW_BATCHING = {
   workflow: { modelCallsPerStep: 4 },
 } as const;
 
+type SessionUsage = {
+  readonly window: {
+    readonly inputTokens: number;
+    readonly cacheReadTokens: number;
+    readonly outputTokens: number;
+    readonly costUsd?: number;
+  };
+};
+
+const SESSION_USAGE_LIMITS = {
+  // Fresh input after cache reads; catches runaway long-turn loops.
+  uncachedInputTokens: Number(process.env.PEARL_SESSION_LIMIT_INPUT_TOKENS ?? 800_000),
+  // Model output growth guard (avoids very long narration/tool loops).
+  outputTokens: Number(process.env.PEARL_SESSION_LIMIT_OUTPUT_TOKENS ?? 25_000),
+  // AI Gateway cost guard per continuation window.
+  costUsd: Number(process.env.PEARL_SESSION_LIMIT_COST_USD ?? 4.0),
+} as const;
+
+export function shouldPauseForSessionUsage(usage: SessionUsage): boolean {
+  const uncachedInput =
+    usage.window.inputTokens - usage.window.cacheReadTokens;
+  const cost = usage.window.costUsd ?? 0;
+  return (
+    uncachedInput >= SESSION_USAGE_LIMITS.uncachedInputTokens ||
+    usage.window.outputTokens >= SESSION_USAGE_LIMITS.outputTokens ||
+    cost >= SESSION_USAGE_LIMITS.costUsd
+  );
+}
+
 // Build-time experiment only. Omit the field in the control arm so eve
 // owns automatic compaction (currently 90%) and the full transcript.
 export function compactionExperiment(flag: string | undefined) {
@@ -37,6 +66,9 @@ export default defineAgent({
   // Keep generic delegation out of the default prompt. Named agents
   // control discovery separately so existing background work can resume.
   tool: "deferred",
+  limits: {
+    sessionUsage: shouldPauseForSessionUsage,
+  },
   ...compactionExperiment(process.env.PEARL_COMPACTION_THRESHOLD),
   experimental: WORKFLOW_BATCHING,
 });

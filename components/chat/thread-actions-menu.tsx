@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useEveEvents } from "@assistant-ui/eve";
 import { CoinsIcon, EllipsisIcon, Trash2Icon } from "@/components/ui/icons";
 
@@ -30,6 +30,8 @@ export function ThreadActionsMenu({
   const { deleteChat, viewer } = useChatShell();
   const events = useEveEvents() as readonly ThreadTraceEvent[];
   const [costOpen, setCostOpen] = useState(false);
+  const [diagnosticsExcluded, setDiagnosticsExcluded] = useState(false);
+  const [savingDiagnostics, setSavingDiagnostics] = useState(false);
   const hasMessages = events.some(
     (event) =>
       event.type === "message.received" ||
@@ -59,6 +61,40 @@ export function ThreadActionsMenu({
 
     void deleteChat(chatId);
   };
+
+  const toggleDiagnostics = async () => {
+    if (!chatId || savingDiagnostics) return;
+    setSavingDiagnostics(true);
+    try {
+      const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/diagnostics`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ excluded: !diagnosticsExcluded }),
+      });
+      if (!res.ok) throw new Error();
+      const data = (await res.json()) as { excluded?: boolean };
+      setDiagnosticsExcluded(Boolean(data.excluded));
+    } finally {
+      setSavingDiagnostics(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!chatId) return;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/chats/${encodeURIComponent(chatId)}/diagnostics`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { excluded?: boolean };
+        setDiagnosticsExcluded(Boolean(data.excluded));
+      } catch {
+        // Keep default false when unavailable.
+      }
+    })();
+  }, [chatId]);
 
   return (
     <>
@@ -91,6 +127,17 @@ export function ThreadActionsMenu({
               <CoinsIcon className="size-4" />
               Cost
             </DropdownMenuItem>
+            {chatId ? (
+              <DropdownMenuItem
+                onSelect={(event) => {
+                  event.preventDefault();
+                  void toggleDiagnostics();
+                }}
+                disabled={savingDiagnostics}
+              >
+                {diagnosticsExcluded ? "Include this chat in diagnostics" : "Exclude this chat from diagnostics"}
+              </DropdownMenuItem>
+            ) : null}
             {chatId ? (
               <DropdownMenuItem
                 onSelect={(event) => {

@@ -670,6 +670,47 @@ export const userCoderSettings = pgTable("user_coder_settings", {
 
 export type UserCoderSettings = typeof userCoderSettings.$inferSelect;
 
+// Optional diagnostics export/review controls. Default-off and separate from
+// Better Auth rows so missing migrations never break sign-in.
+export const userDiagnosticsSettings = pgTable("user_diagnostics_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  shareDiagnostics: boolean("share_diagnostics").notNull().default(false),
+  includeConversationContent: boolean("include_conversation_content")
+    .notNull()
+    .default(false),
+  privateDailyReview: boolean("private_daily_review").notNull().default(false),
+  excludedChatIds: text("excluded_chat_ids")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type UserDiagnosticsSettings = typeof userDiagnosticsSettings.$inferSelect;
+
+// Internal private daily diagnostics summary for opted-in users.
+export const diagnosticsDailyReview = pgTable(
+  "diagnostics_daily_review",
+  {
+    id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    summary: jsonb("summary")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("idx_diagnostics_daily_review_user_day").on(table.userId, table.day)],
+);
+
+export type DiagnosticsDailyReview = typeof diagnosticsDailyReview.$inferSelect;
+
 /** One in-flight or finished code release. Payload holds ids and URLs, never credentials. */
 export const codeRelease = pgTable("code_release", {
   id: text("id").primaryKey().$defaultFn(() => randomUUID()),
