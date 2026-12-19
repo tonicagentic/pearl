@@ -1,12 +1,8 @@
-import type { FC, ReactNode } from "react";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { BlurView } from "expo-blur";
+import { Pressable, StyleSheet, View } from "react-native";
 import { ChevronRightIcon, NewChatIcon, UserIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-// React 19 typings for this package are incomplete; cast for JSX.
-import MaskedViewOrigin from "@react-native-masked-view/masked-view";
 
+import { FrostedEdge, usePearlFrostBlur } from "@/components/navigation/frosted-edge";
 import { DRAWER_EDGE } from "@/components/navigation/drawer-rows";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -18,12 +14,6 @@ import {
   usePearlDrawerBackground,
   usePearlPressWash,
 } from "@/src/navigation-theme";
-
-const MaskedView = MaskedViewOrigin as unknown as FC<{
-  readonly style?: object;
-  readonly maskElement: ReactNode;
-  readonly children?: ReactNode;
-}>;
 
 const FOOTER_PAD_TOP = 8;
 const FOOTER_CONTENT_HEIGHT = 48;
@@ -63,7 +53,7 @@ export function DrawerNavFooter({
   const bottomPad = Math.max(insets.bottom, 12);
   const solidHeight = FOOTER_PAD_TOP + FOOTER_CONTENT_HEIGHT + bottomPad;
   const totalHeight = solidHeight + FADE;
-  const fadeEnd = FADE / totalHeight;
+  const frostBlur = usePearlFrostBlur();
 
   return (
     <View
@@ -72,89 +62,14 @@ export function DrawerNavFooter({
       className="absolute inset-x-0 bottom-0 z-[11]"
       style={{ height: totalHeight, elevation: 11 }}
     >
-      <View pointerEvents="none" className="absolute inset-0">
-        <MaskedView
-          style={StyleSheet.absoluteFill}
-          maskElement={
-            <View className="flex-1 bg-transparent">
-              <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-                <Defs>
-                  <LinearGradient
-                    id="drawerFooterBlurMask"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <Stop offset="0" stopColor="#fff" stopOpacity="0" />
-                    <Stop
-                      offset={String(fadeEnd * 0.5)}
-                      stopColor="#fff"
-                      stopOpacity="0.25"
-                    />
-                    <Stop
-                      offset={String(fadeEnd)}
-                      stopColor="#fff"
-                      stopOpacity="0.7"
-                    />
-                    <Stop offset="1" stopColor="#fff" stopOpacity="0.85" />
-                  </LinearGradient>
-                </Defs>
-                <Rect
-                  width="100%"
-                  height="100%"
-                  fill="url(#drawerFooterBlurMask)"
-                />
-              </Svg>
-            </View>
-          }
-        >
-          {Platform.OS === "ios" ? (
-            <BlurView
-              intensity={40}
-              tint="default"
-              style={StyleSheet.absoluteFill}
-            />
-          ) : null}
-          <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-            <Defs>
-              <LinearGradient
-                id="drawerFooterFrostTint"
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <Stop
-                  offset="0"
-                  stopColor={drawerBackground}
-                  stopOpacity="0"
-                />
-                <Stop
-                  offset={String(fadeEnd * 0.5)}
-                  stopColor={drawerBackground}
-                  stopOpacity="0.12"
-                />
-                <Stop
-                  offset={String(fadeEnd)}
-                  stopColor={drawerBackground}
-                  stopOpacity="0.28"
-                />
-                <Stop
-                  offset="1"
-                  stopColor={drawerBackground}
-                  stopOpacity="0.4"
-                />
-              </LinearGradient>
-            </Defs>
-            <Rect
-              width="100%"
-              height="100%"
-              fill="url(#drawerFooterFrostTint)"
-            />
-          </Svg>
-        </MaskedView>
-      </View>
+      <FrostedEdge
+        edge="bottom"
+        fadeLength={FADE}
+        solidBandHeight={solidHeight}
+        backgroundColor={drawerBackground}
+        blurEnabled={frostBlur}
+        style={StyleSheet.absoluteFill}
+      />
 
       <View
         pointerEvents="box-none"

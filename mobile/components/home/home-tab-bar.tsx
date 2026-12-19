@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { router, usePathname } from "expo-router";
@@ -11,7 +11,10 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import {
+  FrostedEdge,
+  usePearlFrostBlur,
+} from "@/components/navigation/frosted-edge";
 import {
   JobsIcon,
   HomeIcon,
@@ -75,12 +78,8 @@ export {
   tabBarInsetForPath,
 } from "@/components/home/home-tab-bar-layout";
 
-/**
- * How far list content dissolves above the icon row. Chat keeps this at
- * zero so the fade stays inside the bar and does not cover the composer.
- * The icon row itself is a solid fill — never translucent.
- */
-export const HOME_TAB_BAR_FADE = 40;
+/** Dissolve band above the home tab row (matches drawer footer frost). */
+export const HOME_TAB_BAR_FADE = 48;
 
 const SCRUB_HOLD_MS = 140;
 const SCRUB_DRAG_THRESHOLD = 6;
@@ -162,9 +161,9 @@ function composerCoversTabBar(
 }
 
 /**
- * Bottom scrim for the floating tab bar. Lists dissolve above the icons;
- * chat keeps the fade inside the bar so it does not cover the composer.
- * Mount it under the drawer dim so an open menu washes the fade too.
+ * Bottom frost for the home tab bar on hub tabs. Chat home frost lives in
+ * {@link ThreadEdgeFades} so welcome/message scroll is sampled in-thread.
+ * Mount under the drawer dim so an open menu washes the frost too.
  */
 export function HomeTabBarScrim({
   suppressed = false,
@@ -176,15 +175,14 @@ export function HomeTabBarScrim({
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
   const motion = useMotion();
-  const gradientId = `homeTabBarScrim-${useId().replace(/:/g, "")}`;
+  const frostBlur = usePearlFrostBlur();
   const editorHidden =
     isEditorPath(pathname) || isTabBarHiddenForPath(pathname);
 
   const onChatComposer = composerCoversTabBar(pathname, page);
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
-  const lead = onChatComposer ? 0 : HOME_TAB_BAR_FADE;
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
-  const height = lead + solidHeight;
+  const height = HOME_TAB_BAR_FADE + solidHeight;
 
   const { style } = useTabVisibility(
     suppressed || editorHidden || onChatComposer,
@@ -200,26 +198,13 @@ export function HomeTabBarScrim({
       className="absolute inset-x-0 bottom-0 z-[15]"
       style={[{ height }, style]}
     >
-      {lead > 0 ? (
-        <Svg
-          width="100%"
-          height={lead}
-          style={{ position: "absolute", top: 0, left: 0, right: 0 }}
-        >
-          <Defs>
-            <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={background} stopOpacity="0" />
-              <Stop offset="0.55" stopColor={background} stopOpacity="0.55" />
-              <Stop offset="1" stopColor={background} stopOpacity="1" />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
-        </Svg>
-      ) : null}
-      {/* Solid under icons + home indicator so list text cannot show through. */}
-      <View
-        className="absolute inset-x-0 bottom-0"
-        style={{ height: solidHeight, backgroundColor: background }}
+      <FrostedEdge
+        edge="bottom"
+        fadeLength={HOME_TAB_BAR_FADE}
+        solidBandHeight={solidHeight}
+        backgroundColor={background}
+        blurEnabled={frostBlur}
+        style={StyleSheet.absoluteFill}
       />
     </Animated.View>
   );

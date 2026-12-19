@@ -55,7 +55,8 @@ import { MessageFileToolClaims } from "@/components/assistant-ui/elements/file-t
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback";
 import { TypingIndicator } from "@/components/assistant-ui/elements/typing-indicator";
 import { ThreadEdgeFades } from "@/components/assistant-ui/elements/thread-edge-fades";
-import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
+import { HOME_TAB_BAR_FADE } from "@/components/home/home-tab-bar";
+import { homeChatFrostSolidCenteredOnComposer } from "@/components/home/home-tab-bar-layout";
 import { ProjectMentionChip } from "@/components/assistant-ui/elements/composer-project-mention";
 import { ComposerDock } from "@/components/assistant-ui/elements/thread-composer.aui";
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
@@ -639,6 +640,16 @@ export const Thread: FC<ThreadProps> = ({
   );
 
   const bottomInset = (floatsComposer ? composerOverlayHeight : 0) + COMPOSER_CLEARANCE;
+  const bottomFrostSolid = floatsComposer
+    ? Math.max(
+        homeChatFrostSolidCenteredOnComposer(
+          insets.bottom,
+          composerBottomExtra,
+          HOME_TAB_BAR_FADE,
+        ),
+        composerOverlayHeight - HOME_TAB_BAR_FADE,
+      )
+    : 0;
   const updateRunway = useCallback(() => {
     const { user, assistant } = anchoredTurnHeights.current;
     const next = anchoredUserIndex === null
@@ -983,7 +994,7 @@ export const Thread: FC<ThreadProps> = ({
     <View
       ref={followsKeyboard ? undefined : viewportRef}
       onLayout={followsKeyboard ? undefined : measureViewport}
-      className="aui-thread-viewport mx-auto w-full max-w-[44rem] flex-1"
+      className="aui-thread-viewport relative mx-auto w-full max-w-[44rem] flex-1"
     >
       <AuiIf condition={(s) => isNewChatView(s) && !notice}>
         <View style={{ flex: 1, opacity: chromeRevealed ? 1 : 0 }}>
@@ -1059,18 +1070,11 @@ export const Thread: FC<ThreadProps> = ({
           >
             {renderThreadMessage}
           </ThreadPrimitive.MessagesFlatList>
-          {floatsComposer ? (
-            <ThreadEdgeFades
-              topHeight={48}
-              bottomSolidHeight={
-                composerBottomExtra > 0
-                  ? composerBottomExtra + homeTabBarBottomPadding(insets.bottom)
-                  : 0
-              }
-            />
-          ) : null}
         </View>
       </AuiIf>
+      {floatsComposer ? (
+        <ThreadEdgeFades topHeight={48} bottomSolidHeight={bottomFrostSolid} />
+      ) : null}
       {/*
         Never opacity-hide this subtree. GlassView / liquid glass ancestors that
         hit ~0 alpha skip the UIKit effect forever (expo-glass-effect docs).

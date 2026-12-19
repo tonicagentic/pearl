@@ -8,6 +8,11 @@ import Animated, {
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 import { KeyboardHeightContext } from "@/components/assistant-ui/elements/ios-keyboard-layout.aui";
+import {
+  FrostedEdge,
+  usePearlFrostBlur,
+} from "@/components/navigation/frosted-edge";
+import { HOME_TAB_BAR_FADE } from "@/components/home/home-tab-bar";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /** Soft top fade so message overflow dissolves into the nav chrome. */
@@ -17,14 +22,17 @@ export function ThreadEdgeFades({
 }: {
   readonly topHeight: number;
   /**
-   * Solid mask under a transparent bottom tab bar (sits behind ComposerDock
-   * so scrolled text never bleeds through tab icons and the composer shadow
-   * stays unclipped). Fades away while the keyboard is raised.
+   * Frosted mask under the floating composer + home tab bar. Fades away while
+   * the keyboard is raised.
    */
   readonly bottomSolidHeight?: number;
 }) {
   const background = usePearlScreenBackground();
+  const frostBlur = usePearlFrostBlur();
   const keyboardHeight = useContext(KeyboardHeightContext);
+
+  const bottomFrostHeight =
+    bottomSolidHeight > 0 ? bottomSolidHeight + HOME_TAB_BAR_FADE : 0;
 
   const solidMaskStyle = useAnimatedStyle(() => {
     const lifted = keyboardHeight?.value ?? 0;
@@ -49,14 +57,23 @@ export function ThreadEdgeFades({
           </Svg>
         </View>
       ) : null}
-      {bottomSolidHeight > 0 ? (
+      {bottomFrostHeight > 0 ? (
         <Animated.View
           style={[
             styles.bottom,
-            { height: bottomSolidHeight, backgroundColor: background },
+            { height: bottomFrostHeight },
             solidMaskStyle,
           ]}
-        />
+        >
+          <FrostedEdge
+            edge="bottom"
+            fadeLength={HOME_TAB_BAR_FADE}
+            solidBandHeight={bottomSolidHeight}
+            backgroundColor={background}
+            blurEnabled={frostBlur}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -74,5 +91,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
+    zIndex: 14,
   },
 });

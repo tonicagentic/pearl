@@ -1,8 +1,52 @@
+import {
+  COMPOSER_MINIMIZED_BOTTOM_GAP,
+  COMPOSER_MIN_INPUT,
+} from "@/components/assistant-ui/elements/composer-morph";
+import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
+
 /** Icon row above the home indicator. Composer closed-padding adds this. */
 export const HOME_TAB_BAR_ROW = 48;
 
 /** Clear vertical gap between the collapsed composer bottom and the tab row top. */
 export const HOME_TAB_BAR_COMPOSER_GAP = 10;
+
+/** Collapsed composer shell height (matches thread-composer shellStyle padding). */
+export const HOME_CHAT_COMPOSER_COLLAPSED_SHELL = 10 + COMPOSER_MIN_INPUT + 10;
+
+/**
+ * Solid frost band so the dissolve sits centered on the collapsed composer pill.
+ * {@link HOME_TAB_BAR_FADE} sits above this; together they should cover the overlay.
+ */
+export function homeChatFrostSolidCenteredOnComposer(
+  bottomInset: number,
+  composerBottomExtra: number,
+  fadeLength: number,
+): number {
+  const tabBarBottom = homeTabBarBottomPadding(bottomInset);
+  const composerShellBottom =
+    composerBottomExtra > 0
+      ? tabBarBottom + composerBottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+      : Math.max(COMPOSER_MINIMIZED_BOTTOM_GAP, bottomInset - 8);
+  const composerMid =
+    composerShellBottom + HOME_CHAT_COMPOSER_COLLAPSED_SHELL / 2;
+  const minSolid =
+    composerBottomExtra > 0 ? tabBarBottom + composerBottomExtra : 0;
+  return Math.max(minSolid, composerMid - fadeLength / 2);
+}
+
+/** @deprecated Use {@link homeChatFrostSolidCenteredOnComposer} + measured overlay. */
+export function homeChatBottomFrostSolidHeight(
+  bottomInset: number,
+  composerBottomExtra: number,
+): number {
+  if (composerBottomExtra <= 0) return 0;
+  return (
+    homeTabBarBottomPadding(bottomInset) +
+    composerBottomExtra +
+    HOME_TAB_BAR_COMPOSER_GAP +
+    HOME_CHAT_COMPOSER_COLLAPSED_SHELL
+  );
+}
 
 const EDITOR_EXACT = new Set([
   "/automations/new",
