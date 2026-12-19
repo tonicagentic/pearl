@@ -331,6 +331,54 @@ pnpm db:push
 
 See the [Vercel env run docs](https://vercel.com/docs/cli/env) for more examples.
 
+## Opt-in diagnostics trace export
+
+Pearl can export per-turn diagnostics traces for self-improvement workflows.
+Exports are **off by default** and only run when a signed-in user enables
+Diagnostics sharing in Profile settings. Users can also exclude specific chats.
+
+Supported export targets:
+
+- PostHog (`POSTHOG_PROJECT_API_KEY`, optional `POSTHOG_HOST`)
+- Braintrust (`BRAINTRUST_API_KEY`, `BRAINTRUST_TRACE_URL`)
+
+If both targets are configured, Pearl exports to both. All exports use hashed
+user/chat/turn identifiers (`DIAGNOSTICS_HASH_SALT`) and optional redacted text
+previews only when the user explicitly opts into conversation content sharing.
+
+### PostHog project setup
+
+1. Create or choose a PostHog project for Pearl diagnostics.
+2. Read that project's API token and host.
+3. Store values as env vars (never hardcode in source):
+
+```bash
+POSTHOG_PROJECT_API_KEY=<project-api-token>
+POSTHOG_HOST=<api-host> # e.g. https://app.posthog.com
+DIAGNOSTICS_HASH_SALT=<long-random-string>
+```
+
+### Infisical -> Vercel sync (production)
+
+Use the sync script to copy tracing secrets from Infisical into Vercel env vars
+without writing `.env` files:
+
+```bash
+pnpm secrets:sync:tracing:prod
+```
+
+Optional overrides:
+
+```bash
+node scripts/sync-infisical-to-vercel.mjs \
+  --from-env=prod \
+  --to-envs=production,preview \
+  --keys=POSTHOG_PROJECT_API_KEY,POSTHOG_HOST,DIAGNOSTICS_HASH_SALT \
+  --project=<vercel-project-name-or-id>
+```
+
+Run with `--dry-run` first to preview key mappings without writing.
+
 ### Pearl Finances / Plaid (production)
 
 Spend, balances, and chat finance tools read the **Pearl Finances** ledger

@@ -41,7 +41,8 @@
     "bench:quick:models": "node --import ./scripts/register-at-alias.mjs --experimental-strip-types --env-file-if-exists=.env.local evals/quick-chat/benchmark.ts",
     "bench:quick:ttft": "node --env-file-if-exists=.env.local scripts/quick-path-ttft.mjs",
     "bench:chat": "node --env-file-if-exists=.env.local scripts/chat-benchmark.mjs",
-    "generate:logotypes": "node scripts/generate-logotypes.mjs"
+    "generate:logotypes": "node scripts/generate-logotypes.mjs",
+    "secrets:sync:tracing:prod": "node scripts/sync-infisical-to-vercel.mjs --from-env=prod --to-envs=production"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.149",
