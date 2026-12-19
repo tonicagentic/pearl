@@ -1472,6 +1472,9 @@ const ThreadHistorySkeleton: FC = () => (
  * of expanding through the iOS TextInput Marked path.
  */
 function userTextHasMarkdown(text: string): boolean {
+  const hasTableSyntax =
+    /^\s*\|.+\|\s*$/m.test(text) &&
+    /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(text);
   return (
     /```/.test(text) ||
     /`[^`\n]+`/.test(text) ||
@@ -1482,7 +1485,8 @@ function userTextHasMarkdown(text: string): boolean {
     /^#{1,6}\s/m.test(text) ||
     /^>\s/m.test(text) ||
     /^[-*+]\s+\S/m.test(text) ||
-    /^\d+\.\s+\S/m.test(text)
+    /^\d+\.\s+\S/m.test(text) ||
+    hasTableSyntax
   );
 }
 

@@ -17,6 +17,7 @@ export type ThreadSampleId =
   | "one-read"
   | "mixed"
   | "imagine"
+  | "markdown-parity"
   | "file-canvas"
   | "coder-handoff"
   | "prod-twitch"
@@ -656,6 +657,65 @@ const imagine: ThreadSample = {
   ],
 };
 
+const MARKDOWN_PARITY_TURN_ID = "sample-markdown-parity";
+const MARKDOWN_PARITY_TEXT = `# Markdown parity check
+
+This fixture exercises the mobile markdown renderer against web parity.
+
+| Surface | Status | Notes |
+| --- | --- | --- |
+| Tables | Pending | Should render as a horizontal grid |
+| Mermaid | Pending | Should render diagram block |
+| Images | Pending | HTTPS image with fallback |
+
+\`\`\`ts
+type Status = "ok" | "warn";
+const next: Status = "ok";
+console.log("code block", next);
+\`\`\`
+
+\`\`\`mermaid
+flowchart TD
+  Start --> Parse
+  Parse --> Render
+  Render --> Done
+\`\`\`
+
+![Pearl screenshot](https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=1200&q=80)
+
+Citation chip demo: [1](https://react.dev/reference/react "React docs")
+
+Workspace file link: [notes.md](file://notes.md)
+
+Inline workspace path: \`notes/plan.md\`
+
+- [x] task list item
+- [ ] pending task item
+
+> Blockquote text should keep chat bubble styling.
+
+---
+
+Regular **bold text** and a plain [https link](https://expo.dev).`;
+
+const markdownParity: ThreadSample = {
+  id: "markdown-parity",
+  label: "Markdown parity",
+  durationEvents: durationEvents(MARKDOWN_PARITY_TURN_ID, "2026-01-01T00:00:16.000Z"),
+  messages: [
+    {
+      role: "user",
+      content: [{ type: "text", text: "Show me a markdown parity fixture on mobile." }],
+    },
+    {
+      role: "assistant",
+      status: { type: "complete", reason: "stop" },
+      content: [{ type: "text", text: MARKDOWN_PARITY_TEXT }],
+      metadata: { custom: { turnId: MARKDOWN_PARITY_TURN_ID } },
+    },
+  ],
+};
+
 const FILE_CANVAS_TURN_ID = "sample-file-canvas";
 const FILE_CANVAS_MD = `# Mobile canvas
 
@@ -1013,6 +1073,7 @@ export const THREAD_SAMPLES: readonly ThreadSample[] = [
   oneRead,
   mixed,
   imagine,
+  markdownParity,
   fileCanvas,
   showcaseTalkThrough,
   showcaseContractPdf,

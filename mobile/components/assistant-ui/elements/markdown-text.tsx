@@ -10,10 +10,12 @@ import {
   linkChildrenToText,
 } from "@/components/assistant-ui/elements/citation";
 import { FilePreviewCard } from "@/components/assistant-ui/elements/file-preview-card";
+import { MermaidPreview } from "@/components/assistant-ui/elements/mermaid-preview";
 import {
   WorkspaceSvgPreview,
   isWorkspaceSvgPath,
 } from "@/components/assistant-ui/elements/workspace-svg-preview";
+import { Image } from "@/components/ui/image";
 import { openWebUrl } from "@/src/open-web-url";
 import { traceStream } from "@/src/stream-trace";
 import {
@@ -32,10 +34,14 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 import {
+  Dimensions,
   Platform,
   Pressable,
+  ScrollView,
+  StyleSheet,
   Text as RNText,
   TextInput,
   type TextInputSelectionChangeEvent,
@@ -97,13 +103,21 @@ const LIST_ITEM_GAP = 4;
 const BLOCK_GAP = 8;
 /** U+25CF BLACK CIRCLE — fuller than U+2022 • at the same point size. */
 const LIST_BULLET = "\u25CF";
+const INLINE_FILE_PATH_RE =
+  /^[\w@.-]+(\/[\w@.-]+)*\.(mdx?|txt|tsx?|jsx?|json|csv|html?|svg|mmd|scene\.json)$/i;
+const WINDOW_WIDTH = Dimensions.get("window").width;
+const MARKDOWN_IMAGE_MAX_HEIGHT = 320;
 
 /** View hosts (lists, file cards) cannot nest inside the selectable Text tree. */
 function isViewHost(node: ReactNode): node is ReactElement {
   if (!isValidElement(node)) return false;
   return (
     node.type === View ||
+    node.type === ScrollView ||
     node.type === Pressable ||
+    node.type === WorkspaceFileCard ||
+    node.type === MermaidPreview ||
+    node.type === MarkdownRemoteImage ||
     node.type === FilePreviewCard ||
     node.type === WorkspaceSvgPreview
   );
@@ -189,6 +203,54 @@ function WorkspaceFileCard({
   return <FilePreviewCard path={path} />;
 }
 
+function MarkdownRemoteImage({
+  uri,
+  label,
+  href,
+  style,
+}: {
+  readonly uri: string;
+  readonly label: string;
+  readonly href?: string;
+  readonly style?: object;
+}) {
+  const [failed, setFailed] = useState(false);
+  const image = (
+    <Image
+      source={{ uri }}
+      contentFit="contain"
+      accessibilityRole="image"
+      accessibilityLabel={label}
+      style={[
+        {
+          width: WINDOW_WIDTH - 72,
+          maxWidth: "100%",
+          minHeight: 56,
+          maxHeight: MARKDOWN_IMAGE_MAX_HEIGHT,
+          borderRadius: 12,
+        },
+        style,
+      ]}
+      onError={() => setFailed(true)}
+    />
+  );
+
+  if (failed) {
+    return (
+      <RNText
+        accessibilityRole={href ? "link" : "text"}
+        onPress={href ? () => openWebUrl(href) : undefined}
+      >
+        {`[${label}]`}
+      </RNText>
+    );
+  }
+  if (href) {
+    return <Pressable onPress={() => openWebUrl(href)}>{image}</Pressable>;
+  }
+  return image;
+}
+
 /**
  * Renders only Text-compatible nodes so the whole message can sit under one
  * selectable parent (Text on Android, read-only TextInput on iOS). Native
@@ -253,86 +315,103 @@ class MarkdownRenderer extends Renderer {
 
   override hr(styles?: ViewStyle): ReactNode {
     return (
-      <RNText key={this.getKey()} style={styles as TextStyle}>
-        ———
-      </RNText>
+      <View
+        key={this.getKey()}
+        style={[
+          {
+            height: StyleSheet.hairlineWidth,
+            marginVertical: 4,
+          },
+          styles,
+        ]}
+      />
     );
   }
 
   override code(
     text: string,
-    _language?: string,
-    _containerStyle?: ViewStyle,
+    language?: string,
+    containerStyle?: ViewStyle,
     textStyle?: TextStyle,
   ): ReactNode {
-    return (
-      <RNText
-        key={this.getKey()}
-        style={[
-          // Intentional StyleSheet mono sizing — marked styles, not className.
-          { fontFamily: MONOSPACE, fontSize: 13, lineHeight: 20 },
-          textStyle,
-        ]}
-      >
-        {text}
-      </RNText>
+    if (language?.toLowerCase() === "mermaid") {
+      return (
+        <MermaidPreview
+          key={this.getKey()}
+          code={text}
+          fallback={
+            <RNText style={textStyle}>
+              {text}
+            </RNText>
+          }
+        />
+      );
+    }
+    const mergedCodeText = StyleSheet.flatten([
+      {
+        fontFamily: MONOSPACE,
+        fontSize: 13,
+        lineHeight: 20,
+      },
+      textStyle,
+    ]) as TextStyle;
+    return super.code(
+      text,
+      language,
+      containerStyle,
+      mergedCodeText,
     );
   }
 
   override image(
-    _uri: string,
+    uri: string,
     alt?: string,
-    _style?: object,
+    style?: object,
     title?: string,
   ): ReactNode {
+    if (!/^https?:\/\//i.test(uri)) {
+      const label = (alt || title || "image").trim() || "image";
+      return <RNText key={this.getKey()}>{`[${label}]`}</RNText>;
+    }
     const label = (alt || title || "image").trim() || "image";
-    return <RNText key={this.getKey()}>{`[${label}]`}</RNText>;
+    return (
+      <MarkdownRemoteImage
+        key={this.getKey()}
+        uri={uri}
+        label={label}
+        style={style}
+      />
+    );
   }
 
   override linkImage(
     href: string,
-    _imageUrl: string,
+    imageUrl: string,
     alt?: string,
-    _style?: object,
+    style?: object,
     title?: string,
   ): ReactNode {
+    if (!/^https?:\/\//i.test(imageUrl)) {
+      const label = (alt || title || "image").trim() || "image";
+      return (
+        <RNText
+          key={this.getKey()}
+          accessibilityRole="link"
+          onPress={() => openWebUrl(href)}
+        >
+          {`[${label}]`}
+        </RNText>
+      );
+    }
     const label = (alt || title || "image").trim() || "image";
     return (
-      <RNText
+      <MarkdownRemoteImage
         key={this.getKey()}
-        accessibilityRole="link"
-        onPress={() => openWebUrl(href)}
-      >
-        {`[${label}]`}
-      </RNText>
-    );
-  }
-
-  override table(
-    header: ReactNode[][],
-    rows: ReactNode[][][],
-    _tableStyle?: ViewStyle,
-    _rowStyle?: ViewStyle,
-    _cellStyle?: ViewStyle,
-  ): ReactNode {
-    const lineOf = (cells: ReactNode[][]) =>
-      cells.map((cell, index) => (
-        <RNText key={`c-${index}`}>
-          {index > 0 ? " | " : ""}
-          {cell}
-        </RNText>
-      ));
-    return (
-      <RNText key={this.getKey()}>
-        {lineOf(header)}
-        {"\n"}
-        {rows.map((row, rowIndex) => (
-          <RNText key={`r-${rowIndex}`}>
-            {rowIndex > 0 ? "\n" : ""}
-            {lineOf(row)}
-          </RNText>
-        ))}
-      </RNText>
+        uri={imageUrl}
+        label={label}
+        href={href}
+        style={style}
+      />
     );
   }
 
@@ -376,6 +455,19 @@ class MarkdownRenderer extends Renderer {
       );
     }
     return super.link(children, href, styles, title);
+  }
+
+  override codespan(text: string, styles?: TextStyle): ReactNode {
+    if (INLINE_FILE_PATH_RE.test(text)) {
+      return (
+        <WorkspaceFileCard
+          key={this.getKey()}
+          href={`file://${encodeURIComponent(text)}`}
+          label={text}
+        />
+      );
+    }
+    return super.codespan(text, styles);
   }
 
   override list(
@@ -495,14 +587,39 @@ const useMarkdownOptions = (
         ...(muted ? { backgroundColor: asColor(muted) } : null),
         ...(border ? { borderColor: asColor(border) } : null),
       },
-      hr: {},
+      code: {
+        backgroundColor: asColor(muted),
+        borderRadius: 12,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+      },
+      codeText: {
+        fontFamily: MONOSPACE,
+        fontSize: variant === "muted" ? 13 : 14,
+        lineHeight: variant === "muted" ? 18 : 20,
+      },
+      hr: {
+        backgroundColor: asColor(border),
+      },
       h1: { ...bodyText, fontWeight: "600" },
       h2: { ...bodyText, fontWeight: "600" },
       h3: { ...bodyText, fontWeight: "600" },
       h4: { ...bodyText, fontWeight: "600" },
       h5: { ...bodyText, fontWeight: "600" },
       h6: { ...bodyText, fontWeight: "600" },
-      tableCell: {},
+      table: {
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: asColor(border),
+        borderRadius: 10,
+      },
+      tableRow: {
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderColor: asColor(border),
+      },
+      tableCell: {
+        paddingVertical: 8,
+        paddingHorizontal: 10,
+      },
     };
     const options: useMarkdownHookOptions = {
       colorScheme,
