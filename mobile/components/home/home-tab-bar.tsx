@@ -16,7 +16,7 @@ import {
   usePearlFrostBlur,
 } from "@/components/navigation/frosted-edge";
 import {
-  JobsIcon,
+  ProjectsNavIcon,
   HomeIcon,
   LayoutGridIcon,
   TargetIcon,
@@ -124,7 +124,12 @@ type TabDef = {
 
 export const HOME_TAB_DEFS: readonly TabDef[] = [
   { key: "chat", label: "New chat", shortLabel: "Home", Icon: HomeIcon },
-  { key: "jobs", label: "Projects", shortLabel: "Projects", Icon: JobsIcon },
+  {
+    key: "jobs",
+    label: "Projects",
+    shortLabel: "Projects",
+    Icon: ProjectsNavIcon,
+  },
   { key: "goals", label: "Goals", shortLabel: "Goals", Icon: TargetIcon },
   { key: "more", label: "Workspace", shortLabel: "Workspace", Icon: LayoutGridIcon },
 ];

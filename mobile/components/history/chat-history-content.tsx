@@ -21,7 +21,6 @@ import {
   EllipsisIcon,
   FolderIcon,
   ListIcon,
-  MessageCircleIcon,
 } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
@@ -54,6 +53,7 @@ import {
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
+  CHAT_PRESENCE_READ,
   chatListPresence,
   chatPresenceAccessibilityLabel,
 } from "@/src/chat-presence";
@@ -657,14 +657,16 @@ function HistoryChatRowAndroid({
   readonly onPress: () => void;
   readonly onLongPress?: () => void;
 }) {
-  const presence = chatListPresence(chat);
+  const presence = chatListPresence(chat, { active: selected });
   const when = formatChatUpdatedAt(chat.updatedAt);
   const markColor =
     presence === "waiting"
       ? CHAT_PRESENCE_AMBER
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
-        : null;
+        : presence === "idle"
+          ? CHAT_PRESENCE_READ
+          : null;
   const baseA11y = chatPresenceAccessibilityLabel(chat.title, presence);
   return (
     <Pressable
@@ -676,7 +678,7 @@ function HistoryChatRowAndroid({
       onLongPress={onLongPress}
       delayLongPress={350}
     >
-      <View className="relative size-6 items-center justify-center">
+      <View className="size-6 items-center justify-center">
         {presence === "working" ? (
           <View
             style={{
@@ -688,16 +690,9 @@ function HistoryChatRowAndroid({
           >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
-        ) : (
-          <Icon
-            as={MessageCircleIcon}
-            size={15}
-            className="text-muted-foreground/75"
-          />
-        )}
-        {presence !== "working" && markColor ? (
+        ) : markColor ? (
           <View
-            className="border-background absolute -right-0.5 -top-0.5 size-2.5 rounded-full border"
+            className="size-2 rounded-full"
             style={{ backgroundColor: markColor }}
           />
         ) : null}

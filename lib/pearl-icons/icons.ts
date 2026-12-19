@@ -120,6 +120,7 @@ export const PencilIcon = /* @__PURE__ */ createPearlIcon(paths.Pencil);
 export const PhoneIcon = /* @__PURE__ */ createPearlIcon(paths.Phone);
 export const PlayIcon = /* @__PURE__ */ createPearlIcon(paths.Play);
 export const PrinterIcon = /* @__PURE__ */ createPearlIcon(paths.Printer);
+/** Projects tab + folder/kanban (workspace glyph with bars). */
 export const ProjectsIcon = /* @__PURE__ */ createPearlIcon(paths.Projects);
 export const QuoteIcon = /* @__PURE__ */ createPearlIcon(paths.Quote);
 export const ReceiptIcon = /* @__PURE__ */ createPearlIcon(paths.Receipt);
@@ -170,6 +171,7 @@ export const WrenchIcon = /* @__PURE__ */ createPearlIcon(paths.Wrench);
 
 // Compatibility names reference the same components, not copies of their paths.
 export {
+  ProjectsIcon as ProjectsNavIcon,
   CircleAlertIcon as AlertCircleIcon,
   MenuIcon as AlignJustifyIcon,
   ArrowToLineIcon as ArrowDownToLineIcon,

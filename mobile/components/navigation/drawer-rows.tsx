@@ -4,10 +4,7 @@ import {
   View,
   type GestureResponderEvent,
 } from "react-native";
-import {
-  MessageCircleIcon,
-  type LucideIcon,
-} from "@/components/ui/icons";
+import type { LucideIcon } from "@/components/ui/icons";
 
 import { Icon } from "@/components/ui/icon";
 import {
@@ -18,6 +15,7 @@ import { Text } from "@/components/ui/text";
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
+  CHAT_PRESENCE_READ,
   chatListPresence,
   chatPresenceAccessibilityLabel,
 } from "@/src/chat-presence";
@@ -124,7 +122,7 @@ export function DrawerChatRow({
   readonly onPress: () => void;
   readonly onLongPress?: () => void;
 }) {
-  const presence = chatListPresence(chat);
+  const presence = chatListPresence(chat, { active: selected });
   const when = formatChatUpdatedAt(chat.updatedAt);
   const selectedBg = usePearlDrawerSelectedBackground();
   const pressWash = usePearlPressWash();
@@ -133,7 +131,9 @@ export function DrawerChatRow({
       ? CHAT_PRESENCE_AMBER
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
-        : null;
+        : presence === "idle"
+          ? CHAT_PRESENCE_READ
+          : null;
   const baseA11y = chatPresenceAccessibilityLabel(chat.title, presence);
   const accessibilityLabel = `${baseA11y}, chat`;
 
@@ -154,7 +154,7 @@ export function DrawerChatRow({
             : "transparent",
       })}
     >
-      <View className="relative size-6 items-center justify-center">
+      <View className="size-6 items-center justify-center">
         {presence === "working" ? (
           <View
             className="items-center justify-center"
@@ -165,16 +165,9 @@ export function DrawerChatRow({
           >
             <MatrixDotLoader baseColor={mutedDot} />
           </View>
-        ) : (
-          <Icon
-            as={MessageCircleIcon}
-            size={15}
-            className="text-muted-foreground/75"
-          />
-        )}
-        {presence !== "working" && markColor ? (
+        ) : markColor ? (
           <View
-            className="border-background absolute -right-0.5 -top-0.5 size-2.5 rounded-full border"
+            className="size-2 rounded-full"
             style={{ backgroundColor: markColor }}
           />
         ) : null}

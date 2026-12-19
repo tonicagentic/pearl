@@ -8,6 +8,7 @@ import {
   ClockIcon,
   EllipsisIcon,
   FolderKanbanIcon,
+  ProjectsNavIcon,
   InboxIcon,
   LibraryIcon,
   ListChecksIcon,
@@ -208,7 +209,7 @@ export function ChatSidebar({
         <SidebarDestination
           active={projectsActive}
           href="/projects"
-          icon={FolderKanbanIcon}
+          icon={ProjectsNavIcon}
           onNavigate={onNavigate}
         >
           Projects

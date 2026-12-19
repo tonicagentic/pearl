@@ -55,6 +55,7 @@ import { useNetworkStatus } from "@/src/network-status";
 import {
   CHAT_PRESENCE_AMBER,
   CHAT_PRESENCE_BLUE,
+  CHAT_PRESENCE_READ,
   chatListPresence,
 } from "@/src/chat-presence";
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
@@ -318,7 +319,7 @@ function RecentChatRow({
   readonly actions: HistoryChatActionHandlers;
   readonly chrome?: "page" | "drawer";
 }) {
-  const presence = chatListPresence(chat);
+  const presence = chatListPresence(chat, { active: selected });
   const when = formatChatUpdatedAt(chat.updatedAt);
   const projectId = chat.projectId ?? null;
   const isDrawer = chrome === "drawer";
@@ -328,7 +329,9 @@ function RecentChatRow({
       ? CHAT_PRESENCE_AMBER
       : presence === "unread"
         ? CHAT_PRESENCE_BLUE
-        : null;
+        : presence === "idle"
+          ? CHAT_PRESENCE_READ
+          : null;
   const statusMark =
     presence === "working" ? (
       <ProgressView
@@ -347,17 +350,7 @@ function RecentChatRow({
           tint(markTint),
         ]}
       />
-    ) : (
-      <Image
-        systemName="bubble.left"
-        size={13}
-        modifiers={[
-          frame({ width: PRESENCE_SLOT, height: PRESENCE_SLOT }),
-          tint(mutedColor),
-          opacity(0.65),
-        ]}
-      />
-    );
+    ) : null;
   // Button (not onTapGesture) so ContextMenu.Trigger still receives taps.
   const row = (
     <Button

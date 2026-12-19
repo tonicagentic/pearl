@@ -8,7 +8,7 @@ import {
   BookOpenIcon,
   ClockIcon,
   ListChecksIcon,
-  FolderKanbanIcon,
+  ProjectsNavIcon,
   LibraryIcon,
   WalletIcon,
 } from "@/components/ui/icons";
@@ -218,7 +218,7 @@ export function DrawerPanel({
       {
         label: "Projects",
         href: "/projects",
-        icon: FolderKanbanIcon,
+        icon: ProjectsNavIcon,
         badge: activeProjects > 0 ? String(activeProjects) : undefined,
       },
       {

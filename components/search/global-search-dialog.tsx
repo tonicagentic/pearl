@@ -5,6 +5,7 @@ import {
   ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
+  ProjectsNavIcon,
   LibraryIcon,
   ListTodoIcon,
   Loader2Icon,
@@ -45,7 +46,13 @@ type QuickJump = {
 
 const QUICK_JUMPS: readonly QuickJump[] = [
   { id: "new-chat", label: "New chat", detail: "Start a fresh thread", href: "/", Icon: NewChatIcon },
-  { id: "projects", label: "Projects", detail: "Workspaces and plans", href: "/projects", Icon: FolderKanbanIcon },
+  {
+    id: "projects",
+    label: "Projects",
+    detail: "Workspaces and plans",
+    href: "/projects",
+    Icon: ProjectsNavIcon,
+  },
   { id: "goals", label: "Goals", detail: "Targets and progress", href: "/goals", Icon: TargetIcon },
   { id: "tasks", label: "Tasks", detail: "Open loops and reviews", href: "/tasks", Icon: TasksIcon },
   { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: LibraryIcon },

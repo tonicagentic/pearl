@@ -34,3 +34,5 @@ export function chatPresenceAccessibilityLabel(
 export const CHAT_PRESENCE_GREEN = "#10B981";
 export const CHAT_PRESENCE_AMBER = "#F59E0B";
 export const CHAT_PRESENCE_BLUE = "#3B82F6";
+/** Read / settled threads in history lists (not unread, waiting, or working). */
+export const CHAT_PRESENCE_READ = "#8E8E93";

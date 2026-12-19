@@ -33,9 +33,6 @@ import { fetchAllNotes } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
-import { fetchResponsibilities } from "@/src/responsibilities-client";
-import { fetchWikiBootstrap } from "@/src/wiki-client";
-
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
 type WorkspaceTileKey = "library" | "wiki" | "responsibilities" | "finances";
@@ -45,8 +42,7 @@ type MoreCard = {
   readonly label: string;
   readonly href: string;
   readonly Icon: LucideIcon;
-  readonly badge?: string;
-  readonly subtitle: string;
+  readonly iconClassName: string;
 };
 
 type RecentJumpItem = {
@@ -58,7 +54,7 @@ type RecentJumpItem = {
   readonly Icon: LucideIcon;
 };
 
-/** Workspace tab: live two-column tile grid with counts + recent jump-back list. */
+/** Workspace tab: two-column destination tiles + recent jump-back list. */
 export function HomeMoreView() {
   const { signedIn, isAnonymous } = useAuth();
   const queryClient = useQueryClient();
@@ -78,19 +74,6 @@ export function HomeMoreView() {
   const notesQuery = useQuery({
     queryKey: queryKeys.notes,
     queryFn: fetchAllNotes,
-    staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: authed,
-  });
-
-  const wikiQuery = useQuery({
-    queryKey: queryKeys.wiki,
-    queryFn: async () => (await fetchWikiBootstrap()).pages,
-    staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: authed,
-  });
-  const responsibilitiesQuery = useQuery({
-    queryKey: queryKeys.responsibilities,
-    queryFn: ({ signal }) => fetchResponsibilities(signal),
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: authed,
   });
@@ -123,52 +106,27 @@ export function HomeMoreView() {
   }, [authed, queryClient]);
 
   const cards = useMemo((): readonly MoreCard[] => {
-    const notes = notesQuery.data ?? [];
-    const wikiPages = Array.isArray(wikiQuery.data) ? wikiQuery.data : [];
-    const feeds = financesAccountsQuery.data?.feeds ?? [];
-
-    const latestNote = notes[0];
-    const latestWiki = wikiPages[0];
-
     const list: MoreCard[] = [
       {
         key: "library",
         label: "Library",
         href: "/more/library",
         Icon: LibraryIcon,
-        badge:
-          notesQuery.data !== undefined
-            ? notes.length === 1
-              ? "1 note"
-              : `${notes.length} notes`
-            : undefined,
-        subtitle: latestNote ? latestNote.title : "Notes, files & quotes",
+        iconClassName: "text-sky-400",
       },
       {
         key: "wiki",
         label: "Wiki",
         href: "/more/wiki",
         Icon: BookOpenIcon,
-        badge:
-          wikiQuery.data !== undefined
-            ? wikiPages.length === 1
-              ? "1 page"
-              : `${wikiPages.length} pages`
-            : undefined,
-        subtitle: latestWiki ? latestWiki.title : "Personal knowledge base",
+        iconClassName: "text-violet-400",
       },
       {
         key: "responsibilities",
         label: "Responsibilities",
         href: "/more/responsibilities",
         Icon: ListChecksIcon,
-        badge:
-          responsibilitiesQuery.data !== undefined
-            ? responsibilitiesQuery.data.areas.length === 1
-              ? "1 area"
-              : `${responsibilitiesQuery.data.areas.length} areas`
-            : undefined,
-        subtitle: "Areas, routines, and checklists",
+        iconClassName: "text-amber-400",
       },
     ];
 
@@ -178,28 +136,12 @@ export function HomeMoreView() {
         label: "Finances",
         href: "/more/finances",
         Icon: WalletIcon,
-        badge:
-          financesAccountsQuery.data !== undefined
-            ? feeds.length === 0
-              ? "Set up"
-              : feeds.length === 1
-                ? "1 bank"
-                : `${feeds.length} banks`
-            : undefined,
-        subtitle:
-          feeds.length > 0
-            ? "Spending, cashflow & tax"
-            : "Connect accounts & track spend",
+        iconClassName: "text-emerald-400",
       });
     }
 
     return list;
-  }, [
-    financesAccountsQuery.data,
-    notesQuery.data,
-    responsibilitiesQuery.data,
-    wikiQuery.data,
-  ]);
+  }, []);
 
   const rows = useMemo(() => {
     const out: MoreCard[][] = [];
@@ -257,38 +199,15 @@ export function HomeMoreView() {
             <Pressable
               key={item.href}
               accessibilityRole="button"
-              accessibilityLabel={
-                item.badge ? `${item.label}, ${item.badge}` : item.label
-              }
+              accessibilityLabel={item.label}
               onPress={() => router.push(item.href as never)}
-              accessibilityHint={item.subtitle}
-              className="min-h-[112px] min-w-0 flex-1 justify-between gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
+              className="min-h-[88px] min-w-0 flex-1 gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
               style={{ borderWidth: StyleSheet.hairlineWidth }}
             >
-              <View className="flex-row items-center justify-between gap-2">
-                <Icon as={item.Icon} size={22} className="text-foreground" />
-                {item.badge ? (
-                  <View className="shrink rounded-full bg-muted px-2 py-0.5">
-                    <Text
-                      variant="caption"
-                      tone="muted"
-                      weight="medium"
-                      className="tabular-nums"
-                      numberOfLines={1}
-                    >
-                      {item.badge}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <View className="gap-0.5">
-                <Text variant="label" weight="medium">
-                  {item.label}
-                </Text>
-                <Text variant="caption" tone="muted">
-                  {item.subtitle}
-                </Text>
-              </View>
+              <Icon as={item.Icon} size={24} className={item.iconClassName} />
+              <Text variant="label" weight="medium">
+                {item.label}
+              </Text>
             </Pressable>
           ))}
           {row.length === 1 ? <View className="flex-1" /> : null}

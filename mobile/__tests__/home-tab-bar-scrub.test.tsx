@@ -91,7 +91,7 @@ jest.mock("@/components/shell/dismiss-keyboard", () => ({
 jest.mock("@/components/ui/icon", () => ({ Icon: () => null }));
 jest.mock("@/components/ui/icons", () => ({
   HomeIcon: "HomeIcon",
-  JobsIcon: "JobsIcon",
+  ProjectsNavIcon: "ProjectsNavIcon",
   TargetIcon: "TargetIcon",
   LayoutGridIcon: "LayoutGridIcon",
 }));
