@@ -5,6 +5,23 @@ import {
 import { LIQUID_GLASS_ADD_FAB_CLEARANCE } from "@/components/ui/liquid-glass-add-fab";
 import { TASK_MAGIC_PLUS_CLEARANCE } from "@/components/tasks/task-magic-plus-fab";
 
+/** Gap below the liquid-glass nav before the first hub row (home tabs, wrapBody=false). */
+export const HOME_HUB_NAV_GAP = 4;
+
+export function homeHubContentPaddingTop(headerHeight: number): number {
+  return headerHeight + HOME_HUB_NAV_GAP;
+}
+
+/**
+ * Home hub lists pad by `homeHubContentPaddingTop`; UIKit `automatic` would double-count
+ * the nav inset when the header is layout-transparent.
+ */
+export function hubHomeScrollInsetAdjustment(
+  contentTop?: number,
+): "automatic" | "never" {
+  return contentTop != null ? "never" : "automatic";
+}
+
 /** Both drawer and home scenes overlay the tab bar. Insets are handled by the scroll view. */
 export function hubListContentBottom(
   opts: { readonly withFab?: boolean; readonly extra?: number } = {},

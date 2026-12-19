@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { HubScrollTopFade } from "@/components/home/hub-scroll-top-fade";
 import {
   HOME_TAB_BAR_FADE,
   homeTabBarHeight,
@@ -32,6 +33,7 @@ import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
 import { fetchAllNotes } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
+import { homeHubContentPaddingTop } from "@/components/ui/hub-list-padding";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
@@ -60,7 +62,7 @@ export function HomeMoreView() {
   const queryClient = useQueryClient();
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
-  const top = headerHeight + 8;
+  const top = homeHubContentPaddingTop(headerHeight);
   const bottom = homeTabBarHeight(insets.bottom) + HOME_TAB_BAR_FADE + 16;
   const authed = signedIn && !isAnonymous;
 
@@ -183,16 +185,18 @@ export function HomeMoreView() {
   }, [authed, notesQuery.data, projectsQuery.data]);
 
   return (
-    <ScrollView
-      className="flex-1"
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{
-        paddingTop: top,
-        paddingBottom: bottom,
-        paddingHorizontal: 20,
-        gap: 12,
-      }}
-    >
+    <View className="flex-1">
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={{
+          paddingTop: top,
+          paddingBottom: bottom,
+          paddingHorizontal: 20,
+          gap: 12,
+        }}
+      >
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} className="flex-row gap-3">
           {row.map((item) => (
@@ -267,6 +271,8 @@ export function HomeMoreView() {
           </View>
         </View>
       ) : null}
-    </ScrollView>
+      </ScrollView>
+      <HubScrollTopFade height={HOME_TAB_BAR_FADE} />
+    </View>
   );
 }

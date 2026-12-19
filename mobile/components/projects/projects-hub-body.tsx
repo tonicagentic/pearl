@@ -11,7 +11,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { ProjectsIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import {
+  hubHomeScrollInsetAdjustment,
+  hubListContentBottom,
+} from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -41,6 +44,7 @@ export function ProjectsHubBody({
   projectHref = drawerProjectHref,
   onCreatePress,
   contentBottom,
+  contentTop,
 }: {
   readonly scrollable?: boolean;
   readonly searchQuery?: string;
@@ -48,6 +52,8 @@ export function ProjectsHubBody({
   readonly projectHref?: (projectId: string) => string;
   readonly onCreatePress?: () => void;
   readonly contentBottom?: number;
+  /** Home overview: pad list content so rows scroll under the nav fade. */
+  readonly contentTop?: number;
 } = {}) {
   const { offline } = useNetworkStatus();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
@@ -108,10 +114,17 @@ export function ProjectsHubBody({
   const isEmpty = projects !== null && projects.length === 0;
 
   const renderRow = useCallback(
-    ({ item }: { readonly item: ListRow }) => {
+    ({ item, index }: { readonly item: ListRow; readonly index: number }) => {
       if (item.type === "section") {
+        const priorSection = rows
+          .slice(0, index)
+          .some((r) => r.type === "section");
+        const sectionTop =
+          contentTop != null && !priorSection ? "pt-1" : "pt-5";
         return (
-          <SectionLabel className="pb-1.5 pt-5">{item.label}</SectionLabel>
+          <SectionLabel className={`pb-1.5 ${sectionTop}`}>
+            {item.label}
+          </SectionLabel>
         );
       }
       return (
@@ -121,7 +134,7 @@ export function ProjectsHubBody({
         />
       );
     },
-    [projectHref],
+    [contentTop, projectHref, rows],
   );
 
   const banner = showError ? (
@@ -186,10 +199,13 @@ export function ProjectsHubBody({
           className="flex-1"
           contentContainerStyle={{
             flexGrow: 1,
+            paddingTop: contentTop,
             paddingBottom:
               contentBottom ?? hubListContentBottom({ withFab: false }),
           }}
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+            contentTop,
+          )}
           showsVerticalScrollIndicator={false}
         >
           {emptyContent}
@@ -201,10 +217,21 @@ export function ProjectsHubBody({
   }
 
   if (scrollable) {
+    const listHeader =
+      contentTop != null ? (
+        <>
+          <OfflineBanner compact />
+          {banner}
+        </>
+      ) : null;
     return (
       <View className="flex-1">
-        <OfflineBanner compact />
-        {banner}
+        {contentTop == null ? (
+          <>
+            <OfflineBanner compact />
+            {banner}
+          </>
+        ) : null}
         <LegendList
           className="flex-1 px-5"
           data={rows}
@@ -214,12 +241,15 @@ export function ProjectsHubBody({
           getItemType={(row) => row.type}
           estimatedItemSize={52}
           recycleItems
+          ListHeaderComponent={listHeader ?? undefined}
           contentContainerStyle={{
             paddingBottom:
               contentBottom ?? hubListContentBottom({ withFab: false }),
-            paddingTop: 8,
+            paddingTop: contentTop ?? 8,
           }}
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+            contentTop,
+          )}
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             searchActive ? (
@@ -239,13 +269,13 @@ export function ProjectsHubBody({
       {rows.length === 0 && searchActive ? (
         <EmptyState text={offline ? "No matching saved projects" : "No matching projects"} className="px-0 py-8" />
       ) : (
-        rows.map((row) => (
+        rows.map((row, index) => (
           <View
             key={
               row.type === "project" ? row.project.id : `${row.type}:${row.id}`
             }
           >
-            {renderRow({ item: row })}
+            {renderRow({ item: row, index })}
           </View>
         ))
       )}

@@ -26,7 +26,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { GoalsIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import {
+  hubHomeScrollInsetAdjustment,
+  hubListContentBottom,
+} from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
@@ -74,12 +77,15 @@ type GoalsHubRow =
 export function GoalsHubBody({
   scrollable = false,
   contentBottom,
+  contentTop,
   goalHref = drawerGoalHref,
   onCreateGoal,
   onPlanWithPearl,
 }: {
   readonly scrollable?: boolean;
   readonly contentBottom?: number;
+  /** Home overview: pad list content so rows scroll under the nav fade. */
+  readonly contentTop?: number;
   /** Stack path for a goal. Home tab pushes `/goal/:id`; the drawer list pushes `/goals/:id`. */
   readonly goalHref?: (goalId: string) => string;
   readonly onCreateGoal?: () => void;
@@ -364,12 +370,15 @@ export function GoalsHubBody({
           className="flex-1"
           contentContainerStyle={{
             flexGrow: 1,
+            paddingTop: contentTop,
             paddingHorizontal: 20,
             paddingBottom:
               contentBottom ??
               hubListContentBottom({ withFab: false, extra: 32 }),
           }}
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+            contentTop,
+          )}
           showsVerticalScrollIndicator={false}
         >
           {emptyContent}
@@ -400,12 +409,15 @@ export function GoalsHubBody({
         recycleItems
         ListHeaderComponent={<OfflineBanner compact className="px-0 pb-3" />}
         contentContainerStyle={{
+          paddingTop: contentTop,
           paddingHorizontal: 20,
           paddingBottom:
             contentBottom ??
             hubListContentBottom({ withFab: false, extra: 32 }),
         }}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+          contentTop,
+        )}
         renderItem={renderHubRow}
       />
     );
