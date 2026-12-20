@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
 import { getUserProfile } from "@/lib/db/profile";
@@ -21,6 +22,11 @@ export default function IdentityPage() {
               Structured facts about you — name, body, health notes, and home.
               Pearl loads them on demand for fit and health context, not on
               every turn. Free-form memories stay in Profile.
+            </p>
+            <p className="mt-2 text-sm">
+              <Link className="underline" href="/settings/shop">
+                Edit clothing sizes in Sizing profile
+              </Link>
             </p>
           </header>
           <Suspense

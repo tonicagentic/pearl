@@ -114,10 +114,16 @@ export function SettingsHome() {
 
       <SettingsSection title="Personalization & agent">
         <SettingsLink
-          detail="Birthday, travel, sizes"
+          detail="Name, birthday, and personal context"
           href="/settings/identity"
           icon={NotebookPenIcon}
           label="Personal profile"
+        />
+        <SettingsLink
+          detail="Clothing sizes for shopping fit suggestions"
+          href="/settings/shop"
+          icon={NotebookPenIcon}
+          label="Sizing profile"
         />
         <SettingsLink
           detail="Saved preferences"

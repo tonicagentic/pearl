@@ -39,6 +39,7 @@ async function requireViewer() {
 
 function revalidateIdentity() {
   revalidatePath("/settings/identity");
+  revalidatePath("/settings/shop");
 }
 
 export type { ProfileDto, ProfileFormInput };

@@ -70,7 +70,11 @@ import {
   type QuickStartedSession,
 } from "@/lib/chat/job-handoff";
 import { getLocalWeather } from "@/lib/agent/weather-api";
-import { getProfileForPrincipal } from "@/agent/lib/user-profile";
+import {
+  getProfileForPrincipal,
+  type ProfileReadField,
+} from "@/agent/lib/user-profile";
+import { PROFILE_FIELDS } from "@/lib/profile/validation";
 import { listCapabilitiesForPrincipal } from "@/agent/lib/capabilities";
 import { listAutomations } from "@/lib/automations/store";
 import {
@@ -1325,15 +1329,23 @@ export function createLocalChatTools(input: {
 
     get_profile: tool({
       description:
-        "Load this user's structured profile (name, sizing, home, plan " +
-        "preferences). Call when identity context matters — not every turn.",
-      inputSchema: z.object({}),
-      execute: async () => {
+        "Read only the relevant profile fields for this user (default " +
+        "displayName). Use for sizing, fit, home, or plan context when needed.",
+      inputSchema: z
+        .object({
+          fields: z
+            .array(z.enum([...PROFILE_FIELDS, "ageYears"]))
+            .min(1)
+            .max(PROFILE_FIELDS.length + 1)
+            .optional(),
+        })
+        .strict(),
+      execute: async (input) => {
         try {
           const result = await getProfileForPrincipal({
             principalType: "user",
             principalId: userId,
-          });
+          }, input.fields as readonly ProfileReadField[] | undefined);
           return { success: true as const, ...result };
         } catch (cause) {
           return {

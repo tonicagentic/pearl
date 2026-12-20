@@ -35,6 +35,7 @@ import {
   buildQuickPathSystemPrompt,
   QUICK_PATH_SYSTEM_PROMPT,
 } from "@/lib/chat/quick-path-prompt";
+import { chatJsonRenderPrompt } from "@/lib/json-render/catalog";
 import {
   detectTrailingRepetition,
   resolveQuickStepPolicy,
@@ -287,6 +288,7 @@ export async function runQuickPathTurn(
     input.memories,
     input.systemPrompt ?? QUICK_PATH_SYSTEM_PROMPT,
   );
+  const quickPathSystemPrompt = `${resolvedSystemPrompt}\n\n${chatJsonRenderPrompt()}`;
 
   let ttftTextMs: number | null = null;
   let ttftToolMs: number | null = null;
@@ -302,7 +304,7 @@ export async function runQuickPathTurn(
     const result = streamText({
       model: gateway(quickModelId),
       ...(quickReasoning ? { reasoning: quickReasoning } : {}),
-      system: resolvedSystemPrompt,
+      system: quickPathSystemPrompt,
       messages: [...input.messages],
       maxOutputTokens,
       abortSignal: streamAbort.signal,
@@ -322,7 +324,7 @@ export async function runQuickPathTurn(
         if ("toolChoice" in policy && policy.toolChoice === "none") {
           return {
             toolChoice: "none" as const,
-            system: `${resolvedSystemPrompt}\n\nYou have already gathered the tool results you need. Answer the user directly in plain prose using those results — never output raw JSON or tool call syntax.`,
+            system: `${quickPathSystemPrompt}\n\nYou have already gathered the tool results you need. Answer the user directly in plain prose using those results — never output raw JSON or tool call syntax.`,
           };
         }
         return policy;
