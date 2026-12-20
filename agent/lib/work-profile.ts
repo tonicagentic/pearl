@@ -1,4 +1,5 @@
 import type { AgentIntegrationId } from "@/lib/custom-agents/integrations";
+import { isFollowUpQuestion } from "../../lib/chat/turn-stop.ts";
 import type { WorkMode } from "../../lib/work-mode.ts";
 import type { PearlLane } from "../../lib/pearl-lane.ts";
 
@@ -29,7 +30,7 @@ const visualAsset = /\b(?:logo|branding|mockups?|illustrat(?:e|ion)|posters?|ico
 const prospecting = /\b(?:prospect(?:s|ing)?|lead (?:list|gen)|list of .{0,35}\b(?:leads|companies)|(?:market|company) (?:research|discovery|mapping|deep dive)|as a company|who (?:could|can|should) i sell|(?:target|company|outbound) list|ICP)\b/i;
 const researchAction = /\b(?:research|compare|investigate options|fact[- ]check|(?:find|gather|collect) (?:sources|evidence|(?:real|verified|verifiable|published|citable|real-world) (?:examples|cases|studies|data)))\b/gi;
 const declinedResearch = /\b(?:do not|don['’]t|no|without|skip|avoid|never)\s+(?:any\s+)?$/i;
-const continuation = /^(?:(?:now|then|please|ok|okay)[, ]+)*(?:yes|no|again|continue|do (?:it|that)|go ahead|try again|the (?:first|second|last) one|(?:make|change|update|use|edit|send|show|open|apply|remove|add|fix|keep|redo) (?:it|that|this|those|them|the|these)|also|instead|and|what about)\b/i;
+const continuation = /^(?:(?:now|then|please|ok|okay|could you|can you|would you)[, ]+)*(?:yes|no|again|continue|do (?:it|that)|go ahead|try again|the (?:first|second|last) one|(?:make|change|update|use|edit|send|show|open|apply|remove|add|fix|keep|redo) (?:it|that|this|those|them|the|these)|also|instead|and|what about)\b/i;
 
 // Classify the latest real user request, never tool output or retrieved files.
 export function selectWorkMode(pin: WorkMode, text: string, previous: WorkMode): WorkMode {
@@ -48,7 +49,7 @@ export function selectWorkMode(pin: WorkMode, text: string, previous: WorkMode):
   }
   if (repoTarget.test(text) && repoAction.test(text)) return "coder";
   if (visualAsset.test(text)) return "designer";
-  if (continuation.test(text)) return previous;
+  if (continuation.test(text) || isFollowUpQuestion(text)) return previous;
   return "auto";
 }
 

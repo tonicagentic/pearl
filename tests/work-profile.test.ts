@@ -72,6 +72,9 @@ test("Auto prioritizes the requested action over incidental product and provider
     ["Merge that into main and publish an OTA update on preview", "coder"],
     ["ok continue with this please", "coder"],
     ["Now make it blue", "coder"],
+    ["what happened?", "coder"],
+    ["what just happened?", "coder"],
+    ["Could you fix these for me", "coder"],
     ["Research how to deploy this repo", "researcher"],
     ["Gather real examples with numbers before I outline a case study.", "researcher"],
     ["Write a cold email. Do not send it and do not research anything.", "auto"],
@@ -158,6 +161,10 @@ test("one session follows Research → Code → follow-up, then drops the old ta
   assert.equal((await send("Research the best authentication approach")).mode, "researcher");
   assert.equal((await send("Let's implement that.")).mode, "coder");
   assert.equal((await send("Make it blue.")).mode, "coder");
+  assert.equal(codeModeEnabled(), true);
+  assert.equal((await send("what happened?")).mode, "coder");
+  assert.equal(codeModeEnabled(), true);
+  assert.equal((await send("Could you fix these for me")).mode, "coder");
   assert.equal(codeModeEnabled(), true);
   assert.equal((await send("What is the capital of France?")).mode, "auto");
   assert.equal(codeModeEnabled(), false);

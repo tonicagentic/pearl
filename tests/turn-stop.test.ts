@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   cancelledTurnWithoutReply,
+  isFollowUpQuestion,
   shortCircuitCancellationFollowUp,
 } from "../lib/chat/turn-stop.ts";
 
@@ -15,6 +16,12 @@ test("cancelledTurnWithoutReply detects a cancelled turn with no assistant outpu
     { role: "user", parts: [{ type: "text" }], metadata: { turnId: "t1" } },
   ];
   assert.equal(cancelledTurnWithoutReply(events, messages), true);
+});
+
+test("isFollowUpQuestion matches the shared status follow-up phrasing", () => {
+  assert.equal(isFollowUpQuestion("what happened?"), true);
+  assert.equal(isFollowUpQuestion("  Why did you stop  "), true);
+  assert.equal(isFollowUpQuestion("continue with taxes"), false);
 });
 
 test("shortCircuitCancellationFollowUp returns local explanation for what-happened prompts", () => {

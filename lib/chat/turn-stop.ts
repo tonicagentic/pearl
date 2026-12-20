@@ -14,6 +14,11 @@ const USER_INTERRUPTED = /new (message|turn)|another (message|turn)|superseded|i
 const FOLLOW_UP_QUESTION =
   /^(what happened|what just happened|why did you stop|why did it stop|why'?d you stop|did you stop)\??$/i;
 
+/** Status questions after a stopped or unfinished turn, such as "what happened?". */
+export function isFollowUpQuestion(text: string): boolean {
+  return FOLLOW_UP_QUESTION.test(text.trim());
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -97,7 +102,7 @@ export function shortCircuitCancellationFollowUp(input: {
   readonly events: readonly StopEvent[];
   readonly messages: readonly StopMessage[];
 }): string | null {
-  if (!FOLLOW_UP_QUESTION.test(input.text.trim())) return null;
+  if (!isFollowUpQuestion(input.text)) return null;
   if (!cancelledTurnWithoutReply(input.events, input.messages)) return null;
   return (
     cancellationNotice(input.events)?.text ??
