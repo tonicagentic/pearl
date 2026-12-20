@@ -45,7 +45,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         role?: string;
         notes?: string | null;
       };
-      resource?: "setup_item" | "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document";
+      resource?: "setup_item" | "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document" | "payee";
       payload?: Record<string, unknown>;
     };
 
@@ -79,7 +79,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   return withUserDb(session.user.id, async () => {
     const { id } = await context.params;
     const body = ((await request.json().catch(() => null)) ?? {}) as {
-      resource?: "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document";
+      resource?: "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document" | "payee";
       resourceId?: string;
     };
     if (!body.resource || !body.resourceId) {

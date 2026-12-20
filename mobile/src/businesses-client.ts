@@ -18,6 +18,9 @@ export type BusinessHubWorkspace = {
     name: string;
     taxClass: string;
     formationState: string | null;
+    legalName: string | null;
+    dba: string | null;
+    instructions: string | null;
   };
   readonly members: ReadonlyArray<{
     id: string;
@@ -27,10 +30,13 @@ export type BusinessHubWorkspace = {
   }>;
   readonly obligations: ReadonlyArray<{
     id: string;
+    entityId: string;
     title: string;
+    kind: string;
     jurisdiction: string;
     dueDate: string;
     status: string;
+    proofDocumentId: string | null;
   }>;
   readonly setupItems: ReadonlyArray<{
     id: string;
@@ -38,7 +44,38 @@ export type BusinessHubWorkspace = {
     status: string;
     entityId: string;
     category: string;
+    notes: string | null;
   }>;
+  readonly payees: ReadonlyArray<{
+    id: string;
+    entityId: string | null;
+    contactId: string | null;
+    kind: string;
+    displayName: string;
+    legalName: string | null;
+    email: string | null;
+    tinType: string | null;
+    tinLast4: string | null;
+    hasTin: boolean;
+    w9Status: string;
+    w9DocumentId: string | null;
+    onboardingStatus: string;
+    is1099Eligible: boolean;
+    notes: string | null;
+    ytdPaid: number;
+    paymentCountYtd: number;
+    readinessStatus: "ready" | "missing_w9" | "missing_tin" | "under_threshold" | "not_eligible";
+  }>;
+  readonly contacts: ReadonlyArray<{
+    id: string;
+    name: string;
+    kind: string;
+  }>;
+  readonly contractorReadiness: {
+    taxYear: number;
+    threshold: number;
+    counts: Record<"ready" | "missing_w9" | "missing_tin" | "under_threshold" | "not_eligible", number>;
+  };
 };
 
 export type CreateBusinessInput = {
@@ -104,4 +141,37 @@ export async function createBusinessRequest(
     throw new HttpError(await readError(response), response.status, null);
   }
   return (await response.json()) as CreateBusinessResult;
+}
+
+export async function patchBusinessHub(
+  id: string,
+  body: Record<string, unknown>,
+): Promise<BusinessHubWorkspace> {
+  const response = await fetch(`${AGENT_URL}/api/businesses/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: authHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    handleAuth(response);
+    throw new HttpError(await readError(response), response.status, null);
+  }
+  return (await response.json()) as BusinessHubWorkspace;
+}
+
+export async function deleteBusinessHubResource(
+  id: string,
+  resource: "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document" | "payee",
+  resourceId: string,
+): Promise<BusinessHubWorkspace> {
+  const response = await fetch(`${AGENT_URL}/api/businesses/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+    body: JSON.stringify({ resource, resourceId }),
+  });
+  if (!response.ok) {
+    handleAuth(response);
+    throw new HttpError(await readError(response), response.status, null);
+  }
+  return (await response.json()) as BusinessHubWorkspace;
 }

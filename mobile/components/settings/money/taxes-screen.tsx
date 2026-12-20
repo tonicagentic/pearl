@@ -84,6 +84,7 @@ export function MoneyTaxesScreen() {
         {section === "filing" && (
           <>
             <TaxFilingPanel year={year} onChange={onChange} />
+            <Button label="Review contractors & W-9s" variant="quiet" onPress={() => router.push("/businesses")} />
             <Button label="Deductions & filed status" variant="secondary" onPress={() => select("inputs")} />
           </>
         )}

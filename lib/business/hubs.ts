@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { db as appDb } from "@/lib/db/client";
 import { chat } from "@/lib/db/schema";
@@ -12,9 +12,12 @@ import {
   financeBusinessForeignRegistrations,
   financeBusinessHubLinks,
   financeBusinessObligations,
+  financeBusinessPayees,
   financeBusinessSetupItems,
+  financeContacts,
   financeEntities,
   financeStakes,
+  financeTransactions,
   getDb,
   getUserId,
 } from "@/lib/finance/db";
@@ -23,6 +26,13 @@ import {
   DEFAULT_BUSINESS_SETUP_ITEMS,
   suggestedObligationsForState,
 } from "@/lib/business/obligation-templates";
+import {
+  CONTRACTOR_1099_THRESHOLD,
+  emptyReadinessCounts,
+  resolveReadinessStatus,
+  taxYearWindow,
+  type PayeeReadinessStatus,
+} from "@/lib/business/contractor-readiness";
 
 type EntityRow = typeof financeEntities.$inferSelect;
 
@@ -271,7 +281,9 @@ export async function loadBusinessHub(hubEntityId: string) {
   if (!primary) return null;
 
   const memberIds = await resolveHubMembers(hubEntityId);
-  const [members, setupItems, foreignRegistrations, obligations, domains, mailboxes, contactForms, complianceAccounts, documents, accounts, chats] =
+  const taxYear = new Date().getUTCFullYear();
+  const { start, end } = taxYearWindow(taxYear);
+  const [members, setupItems, foreignRegistrations, obligations, domains, mailboxes, contactForms, complianceAccounts, documents, payees, contacts, accounts, chats] =
     await Promise.all([
       db.select().from(financeEntities).where(and(eq(financeEntities.userId, userId), inArray(financeEntities.id, [...memberIds]))).orderBy(asc(financeEntities.name)),
       db.select().from(financeBusinessSetupItems).where(and(eq(financeBusinessSetupItems.userId, userId), inArray(financeBusinessSetupItems.entityId, [...memberIds]))).orderBy(asc(financeBusinessSetupItems.category), asc(financeBusinessSetupItems.sortIndex)),
@@ -282,6 +294,8 @@ export async function loadBusinessHub(hubEntityId: string) {
       db.select().from(financeBusinessContactForms).where(and(eq(financeBusinessContactForms.userId, userId), eq(financeBusinessContactForms.hubEntityId, hubEntityId))).orderBy(asc(financeBusinessContactForms.name)),
       db.select().from(financeBusinessComplianceAccounts).where(and(eq(financeBusinessComplianceAccounts.userId, userId), eq(financeBusinessComplianceAccounts.hubEntityId, hubEntityId))).orderBy(asc(financeBusinessComplianceAccounts.label)),
       db.select().from(financeBusinessDocuments).where(and(eq(financeBusinessDocuments.userId, userId), inArray(financeBusinessDocuments.entityId, [...memberIds]))).orderBy(desc(financeBusinessDocuments.updatedAt)),
+      db.select().from(financeBusinessPayees).where(and(eq(financeBusinessPayees.userId, userId), eq(financeBusinessPayees.hubEntityId, hubEntityId))).orderBy(asc(financeBusinessPayees.displayName)),
+      db.select({ id: financeContacts.id, name: financeContacts.name, kind: financeContacts.kind }).from(financeContacts).where(eq(financeContacts.userId, userId)).orderBy(asc(financeContacts.name)),
       db.select({
         id: financeAccounts.id,
         entityId: financeAccounts.entityId,
@@ -296,6 +310,71 @@ export async function loadBusinessHub(hubEntityId: string) {
         updatedAt: chat.updatedAt,
       }).from(chat).where(and(eq(chat.userId, userId), eq(chat.businessEntityId, hubEntityId))).orderBy(desc(chat.updatedAt)),
     ]);
+  const payeeContactIds = [...new Set(payees.map((row) => row.contactId).filter((row): row is string => Boolean(row)))];
+  const paymentTotals = payeeContactIds.length > 0
+    ? await db.select({
+      contactId: financeTransactions.contactId,
+      totalPaid: sql<string>`coalesce(sum(abs(${financeTransactions.amount}::numeric)), 0)::text`,
+      txCount: sql<number>`count(*)::int`,
+    }).from(financeTransactions).where(and(
+      eq(financeTransactions.userId, userId),
+      inArray(financeTransactions.entityId, [...memberIds]),
+      inArray(financeTransactions.contactId, payeeContactIds),
+      eq(financeTransactions.type, "expense"),
+      gte(financeTransactions.date, start),
+      lt(financeTransactions.date, end),
+    )).groupBy(financeTransactions.contactId)
+    : [];
+  const totalsByContact = new Map(
+    paymentTotals
+      .filter((row) => row.contactId)
+      .map((row) => [
+        row.contactId as string,
+        {
+          totalPaid: Number(row.totalPaid ?? "0"),
+          txCount: Number(row.txCount ?? 0),
+        },
+      ]),
+  );
+  const payeesWithReadiness = payees.map((row) => {
+    const totals = row.contactId ? totalsByContact.get(row.contactId) : null;
+    const totalPaid = totals?.totalPaid ?? 0;
+    const transactionCount = totals?.txCount ?? 0;
+    const hasTin = Boolean(row.tinEnc || row.tinLast4);
+    const readiness = resolveReadinessStatus({
+      is1099Eligible: row.is1099Eligible,
+      totalPaid,
+      w9Status: row.w9Status,
+      hasTin,
+    });
+    return {
+      id: row.id,
+      entityId: row.entityId,
+      hubEntityId: row.hubEntityId,
+      contactId: row.contactId,
+      kind: row.kind,
+      displayName: row.displayName,
+      legalName: row.legalName,
+      email: row.email,
+      tinType: row.tinType,
+      tinLast4: row.tinLast4,
+      hasTin,
+      w9Status: row.w9Status,
+      w9DocumentId: row.w9DocumentId,
+      onboardingStatus: row.onboardingStatus,
+      is1099Eligible: row.is1099Eligible,
+      notes: row.notes,
+      ytdPaid: totalPaid,
+      paymentCountYtd: transactionCount,
+      readinessStatus: readiness,
+      createdAt: toIso(row.createdAt),
+      updatedAt: toIso(row.updatedAt),
+    };
+  });
+  const readinessCounts = payeesWithReadiness.reduce<Record<PayeeReadinessStatus, number>>((acc, row) => {
+    acc[row.readinessStatus] += 1;
+    return acc;
+  }, emptyReadinessCounts());
 
   return {
     primary,
@@ -320,6 +399,13 @@ export async function loadBusinessHub(hubEntityId: string) {
       password: row.passwordEnc ? decryptSecret(row.passwordEnc) : null,
     })),
     documents,
+    payees: payeesWithReadiness,
+    contacts,
+    contractorReadiness: {
+      taxYear,
+      threshold: CONTRACTOR_1099_THRESHOLD,
+      counts: readinessCounts,
+    },
     accounts,
     chats: chats.map((row) => ({
       id: row.id,
@@ -364,7 +450,7 @@ export async function updateBusinessProfile(
 
 export async function upsertBusinessResource(
   hubEntityId: string,
-  resource: "setup_item" | "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document",
+  resource: "setup_item" | "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document" | "payee",
   payload: Record<string, unknown>,
 ) {
   const db = getDb();
@@ -586,11 +672,59 @@ export async function upsertBusinessResource(
     return row ?? null;
   }
 
+  if (resource === "payee") {
+    const tinRaw = typeof payload.tin === "string" ? payload.tin.trim() : null;
+    const tinEnc = tinRaw ? encryptSecret(tinRaw).ciphertext : undefined;
+    const tinLast4 = typeof payload.tinLast4 === "string"
+      ? payload.tinLast4.trim() || null
+      : (tinRaw ? tinRaw.slice(-4) : null);
+    const clearTin = payload.clearTin === true;
+    if (id) {
+      const [row] = await db.update(financeBusinessPayees).set({
+        entityId: typeof payload.entityId === "string" ? payload.entityId : null,
+        contactId: typeof payload.contactId === "string" ? payload.contactId : null,
+        kind: String(payload.kind ?? "contractor"),
+        displayName: String(payload.displayName ?? ""),
+        legalName: typeof payload.legalName === "string" ? payload.legalName : null,
+        email: typeof payload.email === "string" ? payload.email : null,
+        tinType: typeof payload.tinType === "string" ? payload.tinType : null,
+        tinLast4,
+        tinEnc: clearTin ? null : (tinEnc ?? undefined),
+        w9Status: String(payload.w9Status ?? "missing"),
+        w9DocumentId: typeof payload.w9DocumentId === "string" ? payload.w9DocumentId : null,
+        onboardingStatus: String(payload.onboardingStatus ?? "onboarding"),
+        is1099Eligible: payload.is1099Eligible !== false,
+        notes: typeof payload.notes === "string" ? payload.notes : null,
+        updatedAt: new Date(),
+      }).where(and(eq(financeBusinessPayees.userId, userId), eq(financeBusinessPayees.id, id))).returning({ id: financeBusinessPayees.id });
+      return row ?? null;
+    }
+    const [row] = await db.insert(financeBusinessPayees).values({
+      userId,
+      hubEntityId,
+      entityId: typeof payload.entityId === "string" ? payload.entityId : null,
+      contactId: typeof payload.contactId === "string" ? payload.contactId : null,
+      kind: String(payload.kind ?? "contractor"),
+      displayName: String(payload.displayName ?? "Untitled payee"),
+      legalName: typeof payload.legalName === "string" ? payload.legalName : null,
+      email: typeof payload.email === "string" ? payload.email : null,
+      tinType: typeof payload.tinType === "string" ? payload.tinType : null,
+      tinLast4,
+      tinEnc: tinEnc ?? null,
+      w9Status: String(payload.w9Status ?? "missing"),
+      w9DocumentId: typeof payload.w9DocumentId === "string" ? payload.w9DocumentId : null,
+      onboardingStatus: String(payload.onboardingStatus ?? "onboarding"),
+      is1099Eligible: payload.is1099Eligible !== false,
+      notes: typeof payload.notes === "string" ? payload.notes : null,
+    }).returning({ id: financeBusinessPayees.id });
+    return row ?? null;
+  }
+
   return null;
 }
 
 export async function deleteBusinessResource(
-  resource: "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document",
+  resource: "obligation" | "foreign_registration" | "domain" | "mailbox" | "contact_form" | "compliance_account" | "document" | "payee",
   id: string,
 ) {
   const db = getDb();
@@ -603,6 +737,7 @@ export async function deleteBusinessResource(
     contact_form: financeBusinessContactForms,
     compliance_account: financeBusinessComplianceAccounts,
     document: financeBusinessDocuments,
+    payee: financeBusinessPayees,
   } as const;
   const table = map[resource];
   const [row] = await db

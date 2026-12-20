@@ -80,6 +80,36 @@ type BusinessWorkspaceData = {
     sensitivity: string;
     updatedAt: string | Date;
   }>;
+  readonly payees: ReadonlyArray<{
+    id: string;
+    entityId: string | null;
+    contactId: string | null;
+    kind: string;
+    displayName: string;
+    legalName: string | null;
+    email: string | null;
+    tinType: string | null;
+    tinLast4: string | null;
+    hasTin: boolean;
+    w9Status: string;
+    w9DocumentId: string | null;
+    onboardingStatus: string;
+    is1099Eligible: boolean;
+    notes: string | null;
+    ytdPaid: number;
+    paymentCountYtd: number;
+    readinessStatus: "ready" | "missing_w9" | "missing_tin" | "under_threshold" | "not_eligible";
+  }>;
+  readonly contacts: ReadonlyArray<{
+    id: string;
+    name: string;
+    kind: string;
+  }>;
+  readonly contractorReadiness: {
+    taxYear: number;
+    threshold: number;
+    counts: Record<"ready" | "missing_w9" | "missing_tin" | "under_threshold" | "not_eligible", number>;
+  };
   readonly chats: ReadonlyArray<{
     id: string;
     title: string;
@@ -99,6 +129,7 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "calendar", label: "Calendar" },
   { id: "related", label: "Related" },
+  { id: "contractors", label: "Contractors" },
   { id: "setup", label: "Setup" },
   { id: "web", label: "Web" },
   { id: "compliance", label: "Compliance" },
@@ -119,6 +150,10 @@ export function BusinessWorkspace({
 }) {
   const [workspace, setWorkspace] = useState(initial);
   const [instructions, setInstructions] = useState(initial.primary.instructions ?? "");
+  const [newPayeeName, setNewPayeeName] = useState("");
+  const [newPayeeContactId, setNewPayeeContactId] = useState("");
+  const [newPayeeTinLast4, setNewPayeeTinLast4] = useState("");
+  const [newPayeeW9Status, setNewPayeeW9Status] = useState("missing");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const params = useSearchParams();
@@ -141,7 +176,7 @@ export function BusinessWorkspace({
     router.replace(`?${next.toString()}`);
   };
 
-  const patchHub = async (body: Record<string, unknown>) => {
+  const patchHub = async (body: Record<string, unknown>): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -157,14 +192,20 @@ export function BusinessWorkspace({
         throw new Error(payload?.error ?? `Request failed (${response.status})`);
       }
       setWorkspace(payload as BusinessWorkspaceData);
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save changes.");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const setupDone = workspace.setupItems.filter((row) => row.status === "done").length;
+  const readyCount = workspace.contractorReadiness?.counts.ready ?? 0;
+  const needsActionCount =
+    (workspace.contractorReadiness?.counts.missing_w9 ?? 0) +
+    (workspace.contractorReadiness?.counts.missing_tin ?? 0);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pt-14 pb-8">
@@ -322,6 +363,168 @@ export function BusinessWorkspace({
                   <div className="font-medium">{row.jurisdiction}</div>
                   <div className="text-xs text-muted-foreground">
                     {row.status}{row.registrationNumber ? ` · #${row.registrationNumber}` : ""}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      {active === "contractors" ? (
+        <section className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-lg border bg-card p-3">
+              <div className="text-xs text-muted-foreground">Tax year</div>
+              <div className="text-lg font-semibold">{workspace.contractorReadiness.taxYear}</div>
+              <div className="text-xs text-muted-foreground">
+                1099 threshold ${workspace.contractorReadiness.threshold}
+              </div>
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <div className="text-xs text-muted-foreground">Ready to file</div>
+              <div className="text-lg font-semibold">{readyCount}</div>
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <div className="text-xs text-muted-foreground">Needs attention</div>
+              <div className="text-lg font-semibold">{needsActionCount}</div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border bg-card p-3">
+            <h2 className="text-sm font-medium">Add contractor</h2>
+            <div className="mt-2 grid gap-2 md:grid-cols-2">
+              <Input
+                value={newPayeeName}
+                placeholder="Display name"
+                onChange={(event) => setNewPayeeName(event.target.value)}
+              />
+              <select
+                className="h-9 rounded-md border bg-background px-3 text-sm"
+                value={newPayeeContactId}
+                onChange={(event) => setNewPayeeContactId(event.target.value)}
+              >
+                <option value="">No contact linked</option>
+                {workspace.contacts.map((row) => (
+                  <option key={row.id} value={row.id}>{row.name}</option>
+                ))}
+              </select>
+              <Input
+                value={newPayeeTinLast4}
+                placeholder="TIN last 4 (optional)"
+                maxLength={4}
+                onChange={(event) => setNewPayeeTinLast4(event.target.value.replace(/\D/g, "").slice(0, 4))}
+              />
+              <select
+                className="h-9 rounded-md border bg-background px-3 text-sm"
+                value={newPayeeW9Status}
+                onChange={(event) => setNewPayeeW9Status(event.target.value)}
+              >
+                <option value="missing">W-9 missing</option>
+                <option value="requested">W-9 requested</option>
+                <option value="received">W-9 received</option>
+                <option value="verified">W-9 verified</option>
+                <option value="waived">W-9 waived</option>
+              </select>
+            </div>
+            <div className="mt-3">
+              <Button
+                disabled={busy || newPayeeName.trim().length === 0}
+                size="sm"
+                type="button"
+                onClick={() => {
+                  void patchHub({
+                    resource: "payee",
+                    payload: {
+                      displayName: newPayeeName.trim(),
+                      contactId: newPayeeContactId || null,
+                      tinLast4: newPayeeTinLast4 || null,
+                      w9Status: newPayeeW9Status,
+                      kind: "contractor",
+                      onboardingStatus: "onboarding",
+                      is1099Eligible: true,
+                    },
+                  }).then((saved) => {
+                    if (!saved) return;
+                    setNewPayeeName("");
+                    setNewPayeeContactId("");
+                    setNewPayeeTinLast4("");
+                    setNewPayeeW9Status("missing");
+                  });
+                }}
+              >
+                Add contractor
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border bg-card">
+            <div className="border-b px-3 py-2 text-sm font-medium">Contractors</div>
+            <ul className="divide-y">
+              {workspace.payees.length === 0 ? (
+                <li className="px-3 py-3 text-sm text-muted-foreground">No contractors yet.</li>
+              ) : workspace.payees.map((row) => (
+                <li key={row.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{row.displayName}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {row.w9Status.replaceAll("_", " ")} · {row.readinessStatus.replaceAll("_", " ")} · ${row.ytdPaid.toFixed(2)} paid YTD
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void patchHub({
+                          resource: "payee",
+                          payload: {
+                            id: row.id,
+                            displayName: row.displayName,
+                            kind: row.kind,
+                            contactId: row.contactId,
+                            tinLast4: row.tinLast4,
+                            w9Status: row.w9Status === "received" ? "missing" : "received",
+                            onboardingStatus: row.onboardingStatus,
+                            is1099Eligible: row.is1099Eligible,
+                          },
+                        })
+                      }
+                    >
+                      {row.w9Status === "received" ? "Mark missing" : "Mark received"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError(null);
+                        try {
+                          const response = await fetch(`/api/businesses/${workspace.primary.id}`, {
+                            method: "DELETE",
+                            headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ resource: "payee", resourceId: row.id }),
+                          });
+                          const payload = (await response.json().catch(() => null)) as
+                            | (BusinessWorkspaceData & { error?: string })
+                            | null;
+                          if (!response.ok) {
+                            throw new Error(payload?.error ?? `Request failed (${response.status})`);
+                          }
+                          setWorkspace(payload as BusinessWorkspaceData);
+                        } catch (cause) {
+                          setError(cause instanceof Error ? cause.message : "Could not delete contractor.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Remove
+                    </Button>
                   </div>
                 </li>
               ))}

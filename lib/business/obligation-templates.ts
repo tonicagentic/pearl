@@ -12,6 +12,8 @@ export type BusinessObligationTemplate = {
     | "local_license"
     | "insurance_renewal"
     | "good_standing"
+    | "contractor_1099_prep"
+    | "contractor_1099_file"
     | "other";
   readonly title: string;
   readonly description?: string;
@@ -64,6 +66,22 @@ const FEDERAL: readonly BusinessObligationTemplate[] = [
     description: "Optional if you elect S-corp treatment.",
     recurrence: "one_time",
     due: "03-15",
+    jurisdiction: "US",
+  },
+  {
+    kind: "contractor_1099_prep",
+    title: "Prepare contractor 1099 records",
+    description: "Confirm W-9s, contractor totals, and missing tax IDs before year-end.",
+    recurrence: "annual",
+    due: "12-15",
+    jurisdiction: "US",
+  },
+  {
+    kind: "contractor_1099_file",
+    title: "File contractor 1099 forms",
+    description: "Issue and file required 1099 forms with recipients and agencies.",
+    recurrence: "annual",
+    due: "01-31",
     jurisdiction: "US",
   },
 ];
@@ -155,6 +173,9 @@ export const DEFAULT_BUSINESS_SETUP_ITEMS: readonly BusinessSetupTemplateItem[] 
   { category: "tax_compliance", key: "irs_account", title: "Set up IRS business account", sortIndex: 40 },
   { category: "tax_compliance", key: "state_tax", title: "Set up state tax account", sortIndex: 50 },
   { category: "tax_compliance", key: "estimated_taxes", title: "Review estimated tax cadence", sortIndex: 60 },
+  { category: "tax_compliance", key: "contractor_onboarding", title: "Set up contractor onboarding flow", sortIndex: 65 },
+  { category: "tax_compliance", key: "w9_collection", title: "Collect W-9s before first contractor payment", sortIndex: 67 },
+  { category: "tax_compliance", key: "contractor_1099_workflow", title: "Review annual 1099 readiness workflow", sortIndex: 69 },
   { category: "tax_compliance", key: "sales_tax_nexus", title: "Review sales tax nexus", sortIndex: 70 },
   { category: "foreign", key: "foreign_qualification", title: "Track foreign registrations", sortIndex: 80 },
   { category: "banking", key: "bank_account", title: "Link business bank account", sortIndex: 90 },

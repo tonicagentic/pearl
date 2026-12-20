@@ -342,6 +342,44 @@ export const financeBusinessComplianceAccounts = finance.table(
   (t) => [index("business_compliance_accounts_hub_idx").on(t.userId, t.hubEntityId)],
 );
 
+export const financeBusinessPayees = finance.table(
+  "business_payees",
+  {
+    id: id(),
+    userId: userId(),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    contactId: text("contact_id").references(() => financeContacts.id, {
+      onDelete: "set null",
+    }),
+    kind: text("kind").notNull().default("contractor"), // contractor | vendor | employee | other
+    displayName: text("display_name").notNull(),
+    legalName: text("legal_name"),
+    email: text("email"),
+    tinType: text("tin_type"), // ssn | ein | itin | other
+    tinLast4: text("tin_last4"),
+    tinEnc: text("tin_enc"), // ciphertext only
+    w9Status: text("w9_status").notNull().default("missing"), // missing | requested | received | verified | waived
+    w9DocumentId: text("w9_document_id").references(() => financeBusinessDocuments.id, {
+      onDelete: "set null",
+    }),
+    onboardingStatus: text("onboarding_status").notNull().default("onboarding"), // onboarding | active | inactive
+    is1099Eligible: boolean("is_1099_eligible").notNull().default(true),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("business_payees_hub_idx").on(t.userId, t.hubEntityId),
+    index("business_payees_contact_idx").on(t.contactId),
+    index("business_payees_w9_status_idx").on(t.userId, t.w9Status),
+  ],
+);
+
 // --- Connections ---
 
 export const financePlaidItems = finance.table(
@@ -1725,6 +1763,8 @@ export type FinanceBusinessContactForm = typeof financeBusinessContactForms.$inf
 export type NewFinanceBusinessContactForm = typeof financeBusinessContactForms.$inferInsert;
 export type FinanceBusinessComplianceAccount = typeof financeBusinessComplianceAccounts.$inferSelect;
 export type NewFinanceBusinessComplianceAccount = typeof financeBusinessComplianceAccounts.$inferInsert;
+export type FinanceBusinessPayee = typeof financeBusinessPayees.$inferSelect;
+export type NewFinanceBusinessPayee = typeof financeBusinessPayees.$inferInsert;
 export type FinancePlaidItem = typeof financePlaidItems.$inferSelect;
 export type NewFinancePlaidItem = typeof financePlaidItems.$inferInsert;
 export type FinanceAccount = typeof financeAccounts.$inferSelect;
