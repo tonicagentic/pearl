@@ -42,7 +42,8 @@
     "bench:quick:ttft": "node --env-file-if-exists=.env.local scripts/quick-path-ttft.mjs",
     "bench:chat": "node --env-file-if-exists=.env.local scripts/chat-benchmark.mjs",
     "generate:logotypes": "node scripts/generate-logotypes.mjs",
-    "secrets:sync:tracing:prod": "node scripts/sync-infisical-to-vercel.mjs --from-env=prod --to-envs=production"
+    "secrets:sync:tracing:prod": "node scripts/sync-infisical-to-vercel.mjs --from-env=prod --to-envs=production",
+    "secrets:check:prod": "node scripts/check-secret-sync.mjs --vercel-env=production --infisical-env=prod"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.149",
