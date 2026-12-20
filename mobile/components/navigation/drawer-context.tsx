@@ -117,26 +117,17 @@ export function DrawerOpenSync() {
   return null;
 }
 
-/**
- * Light impact when the drawer spring finishes open or closed.
- * Filters on the drawer navigator key so nested stack `transitionEnd`
- * (e.g. chat push) does not fire.
- */
+/** Light impact each time drawer status transitions between open and closed. */
 export function useDrawerSettleHaptic() {
-  const navigation = useNavigation();
+  const status = useDrawerStatus();
+  const previousStatusRef = useRef(status);
   useEffect(() => {
+    const previous = previousStatusRef.current;
+    previousStatusRef.current = status;
+    if (previous === status) return;
     if (Platform.OS === "web") return;
-    const unsub = navigation.addListener(
-      "transitionEnd" as never,
-      ((event: { target?: string }) => {
-        if (event.target !== navigation.getState()?.key) return;
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-          () => {},
-        );
-      }) as never,
-    );
-    return unsub;
-  }, [navigation]);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  }, [status]);
 }
 
 export function usePearlDrawer() {
