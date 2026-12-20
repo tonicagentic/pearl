@@ -269,6 +269,42 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Blob read of one project file, no side effect.",
   ),
+  list_business_hubs: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Businesses hub index read, no side effect.",
+  ),
+  read_business_hub: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Businesses hub detail read, no side effect.",
+  ),
+  list_business_obligations: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Businesses obligations list/filter read, no side effect.",
+  ),
+  update_business_setup_item: policy(
+    false,
+    [],
+    1,
+    "Checklist mutation; blind retry can double-write state changes.",
+  ),
+  upsert_business_obligation: policy(
+    false,
+    [],
+    1,
+    "Creates/updates due records; blind retry can duplicate obligations.",
+  ),
+  create_task_from_obligation: policy(
+    false,
+    [],
+    1,
+    "Creates an issue and links it; blind retry may duplicate tasks.",
+  ),
   write_project_file: policy(
     true,
     ["network", "timeout"],
