@@ -3,15 +3,13 @@ import { once } from "eve/tools/approval";
 import { z } from "zod";
 
 import {
-  patchTransaction,
-  reconcileAccountTransactions,
-} from "@/lib/finance/api-v1-ledger";
-import {
   ReviewConflict,
   resolveClassificationReview,
 } from "@/lib/finance/classification-review";
 import { resolvePlaidReview } from "@/lib/finance/plaid-reviews";
 import { prisma } from "@/lib/finance/prisma";
+import { setTransactionsReconciled } from "@/lib/finance/reconcile-clear";
+import { reviewBlocker } from "@/lib/finance/transaction-status";
 import { withFinanceUserWrite } from "../lib/finance-tool-helpers.ts";
 import { isPlanMode, planModeBlocked } from "../lib/turn-context.ts";
 
@@ -79,6 +77,119 @@ async function resolveCategoryId(input: {
   return undefined;
 }
 
+async function patchTransactionLite(
+  id: string,
+  input: {
+    categoryId?: string | null;
+    type?: string;
+    why?: string | null;
+    billId?: string | null;
+    tripId?: string | null;
+    counterpartyAccountId?: string | null;
+    reconcile?: boolean;
+  },
+) {
+  const existing = await prisma.transaction.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      pending: true,
+      plaidReviewReason: true,
+      reconciledAt: true,
+      categoryId: true,
+      category: { select: { slug: true } },
+    },
+  });
+  if (!existing) throw new Error("Transaction not found");
+
+  let categorySlug = existing.category?.slug ?? null;
+  if (input.categoryId !== undefined && input.categoryId !== null) {
+    const category = await prisma.category.findUnique({
+      where: { id: input.categoryId },
+      select: { slug: true },
+    });
+    if (!category) throw new Error("Category not found");
+    categorySlug = category.slug;
+  } else if (input.categoryId === null) {
+    categorySlug = null;
+  }
+
+  if (input.reconcile === true) {
+    const blocker = reviewBlocker({
+      pending: existing.pending,
+      plaidReviewReason: existing.plaidReviewReason,
+      categoryId: input.categoryId === undefined ? existing.categoryId : input.categoryId,
+      categorySlug,
+      uncategorizedId: null,
+    });
+    if (blocker) throw new Error(blocker);
+  }
+
+  await prisma.transaction.update({
+    where: { id },
+    data: {
+      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+      ...(input.type !== undefined ? { type: input.type } : {}),
+      ...(input.why !== undefined ? { why: input.why } : {}),
+      ...(input.billId !== undefined ? { billId: input.billId } : {}),
+      ...(input.tripId !== undefined ? { tripId: input.tripId } : {}),
+      ...(input.counterpartyAccountId !== undefined
+        ? { counterpartyAccountId: input.counterpartyAccountId }
+        : {}),
+      ...(input.reconcile === true
+        ? { reconciledAt: existing.reconciledAt ?? new Date() }
+        : input.reconcile === false
+          ? { reconciledAt: null }
+          : {}),
+    },
+  });
+}
+
+async function reconcileAccountTransactionsLite(
+  accountId: string,
+  transactionIds: string[],
+  reconciled: boolean,
+) {
+  const owned = await prisma.transaction.findMany({
+    where: { id: { in: transactionIds }, accountId },
+    select: {
+      id: true,
+      pending: true,
+      categoryId: true,
+      reconciledAt: true,
+      plaidReviewReason: true,
+      category: { select: { slug: true } },
+    },
+  });
+  const byId = new Map(owned.map((t) => [t.id, t]));
+  const reasons: Record<string, number> = {};
+  const skippedRows: { id: string; reason: string }[] = [];
+  const ids: string[] = [];
+  for (const id of new Set(transactionIds)) {
+    const t = byId.get(id);
+    let reason: string | null = null;
+    if (!t) reason = "Not in this account";
+    else if (reconciled) {
+      reason = t.reconciledAt ? "Already reviewed" : reviewBlocker({
+        ...t,
+        categorySlug: t.category?.slug ?? null,
+        uncategorizedId: null,
+      });
+    }
+    if (reason) {
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+      skippedRows.push({ id, reason });
+    } else {
+      ids.push(id);
+    }
+  }
+  const result = await setTransactionsReconciled(ids, reconciled, {
+    requireCategorized: reconciled,
+  });
+  const skipped = new Set(transactionIds).size - result.updated;
+  return { accountId, ...result, skipped, reasons, skippedRows };
+}
+
 const tools = {
   recategorize_finance_transactions: defineTool({
     deferred: true,
@@ -110,7 +221,7 @@ const tools = {
           try {
             const categoryId = await resolveCategoryId(item);
             const reconcile = item.reviewed == null ? undefined : item.reviewed;
-            await patchTransaction(item.transactionId, {
+            await patchTransactionLite(item.transactionId, {
               ...(categoryId !== undefined ? { categoryId } : {}),
               ...(item.type !== undefined ? { type: item.type ?? undefined } : {}),
               ...(item.why !== undefined ? { why: item.why ?? null } : {}),
@@ -180,7 +291,7 @@ const tools = {
         }> = [];
         for (const batch of input.batches) {
           try {
-            const payload = await reconcileAccountTransactions(
+            const payload = await reconcileAccountTransactionsLite(
               batch.accountId,
               batch.transactionIds,
               batch.reviewed !== false,
