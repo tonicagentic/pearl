@@ -2,13 +2,7 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { once } from "eve/tools/approval";
 import { z } from "zod";
 
-import {
-  buildCategoriesPayload,
-  createCategoryGroupRecord,
-  createCategoryRecord,
-  patchCategoryGroupRecord,
-  patchCategoryRecord,
-} from "@/lib/finance/api-v1-ledger";
+import { ensureDefaultChartOfAccounts } from "@/lib/finance/default-chart";
 import { prisma } from "@/lib/finance/prisma";
 
 import { withFinanceUserWrite } from "../lib/finance-tool-helpers.ts";
@@ -76,6 +70,45 @@ const operationSchema = z.discriminatedUnion("op", [
 
 type ChartOp = z.infer<typeof operationSchema>;
 
+function slugify(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+}
+
+async function buildChartOfAccountsPayload() {
+  await ensureDefaultChartOfAccounts();
+  const groups = await prisma.categoryGroup.findMany({
+    where: { kind: { in: ["lifestyle", "cash_only"] } },
+    orderBy: { sortOrder: "asc" },
+    include: {
+      categories: {
+        where: { isArchived: false },
+        orderBy: { sortOrder: "asc" },
+      },
+    },
+  });
+  return {
+    period: { year: new Date().getFullYear(), month: new Date().getMonth() + 1 },
+    groups: groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      kind: g.kind,
+      slug: g.slug,
+      categories: g.categories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        code: c.code,
+        sortOrder: c.sortOrder,
+        monthActual: 0,
+        monthActualLabel: "$0.00",
+      })),
+    })),
+  };
+}
+
 async function assertGroupMutable(groupId: string) {
   const group = await prisma.categoryGroup.findUnique({
     where: { id: groupId },
@@ -104,44 +137,63 @@ async function applyOperation(operation: ChartOp): Promise<{
   id: string;
 }> {
   if (operation.op === "create_group") {
-    const created = await createCategoryGroupRecord({
-      name: operation.name,
-      kind: operation.kind ?? undefined,
-      slug: operation.slug ?? undefined,
-      code: operation.code ?? undefined,
+    const maxSort = await prisma.categoryGroup.findFirst({
+      where: { kind: { in: ["lifestyle", "cash_only"] } },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
+    const created = await prisma.categoryGroup.create({
+      data: {
+        name: operation.name.trim(),
+        kind: operation.kind === "cash_only" ? "cash_only" : "lifestyle",
+        slug: operation.slug?.trim() || slugify(operation.name),
+        code: operation.code?.trim() || null,
+        sortOrder: (maxSort?.sortOrder ?? 0) + 10,
+      },
+      select: { id: true },
     });
     return { op: operation.op, status: "updated", id: created.id };
   }
 
   if (operation.op === "update_group") {
     await assertGroupMutable(operation.groupId);
-    await patchCategoryGroupRecord(operation.groupId, {
-      ...(operation.name != null ? { name: operation.name } : {}),
-      ...(operation.code != null
-        ? { code: operation.code }
-        : operation.clearCode
-          ? { code: null }
-          : {}),
+    const data: { name?: string; code?: string | null } = {};
+    if (operation.name != null) data.name = operation.name.trim();
+    if (operation.code != null) data.code = operation.code.trim();
+    if (operation.clearCode) data.code = null;
+    await prisma.categoryGroup.update({
+      where: { id: operation.groupId },
+      data,
     });
     return { op: operation.op, status: "updated", id: operation.groupId };
   }
 
   if (operation.op === "create_category") {
     await assertGroupMutable(operation.groupId);
-    const created = await createCategoryRecord({
-      name: operation.name,
-      groupId: operation.groupId,
-      slug: operation.slug ?? undefined,
+    const maxSort = await prisma.category.findFirst({
+      where: { groupId: operation.groupId },
+      orderBy: { sortOrder: "desc" },
+      select: { sortOrder: true },
+    });
+    const created = await prisma.category.create({
+      data: {
+        name: operation.name.trim(),
+        groupId: operation.groupId,
+        slug: operation.slug?.trim() || slugify(operation.name),
+        sortOrder: (maxSort?.sortOrder ?? 0) + 1,
+      },
+      select: { id: true },
     });
     return { op: operation.op, status: "updated", id: created.id };
   }
 
   await assertCategoryMutable(operation.categoryId);
-  await patchCategoryRecord(operation.categoryId, {
-    ...(operation.name != null ? { name: operation.name } : {}),
-    ...(operation.isArchived != null
-      ? { isArchived: operation.isArchived }
-      : {}),
+  await prisma.category.update({
+    where: { id: operation.categoryId },
+    data: {
+      ...(operation.name != null ? { name: operation.name.trim() } : {}),
+      ...(operation.isArchived != null ? { isArchived: operation.isArchived } : {}),
+    },
   });
   return { op: operation.op, status: "updated", id: operation.categoryId };
 }
@@ -156,7 +208,7 @@ const tools = {
       if (isPlanMode()) return planModeBlocked("read_finance_chart_of_accounts");
       const result = await withFinanceUserWrite(
         ctx.session.auth.current,
-        async () => buildCategoriesPayload(),
+        async () => buildChartOfAccountsPayload(),
       );
       if (!result.ok) return { status: "error" as const, error: result.error };
       return {
@@ -211,7 +263,7 @@ const tools = {
           }
         }
 
-        const payload = await buildCategoriesPayload();
+        const payload = await buildChartOfAccountsPayload();
         return { outcomes, payload };
       });
 

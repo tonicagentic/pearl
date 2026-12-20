@@ -39,87 +39,86 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
   export const withFinanceUserWrite = async (_auth, write) =>
     ({ ok: true, data: await write("synthetic-user") });
 
-  export const buildCategoriesPayload = async () => ({
-    period: { year: 2026, month: 12 },
-    groups: state.groups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      slug: g.slug,
-      kind: g.kind,
-      categories: g.categories
-        .filter((c) => !c.isArchived)
-        .map((c) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug,
-          code: null,
-          sortOrder: 0,
-          monthActual: 0,
-          monthActualLabel: "$0.00",
-        })),
-    })),
-  });
-
-  export const createCategoryGroupRecord = async (input) => {
-    state.createdGroups += 1;
-    const id = nextId("g", state.createdGroups);
-    state.groups.push({
-      id,
-      name: input.name,
-      slug: input.slug ?? input.name.toLowerCase().replace(/\\s+/g, "-"),
-      kind: input.kind ?? "lifestyle",
-      categories: [],
-    });
-    return { id };
-  };
-
-  export const patchCategoryGroupRecord = async (id, input) => {
-    const group = findGroup(id);
-    if (!group) throw new Error("Category group not found.");
-    if (input.name !== undefined) group.name = input.name;
-    if (input.code !== undefined) group.code = input.code;
-    state.patchedGroups.push({ id, input });
-    return { id };
-  };
-
-  export const createCategoryRecord = async (input) => {
-    const group = findGroup(input.groupId);
-    if (!group) throw new Error("Category group not found.");
-    state.createdCategories += 1;
-    const id = nextId("c", state.createdCategories);
-    group.categories.push({
-      id,
-      name: input.name,
-      slug: input.slug ?? input.name.toLowerCase().replace(/\\s+/g, "-"),
-      isArchived: false,
-    });
-    return { id };
-  };
-
-  export const patchCategoryRecord = async (id, input) => {
-    const category = findCategory(id);
-    if (!category) throw new Error("Category not found.");
-    const group = findGroup(category.groupId);
-    if (!group) throw new Error("Category group not found.");
-    const row = group.categories.find((c) => c.id === id);
-    if (!row) throw new Error("Category not found.");
-    if (input.name !== undefined) row.name = input.name;
-    if (input.isArchived !== undefined) row.isArchived = input.isArchived;
-    state.patchedCategories.push({ id, input });
-    return { id };
-  };
+  export const ensureDefaultChartOfAccounts = async () => ({ createdGroups: 0, createdCategories: 0 });
 
   export const prisma = {
     categoryGroup: {
+      findMany: async () => state.groups
+        .filter((g) => g.kind === "lifestyle" || g.kind === "cash_only")
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          slug: g.slug,
+          kind: g.kind,
+          sortOrder: 0,
+          categories: g.categories
+            .filter((c) => !c.isArchived)
+            .map((c) => ({
+              id: c.id,
+              name: c.name,
+              slug: c.slug,
+              code: null,
+              sortOrder: 0,
+            })),
+        })),
+      findFirst: async () => ({ sortOrder: 0 }),
+      create: async ({ data }) => {
+        state.createdGroups += 1;
+        const id = nextId("g", state.createdGroups);
+        state.groups.push({
+          id,
+          name: data.name,
+          slug: data.slug,
+          kind: data.kind,
+          code: data.code,
+          categories: [],
+        });
+        return { id };
+      },
       findUnique: async ({ where }) => {
         const group = findGroup(where.id);
         return group ? { id: group.id, slug: group.slug } : null;
       },
+      update: async ({ where, data }) => {
+        const group = findGroup(where.id);
+        if (!group) throw new Error("Category group not found.");
+        if (data.name !== undefined) group.name = data.name;
+        if (data.code !== undefined) group.code = data.code;
+        state.patchedGroups.push({ id: where.id, input: data });
+        return { id: where.id };
+      },
     },
     category: {
+      findMany: async () => [],
+      findFirst: async () => ({ sortOrder: 0 }),
+      create: async ({ data }) => {
+        const group = findGroup(data.groupId);
+        if (!group) throw new Error("Category group not found.");
+        state.createdCategories += 1;
+        const id = nextId("c", state.createdCategories);
+        group.categories.push({
+          id,
+          name: data.name,
+          slug: data.slug,
+          isArchived: false,
+        });
+        return { id };
+      },
       findUnique: async ({ where }) => {
         const category = findCategory(where.id);
         return category ? { id: category.id, slug: category.slug } : null;
+      },
+      update: async ({ where, data }) => {
+        const category = findCategory(where.id);
+        if (!category) throw new Error("Category not found.");
+        const group = findGroup(category.groupId);
+        if (!group) throw new Error("Category group not found.");
+        const row = group.categories.find((c) => c.id === where.id);
+        if (!row) throw new Error("Category not found.");
+        if (data.name !== undefined) row.name = data.name;
+        if (data.isArchived !== undefined) row.isArchived = data.isArchived;
+        state.patchedCategories.push({ id: where.id, input: data });
+        return { id: where.id };
       },
     },
   };
@@ -130,7 +129,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
 `)}`;
 
 const mocked = new Set([
-  "@/lib/finance/api-v1-ledger",
+  "@/lib/finance/default-chart",
   "@/lib/finance/prisma",
   "../lib/finance-tool-helpers.ts",
   "../lib/turn-context.ts",
@@ -155,7 +154,7 @@ test("chart-of-accounts write tools update allowed rows and skip protected ones"
 
   const read = await tools.read_finance_chart_of_accounts.execute({}, ctx);
   assert.equal(read.status, "ok");
-  assert.equal(read.groups.length, 2);
+  assert.equal(read.groups.length, 1);
 
   const update = await tools.update_finance_chart_of_accounts.execute({
     operations: [
