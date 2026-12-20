@@ -45,6 +45,13 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
   get_spend_summary: read,
   list_finance_accounts: read,
   search_finance_transactions: read,
+  read_finance_chart_of_accounts: read,
+  update_finance_chart_of_accounts: policy(
+    false,
+    [],
+    1,
+    "Re-read chart rows before retrying to avoid double-writing account-structure changes.",
+  ),
   recategorize_finance_transactions: policy(
     false,
     [],
@@ -63,6 +70,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     1,
     "A replay can resolve the same duplicate twice; re-read review status first.",
   ),
+  write_finance_chart_of_accounts: write,
   list_saved_browser_sites: read,
   write_finance_reconciliation: write,
   list_web_monitors: read,
