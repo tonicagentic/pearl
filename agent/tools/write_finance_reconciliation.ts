@@ -2,10 +2,6 @@ import { defineDynamic, defineTool } from "eve/tools";
 import { once } from "eve/tools/approval";
 import { z } from "zod";
 
-import {
-  ReviewConflict,
-  resolveClassificationReview,
-} from "@/lib/finance/classification-review";
 import { resolvePlaidReview } from "@/lib/finance/plaid-reviews";
 import { prisma } from "@/lib/finance/prisma";
 import { setTransactionsReconciled } from "@/lib/finance/reconcile-clear";
@@ -366,11 +362,15 @@ const tools = {
                 continue;
               }
             } else {
-              await resolveClassificationReview(
-                item.reviewId,
-                item.action,
-                item.categoryId ?? undefined,
-              );
+              outcomes.push({
+                reviewId: item.reviewId,
+                source: item.source,
+                action: item.action,
+                status: "skipped",
+                reason:
+                  "Classification review resolution is unavailable in chat right now.",
+              });
+              continue;
             }
             outcomes.push({
               reviewId: item.reviewId,
@@ -379,11 +379,9 @@ const tools = {
               status: "resolved",
             });
           } catch (error) {
-            const reason = error instanceof ReviewConflict
+            const reason = error instanceof Error
               ? error.message
-              : error instanceof Error
-                ? error.message
-                : "Could not resolve duplicate review.";
+              : "Could not resolve duplicate review.";
             outcomes.push({
               reviewId: item.reviewId,
               source: item.source,

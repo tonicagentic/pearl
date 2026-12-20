@@ -7,9 +7,7 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
     patched: [],
     reconciled: [],
     plaidResolved: [],
-    classResolved: [],
   };
-  export class ReviewConflict extends Error {}
   export const withFinanceUserWrite = async (_auth, write) =>
     ({ ok: true, data: await write("synthetic") });
   const transactions = new Map([
@@ -36,10 +34,6 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
   export const resolvePlaidReview = async (id, action) => {
     state.plaidResolved.push({ id, action });
     return id !== "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-  };
-  export const resolveClassificationReview = async (id, action, categoryId) => {
-    if (id === "stale") throw new ReviewConflict("Already reviewed");
-    state.classResolved.push({ id, action, categoryId });
   };
   export const prisma = {
     transaction: {
@@ -72,7 +66,6 @@ const fixture = `data:text/javascript,${encodeURIComponent(`
 `)}`;
 
 const mocked = new Set([
-  "@/lib/finance/classification-review",
   "@/lib/finance/plaid-reviews",
   "@/lib/finance/prisma",
   "@/lib/finance/reconcile-clear",
@@ -135,8 +128,12 @@ test("reconciliation write tools return partial results across batch mutations",
     ],
   }, ctx);
   assert.equal(duplicates.status, "partial");
-  assert.equal(duplicates.resolved, 3);
-  assert.equal(duplicates.skipped, 2);
+  assert.equal(duplicates.resolved, 2);
+  assert.equal(duplicates.skipped, 3);
   assert.equal(state.plaidResolved.length, 3);
-  assert.equal(state.classResolved.length, 1);
+  assert.match(
+    duplicates.results.find((row: { source: string; reviewId: string }) =>
+      row.source === "classification" && row.reviewId === "review-ok")?.reason ?? "",
+    /unavailable in chat/i,
+  );
 });
