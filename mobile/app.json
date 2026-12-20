@@ -83,6 +83,14 @@
         }
       ],
       [
+        "expo-media-library",
+        {
+          "photosPermission": "Pearl uses your photos so you can attach them in chat.",
+          "savePhotosPermission": "Pearl uses your photos so you can attach them in chat.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "Pearl uses the camera for optional live video and for photos you attach in chat.",

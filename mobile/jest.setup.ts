@@ -94,6 +94,17 @@ jest.mock("react-native-reanimated", () => {
     },
     FadeIn: chain(),
     FadeInDown: chain(),
+    Keyframe: class MockKeyframe {
+      duration() {
+        return this;
+      }
+      easing() {
+        return this;
+      }
+      withCallback() {
+        return this;
+      }
+    },
     Easing: {
       linear: easingFn,
       cubic: easingFn,

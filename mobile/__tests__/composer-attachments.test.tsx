@@ -39,6 +39,45 @@ jest.mock("expo-image-picker", () => ({
   launchCameraAsync: jest.fn(),
   requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),
 }));
+jest.mock("@/src/keyboard-controller", () => ({
+  KeyboardController: {
+    isVisible: () => false,
+    dismiss: jest.fn(async () => {}),
+  },
+}));
+jest.mock("@/src/composer-input-focus", () => ({
+  focusComposerInput: jest.fn(),
+}));
+jest.mock("@/components/assistant-ui/elements/composer-camera", () => ({
+  ComposerCamera: () => null,
+}));
+jest.mock("@/components/assistant-ui/elements/composer-photo-picker", () => {
+  const ReactLocal = require("react");
+  const { Button } = require("react-native");
+  return {
+    ComposerPhotoPicker: ({
+      visible,
+      onAdd,
+    }: {
+      visible: boolean;
+      onAdd: (photos: unknown[]) => void;
+    }) =>
+      visible
+        ? ReactLocal.createElement(Button, {
+            title: "add picked photo",
+            onPress: () =>
+              onAdd([
+                {
+                  uri: "file://a.jpg",
+                  width: 100,
+                  height: 100,
+                  fileName: "a.jpg",
+                },
+              ]),
+          })
+        : null,
+  };
+});
 jest.mock("expo-document-picker", () => ({}));
 jest.mock("@/src/media-disk-cache", () => ({
   seedMediaCache: jest.fn(),
@@ -136,7 +175,7 @@ jest.mock("@assistant-ui/react-native", () => {
         state.attachments = [];
         notify();
       },
-      getState: () => ({ text: "" }),
+      getState: () => ({ text: "", attachments: state.attachments }),
       setText: () => {},
     },
   });
@@ -345,11 +384,88 @@ describe("composer attachments across chats", () => {
     await act(async () => {
       fireEvent.press(view.getByText("photos"));
     });
+    await act(async () => {
+      fireEvent.press(view.getByText("add picked photo"));
+    });
     await act(async () => {});
 
     expect(view.getByLabelText("Preview a.jpg")).toBeTruthy();
     expect(getPendingAttachments("chat-a").map((item) => item.name)).toEqual([
       "a.jpg",
     ]);
+  });
+});
+
+describe("optimistic attachment uploads", () => {
+  const uploadMock = jest.requireMock("@/src/image-attachment")
+    .uploadImageAttachment as jest.Mock;
+
+  beforeEach(() => {
+    uploadMock.mockReset();
+    uploadMock.mockResolvedValue("https://example.com/a.jpg");
+  });
+
+  async function pickOnePhoto() {
+    clearPendingAttachments("chat-a");
+    await act(async () => {
+      aui.__setState([]);
+    });
+    const ownerRef = { current: null as string | null, seen: false };
+    const view = await render(
+      <ComposerPair chatId="chat-a" sessionKey="chat-a:0" ownerRef={ownerRef} />,
+    );
+    await act(async () => {
+      fireEvent.press(view.getByText("photos"));
+    });
+    return view;
+  }
+
+  it("renders the thumbnail with uploading status before the upload resolves", async () => {
+    let resolveUpload: (value: string) => void = () => {};
+    uploadMock.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    const view = await pickOnePhoto();
+
+    await act(async () => {
+      fireEvent.press(view.getByText("add picked photo"));
+    });
+
+    // Thumbnail is already in the tray while the upload is still in flight.
+    expect(view.getByLabelText("Preview a.jpg")).toBeTruthy();
+    expect(getPendingAttachments("chat-a")[0]?.status).toBe("uploading");
+
+    await act(async () => {
+      resolveUpload("https://example.com/a.jpg");
+    });
+    await act(async () => {});
+
+    expect(getPendingAttachments("chat-a")[0]?.status).toBe("ready");
+    expect(getPendingAttachments("chat-a")[0]?.content).toEqual([
+      { type: "image", image: "https://example.com/a.jpg" },
+    ]);
+  });
+
+  it("marks the draft failed when the upload rejects, and retry recovers it", async () => {
+    uploadMock.mockRejectedValueOnce(new Error("network down"));
+    const view = await pickOnePhoto();
+
+    await act(async () => {
+      fireEvent.press(view.getByText("add picked photo"));
+    });
+    await act(async () => {});
+
+    expect(getPendingAttachments("chat-a")[0]?.status).toBe("failed");
+
+    await act(async () => {
+      fireEvent.press(view.getByLabelText("Retry uploading a.jpg"));
+    });
+    await act(async () => {});
+
+    expect(uploadMock).toHaveBeenCalledTimes(2);
+    expect(getPendingAttachments("chat-a")[0]?.status).toBe("ready");
   });
 });

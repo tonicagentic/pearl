@@ -101,6 +101,15 @@ export const GLASS_SURFACE_STYLE = {
   ...COMPOSER_SHELL_STYLE,
 } as const;
 export const COMPOSER_HOLD_SPRING = { damping: 22, stiffness: 420 } as const;
+/**
+ * Send-target presence. Timing, not a spring: springs overshoot the width,
+ * which clips the disc mid-flight and drags the model chip back and forth
+ * while the row re-settles. Monotonic ease-out = one smooth glide each way.
+ */
+export const COMPOSER_PRESENCE_TIMING = {
+  duration: 200,
+  easing: Easing.out(Easing.cubic),
+} as const;
 
 /** Hold full chrome through a native menu; menus do not report dismiss. */
 export const COMPOSER_MENU_HOLD_MS = 2500;

@@ -13,6 +13,7 @@ import { useEffect, useRef, type FC } from "react";
 import { Pressable as GesturePressable } from "react-native-gesture-handler";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {
+  Extrapolation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -22,6 +23,8 @@ import Animated, {
 import {
   COMPOSER_CHIP,
   COMPOSER_HOLD_SPRING,
+  COMPOSER_PRESENCE_TIMING,
+  COMPOSER_ROW_GAP,
 } from "@/components/assistant-ui/elements/composer-morph";
 
 const lightImpact = () => {
@@ -89,6 +92,21 @@ export const ComposerTrailingControls: FC<{
   const pressed = useSharedValue(0);
   const cancelAtPressIn = useRef<boolean | null>(null);
 
+  // Slide-in presence: the send target only exists in the row while the
+  // composer is sendable (text or an attachment). The stop target keeps its
+  // always-mounted behavior — a running turn must never lose its cancel.
+  const sendable = showCancel || !isEmpty;
+  const presence = useSharedValue(sendable ? 1 : 0);
+
+  useEffect(() => {
+    presence.value =
+      animate && !showCancel
+        ? withTiming(sendable ? 1 : 0, COMPOSER_PRESENCE_TIMING)
+        : sendable
+          ? 1
+          : 0;
+  }, [animate, presence, sendable, showCancel]);
+
   useEffect(() => {
     if (disabled || !animate) pressed.value = 0;
     opacity.value =
@@ -104,77 +122,105 @@ export const ComposerTrailingControls: FC<{
     ],
   }));
 
+  const presenceWidth = isIos ? COMPOSER_CHIP : 44;
+  const shell = useAnimatedStyle(() => {
+    const p = interpolate(presence.value, [0, 1], [0, 1], Extrapolation.CLAMP);
+    return {
+      width: interpolate(p, [0, 1], [0, presenceWidth], Extrapolation.CLAMP),
+      // Cancel the cluster gap so the reclaimed space fully returns to the row.
+      marginLeft: interpolate(
+        p,
+        [0, 1],
+        [-COMPOSER_ROW_GAP, 0],
+        Extrapolation.CLAMP,
+      ),
+      opacity: p,
+    };
+  });
+
   // Keep one target and one circle mounted; only the glyph and action change.
   return (
-    <View
-      className="flex-row items-center justify-center"
-      style={isIos ? chipStyle : undefined}
+    <Animated.View
+      pointerEvents={sendable ? "auto" : "none"}
+      accessibilityElementsHidden={!sendable}
+      importantForAccessibility={sendable ? "auto" : "no-hide-descendants"}
+      className="flex-row items-center justify-end overflow-hidden"
+      style={[shell, { height: presenceWidth }]}
       // A long press here isn't a hold on the surrounding composer shell.
       onTouchStart={isIos ? (event) => event.stopPropagation() : undefined}
     >
-      <Control
-        accessibilityRole="button"
-        accessibilityLabel={
-          !showCancel
-            ? "Send message"
-            : isSending ? "Cancel sending" : "Stop generating"
-        }
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        hitSlop={isIos ? composerControlHitSlopInsets : iconButtonHitSlop}
-        onPressIn={() => {
-          cancelAtPressIn.current = showCancel;
-          if (animate) pressed.set(withSpring(1, COMPOSER_HOLD_SPRING));
-        }}
-        onPressOut={() => {
-          if (animate) pressed.set(withSpring(0, COMPOSER_HOLD_SPRING));
-        }}
-        onPress={() => {
-          // A run may finish under a held Stop. Never send a draft on release.
-          const started = cancelAtPressIn.current;
-          cancelAtPressIn.current = null;
-          if (disabled || (started != null && started !== showCancel)) return;
-          // Sends tick when the optimistic bubble lands.
-          // Stop and text-only answers don't create a bubble.
-          if (!isIos || showCancel || textAnswer) lightImpact();
-          if (showCancel) {
-            aui.composer.cancel();
-            return;
-          }
-          aui.composer.send();
-          if (canSend) onSend?.();
-        }}
-        className={cn(
-          showCancel ? "aui-composer-cancel" : "aui-composer-send",
-          "items-center justify-center",
-          isIos
-            ? "size-9"
-            : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
-        )}
-        style={isIos ? chipStyle : undefined}
+      <View
+        className="items-center justify-center"
+        style={isIos ? chipStyle : { width: 44, height: 44 }}
       >
-        <Animated.View
-          className={
-            isIos ? "size-9 items-center justify-center rounded-full bg-primary" : undefined
+        <Control
+          accessibilityRole="button"
+          accessibilityLabel={
+            !showCancel
+              ? "Send message"
+              : isSending
+                ? "Cancel sending"
+                : "Stop generating"
           }
-          style={feedback}
-        >
-          {showCancel ? (
-            <Icon
-              as={StopIcon}
-              className="aui-composer-cancel-icon size-4 text-primary-foreground"
-            />
-          ) : (
-            <Icon
-              as={SendIcon}
-              className={cn(
-                "aui-composer-send-icon text-primary-foreground",
-                isIos ? "size-5" : "size-4",
-              )}
-            />
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          hitSlop={isIos ? composerControlHitSlopInsets : iconButtonHitSlop}
+          onPressIn={() => {
+            cancelAtPressIn.current = showCancel;
+            if (animate) pressed.set(withSpring(1, COMPOSER_HOLD_SPRING));
+          }}
+          onPressOut={() => {
+            if (animate) pressed.set(withSpring(0, COMPOSER_HOLD_SPRING));
+          }}
+          onPress={() => {
+            // A run may finish under a held Stop. Never send a draft on release.
+            const started = cancelAtPressIn.current;
+            cancelAtPressIn.current = null;
+            if (disabled || (started != null && started !== showCancel)) return;
+            // Sends tick when the optimistic bubble lands.
+            // Stop and text-only answers don't create a bubble.
+            if (!isIos || showCancel || textAnswer) lightImpact();
+            if (showCancel) {
+              aui.composer.cancel();
+              return;
+            }
+            aui.composer.send();
+            if (canSend) onSend?.();
+          }}
+          className={cn(
+            showCancel ? "aui-composer-cancel" : "aui-composer-send",
+            "items-center justify-center",
+            isIos
+              ? "size-9"
+              : "bg-primary active:bg-primary/90 size-11 rounded-full disabled:opacity-50",
           )}
-        </Animated.View>
-      </Control>
-    </View>
+          style={isIos ? chipStyle : undefined}
+        >
+          <Animated.View
+            className={
+              isIos
+                ? "size-9 items-center justify-center rounded-full bg-primary"
+                : undefined
+            }
+            style={feedback}
+          >
+            {showCancel ? (
+              <Icon
+                as={StopIcon}
+                className="aui-composer-cancel-icon size-4 text-primary-foreground"
+              />
+            ) : (
+              <Icon
+                as={SendIcon}
+                className={cn(
+                  "aui-composer-send-icon text-primary-foreground",
+                  isIos ? "size-5" : "size-4",
+                )}
+              />
+            )}
+          </Animated.View>
+        </Control>
+      </View>
+    </Animated.View>
   );
 };

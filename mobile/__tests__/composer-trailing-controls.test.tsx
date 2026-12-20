@@ -83,6 +83,43 @@ beforeEach(() => {
 });
 
 describe("ComposerTrailingControls", () => {
+  it("hides the send target entirely while the composer is empty, and reveals it with content", async () => {
+    mockAuiState = {
+      ...mockAuiState,
+      composer: { isEmpty: true, canSend: false, submission: undefined },
+    };
+    const view = await render(
+      <ComposerTrailingControls preparingAttachment={false} />,
+    );
+    expect(
+      view.queryByRole("button", { name: "Send message" }),
+    ).toBeNull();
+
+    mockAuiState = {
+      ...mockAuiState,
+      composer: { isEmpty: false, canSend: true, submission: undefined },
+    };
+    await view.rerender(
+      <ComposerTrailingControls preparingAttachment={false} />,
+    );
+    expect(
+      view.getByRole("button", { name: "Send message" }),
+    ).toBeTruthy();
+  });
+
+  it("does not send while an attachment is still uploading", async () => {
+    const onSend = jest.fn();
+    await render(
+      <ComposerTrailingControls preparingAttachment onSend={onSend} />,
+    );
+
+    const button = screen.getByRole("button", { name: "Send message" });
+    await fireEvent.press(button);
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("sends and notifies onSend to dismiss the keyboard when canSend is true", async () => {
     const onSend = jest.fn();
     await render(

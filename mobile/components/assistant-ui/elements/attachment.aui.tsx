@@ -7,6 +7,18 @@ import {
 } from "@/components/image-viewer";
 import { AttachmentMenu } from "./attachment-menu";
 import {
+  ComposerCamera,
+  type ComposerCameraPhoto,
+} from "./composer-camera";
+import {
+  ComposerPhotoPicker,
+  type ComposerPickedPhoto,
+} from "./composer-photo-picker";
+import {
+  layoutTransition,
+  useMotion,
+} from "@/components/assistant-ui/elements/surfaces";
+import {
   AttachmentPrimitive,
   AuiIf,
   ComposerPrimitive,
@@ -17,7 +29,7 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { FileIcon, FileSpreadsheetIcon, FileTextIcon, XIcon } from "@/components/ui/icons";
+import { FileIcon, FileSpreadsheetIcon, FileTextIcon, RotateCcwIcon, XIcon } from "@/components/ui/icons";
 import {
   useCallback,
   useEffect,
@@ -29,13 +41,14 @@ import {
   type FC,
 } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   View,
 } from "react-native";
+import Animated, { Keyframe } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
@@ -54,11 +67,16 @@ import {
   appendPendingAttachment,
   chatAttachmentKey,
   clearPendingAttachments,
+  findPendingAttachment,
   getPendingAttachments,
   mergePreviewUris,
   setPendingAttachments,
+  updatePendingAttachment,
+  usePendingAttachments,
   type PendingAttachmentDraft,
 } from "@/src/pending-attachments";
+import { focusComposerInput } from "@/src/composer-input-focus";
+import { KeyboardController } from "@/src/keyboard-controller";
 import { previewComposerAttachment } from "@/src/preview-composer-attachment";
 
 // Match live-camera sizing so photo turns stay under the gateway body cap.
@@ -67,24 +85,93 @@ const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 1 * 1024 * 1024;
 const JPEG_QUALITY = 0.65;
 
-const encodeJpeg = async (asset: ImagePicker.ImagePickerAsset) => {
+/** Thumbnail entrance: fade in while settling from 0.9 scale (recording). */
+const attachmentEnter = new Keyframe({
+  0: { opacity: 0, transform: [{ scale: 0.9 }] },
+  100: { opacity: 1, transform: [{ scale: 1 }] },
+}).duration(220);
+
+/** Thumbnail remove: shrink away instead of vanishing in one frame. */
+const attachmentExit = new Keyframe({
+  0: { opacity: 1, transform: [{ scale: 1 }] },
+  100: { opacity: 0, transform: [{ scale: 0.85 }] },
+}).duration(150);
+
+/**
+ * Retry handlers for failed optimistic uploads, keyed by chat. The composer
+ * attachment chips are rendered by the runtime, far from the picker pipeline
+ * that owns the upload, so ComposerAddAttachment registers one handler per
+ * chat and chips invoke it by name.
+ */
+type AttachmentRetryHandler = (name: string, contentType: string) => void;
+const retryHandlers = new Map<string, AttachmentRetryHandler>();
+
+function requestAttachmentRetry(
+  chatKey: string,
+  name: string,
+  contentType: string,
+): void {
+  retryHandlers.get(chatKey)?.(name, contentType);
+}
+
+async function saveJpegBase64(
+  image: Awaited<
+    ReturnType<ReturnType<typeof ImageManipulator.manipulate>["renderAsync"]>
+  >,
+): Promise<string | undefined> {
+  const { base64 } = await image.saveAsync({
+    format: SaveFormat.JPEG,
+    compress: JPEG_QUALITY,
+    base64: true,
+  });
+  return base64;
+}
+
+const encodeJpeg = async (asset: {
+  readonly uri: string;
+  readonly width?: number;
+  readonly height?: number;
+}) => {
+  const width = asset.width ?? 0;
+  const height = asset.height ?? 0;
   const context = ImageManipulator.manipulate(asset.uri);
   try {
-    if (Math.max(asset.width, asset.height) > MAX_IMAGE_EDGE) {
+    if (Math.max(width, height) > MAX_IMAGE_EDGE) {
       context.resize(
-        asset.width >= asset.height
+        width >= height
           ? { width: MAX_IMAGE_EDGE }
           : { height: MAX_IMAGE_EDGE },
       );
     }
     const image = await context.renderAsync();
     try {
-      const { base64 } = await image.saveAsync({
-        format: SaveFormat.JPEG,
-        compress: JPEG_QUALITY,
-        base64: true,
-      });
-      return base64;
+      // Dimensions unknown (retry path): resize from the rendered frame.
+      if (
+        !asset.width &&
+        Math.max(image.width, image.height) > MAX_IMAGE_EDGE
+      ) {
+        const saved = await image.saveAsync({
+          format: SaveFormat.JPEG,
+          compress: 1,
+        });
+        const second = ImageManipulator.manipulate(saved.uri);
+        try {
+          second.resize(
+            image.width >= image.height
+              ? { width: MAX_IMAGE_EDGE }
+              : { height: MAX_IMAGE_EDGE },
+          );
+          const resized = await second.renderAsync();
+          try {
+            return await saveJpegBase64(resized);
+          } finally {
+            resized.release();
+          }
+        } finally {
+          second.release();
+        }
+      }
+      return await saveJpegBase64(image);
     } finally {
       image.release();
     }
@@ -329,21 +416,34 @@ const ComposerAttachment: FC<{
   const [previewOpen, setPreviewOpen] = useState(false);
   const [opening, setOpening] = useState(false);
   const chatKey = chatAttachmentKey(conversationId);
+  const motion = useMotion();
+  const pending = usePendingAttachments(chatKey);
+  const draft =
+    pending.find(
+      (item) =>
+        item.name === meta.name &&
+        item.contentType === (meta.contentType ?? "application/octet-stream"),
+    ) ?? pending.filter((item) => item.name === meta.name)[0];
+  const status = draft?.status ?? "ready";
+  // While an upload is in flight the composer content holds the local file;
+  // prefer the stored preview so the thumbnail never flashes the remote URL.
+  const previewUri = status === "uploading" ? draft?.previewUri : undefined;
+  const displayUri = previewUri ?? uri;
 
   const openPreview = useCallback(() => {
     if (opening) return;
     setOpening(true);
     void (async () => {
       try {
-        const pending = getPendingAttachments(chatKey).find(
-          (item) =>
-            item.name === meta.name &&
-            item.contentType === (meta.contentType ?? "application/octet-stream"),
+        const stored = findPendingAttachment(
+          chatKey,
+          meta.name,
+          meta.contentType ?? undefined,
         );
         const opened = await previewComposerAttachment({
           name: meta.name,
           contentType: meta.contentType,
-          previewUri: pending?.previewUri,
+          previewUri: stored?.previewUri,
           imageUri: uri,
         });
         if (!opened) setPreviewOpen(true);
@@ -353,31 +453,58 @@ const ComposerAttachment: FC<{
     })();
   }, [chatKey, meta.contentType, meta.name, opening, uri]);
 
+  const retry = useCallback(() => {
+    requestAttachmentRetry(
+      chatKey,
+      meta.name,
+      meta.contentType ?? "application/octet-stream",
+    );
+  }, [chatKey, meta.contentType, meta.name]);
+
   return (
     <AttachmentPrimitive.Root className="aui-composer-attachment-root relative">
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Preview ${meta.name}`}
-        disabled={opening}
-        onPress={openPreview}
+      <Animated.View
+        entering={motion ? attachmentEnter : undefined}
+        exiting={motion ? attachmentExit : undefined}
       >
-        {uri ? (
-          <CachedRemoteImage
-            uri={uri}
-            className="aui-composer-attachment-image bg-muted size-14 rounded-xl"
-            contentFit="cover"
-          />
-        ) : (
-          <AttachmentName />
-        )}
-      </Pressable>
-      <AttachmentPrimitive.Remove
-        className="aui-composer-attachment-remove bg-foreground absolute -top-1.5 -right-1.5 z-10 size-5 items-center justify-center rounded-full"
-        hitSlop={removeHitSlop}
-        accessibilityLabel="Remove attachment"
-      >
-        <Icon as={XIcon} className="text-background size-3" />
-      </AttachmentPrimitive.Remove>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Preview ${meta.name}`}
+          disabled={opening}
+          onPress={openPreview}
+        >
+          {displayUri ? (
+            <CachedRemoteImage
+              uri={displayUri}
+              className="aui-composer-attachment-image bg-muted size-20 rounded-2xl"
+              contentFit="cover"
+            />
+          ) : (
+            <AttachmentName />
+          )}
+          {status === "uploading" ? (
+            <View className="absolute inset-0 items-center justify-center rounded-2xl bg-black/35">
+              <ActivityIndicator color="#fff" size="small" />
+            </View>
+          ) : status === "failed" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Retry uploading ${meta.name}`}
+              className="absolute inset-0 items-center justify-center rounded-2xl bg-black/45"
+              onPress={retry}
+            >
+              <Icon as={RotateCcwIcon} className="size-5 text-white" />
+            </Pressable>
+          ) : null}
+        </Pressable>
+        <AttachmentPrimitive.Remove
+          className="aui-composer-attachment-remove bg-foreground absolute -top-1.5 -right-1.5 z-10 size-5 items-center justify-center rounded-full"
+          hitSlop={removeHitSlop}
+          accessibilityLabel="Remove attachment"
+        >
+          <Icon as={XIcon} className="text-background size-3" />
+        </AttachmentPrimitive.Remove>
+      </Animated.View>
       <AttachmentPreviewSheet
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
@@ -394,6 +521,12 @@ export type ComposerAttachmentOwnerRef = {
   current: string | null;
   /** This composer has held attachments for `current` since the last switch. */
   seen: boolean;
+  /**
+   * True while the pipeline rewrites composer attachments in place (swapping
+   * a local preview for its uploaded URL). Sync stands down so the transient
+   * empty state is not read as "user removed everything".
+   */
+  syncSuspended?: boolean;
 };
 
 function PendingAttachmentsSync({
@@ -406,6 +539,7 @@ function PendingAttachmentsSync({
   const attachments = useAuiState((s) => s.composer.attachments);
   const lastChatKey = useRef(chatKey);
   useEffect(() => {
+    if (ownerRef.syncSuspended) return;
     if (lastChatKey.current !== chatKey) {
       lastChatKey.current = chatKey;
       ownerRef.seen = false;
@@ -445,15 +579,19 @@ export const ComposerAttachments: FC<{
   ownerRef: ComposerAttachmentOwnerRef;
 }> = ({ conversationId = null, ownerRef }) => {
   const chatKey = chatAttachmentKey(conversationId);
+  const motion = useMotion();
   return (
     <>
       <PendingAttachmentsSync chatKey={chatKey} ownerRef={ownerRef} />
       <AuiIf condition={(s) => s.composer.attachments.length > 0}>
-        <View className="aui-composer-attachments flex-row flex-wrap gap-2 px-1 pt-1">
+        <Animated.View
+          layout={motion ? layoutTransition : undefined}
+          className="aui-composer-attachments flex-row flex-wrap gap-2 px-1 pt-1"
+        >
           <ComposerPrimitive.Attachments>
             {() => <ComposerAttachment conversationId={conversationId} />}
           </ComposerPrimitive.Attachments>
-        </View>
+        </Animated.View>
       </AuiIf>
     </>
   );
@@ -496,11 +634,25 @@ export const ComposerAddAttachment: FC<{
       try {
         for (const draft of pending) {
           if (generation !== restoreGeneration.current) return;
+          // An upload interrupted by the restore has no live promise behind
+          // it — surface the retry affordance instead of an endless spinner.
+          const restored: PendingAttachmentDraft =
+            draft.status === "uploading"
+              ? { ...draft, status: "failed" }
+              : draft;
+          if (restored !== draft) {
+            updatePendingAttachment(
+              chatKey,
+              draft.name,
+              draft.contentType,
+              { status: "failed" },
+            );
+          }
           await aui.composer.addAttachment({
-            name: draft.name,
-            contentType: draft.contentType,
-            type: draft.type,
-            content: draft.content,
+            name: restored.name,
+            contentType: restored.contentType,
+            type: restored.type,
+            content: restored.content,
           });
         }
       } catch {
@@ -558,92 +710,337 @@ export const ComposerAddAttachment: FC<{
     }
   }, [attachmentCount, chatKey, ownerRef]);
 
-  const remember = (draft: PendingAttachmentDraft) => {
-    ownerRef.current = chatKey;
-    appendPendingAttachment(chatKey, draft);
-  };
+  const remember = useCallback(
+    (draft: PendingAttachmentDraft) => {
+      ownerRef.current = chatKey;
+      appendPendingAttachment(chatKey, draft);
+    },
+    [chatKey, ownerRef],
+  );
 
-  const addImageAsset = async (
-    asset: ImagePicker.ImagePickerAsset,
-    previewUri?: string,
-  ) => {
-    const base64 = await encodeJpeg(asset);
-    if (!base64 || Math.ceil((base64.length * 3) / 4) > MAX_IMAGE_BYTES) {
-      throw new Error("Photo is too large after resizing (1 MB limit).");
-    }
-    const name = `${(asset.fileName ?? "photo").replace(/\.[^.]+$/, "")}.jpg`;
-    const bytes = base64ToBytes(base64);
-    let imageUri: string;
-    try {
-      imageUri = await uploadImageAttachment({
-        bytes,
-        name,
-        mediaType: "image/jpeg",
+  // Ref-counted preparing state: several uploads can be in flight at once,
+  // and send must stay blocked until the last one settles.
+  const prepareCount = useRef(0);
+  const beginPrepare = useCallback(() => {
+    prepareCount.current += 1;
+    onPreparingChange(true);
+  }, [onPreparingChange]);
+  const endPrepare = useCallback(() => {
+    prepareCount.current = Math.max(0, prepareCount.current - 1);
+    if (prepareCount.current === 0) onPreparingChange(false);
+  }, [onPreparingChange]);
+
+  /**
+   * Swap one composer attachment's content in place (local preview → remote
+   * URL) without disturbing the order of the others. Sync stands down during
+   * the rewrite; the pending store is written explicitly afterwards.
+   */
+  const swapAttachmentContent = useCallback(
+    async (
+      name: string,
+      contentType: string,
+      content: PendingAttachmentDraft["content"],
+      nextContentType?: string,
+    ) => {
+      const attachments = aui.composer.getState().attachments;
+      const index = attachments.findIndex(
+        (item) =>
+          item.name === name &&
+          (item.contentType ?? "application/octet-stream") === contentType,
+      );
+      if (index < 0) return;
+      ownerRef.syncSuspended = true;
+      try {
+        await aui.composer.clearAttachments();
+        for (let i = 0; i < attachments.length; i += 1) {
+          const item = attachments[i];
+          await aui.composer.addAttachment({
+            name: item.name,
+            contentType:
+              i === index && nextContentType
+                ? nextContentType
+                : (item.contentType ?? "application/octet-stream"),
+            type: item.type,
+            content:
+              i === index
+                ? [...content]
+                : [...(item.content ?? [])],
+          });
+        }
+      } finally {
+        ownerRef.syncSuspended = false;
+      }
+    },
+    [aui, ownerRef],
+  );
+
+  /** Encode + upload one local image, then swap the remote URL in. */
+  const uploadLocalImage = useCallback(
+    async (
+      draft: PendingAttachmentDraft,
+      size?: { readonly width: number; readonly height: number },
+    ) => {
+      const localUri = draft.previewUri;
+      if (!localUri) throw new Error("Photo is no longer available.");
+      const base64 = await encodeJpeg({
+        uri: localUri,
+        width: size?.width,
+        height: size?.height,
       });
-      // Store once while the original bytes are still available.
-      await seedMediaCache({ url: imageUri, bytes });
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "";
-      // Blob misconfig / private-store issues: still attach as a data URL so
-      // vision works; keep size under the resize cap above.
-      if (
-        /Blob|public URL|No Blob|private store|signed URL|Photo upload/i.test(
-          message,
-        )
-      ) {
-        imageUri = `data:image/jpeg;base64,${base64}`;
-      } else {
-        throw cause;
+      if (!base64 || Math.ceil((base64.length * 3) / 4) > MAX_IMAGE_BYTES) {
+        throw new Error("Photo is too large after resizing (1 MB limit).");
       }
-    }
-    const draft: PendingAttachmentDraft = {
-      name,
-      contentType: "image/jpeg",
-      type: "image",
-      content: [{ type: "image", image: imageUri }],
-      previewUri: previewUri ?? asset.uri,
+      const bytes = base64ToBytes(base64);
+      let imageUri: string;
+      try {
+        imageUri = await uploadImageAttachment({
+          bytes,
+          name: draft.name,
+          mediaType: "image/jpeg",
+        });
+        // Store once while the original bytes are still available.
+        await seedMediaCache({ url: imageUri, bytes });
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "";
+        // Blob misconfig / private-store issues: still attach as a data URL
+        // so vision works; keep size under the resize cap above.
+        if (
+          /Blob|public URL|No Blob|private store|signed URL|Photo upload/i.test(
+            message,
+          )
+        ) {
+          imageUri = `data:image/jpeg;base64,${base64}`;
+        } else {
+          throw cause;
+        }
+      }
+      await swapAttachmentContent(draft.name, draft.contentType, [
+        { type: "image", image: imageUri },
+      ]);
+      updatePendingAttachment(chatKey, draft.name, draft.contentType, {
+        content: [{ type: "image", image: imageUri }],
+        status: "ready",
+      });
+    },
+    [chatKey, swapAttachmentContent],
+  );
+
+  /** Show the thumbnail immediately, then upload behind it. */
+  const addLocalImage = useCallback(
+    async (photo: {
+      readonly uri: string;
+      readonly width: number;
+      readonly height: number;
+      readonly fileName: string;
+    }) => {
+      const name = `${photo.fileName.replace(/\.[^.]+$/, "")}.jpg`;
+      const draft: PendingAttachmentDraft = {
+        name,
+        contentType: "image/jpeg",
+        type: "image",
+        content: [{ type: "image", image: photo.uri }],
+        previewUri: photo.uri,
+        status: "uploading",
+      };
+      remember(draft);
+      await aui.composer.addAttachment({
+        name: draft.name,
+        contentType: draft.contentType,
+        type: draft.type,
+        content: draft.content,
+      });
+      beginPrepare();
+      try {
+        await uploadLocalImage(draft, {
+          width: photo.width,
+          height: photo.height,
+        });
+      } catch {
+        updatePendingAttachment(chatKey, name, "image/jpeg", {
+          status: "failed",
+        });
+      } finally {
+        endPrepare();
+      }
+    },
+    [aui, beginPrepare, chatKey, endPrepare, remember, uploadLocalImage],
+  );
+
+  /** Run the document extractor behind an already-visible chip. */
+  const addLocalFile = useCallback(
+    async (asset: DocumentPicker.DocumentPickerAsset) => {
+      const isPdf =
+        /\.pdf$/i.test(asset.name) || asset.mimeType === "application/pdf";
+      const initialType = isPdf
+        ? "application/pdf"
+        : (asset.mimeType ?? "application/octet-stream");
+      const draft: PendingAttachmentDraft = {
+        name: asset.name,
+        contentType: initialType,
+        type: "document",
+        content: [{ type: "text", text: "" }],
+        previewUri: asset.uri,
+        status: "uploading",
+      };
+      remember(draft);
+      await aui.composer.addAttachment({
+        name: draft.name,
+        contentType: draft.contentType,
+        type: draft.type,
+        content: draft.content,
+      });
+      beginPrepare();
+      try {
+        if (isPdf) {
+          const summary = await uploadPdfAttachment({
+            uri: asset.uri,
+            name: asset.name,
+            mimeType: asset.mimeType ?? "application/pdf",
+            size: asset.size,
+          });
+          await swapAttachmentContent(asset.name, initialType, [
+            { type: "text", text: summary },
+          ]);
+          updatePendingAttachment(chatKey, asset.name, initialType, {
+            content: [{ type: "text", text: summary }],
+            status: "ready",
+          });
+          return;
+        }
+        const uploaded = await uploadFileAttachment({
+          uri: asset.uri,
+          name: asset.name,
+          mimeType: asset.mimeType ?? undefined,
+          size: asset.size,
+        });
+        await swapAttachmentContent(
+          asset.name,
+          initialType,
+          [{ type: "text", text: uploaded.summary }],
+          uploaded.mediaType,
+        );
+        updatePendingAttachment(chatKey, asset.name, initialType, {
+          contentType: uploaded.mediaType,
+          content: [{ type: "text", text: uploaded.summary }],
+          status: "ready",
+        });
+      } catch {
+        updatePendingAttachment(chatKey, asset.name, initialType, {
+          status: "failed",
+        });
+      } finally {
+        endPrepare();
+      }
+    },
+    [aui, beginPrepare, chatKey, endPrepare, remember, swapAttachmentContent],
+  );
+
+  // Retry from a failed chip: re-run whichever upload produced the draft.
+  useEffect(() => {
+    const handler: AttachmentRetryHandler = (name, contentType) => {
+      const draft = findPendingAttachment(chatKey, name, contentType);
+      if (!draft || draft.status !== "failed") return;
+      updatePendingAttachment(chatKey, name, draft.contentType, {
+        status: "uploading",
+      });
+      beginPrepare();
+      const run =
+        draft.type === "image"
+          ? uploadLocalImage(draft)
+          : (async () => {
+              const localUri = draft.previewUri;
+              if (!localUri) throw new Error("File is no longer available.");
+              const isPdf = draft.contentType === "application/pdf";
+              if (isPdf) {
+                const summary = await uploadPdfAttachment({
+                  uri: localUri,
+                  name: draft.name,
+                  mimeType: "application/pdf",
+                });
+                await swapAttachmentContent(draft.name, draft.contentType, [
+                  { type: "text", text: summary },
+                ]);
+                updatePendingAttachment(chatKey, draft.name, draft.contentType, {
+                  content: [{ type: "text", text: summary }],
+                  status: "ready",
+                });
+                return;
+              }
+              const uploaded = await uploadFileAttachment({
+                uri: localUri,
+                name: draft.name,
+                mimeType: draft.contentType,
+              });
+              await swapAttachmentContent(
+                draft.name,
+                draft.contentType,
+                [{ type: "text", text: uploaded.summary }],
+                uploaded.mediaType,
+              );
+              updatePendingAttachment(chatKey, draft.name, draft.contentType, {
+                contentType: uploaded.mediaType,
+                content: [{ type: "text", text: uploaded.summary }],
+                status: "ready",
+              });
+            })();
+      void run
+        .catch(() => {
+          updatePendingAttachment(chatKey, name, draft.contentType, {
+            status: "failed",
+          });
+        })
+        .finally(endPrepare);
     };
-    remember(draft);
-    await aui.composer.addAttachment({
-      name: draft.name,
-      contentType: draft.contentType,
-      type: draft.type,
-      content: draft.content,
-    });
-  };
-
-  const takePhoto = async () => {
-    if (imageCount >= MAX_IMAGES)
-      throw new Error(`You can attach up to ${MAX_IMAGES} photos.`);
-    if (Platform.OS !== "web") {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        throw new Error("Allow camera access to take a photo.");
+    retryHandlers.set(chatKey, handler);
+    return () => {
+      if (retryHandlers.get(chatKey) === handler) {
+        retryHandlers.delete(chatKey);
       }
-    }
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ["images"],
-      quality: 0.8,
-    });
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    if (!asset) return;
-    await addImageAsset(asset);
-  };
+    };
+  }, [beginPrepare, chatKey, endPrepare, swapAttachmentContent, uploadLocalImage]);
 
-  const pickImages = async () => {
-    if (imageCount >= MAX_IMAGES)
-      throw new Error(`You can attach up to ${MAX_IMAGES} photos.`);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const keyboardWasVisible = useRef(false);
+
+  const openSheet = useCallback((which: "camera" | "picker") => {
+    keyboardWasVisible.current = KeyboardController.isVisible();
+    void KeyboardController.dismiss();
+    if (which === "camera") setCameraOpen(true);
+    else setPickerOpen(true);
+  }, []);
+
+  // The sheets dismiss the keyboard on open; ChatGPT hands it straight back
+  // whether the user cancels or attaches, so do the same on both exits.
+  const restoreKeyboardAfterSheet = useCallback(() => {
+    if (!keyboardWasVisible.current) return;
+    keyboardWasVisible.current = false;
+    setTimeout(() => focusComposerInput(), 80);
+  }, []);
+
+  const capAlert = useCallback(() => {
+    Alert.alert(
+      "Photos",
+      `You can attach up to ${MAX_IMAGES} photos. Remove one to add another.`,
+    );
+  }, []);
+
+  const pickImagesSystem = useCallback(async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsMultipleSelection: true,
-      selectionLimit: MAX_IMAGES - imageCount,
+      selectionLimit: Math.max(1, MAX_IMAGES - imageCount),
     });
     if (result.canceled) return;
     for (const asset of result.assets) {
-      await addImageAsset(asset);
+      await addLocalImage({
+        uri: asset.uri,
+        width: asset.width,
+        height: asset.height,
+        fileName: asset.fileName ?? `photo-${Date.now()}.jpg`,
+      });
     }
-  };
+  }, [addLocalImage, imageCount]);
 
   const pickFile = async () => {
     const result = await DocumentPicker.getDocumentAsync({
@@ -665,73 +1062,76 @@ export const ComposerAddAttachment: FC<{
     if (!isSupportedAttachment(asset.name, asset.mimeType ?? undefined)) {
       throw new Error("Choose a PDF, CSV, text, Markdown, or JSON file.");
     }
-
-    if (/\.pdf$/i.test(asset.name) || asset.mimeType === "application/pdf") {
-      const summary = await uploadPdfAttachment({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType ?? "application/pdf",
-        size: asset.size,
-      });
-      const draft: PendingAttachmentDraft = {
-        name: asset.name,
-        contentType: "application/pdf",
-        type: "document",
-        content: [{ type: "text", text: summary }],
-        previewUri: asset.uri,
-      };
-      remember(draft);
-      await aui.composer.addAttachment({
-        name: draft.name,
-        contentType: draft.contentType,
-        type: draft.type,
-        content: draft.content,
-      });
-      return;
-    }
-
-    const uploaded = await uploadFileAttachment({
-      uri: asset.uri,
-      name: asset.name,
-      mimeType: asset.mimeType ?? undefined,
-      size: asset.size,
-    });
-    const draft: PendingAttachmentDraft = {
-      name: asset.name,
-      contentType: uploaded.mediaType,
-      type: "document",
-      content: [{ type: "text", text: uploaded.summary }],
-      previewUri: asset.uri,
-    };
-    remember(draft);
-    await aui.composer.addAttachment({
-      name: draft.name,
-      contentType: draft.contentType,
-      type: draft.type,
-      content: draft.content,
-    });
+    await addLocalFile(asset);
   };
 
   const runPicker = (picker: () => Promise<void>) => {
     if (preparing || !canAttach) return;
-    onPreparingChange(true);
-    void picker()
-      .catch((cause) => {
-        Alert.alert(
-          "Could not attach file",
-          cause instanceof Error ? cause.message : "Try again.",
-        );
-      })
-      .finally(() => onPreparingChange(false));
+    void picker().catch((cause) => {
+      Alert.alert(
+        "Could not attach file",
+        cause instanceof Error ? cause.message : "Try again.",
+      );
+    });
   };
 
   return (
-    <AttachmentMenu
-      disabled={preparing || !canAttach}
-      onTakePhoto={() => runPicker(takePhoto)}
-      onChoosePhoto={() => runPicker(pickImages)}
-      onChooseFile={() => runPicker(pickFile)}
-    />
+    <>
+      <AttachmentMenu
+        disabled={preparing || !canAttach}
+        onTakePhoto={() => {
+          if (imageCount >= MAX_IMAGES) return capAlert();
+          openSheet("camera");
+        }}
+        onChoosePhoto={() => {
+          if (imageCount >= MAX_IMAGES) return capAlert();
+          openSheet("picker");
+        }}
+        onChooseFile={() => runPicker(pickFile)}
+      />
+      {cameraOpen ? (
+        <ComposerCamera
+          visible
+          onClose={() => {
+            setCameraOpen(false);
+            restoreKeyboardAfterSheet();
+          }}
+          onCapture={(photo: ComposerCameraPhoto) => {
+            setCameraOpen(false);
+            restoreKeyboardAfterSheet();
+            void addLocalImage(photo);
+          }}
+        />
+      ) : null}
+      {pickerOpen ? (
+        <ComposerPhotoPicker
+          visible
+          maxSelect={Math.max(0, MAX_IMAGES - imageCount)}
+          onClose={() => {
+            setPickerOpen(false);
+            restoreKeyboardAfterSheet();
+          }}
+          onAdd={(photos: readonly ComposerPickedPhoto[]) => {
+            setPickerOpen(false);
+            restoreKeyboardAfterSheet();
+            void (async () => {
+              for (const photo of photos) {
+                await addLocalImage(photo);
+              }
+            })();
+          }}
+          onUseSystemPicker={() => {
+            setPickerOpen(false);
+            void pickImagesSystem().catch((cause) => {
+              Alert.alert(
+                "Could not attach file",
+                cause instanceof Error ? cause.message : "Try again.",
+              );
+            });
+          }}
+        />
+      ) : null}
+    </>
   );
 };
 
@@ -754,11 +1154,15 @@ const UserMessageAttachment: FC<{
   const text = useAttachmentTextPreview();
   const meta = useAttachmentMeta();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const tileRef = useRef<ElementRef<typeof View> | null>(null);
+  const tileRef = useRef<ElementRef<typeof Animated.View> | null>(null);
+  const motion = useMotion();
 
   return (
     <>
-      <View ref={tileRef}>
+      <Animated.View
+        ref={tileRef}
+        entering={motion ? attachmentEnter : undefined}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`View ${meta.name}`}
@@ -780,7 +1184,7 @@ const UserMessageAttachment: FC<{
             <AttachmentName />
           )}
         </Pressable>
-      </View>
+      </Animated.View>
       {!uri ? (
         <AttachmentPreviewSheet
           open={previewOpen}
