@@ -95,3 +95,33 @@ test("batch archive removes INBOX on noise thread", () => {
   assert.ok(thread);
   assert.equal(thread.messages[0]?.labelIds.includes("INBOX"), false);
 });
+
+test("batch unarchive adds INBOX back to a thread", () => {
+  mockGmailRequest("users/me/threads/thread_noise_digest/modify", {
+    method: "POST",
+    body: JSON.stringify({ removeLabelIds: ["INBOX"] }),
+  });
+  mockGmailRequest("users/me/threads/thread_noise_digest/modify", {
+    method: "POST",
+    body: JSON.stringify({ addLabelIds: ["INBOX"] }),
+  });
+  const store = getGmailMockStore();
+  const thread = store?.threads.find((row) => row.id === "thread_noise_digest");
+  assert.ok(thread);
+  assert.equal(thread.messages[0]?.labelIds.includes("INBOX"), true);
+});
+
+test("batch mark_unread adds UNREAD label", () => {
+  mockGmailRequest("users/me/threads/thread_noise_digest/modify", {
+    method: "POST",
+    body: JSON.stringify({ removeLabelIds: ["UNREAD"] }),
+  });
+  mockGmailRequest("users/me/threads/thread_noise_digest/modify", {
+    method: "POST",
+    body: JSON.stringify({ addLabelIds: ["UNREAD"] }),
+  });
+  const store = getGmailMockStore();
+  const thread = store?.threads.find((row) => row.id === "thread_noise_digest");
+  assert.ok(thread);
+  assert.equal(thread.messages[0]?.labelIds.includes("UNREAD"), true);
+});

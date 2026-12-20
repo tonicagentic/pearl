@@ -42,6 +42,7 @@ import {
   emailDraftSaveMessage,
   emailDraftSendMessage,
   emailMessageDraftReplyMessage,
+  emailPresetCleanupMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
   goalDefinitionSaveMessage } from "@/lib/json-render/reply-messages";
@@ -74,6 +75,33 @@ const badgeToneClass = {
   positive: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
   negative: "bg-red-500/15 text-red-700 dark:text-red-300",
   warning: "bg-amber-500/15 text-amber-800 dark:text-amber-200" } as const;
+
+function mailBatchActionLabel(
+  action: "archive" | "unarchive" | "mark_read" | "mark_unread",
+): string {
+  switch (action) {
+    case "archive":
+      return "Archive";
+    case "unarchive":
+      return "Move to inbox";
+    case "mark_read":
+      return "Mark read";
+    case "mark_unread":
+      return "Mark unread";
+  }
+}
+
+function singleAccountId(
+  items: readonly { accountId: string }[],
+): string | null {
+  const ids = new Set(
+    items
+      .map((item) => item.accountId?.trim())
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (ids.size !== 1) return null;
+  return [...ids][0] ?? null;
+}
 
 function httpsSrc(src: string | null | undefined): string | null {
   if (!src || typeof src !== "string") return null;
@@ -1510,49 +1538,126 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         </div>
       );
     },
-    EmailList: ({ props }) => (
+    EmailList: ({ props }) => {
+      const actions = useActions();
+      const accountId = singleAccountId(props.items);
+      return (
  <div className="flex flex-col gap-3">
-        {props.query || props.mailbox ? (
+          {props.query || props.mailbox ? (
  <div className="text-muted-foreground text-[12px]">
-            {[props.mailbox, props.query].filter(Boolean).join(" · ")}
-          </div>
-        ) : null}
+              {[props.mailbox, props.query].filter(Boolean).join(" · ")}
+            </div>
+          ) : null}
  <div className="flex flex-col gap-2">
-          {props.items.map((item) => {
-            const unread = item.unread === true;
-            return (
-              <div
-                key={`${item.accountId}:${item.threadId}`}
+            {props.items.map((item) => {
+              const unread = item.unread === true;
+              return (
+                <div
+                  key={`${item.accountId}:${item.threadId}`}
  className="border-border/50 flex flex-col gap-0.5 rounded-lg border px-2.5 py-2"
-              >
+                >
  <div className="text-muted-foreground flex items-baseline gap-1.5 text-[12px]">
-                  {unread ? (
-                    <span
-                      aria-hidden
+                    {unread ? (
+                      <span
+                        aria-hidden
  className="bg-foreground mt-1.5 size-1.5 shrink-0 rounded-full"
-                    />
-                  ) : null}
+                      />
+                    ) : null}
  <span className="text-foreground min-w-0 truncate font-medium">
-                    {item.from ?? "Unknown"}
-                  </span>
-                  {item.date ? (
+                      {item.from ?? "Unknown"}
+                    </span>
+                    {item.date ? (
  <span className="ml-auto shrink-0">{item.date}</span>
+                    ) : null}
+                  </div>
+ <div className="text-foreground text-[13px] font-medium">
+                    {item.subject ?? item.threadId}
+                  </div>
+                  {item.snippet ? (
+ <div className="text-muted-foreground line-clamp-2 text-[12px] leading-relaxed">
+                      {item.snippet}
+                    </div>
                   ) : null}
                 </div>
- <div className="text-foreground text-[13px] font-medium">
-                  {item.subject ?? item.threadId}
-                </div>
-                {item.snippet ? (
- <div className="text-muted-foreground line-clamp-2 text-[12px] leading-relaxed">
-                    {item.snippet}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+ <div className="flex flex-wrap gap-2">
+            <UiButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                void actions.execute({
+                  action: "reply",
+                  params: {
+                    message: emailPresetCleanupMessage({
+                      preset: "archive_read_promotions",
+                      accountId,
+                    }),
+                  },
+                })
+              }
+            >
+              Archive promotions
+            </UiButton>
+            <UiButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                void actions.execute({
+                  action: "reply",
+                  params: {
+                    message: emailPresetCleanupMessage({
+                      preset: "archive_read_forums",
+                      accountId,
+                    }),
+                  },
+                })
+              }
+            >
+              Archive forums
+            </UiButton>
+            <UiButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                void actions.execute({
+                  action: "reply",
+                  params: {
+                    message: emailPresetCleanupMessage({
+                      preset: "archive_read_social",
+                      accountId,
+                    }),
+                  },
+                })
+              }
+            >
+              Archive social
+            </UiButton>
+            <UiButton
+              type="button"
+              size="sm"
+              onClick={() =>
+                void actions.execute({
+                  action: "reply",
+                  params: {
+                    message: emailPresetCleanupMessage({
+                      preset: "mark_updates_read",
+                      accountId,
+                    }),
+                  },
+                })
+              }
+            >
+              Mark updates read
+            </UiButton>
+          </div>
         </div>
-      </div>
-    ),
+      );
+    },
     EmailDraft: ({ props }) => {
       const actions = useActions();
       return (
@@ -1640,7 +1745,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                     {item.from ?? "Unknown"}
                   </span>
  <span className="ml-auto shrink-0">
-                    {item.action === "archive" ? "Archive" : "Mark read"}
+                    {mailBatchActionLabel(item.action)}
                   </span>
                 </div>
  <div className="text-foreground text-[13px] font-medium">

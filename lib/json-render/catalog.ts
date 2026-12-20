@@ -82,7 +82,7 @@ const specRow = z.object({
 const mailBatchItem = z.object({
   accountId: z.string(),
   threadId: z.string(),
-  action: z.enum(["archive", "mark_read"]),
+  action: z.enum(["archive", "unarchive", "mark_read", "mark_unread"]),
   subject: z.string().nullable(),
   from: z.string().nullable(),
 });
@@ -682,7 +682,7 @@ export const chatCatalog = defineCatalog(schema, {
       }),
       description:
         "Gmail search or triage list (from, subject, snippet, date, unread). " +
-        "Use after search_gmail_threads — not SearchResults. Cleanup mutations use EmailBatch",
+        "Use after search_gmail_threads — not SearchResults. Includes quick cleanup buttons for preset inbox actions.",
     },
     EmailDraft: {
       props: z.object({
@@ -702,7 +702,7 @@ export const chatCatalog = defineCatalog(schema, {
         items: z.array(mailBatchItem).min(1).max(20),
       }),
       description:
-        "Proposed Gmail archive/mark-read batch; Confirm batch replies so Pearl can call apply_mail_batch",
+        "Proposed Gmail mailbox-state batch (archive/unarchive/read/unread); Confirm batch replies so Pearl can call apply_mail_batch",
     },
     SurfReport: {
       props: z.object({
@@ -1149,8 +1149,8 @@ export const JSON_RENDER_CUSTOM_RULES = [
   "Emit a UI spec for structured answers of these kinds: web/product search, purchase-ready shopping offers, location or place maps, news briefs, daily multi-story briefs, cross-surface morning/action briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email messages/lists/drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, document/contract reviews, prospect/vendor shortlists, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
   "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, ProductOffers, PlaceMap, NewsBrief, DailyBrief, ActionBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, DocumentReview, Shortlist, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
   "For shopping offers with buy links, prefer ProductOffers over SearchResults and include merchant, price, https URL, and stock. For apparel/shoes, call get_profile first when relevant and include size-fit context when available: recommendedSize, sizeAvailability, and fitNote/sizeConfidence. If profile sizing is missing or product sizing evidence is weak, say so explicitly in fitNote (for example: verify at checkout). For two-way % races prefer ComparisonBar; for multi-region shares use RegionChart; for a single metric series use Chart; for OWID/census use IndicatorCard. Use ActionBrief for prioritized daily/morning catch-ups across mail, calendar, projects, or GitHub (use DailyBrief for news headlines). Use DocumentReview when analyzing contracts, agreements, or PDFs with flagged clauses/issues and redline wording. Use Shortlist for prospect, sponsor, vendor, or curated lead lists instead of wide tables. Use ComparisonCard for two options with traits and a named pick (not %). Use Timeline for past/now/future event axes (not session tool chrome). Use MathBlock for worked expression steps; ScoreBreakdown for rubric verdicts. Use Model3D for https GLB/glTF; WebPreview for sandboxed https live previews. Use ChessBoard for FEN; TerminalBlock for command output; AudioPlayback for https audio. Keep 1–2 sentences of prose outside the fence.",
-  "After search_gmail_threads emit EmailList (not SearchResults). After get_gmail_thread or get_gmail_message emit EmailMessage. Use EmailDraft for compose; EmailBatch for archive/mark-read proposals.",
-  "EmailDraft, EmailBatch, EmailMessage (Draft reply), CreateEvent, Booking, and GoalDefinition include built-in confirm buttons that reply with tool-ready messages. When the user sends those confirmations, call create_gmail_draft / send_gmail_message / apply_mail_batch, the calendar create path, or create_goal immediately with the stated params (approvals still apply). Use GoalList for “what am I working toward?” after list_goals.",
+  "After search_gmail_threads emit EmailList (not SearchResults). After get_gmail_thread or get_gmail_message emit EmailMessage. Use EmailDraft for compose; EmailBatch for archive/read-state proposals.",
+  "EmailDraft, EmailBatch, EmailList cleanup buttons, EmailMessage (Draft reply), CreateEvent, Booking, and GoalDefinition include built-in confirm buttons that reply with tool-ready messages. When the user sends those confirmations, call create_gmail_draft / send_gmail_message / apply_mail_batch / apply_mail_preset, the calendar create path, or create_goal immediately with the stated params (approvals still apply). Use GoalList for “what am I working toward?” after list_goals.",
   "EnvVarList must list variable NAMES only — never values, secrets, or connection strings. NeonBranch.endpointHost is a hostname only.",
   "Buttons that continue the conversation must bind press to the reply action with a concrete message string. Do not invent component names outside this catalog.",
   "Image, Video, PdfArtifact, AudioPlayback, Model3D, and WebPreview URLs must be https. Prefer the dedicated answer components over assembling the same layout from Stack/Text alone.",

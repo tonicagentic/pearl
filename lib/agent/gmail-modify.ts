@@ -18,8 +18,12 @@ function modifyBody(action: MailBatchAction): {
   switch (action.type) {
     case "archive":
       return { removeLabelIds: ["INBOX"] };
+    case "unarchive":
+      return { addLabelIds: ["INBOX"] };
     case "mark_read":
       return { removeLabelIds: ["UNREAD"] };
+    case "mark_unread":
+      return { addLabelIds: ["UNREAD"] };
     case "add_label":
       return { addLabelIds: [action.labelId] };
     case "remove_label":

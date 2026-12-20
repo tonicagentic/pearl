@@ -736,6 +736,9 @@ const WaitingActionCard: FC<{
     void (async () => {
       try {
         await onRespond(optionId);
+        // Keep the control retryable if the approval remains visible.
+        submittingRef.current = false;
+        setSubmitting(null);
       } catch (cause) {
         submittingRef.current = false;
         setSubmitting(null);

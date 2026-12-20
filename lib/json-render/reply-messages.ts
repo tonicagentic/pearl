@@ -48,7 +48,7 @@ export function emailBatchConfirmMessage(
   items: readonly {
     readonly accountId: string;
     readonly threadId: string;
-    readonly action: "archive" | "mark_read";
+    readonly action: "archive" | "unarchive" | "mark_read" | "mark_unread";
     readonly subject?: string | null;
     readonly from?: string | null;
   }[],
@@ -64,6 +64,24 @@ export function emailBatchConfirmMessage(
     return bits.filter(Boolean).join("; ");
   });
   return ["Apply this mail batch with apply_mail_batch:", ...lines].join("\n");
+}
+
+export function emailPresetCleanupMessage(props: {
+  readonly preset:
+    | "archive_read_promotions"
+    | "archive_read_forums"
+    | "archive_read_social"
+    | "mark_updates_read";
+  readonly accountId?: string | null;
+  readonly limit?: number | null;
+}): string {
+  const parts = [
+    "Run this inbox cleanup preset with apply_mail_preset:",
+    `preset=${props.preset}`,
+    props.accountId ? `accountId=${props.accountId}` : null,
+    props.limit != null ? `limit=${props.limit}` : null,
+  ];
+  return parts.filter(Boolean).join("\n");
 }
 
 export function emailMessageDraftReplyMessage(props: {

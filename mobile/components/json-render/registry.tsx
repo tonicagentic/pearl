@@ -40,6 +40,7 @@ import {
   emailDraftSaveMessage,
   emailDraftSendMessage,
   emailMessageDraftReplyMessage,
+  emailPresetCleanupMessage,
   goalDefinitionChangeMessage,
   goalDefinitionDiscardMessage,
   goalDefinitionSaveMessage } from "../../../lib/json-render/reply-messages";
@@ -169,6 +170,33 @@ const badgeToneText = {
   positive: "text-emerald-700 dark:text-emerald-300",
   negative: "text-red-700 dark:text-red-300",
   warning: "text-amber-800 dark:text-amber-200" } as const;
+
+function mailBatchActionLabel(
+  action: "archive" | "unarchive" | "mark_read" | "mark_unread",
+): string {
+  switch (action) {
+    case "archive":
+      return "Archive";
+    case "unarchive":
+      return "Move to inbox";
+    case "mark_read":
+      return "Mark read";
+    case "mark_unread":
+      return "Mark unread";
+  }
+}
+
+function singleAccountId(
+  items: readonly { accountId: string }[],
+): string | null {
+  const ids = new Set(
+    items
+      .map((item) => item.accountId?.trim())
+      .filter((id): id is string => Boolean(id)),
+  );
+  if (ids.size !== 1) return null;
+  return [...ids][0] ?? null;
+}
 
 type Gap = keyof typeof gapClass;
 type BadgeTone = keyof typeof badgeToneClass;
@@ -1843,6 +1871,7 @@ export const chatRegistry: ComponentRegistry = {
       snippet: item.snippet == null ? null : asString(item.snippet),
       date: item.date == null ? null : asString(item.date),
       unread: item.unread === true }));
+    const accountId = singleAccountId(items);
     return (
  <View className="flex-col gap-3">
         {header ? <Text variant="caption">{header}</Text> : null}
@@ -1878,6 +1907,34 @@ export const chatRegistry: ComponentRegistry = {
             </View>
           ))}
         </View>
+        <ReplyButtons
+          primary={{
+            label: "Mark updates read",
+            message: emailPresetCleanupMessage({
+              preset: "mark_updates_read",
+              accountId,
+            }) }}
+          secondary={{
+            label: "Archive promotions",
+            message: emailPresetCleanupMessage({
+              preset: "archive_read_promotions",
+              accountId,
+            }) }}
+          tertiary={{
+            label: "Archive social",
+            message: emailPresetCleanupMessage({
+              preset: "archive_read_social",
+              accountId,
+            }) }}
+        />
+        <ReplyButtons
+          primary={{
+            label: "Archive forums",
+            message: emailPresetCleanupMessage({
+              preset: "archive_read_forums",
+              accountId,
+            }) }}
+        />
       </View>
     );
   },
@@ -1930,7 +1987,11 @@ export const chatRegistry: ComponentRegistry = {
       action:
         item.action === "mark_read"
           ? ("mark_read" as const)
-          : ("archive" as const),
+          : item.action === "unarchive"
+            ? ("unarchive" as const)
+            : item.action === "mark_unread"
+              ? ("mark_unread" as const)
+              : ("archive" as const),
       subject: item.subject == null ? null : asString(item.subject),
       from: item.from == null ? null : asString(item.from) }));
     return (
@@ -1953,7 +2014,7 @@ export const chatRegistry: ComponentRegistry = {
                   {item.from ?? "Unknown"}
                 </Text>
                 <Text variant="caption">
-                  {item.action === "archive" ? "Archive" : "Mark read"}
+                  {mailBatchActionLabel(item.action)}
                 </Text>
               </View>
               <Text variant="secondary" weight="medium">

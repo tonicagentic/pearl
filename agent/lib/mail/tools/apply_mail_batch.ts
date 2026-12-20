@@ -14,7 +14,9 @@ import {
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("archive") }),
+  z.object({ type: z.literal("unarchive") }),
   z.object({ type: z.literal("mark_read") }),
+  z.object({ type: z.literal("mark_unread") }),
   z.object({
     type: z.literal("add_label"),
     labelId: z.string().min(1),
@@ -38,7 +40,7 @@ const inputSchema = z.object({
     .array(itemSchema)
     .min(1)
     .max(50)
-    .describe("Threads to archive, mark read, or label."),
+    .describe("Threads to archive/unarchive, mark read/unread, or label."),
   fromSavedRule: z
     .boolean()
     .nullish()
@@ -49,9 +51,9 @@ const inputSchema = z.object({
 
 export const applyMailBatch = defineTool({
   description:
-    "Apply archive, mark-read, or label changes to Gmail threads across " +
-    "connected accounts. Always needs approval, including saved rules. Never trash " +
-    "or spam. Cap at 50 threads per call.",
+    "Apply archive/unarchive, read/unread, or label changes to Gmail threads " +
+    "across connected accounts. Always needs approval, including saved rules. " +
+    "Never trash or spam. Cap at 50 threads per call.",
   inputSchema,
   approval: {
     request: always(),
