@@ -11,7 +11,7 @@ import { router, useFocusEffect } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
 import {
   AudioLinesIcon,
-  EyeOffIcon,
+  GhostIcon,
   MoreHorizontalIcon,
   PlusIcon,
   SettingsIcon,
@@ -245,8 +245,8 @@ export function MailHomeScreen() {
       },
       {
         label: "Temporary chat",
-        systemImage: ephemeral ? "eye.slash.fill" : "eye.slash",
-        icon: EyeOffIcon,
+        systemImage: require("../../assets/ghost.png"),
+        icon: GhostIcon,
         onPress: toggleTemporaryChat,
         selected: ephemeral,
         hidden: !showTemporaryChatAction,

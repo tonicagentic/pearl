@@ -70,6 +70,7 @@ export const FolderOpenIcon = /* @__PURE__ */ createPearlIcon(paths.FolderOpen);
 export const FolderSearchIcon = /* @__PURE__ */ createPearlIcon(paths.FolderSearch);
 export const FolderTreeIcon = /* @__PURE__ */ createPearlIcon(paths.FolderTree);
 export const GaugeIcon = /* @__PURE__ */ createPearlIcon(paths.Gauge);
+export const GhostIcon = /* @__PURE__ */ createPearlIcon(paths.Ghost);
 export const GlobeIcon = /* @__PURE__ */ createPearlIcon(paths.Globe);
 export const GoalsIcon = /* @__PURE__ */ createPearlIcon(paths.Goals);
 export const HardDriveIcon = /* @__PURE__ */ createPearlIcon(paths.HardDrive);

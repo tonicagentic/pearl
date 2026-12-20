@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { EyeOffIcon } from "@/components/ui/icons";
+import { GhostIcon } from "@/components/ui/icons";
 
 import {
   getEphemeralMode,
@@ -45,7 +45,7 @@ export function ComposerEphemeralToggle({
           : "text-muted-foreground hover:text-foreground",
       )}
     >
-      <EyeOffIcon className="size-3.5" />
+      <GhostIcon className="size-3.5" />
       {active ? <span>Temporary</span> : null}
     </button>
   );
