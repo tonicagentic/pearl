@@ -13,6 +13,10 @@ const config = withUniwindConfig(
   },
 );
 
+// expo-sqlite's web worker imports its wa-sqlite .wasm binary; Metro only
+// resolves it once wasm is a known asset extension.
+config.resolver.assetExts = [...new Set([...(config.resolver.assetExts ?? []), "wasm"])];
+
 // Shared helpers live in the web app's `lib/` (usage, json-render, …).
 // Watch that tree so Metro can resolve relative imports from mobile.
 // Files under `../lib` import `@json-render/*`; Metro's hierarchical lookup

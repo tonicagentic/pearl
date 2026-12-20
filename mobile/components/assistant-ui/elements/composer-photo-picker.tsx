@@ -2,7 +2,7 @@ import { Icon } from "@/components/ui/icon";
 import { Image } from "@/components/ui/image";
 import { Text } from "@/components/ui/text";
 import { ChevronLeftIcon, ImageIcon } from "@/components/ui/icons";
-import * as MediaLibrary from "expo-media-library/legacy";
+import type * as MediaLibrary from "expo-media-library/legacy";
 import {
   useCallback,
   useEffect,
@@ -19,6 +19,26 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+type MediaLibraryModule = typeof import("expo-media-library/legacy");
+
+let cachedMediaLibrary: MediaLibraryModule | null | undefined;
+
+/**
+ * Lazy native load: OTA bundles can land on binaries built before
+ * expo-media-library shipped. A missing native module must degrade to the
+ * system picker, never crash the bundle at import time.
+ */
+function loadMediaLibrary(): MediaLibraryModule | null {
+  if (cachedMediaLibrary !== undefined) return cachedMediaLibrary;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    cachedMediaLibrary = require("expo-media-library/legacy") as MediaLibraryModule;
+  } catch {
+    cachedMediaLibrary = null;
+  }
+  return cachedMediaLibrary;
+}
 
 export type ComposerPickedPhoto = {
   readonly uri: string;
@@ -60,15 +80,17 @@ export const ComposerPhotoPicker: FC<{
   const loadingRef = useRef(false);
 
   const loadPage = useCallback(async (reset: boolean) => {
+    const mediaLibrary = loadMediaLibrary();
+    if (!mediaLibrary) return;
     if (loadingRef.current) return;
     if (!reset && !hasNextRef.current) return;
     loadingRef.current = true;
     try {
-      const page = await MediaLibrary.getAssetsAsync({
+      const page = await mediaLibrary.getAssetsAsync({
         first: PAGE_SIZE,
         after: reset ? undefined : cursorRef.current,
-        mediaType: MediaLibrary.MediaType.photo,
-        sortBy: [[MediaLibrary.SortBy.creationTime, false]],
+        mediaType: mediaLibrary.MediaType.photo,
+        sortBy: [[mediaLibrary.SortBy.creationTime, false]],
       });
       cursorRef.current = page.endCursor;
       hasNextRef.current = page.hasNextPage;
@@ -83,7 +105,13 @@ export const ComposerPhotoPicker: FC<{
   }, []);
 
   const refreshAccess = useCallback(async () => {
-    const permission = await MediaLibrary.getPermissionsAsync();
+    const mediaLibrary = loadMediaLibrary();
+    if (!mediaLibrary) {
+      setCanAskAgain(false);
+      setAccess("denied");
+      return;
+    }
+    const permission = await mediaLibrary.getPermissionsAsync();
     if (!permission.granted) {
       setCanAskAgain(permission.canAskAgain);
       setAccess("denied");
@@ -100,12 +128,18 @@ export const ComposerPhotoPicker: FC<{
   useEffect(() => {
     if (!visible) return;
     void (async () => {
-      const current = await MediaLibrary.getPermissionsAsync();
+      const mediaLibrary = loadMediaLibrary();
+      if (!mediaLibrary) {
+        setCanAskAgain(false);
+        setAccess("denied");
+        return;
+      }
+      const current = await mediaLibrary.getPermissionsAsync();
       if (current.granted) {
         void refreshAccess();
         return;
       }
-      const requested = await MediaLibrary.requestPermissionsAsync();
+      const requested = await mediaLibrary.requestPermissionsAsync();
       if (requested.granted) {
         void refreshAccess();
         return;
@@ -129,13 +163,17 @@ export const ComposerPhotoPicker: FC<{
   );
 
   const manageAccess = useCallback(async () => {
-    await MediaLibrary.presentPermissionsPickerAsync([
-      MediaLibrary.MediaType.photo,
+    const mediaLibrary = loadMediaLibrary();
+    if (!mediaLibrary) return;
+    await mediaLibrary.presentPermissionsPickerAsync([
+      mediaLibrary.MediaType.photo,
     ]);
     void refreshAccess();
   }, [refreshAccess]);
 
   const confirm = useCallback(async () => {
+    const mediaLibrary = loadMediaLibrary();
+    if (!mediaLibrary) return;
     if (selectedIds.length === 0 || adding) return;
     setAdding(true);
     try {
@@ -146,7 +184,7 @@ export const ComposerPhotoPicker: FC<{
         if (!asset) continue;
         let uri = asset.uri;
         try {
-          const info = await MediaLibrary.getAssetInfoAsync(asset);
+          const info = await mediaLibrary.getAssetInfoAsync(asset);
           uri = info.localUri ?? info.uri ?? asset.uri;
         } catch {
           // Fall back to the library URI.
@@ -268,9 +306,9 @@ export const ComposerPhotoPicker: FC<{
                   accessibilityLabel="Allow photo access"
                   className="bg-foreground rounded-full px-6 py-3 active:opacity-80"
                   onPress={() =>
-                    void MediaLibrary.requestPermissionsAsync().then(() =>
-                      refreshAccess(),
-                    )
+                    void loadMediaLibrary()
+                      ?.requestPermissionsAsync()
+                      .then(() => refreshAccess())
                   }
                 >
                   <Text weight="semibold" className="text-background">
