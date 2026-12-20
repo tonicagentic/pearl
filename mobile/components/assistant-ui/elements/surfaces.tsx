@@ -241,6 +241,38 @@ export const UserMessageDropIn: FC<{
   return <Reanimated.View style={animatedStyle}>{children}</Reanimated.View>;
 };
 
+/** Cold-launch post-splash entrance (see shell/boot-entrance). */
+export const BOOT_ENTER_MS = 320;
+export const BOOT_GREETING_RISE_PX = 8;
+export const BOOT_DECK_RISE_PX = 12;
+export const BOOT_CHROME_RISE_PX = 14;
+
+/** Boot entrance for plain/solid subtrees: fade in while rising. */
+export function bootFadeEnter(delayMs: number, risePx: number) {
+  return FadeInDown.delay(delayMs)
+    .duration(BOOT_ENTER_MS)
+    .easing(STREAM_EASE)
+    .withInitialValues({
+      opacity: 0,
+      transform: [{ translateY: risePx }],
+    });
+}
+
+/**
+ * Boot entrance for glass-bearing subtrees (composer): rise only.
+ * Initial opacity is pinned to 1 — fading a GlassView ancestor through
+ * ~0 permanently skips the UIKit liquid-glass effect.
+ */
+export function bootRiseEnter(delayMs: number, risePx: number) {
+  return FadeInDown.delay(delayMs)
+    .duration(BOOT_ENTER_MS)
+    .easing(STREAM_EASE)
+    .withInitialValues({
+      opacity: 1,
+      transform: [{ translateY: risePx }],
+    });
+}
+
 /** Copy / share bar after the assistant message settles. */
 export const ACTION_BAR_ENTER_MS = 240;
 export const ACTION_BAR_ENTER_Y = 5;

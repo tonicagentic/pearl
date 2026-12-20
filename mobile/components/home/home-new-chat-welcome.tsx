@@ -3,7 +3,15 @@ import * as Haptics from "expo-haptics";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_GREETING_RISE_PX,
+  bootFadeEnter,
+  useMotion,
+} from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_GREETING_DELAY_MS,
+  useBootEntrance,
+} from "@/components/shell/boot-entrance";
 import {
   SuggestionDeck,
   type SuggestionItem,
@@ -30,6 +38,7 @@ export function NewChatWelcome({
 } = {}) {
   const { viewerName, viewerProfileReady = true } = useAuth();
   const motion = useMotion();
+  const boot = useBootEntrance();
   const headerHeight = useStableHeaderHeight();
   const insets = useSafeAreaInsets();
 
@@ -64,7 +73,13 @@ export function NewChatWelcome({
 
   const header = greetingReady ? (
     <Animated.View
-      entering={motion ? FadeIn.duration(180) : undefined}
+      entering={
+        !motion
+          ? undefined
+          : boot
+            ? bootFadeEnter(BOOT_GREETING_DELAY_MS, BOOT_GREETING_RISE_PX)
+            : FadeIn.duration(180)
+      }
       className="items-center px-2 pb-1"
     >
       <Text variant="title" weight="regular" className="text-center">

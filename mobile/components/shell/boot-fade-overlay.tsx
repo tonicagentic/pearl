@@ -10,6 +10,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import { markBootStarted } from "@/components/shell/boot-entrance";
 import {
   getThemePreference,
   subscribeThemePreference,
@@ -62,6 +63,14 @@ export function BootReveal({
   const logoOpacity = useSharedValue(1);
   const splashOpacity = useSharedValue(1);
   const [splashGone, setSplashGone] = useState(false);
+  // Arm the post-splash entrance window during this first render —
+  // before children mount — so home items mounting under the veil can
+  // latch onto it. Once per cold launch (markBootStarted is idempotent
+  // and this component never remounts across auth-zone swaps).
+  useState(() => {
+    markBootStarted();
+    return true;
+  });
 
   const logoStyle = useAnimatedStyle(() => ({ opacity: logoOpacity.value }));
   const splashStyle = useAnimatedStyle(() => ({ opacity: splashOpacity.value }));

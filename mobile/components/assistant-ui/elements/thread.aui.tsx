@@ -43,14 +43,20 @@ import {
   SelectionBookmarkBridge,
 } from "@/components/assistant-ui/elements/quote-selection";
 import {
+  BOOT_CHROME_RISE_PX,
   ShimmerLabel,
   UserMessageDropIn,
   actionBarEnter,
+  bootRiseEnter,
   inkButton,
   useAnnounce,
   useMotion,
   webLiveRegion,
 } from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_BOTTOM_CHROME_DELAY_MS,
+  useBootEntrance,
+} from "@/components/shell/boot-entrance";
 import { MessageFileToolClaims } from "@/components/assistant-ui/elements/file-tool-claim";
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback";
 import { TypingIndicator } from "@/components/assistant-ui/elements/typing-indicator";
@@ -567,6 +573,7 @@ export const Thread: FC<ThreadProps> = ({
   });
   // Resolve Reduce Motion before the first assistant text part mounts.
   const motion = useMotion();
+  const boot = useBootEntrance();
   const animateScroll = Platform.OS !== "ios" || motion;
   const insets = useSafeAreaInsets();
   const followsKeyboard = Platform.OS === "ios" && !Platform.isPad;
@@ -1081,7 +1088,17 @@ export const Thread: FC<ThreadProps> = ({
         During auth handoff, keep the dock unmounted instead of alpha=0.
       */}
       {chromeRevealed ? (
-        <View
+        <Animated.View
+          // Cold-launch entrance: rise only, never opacity — this
+          // subtree holds the composer's GlassView (see note above).
+          entering={
+            boot && motion && messageCount === 0
+              ? bootRiseEnter(
+                  BOOT_BOTTOM_CHROME_DELAY_MS,
+                  BOOT_CHROME_RISE_PX,
+                )
+              : undefined
+          }
           pointerEvents={floatsComposer ? "box-none" : undefined}
           className={floatsComposer ? "absolute inset-x-0 bottom-0" : undefined}
           style={{ overflow: "visible" }}
@@ -1112,7 +1129,7 @@ export const Thread: FC<ThreadProps> = ({
               </WalkthroughHost>
             </View>
           </View>
-        </View>
+        </Animated.View>
       ) : null}
       {Rail && (
         <View

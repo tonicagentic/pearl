@@ -25,7 +25,15 @@ import {
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_CHROME_RISE_PX,
+  bootRiseEnter,
+  useMotion,
+} from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_BOTTOM_CHROME_DELAY_MS,
+  useBootEntrance,
+} from "@/components/shell/boot-entrance";
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { useActiveChat, useActiveChatActions } from "@/src/chat-context";
@@ -421,6 +429,7 @@ export function HomeTabBar({
   const background = usePearlScreenBackground();
   const { page, index } = useHomeOverview();
   const motion = useMotion();
+  const boot = useBootEntrance();
   const pathname = usePathname();
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
   const { style: barStyle, progress } = useTabVisibility(
@@ -760,7 +769,18 @@ export function HomeTabBar({
       testID="home-tab-bar"
     >
       <GestureDetector gesture={scrubGesture}>
-        <View
+        <Animated.View
+          // Cold-launch entrance on the track, not the root: the root
+          // owns keyboard-driven opacity (useTabVisibility). Rise only,
+          // in the same slot as the composer dock.
+          entering={
+            boot && motion
+              ? bootRiseEnter(
+                  BOOT_BOTTOM_CHROME_DELAY_MS,
+                  BOOT_CHROME_RISE_PX,
+                )
+              : undefined
+          }
           testID="home-tab-bar-track"
           style={{ position: "relative", overflow: "visible" }}
           onLayout={(event) => {
@@ -838,7 +858,7 @@ export function HomeTabBar({
               />
             ))}
           </WalkthroughHost>
-        </View>
+        </Animated.View>
       </GestureDetector>
     </Animated.View>
   );

@@ -9,7 +9,15 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from "react-native-reanimated";
-import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_DECK_RISE_PX,
+  bootFadeEnter,
+  useMotion,
+} from "@/components/assistant-ui/elements/surfaces";
+import {
+  BOOT_DECK_DELAY_MS,
+  useBootEntrance,
+} from "@/components/shell/boot-entrance";
 import { setSuggestionDeckChrome } from "@/components/home/suggestion-deck-chrome";
 import { Text } from "@/components/ui/text";
 
@@ -216,6 +224,7 @@ export function SuggestionDeck({
   readonly header?: ReactNode;
 }) {
   const motion = useMotion();
+  const boot = useBootEntrance();
   const progress = useSharedValue(0);
   const [expanded, setExpanded] = useState(false);
   const [heights, setHeights] = useState<number[]>(() => items.map(() => 0));
@@ -304,7 +313,14 @@ export function SuggestionDeck({
       >
         {header}
         {showDeck ? (
-          <View className={header ? "mt-7 w-full" : "w-full"}>
+          <Animated.View
+            entering={
+              boot && motion
+                ? bootFadeEnter(BOOT_DECK_DELAY_MS, BOOT_DECK_RISE_PX)
+                : undefined
+            }
+            className={header ? "mt-7 w-full" : "w-full"}
+          >
             {items.map((item, index) => (
               <View
                 key={`measure-${item.id}`}
@@ -368,7 +384,7 @@ export function SuggestionDeck({
                 ))}
               </Animated.View>
             </Pressable>
-          </View>
+          </Animated.View>
         ) : null}
       </ScrollView>
     </View>
