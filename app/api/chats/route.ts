@@ -7,6 +7,7 @@ import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { isWorkMode } from "@/lib/work-mode";
+import { chatListResponse } from "@/app/api/chats/response";
 
 export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
@@ -49,10 +50,7 @@ export async function GET(request: Request) {
       : undefined,
   );
 
-  return NextResponse.json({
-    chats: page.items,
-    nextCursor: page.nextCursor,
-  });
+  return NextResponse.json(chatListResponse(page));
 }
 
 // Mobile Bearer auth is visible to Route Handlers via headers(), but nested

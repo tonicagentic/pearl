@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type {
   ChatListItem,
+  ChatPresence,
   SetupStatus,
   Viewer } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
@@ -395,6 +396,8 @@ function SidebarChatRow({
   readonly onNavigate?: (chatId?: string | null) => void;
   readonly pinned: boolean;
 }) {
+  const presence = normalizePresence(chat);
+
   return (
     <div
       className={cn(
@@ -408,13 +411,7 @@ function SidebarChatRow({
         onClick={() => onNavigate?.(chat.id)}
       >
         <span className="block min-w-0 flex-1 truncate">{chat.title}</span>
-        {chat.waitingForInput ? (
-          <span
-            aria-label="Waiting for your reply"
-            className="size-1.5 shrink-0 rounded-full bg-amber-500"
-            title="Waiting for your reply"
-          />
-        ) : null}
+        <ChatPresenceIndicator presence={presence} />
         <span className="sr-only">Updated {formatHistoryTime(chat.updatedAt)}</span>
       </Link>
       <DropdownMenu>

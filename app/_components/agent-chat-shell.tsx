@@ -41,6 +41,10 @@ import type {
 } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 
+const CHAT_LIST_FALLBACK_VISIBLE_MS = 8_000;
+const CHAT_LIST_FALLBACK_HIDDEN_MS = 30_000;
+const CHAT_LIST_SSE_RECONNECT_MS = 2_000;
+
 export function AgentChatShell({
   children,
   initialChats,
@@ -66,8 +70,12 @@ export function AgentChatShell({
   const [viewerState, setViewerState] = useState(viewer);
   const [setupStatusState, setSetupStatusState] = useState(setupStatus);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [sseSupported, setSseSupported] = useState(true);
+  const [sseConnected, setSseConnected] = useState(false);
   const cursorRef = useRef(initialNextCursor);
   const activeChatIdRef = useRef(activeChatId);
+  const loadingMoreRef = useRef(false);
+  const sseConnectedRef = useRef(false);
   const setupReady = setupStatusState.appReady;
   const router = useRouter();
 
@@ -78,6 +86,18 @@ export function AgentChatShell({
   useEffect(() => {
     cursorRef.current = nextCursor;
   }, [nextCursor]);
+
+  useEffect(() => {
+    loadingMoreRef.current = loadingMore;
+  }, [loadingMore]);
+
+  useEffect(() => {
+    sseConnectedRef.current = sseConnected;
+  }, [sseConnected]);
+
+  useEffect(() => {
+    setSseSupported(typeof window !== "undefined" && "EventSource" in window);
+  }, []);
 
   useLayoutEffect(() => {
     const saved = readSidebarCookie();
@@ -250,6 +270,157 @@ export function AgentChatShell({
       window.removeEventListener(CHAT_BOOTSTRAP_SYNC_EVENT, handleBootstrapSync);
     };
   }, [setBootstrapData]);
+
+  useEffect(() => {
+    if (
+      !viewerState ||
+      !setupStatusState.appReady ||
+      setupStatusState.storageMode !== "database" ||
+      !sseSupported
+    ) {
+      setSseConnected(false);
+      return;
+    }
+
+    let closed = false;
+    let source: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearReconnect = () => {
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    };
+
+    const connect = () => {
+      if (closed) return;
+      setSseConnected(false);
+      source?.close();
+      source = new EventSource("/api/chats/stream");
+
+      source.addEventListener("open", () => {
+        if (closed) return;
+        setSseConnected(true);
+      });
+
+      source.addEventListener("chats", (event) => {
+        if (closed) return;
+        try {
+          const payload = JSON.parse((event as MessageEvent<string>).data) as {
+            readonly chats?: readonly ChatListItem[];
+          };
+          const incoming = payload.chats ?? [];
+          setHistory((items) => mergePolledChats(items, incoming));
+        } catch {
+          // Ignore malformed frames; the next event will recover state.
+        }
+      });
+
+      source.addEventListener("error", () => {
+        if (closed) return;
+        setSseConnected(false);
+        source?.close();
+        source = null;
+        clearReconnect();
+        reconnectTimer = setTimeout(connect, CHAT_LIST_SSE_RECONNECT_MS);
+      });
+    };
+
+    connect();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (sseConnectedRef.current) return;
+      clearReconnect();
+      reconnectTimer = setTimeout(connect, 150);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      closed = true;
+      setSseConnected(false);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearReconnect();
+      source?.close();
+      source = null;
+    };
+  }, [
+    sseSupported,
+    setupStatusState.appReady,
+    setupStatusState.storageMode,
+    viewerState,
+  ]);
+
+  useEffect(() => {
+    if (
+      !viewerState ||
+      !setupStatusState.appReady ||
+      setupStatusState.storageMode !== "database" ||
+      (sseSupported && sseConnected)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const schedule = (delayMs: number) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void tick();
+      }, delayMs);
+    };
+
+    const nextDelay = () =>
+      document.visibilityState === "visible"
+        ? CHAT_LIST_FALLBACK_VISIBLE_MS
+        : CHAT_LIST_FALLBACK_HIDDEN_MS;
+
+    const tick = async () => {
+      if (cancelled || inFlight || loadingMoreRef.current) {
+        schedule(nextDelay());
+        return;
+      }
+      inFlight = true;
+      try {
+        const response = await fetch("/api/chats", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          readonly chats?: readonly ChatListItem[];
+        };
+        const incoming = data.chats ?? [];
+        setHistory((items) => mergePolledChats(items, incoming));
+      } catch {
+        // Keep the current sidebar; next poll retries automatically.
+      } finally {
+        inFlight = false;
+        schedule(nextDelay());
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        schedule(250);
+      }
+    };
+    const onFocus = () => schedule(250);
+
+    schedule(1_500);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [
+    setupStatusState.appReady,
+    setupStatusState.storageMode,
+    sseConnected,
+    sseSupported,
+    viewerState,
+  ]);
 
   const contextValue = useMemo(
     () => ({
@@ -529,4 +700,61 @@ function mergeChatHistory(
   const freshIncoming = incoming.filter((item) => !currentIds.has(item.id));
 
   return [...freshIncoming, ...current.map((item) => incomingById.get(item.id) ?? item)];
+}
+
+function mergePolledChats(
+  current: readonly ChatListItem[],
+  incoming: readonly ChatListItem[],
+) {
+  if (incoming.length === 0) return [...current];
+
+  const currentById = new Map(current.map((item) => [item.id, item] as const));
+  const used = new Set<string>();
+  let changed = false;
+  const next: ChatListItem[] = [];
+
+  for (const row of incoming) {
+    const existing = currentById.get(row.id);
+    used.add(row.id);
+    if (!existing) {
+      next.push(row);
+      changed = true;
+      continue;
+    }
+    const incomingAt = Date.parse(row.updatedAt);
+    const existingAt = Date.parse(existing.updatedAt);
+    const incomingIsOlder =
+      Number.isFinite(incomingAt) &&
+      Number.isFinite(existingAt) &&
+      incomingAt < existingAt;
+    const candidate = incomingIsOlder
+      ? existing
+      : {
+          ...existing,
+          ...row,
+        };
+    if (candidate !== existing) {
+      const same =
+        candidate.title === existing.title &&
+        candidate.updatedAt === existing.updatedAt &&
+        candidate.waitingForInput === existing.waitingForInput &&
+        candidate.presence === existing.presence &&
+        candidate.lastReadAt === existing.lastReadAt &&
+        candidate.lastMessagePreview === existing.lastMessagePreview &&
+        candidate.isAutomation === existing.isAutomation &&
+        candidate.mode === existing.mode &&
+        candidate.projectId === existing.projectId &&
+        candidate.remoteAgentId === existing.remoteAgentId &&
+        candidate.builtinSpecialistKey === existing.builtinSpecialistKey;
+      if (!same) changed = true;
+    }
+    next.push(candidate);
+  }
+
+  for (const row of current) {
+    if (used.has(row.id)) continue;
+    next.push(row);
+  }
+
+  return changed ? next : [...current];
 }

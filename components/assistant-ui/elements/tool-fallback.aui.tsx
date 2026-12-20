@@ -232,13 +232,73 @@ function ToolFallbackContent({
 }
 
 function ToolFallbackArgs({
+  args,
   argsText,
   className,
   ...props
 }: React.ComponentProps<"div"> & {
+  args?: unknown;
   argsText?: string;
 }) {
-  if (!argsText) return null;
+  if (argsText === undefined && args === undefined) return null;
+
+  const fullText = argsText ?? formatUnknownValue(args, 2);
+  const summarizeValue = (value: unknown): string => {
+    if (typeof value === "string") {
+      const compact = value.replace(/\s+/g, " ").trim();
+      return compact.length > 40 ? `"${compact.slice(0, 40)}…"` : `"${compact}"`;
+    }
+    if (typeof value === "number" || typeof value === "boolean" || value === null) {
+      return String(value);
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 0) return "[]";
+      if (
+        value.length <= 3 &&
+        value.every(
+          (item) =>
+            typeof item === "string" ||
+            typeof item === "number" ||
+            typeof item === "boolean" ||
+            item === null,
+        )
+      ) {
+        return `[${value.map((item) => summarizeValue(item)).join(", ")}]`;
+      }
+      return `[${value.length} items]`;
+    }
+    if (value && typeof value === "object") {
+      return `{${Object.keys(value as Record<string, unknown>).length} keys}`;
+    }
+    return String(value);
+  };
+
+  const summarizeObject = (record: Record<string, unknown>): string => {
+    const entries = Object.entries(record);
+    const preview = entries
+      .slice(0, 4)
+      .map(([key, value]) => `${key}: ${summarizeValue(value)}`);
+    if (entries.length > 4) preview.push(`+${entries.length - 4} more`);
+    return preview.join(" • ");
+  };
+
+  let summary: string | null = null;
+  if (args && typeof args === "object" && !Array.isArray(args)) {
+    summary = summarizeObject(args as Record<string, unknown>);
+  } else {
+    try {
+      const parsed = JSON.parse(fullText) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        summary = summarizeObject(parsed as Record<string, unknown>);
+      }
+    } catch {}
+  }
+  if (!summary) {
+    const compact = fullText.replace(/\s+/g, " ").trim();
+    summary = compact.length > 200 ? `${compact.slice(0, 200)}…` : compact;
+  }
+
+  const hasDetails = summary.trim() !== fullText.trim();
 
   return (
     <div
@@ -246,9 +306,19 @@ function ToolFallbackArgs({
       className={cn("aui-tool-fallback-args", className)}
       {...props}
     >
-      <pre className="aui-tool-fallback-args-value bg-muted/50 text-foreground/90 rounded-md p-2.5 text-xs whitespace-pre-wrap">
-        {argsText}
-      </pre>
+      <p className="aui-tool-fallback-args-summary bg-muted/40 text-foreground/90 rounded-md px-2.5 py-2 text-xs leading-snug">
+        {summary}
+      </p>
+      {hasDetails ? (
+        <details className="mt-1">
+          <summary className="text-muted-foreground cursor-pointer text-xs">
+            Show request details
+          </summary>
+          <pre className="aui-tool-fallback-args-value bg-muted/50 text-foreground/90 mt-1 rounded-md p-2.5 text-xs whitespace-pre-wrap">
+            {fullText}
+          </pre>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -726,6 +796,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
       <ToolFallbackContent>
         <ToolFallbackError status={status} />
         <ToolFallbackArgs
+          args={args}
           argsText={argsText}
           className={cn(isCancelled && "opacity-60")}
         />
