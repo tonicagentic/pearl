@@ -10,7 +10,14 @@ import gtm from "./lib/gtm.md?raw";
 // Parse bundled markdown once. Keep sections in stable order for prefix caching.
 const sections = new Map(playbooks.trim().split(/\n(?=# )/).map((section) =>
   [section.slice(2, section.indexOf("\n")), section.trim()] as const));
-const [baseCard, gmailCard, deploymentCard] = cards.trim().split(/\n(?=## )/);
+const cardSections = cards.trim().split(/\n(?=## )/);
+const [baseCard = ""] = cardSections;
+const gmailCard =
+  cardSections.find((section) => section.startsWith("## Gmail")) ?? "";
+const deploymentCard =
+  cardSections.find((section) =>
+    section.startsWith("## Vercel / GitHub / Neon"),
+  ) ?? "";
 
 export function relevantGuides(text: string, tools: readonly string[], mode: WorkMode) {
   const result: string[] = [];
@@ -21,6 +28,8 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   };
   const mail = tools.some(name => name.includes("gmail")) || /\b(?:EmailList|EmailBatch|EmailMessage)\b/i.test(text);
   const devops = tools.some(name => /(?:vercel|github|neon)/.test(name));
+  const shopping = tools.includes("search_shopping") ||
+    /\b(?:shop(?:ping)?|buy|where can i buy|in stock|product offers?)\b/i.test(cues);
   const goals = /\b(?:goals?|working toward|add update|goaldefinition)\b/i.test(cues);
   const list = mode === "list-builder";
   add("Open loops", /\b(?:issues?|open loops?|needs (?:my )?attention|unresolved)\b/i.test(cues));
@@ -39,7 +48,7 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   add("Live collaborative browser", /\b(?:browser|browse|saved sites?|open the page)\b/i.test(cues));
   if (mode === "designer" || /\b(?:generate image|generate svg|render design|mockups?|design|3d scene)\b/i.test(cues)) result.push(design);
   if (list || /\b(?:gtm|go.to.market|positioning|outreach|pipeline|prospecting|offers?|pricing|proposals?)\b/i.test(cues)) result.push(gtm);
-  if (mail || devops || goals || list || mode === "updates" ||
+  if (mail || devops || shopping || goals || list || mode === "updates" ||
       /\b(?:table|chart|compare|scoreboard|metrics?|shortlist|contract review)\b/i.test(text)) {
     result.push(baseCard);
     if (mail && mode !== "updates") result.push(gmailCard);

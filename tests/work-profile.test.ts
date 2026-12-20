@@ -218,3 +218,19 @@ test("only current tool names trigger result-specific guidance", () => {
   assert.match(playbooks.relevantGuides("Show it", ["list_vercel_projects"], "auto"), /VercelProject/);
   assert.match(playbooks.relevantGuides("Create a goal", [], "auto"), /GoalDefinition/);
 });
+
+test("shopping cues and search_shopping tool load ProductOffers guidance", () => {
+  const fromTool = playbooks.relevantGuides(
+    "show me options",
+    ["search_shopping"],
+    "auto",
+  );
+  assert.match(fromTool, /ProductOffers/);
+
+  const fromText = playbooks.relevantGuides(
+    "find black pants in stock and where i can buy them",
+    [],
+    "auto",
+  );
+  assert.match(fromText, /ProductOffers/);
+});
