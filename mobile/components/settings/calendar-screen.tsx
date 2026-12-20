@@ -65,6 +65,16 @@ function formatLastSynced(iso: string | null): string {
   });
 }
 
+function formatSyncDevice(
+  status: AppleSyncKindStatus | null,
+): string {
+  const name = status?.lastSyncedDevice.deviceName?.trim() || null;
+  const id = status?.lastSyncedDevice.deviceId?.trim() || null;
+  if (!name && !id) return "Unknown";
+  if (!id) return name!;
+  return `${name ?? "iOS device"} · ${id.slice(-6)}`;
+}
+
 /** Mobile Settings → Calendar: Google Calendar + on-device Apple Calendar (iOS). */
 export function CalendarScreen() {
   const queryClient = useQueryClient();
@@ -351,6 +361,12 @@ export function CalendarScreen() {
               <SettingsLabeledValue
                 label="Last synced"
                 value={formatLastSynced(appleStatus.lastSyncedAt)}
+              />
+            ) : null}
+            {appleStatus?.enabled ? (
+              <SettingsLabeledValue
+                label="Synced from"
+                value={formatSyncDevice(appleStatus)}
               />
             ) : null}
             {applePermission === "denied" ? (

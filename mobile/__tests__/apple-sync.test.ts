@@ -20,9 +20,30 @@ describe("apple-sync auth headers", () => {
       status: 200,
       json: async () => ({
         sources: {
-          calendar: { kind: "calendar", enabled: false, lastSyncedAt: null, selectedSourceIds: [], itemCount: 0 },
-          reminders: { kind: "reminders", enabled: false, lastSyncedAt: null, selectedSourceIds: [], itemCount: 0 },
-          contacts: { kind: "contacts", enabled: false, lastSyncedAt: null, selectedSourceIds: [], itemCount: 0 },
+          calendar: {
+            kind: "calendar",
+            enabled: false,
+            lastSyncedAt: null,
+            lastSyncedDevice: { deviceId: null, deviceName: null },
+            selectedSourceIds: [],
+            itemCount: 0,
+          },
+          reminders: {
+            kind: "reminders",
+            enabled: false,
+            lastSyncedAt: null,
+            lastSyncedDevice: { deviceId: null, deviceName: null },
+            selectedSourceIds: [],
+            itemCount: 0,
+          },
+          contacts: {
+            kind: "contacts",
+            enabled: false,
+            lastSyncedAt: null,
+            lastSyncedDevice: { deviceId: null, deviceName: null },
+            selectedSourceIds: [],
+            itemCount: 0,
+          },
         },
         pendingActions: [],
       }),

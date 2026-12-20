@@ -46,6 +46,12 @@ export const appleCalendarEventInputSchema = z.object({
 
 export const appleCalendarSyncPayloadSchema = z.object({
   selectedSourceIds: z.array(z.string().max(256)).max(100).optional().default([]),
+  device: z
+    .object({
+      deviceId: z.string().min(1).max(128),
+      deviceName: z.string().min(1).max(200).nullish(),
+    })
+    .optional(),
   events: z.array(appleCalendarEventInputSchema).max(2000),
 });
 
@@ -62,6 +68,12 @@ export const appleReminderInputSchema = z.object({
 
 export const appleRemindersSyncPayloadSchema = z.object({
   selectedSourceIds: z.array(z.string().max(256)).max(100).optional().default([]),
+  device: z
+    .object({
+      deviceId: z.string().min(1).max(128),
+      deviceName: z.string().min(1).max(200).nullish(),
+    })
+    .optional(),
   reminders: z.array(appleReminderInputSchema).max(2000),
 });
 
@@ -77,13 +89,25 @@ export const appleContactInputSchema = z.object({
 });
 
 export const appleContactsSyncPayloadSchema = z.object({
+  device: z
+    .object({
+      deviceId: z.string().min(1).max(128),
+      deviceName: z.string().min(1).max(200).nullish(),
+    })
+    .optional(),
   contacts: z.array(appleContactInputSchema).max(5000),
 });
+
+export type AppleSyncDeviceDescriptor = {
+  readonly deviceId: string | null;
+  readonly deviceName: string | null;
+};
 
 export type AppleSyncKindStatus = {
   readonly kind: AppleSyncKind;
   readonly enabled: boolean;
   readonly lastSyncedAt: string | null;
+  readonly lastSyncedDevice: AppleSyncDeviceDescriptor;
   readonly selectedSourceIds: readonly string[];
   readonly itemCount: number;
 };
@@ -120,6 +144,10 @@ export async function getAppleSyncStatus(userId: string): Promise<{
       kind,
       enabled: row?.enabled ?? false,
       lastSyncedAt: row?.lastSyncedAt?.toISOString() ?? null,
+      lastSyncedDevice: {
+        deviceId: row?.lastSyncDeviceId ?? null,
+        deviceName: row?.lastSyncDeviceName ?? null,
+      },
       selectedSourceIds: row?.selectedSourceIds ?? [],
       itemCount: row?.itemCount ?? 0,
     };
@@ -145,6 +173,10 @@ async function upsertSyncState(
     readonly selectedSourceIds: readonly string[];
     readonly itemCount: number;
     readonly lastSyncedAt: Date | null;
+    readonly lastSyncedDevice?: {
+      readonly deviceId: string | null;
+      readonly deviceName: string | null;
+    };
   },
   executor: DbOrTx = db,
 ) {
@@ -159,6 +191,8 @@ async function upsertSyncState(
       selectedSourceIds: [...input.selectedSourceIds],
       itemCount: input.itemCount,
       lastSyncedAt: input.lastSyncedAt,
+      lastSyncDeviceId: input.lastSyncedDevice?.deviceId ?? null,
+      lastSyncDeviceName: input.lastSyncedDevice?.deviceName ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -169,6 +203,8 @@ async function upsertSyncState(
         selectedSourceIds: [...input.selectedSourceIds],
         itemCount: input.itemCount,
         lastSyncedAt: input.lastSyncedAt,
+        lastSyncDeviceId: input.lastSyncedDevice?.deviceId ?? null,
+        lastSyncDeviceName: input.lastSyncedDevice?.deviceName ?? null,
         updatedAt: now,
       },
     });
@@ -225,6 +261,10 @@ export async function replaceAppleCalendarSnapshot(
         selectedSourceIds: payload.selectedSourceIds,
         itemCount: rows.length,
         lastSyncedAt: now,
+        lastSyncedDevice: {
+          deviceId: payload.device?.deviceId?.trim() || null,
+          deviceName: payload.device?.deviceName?.trim() || null,
+        },
       },
       tx,
     );
@@ -286,6 +326,10 @@ export async function replaceAppleRemindersSnapshot(
         selectedSourceIds: payload.selectedSourceIds,
         itemCount: rows.length,
         lastSyncedAt: now,
+        lastSyncedDevice: {
+          deviceId: payload.device?.deviceId?.trim() || null,
+          deviceName: payload.device?.deviceName?.trim() || null,
+        },
       },
       tx,
     );
@@ -353,6 +397,10 @@ export async function replaceAppleContactsSnapshot(
         selectedSourceIds: [],
         itemCount: rows.length,
         lastSyncedAt: now,
+        lastSyncedDevice: {
+          deviceId: payload.device?.deviceId?.trim() || null,
+          deviceName: payload.device?.deviceName?.trim() || null,
+        },
       },
       tx,
     );
@@ -408,6 +456,7 @@ export async function disconnectAppleSync(
     selectedSourceIds: [],
     itemCount: 0,
     lastSyncedAt: null,
+    lastSyncedDevice: { deviceId: null, deviceName: null },
   });
 }
 

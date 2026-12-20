@@ -2478,6 +2478,10 @@ export const appleDeviceSyncState = pgTable(
       .notNull()
       .default(sql`'[]'::jsonb`),
     itemCount: integer("item_count").notNull().default(0),
+    /** Stable per-install device id from Pearl iOS sync client. */
+    lastSyncDeviceId: text("last_sync_device_id"),
+    /** Human-friendly iOS device label from the last successful sync. */
+    lastSyncDeviceName: text("last_sync_device_name"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

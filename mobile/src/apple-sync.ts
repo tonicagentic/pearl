@@ -7,6 +7,8 @@
  */
 
 import { Linking, Platform } from "react-native";
+import Constants from "expo-constants";
+import * as SecureStore from "expo-secure-store";
 
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
@@ -20,6 +22,10 @@ export type AppleSyncKindStatus = {
   readonly kind: AppleSyncKind;
   readonly enabled: boolean;
   readonly lastSyncedAt: string | null;
+  readonly lastSyncedDevice: {
+    readonly deviceId: string | null;
+    readonly deviceName: string | null;
+  };
   readonly selectedSourceIds: readonly string[];
   readonly itemCount: number;
 };
@@ -54,6 +60,11 @@ export type ApplePermissionState =
 
 let calendarModuleCache: ExpoCalendarModule | null | undefined;
 let contactsModuleCache: ExpoContactsModule | null | undefined;
+const APPLE_SYNC_DEVICE_KEY = "pearl.apple_sync.device.v1";
+
+const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+};
 
 function loadExpoCalendar(): ExpoCalendarModule | null {
   if (Platform.OS !== "ios") return null;
@@ -94,6 +105,36 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return {
     ...(credential ? { authorization: `Bearer ${credential}` } : {}),
     ...(extra ?? {}),
+  };
+}
+
+async function getOrCreateAppleSyncDeviceId(): Promise<string> {
+  const existing = await SecureStore.getItemAsync(
+    APPLE_SYNC_DEVICE_KEY,
+    SECURE_STORE_OPTIONS,
+  );
+  if (existing?.trim()) return existing.trim();
+  const generated = `ios-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+  await SecureStore.setItemAsync(
+    APPLE_SYNC_DEVICE_KEY,
+    generated,
+    SECURE_STORE_OPTIONS,
+  );
+  return generated;
+}
+
+async function syncDeviceMetadata(): Promise<{
+  readonly deviceId: string;
+  readonly deviceName: string | null;
+}> {
+  const deviceId = await getOrCreateAppleSyncDeviceId();
+  const named =
+    typeof Constants.deviceName === "string"
+      ? Constants.deviceName.trim()
+      : "";
+  return {
+    deviceId,
+    deviceName: named || "iPhone",
   };
 }
 
@@ -424,12 +465,14 @@ export async function syncAppleCalendar(
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .slice(0, 2000);
+  const device = await syncDeviceMetadata();
 
   const res = await fetch(`${AGENT_URL}/api/apple-sync/calendar`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       selectedSourceIds: chosenIds,
+      device,
       events,
     }),
   });
@@ -501,12 +544,14 @@ export async function syncAppleReminders(
     }
     if (collected.length >= 2000) break;
   }
+  const device = await syncDeviceMetadata();
 
   const res = await fetch(`${AGENT_URL}/api/apple-sync/reminders`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       selectedSourceIds: chosenLists.map((l) => l.id),
+      device,
       reminders: collected,
     }),
   });
@@ -610,11 +655,12 @@ export async function syncAppleContacts(): Promise<{
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .slice(0, 5000);
+  const device = await syncDeviceMetadata();
 
   const res = await fetch(`${AGENT_URL}/api/apple-sync/contacts`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ contacts }),
+    body: JSON.stringify({ device, contacts }),
   });
   return readJson<{ synced: number; lastSyncedAt: string }>(res);
 }
