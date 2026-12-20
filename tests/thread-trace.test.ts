@@ -29,6 +29,8 @@ test("threadTraceFromEvents returns empty totals with no model calls", () => {
   assert.equal(trace.grandCostUsd, null);
   assert.deepEqual(trace.callTurns, []);
   assert.equal(trace.turns, 0);
+  assert.equal(trace.usageWarning.warning, false);
+  assert.equal(trace.usageWarning.pauseLikely, false);
 });
 
 test("threadTraceFromEvents aggregates cost and groups calls by turn", () => {
@@ -484,6 +486,32 @@ test("threadTraceFromEvents derives lastTurnCostUsd from the newest turn", () =>
 
   assert.ok(Math.abs((trace.lastTurnCostUsd ?? 0) - 0.005) < 1e-9);
   assert.ok(Math.abs((trace.grandCostUsd ?? 0) - 0.025) < 1e-9);
+});
+
+test("threadTraceFromEvents computes uncached-input warning bands", () => {
+  const trace = threadTraceFromEvents([
+    event("step.started", {
+      turnId: "t1",
+      stepIndex: 0,
+      modelId: "model-a",
+    }),
+    event("step.completed", {
+      turnId: "t1",
+      stepIndex: 0,
+      usage: {
+        inputTokens: 640_000,
+        cacheReadTokens: 100_000,
+        outputTokens: 12_000,
+        costUsd: 2.4,
+      },
+    }),
+  ]);
+
+  assert.equal(trace.usageWarning.uncachedInputTokens, 540_000);
+  assert.equal(trace.usageWarning.warning, true);
+  assert.equal(trace.usageWarning.pauseLikely, false);
+  assert.ok(trace.usageWarning.warningReasons.includes("uncached_input"));
+  assert.ok(trace.usageWarning.warningReasons.includes("cost"));
 });
 
 test("threadTraceFromEvents builds timed spans from started/settled pairs", () => {

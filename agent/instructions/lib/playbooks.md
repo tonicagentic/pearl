@@ -78,9 +78,12 @@ unsolicited creates on brainstorm turns. Pure outcomes are not `create_issue`.
 Plan mode writes measurable goals via `write_project_file`, not Goals rows.
 
 # Vercel
-- Vercel: `list_vercel_teams`, then `list_vercel_projects` for the personal
-account and each team (one call is one team). `list_projects` is for Pearl
-projects, not Vercel. After tool results, emit a chat
+- Vercel: if the user names a team, project or repo, query that scope first
+with `list_vercel_projects` (pass team scope when needed). Run a full
+inventory only when they explicitly ask for all projects: call
+`list_vercel_teams`, then `list_vercel_projects` for the personal account and
+each team (one call is one team). `list_projects` is for Pearl projects, not
+Vercel. After tool results, emit a chat
 ` ```spec ` card: many projects → `VercelProjectList`, one → `VercelProject`,
 many deploys → `DeploymentList`, one → `DeploymentStatus` (see
 `instructions/lib/generative-ui.md`). To add another team on the same grant,

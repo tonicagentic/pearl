@@ -75,6 +75,28 @@ test("get thread returns body text for reply-worthy mail", async () => {
   assert.match(thread.messages[0]?.bodyText ?? "", /Friday at 2pm/);
 });
 
+test("get thread caps message count and body size with truncation metadata", async () => {
+  const store = getGmailMockStore();
+  assert.ok(store);
+  store?.threads.push({
+    id: "thread_big",
+    snippet: "very long thread",
+    messages: Array.from({ length: 30 }, (_, index) => ({
+      id: `msg_big_${index}`,
+      threadId: "thread_big",
+      labelIds: ["INBOX"],
+      from: "big@test.dev",
+      subject: `message ${index}`,
+      bodyText: "A".repeat(9_000),
+    })),
+  });
+
+  const thread = await getGmailThread(GMAIL_MOCK_TOKEN, "thread_big", "full");
+  assert.equal(thread.messages.length, 25);
+  assert.equal(thread.messages[0]?.bodyText?.length, 6_000);
+  assert.deepEqual(thread.truncated, { messages: true, bodyText: true });
+});
+
 test("get message returns fixture invoice", async () => {
   const message = await getGmailMessage(GMAIL_MOCK_TOKEN, "msg_invoice_4821");
   assert.equal(message.subject, "Invoice #4821 for March");

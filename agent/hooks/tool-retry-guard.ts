@@ -24,6 +24,7 @@ type ToolRetryState = {
   readonly pendingByCallId: Record<string, PendingCall>;
   readonly failedByKey: Record<string, FailedCall>;
   readonly seenByKey: Record<string, number>;
+  readonly completedByKey: Record<string, number>;
 };
 
 const toolRetryState = defineState<ToolRetryState>(
@@ -32,6 +33,7 @@ const toolRetryState = defineState<ToolRetryState>(
     pendingByCallId: {},
     failedByKey: {},
     seenByKey: {},
+    completedByKey: {},
   }),
 );
 
@@ -45,6 +47,26 @@ function failedKey(
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function mcpLeafToolName(toolName: string): string | null {
+  const idx = toolName.indexOf("__");
+  if (idx < 0 || idx + 2 >= toolName.length) return null;
+  return toolName.slice(idx + 2);
+}
+
+export function shouldSuppressRepeatedMcpRead(toolName: string): boolean {
+  const leaf = mcpLeafToolName(toolName);
+  if (!leaf) return false;
+  return (
+    leaf.startsWith("list_") ||
+    leaf.endsWith("_log") ||
+    leaf.endsWith("_logs") ||
+    leaf === "source_fields" ||
+    leaf === "query_logs" ||
+    leaf.endsWith("_query_help") ||
+    leaf === "query_help"
+  );
 }
 
 export default defineHook({
@@ -64,6 +86,11 @@ export default defineHook({
         ),
         seenByKey: Object.fromEntries(
           Object.entries(current.seenByKey).filter(([key]) =>
+            key.startsWith(`${keepTurn}::`),
+          ),
+        ),
+        completedByKey: Object.fromEntries(
+          Object.entries(current.completedByKey).filter(([key]) =>
             key.startsWith(`${keepTurn}::`),
           ),
         ),
@@ -101,6 +128,18 @@ export default defineHook({
       if (toolName === "eve__search" && (state.seenByKey[key] ?? 0) > 0) {
         ctx.cancel(
           "Avoid repeating eve__search with the same query in this turn. Reuse prior discovery output or change the query.",
+        );
+        return;
+      }
+
+      // Repeating successful MCP read/log calls with identical input in one
+      // turn usually replays the same payload and increases cost.
+      if (
+        shouldSuppressRepeatedMcpRead(toolName) &&
+        (state.completedByKey[key] ?? 0) > 0
+      ) {
+        ctx.cancel(
+          `Avoid repeating ${toolName} with identical input after a successful result in this turn. Reuse prior output or change inputs.`,
         );
         return;
       }
@@ -159,6 +198,10 @@ export default defineHook({
           pendingByCallId: nextPending,
           failedByKey: nextFailed,
           seenByKey: state.seenByKey,
+          completedByKey: {
+            ...state.completedByKey,
+            [key]: (state.completedByKey[key] ?? 0) + 1,
+          },
         }));
         return;
       }
@@ -196,6 +239,7 @@ export default defineHook({
           },
         },
         seenByKey: state.seenByKey,
+        completedByKey: state.completedByKey,
       }));
     },
   },

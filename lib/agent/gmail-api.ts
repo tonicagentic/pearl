@@ -39,6 +39,10 @@ export type GmailLabelSummary = {
   readonly threadsUnread?: number;
 };
 
+const GMAIL_BODY_TEXT_MAX_CHARS = 12_000;
+const GMAIL_THREAD_BODY_TEXT_MAX_CHARS = 6_000;
+const GMAIL_THREAD_MAX_MESSAGES = 25;
+
 function headerMap(
   headers: readonly GmailHeader[] | undefined,
 ): Record<string, string> {
@@ -184,6 +188,10 @@ export async function getGmailThread(
   readonly messages: readonly (GmailMessageSummary & {
     readonly bodyText?: string;
   })[];
+  readonly truncated?: {
+    readonly messages: boolean;
+    readonly bodyText: boolean;
+  };
 }> {
   const path =
     format === "metadata"
@@ -210,14 +218,38 @@ export async function getGmailThread(
     }[];
   }>(token, path);
 
+  const sourceMessages = full.messages ?? [];
+  const clippedMessages = sourceMessages.slice(0, GMAIL_THREAD_MAX_MESSAGES);
+  const messagesTruncated = sourceMessages.length > clippedMessages.length;
+  let bodyTextTruncated = false;
+
+  const messages = clippedMessages.map((message) => {
+    const body =
+      format === "full" ? extractPlainText(message.payload) : undefined;
+    const clippedBody =
+      typeof body === "string"
+        ? body.slice(0, GMAIL_THREAD_BODY_TEXT_MAX_CHARS)
+        : undefined;
+    if (body && clippedBody && clippedBody.length < body.length) {
+      bodyTextTruncated = true;
+    }
+    return {
+      ...summarizeMessage(message),
+      bodyText: clippedBody,
+    };
+  });
+
   return {
     id: full.id,
     snippet: full.snippet,
-    messages: (full.messages ?? []).map((message) => ({
-      ...summarizeMessage(message),
-      bodyText:
-        format === "full" ? extractPlainText(message.payload).slice(0, 12_000) : undefined,
-    })),
+    messages,
+    truncated:
+      messagesTruncated || bodyTextTruncated
+        ? {
+            messages: messagesTruncated,
+            bodyText: bodyTextTruncated,
+          }
+        : undefined,
   };
 }
 
@@ -246,7 +278,7 @@ export async function getGmailMessage(
   );
   return {
     ...summarizeMessage(raw),
-    bodyText: extractPlainText(raw.payload).slice(0, 12_000),
+    bodyText: extractPlainText(raw.payload).slice(0, GMAIL_BODY_TEXT_MAX_CHARS),
   };
 }
 

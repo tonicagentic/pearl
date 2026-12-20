@@ -15,7 +15,7 @@ const tool = defineTool({
     startPageToken: z.string().nullish(),
     pageSize: z.number().int().min(1).max(50).nullish(),
     maxPages: z.number().int().min(1).max(20).nullish(),
-    maxThreads: z.number().int().min(1).max(1000).nullish(),
+    maxThreads: z.number().int().min(1).max(300).nullish(),
   }),
   async execute(input, ctx) {
     const auth = await resolveGmailToken(
@@ -26,7 +26,7 @@ const tool = defineTool({
 
     const pageSize = Math.min(Math.max(input.pageSize ?? 50, 1), 50);
     const maxPages = Math.min(Math.max(input.maxPages ?? 5, 1), 20);
-    const maxThreads = Math.min(Math.max(input.maxThreads ?? 250, 1), 1000);
+    const maxThreads = Math.min(Math.max(input.maxThreads ?? 120, 1), 300);
 
     let pageToken = input.startPageToken ?? undefined;
     let pagesScanned = 0;
@@ -102,6 +102,15 @@ const tool = defineTool({
           resultSizeEstimate: estimateFromFirstPage,
           complete: !pageToken,
           nextPageToken: pageToken ?? null,
+          truncated:
+            Boolean(pageToken) ||
+            pagesScanned >= maxPages ||
+            threads.length >= maxThreads,
+          limits: {
+            maxPages,
+            maxThreads,
+            pageSize,
+          },
         },
         threads,
       };

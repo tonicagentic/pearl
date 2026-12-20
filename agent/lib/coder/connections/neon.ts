@@ -24,9 +24,12 @@ export function neonConnection(ctx: DynamicContext) {
     url: "https://mcp.neon.tech/mcp",
     description:
       "The signed-in user's Neon account: organizations, projects, branches, " +
-      "schemas, SQL, Auth, Functions, and storage. Prefer list_organizations / " +
-      "list_projects, then pass project_id. run_sql and other writes need " +
-      "approval. Never run destructive SQL without asking first.",
+      "schemas, SQL, Auth, Functions, and storage. If the user names a " +
+      "project, branch, or database, target that scope first. Only enumerate " +
+      "all projects when they explicitly ask for inventory. Otherwise use " +
+      "list_organizations / list_projects only as needed, then pass project_id. " +
+      "run_sql and other writes need approval. Never run destructive SQL " +
+      "without asking first.",
     instanceKey: `neon:${connector}`,
     auth: connect({
       connector,

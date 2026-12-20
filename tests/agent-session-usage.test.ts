@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { shouldPauseForSessionUsage } from "../agent/agent.ts";
+import {
+  sessionUsageStatus,
+  shouldPauseForSessionUsage,
+} from "../agent/agent.ts";
 
 test("pauses when uncached input exceeds threshold", () => {
   assert.equal(
@@ -54,5 +57,23 @@ test("does not pause below all thresholds", () => {
       },
     }),
     false,
+  );
+});
+
+test("emits warning before pause thresholds", () => {
+  const status = sessionUsageStatus({
+    window: {
+      inputTokens: 500_000,
+      cacheReadTokens: 50_000,
+      outputTokens: 15_000,
+      costUsd: 2.4,
+    },
+  });
+
+  assert.equal(status.pause, false);
+  assert.equal(status.warning, true);
+  assert.deepEqual(
+    status.warningReasons.sort(),
+    ["cost", "output", "uncached_input"].sort(),
   );
 });

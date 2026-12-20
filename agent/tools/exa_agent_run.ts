@@ -30,6 +30,9 @@ import {
 const AGENT_RUNS_URL = "https://api.exa.ai/agent/runs";
 const POLL_INTERVAL_MS = 5_000;
 const MAX_WAIT_MS = 240_000;
+const EXA_TEXT_MAX_CHARS = 12_000;
+const EXA_STRUCTURED_MAX_CHARS = 40_000;
+const EXA_GROUNDING_MAX_CHARS = 20_000;
 
 // Default structured-output schema covering both primary use cases (lead
 // lists via `companies`, deep dives via overview/funding/competitors/people).
@@ -176,7 +179,52 @@ type AgentRunResult = {
   effort?: string;
   note?: string;
   error?: string;
+  truncated?: {
+    readonly text?: boolean;
+    readonly structured?: boolean;
+    readonly grounding?: boolean;
+  };
 };
+
+function truncateString(
+  value: string | undefined,
+  maxChars: number,
+): { value: string | undefined; truncated: boolean } {
+  if (typeof value !== "string") return { value: undefined, truncated: false };
+  if (value.length <= maxChars) return { value, truncated: false };
+  return { value: value.slice(0, maxChars), truncated: true };
+}
+
+function truncateUnknown(
+  value: unknown,
+  maxChars: number,
+): { value: unknown; truncated: boolean } {
+  if (value == null) return { value, truncated: false };
+  if (typeof value === "string") {
+    const clipped = truncateString(value, maxChars);
+    return { value: clipped.value, truncated: clipped.truncated };
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return {
+      value: { _truncated: true, reason: "non-serializable output" },
+      truncated: true,
+    };
+  }
+  if (serialized.length <= maxChars) {
+    return { value, truncated: false };
+  }
+  return {
+    value: {
+      _truncated: true,
+      preview: serialized.slice(0, maxChars),
+      originalBytes: serialized.length,
+    },
+    truncated: true,
+  };
+}
 
 async function startAgentRun(
   body: Record<string, unknown>,
@@ -236,15 +284,21 @@ function toAgentRunResult(
     (typeof result.effort === "string" ? result.effort : undefined) ||
     (typeof request?.effort === "string" ? request.effort : undefined) ||
     effortHint || undefined;
+  const text = truncateString(output?.text, EXA_TEXT_MAX_CHARS);
+  const structured = truncateUnknown(
+    output?.structured,
+    EXA_STRUCTURED_MAX_CHARS,
+  );
+  const grounding = truncateUnknown(output?.grounding, EXA_GROUNDING_MAX_CHARS);
 
   return {
     status: typeof result.status === "string" ? result.status : "unknown",
     runId: typeof result.id === "string" ? result.id : undefined,
     output: output
       ? {
-          structured: output.structured,
-          text: output.text,
-          grounding: output.grounding,
+          structured: structured.value,
+          text: text.value,
+          grounding: grounding.value,
         }
       : undefined,
     costDollars: parsedCost?.total,
@@ -261,6 +315,14 @@ function toAgentRunResult(
     error:
       result.error !== undefined && typeof result.error !== "object"
         ? String(result.error)
+        : undefined,
+    truncated:
+      text.truncated || structured.truncated || grounding.truncated
+        ? {
+            text: text.truncated || undefined,
+            structured: structured.truncated || undefined,
+            grounding: grounding.truncated || undefined,
+          }
         : undefined,
   };
 }

@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  addHeldPaste,
+  expandHeldPastes,
   expandPastesForSend,
   formatCount,
   LARGE_PASTE_CHARS,
   LARGE_PASTE_MAX_CHARS,
+  LARGE_PASTE_SOFT_CHARS,
   pasteBlockStart,
   splitPasteBlocks,
 } from "../lib/chat/large-paste.ts";
@@ -120,12 +123,23 @@ test("splitPasteBlocks returns one text segment for paste-free messages", () => 
 
 test("limits: threshold is sane and the cap keeps pastes inside the model context budget", () => {
   assert.ok(LARGE_PASTE_CHARS >= 500);
-  // ~4 chars/token -> 400k chars is ~100k tokens, well under 1M.
-  assert.ok(LARGE_PASTE_MAX_CHARS <= 500_000);
+  // ~4 chars/token -> 250k chars is ~62k tokens, leaving room for context.
+  assert.ok(LARGE_PASTE_MAX_CHARS <= 300_000);
   assert.ok(LARGE_PASTE_MAX_CHARS > LARGE_PASTE_CHARS);
+  assert.ok(LARGE_PASTE_SOFT_CHARS < LARGE_PASTE_MAX_CHARS);
 });
 
 test("formatCount groups digits", () => {
   assert.equal(formatCount(4321), "4,321");
   assert.equal(formatCount(999), "999");
+});
+
+test("addHeldPaste truncates oversized (but accepted) pastes to soft cap", () => {
+  const added = addHeldPaste(longText(LARGE_PASTE_SOFT_CHARS + 42, "\nend"));
+  assert.ok(added);
+  assert.equal(added?.charCount, LARGE_PASTE_SOFT_CHARS);
+
+  const expanded = expandHeldPastes("check");
+  assert.ok(expanded.text.includes(`[pasted text ${added?.id}`));
+  assert.ok(expanded.text.includes("x".repeat(200)));
 });

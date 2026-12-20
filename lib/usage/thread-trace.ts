@@ -158,9 +158,25 @@ export type ThreadTrace = {
   readonly spans: readonly ThreadTraceSpan[];
   /** Full axis width for the waterfall (ms). */
   readonly totalMs: number;
+  /** Early warning bands for runaway token/cost growth in this trace. */
+  readonly usageWarning: {
+    readonly warning: boolean;
+    readonly pauseLikely: boolean;
+    readonly warningReasons: readonly ("uncached_input" | "output" | "cost")[];
+    readonly pauseReasons: readonly ("uncached_input" | "output" | "cost")[];
+    readonly uncachedInputTokens: number;
+    readonly outputTokens: number;
+    readonly costUsd: number;
+  };
 };
 
 const TURN_LABEL_MAX = 72;
+const TRACE_LIMITS = {
+  uncachedInputTokens: Number(process.env.PEARL_SESSION_LIMIT_INPUT_TOKENS ?? 600_000),
+  outputTokens: Number(process.env.PEARL_SESSION_LIMIT_OUTPUT_TOKENS ?? 20_000),
+  costUsd: Number(process.env.PEARL_SESSION_LIMIT_COST_USD ?? 3.0),
+  warningRatio: Number(process.env.PEARL_SESSION_WARNING_RATIO ?? 0.75),
+} as const;
 
 const TOOL_SOURCES = new Set(["web_search", "generate_image", "exa_agent_run"]);
 
@@ -350,6 +366,45 @@ function sumCosts(
     return null;
   }
   return (modelCost ?? 0) + toolCost;
+}
+
+function traceUsageWarning(totals: UsageTotals) {
+  const uncachedInput = Math.max(
+    totals.inputTokens - totals.cacheReadTokens,
+    0,
+  );
+  const outputTokens = totals.outputTokens;
+  const costUsd = totals.costUsd ?? 0;
+  const warningReasons: Array<"uncached_input" | "output" | "cost"> = [];
+  const pauseReasons: Array<"uncached_input" | "output" | "cost"> = [];
+
+  if (uncachedInput >= TRACE_LIMITS.uncachedInputTokens) {
+    pauseReasons.push("uncached_input");
+  } else if (
+    uncachedInput >= TRACE_LIMITS.uncachedInputTokens * TRACE_LIMITS.warningRatio
+  ) {
+    warningReasons.push("uncached_input");
+  }
+  if (outputTokens >= TRACE_LIMITS.outputTokens) {
+    pauseReasons.push("output");
+  } else if (outputTokens >= TRACE_LIMITS.outputTokens * TRACE_LIMITS.warningRatio) {
+    warningReasons.push("output");
+  }
+  if (costUsd >= TRACE_LIMITS.costUsd) {
+    pauseReasons.push("cost");
+  } else if (costUsd >= TRACE_LIMITS.costUsd * TRACE_LIMITS.warningRatio) {
+    warningReasons.push("cost");
+  }
+
+  return {
+    warning: warningReasons.length > 0,
+    pauseLikely: pauseReasons.length > 0,
+    warningReasons,
+    pauseReasons,
+    uncachedInputTokens: uncachedInput,
+    outputTokens,
+    costUsd,
+  };
 }
 
 /**
@@ -593,6 +648,7 @@ export function threadTraceFromEvents(
       totals: emptyUsageTotals(),
       totalMs: emptySpans.totalMs,
       turns: 0,
+      usageWarning: traceUsageWarning(emptyUsageTotals()),
     };
   }
 
@@ -727,5 +783,6 @@ export function threadTraceFromEvents(
     totals: summary.totals,
     totalMs: timed.totalMs,
     turns,
+    usageWarning: traceUsageWarning(summary.totals),
   };
 }

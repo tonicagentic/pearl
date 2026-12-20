@@ -11,14 +11,17 @@
 /** Pastes longer than this become chip-attached. */
 export const LARGE_PASTE_CHARS = 1200;
 
+/** Pastes above this size are truncated before attachment. */
+export const LARGE_PASTE_SOFT_CHARS = 120_000;
+
 /**
  * Refuse to attach pastes beyond this size instead of failing late at the
  * model call: the 8000-char message limit does not apply to attached pastes
  * (the limit check sees only the composer text), so the practical ceiling is
- * the model's context window. 400k chars is roughly 100k tokens, comfortably
- * inside a 1M-token context even with other conversation content.
+ * the model's context window. 250k chars is roughly 62k tokens and leaves
+ * headroom for context, tools, and responses.
  */
-export const LARGE_PASTE_MAX_CHARS = 400_000;
+export const LARGE_PASTE_MAX_CHARS = 250_000;
 
 /** Registry cap so a long session cannot accumulate unbounded pastes. */
 export const LARGE_PASTE_MAX_ENTRIES = 20;
@@ -99,6 +102,14 @@ export function addHeldPaste(pastedText: string): HeldPaste | null {
     return null;
   }
 
+  let normalizedText = pastedText;
+  if (pastedText.length > LARGE_PASTE_SOFT_CHARS) {
+    normalizedText = pastedText.slice(0, LARGE_PASTE_SOFT_CHARS);
+    reportPasteError(
+      `Large paste truncated to ${formatCount(LARGE_PASTE_SOFT_CHARS)} characters to keep token usage manageable. Attach a file if you need full fidelity.`,
+    );
+  }
+
   if (heldOrder.length >= LARGE_PASTE_MAX_ENTRIES) {
     reportPasteError(
       `Too many held pastes (${formatCount(LARGE_PASTE_MAX_ENTRIES)}). Send or remove one first.`,
@@ -107,11 +118,11 @@ export function addHeldPaste(pastedText: string): HeldPaste | null {
   }
 
   const id = `paste-${(nextPasteIndex += 1)}`;
-  contentById.set(id, pastedText);
+  contentById.set(id, normalizedText);
   heldOrder.push(id);
   emitChange();
 
-  return { id, charCount: pastedText.length };
+  return { id, charCount: normalizedText.length };
 }
 
 export function removeHeldPaste(id: string): void {

@@ -32,10 +32,12 @@ export default defineDynamic(async (ctx) => {
     url: "https://mcp.vercel.com",
     description:
       "Read the signed-in user's Vercel teams, projects, and deployment " +
-      "metadata; no logs or changes. Call list_teams first, then " +
-      "list_projects for the personal account and every returned team " +
-      "(pass teamId or slug), following each page. One list_projects call " +
-      "is only one team. To add another team on the same grant, call " +
+      "metadata; no logs or changes. If the user names a team, project, or " +
+      "repo, query that scope first (pass teamId or slug). Only do a full " +
+      "inventory when they explicitly ask for all projects. For inventories, " +
+      "call list_teams first, then list_projects for the personal account and " +
+      "each returned team, following each page. One list_projects call is " +
+      "only one team. To add another team on the same grant, call " +
       "authorize_team_access with that team's id or slug " +
       "(authorize_team_sso when SSO is required), show the returned link, " +
       "then list_teams again after they approve. Do not send them through " +
