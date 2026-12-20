@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { AssistantChatSurface } from "@/app/_components/assistant-chat";
 import { ErrorToast } from "@/app/_components/error-toast";
 import {
@@ -26,9 +27,11 @@ export function SessionChatPage({
   readonly chatId: string;
   readonly children: ReactNode;
 }) {
+  const router = useRouter();
   const { setActiveChatId, setupStatus, viewer } = useChatShell();
   const [activeChat, setActiveChat] = useState<ActiveChat | null>(null);
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
+  const [replacementChatId, setReplacementChatId] = useState<string | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const activeChatRef = useRef<ActiveChat | null>(null);
@@ -46,6 +49,7 @@ export function SessionChatPage({
     // just-applied route sync is not wiped before the surface mounts.
     setActiveChat((current) => (current?.id === chatId ? current : null));
     setPendingUserMessage(null);
+    setReplacementChatId(null);
   }, [chatId]);
 
   // Only an explicit, unsent provisional launch is an instruction to send.
@@ -207,10 +211,14 @@ export function SessionChatPage({
   const handlePendingUserMessageSettled = useCallback(() => {
     clearPendingChatMessage(chatId);
     setPendingUserMessage(null);
-  }, [chatId]);
+    if (replacementChatId) {
+      setReplacementChatId(null);
+      router.replace(`/chat/${replacementChatId}`, { scroll: false });
+    }
+  }, [chatId, replacementChatId, router]);
 
   const handleChatCreated = useCallback((id: string) => {
-    window.history.replaceState(null, "", `/chat/${id}`);
+    setReplacementChatId(id);
   }, []);
 
   // One mount per chatId once history is ready — avoid unresolved→loaded

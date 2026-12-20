@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AssistantChatSurface } from "@/app/_components/assistant-chat";
 import { ErrorToast } from "@/app/_components/error-toast";
 import { useChatShell } from "@/app/_components/chat-shell-context";
 
 export function HomeChatPage() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { setActiveChatId } = useChatShell();
   const [clientError, setClientError] = useState<string | null>(null);
@@ -14,6 +16,7 @@ export function HomeChatPage() {
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(
     null,
   );
+  const [createdChatId, setCreatedChatId] = useState<string | null>(null);
   const toastError =
     clientError && dismissedError !== clientError ? clientError : null;
 
@@ -27,28 +30,41 @@ export function HomeChatPage() {
     setPendingUserMessage(q);
   }, [searchParams]);
 
+  const replaceWithoutSearchParams = useCallback((keys: readonly string[]) => {
+    const url = new URL(window.location.href);
+    let changed = false;
+    for (const key of keys) {
+      if (!url.searchParams.has(key)) continue;
+      url.searchParams.delete(key);
+      changed = true;
+    }
+    if (!changed) return;
+    const nextSearch = url.searchParams.toString();
+    router.replace(nextSearch ? `${pathname}?${nextSearch}` : pathname, {
+      scroll: false,
+    });
+  }, [pathname, router]);
+
   const handleChatCreated = useCallback((chatId: string) => {
-    // Keep the surface mounted (the runtime owns the in-flight turn) while the
-    // URL moves to the durable chat route.
-    window.history.replaceState(null, "", `/chat/${chatId}`);
+    // Keep the runtime mounted while the first turn is in-flight, then
+    // promote to the durable route after persistence settles.
+    setCreatedChatId(chatId);
   }, []);
 
   const handlePendingSettled = useCallback(() => {
     setPendingUserMessage(null);
-    // Consume the launch instruction before submission without navigating
-    // away from (or remounting) the writer that owns this turn.
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("q")) return;
-    url.searchParams.delete("q");
-    window.history.replaceState(null, "", url);
-  }, []);
+    if (createdChatId) {
+      setCreatedChatId(null);
+      router.replace(`/chat/${createdChatId}`, { scroll: false });
+      return;
+    }
+    // Consume launch instructions without desynchronizing router state.
+    replaceWithoutSearchParams(["q"]);
+  }, [createdChatId, replaceWithoutSearchParams, router]);
 
   const handleDraftApplied = useCallback(() => {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("draft")) return;
-    url.searchParams.delete("draft");
-    window.history.replaceState(null, "", url);
-  }, []);
+    replaceWithoutSearchParams(["draft"]);
+  }, [replaceWithoutSearchParams]);
 
   const composerDraft = searchParams.get("draft")?.trim() || null;
 
