@@ -29,6 +29,8 @@ import { DeployWatchStack } from "./deploy-watch-card";
 import { GenerateImageToolCard } from "./generate-image-tool";
 import { GenerateSvgToolCard } from "./generate-svg-tool";
 import { WritingFileCard } from "./writing-file-card";
+import { DriveFileCard } from "./drive-file-card";
+import { driveFilesFromToolResult } from "../../../../lib/drive/tool-result";
 import { formatUnknownValue } from "../utils/task";
 import { useWorkspaceOptional } from "@/src/workspace-context";
 import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
@@ -592,6 +594,20 @@ export const ToolFallback: ToolCallMessagePartComponent = ({
         result={result}
         status={status}
       />
+    );
+  }
+
+  if (toolName === "list_drive_files" || toolName === "read_drive_file") {
+    const files = driveFilesFromToolResult(result).filter(
+      (file) => file.mimeType !== "application/vnd.google-apps.folder",
+    );
+    if (files.length === 0) return null;
+    return (
+      <View className="gap-2 py-1">
+        {files.map((file) => (
+          <DriveFileCard key={file.id} file={file} />
+        ))}
+      </View>
     );
   }
 

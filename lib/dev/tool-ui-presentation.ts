@@ -143,6 +143,17 @@ export function resolveToolUiPresentation(
     };
   }
 
+  if (toolName === "list_drive_files" || toolName === "read_drive_file") {
+    return {
+      surface: "artifact_card",
+      label: SURFACE_LABEL.artifact_card,
+      summary:
+        "Timeline step plus Drive file cards in the thread. Audio plays on the card; PDF and markdown open in the canvas.",
+      timelineVerb: toolName === "list_drive_files" ? "Used" : "Read",
+      timelineChip: toolName === "list_drive_files" ? "Drive" : "file",
+    };
+  }
+
   if (toolName === "generate_svg") {
     return {
       surface: "svg_card",

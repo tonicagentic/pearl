@@ -7,7 +7,7 @@ import { integrationAllowed } from "../lib/gate-integration.js";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.js";
 
 // Legacy Workspace MCP for Drive. Pearl now uses first-party Drive REST tools
-// (agent/tools/list_drive_files.ts, read_drive_file.ts) backed by a standard
+// (agent/tools/list_drive_files.ts, read_drive_file.ts, transcribe_drive_audio.ts) backed by a standard
 // Google OAuth connector. Only mount the preview MCP when explicitly opted in.
 export default defineDynamic(async (ctx) => {
   const connector = process.env.DRIVE_CONNECTOR?.trim();

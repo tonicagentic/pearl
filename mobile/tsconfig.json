@@ -31,6 +31,7 @@
     "../lib/stream-thinking-state.ts",
     "../lib/design/preview-kind.ts",
     "../lib/design/file-preview.ts",
+    "../lib/drive/**/*.ts",
     "../lib/chat/events.ts",
     "../lib/chat/live-reply-text.ts",
     "../lib/chat/project-mentions.ts",

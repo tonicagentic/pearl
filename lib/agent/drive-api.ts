@@ -4,6 +4,19 @@
  */
 
 import { getDriveUserToken } from "@/lib/connections/tokens";
+import { parsePdfAttachment } from "@/lib/attachments/pdf";
+import {
+  isDriveAudioMime,
+  isDriveFileId,
+  isDrivePdfMime,
+} from "@/lib/drive/file-ref";
+import {
+  DRIVE_PDF_READ_MAX_BYTES,
+  DRIVE_PROXY_MAX_BYTES,
+  driveFileExceedsCap,
+  isDriveFolderMime,
+  isGoogleAppsMime,
+} from "@/lib/drive/proxy";
 
 export type DriveFileSummary = {
   readonly id: string;
@@ -23,6 +36,7 @@ export type DriveFileContentResult = {
 };
 
 const MAX_TEXT_CHARS = 16_000;
+const DRIVE_MEDIA_TIMEOUT_MS = 60_000;
 
 const GOOGLE_EXPORT_MIME: Readonly<Record<string, string>> = {
   "application/vnd.google-apps.document": "text/plain",
@@ -41,23 +55,28 @@ function isReadableTextMime(mimeType: string): boolean {
   );
 }
 
+function escapeDriveQueryValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
 async function driveFetch(
   token: string,
   path: string,
-  init?: RequestInit,
+  init?: RequestInit & { readonly timeoutMs?: number },
 ): Promise<Response> {
+  const { timeoutMs, ...rest } = init ?? {};
   const res = await fetch(`https://www.googleapis.com/drive/v3/${path}`, {
-    ...init,
+    ...rest,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(init?.headers ?? {}),
+      ...(rest.headers ?? {}),
     },
-    signal: AbortSignal.timeout(20_000),
+    signal: rest.signal ?? AbortSignal.timeout(timeoutMs ?? 20_000),
   });
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 500);
     throw new Error(
-      `Drive ${init?.method ?? "GET"} ${path} → ${res.status}` +
+      `Drive ${rest.method ?? "GET"} ${path} → ${res.status}` +
         (res.status === 403
           ? " (check Drive API enablement or reconnect Google Drive in Settings)"
           : "") +
@@ -113,25 +132,41 @@ export async function resolveDriveToken(
   }
 }
 
+export function buildDriveListQuery(options?: {
+  readonly query?: string | null;
+  readonly folderId?: string | null;
+}): string {
+  const filters = ["trashed = false"];
+  const folderId = options?.folderId?.trim();
+  if (folderId) {
+    if (!isDriveFileId(folderId)) {
+      throw new Error("Invalid Drive folder id.");
+    }
+    filters.push(`'${escapeDriveQueryValue(folderId)}' in parents`);
+  }
+  const term = options?.query?.trim();
+  if (term) {
+    const escaped = escapeDriveQueryValue(term);
+    filters.push(`(name contains '${escaped}' or fullText contains '${escaped}')`);
+  }
+  return filters.join(" and ");
+}
+
 export async function listDriveFiles(
   token: string,
   options?: {
     readonly query?: string | null;
+    readonly folderId?: string | null;
     readonly maxResults?: number | null;
   },
 ): Promise<DriveFileSummary[]> {
   const pageSize = Math.min(Math.max(options?.maxResults ?? 15, 1), 50);
-  const filters = ["trashed = false"];
-  const term = options?.query?.trim();
-  if (term) {
-    const escaped = term.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    filters.push(`(name contains '${escaped}' or fullText contains '${escaped}')`);
-  }
+  const q = buildDriveListQuery(options);
 
   const params = new URLSearchParams({
     pageSize: String(pageSize),
     orderBy: "modifiedTime desc",
-    q: filters.join(" and "),
+    q,
     fields:
       "files(id,name,mimeType,modifiedTime,webViewLink,size,owners(displayName,emailAddress))",
     supportsAllDrives: "true",
@@ -147,6 +182,9 @@ export async function getDriveFileMetadata(
   token: string,
   fileId: string,
 ): Promise<DriveFileSummary> {
+  if (!isDriveFileId(fileId)) {
+    throw new Error("Invalid Drive file id.");
+  }
   const params = new URLSearchParams({
     fields:
       "id,name,mimeType,modifiedTime,webViewLink,size,owners(displayName,emailAddress)",
@@ -160,6 +198,89 @@ export async function getDriveFileMetadata(
   return summarizeDriveFile(body);
 }
 
+export async function downloadDriveFileBytes(
+  token: string,
+  fileId: string,
+  options?: { readonly maxBytes?: number },
+): Promise<{ readonly file: DriveFileSummary; readonly bytes: Uint8Array }> {
+  const file = await getDriveFileMetadata(token, fileId);
+  if (isDriveFolderMime(file.mimeType)) {
+    throw new Error("Drive folders cannot be downloaded.");
+  }
+  if (isGoogleAppsMime(file.mimeType)) {
+    throw new Error("Google Docs, Sheets, and Slides must be exported as text.");
+  }
+  const maxBytes = options?.maxBytes ?? DRIVE_PROXY_MAX_BYTES;
+  if (driveFileExceedsCap(file.size, maxBytes)) {
+    throw new Error(`Drive file is larger than ${maxBytes} bytes.`);
+  }
+  const params = new URLSearchParams({
+    alt: "media",
+    supportsAllDrives: "true",
+  });
+  const res = await driveFetch(
+    token,
+    `files/${encodeURIComponent(fileId)}?${params.toString()}`,
+    { timeoutMs: DRIVE_MEDIA_TIMEOUT_MS },
+  );
+  const buffer = new Uint8Array(await res.arrayBuffer());
+  if (buffer.byteLength > maxBytes) {
+    throw new Error(`Drive file is larger than ${maxBytes} bytes.`);
+  }
+  return { file, bytes: buffer };
+}
+
+/**
+ * Open a Drive media response for the authenticated proxy.
+ * Caller must stream or discard the body. Range is forwarded when present.
+ */
+export async function openDriveFileMedia(
+  token: string,
+  file: DriveFileSummary,
+  options?: { readonly range?: string | null },
+): Promise<Response> {
+  const params = new URLSearchParams({
+    alt: "media",
+    supportsAllDrives: "true",
+  });
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (options?.range) headers.Range = options.range;
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?${params.toString()}`,
+    {
+      headers,
+      signal: AbortSignal.timeout(DRIVE_MEDIA_TIMEOUT_MS),
+    },
+  );
+  if (!res.ok && res.status !== 206) {
+    const detail = (await res.text()).slice(0, 500);
+    throw new Error(
+      `Drive GET media ${file.id} → ${res.status}` +
+        (res.status === 403
+          ? " (check Drive API enablement or reconnect Google Drive in Settings)"
+          : "") +
+        `: ${detail}`,
+    );
+  }
+  return res;
+}
+
+export async function exportDriveFileText(
+  token: string,
+  file: DriveFileSummary,
+): Promise<string> {
+  const exportMime = GOOGLE_EXPORT_MIME[file.mimeType] ?? "text/plain";
+  const params = new URLSearchParams({ mimeType: exportMime });
+  const res = await driveFetch(
+    token,
+    `files/${encodeURIComponent(file.id)}/export?${params.toString()}`,
+    { timeoutMs: DRIVE_MEDIA_TIMEOUT_MS },
+  );
+  return res.text();
+}
+
 export async function readDriveFileContent(
   token: string,
   fileId: string,
@@ -168,12 +289,7 @@ export async function readDriveFileContent(
 
   const exportMime = GOOGLE_EXPORT_MIME[file.mimeType];
   if (exportMime) {
-    const params = new URLSearchParams({ mimeType: exportMime });
-    const res = await driveFetch(
-      token,
-      `files/${encodeURIComponent(fileId)}/export?${params.toString()}`,
-    );
-    const rawText = await res.text();
+    const rawText = await exportDriveFileText(token, file);
     const truncated = rawText.length > MAX_TEXT_CHARS;
     return {
       file,
@@ -185,7 +301,7 @@ export async function readDriveFileContent(
     };
   }
 
-  if (isReadableTextMime(file.mimeType)) {
+  if (isReadableTextMime(file.mimeType) || /\.mdx?$/i.test(file.name)) {
     const params = new URLSearchParams({
       alt: "media",
       supportsAllDrives: "true",
@@ -203,6 +319,47 @@ export async function readDriveFileContent(
         ? `Truncated to ${MAX_TEXT_CHARS} characters.`
         : null,
       truncated,
+    };
+  }
+
+  if (isDrivePdfMime(file.mimeType, file.name)) {
+    if (driveFileExceedsCap(file.size, DRIVE_PDF_READ_MAX_BYTES)) {
+      return {
+        file,
+        content: null,
+        contentNote: `PDF is larger than ${DRIVE_PDF_READ_MAX_BYTES} bytes; metadata returned only. The chat UI can still preview it.`,
+        truncated: false,
+      };
+    }
+    const { bytes } = await downloadDriveFileBytes(token, fileId, {
+      maxBytes: DRIVE_PDF_READ_MAX_BYTES,
+    });
+    const parsed = await parsePdfAttachment(Buffer.from(bytes));
+    if (!parsed.ok) {
+      return {
+        file,
+        content: null,
+        contentNote: parsed.message,
+        truncated: false,
+      };
+    }
+    return {
+      file,
+      content: parsed.bounded,
+      contentNote: parsed.truncated
+        ? `Extracted PDF text (${parsed.pageCount} pages, truncated).`
+        : `Extracted PDF text (${parsed.pageCount} pages).`,
+      truncated: parsed.truncated,
+    };
+  }
+
+  if (isDriveAudioMime(file.mimeType, file.name)) {
+    return {
+      file,
+      content: null,
+      contentNote:
+        "Audio file. The chat UI can play it. Call transcribe_drive_audio to transcribe lyrics or speech.",
+      truncated: false,
     };
   }
 

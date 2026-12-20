@@ -21,6 +21,8 @@ export function previewKindLabel(kind: DesignPreviewKind): string {
       return "PDF";
     case "image":
       return "Image";
+    case "audio":
+      return "Audio";
     case "scene":
       return "3D scene";
     case "mermaid":
@@ -48,6 +50,13 @@ export function mimeTypeForPath(path: string): string {
       if (lower.endsWith(".webp")) return "image/webp";
       if (lower.endsWith(".gif")) return "image/gif";
       return "image/jpeg";
+    case "audio":
+      if (lower.endsWith(".mp3")) return "audio/mpeg";
+      if (lower.endsWith(".wav")) return "audio/wav";
+      if (lower.endsWith(".ogg") || lower.endsWith(".opus")) return "audio/ogg";
+      if (lower.endsWith(".aac")) return "audio/aac";
+      if (lower.endsWith(".flac")) return "audio/flac";
+      return "audio/mp4";
     case "mermaid":
     case "scene":
       return "text/plain";
@@ -73,7 +82,8 @@ export function prefersInAppPreview(path: string): boolean {
     kind === "markdown" ||
     kind === "html" ||
     kind === "mermaid" ||
-    kind === "scene"
+    kind === "scene" ||
+    kind === "audio"
   );
 }
 

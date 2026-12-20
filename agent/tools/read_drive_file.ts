@@ -9,7 +9,8 @@ import { resolveDriveToolToken } from "../lib/drive-tool-helpers.js";
 const tool = defineTool({
   description:
     "Read metadata and text content of a Google Drive file by fileId (read-only). " +
-    "Exports Google Docs, Sheets, and Slides as plain text or CSV.",
+    "Exports Google Docs, Sheets, and Slides as plain text or CSV. Extracts text from PDFs. " +
+    "Audio files return metadata only; call transcribe_drive_audio to transcribe lyrics or speech.",
   inputSchema: z.object({
     fileId: z.string().min(1),
   }),

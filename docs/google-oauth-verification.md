@@ -63,7 +63,7 @@ Record continuously in English with the live browser URL bar visible (clearly sh
    - **Gmail (`gmail.compose`):** create a draft (`create_gmail_draft`) showing the explicit user approval gate (without sending)
    - **Gmail (`gmail.modify`):** archive/mark-read (`apply_mail_batch`) showing the explicit user approval gate
    - **Calendar (`calendar.readonly` + `calendar.events`):** check upcoming calendar events and create a test event showing the explicit user approval gate
-   - **Drive (`drive.readonly`):** search Google Drive files and read a document summary
+   - **Drive (`drive.readonly`):** search Google Drive files, open a PDF or markdown file in Pearl, play an audio file from its chat card, and read a document summary
 7. Return to **Settings** and disconnect Gmail, Calendar, and Drive (and show the Account / Delete account path)
 
 Upload the finished `.mp4` as **Unlisted** on YouTube, paste the link into **Google Auth Platform → Data Access → Demo video**, click **Save**, then submit in **Verification Center**.

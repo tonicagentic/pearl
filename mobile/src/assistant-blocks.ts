@@ -50,6 +50,11 @@ export function isStandaloneTool(toolName: string): boolean {
   );
 }
 
+/** Drive tools stay on the timeline and also render file cards in the body. */
+export function isDrivePreviewTool(toolName: string): boolean {
+  return toolName === "list_drive_files" || toolName === "read_drive_file";
+}
+
 /**
  * Whether a message part is summarized by the session timeline (and should
  * render nothing in the content body).
@@ -66,6 +71,7 @@ export function isTimelineCoveredPart(part: {
   if (!part.toolName) return false;
   if (part.toolName === "todo") return true;
   if (isStandaloneTool(part.toolName)) return false;
+  if (isDrivePreviewTool(part.toolName)) return false;
   return true;
 }
 
@@ -177,7 +183,18 @@ export function splitAssistantBlocks(
   const flushTimeline = () => {
     if (timeline.length === 0) return;
     blocks.push({ kind: "timeline", indices: timeline });
+    const drive = timeline.filter((index) => {
+      const part = parts[index];
+      return (
+        part?.type === "tool-call" &&
+        typeof part.toolName === "string" &&
+        isDrivePreviewTool(part.toolName)
+      );
+    });
     timeline = [];
+    if (drive.length > 0) {
+      blocks.push({ kind: "content", indices: drive });
+    }
   };
   const flushContent = () => {
     if (content.length === 0) return;

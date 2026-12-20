@@ -92,6 +92,13 @@ const VERB_PAIRS: Record<string, VerbPair> = {
   },
   grep: { live: "Searching", settled: "Searched", infinitive: "search" },
   web_search: { live: "Searching", settled: "Searched", infinitive: "search" },
+  list_drive_files: { live: "Searching", settled: "Searched", infinitive: "search" },
+  read_drive_file: { live: "Reading", settled: "Read", infinitive: "read" },
+  transcribe_drive_audio: {
+    live: "Transcribing",
+    settled: "Transcribed",
+    infinitive: "transcribe",
+  },
   web_fetch: { live: "Opening", settled: "Opened", infinitive: "open" },
   deployment_logs: { live: "Opening", settled: "Opened", infinitive: "open" },
   browser: { live: "Browsing", settled: "Browsed", infinitive: "browse" },
@@ -341,6 +348,8 @@ export function chipForTool(part: ActivityToolPart): string {
   }
   if (typeof args.pattern === "string") return args.pattern;
   if (typeof args.query === "string") return args.query;
+  if (typeof args.folderId === "string") return "folder";
+  if (typeof args.fileId === "string") return args.fileId;
   if (typeof args.skill === "string") return args.skill;
   if (typeof args.recipient === "string") return args.recipient;
   if (typeof args.attachmentId === "string") return args.attachmentId;

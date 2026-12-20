@@ -1296,7 +1296,26 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       if (err) return err;
       const file = (state.driveFiles ?? []).find((f) => f.id === input.fileId);
       if (!file) return { status: "error" as const, error: "Drive file not found." };
-      return { status: "ok" as const, ...file };
+      const { content, ...meta } = file;
+      return {
+        status: "ok" as const,
+        file: meta,
+        content,
+        contentNote: null,
+        truncated: false,
+      };
+    },
+
+    transcribe_drive_audio: async (input) => {
+      const err = checkInjectedError("transcribe_drive_audio") ?? driveDisconnected();
+      if (err) return err;
+      const file = (state.driveFiles ?? []).find((f) => f.id === input.fileId);
+      if (!file) return { status: "error" as const, error: "Drive file not found." };
+      return {
+        status: "ok" as const,
+        file: { id: file.id, name: file.name, mimeType: file.mimeType },
+        transcript: file.content ?? "",
+      };
     },
 
     list_apple_calendar_events: async (input) => {

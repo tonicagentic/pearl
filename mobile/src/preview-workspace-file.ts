@@ -31,6 +31,14 @@ async function writePreviewFile(args: {
     // into a real cache file so Quick Look / Android can open them.
     if (
       (kind === "image" || kind === "pdf") &&
+      /^file:/i.test(trimmed)
+    ) {
+      file = new File(trimmed);
+      return file.exists ? file : null;
+    }
+
+    if (
+      (kind === "image" || kind === "pdf") &&
       isContentUrl(trimmed) &&
       /^https?:\/\//i.test(trimmed)
     ) {

@@ -9,12 +9,16 @@ import { resolveDriveToolToken } from "../lib/drive-tool-helpers.js";
 const tool = defineTool({
   description:
     "List recent files or search files in the signed-in user's Google Drive (read-only). " +
-    "Returns file names, IDs, MIME types, modified times, and links.",
+    "Pass folderId to list the children of a folder. Returns file names, IDs, MIME types, modified times, and links.",
   inputSchema: z.object({
     query: z
       .string()
       .nullish()
       .describe("Optional search text matching file name or content."),
+    folderId: z
+      .string()
+      .nullish()
+      .describe("Optional Drive folder id. When set, list files inside that folder."),
     maxResults: z.number().int().min(1).max(50).nullish(),
   }),
   async execute(input, ctx) {
@@ -23,6 +27,7 @@ const tool = defineTool({
     try {
       const files = await listDriveFiles(auth.token, {
         query: input.query,
+        folderId: input.folderId,
         maxResults: input.maxResults,
       });
       return { status: "ok", files };

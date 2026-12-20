@@ -39,6 +39,11 @@ export function isStandaloneTool(toolName: string): boolean {
   );
 }
 
+/** Drive tools stay on the timeline and also render file cards in the body. */
+export function isDrivePreviewTool(toolName: string): boolean {
+  return toolName === "list_drive_files" || toolName === "read_drive_file";
+}
+
 /**
  * Whether a message part is summarized by the session timeline (and should
  * render nothing in the grouped parts body).
@@ -55,6 +60,7 @@ export function isTimelineCoveredPart(part: {
   if (!part.toolName) return false;
   if (part.toolName === "todo") return true;
   if (isStandaloneTool(part.toolName)) return false;
+  if (isDrivePreviewTool(part.toolName)) return false;
   return true;
 }
 

@@ -25,6 +25,9 @@ jest.mock("@/components/assistant-ui/elements/job-progress", () => ({}));
 jest.mock("@/components/assistant-ui/elements/link-preview", () => ({}));
 jest.mock("@/components/assistant-ui/elements/media-player", () => ({}));
 jest.mock("@/components/assistant-ui/elements/web-preview", () => ({}));
+jest.mock("@/components/assistant-ui/elements/drive-file-card", () => ({
+  DriveFileCard: () => null,
+}));
 
 const part = {
   type: "tool-call",

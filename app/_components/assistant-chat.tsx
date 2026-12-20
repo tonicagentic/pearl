@@ -94,6 +94,10 @@ import {
 import { GenerateImageToolUI } from "@/components/assistant-ui/elements/generate-image-tool.aui";
 import { GenerateSvgToolUI } from "@/components/assistant-ui/elements/generate-svg-tool.aui";
 import {
+  ListDriveFilesToolUI,
+  ReadDriveFileToolUI,
+} from "@/components/assistant-ui/elements/drive-tool.aui";
+import {
   CanvasProvider,
   useCanvas,
 } from "@/components/assistant-ui/elements/canvas-context";
@@ -1232,6 +1236,8 @@ function AssistantChatSurfaceInner({
           <DesktopToolUI />
           <GenerateImageToolUI />
           <GenerateSvgToolUI />
+          <ListDriveFilesToolUI />
+          <ReadDriveFileToolUI />
           <SessionStatusBanner isRunning={isRunning} />
           <CanvasLayout
             composerDraft={composerDraft}
@@ -1433,6 +1439,23 @@ function CanvasFilePreview({
           />
         </div>
       );
+    case "audio": {
+      const src = content.trim();
+      const safeAudioSrc = /^(https?:|blob:|\/)/i.test(src);
+      if (safeAudioSrc) {
+        return (
+          <div className="flex flex-1 items-center p-4">
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <audio className="w-full" src={src} controls preload="metadata" />
+          </div>
+        );
+      }
+      return (
+        <CanvasSplitLine className="text-foreground/55 text-sm">
+          This audio file is not available as a preview URL.
+        </CanvasSplitLine>
+      );
+    }
     case "pdf":
     case "image": {
       // Content may be a URL the agent wrote, or raw bytes are not expected

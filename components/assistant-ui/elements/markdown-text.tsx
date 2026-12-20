@@ -28,6 +28,11 @@ import {
   FilePreviewCard,
   isFilePreviewCardElement,
 } from "@/components/assistant-ui/elements/file-preview-card";
+import {
+  DriveFileCard,
+  isDriveFileCardElement,
+} from "@/components/assistant-ui/elements/drive-file-card";
+import { parseDriveFileIdFromUrl } from "@/lib/drive/file-ref";
 import { WorkspaceFileLink } from "@/components/assistant-ui/elements/workspace-file-link";
 import {
   WorkspaceSvgPreview,
@@ -228,6 +233,8 @@ const defaultComponents = memoizeMarkdownComponents({
         isValidElement(child) &&
         (child.type === FilePreviewCard ||
           isFilePreviewCardElement(child) ||
+          child.type === DriveFileCard ||
+          isDriveFileCardElement(child) ||
           child.type === WorkspaceSvgPreview),
     );
     const Comp = hasCard ? "div" : "p";
@@ -285,6 +292,16 @@ const defaultComponents = memoizeMarkdownComponents({
       return <FilePreviewCard path={path} className={className} />;
     }
     if (href && /^https?:\/\//i.test(href)) {
+      const driveFileId = parseDriveFileIdFromUrl(href);
+      if (driveFileId) {
+        return (
+          <DriveFileCard
+            fileId={driveFileId}
+            label={label || undefined}
+            className={className}
+          />
+        );
+      }
       return (
         <CanvasHttpLink href={href} className={className} {...props}>
           {children}

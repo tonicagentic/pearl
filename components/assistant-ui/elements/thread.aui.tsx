@@ -10,6 +10,7 @@ import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-
 import { ConnectionCards } from "./connection-cards";
 import {
   SessionTimeline,
+  isDrivePreviewTool,
   isTimelineCoveredPart,
   isTimelineToolCall,
 } from "@/components/assistant-ui/elements/session-timeline";
@@ -1147,7 +1148,14 @@ const AssistantMessage: FC = () => {
                     if (isTimelineToolCall(part)) {
                       // Summarized by the timeline above; edit_file's renderer
                       // still mounts through its tool UI for the canvas mirror.
-                      return part.toolName === "edit_file" ? part.toolUI : null;
+                      // Drive tools stay on the timeline and also show file cards.
+                      if (
+                        part.toolName === "edit_file" ||
+                        (part.toolName && isDrivePreviewTool(part.toolName))
+                      ) {
+                        return part.toolUI;
+                      }
+                      return null;
                     }
                     return part.toolUI ?? <ToolFallbackComponent {...part} />;
                   case "data":

@@ -10,6 +10,8 @@ import {
   linkChildrenToText,
 } from "@/components/assistant-ui/elements/citation";
 import { FilePreviewCard } from "@/components/assistant-ui/elements/file-preview-card";
+import { DriveFileCard } from "@/components/assistant-ui/elements/drive-file-card";
+import { parseDriveFileIdFromUrl } from "../../../../lib/drive/file-ref";
 import { MermaidPreview } from "@/components/assistant-ui/elements/mermaid-preview";
 import {
   WorkspaceSvgPreview,
@@ -433,6 +435,16 @@ class MarkdownRenderer extends Renderer {
       );
     }
     if (/^https?:\/\//i.test(href)) {
+      const driveFileId = parseDriveFileIdFromUrl(href);
+      if (driveFileId) {
+        return (
+          <DriveFileCard
+            key={this.getKey()}
+            fileId={driveFileId}
+            label={label || undefined}
+          />
+        );
+      }
       return (
         <RNText
           key={this.getKey()}

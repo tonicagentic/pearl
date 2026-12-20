@@ -184,13 +184,25 @@ function FileBody({
       }
       break;
     case "pdf":
-      if (isContentUrl(trimmed) && WebView) {
+      if ((isContentUrl(trimmed) || /^file:/i.test(trimmed)) && WebView) {
         return (
           <WebView
             source={{ uri: trimmed }}
             style={{ flex: 1 }}
             startInLoadingState
           />
+        );
+      }
+      break;
+    case "audio":
+      if (isContentUrl(trimmed) || /^file:/i.test(trimmed)) {
+        return (
+          <View className="flex-1 items-center justify-center p-6">
+            <Text className="text-foreground text-sm">{basename(path)}</Text>
+            <Text className="text-muted-foreground mt-2 text-xs">
+              Play this file from its card in the chat.
+            </Text>
+          </View>
         );
       }
       break;

@@ -61,6 +61,8 @@ describe("design file helpers", () => {
     assert.equal(previewKindForPath("/workspace/a.scene.json"), "scene");
     assert.equal(previewKindForPath("/workspace/a.pdf"), "pdf");
     assert.equal(previewKindForPath("/workspace/a.png"), "image");
+    assert.equal(previewKindForPath("/workspace/a.m4a"), "audio");
+    assert.equal(previewKindForPath("/workspace/a.mp3"), "audio");
     assert.equal(previewKindForPath("/workspace/a.txt"), "text");
   });
 
@@ -69,6 +71,9 @@ describe("design file helpers", () => {
     assert.equal(previewKindLabel("image"), "Image");
     assert.equal(mimeTypeForPath("/workspace/a.png"), "image/png");
     assert.equal(mimeTypeForPath("/workspace/a.pdf"), "application/pdf");
+    assert.equal(mimeTypeForPath("/workspace/a.m4a"), "audio/mp4");
+    assert.equal(previewKindLabel("audio"), "Audio");
+    assert.equal(prefersInAppPreview("/workspace/a.m4a"), true);
     assert.equal(prefersInAppPreview("/workspace/a.md"), true);
     assert.equal(prefersInAppPreview("/workspace/a.html"), true);
     assert.equal(prefersInAppPreview("/workspace/a.png"), false);

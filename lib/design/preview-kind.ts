@@ -6,6 +6,7 @@ export type DesignPreviewKind =
   | "svg"
   | "pdf"
   | "image"
+  | "audio"
   | "scene"
   | "mermaid"
   | "text";
@@ -18,6 +19,7 @@ export function previewKindForPath(path: string): DesignPreviewKind {
   if (lower.endsWith(".svg")) return "svg";
   if (lower.endsWith(".pdf")) return "pdf";
   if (/\.(png|jpe?g|webp|gif)$/i.test(lower)) return "image";
+  if (/\.(m4a|mp3|wav|aac|ogg|flac|opus)$/i.test(lower)) return "audio";
   if (lower.endsWith(".mmd")) return "mermaid";
   return "text";
 }

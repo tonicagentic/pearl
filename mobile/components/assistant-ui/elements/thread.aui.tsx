@@ -28,6 +28,7 @@ import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { copyableTextFromMessageText } from "../../../../lib/json-render/inline-spec";
 import {
   SessionTimelineSegment,
+  isDrivePreviewTool,
   isTimelineToolCall,
   lastTimelineBlockIndex,
   splitAssistantBlocks,
@@ -1600,7 +1601,12 @@ const InlineToolFallback: ToolCallMessagePartComponent = (props) => {
     ToolFallback: ToolFallbackComponent = ToolFallback,
     TaskGroup: TaskGroupComponent = TaskGroup,
   } = useContext(ThreadComponentsContext);
-  if (props.toolName === "todo" || isTimelineToolCall(props)) return null;
+  if (
+    props.toolName === "todo" ||
+    (isTimelineToolCall(props) && !isDrivePreviewTool(props.toolName))
+  ) {
+    return null;
+  }
   if (!DELEGATION_TOOLS.has(props.toolName)) {
     return <ToolFallbackComponent {...props} />;
   }

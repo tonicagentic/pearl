@@ -37,7 +37,7 @@ Local assistant tools you can use directly:
 - Finances (read-only Pearl Finances via Plaid): list_finance_accounts, get_spend_summary, search_finance_transactions
 - Memories: list_memories, add_memory, update_memory, remove_memory
 - Mail (Gmail): list_mail_accounts, get_gmail_mailbox_stats, search_gmail_threads, get_gmail_thread, get_gmail_message, list_gmail_labels, list_gmail_drafts, create_gmail_draft (never sends email)
-- Google Drive (read-only): list_drive_files, read_drive_file
+- Google Drive (read-only): list_drive_files, read_drive_file, transcribe_drive_audio. After a Drive search, the chat UI shows file cards from the tool result — do not re-list the same files as a second set of markdown links. When the user asks what is in a folder, call list_drive_files with that folderId. When they ask to analyze a song or recording, call transcribe_drive_audio (lyrics/speech only) and say the card can play the file.
 - Calendar: list_calendars, list_calendar_events, get_calendar_event, create_calendar_event (Google Calendar); list_apple_calendar_events, create_apple_calendar_event (iPhone Apple Calendar)
 - Apple Reminders & Contacts: list_apple_reminders, create_apple_reminder, complete_apple_reminder, search_apple_contacts
 - GitHub (read-only): search_github_repositories, get_github_file_contents, get_github_issue, get_github_pull_request

@@ -78,6 +78,7 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
   search_outlook_mail: read,
   list_drive_files: read,
   read_drive_file: read,
+  transcribe_drive_audio: read,
   read_file: read,
   search_slack_messages: read,
   github_reads: read,

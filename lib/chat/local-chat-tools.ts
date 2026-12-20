@@ -28,6 +28,7 @@ import {
   readDriveFileContent,
   resolveDriveToken,
 } from "@/lib/agent/drive-api";
+import { transcribeDriveAudio } from "@/lib/agent/drive-transcribe";
 import {
   createGmailDraft,
   getGmailMailboxStats,
@@ -158,6 +159,7 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   create_calendar_event: "Creating a calendar event",
   list_drive_files: "Searching Google Drive",
   read_drive_file: "Reading a Drive file",
+  transcribe_drive_audio: "Transcribing Drive audio",
   list_apple_calendar_events: "Checking your Apple Calendar",
   create_apple_calendar_event: "Adding to Apple Calendar",
   list_apple_reminders: "Checking your Apple Reminders",
@@ -237,6 +239,7 @@ const READ_ONLY_LOCAL_TOOLS = new Set<string>([
   "get_calendar_event",
   "list_drive_files",
   "read_drive_file",
+  "transcribe_drive_audio",
   "list_apple_calendar_events",
   "list_apple_reminders",
   "search_apple_contacts",
@@ -759,9 +762,10 @@ export function createLocalChatTools(input: {
 
     list_drive_files: tool({
       description:
-        "List recent files or search files in the signed-in user's Google Drive (read-only).",
+        "List recent files or search files in the signed-in user's Google Drive (read-only). Pass folderId to list the children of a folder.",
       inputSchema: z.object({
         query: z.string().nullish(),
+        folderId: z.string().nullish(),
         maxResults: z.number().int().min(1).max(50).nullish(),
       }),
       execute: async (input) => {
@@ -784,7 +788,7 @@ export function createLocalChatTools(input: {
 
     read_drive_file: tool({
       description:
-        "Read metadata and text content of a Google Drive file by fileId (read-only). Exports Docs, Sheets, and Slides as plain text or CSV.",
+        "Read metadata and text content of a Google Drive file by fileId (read-only). Exports Docs, Sheets, and Slides as plain text or CSV. Extracts text from PDFs. Audio files return metadata only; call transcribe_drive_audio to transcribe lyrics or speech.",
       inputSchema: z.object({
         fileId: z.string().min(1),
       }),
@@ -801,6 +805,30 @@ export function createLocalChatTools(input: {
               cause instanceof Error
                 ? cause.message
                 : "Could not read Google Drive file.",
+          };
+        }
+      },
+    }),
+
+    transcribe_drive_audio: tool({
+      description:
+        "Transcribe a Google Drive audio file (song demo, voice memo, recording) to text. This returns lyrics or speech, not a full mix or arrangement analysis.",
+      inputSchema: z.object({
+        fileId: z.string().min(1),
+      }),
+      execute: async (input) => {
+        const auth = await resolveDriveToken(userId);
+        if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
+        try {
+          const result = await transcribeDriveAudio(auth.token, input.fileId);
+          return { status: "ok" as const, ...result };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not transcribe Google Drive audio.",
           };
         }
       },

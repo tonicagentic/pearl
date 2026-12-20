@@ -47,6 +47,7 @@ export {
   hasComposerOpenQuestion,
   hasOpenQuestion,
   isContentBlockPart,
+  isDrivePreviewTool,
   isStandaloneTool,
   isTimelineCoveredPart,
   isTimelineToolCall,
