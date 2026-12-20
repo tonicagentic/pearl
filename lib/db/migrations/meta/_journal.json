@@ -638,6 +638,13 @@
       "when": 1799700000000,
       "tag": "0093_code_release",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1799800000000,
+      "tag": "0097_chat_business_entity_hotfix",
+      "breakpoints": true
     }
   ]
 }
