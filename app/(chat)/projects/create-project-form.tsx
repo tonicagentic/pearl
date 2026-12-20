@@ -30,7 +30,6 @@ export function CreateProjectForm() {
             setName("");
             setInstructions("");
             router.push(`/projects/${row.id}`);
-            router.refresh();
           } catch (cause) {
             setError(
               cause instanceof Error

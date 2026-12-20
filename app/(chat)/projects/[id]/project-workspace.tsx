@@ -121,6 +121,8 @@ export function ProjectWorkspace({
   const [updateDraft, setUpdateDraft] = useState("");
   const [goalTitle, setGoalTitle] = useState("");
   const [noteTitle, setNoteTitle] = useState("");
+  const [fileRows, setFileRows] = useState(files);
+  const [pinRows, setPinRows] = useState(pins);
   const [labels, setLabels] = useState(initialLabels);
   const [updates, setUpdates] = useState(initialUpdates);
   const [goals, setGoals] = useState(initialGoals);
@@ -133,6 +135,12 @@ export function ProjectWorkspace({
     setName(initialProject.name);
     setInstructions(initialProject.instructions);
   }, [initialProject]);
+  useEffect(() => {
+    setFileRows(files);
+  }, [files]);
+  useEffect(() => {
+    setPinRows(pins);
+  }, [pins]);
   useEffect(() => {
     setLabels(initialLabels);
   }, [initialLabels]);
@@ -184,7 +192,6 @@ export function ProjectWorkspace({
           targetDate: row.targetDate,
           iconKey: row.iconKey ?? null,
           color: row.color ?? null }));
-        router.refresh();
       } catch (cause) {
         setError(
           cause instanceof Error ? cause.message : "Could not save the project.",
@@ -304,7 +311,6 @@ export function ProjectWorkspace({
                   try {
                     await deleteProjectAction({ projectId: project.id });
                     router.push("/projects");
-                    router.refresh();
                   } catch (cause) {
                     setError(
                       cause instanceof Error
@@ -365,7 +371,6 @@ export function ProjectWorkspace({
                             projectId: project.id,
                             labelId: label.id });
                           setLabels(next);
-                          router.refresh();
                         } catch (cause) {
                           setError(
                             cause instanceof Error
@@ -395,7 +400,6 @@ export function ProjectWorkspace({
                           projectId: project.id,
                           labelId: label.id });
                         setLabels(next);
-                        router.refresh();
                       } catch (cause) {
                         setError(
                           cause instanceof Error
@@ -433,7 +437,6 @@ export function ProjectWorkspace({
                         projectId: project.id });
                       setLabels(next);
                       setLabelDraft("");
-                      router.refresh();
                     } catch (cause) {
                       setError(
                         cause instanceof Error
@@ -518,7 +521,6 @@ export function ProjectWorkspace({
                       projectName: goal.projectName },
                     ...current ]);
                   setGoalTitle("");
-                  router.refresh();
                 } catch (cause) {
                   setError(
                     cause instanceof Error
@@ -596,7 +598,6 @@ export function ProjectWorkspace({
                       updatedAt: note.updatedAt },
                     ...current ]);
                   setNoteTitle("");
-                  router.refresh();
                 } catch (cause) {
                   setError(
                     cause instanceof Error
@@ -666,7 +667,6 @@ export function ProjectWorkspace({
                       body });
                     setUpdates((current) => [update, ...current]);
                     setUpdateDraft("");
-                    router.refresh();
                   } catch (cause) {
                     setError(
                       cause instanceof Error
@@ -758,13 +758,13 @@ export function ProjectWorkspace({
                 Link repo
               </Button>
             </form>
-            {pins.length === 0 ? (
+            {pinRows.length === 0 ? (
  <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
                 No repos linked yet.
               </p>
             ) : (
  <ul className="divide-y rounded-lg border bg-card">
-                {pins.map((pin) => (
+                {pinRows.map((pin) => (
                   <li
  className="flex items-center justify-between gap-3 px-3 py-3"
                     key={pin.id}
@@ -788,7 +788,9 @@ export function ProjectWorkspace({
                             await unlinkProjectPinAction({
                               projectId: project.id,
                               pinId: pin.id });
-                            router.refresh();
+                            setPinRows((current) =>
+                              current.filter((row) => row.id !== pin.id),
+                            );
                           } catch (cause) {
                             setError(
                               cause instanceof Error
@@ -819,12 +821,20 @@ export function ProjectWorkspace({
                 setError(null);
                 startTransition(async () => {
                   try {
-                    await saveProjectFileAction({
+                    const artifact = await saveProjectFileAction({
                       projectId: project.id,
                       title: fileTitle,
                       markdown: `# ${fileTitle.trim()}\n\n` });
+                    setFileRows((current) => [
+                      {
+                        id: artifact.id,
+                        title: artifact.title,
+                        pathname: artifact.pathname,
+                        updatedAt: new Date().toISOString(),
+                      },
+                      ...current,
+                    ]);
                     setFileTitle("");
-                    router.refresh();
                   } catch (cause) {
                     setError(
                       cause instanceof Error
@@ -851,13 +861,13 @@ export function ProjectWorkspace({
                 New file
               </Button>
             </form>
-            {files.length === 0 ? (
+            {fileRows.length === 0 ? (
  <p className="rounded-lg border bg-card px-3 py-4 text-sm text-muted-foreground">
                 No files yet.
               </p>
             ) : (
  <ul className="divide-y rounded-lg border bg-card">
-                {files.map((row) => (
+                {fileRows.map((row) => (
                   <li
  className="flex items-center justify-between gap-3 px-3 py-3"
                     key={row.id}

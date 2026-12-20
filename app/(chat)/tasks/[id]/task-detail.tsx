@@ -50,9 +50,10 @@ export function TaskDetail({
   const [dueDate, setDueDate] = useState(issue.dueDate ?? "");
   const [reviewDate, setReviewDate] = useState(issue.reviewDate ?? "");
   const [completionNote, setCompletionNote] = useState(issue.completionNote ?? "");
+  const [status, setStatus] = useState(issue.status);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const resolved = issue.status === "resolved";
+  const resolved = status === "resolved";
 
   const save = () => {
     const trimmed = title.trim();
@@ -72,7 +73,6 @@ export function TaskDetail({
           dueDate: dueDate || null,
           reviewDate: reviewDate || null,
         });
-        router.refresh();
       } catch (cause) {
         setError(
           cause instanceof Error ? cause.message : "Could not save task.",
@@ -198,11 +198,14 @@ export function TaskDetail({
             onClick={() => {
               setError(null);
               startTransition(async () => {
+                const previousStatus = status;
                 try {
+                  const nextStatus = resolved ? "open" : "resolved";
+                  setStatus(nextStatus);
                   if (resolved) await reopenIssueAction(issue.id);
                   else await resolveIssueAction(issue.id, completionNote);
-                  router.refresh();
                 } catch (cause) {
+                  setStatus(previousStatus);
                   setError(
                     cause instanceof Error
                       ? cause.message
@@ -226,7 +229,6 @@ export function TaskDetail({
                 try {
                   await deleteIssueAction(issue.id);
                   router.push("/tasks");
-                  router.refresh();
                 } catch (cause) {
                   setError(
                     cause instanceof Error

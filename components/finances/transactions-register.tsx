@@ -109,6 +109,7 @@ export function TransactionsRegister({
   const [detailWhy, setDetailWhy] = useState("");
   const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
   const [merchants, setMerchants] = useState<FinanceMerchant[]>([]);
+  const [merchantsLoaded, setMerchantsLoaded] = useState(false);
   const [localFilters, setLocalFilters] = useState<TransactionFilters>({});
   const [searchDraft, setSearchDraft] = useState(filters.q ?? "");
 
@@ -325,10 +326,12 @@ export function TransactionsRegister({
       setLoading(true);
       setError(null);
       try {
-        const payload = await fetchTransactions(buildParams());
+        const payload = await fetchTransactions(buildParams(), {
+          includeMeta: true,
+        });
         if (cancelled) return;
         setItems(payload.items);
-        setFilterOptions(payload.filterOptions);
+        if (payload.filterOptions) setFilterOptions(payload.filterOptions);
         setNextCursor(payload.nextCursor);
         setHasMore(Boolean(payload.hasMore));
       } catch (err) {
@@ -359,10 +362,14 @@ export function TransactionsRegister({
 
   useEffect(() => {
     if (!detail) return;
+    if (merchantsLoaded) return;
     let cancelled = false;
     void fetchMerchants()
       .then((payload) => {
-        if (!cancelled) setMerchants(payload.merchants);
+        if (!cancelled) {
+          setMerchants(payload.merchants);
+          setMerchantsLoaded(true);
+        }
       })
       .catch(() => {
         /* picker still usable with empty list */
@@ -370,7 +377,11 @@ export function TransactionsRegister({
     return () => {
       cancelled = true;
     };
-  }, [detail]);
+  }, [detail, merchantsLoaded]);
+
+  useEffect(() => {
+    setMerchantsLoaded(false);
+  }, [refreshKey]);
 
   const categoriesByGroup = useMemo(() => {
     const cats = filterOptions?.categories ?? [];
@@ -392,7 +403,9 @@ export function TransactionsRegister({
     setLoadingMore(true);
     setError(null);
     try {
-      const payload = await fetchTransactions(buildParams(nextCursor));
+      const payload = await fetchTransactions(buildParams(nextCursor), {
+        includeMeta: false,
+      });
       if (version !== requestVersion.current) return;
       setItems((prev) => [...prev, ...payload.items]);
       setNextCursor(payload.nextCursor);

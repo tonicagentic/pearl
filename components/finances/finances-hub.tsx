@@ -222,6 +222,12 @@ export function FinancesHub({
   const [updatingFeeds, setUpdatingFeeds] = useState(false);
   const [classificationQueued, setClassificationQueued] = useState(false);
   const spendRequest = useRef(0);
+  const accountsRefreshInFlight = useRef<Promise<{
+    accounts: FinanceAccount[];
+    archivedAccounts: ArchivedAccount[];
+    feeds: BankFeed[];
+    sandbox: boolean;
+  } | null> | null>(null);
   const skipInitialSpendFetchRef = useRef(
     Boolean(
       initialSpend &&
@@ -273,16 +279,21 @@ export function FinancesHub({
       return;
     }
     const nextTab = parseTab(searchParams.get("tab"));
-    if (nextTab) setTab(nextTab);
-    setSpendAccountId(urlAccount);
-    if (nextTab === "review") setReviewAccountId(searchParams.get("accountId") ?? "");
+    if (nextTab) {
+      setTab((prev) => (prev === nextTab ? prev : nextTab));
+    }
+    setSpendAccountId((prev) => (prev === urlAccount ? prev : urlAccount));
+    if (nextTab === "review") {
+      const nextReviewId = searchParams.get("accountId") ?? "";
+      setReviewAccountId((prev) => (prev === nextReviewId ? prev : nextReviewId));
+    }
     if (searchParams.get("year") || searchParams.get("month")) {
       const ym = parseYearMonthParam(
         searchParams.get("year"),
         searchParams.get("month"),
       );
-      setYear(ym.year);
-      setMonth(ym.month);
+      setYear((prev) => (prev === ym.year ? prev : ym.year));
+      setMonth((prev) => (prev === ym.month ? prev : ym.month));
     }
     if (
       nextTab === "accounts" ||
@@ -291,7 +302,14 @@ export function FinancesHub({
       searchParams.has("inboxOnly")
     ) {
       setTxnFilters(
-        filtersFromSearchParams(new URLSearchParams(searchParams.toString())),
+        (prev) => {
+          const next = filtersFromSearchParams(
+            new URLSearchParams(searchParams.toString()),
+          );
+          const prevJson = JSON.stringify(prev);
+          const nextJson = JSON.stringify(next);
+          return prevJson === nextJson ? prev : next;
+        },
       );
       if (!nextTab && searchParams.has("categoryId")) {
         // Keep current tab; category pages are separate routes.
@@ -328,17 +346,35 @@ export function FinancesHub({
   );
 
   const refreshAccounts = useCallback(async () => {
-    try {
-      const payload = await fetchAccounts();
-      setAccountError(false);
-      setSpendAccounts([...payload.accounts, ...(payload.archivedAccounts ?? [])]);
-      setHasHistory(hasFinanceHistory(payload.accounts, payload.feeds, payload.archivedAccounts));
-      setFeeds(payload.feeds);
-      return payload;
-    } catch {
-      setAccountError(true);
-      return null;
+    if (accountsRefreshInFlight.current) {
+      return accountsRefreshInFlight.current;
     }
+    const run = (async () => {
+      try {
+        const payload = await fetchAccounts();
+        setAccountError(false);
+        setSpendAccounts([
+          ...payload.accounts,
+          ...(payload.archivedAccounts ?? []),
+        ]);
+        setHasHistory(
+          hasFinanceHistory(
+            payload.accounts,
+            payload.feeds,
+            payload.archivedAccounts,
+          ),
+        );
+        setFeeds(payload.feeds);
+        return payload;
+      } catch {
+        setAccountError(true);
+        return null;
+      } finally {
+        accountsRefreshInFlight.current = null;
+      }
+    })();
+    accountsRefreshInFlight.current = run;
+    return run;
   }, []);
 
   const refreshLedger = useCallback(() => {

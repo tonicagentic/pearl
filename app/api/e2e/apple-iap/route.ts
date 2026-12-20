@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { e2eHelpersEnabled, grantE2eAppleIap } from "@/lib/e2e/helpers";
+import { e2eRequestAuthorized, grantE2eAppleIap } from "@/lib/e2e/helpers";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -9,7 +9,7 @@ import { getSetupStatus } from "@/lib/setup";
  * StoreKit when the simulator has no Xcode StoreKit Testing session.
  */
 export async function POST(request: Request) {
-  if (!e2eHelpersEnabled()) {
+  if (!e2eRequestAuthorized(request)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 

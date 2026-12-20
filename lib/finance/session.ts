@@ -64,7 +64,8 @@ export async function resolvePearlSession(
     if (!session?.user?.email || !session.session) return null;
     return toPearlSession(session);
   } catch (error) {
-    console.error("Failed to resolve Pearl finance session:", error);
+    const message = error instanceof Error ? error.message : "unknown error";
+    console.error("Failed to resolve Pearl finance session:", message);
     return null;
   }
 }
@@ -89,7 +90,8 @@ export async function resolvePearlFinanceAccess(
     }
     return { ok: true, session: toPearlSession(session) };
   } catch (error) {
-    console.error("Failed to resolve Pearl finance session:", error);
+    const message = error instanceof Error ? error.message : "unknown error";
+    console.error("Failed to resolve Pearl finance session:", message);
     return { ok: false, reason: "unauthenticated" };
   }
 }

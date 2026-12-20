@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -36,6 +36,52 @@ export function e2eHelpersEnabled(): boolean {
   if (process.env.VERCEL_ENV === "production") return false;
   if (process.env.NODE_ENV === "production") return false;
   return process.env.PEARL_E2E_HELPERS === "1";
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function localHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+}
+
+function parseHost(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const value = raw.includes("://") ? raw : `http://${raw}`;
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * E2E helpers are dangerous mutators by design. Require either an explicit
+ * shared secret or a strictly local request context.
+ */
+export function e2eRequestAuthorized(request: Request): boolean {
+  if (!e2eHelpersEnabled()) return false;
+
+  const secret = process.env.PEARL_E2E_HELPER_SECRET?.trim();
+  if (secret) {
+    const provided = request.headers.get("x-pearl-e2e-secret")?.trim();
+    return Boolean(provided && safeEqual(provided, secret));
+  }
+
+  const requestHost = parseHost(new URL(request.url).host);
+  if (requestHost && localHost(requestHost)) return true;
+
+  const originHost = parseHost(request.headers.get("origin"));
+  if (originHost && localHost(originHost)) return true;
+
+  const refererHost = parseHost(request.headers.get("referer"));
+  if (refererHost && localHost(refererHost)) return true;
+
+  return false;
 }
 
 const CAPTURE_DIR = join(process.cwd(), "tmp");

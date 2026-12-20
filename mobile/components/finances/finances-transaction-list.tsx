@@ -248,7 +248,9 @@ export function FinancesTransactionList({
     queryKey: queryKeys.financesTransactions(paramsKey),
     enabled: !invalidDates && !offline,
     queryFn: ({ pageParam }) =>
-      fetchFinancesTransactions(buildParams(pageParam)),
+      fetchFinancesTransactions(buildParams(pageParam), {
+        includeMeta: pageParam == null,
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 30_000,

@@ -20,11 +20,13 @@ import {
   encodeCursor,
   getRegisterFilterOptions,
   listTransactions,
+  transactionRevision,
   type TransactionListFilters,
 } from "@/lib/finance/transactions";
 import { buildTransactionsPayload } from "@/lib/finance/api-v1";
 import { buildPlaidFeedsFreshness } from "@/lib/finance/plaid-freshness";
 import { seedBusinessDefaultsForEntity } from "@/lib/business/hubs";
+import { resolveStatus } from "@/lib/finance/transaction-status";
 
 async function revalidateFinanceSpendLazy(userId: string, dates?: Date[]) {
   const { revalidateFinanceSpend } = await import("@/lib/finance/spend-cache");
@@ -115,24 +117,41 @@ export async function resolveFinancesTransactionFilters(
   return base;
 }
 
-export async function buildTransactionsListPayload(filters: TransactionListFilters) {
-  const [payload, filterOptions, plaidItems] = await Promise.all([
-    buildTransactionsPayload(filters),
-    getRegisterFilterOptions(),
-    prisma.plaidItem.findMany({
-      select: {
-        status: true,
-        lastSyncedAt: true,
-        lastRefreshedAt: true,
-        lastSuccessfulUpdate: true,
-        updatedAt: true,
-      },
-    }),
-  ]);
-  return {
+export async function buildTransactionsListPayload(
+  filters: TransactionListFilters,
+  opts?: {
+    includeFilterOptions?: boolean;
+    includeFreshness?: boolean;
+  },
+) {
+  const includeFilterOptions = opts?.includeFilterOptions ?? true;
+  const includeFreshness = opts?.includeFreshness ?? true;
+
+  const payload = await buildTransactionsPayload(filters);
+  const result: Record<string, unknown> = {
     ...payload,
-    freshness: buildPlaidFeedsFreshness(plaidItems),
-    filterOptions: {
+  };
+
+  const [filterOptions, plaidItems] = await Promise.all([
+    includeFilterOptions ? getRegisterFilterOptions() : Promise.resolve(null),
+    includeFreshness
+      ? prisma.plaidItem.findMany({
+          select: {
+            status: true,
+            lastSyncedAt: true,
+            lastRefreshedAt: true,
+            lastSuccessfulUpdate: true,
+            updatedAt: true,
+          },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (plaidItems) {
+    result.freshness = buildPlaidFeedsFreshness(plaidItems);
+  }
+  if (filterOptions) {
+    result.filterOptions = {
       accounts: filterOptions.accounts.map((a) => ({
         id: a.id,
         name: a.name,
@@ -154,7 +173,91 @@ export async function buildTransactionsListPayload(filters: TransactionListFilte
         name: b.name,
         categoryId: b.categoryId,
       })),
+    };
+  }
+
+  return result;
+}
+
+export async function buildTransactionDetailPayload(id: string) {
+  const t = await prisma.transaction.findUnique({
+    where: { id },
+    include: {
+      account: { select: { id: true, name: true, type: true, currency: true } },
+      counterpartyAccount: { select: { id: true, name: true, type: true } },
+      category: {
+        select: {
+          id: true,
+          name: true,
+          code: true,
+          slug: true,
+          group: { select: { name: true, id: true, kind: true, slug: true } },
+        },
+      },
+      contact: { select: { id: true, name: true, kind: true } },
+      merchant: { select: { id: true, name: true } },
+      bill: { select: { id: true, name: true } },
+      trip: { select: { id: true, name: true } },
     },
+  });
+  if (!t) return null;
+  return {
+    id: t.id,
+    revision: transactionRevision(t),
+    manual: !t.plaidTxnId,
+    currency: t.account.currency,
+    entityId: t.entityId,
+    date: t.date.toISOString(),
+    memo: t.memo,
+    amount: t.amount,
+    amountLabel: formatReportMoney(t.amount, {
+      signed: true,
+      currency: t.account.currency,
+    }),
+    plaidReviewReason: t.plaidReviewReason,
+    type: t.type,
+    why: t.why ?? null,
+    account: t.account
+      ? { id: t.account.id, name: t.account.name, type: t.account.type }
+      : null,
+    counterpartyAccount: t.counterpartyAccount
+      ? {
+          id: t.counterpartyAccount.id,
+          name: t.counterpartyAccount.name,
+          type: t.counterpartyAccount.type,
+        }
+      : null,
+    category: t.category
+      ? {
+          id: t.category.id,
+          name: t.category.name,
+          code: t.category.code,
+          slug: t.category.slug,
+          groupName: t.category.group?.name ?? null,
+          groupId: t.category.group?.id,
+          groupKind: t.category.group?.kind,
+          groupSlug: t.category.group?.slug,
+        }
+      : null,
+    contact: t.contact
+      ? { id: t.contact.id, name: t.contact.name, kind: t.contact.kind }
+      : null,
+    merchant: t.merchant
+      ? { id: t.merchant.id, name: t.merchant.name }
+      : null,
+    billId: t.billId ?? null,
+    bill: t.bill ? { id: t.bill.id, name: t.bill.name } : null,
+    trip: t.trip ? { id: t.trip.id, name: t.trip.name } : null,
+    transferPairId: t.transferPairId ?? null,
+    pending: t.pending,
+    reconciledAt: t.reconciledAt?.toISOString() ?? null,
+    status: resolveStatus({
+      pending: t.pending,
+      reconciledAt: t.reconciledAt,
+      categoryId: t.categoryId,
+      categorySlug: t.category?.slug ?? null,
+      uncategorizedId: null,
+    }),
   };
 }
 

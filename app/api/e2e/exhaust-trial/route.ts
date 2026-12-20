@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 
 import {
   clearE2eExhaustion,
-  e2eHelpersEnabled,
+  e2eRequestAuthorized,
   exhaustFriendTrial,
 } from "@/lib/e2e/helpers";
 
 /** Local Maestro only — exhaust the friend-trial soft cap for an email. */
 export async function POST(request: Request) {
-  if (!e2eHelpersEnabled()) {
+  if (!e2eRequestAuthorized(request)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 

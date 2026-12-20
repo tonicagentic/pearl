@@ -10,9 +10,12 @@ export async function GET(request: Request) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
   return withUserDb(session.user.id, async () => {
-    const filters = await resolveFinancesTransactionFilters(
-      new URL(request.url).searchParams,
-    );
+    const searchParams = new URL(request.url).searchParams;
+    const filters = await resolveFinancesTransactionFilters(searchParams);
+    const includeMetaRaw = searchParams.get("includeMeta");
+    const includeMeta = includeMetaRaw == null
+      ? true
+      : ["1", "true"].includes(includeMetaRaw);
     // Empty categoryIds after group resolve → empty page, not unfiltered month.
     if (
       filters.categoryIds &&
@@ -26,7 +29,10 @@ export async function GET(request: Request) {
         filterOptions: { accounts: [], entities: [], categories: [] },
       });
     }
-    const payload = await buildTransactionsListPayload(filters);
+    const payload = await buildTransactionsListPayload(filters, {
+      includeFilterOptions: includeMeta,
+      includeFreshness: includeMeta,
+    });
     return Response.json(payload);
   });
 }

@@ -534,15 +534,22 @@ export async function patchBill(
   );
 }
 
-export async function fetchTransactions(params: URLSearchParams) {
+export async function fetchTransactions(
+  params: URLSearchParams,
+  opts?: { includeMeta?: boolean },
+) {
+  const requestParams = new URLSearchParams(params.toString());
+  if (opts?.includeMeta !== undefined) {
+    requestParams.set("includeMeta", opts.includeMeta ? "1" : "0");
+  }
   return readJson<{
     items: RegisterTransaction[];
     nextCursor: string | null;
     hasMore: boolean;
-    filterOptions: FilterOptions;
+    filterOptions?: FilterOptions;
     freshness?: PlaidFeedsFreshness;
   }>(
-    await fetch(`/api/v1/finances/transactions?${params.toString()}`, {
+    await fetch(`/api/v1/finances/transactions?${requestParams.toString()}`, {
       cache: "no-store",
     }),
   );

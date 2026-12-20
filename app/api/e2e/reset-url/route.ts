@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { e2eHelpersEnabled, readE2eResetCapture } from "@/lib/e2e/helpers";
+import { e2eRequestAuthorized, readE2eResetCapture } from "@/lib/e2e/helpers";
 
 /** Local Maestro only — returns the last captured password-reset URL. */
 export async function GET(request: Request) {
-  if (!e2eHelpersEnabled()) {
+  if (!e2eRequestAuthorized(request)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 

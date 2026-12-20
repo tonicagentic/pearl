@@ -517,9 +517,14 @@ export async function upsertFuturePlan(input: {
 
 export async function fetchFinancesTransactions(
   params: URLSearchParams,
+  opts?: { includeMeta?: boolean },
 ): Promise<FinancesTransactionsPayload> {
+  const requestParams = new URLSearchParams(params.toString());
+  if (opts?.includeMeta !== undefined) {
+    requestParams.set("includeMeta", opts.includeMeta ? "1" : "0");
+  }
   const response = await fetch(
-    `${AGENT_URL}/api/v1/finances/transactions?${params.toString()}`,
+    `${AGENT_URL}/api/v1/finances/transactions?${requestParams.toString()}`,
     { headers: authHeaders() },
   );
   const payload = await readJson<{
