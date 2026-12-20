@@ -215,11 +215,44 @@ export const DEFAULT_CHART: DefaultChartGroup[] = [
     ],
   },
   {
+    slug: "business-expenses",
+    name: "Business expenses",
+    kind: "lifestyle",
+    code: "6400",
+    sortOrder: 13,
+    categories: [
+      {
+        slug: "business-development-tools",
+        name: "Development tools",
+        code: "6401",
+        sortOrder: 0,
+      },
+      {
+        slug: "business-hosting-database",
+        name: "Hosting and database",
+        code: "6402",
+        sortOrder: 1,
+      },
+      {
+        slug: "business-design-collaboration",
+        name: "Design and collaboration",
+        code: "6403",
+        sortOrder: 2,
+      },
+      {
+        slug: "business-domains",
+        name: "Domains",
+        code: "6404",
+        sortOrder: 3,
+      },
+    ],
+  },
+  {
     slug: "taxes",
     name: "Taxes",
     kind: "cash_only",
     code: "7100",
-    sortOrder: 13,
+    sortOrder: 14,
     categories: [
       { slug: "federal-estimates", name: "Federal estimates", code: "7101", sortOrder: 0 },
       { slug: "california-estimates", name: "State estimates", code: "7102", sortOrder: 1 },
@@ -236,7 +269,7 @@ export const DEFAULT_CHART: DefaultChartGroup[] = [
     name: "Savings and investments",
     kind: "cash_only",
     code: "7200",
-    sortOrder: 14,
+    sortOrder: 15,
     categories: [
       { slug: "emergency-fund", name: "Emergency fund", code: "7201", sortOrder: 0 },
       { slug: "retirement", name: "Retirement contributions", code: "7202", sortOrder: 1 },
@@ -249,7 +282,7 @@ export const DEFAULT_CHART: DefaultChartGroup[] = [
     name: "Debt",
     kind: "cash_only",
     code: "7300",
-    sortOrder: 15,
+    sortOrder: 16,
     categories: [
       {
         slug: "credit-card-payments",
@@ -267,7 +300,7 @@ export const DEFAULT_CHART: DefaultChartGroup[] = [
     name: "Inbox",
     kind: "inbox",
     code: "9000",
-    sortOrder: 16,
+    sortOrder: 17,
     categories: [
       { slug: "uncategorized", name: "Uncategorized", code: "9001", sortOrder: 0 },
     ],

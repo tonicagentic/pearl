@@ -71,7 +71,11 @@ Rules:
 - transfers = payments between own wallets only (Venmo top-ups, Capital One payments).
 - Foreign/person-name merchants that look like cafes/shops → restaurants or miscellaneous.
 - Airlines (American, United, Delta, etc.) → flights.
-- Software/SaaS → personal-software; streaming apps → streaming.
+- Business software/dev tools → business-development-tools.
+- Hosting/cloud/database vendors → business-hosting-database.
+- Design/collaboration tools → business-design-collaboration.
+- Domain registrars/DNS vendors → business-domains.
+- Personal apps/software that are not business expenses → personal-software; streaming apps → streaming.
 - Prefer a real category over miscellaneous when a fit is clear.
 
 Merchants:

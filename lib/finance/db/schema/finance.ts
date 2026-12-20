@@ -59,6 +59,16 @@ export const financeEntities = finance.table(
     slug: text("slug").notNull(),
     taxClass: text("tax_class").notNull(), // individual | disregarded | partnership | s_corp | c_corp
     notes: text("notes"),
+    legalName: text("legal_name"),
+    dba: text("dba"),
+    formationState: text("formation_state"),
+    formationDate: date("formation_date"),
+    lifecycleStatus: text("lifecycle_status").notNull().default("forming"), // idea | forming | active | inactive
+    isHubPrimary: boolean("is_hub_primary").notNull().default(true),
+    instructions: text("instructions"),
+    stateRegistrationNumber: text("state_registration_number"),
+    einLast4: text("ein_last4"),
+    fiscalYearEndMonth: integer("fiscal_year_end_month"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -86,6 +96,250 @@ export const financeStakes = finance.table(
     index("stakes_owner_entity_id_idx").on(t.ownerEntityId),
     index("stakes_owned_entity_id_idx").on(t.ownedEntityId),
   ]
+);
+
+export const financeBusinessHubLinks = finance.table(
+  "business_hub_links",
+  {
+    id: id(),
+    userId: userId(),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    memberEntityId: text("member_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    role: text("role").notNull().default("sister"), // subsidiary | sister | admin_only
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("business_hub_links_user_pair_unique").on(
+      t.userId,
+      t.hubEntityId,
+      t.memberEntityId,
+    ),
+    index("business_hub_links_user_hub_idx").on(t.userId, t.hubEntityId),
+    index("business_hub_links_user_member_idx").on(t.userId, t.memberEntityId),
+  ],
+);
+
+export const financeBusinessForeignRegistrations = finance.table(
+  "business_foreign_registrations",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    jurisdiction: text("jurisdiction").notNull(), // e.g. US-CA
+    registrationNumber: text("registration_number"),
+    registeredAgent: text("registered_agent"),
+    status: text("status").notNull().default("active"), // active | inactive | pending
+    effectiveDate: date("effective_date"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("business_foreign_registrations_entity_idx").on(t.userId, t.entityId),
+    index("business_foreign_registrations_jurisdiction_idx").on(
+      t.userId,
+      t.jurisdiction,
+    ),
+  ],
+);
+
+export const financeBusinessSetupItems = finance.table(
+  "business_setup_items",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    category: text("category").notNull(),
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: text("status").notNull().default("not_started"), // not_started | in_progress | done | not_applicable
+    sortIndex: integer("sort_index").notNull().default(0),
+    completedAt: timestamp("completed_at"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("business_setup_items_user_entity_key_unique").on(
+      t.userId,
+      t.entityId,
+      t.key,
+    ),
+    index("business_setup_items_entity_idx").on(t.userId, t.entityId, t.category),
+  ],
+);
+
+export const financeBusinessDocuments = finance.table(
+  "business_documents",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    title: text("title").notNull(),
+    pathname: text("pathname").notNull(),
+    contentType: text("content_type"),
+    sensitivity: text("sensitivity").notNull().default("standard"), // standard | restricted
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("business_documents_user_entity_idx").on(t.userId, t.entityId),
+    unique("business_documents_user_pathname_unique").on(t.userId, t.pathname),
+  ],
+);
+
+export const financeBusinessObligations = finance.table(
+  "business_obligations",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    jurisdiction: text("jurisdiction").notNull(),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    dueDate: date("due_date").notNull(),
+    recurrence: text("recurrence").notNull().default("one_time"),
+    recurrenceAnchor: text("recurrence_anchor"),
+    status: text("status").notNull().default("upcoming"),
+    filedAt: timestamp("filed_at"),
+    notes: text("notes"),
+    proofDocumentId: text("proof_document_id").references(
+      () => financeBusinessDocuments.id,
+      { onDelete: "set null" },
+    ),
+    foreignRegistrationId: text("foreign_registration_id").references(
+      () => financeBusinessForeignRegistrations.id,
+      { onDelete: "set null" },
+    ),
+    source: text("source").notNull().default("manual"), // manual | template | agent
+    linkedIssueId: text("linked_issue_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("business_obligations_user_due_idx").on(t.userId, t.dueDate),
+    index("business_obligations_entity_idx").on(t.userId, t.entityId),
+    index("business_obligations_status_idx").on(t.userId, t.status),
+  ],
+);
+
+export const financeBusinessDomains = finance.table(
+  "business_domains",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    hostname: text("hostname").notNull(),
+    registrar: text("registrar"),
+    expiresOn: date("expires_on"),
+    dnsHost: text("dns_host"),
+    status: text("status").notNull().default("active"), // active | parked | transfer_pending | expired
+    notes: text("notes"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("business_domains_user_hostname_unique").on(t.userId, t.hostname),
+    index("business_domains_hub_idx").on(t.userId, t.hubEntityId),
+  ],
+);
+
+export const financeBusinessEmailMailboxes = finance.table(
+  "business_email_mailboxes",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    linkedDomainId: text("linked_domain_id").references(() => financeBusinessDomains.id, {
+      onDelete: "set null",
+    }),
+    address: text("address").notNull(),
+    provider: text("provider"),
+    status: text("status").notNull().default("active"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("business_email_mailboxes_user_address_unique").on(t.userId, t.address),
+    index("business_email_mailboxes_hub_idx").on(t.userId, t.hubEntityId),
+  ],
+);
+
+export const financeBusinessContactForms = finance.table(
+  "business_contact_forms",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    pageUrl: text("page_url"),
+    embedUrl: text("embed_url"),
+    provider: text("provider"),
+    status: text("status").notNull().default("active"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("business_contact_forms_hub_idx").on(t.userId, t.hubEntityId)],
+);
+
+export const financeBusinessComplianceAccounts = finance.table(
+  "business_compliance_accounts",
+  {
+    id: id(),
+    userId: userId(),
+    entityId: text("entity_id").references(() => financeEntities.id, {
+      onDelete: "set null",
+    }),
+    hubEntityId: text("hub_entity_id")
+      .notNull()
+      .references(() => financeEntities.id, { onDelete: "cascade" }),
+    jurisdiction: text("jurisdiction"),
+    kind: text("kind").notNull().default("other"),
+    label: text("label").notNull(),
+    portalUrl: text("portal_url"),
+    usernameEnc: text("username_enc"),
+    passwordEnc: text("password_enc"),
+    totpNotesEnc: text("totp_notes_enc"),
+    notes: text("notes"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("business_compliance_accounts_hub_idx").on(t.userId, t.hubEntityId)],
 );
 
 // --- Connections ---
@@ -1453,6 +1707,24 @@ export type FinanceEntity = typeof financeEntities.$inferSelect;
 export type NewFinanceEntity = typeof financeEntities.$inferInsert;
 export type FinanceStake = typeof financeStakes.$inferSelect;
 export type NewFinanceStake = typeof financeStakes.$inferInsert;
+export type FinanceBusinessHubLink = typeof financeBusinessHubLinks.$inferSelect;
+export type NewFinanceBusinessHubLink = typeof financeBusinessHubLinks.$inferInsert;
+export type FinanceBusinessForeignRegistration = typeof financeBusinessForeignRegistrations.$inferSelect;
+export type NewFinanceBusinessForeignRegistration = typeof financeBusinessForeignRegistrations.$inferInsert;
+export type FinanceBusinessSetupItem = typeof financeBusinessSetupItems.$inferSelect;
+export type NewFinanceBusinessSetupItem = typeof financeBusinessSetupItems.$inferInsert;
+export type FinanceBusinessDocument = typeof financeBusinessDocuments.$inferSelect;
+export type NewFinanceBusinessDocument = typeof financeBusinessDocuments.$inferInsert;
+export type FinanceBusinessObligation = typeof financeBusinessObligations.$inferSelect;
+export type NewFinanceBusinessObligation = typeof financeBusinessObligations.$inferInsert;
+export type FinanceBusinessDomain = typeof financeBusinessDomains.$inferSelect;
+export type NewFinanceBusinessDomain = typeof financeBusinessDomains.$inferInsert;
+export type FinanceBusinessEmailMailbox = typeof financeBusinessEmailMailboxes.$inferSelect;
+export type NewFinanceBusinessEmailMailbox = typeof financeBusinessEmailMailboxes.$inferInsert;
+export type FinanceBusinessContactForm = typeof financeBusinessContactForms.$inferSelect;
+export type NewFinanceBusinessContactForm = typeof financeBusinessContactForms.$inferInsert;
+export type FinanceBusinessComplianceAccount = typeof financeBusinessComplianceAccounts.$inferSelect;
+export type NewFinanceBusinessComplianceAccount = typeof financeBusinessComplianceAccounts.$inferInsert;
 export type FinancePlaidItem = typeof financePlaidItems.$inferSelect;
 export type NewFinancePlaidItem = typeof financePlaidItems.$inferInsert;
 export type FinanceAccount = typeof financeAccounts.$inferSelect;

@@ -7,7 +7,7 @@ import {
   updateChatTitleForUser,
   updateChatWorkModeForUser,
 } from "@/lib/db/queries";
-import { setChatGoal, setChatProject } from "@/lib/db/projects";
+import { setChatBusiness, setChatGoal, setChatProject } from "@/lib/db/projects";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { isWorkMode } from "@/lib/work-mode";
@@ -71,6 +71,7 @@ export async function PATCH(
   const { id } = await params;
   const body = ((await request.json().catch(() => null)) ?? {}) as {
     readonly projectId?: string | null;
+    readonly businessEntityId?: string | null;
     readonly goalId?: string | null;
     readonly remoteAgentId?: string | null;
     readonly title?: string;
@@ -78,10 +79,11 @@ export async function PATCH(
   };
 
   const hasProject = body.projectId !== undefined;
+  const hasBusiness = body.businessEntityId !== undefined;
   const hasGoal = body.goalId !== undefined;
   const hasRemoteAgent = body.remoteAgentId !== undefined;
   const hasTitle = typeof body.title === "string";
-  const hasOtherChanges = hasProject || hasGoal || hasRemoteAgent || hasTitle;
+  const hasOtherChanges = hasProject || hasBusiness || hasGoal || hasRemoteAgent || hasTitle;
   const { workMode } = body;
   if (workMode !== undefined && !isWorkMode(workMode)) {
     return NextResponse.json({ error: "Invalid work mode." }, { status: 400 });
@@ -103,6 +105,7 @@ export async function PATCH(
   let title: string | undefined;
   let updatedAt: string | undefined;
   let projectId: string | null | undefined;
+  let businessEntityId: string | null | undefined;
   let goalId: string | null | undefined;
   let remoteAgentId: string | null | undefined;
 
@@ -134,6 +137,17 @@ export async function PATCH(
       );
     }
     projectId = body.projectId!;
+  }
+
+  if (hasBusiness) {
+    const ok = await setChatBusiness(viewer.id, id, body.businessEntityId!);
+    if (!ok) {
+      return NextResponse.json(
+        { error: "Could not attach chat to business hub." },
+        { status: 400 },
+      );
+    }
+    businessEntityId = body.businessEntityId!;
   }
 
   if (hasGoal) {
@@ -176,6 +190,7 @@ export async function PATCH(
     ...(workMode !== undefined ? { workMode } : {}),
     ...(title !== undefined ? { title, updatedAt } : {}),
     ...(projectId !== undefined ? { projectId } : {}),
+    ...(businessEntityId !== undefined ? { businessEntityId } : {}),
     ...(goalId !== undefined ? { goalId } : {}),
     ...(remoteAgentId !== undefined ? { remoteAgentId } : {}),
   });

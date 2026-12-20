@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BookOpenIcon,
   ClockIcon,
+  FolderKanbanIcon,
   ListChecksIcon,
   ProjectsNavIcon,
   LibraryIcon,
@@ -48,6 +49,7 @@ import { usePearlDrawerBackground } from "@/src/navigation-theme";
 import { fetchAllNotes } from "@/src/notes-client";
 import { usePinnedChats } from "@/src/pinned-chats";
 import { fetchProjects } from "@/src/projects-client";
+import { fetchBusinesses } from "@/src/businesses-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
 import { fetchResponsibilities } from "@/src/responsibilities-client";
 import { fetchWikiBootstrap } from "@/src/wiki-client";
@@ -112,6 +114,12 @@ export function DrawerPanel({
   const notesQuery = useQuery({
     queryKey: queryKeys.notes,
     queryFn: fetchAllNotes,
+    staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: workspaceEnabled,
+  });
+  const businessesQuery = useQuery({
+    queryKey: queryKeys.businesses,
+    queryFn: fetchBusinesses,
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
@@ -206,6 +214,7 @@ export function DrawerPanel({
     const activeProjects = (projectsQuery.data ?? []).filter(
       (p) => p.status !== "completed" && p.status !== "canceled",
     ).length;
+    const businessCount = businessesQuery.data?.length ?? 0;
     const noteCount = notesQuery.data?.length ?? 0;
     const wikiCount = Array.isArray(wikiQuery.data)
       ? wikiQuery.data.length
@@ -220,6 +229,12 @@ export function DrawerPanel({
         href: "/projects",
         icon: ProjectsNavIcon,
         badge: activeProjects > 0 ? String(activeProjects) : undefined,
+      },
+      {
+        label: "Businesses",
+        href: "/businesses",
+        icon: FolderKanbanIcon,
+        badge: businessCount > 0 ? String(businessCount) : undefined,
       },
       {
         label: "Library",
@@ -258,6 +273,7 @@ export function DrawerPanel({
     ];
   }, [
     automationsQuery.data,
+    businessesQuery.data,
     notesQuery.data,
     projectsQuery.data,
     responsibilitiesQuery.data,

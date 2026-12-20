@@ -149,6 +149,9 @@ export const chat = pgTable(
     projectId: text("project_id").references((): AnyPgColumn => project.id, {
       onDelete: "set null",
     }),
+    // Optional businesses workspace hub. Kept as plain text because finance
+    // entities live in a separate schema/database boundary.
+    businessEntityId: text("business_entity_id"),
     // Optional goal. Deleting a goal unlinks the chat (set null). Late
     // reference: project_goal is declared below.
     goalId: text("goal_id").references((): AnyPgColumn => projectGoal.id, {
@@ -216,6 +219,7 @@ export const chat = pgTable(
       .on(table.userId, table.quietCheckedAt)
       .where(sql`${table.quietCheckedAt} is not null`),
     index("idx_chat_project").on(table.projectId),
+    index("idx_chat_business_entity").on(table.businessEntityId),
     index("idx_chat_goal").on(table.goalId),
     index("idx_chat_remote_agent").on(table.remoteAgentId),
     uniqueIndex("idx_chat_custom_agent").on(table.customAgentId),

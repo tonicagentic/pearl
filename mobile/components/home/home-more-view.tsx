@@ -37,7 +37,12 @@ import { homeHubContentPaddingTop } from "@/components/ui/hub-list-padding";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
-type WorkspaceTileKey = "library" | "wiki" | "responsibilities" | "finances";
+type WorkspaceTileKey =
+  | "library"
+  | "wiki"
+  | "responsibilities"
+  | "businesses"
+  | "finances";
 
 type MoreCard = {
   readonly key: WorkspaceTileKey;
@@ -130,6 +135,13 @@ export function HomeMoreView() {
         Icon: ListChecksIcon,
         iconClassName: "text-amber-400",
       },
+      {
+        key: "businesses",
+        label: "Businesses",
+        href: "/more/businesses",
+        Icon: FolderKanbanIcon,
+        iconClassName: "text-cyan-400",
+      },
     ];
 
     if (FINANCES_ENABLED) {
@@ -198,15 +210,15 @@ export function HomeMoreView() {
         }}
       >
       {rows.map((row, rowIndex) => (
-        <View key={rowIndex} className="flex-row gap-3">
+        <View key={rowIndex} className="flex-row justify-between">
           {row.map((item) => (
             <Pressable
               key={item.href}
               accessibilityRole="button"
               accessibilityLabel={item.label}
               onPress={() => router.push(item.href as never)}
-              className="min-h-[88px] min-w-0 flex-1 gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
-              style={{ borderWidth: StyleSheet.hairlineWidth }}
+              className="min-h-[88px] min-w-0 gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
+              style={{ width: "48.5%", borderWidth: StyleSheet.hairlineWidth }}
             >
               <Icon as={item.Icon} size={24} className={item.iconClassName} />
               <Text variant="label" weight="medium">
@@ -214,7 +226,7 @@ export function HomeMoreView() {
               </Text>
             </Pressable>
           ))}
-          {row.length === 1 ? <View className="flex-1" /> : null}
+          {row.length === 1 ? <View style={{ width: "48.5%" }} /> : null}
         </View>
       ))}
 

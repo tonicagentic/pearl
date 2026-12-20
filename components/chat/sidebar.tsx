@@ -92,6 +92,7 @@ export function ChatSidebar({
   const responsibilitiesActive = pathname?.startsWith("/responsibilities") ?? false;
   const feedActive = pathname?.startsWith("/feed") ?? false;
   const goalsActive = pathname?.startsWith("/goals") ?? false;
+  const businessesActive = pathname?.startsWith("/businesses") ?? false;
   const automationsActive = pathname?.startsWith("/automations") ?? false;
   const libraryActive = pathname?.startsWith("/library") ?? false;
   const wikiActive = pathname?.startsWith("/wiki") ?? false;
@@ -214,6 +215,14 @@ export function ChatSidebar({
           onNavigate={onNavigate}
         >
           Projects
+        </SidebarDestination>
+        <SidebarDestination
+          active={businessesActive}
+          href="/businesses"
+          icon={FolderKanbanIcon}
+          onNavigate={onNavigate}
+        >
+          Businesses
         </SidebarDestination>
         <SidebarDestination
           active={goalsActive}
@@ -444,6 +453,45 @@ function SidebarChatRow({
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
+  );
+}
+
+function normalizePresence(chat: ChatListItem): ChatPresence {
+  if (chat.waitingForInput) return "waiting";
+  return chat.presence;
+}
+
+function ChatPresenceIndicator({ presence }: { readonly presence: ChatPresence }) {
+  const label =
+    presence === "waiting"
+      ? "Needs your reply"
+      : presence === "working"
+        ? "Working"
+        : presence === "unread"
+          ? "New message"
+          : "Read";
+  const toneClass =
+    presence === "waiting"
+      ? "bg-amber-500"
+      : presence === "working"
+        ? "bg-sky-500"
+        : presence === "unread"
+          ? "bg-emerald-500"
+          : "border border-muted-foreground/35 bg-transparent";
+
+  return (
+    <span
+      aria-label={label}
+      className={cn(
+        "relative inline-flex size-2 shrink-0 rounded-full transition-all duration-300 ease-out",
+        toneClass,
+      )}
+      title={label}
+    >
+      {presence === "working" ? (
+        <span className="absolute inset-0 rounded-full bg-sky-500/70 animate-ping" />
+      ) : null}
+    </span>
   );
 }
 

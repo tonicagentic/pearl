@@ -486,6 +486,7 @@ export async function createChat(
     automationTitle,
     pendingUserMessage,
     projectId,
+    businessEntityId,
     goalId,
     builtinSpecialistKey,
     workMode,
@@ -495,6 +496,7 @@ export async function createChat(
     readonly automationTitle?: string;
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
+    readonly businessEntityId?: string | null;
     readonly goalId?: string | null;
     readonly builtinSpecialistKey?: string | null;
     readonly workMode?: WorkMode;
@@ -536,6 +538,7 @@ export async function createChat(
         : (automationTitle ?? specialistTitle ?? DEFAULT_CHAT_TITLE),
       userId,
       projectId: projectId ?? null,
+      businessEntityId: businessEntityId ?? null,
       goalId: goalId ?? null,
       builtinSpecialistKey: specialistKey,
       workMode: workMode ?? normalizeWorkMode(specialistKey),

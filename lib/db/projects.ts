@@ -455,6 +455,19 @@ export async function setChatGoal(
   return updated.length > 0;
 }
 
+export async function setChatBusiness(
+  userId: string,
+  chatId: string,
+  businessEntityId: string | null,
+): Promise<boolean> {
+  const updated = await db
+    .update(chat)
+    .set({ businessEntityId, updatedAt: new Date() })
+    .where(and(eq(chat.userId, userId), eq(chat.id, chatId)))
+    .returning({ id: chat.id });
+  return updated.length > 0;
+}
+
 export async function getChatProjectId(
   userId: string,
   chatId: string,

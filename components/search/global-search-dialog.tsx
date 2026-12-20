@@ -54,6 +54,7 @@ const QUICK_JUMPS: readonly QuickJump[] = [
     Icon: ProjectsNavIcon,
   },
   { id: "goals", label: "Goals", detail: "Targets and progress", href: "/goals", Icon: TargetIcon },
+  { id: "businesses", label: "Businesses", detail: "Entity hubs and compliance", href: "/businesses", Icon: FolderKanbanIcon },
   { id: "tasks", label: "Tasks", detail: "Open loops and reviews", href: "/tasks", Icon: TasksIcon },
   { id: "library", label: "Library", detail: "Documents, files, quotes", href: "/library", Icon: LibraryIcon },
   { id: "wiki", label: "Wiki", detail: "Encrypted procedures", href: "/wiki", Icon: BookOpenIcon },
@@ -66,6 +67,7 @@ const KIND_LABEL: Record<GlobalSearchKind, string> = {
   chat: "Chat",
   project: "Project",
   goal: "Goal",
+  business: "Business",
   task: "Task",
   note: "Document",
   wiki: "Wiki",
@@ -80,6 +82,8 @@ function kindIcon(kind: GlobalSearchKind) {
       return FolderKanbanIcon;
     case "goal":
       return TargetIcon;
+    case "business":
+      return FolderKanbanIcon;
     case "task":
       return ListTodoIcon;
     case "note":

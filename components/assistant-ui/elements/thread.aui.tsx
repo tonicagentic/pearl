@@ -831,9 +831,7 @@ const Composer: FC<{
   limitBlocked?: boolean;
 }> = ({ autoFocus, onTyping, limitBlocked = false }) => {
   const { onComposerPaste } = useLargePasteComposer();
-  const composerBlocked = useAuiState(
-    (s) => s.thread.isLoading || getPendingComposerApprovalKey(s) !== "",
-  );
+  const composerBlocked = useAuiState((s) => s.thread.isLoading);
   const sendBlocked = composerBlocked || limitBlocked;
 
   const blockSendKeys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -930,7 +928,7 @@ const ComposerAction: FC<{ sendBlocked: boolean; limitBlocked?: boolean }> = ({
               tooltip={
                 limitBlocked
                   ? "You’ve reached your usage limit"
-                  : "Wait for the conversation to resume or respond to the approval above"
+                  : "Wait for the conversation to resume"
               }
               side="bottom"
               type="button"

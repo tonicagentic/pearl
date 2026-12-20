@@ -89,6 +89,8 @@ export const queryKeys = {
   quotesForChat: (chatId: string) => ["quotes", "chat", chatId] as const,
   projects: ["projects"] as const,
   project: (id: string) => ["projects", id] as const,
+  businesses: ["businesses"] as const,
+  businessHub: (id: string) => ["businesses", id] as const,
   updates: ["updates"] as const,
   profile: ["profile"] as const,
   connections: ["connections"] as const,

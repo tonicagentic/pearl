@@ -105,7 +105,9 @@ export function isDrawerHrefActive(
   if (href === "/") {
     return pathname === "/" || pathname.startsWith("/chat");
   }
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (pathname === href || pathname.startsWith(`${href}/`)) return true;
+  const moreHref = `/more${href}`;
+  return pathname === moreHref || pathname.startsWith(`${moreHref}/`);
 }
 
 /** Recent-chat row for drawer chrome only (History page keeps its own rows). */

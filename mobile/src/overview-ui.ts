@@ -81,6 +81,24 @@ export function drawerProjectHref(projectId: string): string {
   return `/projects/${encodeURIComponent(projectId)}?from=drawer`;
 }
 
+export type BusinessEntryFrom = "overview" | "drawer" | undefined;
+
+/** Home-stack push from Overview/More — native back gesture. */
+export function overviewBusinessHref(businessId: string): string {
+  return `/business/${encodeURIComponent(businessId)}`;
+}
+
+/** Drawer destination route. */
+export function drawerBusinessHref(businessId: string): string {
+  return `/businesses/${encodeURIComponent(businessId)}?from=drawer`;
+}
+
+export function businessChromeLeading(
+  entryFrom: BusinessEntryFrom,
+): "drawer" | "back" {
+  return entryFrom === "drawer" ? "drawer" : "back";
+}
+
 /**
  * Overview/home-stack and Projects-hub pushes use system back.
  * Drawer jumps use the hamburger so they do not look like a stack push.

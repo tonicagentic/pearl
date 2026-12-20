@@ -14,6 +14,8 @@ import {
   projectNote,
 } from "@/lib/db/schema";
 import { searchWiki } from "@/lib/db/wiki";
+import { listBusinessHubs, loadBusinessHub } from "@/lib/business/hubs";
+import { withUserDb } from "@/lib/finance/db";
 
 export type GlobalSearchKind =
   | "chat"
@@ -21,6 +23,7 @@ export type GlobalSearchKind =
   | "goal"
   | "task"
   | "note"
+  | "business"
   | "wiki"
   | "quote";
 
@@ -104,7 +107,7 @@ export async function searchUserWorkspace(
   const perKind = Math.min(8, totalLimit);
   const pattern = `%${escapeLikePattern(query)}%`;
 
-  const [chats, projects, goals, tasks, notes, wikiHits, quotes] =
+  const [chats, projects, goals, tasks, notes, wikiHits, businesses, businessDetails, quotes] =
     await Promise.allSettled([
       db
         .select({
@@ -212,6 +215,15 @@ export async function searchUserWorkspace(
         return matches;
       })(),
       searchWiki(userId, query, perKind),
+      withUserDb(userId, async () => listBusinessHubs()),
+      withUserDb(userId, async () => {
+        const hubs = await listBusinessHubs();
+        const out: Array<Awaited<ReturnType<typeof loadBusinessHub>>> = [];
+        for (const hub of hubs.slice(0, perKind)) {
+          out.push(await loadBusinessHub(hub.id));
+        }
+        return out.filter(Boolean);
+      }),
       db
         .select({
           id: libraryQuote.id,
@@ -302,6 +314,56 @@ export async function searchUserWorkspace(
         mobileHref: `/notes/${row.id}`,
         updatedAt: row.updatedAt.toISOString(),
       });
+    }
+  }
+
+  if (businesses.status === "fulfilled") {
+    for (const row of businesses.value) {
+      if (!row.name.toLowerCase().includes(query.toLowerCase())) continue;
+      results.push({
+        kind: "business",
+        id: row.id,
+        title: row.name,
+        snippet: [row.taxClass, row.formationState, row.nextObligationDue ? `Next due ${row.nextObligationDue}` : null]
+          .filter(Boolean)
+          .join(" · "),
+        href: `/businesses/${row.id}`,
+        mobileHref: `/businesses/${row.id}`,
+        updatedAt: nowIso,
+      });
+    }
+  }
+
+  if (businessDetails.status === "fulfilled") {
+    const needle = query.toLowerCase();
+    for (const hub of businessDetails.value.filter(
+      (value): value is NonNullable<typeof value> => Boolean(value),
+    )) {
+      for (const row of hub.obligations) {
+        if (!row.title.toLowerCase().includes(needle)) continue;
+        results.push({
+          kind: "business",
+          id: `${hub.primary.id}:obligation:${row.id}`,
+          title: row.title,
+          snippet: `Obligation · ${hub.primary.name} · due ${row.dueDate}`,
+          href: `/businesses/${hub.primary.id}?tab=calendar`,
+          mobileHref: `/businesses/${hub.primary.id}`,
+          updatedAt: row.updatedAt ?? nowIso,
+          status: row.status,
+        });
+      }
+      for (const row of hub.documents) {
+        if (!row.title.toLowerCase().includes(needle)) continue;
+        results.push({
+          kind: "business",
+          id: `${hub.primary.id}:document:${row.id}`,
+          title: row.title,
+          snippet: `Document · ${hub.primary.name}`,
+          href: `/businesses/${hub.primary.id}?tab=documents`,
+          mobileHref: `/businesses/${hub.primary.id}`,
+          updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : row.updatedAt.toISOString(),
+        });
+      }
     }
   }
 
