@@ -9,8 +9,8 @@ import { ProjectListRow } from "@/components/projects/project-list-row";
 import { groupProjectsByStatus } from "@/components/projects/project-list-sections";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
-import { ProjectsIllustration } from "@/components/ui/hub-empty-illustrations";
-import { HubEmptyState } from "@/components/ui/hub-empty-state";
+import { HubEmptyIcon, HubEmptyState } from "@/components/ui/hub-empty-state";
+import { ProjectsNavIcon } from "@/components/ui/icons";
 import {
   hubHomeScrollInsetAdjustment,
   hubListContentBottom,
@@ -181,7 +181,7 @@ export function ProjectsHubBody({
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
         {banner}
         <HubEmptyState
-          graphic={<ProjectsIllustration />}
+          graphic={<HubEmptyIcon icon={ProjectsNavIcon} />}
           title="No projects yet"
           description="Keep related chats, tasks, and documents together with shared instructions for Pearl."
           action={

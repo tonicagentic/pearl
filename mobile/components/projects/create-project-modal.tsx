@@ -1,8 +1,21 @@
 import { useState } from "react";
+import { Alert, View } from "react-native";
+import { BookUserIcon, UserIcon } from "@/components/ui/icons";
 
 import { ProjectMark } from "@/components/project-mark";
+import { PropertyPill } from "@/components/projects/project-detail/shared";
+import {
+  priorityLabel,
+  priorityMeta,
+  PROJECT_PRIORITY_OPTIONS,
+  PROJECT_STATUS_OPTIONS,
+  statusLabel,
+  statusMeta,
+} from "@/components/projects/project-property-meta";
 import { ProjectIconSheet } from "@/components/projects/project-icon-sheet";
+import { PropertyOptionSheet } from "@/components/projects/property-option-sheet";
 import { AddComposer } from "@/components/ui/add-composer";
+import { Icon } from "@/components/ui/icon";
 import { TEXT_METRICS } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,13 +29,14 @@ import {
 } from "@/src/offline-mutation-queue";
 import {
   createProjectRequest,
+  updateProjectRequest,
   type ProjectDto,
   type ProjectLabelColor,
+  type ProjectPriority,
+  type ProjectStatus,
 } from "@/src/projects-client";
 
-type Step = 0 | 1;
-
-/** New-project wizard: Name → Summary (+ optional icon). */
+/** New-project create flow: name, summary, icon, and quick properties. */
 type CreateProjectProps = {
   readonly open: boolean;
   readonly onClose: () => void;
@@ -37,12 +51,15 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
   const client = useQueryClient();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const [step, setStep] = useState<Step>(0);
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [iconKey, setIconKey] = useState<string | null>(null);
   const [color, setColor] = useState<ProjectLabelColor | null>(null);
   const [iconSheetOpen, setIconSheetOpen] = useState(false);
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
+  const [prioritySheetOpen, setPrioritySheetOpen] = useState(false);
+  const [status, setStatus] = useState<ProjectStatus>("planned");
+  const [priority, setPriority] = useState<ProjectPriority>("none");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,8 +77,8 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
         id: tempId,
         name: trimmedName,
         instructions: trimmedInstructions,
-        status: "backlog",
-        priority: "none",
+        status,
+        priority,
         startDate: null,
         targetDate: null,
         iconKey,
@@ -84,6 +101,19 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
             color,
           },
         });
+        const projectPatch: {
+          status?: ProjectStatus;
+          priority?: ProjectPriority;
+        } = {};
+        if (status !== "backlog") projectPatch.status = status;
+        if (priority !== "none") projectPatch.priority = priority;
+        if (Object.keys(projectPatch).length > 0) {
+          enqueueMutation({
+            kind: "project:update",
+            id: tempId,
+            payload: projectPatch,
+          });
+        }
         cacheProject(client, optimistic);
       });
       onCreated(optimistic);
@@ -100,7 +130,20 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
       iconKey,
       color,
     })
-      .then(onCreated)
+      .then(async (created) => {
+        const patch: {
+          status?: ProjectStatus;
+          priority?: ProjectPriority;
+        } = {};
+        if (status !== "backlog") patch.status = status;
+        if (priority !== "none") patch.priority = priority;
+        if (Object.keys(patch).length === 0) {
+          onCreated(created);
+          return;
+        }
+        const updated = await updateProjectRequest(created.id, patch).catch(() => created);
+        onCreated(updated);
+      })
       .catch((cause) => {
         if (isRetryableMutationError(cause)) {
           enqueueOfflineProject();
@@ -115,71 +158,89 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
       });
   };
 
-  const goBack = () => {
-    if (step === 0) {
-      onClose();
-      return;
-    }
-    setError(null);
-    setStep(0);
+  const showComingSoon = (field: string) => {
+    Alert.alert(
+      `${field} soon`,
+      `You can set ${field.toLowerCase()} right after creating the project.`,
+    );
   };
 
-  const primary = () => {
-    if (step === 0) {
-      if (name.trim().length === 0) return;
-      setError(null);
-      setStep(1);
-      return;
-    }
-    create();
-  };
+  // One icon affordance only: the mark inline with the name (below).
+  // The bar is a single wrapped row of property pills — no second mark.
+  const propertyBar = (
+    <View className="flex-row flex-wrap gap-1.5">
+      <PropertyPill
+        label={statusLabel(status)}
+        icon={statusMeta(status).icon({ size: 14 })}
+        onPress={() => setStatusSheetOpen(true)}
+      />
+      <PropertyPill
+        label={priorityLabel(priority)}
+        icon={priorityMeta(priority).icon({ size: 14 })}
+        onPress={() => setPrioritySheetOpen(true)}
+      />
+      <PropertyPill
+        label="Lead"
+        icon={<Icon as={UserIcon} className="size-3.5 text-muted-foreground" />}
+        onPress={() => showComingSoon("Lead")}
+      />
+      <PropertyPill
+        label="Members"
+        icon={<Icon as={BookUserIcon} className="size-3.5 text-muted-foreground" />}
+        onPress={() => showComingSoon("Members")}
+      />
+    </View>
+  );
 
   return (
     <>
       <AddComposer
         open={open}
         onClose={onClose}
-        onSubmit={primary}
-        canSubmit={step === 0 ? name.trim().length > 0 && !busy : !busy}
-        busy={busy && step === 1}
+        onSubmit={create}
+        canSubmit={name.trim().length > 0 && !busy}
+        busy={busy}
         sheetTitle="New project"
-        submitLabel={step === 0 ? "Continue" : "Create project"}
-        leading={step === 0 ? "close" : "back"}
-        onLeadingPress={step === 0 ? onClose : goBack}
-        showTitleField={step === 0}
+        submitLabel="Create project"
+        leading="close"
+        onLeadingPress={onClose}
+        showTitleField
         title={name}
         onChangeTitle={setName}
         titlePlaceholder="Project name"
         titleAccessibilityLabel="Project name"
         titleMaxLength={120}
-        titleAutoFocus={step === 0}
-        scrollable={step === 1}
-        error={error}
-        hero={
-          step === 1 ? (
-            <ProjectMark
-              name={name || "project"}
-              iconKey={iconKey}
-              color={color}
-              size="lg"
-              onPress={() => setIconSheetOpen(true)}
-            />
-          ) : undefined
+        titleAutoFocus
+        scrollable
+        linearStyle
+        showHeaderSubmit
+        showSubmit={false}
+        titleFieldTopSpacing={12}
+        titleFieldLeading={
+          <ProjectMark
+            name={name || "project"}
+            iconKey={iconKey}
+            color={color}
+            size="lg"
+            onPress={() => setIconSheetOpen(true)}
+          />
         }
+        propertyBar={propertyBar}
+        error={error}
       >
-        {step === 1 ? (
+        {/* Indent to the name's text edge (40pt mark + 12pt gap). */}
+        <View className="pl-[52px]">
           <TextField
             variant="plain"
             accessibilityLabel="Project summary"
-            autoFocus
             className="min-h-24"
             style={TEXT_METRICS.body}
             multiline
             onChangeText={setInstructions}
-            placeholder="Short summary…"
+            placeholder="Short summary..."
             value={instructions}
           />
-        ) : null}
+        </View>
       </AddComposer>
 
       <ProjectIconSheet
@@ -192,6 +253,32 @@ function CreateProjectForm({ open, onClose, onCreated }: CreateProjectProps) {
           setIconKey(next.iconKey);
           setColor(next.color);
         }}
+      />
+
+      <PropertyOptionSheet
+        open={statusSheetOpen}
+        onClose={() => setStatusSheetOpen(false)}
+        title="Status"
+        options={PROJECT_STATUS_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+          icon: option.icon({ size: 16 }),
+        }))}
+        value={status}
+        onSelect={setStatus}
+      />
+
+      <PropertyOptionSheet
+        open={prioritySheetOpen}
+        onClose={() => setPrioritySheetOpen(false)}
+        title="Priority"
+        options={PROJECT_PRIORITY_OPTIONS.map((option) => ({
+          value: option.value,
+          label: option.label,
+          icon: option.icon({ size: 16 }),
+        }))}
+        value={priority}
+        onSelect={setPriority}
       />
     </>
   );

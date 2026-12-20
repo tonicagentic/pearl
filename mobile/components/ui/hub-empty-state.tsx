@@ -14,6 +14,26 @@ export type HubEmptyAction = {
   readonly loading?: boolean;
 };
 
+/**
+ * Plain single-icon graphic for hub empty states: one muted outline
+ * glyph, centered — no backdrop, badges, or composite illustration.
+ */
+export function HubEmptyIcon({
+  icon,
+}: {
+  readonly icon: LucideIcon;
+}) {
+  return (
+    <Icon
+      as={icon}
+      size={52}
+      strokeWidth={1.3}
+      className="text-muted-foreground"
+      style={{ opacity: 0.55 }}
+    />
+  );
+}
+
 export type HubEmptyStateProps = {
   readonly graphic: ReactNode;
   readonly title: string;

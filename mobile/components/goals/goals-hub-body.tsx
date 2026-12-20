@@ -15,6 +15,7 @@ import {
   CheckIcon,
   MoreVerticalIcon,
   SparklesIcon,
+  TargetIcon,
 } from "@/components/ui/icons";
 import {
   useQuery,
@@ -24,8 +25,7 @@ import { useCSSVariable } from "uniwind";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
-import { GoalsIllustration } from "@/components/ui/hub-empty-illustrations";
-import { HubEmptyState } from "@/components/ui/hub-empty-state";
+import { HubEmptyIcon, HubEmptyState } from "@/components/ui/hub-empty-state";
 import {
   hubHomeScrollInsetAdjustment,
   hubListContentBottom,
@@ -343,7 +343,7 @@ export function GoalsHubBody({
           />
         ) : null}
         <HubEmptyState
-          graphic={<GoalsIllustration />}
+          graphic={<HubEmptyIcon icon={TargetIcon} />}
           title="No goals yet"
           description="Set a target and track the tasks and updates that move it forward."
           action={

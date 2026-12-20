@@ -1,14 +1,25 @@
 import { useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SparklesIcon } from "@/components/ui/icons";
+import {
+  CheckIcon,
+  CircleDashedIcon,
+  FolderIcon,
+  SparklesIcon,
+} from "@/components/ui/icons";
 
-import { TaskDateField } from "@/components/tasks/task-date-field";
+import { GoalTargetTimeline } from "@/components/goals/goal-target-timeline";
+import { PropertyPill } from "@/components/projects/project-detail/shared";
+import { PropertyOptionSheet } from "@/components/projects/property-option-sheet";
 import { AddComposer } from "@/components/ui/add-composer";
 import { Icon } from "@/components/ui/icon";
 import { TEXT_METRICS, Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
-import { createGoalRequest, type GoalDto } from "@/src/goals-client";
+import {
+  createGoalRequest,
+  updateGoalRequest,
+  type GoalDto,
+} from "@/src/goals-client";
 import { cacheGoal, writeLocal } from "@/src/offline/workspace-cache";
 import { hasStore } from "@/src/offline/store";
 import { useNetworkStatus } from "@/src/network-status";
@@ -64,6 +75,9 @@ function CreateGoalModalForm({
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     fixedProjectId,
   );
+  const [goalStatus, setGoalStatus] = useState<"active" | "done">("active");
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
+  const [projectSheetOpen, setProjectSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,7 +126,7 @@ function CreateGoalModalForm({
         projectId: resolvedProjectId,
         projectName: resolvedProjectName,
         title: trimmedTitle,
-        status: "active",
+        status: goalStatus,
         progressStatus: null,
         targetDate: resolvedDate,
         notes: trimmedNotes,
@@ -130,6 +144,13 @@ function CreateGoalModalForm({
             notes: trimmedNotes,
           },
         });
+        if (goalStatus !== "active") {
+          enqueueMutation({
+            kind: "goal:update",
+            id: tempId,
+            payload: { status: goalStatus },
+          });
+        }
         cacheGoal(queryClient, optimistic);
       });
       onCreated?.(optimistic);
@@ -147,8 +168,14 @@ function CreateGoalModalForm({
       targetDate: resolvedDate,
       notes: trimmedNotes,
     })
-      .then((goal) => {
-        commitCreated(goal);
+      .then(async (goal) => {
+        if (goalStatus === "active") {
+          commitCreated(goal);
+          return;
+        }
+        const updated = await updateGoalRequest(goal.id, { status: goalStatus })
+          .catch(() => goal);
+        commitCreated(updated);
       })
       .catch((cause) => {
         if (isRetryableMutationError(cause)) {
@@ -164,8 +191,40 @@ function CreateGoalModalForm({
       });
   };
 
+  // Every pill is real: status + project open selectors, target opens
+  // its own date picker. No priority pill — goals have no such field,
+  // so a fake one only promised a "soon" alert.
+  const propertyBar = (
+    <View className="flex-row flex-wrap items-center gap-1.5">
+      <PropertyPill
+        label={goalStatus === "done" ? "Done" : "Active"}
+        icon={
+          <Icon
+            as={goalStatus === "done" ? CheckIcon : CircleDashedIcon}
+            className="size-3.5 text-muted-foreground"
+          />
+        }
+        onPress={() => setStatusSheetOpen(true)}
+      />
+      <GoalTargetTimeline
+        value={targetDate}
+        onChange={setTargetDate}
+        variant="pill"
+      />
+      <PropertyPill
+        label={resolvedProjectName ? `Project · ${resolvedProjectName}` : "No project"}
+        icon={<Icon as={FolderIcon} className="size-3.5 text-muted-foreground" />}
+        onPress={() => {
+          if (fixedProjectId) return;
+          setProjectSheetOpen(true);
+        }}
+      />
+    </View>
+  );
+
   return (
-    <AddComposer
+    <>
+      <AddComposer
       open={open}
       onClose={onClose}
       onSubmit={submit}
@@ -183,6 +242,12 @@ function CreateGoalModalForm({
       titleMaxLength={200}
       titleAutoFocus
       scrollable
+      linearStyle
+      showHeaderSubmit
+      showSubmit={false}
+      propertyBar={propertyBar}
+      titleInputStyle={{ fontSize: 22, lineHeight: 28, minHeight: 40 }}
+      titleFieldTopSpacing={12}
       error={error}
       footer={
         onPlanWithPearl ? (
@@ -216,78 +281,47 @@ function CreateGoalModalForm({
         placeholder="Why it matters or what done looks like…"
         value={notes}
       />
-
-      <View className="mt-6 flex-row gap-3">
-        <TaskDateField
-          label="Target date"
-          value={targetDate}
-          onChange={setTargetDate}
-        />
-      </View>
-
+      </AddComposer>
       {!fixedProjectId && projects.length > 0 ? (
-        <View className="mt-5 gap-2">
-          <Text variant="caption" tone="muted">
-            Project (optional)
-          </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 8 }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="No project"
-              onPress={() => setSelectedProjectId(null)}
-              className={`rounded-full border px-3.5 py-1.5 ${
-                selectedProjectId === null
-                  ? "border-foreground bg-foreground"
-                  : "border-border/70 bg-muted/40"
-              }`}
-            >
-              <Text
-                variant="caption"
-                weight="medium"
-                className={
-                  selectedProjectId === null
-                    ? "text-background"
-                    : "text-foreground"
-                }
-              >
-                None
-              </Text>
-            </Pressable>
-            {projects.map((project) => {
-              const selected = selectedProjectId === project.id;
-              return (
-                <Pressable
-                  key={project.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Link to project ${project.name}`}
-                  onPress={() =>
-                    setSelectedProjectId(selected ? null : project.id)
-                  }
-                  className={`rounded-full border px-3.5 py-1.5 ${
-                    selected
-                      ? "border-foreground bg-foreground"
-                      : "border-border/70 bg-muted/40"
-                  }`}
-                >
-                  <Text
-                    variant="caption"
-                    weight="medium"
-                    className={
-                      selected ? "text-background" : "text-foreground"
-                    }
-                  >
-                    {project.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
+        <PropertyOptionSheet
+          open={projectSheetOpen}
+          onClose={() => setProjectSheetOpen(false)}
+          title="Project"
+          options={[
+            {
+              value: "__none__",
+              label: "None",
+              icon: <Icon as={CircleDashedIcon} className="size-4 text-muted-foreground" />,
+            },
+            ...projects.map((project) => ({
+              value: project.id,
+              label: project.name,
+              icon: <Icon as={FolderIcon} className="size-4 text-muted-foreground" />,
+            })),
+          ]}
+          value={selectedProjectId ?? "__none__"}
+          onSelect={(next) => setSelectedProjectId(next === "__none__" ? null : next)}
+        />
       ) : null}
-    </AddComposer>
+      <PropertyOptionSheet
+        open={statusSheetOpen}
+        onClose={() => setStatusSheetOpen(false)}
+        title="Goal status"
+        options={[
+          {
+            value: "active",
+            label: "Active",
+            icon: <Icon as={CircleDashedIcon} className="size-4 text-muted-foreground" />,
+          },
+          {
+            value: "done",
+            label: "Done",
+            icon: <Icon as={CheckIcon} className="size-4 text-muted-foreground" />,
+          },
+        ]}
+        value={goalStatus}
+        onSelect={setGoalStatus}
+      />
+    </>
   );
 }

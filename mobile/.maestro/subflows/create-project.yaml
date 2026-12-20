@@ -25,10 +25,6 @@ appId: com.tonicagentic.pearl
     timeout: 10000
 - tapOn: "Project name"
 - inputText: "${E2E_PROJECT}"
-- tapOn: "Continue"
-- extendedWaitUntil:
-    visible: "Create project"
-    timeout: 10000
 - tapOn: "Create project"
 - extendedWaitUntil:
     visible: "${E2E_PROJECT}"
