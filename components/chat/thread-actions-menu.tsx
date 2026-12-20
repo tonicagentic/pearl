@@ -42,6 +42,23 @@ export function ThreadActionsMenu({
       event.type === "step.completed",
   );
 
+  useEffect(() => {
+    if (!chatId) return;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/chats/${encodeURIComponent(chatId)}/diagnostics`,
+          { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { excluded?: boolean };
+        setDiagnosticsExcluded(Boolean(data.excluded));
+      } catch {
+        // Keep default false when unavailable.
+      }
+    })();
+  }, [chatId]);
+
   if (!hasMessages) {
     return null;
   }
@@ -78,23 +95,6 @@ export function ThreadActionsMenu({
       setSavingDiagnostics(false);
     }
   };
-
-  useEffect(() => {
-    if (!chatId) return;
-    void (async () => {
-      try {
-        const res = await fetch(
-          `/api/chats/${encodeURIComponent(chatId)}/diagnostics`,
-          { cache: "no-store" },
-        );
-        if (!res.ok) return;
-        const data = (await res.json()) as { excluded?: boolean };
-        setDiagnosticsExcluded(Boolean(data.excluded));
-      } catch {
-        // Keep default false when unavailable.
-      }
-    })();
-  }, [chatId]);
 
   return (
     <>
