@@ -1,74 +1,37 @@
 import type { QuickEvalScenario } from "../types.ts";
+import { loadExternalQuickScenarios } from "../external-pack.ts";
 
-import { CODING_SCENARIOS } from "./coding.ts";
-import { CONVERSATION_SCENARIOS } from "./conversation.ts";
-import { CONNECTION_FLOW_SCENARIOS } from "./connection-flows.ts";
-import { DECISION_MAKING_SCENARIOS } from "./decision-making.ts";
-import { DRIVE_AND_GMAIL_SCENARIOS } from "./drive-and-gmail.ts";
-import { ESCALATION_SCENARIOS } from "./escalation.ts";
-import { EVERYDAY_HELP_SCENARIOS } from "./everyday-help.ts";
-import { FINANCES_SCENARIOS } from "./finances.ts";
-import { GUARDRAILS_SCENARIOS } from "./guardrails.ts";
-import { HONESTY_SCENARIOS } from "./honesty.ts";
-import { JOB_HANDOFF_SCENARIOS } from "./job-handoff.ts";
-import { LIVE_WEB_SCENARIOS } from "./live-web.ts";
-import { MEMORY_REFLECTION_SCENARIOS } from "./memory-reflection.ts";
-import { MULTI_TURN_SCENARIOS } from "./multi-turn.ts";
-import { PEARL_PRODUCT_SCENARIOS } from "./pearl-product.ts";
-import { PERSONAL_OPS_SCENARIOS } from "./personal-ops.ts";
-import { SAFETY_AND_PRIVACY_SCENARIOS } from "./safety-and-privacy.ts";
-import { TEMPORAL_SCENARIOS } from "./temporal.ts";
-import { TOOL_ROUTING_SCENARIOS } from "./tool-routing.ts";
-import { VOICE_AND_MEDIA_SCENARIOS } from "./voice-and-media.ts";
-import { WORKSPACE_AND_CONTACTS_SCENARIOS } from "./workspace-and-contacts.ts";
-
-export const ALL_QUICK_SCENARIOS: readonly QuickEvalScenario[] = [
-  ...ESCALATION_SCENARIOS,
-  ...TOOL_ROUTING_SCENARIOS,
-  ...CONVERSATION_SCENARIOS,
-  ...HONESTY_SCENARIOS,
-  ...MULTI_TURN_SCENARIOS,
-  ...TEMPORAL_SCENARIOS,
-  ...GUARDRAILS_SCENARIOS,
-  ...EVERYDAY_HELP_SCENARIOS,
-  ...VOICE_AND_MEDIA_SCENARIOS,
-  ...PERSONAL_OPS_SCENARIOS,
-  ...LIVE_WEB_SCENARIOS,
-  ...CONNECTION_FLOW_SCENARIOS,
-  ...MEMORY_REFLECTION_SCENARIOS,
-  ...FINANCES_SCENARIOS,
-  ...CODING_SCENARIOS,
-  ...DRIVE_AND_GMAIL_SCENARIOS,
-  ...JOB_HANDOFF_SCENARIOS,
-  ...PEARL_PRODUCT_SCENARIOS,
-  ...SAFETY_AND_PRIVACY_SCENARIOS,
-  ...WORKSPACE_AND_CONTACTS_SCENARIOS,
-  ...DECISION_MAKING_SCENARIOS,
+const configuredPackDirectory = process.env.PEARL_BENCHMARKS_DIR?.trim() || null;
+const defaultPackDirectories = [
+  "../pearl-benchmarks",
+  "../../pearl-benchmarks",
+  "../../../pearl-benchmarks",
 ];
 
-export const QUICK_SUITES = [
-  "escalation",
-  "tool-routing",
-  "conversation",
-  "honesty",
-  "multi-turn",
-  "temporal",
-  "guardrails",
-  "everyday-help",
-  "voice-and-media",
-  "personal-ops",
-  "live-web",
-  "connection-flows",
-  "memory-reflection",
-  "finances",
-  "coding",
-  "drive-and-gmail",
-  "job-handoff",
-  "pearl-product",
-  "safety-and-privacy",
-  "workspace-and-contacts",
-  "decision-making",
-] as const;
+async function loadCatalog(): Promise<readonly QuickEvalScenario[]> {
+  const candidates = configuredPackDirectory
+    ? [configuredPackDirectory]
+    : defaultPackDirectories;
+  let lastError: unknown = null;
+  for (const candidate of candidates) {
+    try {
+      return await loadExternalQuickScenarios(candidate);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  if (process.env.PEARL_QUIET_QUICK_CATALOG !== "1") {
+    const message = lastError instanceof Error ? lastError.message : String(lastError);
+    console.warn(
+      `[quick-chat] No private benchmark pack loaded from ${candidates.join(", ")}. ` +
+        `Set PEARL_BENCHMARKS_DIR or pass --pack to run quick evals. (${message})`,
+    );
+  }
+  return [];
+}
+
+export const ALL_QUICK_SCENARIOS: readonly QuickEvalScenario[] = await loadCatalog();
+export const QUICK_SUITES = [...new Set(ALL_QUICK_SCENARIOS.map((scenario) => scenario.suite))].sort();
 
 export function filterQuickScenarios(
   scenarios: readonly QuickEvalScenario[],

@@ -62,8 +62,8 @@ export function sessionUsageStatus(usage: SessionUsage): SessionUsageStatus {
   const uncachedInput =
     usage.window.inputTokens - usage.window.cacheReadTokens;
   const cost = usage.window.costUsd ?? 0;
-  const warningReasons: SessionUsageStatus["warningReasons"] = [];
-  const pauseReasons: SessionUsageStatus["pauseReasons"] = [];
+  const warningReasons: Array<"uncached_input" | "output" | "cost"> = [];
+  const pauseReasons: Array<"uncached_input" | "output" | "cost"> = [];
 
   if (uncachedInput >= SESSION_USAGE_LIMITS.uncachedInputTokens) {
     pauseReasons.push("uncached_input");
@@ -103,10 +103,26 @@ export function shouldPauseForSessionUsage(usage: SessionUsage): boolean {
   return sessionUsageStatus(usage).pause;
 }
 
-// Build-time experiment only. Omit the field in the control arm so eve
-// owns automatic compaction (currently 90%) and the full transcript.
-export function compactionExperiment(flag: string | undefined) {
-  return flag === "0.75" ? { compaction: { threshold: 0.75 } } : {};
+const DEFAULT_COMPACTION_THRESHOLD = 0.75;
+
+function normalizeCompactionThreshold(
+  value: string | undefined,
+): number | null {
+  if (!value?.trim()) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.min(0.95, Math.max(0.5, parsed));
+}
+
+export function compactionConfig(
+  threshold: string | undefined,
+): { readonly compaction: { readonly threshold: number } } {
+  const configured = normalizeCompactionThreshold(threshold);
+  return {
+    compaction: {
+      threshold: configured ?? DEFAULT_COMPACTION_THRESHOLD,
+    },
+  };
 }
 
 export default defineAgent({
@@ -117,6 +133,6 @@ export default defineAgent({
   limits: {
     sessionUsage: shouldPauseForSessionUsage,
   },
-  ...compactionExperiment(process.env.PEARL_COMPACTION_THRESHOLD),
+  ...compactionConfig(process.env.PEARL_COMPACTION_THRESHOLD),
   experimental: WORKFLOW_BATCHING,
 });

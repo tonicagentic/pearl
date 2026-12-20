@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   detectTrailingRepetition,
   MAX_QUICK_TOOL_ROUNDS,
+  QUICK_TOOLS_ACTIVE_TOOLS,
   QUICK_VOICE_ACTIVE_TOOLS,
   resolveQuickStepPolicy,
 } from "../lib/chat/stream-repeat-guard.ts";
@@ -66,7 +67,7 @@ describe("resolveQuickStepPolicy", () => {
     );
   });
 
-  it("leaves full tool surface open on follow-up turns with history", () => {
+  it("keeps lane-scoped voice tools on follow-up turns with history", () => {
     assert.deepEqual(
       resolveQuickStepPolicy({
         lane: "voice",
@@ -74,7 +75,7 @@ describe("resolveQuickStepPolicy", () => {
         toolRounds: 0,
         hasHistory: true,
       }),
-      {},
+      { activeTools: QUICK_VOICE_ACTIVE_TOOLS, toolChoice: "auto" },
     );
   });
 
@@ -93,10 +94,10 @@ describe("resolveQuickStepPolicy", () => {
     );
   });
 
-  it("leaves full tool surface open for tools lane on step 0", () => {
+  it("uses the tools-lane bundle on step 0", () => {
     assert.deepEqual(
       resolveQuickStepPolicy({ lane: "tools", stepNumber: 0, toolRounds: 0 }),
-      {},
+      { activeTools: QUICK_TOOLS_ACTIVE_TOOLS, toolChoice: "auto" },
     );
   });
 });

@@ -90,6 +90,28 @@ test("short unrelated chat does not run integration queries; an analysis request
   assert.equal((await listMail(ctx)).deferred, true);
 });
 
+test("github and vercel connection mounts require explicit cues outside the tools lane", async (t) => {
+  let lane: "voice" | "analysis" | null = "analysis";
+  t.mock.method(pearlLaneState, "get", () => lane);
+
+  const neutral = { ...ctx, messages: async () => [{ role: "user", content: "Summarize this plan" }] };
+  assert.equal(await github(neutral), null);
+  assert.equal(await vercel(neutral), null);
+
+  const githubCue = { ...ctx, messages: async () => [{ role: "user", content: "Check github issue 42" }] };
+  const vercelCue = { ...ctx, messages: async () => [{ role: "user", content: "List vercel deployments" }] };
+  const githubTools = await github(githubCue);
+  const vercelTools = await vercel(vercelCue);
+  assert.ok(githubTools && Object.keys(githubTools).length > 0);
+  assert.ok(vercelTools && Object.keys(vercelTools).length > 0);
+  for (const tool of Object.values(githubTools)) assert.equal(tool.deferred, true);
+  for (const tool of Object.values(vercelTools)) assert.equal(tool.deferred, true);
+
+  lane = null;
+  assert.ok(await github(neutral));
+  assert.ok(await vercel(neutral));
+});
+
 test("chat cards use one local prompt per provider, only from settled tool results", () => {
   const result = { status: "not_connected", provider: "drive", authorizeEndpoint: "/other", resumePrompt: "other" };
   const part = { type: "tool-call", result };

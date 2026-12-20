@@ -79,6 +79,8 @@ export type QuickEvalScenario = {
   readonly suite: string;
   readonly description: string;
   readonly tags: readonly string[];
+  /** Optional named sample user from fixtures/sample-users.ts. */
+  readonly sampleUser?: string;
   readonly fixtures?: Partial<QuickFixtureState>;
   readonly historyWindow?: number;
   readonly preSeededTurns?: readonly {
@@ -158,10 +160,12 @@ export type QuickBenchmarkModelSummary = {
   readonly ttftFirstSignalP90Ms: number | null;
   readonly totalMsP50: number | null;
   readonly totalMsP90: number | null;
+  readonly avgModelCallsPerTurn: number | null;
   readonly avgInputTokens: number | null;
   readonly avgOutputTokens: number | null;
   readonly avgCostUsd: number;
   readonly costPer1kTurnsUsd: number;
+  readonly repeatedToolCallRate: number;
   readonly emptyReplyRate: number;
   readonly repeatGuardTripRate: number;
   readonly errorRate: number;

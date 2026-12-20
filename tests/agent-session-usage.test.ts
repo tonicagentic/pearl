@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  compactionConfig,
   sessionUsageStatus,
   shouldPauseForSessionUsage,
 } from "../agent/agent.ts";
@@ -76,4 +77,11 @@ test("emits warning before pause thresholds", () => {
     status.warningReasons.sort(),
     ["cost", "output", "uncached_input"].sort(),
   );
+});
+
+test("compaction uses an earlier default and clamps invalid overrides", () => {
+  assert.deepEqual(compactionConfig(undefined), { compaction: { threshold: 0.75 } });
+  assert.deepEqual(compactionConfig("0.8"), { compaction: { threshold: 0.8 } });
+  assert.deepEqual(compactionConfig("2"), { compaction: { threshold: 0.95 } });
+  assert.deepEqual(compactionConfig("0.2"), { compaction: { threshold: 0.5 } });
 });

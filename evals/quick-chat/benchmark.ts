@@ -5,6 +5,7 @@
  *   node --import ./scripts/register-at-alias.mjs --experimental-strip-types \
  *     --env-file-if-exists=.env.local evals/quick-chat/benchmark.ts \
  *     [--models inkling-2-mini,muse-spark-open,glm-5.3-flash] \
+ *     [--sample-user indie-founder] [--suite-samples] \
  *     [--suite escalation,tool-routing] [--tag smoke] \
  *     [--runs 1] [--concurrency 4] [--no-judge] [--no-save]
  */
@@ -17,6 +18,7 @@ import {
   writeBenchmarkOnlyArtifact,
   writeQuickEvalRunArtifacts,
 } from "./artifacts.ts";
+import { QUICK_SAMPLE_USER_KEYS } from "./fixtures/sample-users.ts";
 import { loadExternalQuickScenarios } from "./external-pack.ts";
 import { resolveJudgeModel, runQuickSuite } from "./harness.ts";
 import { summarizeModelBenchmark } from "./metrics.ts";
@@ -36,6 +38,8 @@ const DEFAULT_BENCHMARK_MODELS = [
 function parseArgs(argv: string[]) {
   const out = {
     models: [] as string[],
+    sampleUser: null as string | null,
+    useSuiteSamples: false,
     suites: [] as string[],
     tags: [] as string[],
     ids: [] as string[],
@@ -43,7 +47,7 @@ function parseArgs(argv: string[]) {
     concurrency: 2,
     skipJudge: false,
     save: true,
-    pack: process.env.PEARL_BENCHMARKS_DIR?.trim() || null,
+    pack: null as string | null,
     outDir: null as string | null,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -60,6 +64,14 @@ function parseArgs(argv: string[]) {
       out.suites.push(
         ...arg.slice("--suite=".length).split(",").map((s) => s.trim()).filter(Boolean),
       );
+    } else if (arg === "--sample-user" && argv[i + 1]) {
+      out.sampleUser = argv[++i]!.trim();
+    } else if (arg.startsWith("--sample-user=")) {
+      out.sampleUser = arg.slice("--sample-user=".length).trim();
+    } else if (arg === "--suite-samples") {
+      out.useSuiteSamples = true;
+    } else if (arg === "--no-suite-samples") {
+      out.useSuiteSamples = false;
     } else if (arg === "--tag" && argv[i + 1]) {
       out.tags.push(...argv[++i]!.split(",").map((s) => s.trim()).filter(Boolean));
     } else if (arg.startsWith("--tag=")) {
@@ -114,8 +126,12 @@ function fmtUsd(v: number): string {
 
 const args = parseArgs(process.argv.slice(2));
 if (args.outDir) process.env.QUICK_EVAL_OUT_DIR = args.outDir;
-const externalScenarios = await loadExternalQuickScenarios(args.pack);
-const available = [...ALL_QUICK_SCENARIOS, ...externalScenarios];
+const externalScenarios = args.pack ? await loadExternalQuickScenarios(args.pack) : [];
+const availableById = new Map<string, (typeof ALL_QUICK_SCENARIOS)[number]>();
+for (const scenario of [...ALL_QUICK_SCENARIOS, ...externalScenarios]) {
+  availableById.set(scenario.id, scenario);
+}
+const available = [...availableById.values()];
 const selected = filterQuickScenarios(available, {
   suites: args.suites,
   tags: args.tags,
@@ -126,13 +142,22 @@ if (selected.length === 0) {
   console.error("No quick-chat eval scenarios matched the given filters.");
   process.exit(1);
 }
+if (
+  args.sampleUser &&
+  !QUICK_SAMPLE_USER_KEYS.includes(args.sampleUser as (typeof QUICK_SAMPLE_USER_KEYS)[number])
+) {
+  console.error(
+    `Unknown --sample-user "${args.sampleUser}". Valid values: ${QUICK_SAMPLE_USER_KEYS.join(", ")}`,
+  );
+  process.exit(1);
+}
 
 const benchId = makeQuickRunId("quick-bench");
 const createdAt = new Date().toISOString();
 const modelSummaries: QuickBenchmarkModelSummary[] = [];
 
 console.log(
-  `Benchmarking ${args.models.length} model(s) on ${selected.length} scenario(s) × ${args.runs} run(s) [judge=${args.skipJudge ? "off" : "on"}]`,
+  `Benchmarking ${args.models.length} model(s) on ${selected.length} scenario(s) × ${args.runs} run(s) [sampleUser=${args.sampleUser ?? (args.useSuiteSamples ? "suite-defaults" : "none")}, judge=${args.skipJudge ? "off" : "on"}]`,
 );
 
 for (const rawModelKey of args.models) {
@@ -150,6 +175,8 @@ for (const rawModelKey of args.models) {
     modelKey: pinned ? pinned.key : rawModelKey === "auto" ? null : null,
     modelIdOverride:
       pinned || rawModelKey === "auto" ? null : rawModelKey,
+    sampleUser: args.sampleUser,
+    useSuiteSampleUsers: args.useSuiteSamples,
     runs: args.runs,
     concurrency: args.concurrency,
     skipJudge: args.skipJudge,

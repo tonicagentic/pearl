@@ -126,6 +126,56 @@ export type QuickPathTurnResult = {
   readonly rawUsagePromise: PromiseLike<unknown> | null;
 };
 
+const QUICK_PROMPT_BUDGET_CHARS = Number(
+  process.env.PEARL_QUICK_PROMPT_BUDGET_CHARS ?? 24_000,
+);
+const QUICK_MAX_TOOL_FAMILIES = Number(
+  process.env.PEARL_QUICK_MAX_TOOL_FAMILIES ?? 4,
+);
+const QUICK_MAX_DISTINCT_TOOLS = Number(
+  process.env.PEARL_QUICK_MAX_DISTINCT_TOOLS ?? 8,
+);
+
+function stripUserMemoryBlock(prompt: string): string {
+  return prompt.replace(/\n?<user_memory>[\s\S]*?<\/user_memory>\n?/i, "\n");
+}
+
+function applyQuickPromptBudget(basePrompt: string, renderPrompt: string): string {
+  let systemPrompt = `${basePrompt}\n\n${renderPrompt}`;
+  if (systemPrompt.length <= QUICK_PROMPT_BUDGET_CHARS) return systemPrompt;
+  const withoutMemory = `${stripUserMemoryBlock(basePrompt)}\n\n${renderPrompt}`;
+  if (withoutMemory.length <= QUICK_PROMPT_BUDGET_CHARS) return withoutMemory;
+  const withoutRender = stripUserMemoryBlock(basePrompt);
+  if (withoutRender.length <= QUICK_PROMPT_BUDGET_CHARS) return withoutRender;
+  systemPrompt = withoutRender;
+  return `${systemPrompt.slice(0, QUICK_PROMPT_BUDGET_CHARS - 120)}\n\n[Prompt trimmed for budget.]`;
+}
+
+function toolFamily(toolName: string): string {
+  if (toolName.startsWith("search_")) return "search";
+  if (toolName.startsWith("list_")) return "list";
+  if (toolName.startsWith("get_")) return "get";
+  return toolName.split("_")[0] ?? toolName;
+}
+
+function summarizeToolOutput(output: unknown): unknown {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return output;
+  const value = output as Record<string, unknown>;
+  const summary: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    if (typeof field === "string" && field.length > 800) {
+      summary[key] = `${field.slice(0, 800)}…`;
+      continue;
+    }
+    if (Array.isArray(field) && field.length > 25) {
+      summary[key] = [...field.slice(0, 25), { _truncated: field.length - 25 }];
+      continue;
+    }
+    summary[key] = field;
+  }
+  return summary;
+}
+
 export function quickToolLabel(toolName: string): string {
   return LOCAL_CHAT_TOOL_LABELS[toolName] ?? "Working";
 }
@@ -288,7 +338,10 @@ export async function runQuickPathTurn(
     input.memories,
     input.systemPrompt ?? QUICK_PATH_SYSTEM_PROMPT,
   );
-  const quickPathSystemPrompt = `${resolvedSystemPrompt}\n\n${chatJsonRenderPrompt()}`;
+  const quickPathSystemPrompt = applyQuickPromptBudget(
+    resolvedSystemPrompt,
+    chatJsonRenderPrompt(),
+  );
 
   let ttftTextMs: number | null = null;
   let ttftToolMs: number | null = null;
@@ -315,12 +368,29 @@ export async function runQuickPathTurn(
         const toolRounds = steps.filter(
           (step) => (step.toolCalls?.length ?? 0) > 0,
         ).length;
+        const calledTools = steps.flatMap((step) =>
+          (step.toolCalls ?? [])
+            .map((call) => ("toolName" in call ? call.toolName : undefined))
+            .filter((name): name is string => typeof name === "string"),
+        );
+        const distinctTools = new Set(calledTools);
+        const families = new Set(calledTools.map((name) => toolFamily(name)));
         const policy = resolveQuickStepPolicy({
           lane,
           stepNumber,
           toolRounds,
           hasHistory,
+          latestUserMessage: input.latestUserMessage,
         });
+        if (
+          distinctTools.size > QUICK_MAX_DISTINCT_TOOLS ||
+          families.size > QUICK_MAX_TOOL_FAMILIES
+        ) {
+          return {
+            toolChoice: "none" as const,
+            system: `${quickPathSystemPrompt}\n\nYou have enough data from tools. Stop browsing and answer directly with the best recommendation now.`,
+          };
+        }
         if ("toolChoice" in policy && policy.toolChoice === "none") {
           return {
             toolChoice: "none" as const,
@@ -444,7 +514,7 @@ export async function runQuickPathTurn(
         if (existingIndex !== undefined && toolCalls[existingIndex]) {
           toolCalls[existingIndex] = {
             ...toolCalls[existingIndex],
-            output: toolOutput,
+            output: summarizeToolOutput(toolOutput),
             status: "completed",
           };
         }

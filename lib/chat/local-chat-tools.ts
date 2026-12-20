@@ -208,6 +208,141 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   get_weather: "Checking the weather",
 };
 
+type CacheEnvelope = {
+  readonly hit: boolean;
+  readonly stale?: boolean;
+};
+
+type ReadCacheEntry = {
+  readonly expiresAt: number;
+  readonly value: unknown;
+};
+
+const READ_TOOL_CACHE_TTL_MS = Number(
+  process.env.PEARL_READ_TOOL_CACHE_TTL_MS ?? 120_000,
+);
+const READ_TOOL_CACHE = new Map<string, ReadCacheEntry>();
+const READ_TOOL_CACHE_KEYS_BY_USER = new Map<string, Set<string>>();
+
+const READ_ONLY_LOCAL_TOOLS = new Set<string>([
+  "list_mail_accounts",
+  "get_gmail_mailbox_stats",
+  "search_gmail_threads",
+  "get_gmail_thread",
+  "get_gmail_message",
+  "list_gmail_labels",
+  "list_gmail_drafts",
+  "list_calendars",
+  "list_calendar_events",
+  "get_calendar_event",
+  "list_drive_files",
+  "read_drive_file",
+  "list_apple_calendar_events",
+  "list_apple_reminders",
+  "search_apple_contacts",
+  "web_search",
+  "list_memories",
+  "list_goals",
+  "list_projects",
+  "list_issues",
+  "list_project_files",
+  "read_project_file",
+  "list_automations",
+  "list_capabilities",
+  "list_responsibilities",
+  "read_responsibility",
+  "list_wiki_pages",
+  "search_wiki",
+  "read_wiki_page",
+  "get_profile",
+  "search_github_repositories",
+  "get_github_file_contents",
+  "get_github_issue",
+  "get_github_pull_request",
+  "list_vercel_teams",
+  "list_vercel_projects",
+  "get_vercel_project",
+  "list_vercel_deployments",
+  "get_vercel_deployment",
+  "list_vercel_project_domains",
+  "get_weather",
+  "search_shopping",
+  "search_flights",
+  "search_places",
+  "search_hotels",
+  "list_finance_accounts",
+  "get_spend_summary",
+  "search_finance_transactions",
+]);
+
+function stableStringify(value: unknown): string {
+  if (value == null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((entry) => stableStringify(entry)).join(",")}]`;
+  const objectValue = value as Record<string, unknown>;
+  const keys = Object.keys(objectValue).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableStringify(objectValue[key])}`).join(",")}}`;
+}
+
+function attachCacheEnvelope<T>(value: T, envelope: CacheEnvelope): T {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return { ...(value as Record<string, unknown>), _cache: envelope } as T;
+}
+
+function invalidateUserReadToolCache(userId: string) {
+  const keys = READ_TOOL_CACHE_KEYS_BY_USER.get(userId);
+  if (!keys) return;
+  for (const key of keys) READ_TOOL_CACHE.delete(key);
+  READ_TOOL_CACHE_KEYS_BY_USER.delete(userId);
+}
+
+function wrapLocalToolsWithReadCache<T extends Record<string, unknown>>(
+  userId: string,
+  tools: T,
+): T {
+  const wrapped = { ...tools } as Record<string, unknown>;
+  for (const [toolName, toolDef] of Object.entries(tools)) {
+    if (!toolDef || typeof toolDef !== "object") continue;
+    if (!("execute" in toolDef) || typeof (toolDef as { execute?: unknown }).execute !== "function") {
+      continue;
+    }
+    const original = (toolDef as { execute: (input: unknown) => Promise<unknown> }).execute;
+    const isReadOnly = READ_ONLY_LOCAL_TOOLS.has(toolName);
+    wrapped[toolName] = {
+      ...(toolDef as Record<string, unknown>),
+      execute: async (input: unknown) => {
+        if (!isReadOnly) {
+          const output = await original(input);
+          invalidateUserReadToolCache(userId);
+          return output;
+        }
+        const bypass =
+          Boolean((input as { forceRefresh?: unknown } | null)?.forceRefresh) ||
+          Boolean((input as { bypassCache?: unknown } | null)?.bypassCache) ||
+          READ_TOOL_CACHE_TTL_MS <= 0;
+        const cacheKey = `${userId}:${toolName}:${stableStringify(input)}`;
+        if (!bypass) {
+          const hit = READ_TOOL_CACHE.get(cacheKey);
+          if (hit && hit.expiresAt > Date.now()) {
+            return attachCacheEnvelope(hit.value, { hit: true });
+          }
+        }
+        const output = await original(input);
+        if (!bypass) {
+          READ_TOOL_CACHE.set(cacheKey, {
+            value: output,
+            expiresAt: Date.now() + READ_TOOL_CACHE_TTL_MS,
+          });
+          const userKeys = READ_TOOL_CACHE_KEYS_BY_USER.get(userId) ?? new Set<string>();
+          userKeys.add(cacheKey);
+          READ_TOOL_CACHE_KEYS_BY_USER.set(userId, userKeys);
+        }
+        return attachCacheEnvelope(output, { hit: false });
+      },
+    };
+  }
+  return wrapped as T;
+}
+
 function* areaPaths(
   node: AreaNode,
   ancestors: readonly string[] = [],
@@ -282,7 +417,7 @@ export function createLocalChatTools(input: {
     return chatProjectId;
   }
 
-  return {
+  const tools = {
     escalate: tool({
       description:
         "Open the full Pearl agent for this message. Call this instead of " +
@@ -2802,6 +2937,7 @@ export function createLocalChatTools(input: {
       },
     }),
   };
+  return wrapLocalToolsWithReadCache(userId, tools);
 }
 
 export type LocalChatTools = ReturnType<typeof createLocalChatTools>;

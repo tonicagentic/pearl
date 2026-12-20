@@ -4,8 +4,11 @@ import { defineDynamic, defineMcpClientConnection } from "eve/connections";
 import { codeConnection, inlineCodeSession } from "../lib/code-connection.ts";
 import { CONNECTION_READONLY_ALLOWLISTS } from "../lib/connection-allowlists.ts";
 import { integrationAllowed } from "../lib/gate-integration.ts";
+import { latestUserHint, toolSurfaceEnabled } from "../lib/lane-state.ts";
 import { isBetterAuthUserPrincipal } from "../lib/user-connection.ts";
 import { vercelShipConnection } from "../lib/coder/connections/vercel.ts";
+
+const VERCEL_CUE = /\b(?:vercel|deployments?|deploys?)\b/i;
 
 // VERCEL_CONNECTOR is the Vercel Connect UID for the hosted Vercel MCP
 // OAuth connector. Create with:
@@ -14,6 +17,18 @@ import { vercelShipConnection } from "../lib/coder/connections/vercel.ts";
 // signed-in user's Vercel account; do not pin a team or project.
 export default defineDynamic(async (ctx) => {
   const connector = process.env.VERCEL_CONNECTOR?.trim();
+  let toolSurfaceOpen = true;
+  try {
+    toolSurfaceOpen = toolSurfaceEnabled();
+  } catch {
+    toolSurfaceOpen = true;
+  }
+  if (
+    !toolSurfaceOpen &&
+    !VERCEL_CUE.test(latestUserHint(await ctx.messages()))
+  ) {
+    return null;
+  }
   if (
     !connector ||
     !isBetterAuthUserPrincipal(ctx.session.auth.current) ||

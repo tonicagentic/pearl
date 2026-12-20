@@ -92,10 +92,12 @@ export type QuickBenchmarkModelRow = {
   ttftFirstSignalP90Ms: number | null;
   totalMsP50: number | null;
   totalMsP90: number | null;
+  avgModelCallsPerTurn: number | null;
   avgInputTokens: number | null;
   avgOutputTokens: number | null;
   avgCostUsd: number;
   costPer1kTurnsUsd: number;
+  repeatedToolCallRate: number;
   emptyReplyRate: number;
   repeatGuardTripRate: number;
   errorRate: number;

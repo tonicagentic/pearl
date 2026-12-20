@@ -3,6 +3,25 @@ import type {
   QuickEvalRunResult,
 } from "./types.ts";
 
+export type EfficiencyGateThresholds = {
+  readonly maxModelCallsPerTurn: number;
+  readonly maxInputTokensPerTurn: number;
+  readonly maxRepeatedToolRate: number;
+  readonly maxCostPer1kTurnsUsd: number;
+};
+
+export type EfficiencyGateResult = {
+  readonly passed: boolean;
+  readonly failed: readonly string[];
+};
+
+export const DEFAULT_EFFICIENCY_GATES: EfficiencyGateThresholds = {
+  maxModelCallsPerTurn: Number(process.env.QUICK_EVAL_MAX_MODEL_CALLS_PER_TURN ?? 3.5),
+  maxInputTokensPerTurn: Number(process.env.QUICK_EVAL_MAX_INPUT_TOKENS_PER_TURN ?? 7_500),
+  maxRepeatedToolRate: Number(process.env.QUICK_EVAL_MAX_REPEAT_GUARD_RATE ?? 0.05),
+  maxCostPer1kTurnsUsd: Number(process.env.QUICK_EVAL_MAX_COST_PER_1K_TURNS_USD ?? 4.0),
+};
+
 export function percentile(values: readonly number[], p: number): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -11,6 +30,32 @@ export function percentile(values: readonly number[], p: number): number | null 
     Math.max(0, Math.ceil((p / 100) * sorted.length) - 1),
   );
   return sorted[idx]!;
+}
+
+export function evaluateEfficiencyGates(
+  summary: QuickBenchmarkModelSummary,
+  thresholds: EfficiencyGateThresholds = DEFAULT_EFFICIENCY_GATES,
+): EfficiencyGateResult {
+  const failures: string[] = [];
+  if (
+    typeof summary.avgModelCallsPerTurn === "number" &&
+    summary.avgModelCallsPerTurn > thresholds.maxModelCallsPerTurn
+  ) {
+    failures.push("model_calls_per_turn");
+  }
+  if (
+    typeof summary.avgInputTokens === "number" &&
+    summary.avgInputTokens > thresholds.maxInputTokensPerTurn
+  ) {
+    failures.push("input_tokens_per_turn");
+  }
+  if (summary.repeatedToolCallRate > thresholds.maxRepeatedToolRate) {
+    failures.push("repeated_tool_rate");
+  }
+  if (summary.costPer1kTurnsUsd > thresholds.maxCostPer1kTurnsUsd) {
+    failures.push("cost_per_1k_turns");
+  }
+  return { passed: failures.length === 0, failed: failures };
 }
 
 export function summarizeModelBenchmark(input: {
@@ -124,6 +169,9 @@ export function summarizeModelBenchmark(input: {
   const totalMs = modelTurns
     .map((t) => t.timing.totalMs)
     .filter((v): v is number => typeof v === "number");
+  const stepCounts = modelTurns
+    .map((t) => t.stepsCount)
+    .filter((v): v is number => typeof v === "number");
 
   const inputTokenTurns = modelTurns
     .map((t) => t.usage?.inputTokens)
@@ -140,6 +188,10 @@ export function summarizeModelBenchmark(input: {
     outputTokenTurns.length > 0
       ? outputTokenTurns.reduce((a, b) => a + b, 0) / outputTokenTurns.length
       : null;
+  const avgModelCallsPerTurn =
+    stepCounts.length > 0
+      ? stepCounts.reduce((a, b) => a + b, 0) / stepCounts.length
+      : null;
 
   const totalCostUsd = results.reduce((acc, r) => acc + r.totalCostUsd, 0);
   const avgCostUsd = modelTurns.length > 0 ? totalCostUsd / modelTurns.length : 0;
@@ -150,6 +202,21 @@ export function summarizeModelBenchmark(input: {
   ).length;
   const repeatTrips = modelTurns.filter((t) => t.repetitionTripped).length;
   const errorTurns = modelTurns.filter((t) => t.outcome === "error").length;
+  const toolCallSignatures = modelTurns.flatMap((t) =>
+    t.toolCalls
+      .map((call) => {
+        const payload = call.input === undefined
+          ? ""
+          : JSON.stringify(call.input);
+        return `${call.name}:${payload}`;
+      }),
+  );
+  const repeatedToolCalls = toolCallSignatures.filter((sig, index) =>
+    toolCallSignatures.indexOf(sig) !== index
+  ).length;
+  const repeatedToolCallRate = toolCallSignatures.length > 0
+    ? repeatedToolCalls / toolCallSignatures.length
+    : 0;
 
   const suiteBreakdown: Record<string, { passed: number; total: number }> = {};
   for (const r of results) {
@@ -187,10 +254,12 @@ export function summarizeModelBenchmark(input: {
     ttftFirstSignalP90Ms: percentile(ttftFirstSignal, 90),
     totalMsP50: percentile(totalMs, 50),
     totalMsP90: percentile(totalMs, 90),
+    avgModelCallsPerTurn,
     avgInputTokens,
     avgOutputTokens,
     avgCostUsd,
     costPer1kTurnsUsd,
+    repeatedToolCallRate,
     emptyReplyRate: modelTurns.length > 0 ? emptyReplies / modelTurns.length : 0,
     repeatGuardTripRate: modelTurns.length > 0 ? repeatTrips / modelTurns.length : 0,
     errorRate: modelTurns.length > 0 ? errorTurns / modelTurns.length : 0,

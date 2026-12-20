@@ -29,8 +29,8 @@ import {
 /**
  * Parent Pearl model routing.
  *
- * Precedence: AGENT_MODEL_OVERRIDE → explicit "auto" (`eve auto()`) →
- * pinned client picker key → adaptive Sol (medium unless clearly simple).
+ * Precedence: AGENT_MODEL_OVERRIDE → pinned client picker key → Sol default.
+ * Auto / coder split routers are opt-in via env flags to keep Sol-first routing.
  * Tool surfaces stay on pearl-lane heuristics (setPearlLane).
  */
 
@@ -228,11 +228,16 @@ function pinnedSelection(
  * than the default. The picker sends the default Sol key on ordinary sends.
  */
 export function usesCoderRouter(messages: ScannedMessageLike): boolean {
+  if (process.env.PEARL_ENABLE_CODER_ROUTER !== "1") return false;
   if (process.env.AGENT_MODEL_OVERRIDE?.trim()) return false;
   if (isExplicitAutoSelection(messages)) return true;
   const pinned = readClientModelPreference(messages);
   if (!pinned) return true;
   return pinned.key === DEFAULT_CLIENT_MODEL_KEY;
+}
+
+function autoRouterEnabled(): boolean {
+  return process.env.PEARL_ENABLE_AUTO_ROUTER === "1";
 }
 
 /** Pure routing decision, shared with tests. Only explicit Auto runs Decide. */
@@ -248,9 +253,10 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
   }
 
   const { lane, simple } = turnSignals(messages);
+  const autoRequested = isExplicitAutoSelection(messages);
   return {
     lane,
-    selection: isExplicitAutoSelection(messages)
+    selection: autoRequested && autoRouterEnabled()
       ? null
       : pinnedSelection(
           DEFAULT_MODEL,

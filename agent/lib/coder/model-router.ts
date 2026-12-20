@@ -7,8 +7,8 @@ import { GATEWAY_PROVIDER_OPTIONS } from "../../gateway-policy.ts";
  * Cost↔correctness router for inline Code turns.
  *
  * 1. Free heuristics (hard task text, tool/check failures) escalate to frontier.
- * 2. Cold start only: one Decision API call via Gateway when heuristics are
- *    ambiguous; memoized for the session so later steps do not re-decide.
+ * 2. Cold start only: optional Decision API call via Gateway when heuristics
+ *    are ambiguous (opt-in by env); memoized for the session.
  * 3. Never de-escalate mid-task (prompt caches are per model).
  */
 
@@ -43,6 +43,7 @@ export const CODER_DECISION_MODEL = "typesafe-ai/jev";
 
 /** Accept fast only when the decision model is this confident. */
 export const CODER_FAST_THRESHOLD = 0.85;
+export const CODER_ENABLE_DECIDE = process.env.CODER_ENABLE_DECIDE === "1";
 
 const HARD_TASK =
   /\b(race|deadlock|flaky|heisenbug|auth(entication|orization)?|oauth|oidc|csrf|xss|sql\s*inject|refactor\s+across|multi-?package|architecture|investigate|root\s*cause|perf(ormance)?|memory\s*leak|type\s*error\s*cascade|migrate\s+from)\b/i;
@@ -65,6 +66,15 @@ export function classifyCoderHeuristic(text: string): CoderTier | null {
   if (TRIVIAL_TASK.test(trimmed) && !HARD_TASK.test(trimmed)) return "fast";
   if (HARD_TASK.test(trimmed)) return "frontier";
   return null;
+}
+
+function fallbackTierFromSeed(text: string): CoderTier {
+  const trimmed = text.trim();
+  if (!trimmed) return "fast";
+  if (HARD_TASK.test(trimmed)) return "frontier";
+  if (TRIVIAL_TASK.test(trimmed)) return "fast";
+  if (trimmed.length <= 180) return "fast";
+  return "frontier";
 }
 
 /** Pure: escalate when the transcript already shows failing checks/tools. */
@@ -256,6 +266,7 @@ export async function resolveCoderModel(ctx: DynamicModelContext) {
       const seed = firstUserText(messages);
       const heuristic = classifyCoderHeuristic(seed);
       if (heuristic) return heuristic;
+      if (!CODER_ENABLE_DECIDE) return fallbackTierFromSeed(seed);
       try {
         return await classifyWithDecision(
           seed || "Implement the delegated coding task.",

@@ -22,6 +22,7 @@ import {
 } from "@/lib/pearl-lane";
 
 import { createQuickEvalTools } from "./fixtures/tools.ts";
+import { resolveQuickScenarioFixtures } from "./fixtures/sample-users.ts";
 import type {
   QuickEvalRunResult,
   QuickEvalScenario,
@@ -188,6 +189,8 @@ function formatToolSummary(turn: QuickExecutedTurn): string {
 export type RunQuickScenarioOptions = {
   readonly modelKey?: string | null;
   readonly modelIdOverride?: string | null;
+  readonly sampleUser?: string | null;
+  readonly useSuiteSampleUsers?: boolean;
   readonly runIndex?: number;
   readonly skipJudge?: boolean;
   readonly strict?: boolean;
@@ -209,8 +212,15 @@ export async function runQuickScenario(
     options.modelIdOverride?.trim() ||
     pinned?.key ||
     (explicitAuto ? AUTO_MODEL_KEY : DEFAULT_CLIENT_MODEL_KEY);
+  const resolvedFixtures = resolveQuickScenarioFixtures({
+    suite: scenario.suite,
+    fixtures: scenario.fixtures,
+    scenarioSampleUser: scenario.sampleUser,
+    sampleUser: options.sampleUser,
+    useSuiteDefaults: options.useSuiteSampleUsers,
+  });
 
-  const fixture = createQuickEvalTools(scenario.fixtures);
+  const fixture = createQuickEvalTools(resolvedFixtures);
   const historyWindow = Math.min(
     QUICK_PATH_MODEL_HISTORY_TURNS,
     Math.max(4, scenario.historyWindow ?? QUICK_PATH_MODEL_HISTORY_TURNS),
@@ -696,6 +706,8 @@ export async function runQuickSuite(input: {
   readonly scenarios: readonly QuickEvalScenario[];
   readonly modelKey?: string | null;
   readonly modelIdOverride?: string | null;
+  readonly sampleUser?: string | null;
+  readonly useSuiteSampleUsers?: boolean;
   readonly runs?: number;
   readonly concurrency?: number;
   readonly skipJudge?: boolean;
@@ -724,6 +736,8 @@ export async function runQuickSuite(input: {
       const res = await runQuickScenario(job.scenario, {
         modelKey: input.modelKey,
         modelIdOverride: input.modelIdOverride,
+        sampleUser: input.sampleUser,
+        useSuiteSampleUsers: input.useSuiteSampleUsers,
         runIndex: job.runIndex,
         skipJudge: input.skipJudge,
         strict: input.strict,

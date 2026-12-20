@@ -85,11 +85,102 @@ export const QUICK_VOICE_ACTIVE_TOOLS = [
   "escalate",
 ] as const;
 
+export const QUICK_TOOLS_ACTIVE_TOOLS = [
+  "search_shopping",
+  "search_flights",
+  "search_places",
+  "search_hotels",
+  "web_search",
+  "get_weather",
+  "list_mail_accounts",
+  "get_gmail_mailbox_stats",
+  "search_gmail_threads",
+  "get_gmail_thread",
+  "get_gmail_message",
+  "list_gmail_labels",
+  "list_gmail_drafts",
+  "create_gmail_draft",
+  "list_calendars",
+  "list_calendar_events",
+  "get_calendar_event",
+  "create_calendar_event",
+  "list_apple_calendar_events",
+  "create_apple_calendar_event",
+  "list_apple_reminders",
+  "create_apple_reminder",
+  "complete_apple_reminder",
+  "search_apple_contacts",
+  "list_finance_accounts",
+  "get_spend_summary",
+  "search_finance_transactions",
+  "list_projects",
+  "list_goals",
+  "create_goal",
+  "update_goal",
+  "list_issues",
+  "create_issue",
+  "resolve_issue",
+  "list_project_files",
+  "read_project_file",
+  "list_automations",
+  "list_capabilities",
+  "list_wiki_pages",
+  "search_wiki",
+  "read_wiki_page",
+  "write_wiki_page",
+  "list_responsibilities",
+  "read_responsibility",
+  "get_profile",
+  "search_github_repositories",
+  "get_github_file_contents",
+  "get_github_issue",
+  "get_github_pull_request",
+  "list_vercel_teams",
+  "list_vercel_projects",
+  "get_vercel_project",
+  "list_vercel_deployments",
+  "get_vercel_deployment",
+  "list_vercel_project_domains",
+  "propose_job_handoff",
+  "start_eve_session",
+  "escalate",
+] as const;
+
+export const QUICK_ANALYSIS_ACTIVE_TOOLS = [
+  "web_search",
+  "list_projects",
+  "list_project_files",
+  "read_project_file",
+  "list_wiki_pages",
+  "search_wiki",
+  "read_wiki_page",
+  "list_gmail_drafts",
+  "get_gmail_message",
+  "get_gmail_thread",
+  "read_drive_file",
+  "list_drive_files",
+  "search_github_repositories",
+  "get_github_file_contents",
+  "get_github_issue",
+  "get_github_pull_request",
+  "get_profile",
+  "propose_job_handoff",
+  "start_eve_session",
+  "escalate",
+] as const;
+
 export const MAX_QUICK_TOOL_ROUNDS = 4;
+
+const STRUCTURED_SEARCH_CUES = {
+  search_shopping: /\b(shop|buy|price|deal|product|size|in stock|availability)\b/i,
+  search_flights: /\b(flight|airfare|nonstop|layover|departure|arrival|iata|terminal)\b/i,
+  search_places: /\b(near me|restaurant|cafe|bar|open now|hours|address|nearby|place)\b/i,
+  search_hotels: /\b(hotel|lodging|stay|check-?in|check-?out|nightly|room)\b/i,
+} as const;
 
 export type QuickStepPolicy =
   | {
-      readonly activeTools: readonly (typeof QUICK_VOICE_ACTIVE_TOOLS)[number][];
+      readonly activeTools: readonly string[];
       readonly toolChoice: "auto";
     }
   | { readonly toolChoice: "none" }
@@ -112,12 +203,48 @@ export function resolveQuickStepPolicy(input: {
   readonly stepNumber: number;
   readonly toolRounds: number;
   readonly hasHistory?: boolean;
+  readonly latestUserMessage?: string;
 }): QuickStepPolicy {
-  if (
-    input.stepNumber === 0 &&
-    !input.hasHistory &&
-    (input.lane === "voice" || input.lane === "think")
-  ) {
+  if (input.stepNumber === 0) {
+    if (input.lane === "voice" || input.lane === "think") {
+      return {
+        activeTools: QUICK_VOICE_ACTIVE_TOOLS,
+        toolChoice: "auto" as const,
+      };
+    }
+    if (input.lane === "tools") {
+      const activeTools = [...QUICK_TOOLS_ACTIVE_TOOLS];
+      const text = input.latestUserMessage ?? "";
+      const structuredTool = (
+        Object.entries(STRUCTURED_SEARCH_CUES) as readonly [
+          keyof typeof STRUCTURED_SEARCH_CUES,
+          RegExp,
+        ][]
+      ).find(([, cue]) => cue.test(text))?.[0];
+      if (structuredTool) {
+        return {
+          activeTools: activeTools.filter((toolName) => toolName !== "web_search"),
+          toolChoice: "auto" as const,
+        };
+      }
+      return {
+        activeTools,
+        toolChoice: "auto" as const,
+      };
+    }
+    if (input.lane === "analysis") {
+      return {
+        activeTools: QUICK_ANALYSIS_ACTIVE_TOOLS,
+        toolChoice: "auto" as const,
+      };
+    }
+    // null lane keeps all tools open for ambiguous context-heavy follow-ups.
+    if (input.lane === null && !input.hasHistory) {
+      return {};
+    }
+    if (input.lane === null) {
+      return {};
+    }
     return {
       activeTools: QUICK_VOICE_ACTIVE_TOOLS,
       toolChoice: "auto" as const,

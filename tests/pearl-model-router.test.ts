@@ -26,7 +26,7 @@ import {
   resolvePinnedModelForStep,
   usesCoderRouter,
 } from "../agent/model-router.ts";
-import { compactionExperiment } from "../agent/agent.ts";
+import { compactionConfig } from "../agent/agent.ts";
 import {
   shouldExposeAnalysisSurface,
   shouldExposeImageSurface,
@@ -40,6 +40,12 @@ import {
   THINKING_LEVEL_MARKER,
   readClientModelSelection,
 } from "../agent/model-selection.ts";
+import {
+  QUICK_ANALYSIS_ACTIVE_TOOLS,
+  QUICK_TOOLS_ACTIVE_TOOLS,
+  QUICK_VOICE_ACTIVE_TOOLS,
+  resolveQuickStepPolicy,
+} from "../lib/chat/stream-repeat-guard.ts";
 
 function markerMessage(key: string) {
   return {
@@ -270,6 +276,46 @@ describe("canUseQuickPath", () => {
   });
 });
 
+describe("resolveQuickStepPolicy", () => {
+  it("keeps lane-scoped bundles on first step", () => {
+    assert.deepEqual(
+      resolveQuickStepPolicy({
+        lane: "voice",
+        stepNumber: 0,
+        toolRounds: 0,
+        hasHistory: false,
+      }),
+      { activeTools: QUICK_VOICE_ACTIVE_TOOLS, toolChoice: "auto" },
+    );
+    assert.deepEqual(
+      resolveQuickStepPolicy({
+        lane: "analysis",
+        stepNumber: 0,
+        toolRounds: 0,
+        hasHistory: true,
+      }),
+      { activeTools: QUICK_ANALYSIS_ACTIVE_TOOLS, toolChoice: "auto" },
+    );
+  });
+
+  it("prefers vertical search over web_search when cues are specific", () => {
+    const policy = resolveQuickStepPolicy({
+      lane: "tools",
+      stepNumber: 0,
+      toolRounds: 0,
+      hasHistory: false,
+      latestUserMessage: "Find flight options from SFO to HND tomorrow",
+    });
+    assert.equal("activeTools" in policy, true);
+    if ("activeTools" in policy) {
+      assert.equal(policy.activeTools.includes("search_flights"), true);
+      assert.equal(policy.activeTools.includes("web_search"), false);
+      assert.equal(policy.activeTools.includes("search_shopping"), true);
+    }
+    assert.equal(QUICK_TOOLS_ACTIVE_TOOLS.includes("web_search"), true);
+  });
+});
+
 describe("waitingLabelForText", () => {
   it("names calendar and mail waits specifically", () => {
     assert.equal(
@@ -435,14 +481,23 @@ describe("resolvePinnedModelForStep", () => {
     }
   });
 
-  it("runs Decide only for explicit Auto, not an omitted picker", () => {
+  it("keeps Sol pinned unless auto router is explicitly enabled", () => {
     clearOverride();
     assert.equal(
       readClientModelSelection([markerMessage(AUTO_MODEL_KEY)]),
       undefined,
     );
     const turn = { role: "user", content: "Hi" };
+    const previous = process.env.PEARL_ENABLE_AUTO_ROUTER;
+    delete process.env.PEARL_ENABLE_AUTO_ROUTER;
+    assert.equal(
+      pearlRouteForStep([markerMessage("auto"), turn]).selection?.model,
+      PEARL_QUICK_MODEL,
+    );
+    process.env.PEARL_ENABLE_AUTO_ROUTER = "1";
     assert.equal(pearlRouteForStep([markerMessage("auto"), turn]).selection, null);
+    if (previous === undefined) delete process.env.PEARL_ENABLE_AUTO_ROUTER;
+    else process.env.PEARL_ENABLE_AUTO_ROUTER = previous;
     assert.equal(pearlRouteForStep([turn]).selection?.model, PEARL_QUICK_MODEL);
   });
 
@@ -571,20 +626,28 @@ describe("resolvePinnedModelForStep", () => {
   });
 });
 
-it("leaves eve compaction untouched unless the 75% experiment is selected", () => {
-  for (const flag of [undefined, "", "0.9", "0", "invalid"]) {
-    assert.deepEqual(compactionExperiment(flag), {});
-  }
-  assert.deepEqual(compactionExperiment("0.75"), { compaction: { threshold: 0.75 } });
+it("sets an earlier compaction default with bounded env override", () => {
+  assert.deepEqual(compactionConfig(undefined), { compaction: { threshold: 0.75 } });
+  assert.deepEqual(compactionConfig("0.7"), { compaction: { threshold: 0.7 } });
+  assert.deepEqual(compactionConfig("1.3"), { compaction: { threshold: 0.95 } });
+  assert.deepEqual(compactionConfig("0.3"), { compaction: { threshold: 0.5 } });
+  assert.deepEqual(compactionConfig("invalid"), { compaction: { threshold: 0.75 } });
 });
 
 describe("usesCoderRouter", () => {
-  it("keeps the Code router for Auto, a missing pin, and the default Sol key", () => {
+  it("defaults to Sol-first and enables the Code router only with the env gate", () => {
+    const previous = process.env.PEARL_ENABLE_CODER_ROUTER;
+    delete process.env.PEARL_ENABLE_CODER_ROUTER;
+    assert.equal(usesCoderRouter([]), false);
+    assert.equal(usesCoderRouter([markerMessage("auto")]), false);
+    process.env.PEARL_ENABLE_CODER_ROUTER = "1";
     assert.equal(usesCoderRouter([]), true);
     assert.equal(usesCoderRouter([markerMessage("auto")]), true);
     assert.equal(usesCoderRouter([markerMessage("gpt-6.2-sol")]), true);
     assert.equal(usesCoderRouter([markerMessage("deepseek-v4.1-flash")]), false);
     assert.equal(usesCoderRouter([markerMessage("gemini-4-neon-high")]), false);
+    if (previous === undefined) delete process.env.PEARL_ENABLE_CODER_ROUTER;
+    else process.env.PEARL_ENABLE_CODER_ROUTER = previous;
   });
 });
 

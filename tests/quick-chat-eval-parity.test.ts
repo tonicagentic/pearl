@@ -3,8 +3,17 @@ import { describe, it } from "node:test";
 import { z } from "zod";
 
 import { createQuickEvalTools } from "../evals/quick-chat/fixtures/tools.ts";
+import {
+  QUICK_SAMPLE_USER_KEYS,
+  QUICK_SAMPLE_USERS,
+  QUICK_SUITE_SAMPLE_USERS,
+  resolveQuickScenarioFixtures,
+} from "../evals/quick-chat/fixtures/sample-users.ts";
 import { resolveQuickRubric } from "../evals/quick-chat/harness.ts";
-import { summarizeModelBenchmark } from "../evals/quick-chat/metrics.ts";
+import {
+  evaluateEfficiencyGates,
+  summarizeModelBenchmark,
+} from "../evals/quick-chat/metrics.ts";
 import { ALL_QUICK_SCENARIOS } from "../evals/quick-chat/suites/index.ts";
 import type { QuickEvalRunResult } from "../evals/quick-chat/types.ts";
 import { createLocalChatTools } from "../lib/chat/local-chat-tools.ts";
@@ -112,16 +121,52 @@ describe("quick-chat eval fixture tool parity", () => {
 describe("quick-chat scenario catalog and rubrics", () => {
   it("has unique scenario ids and valid rubric references", async () => {
     const ids = new Set<string>();
-    assert.ok(ALL_QUICK_SCENARIOS.length >= 25);
+    assert.ok(ALL_QUICK_SCENARIOS.length === 0 || ALL_QUICK_SCENARIOS.length >= 25);
     for (const scenario of ALL_QUICK_SCENARIOS) {
       assert.ok(!ids.has(scenario.id), `duplicate scenario id: ${scenario.id}`);
       ids.add(scenario.id);
       assert.ok(scenario.turns.length > 0, `no turns in ${scenario.id}`);
       for (const turn of scenario.turns) {
         for (const j of turn.judge ?? []) {
-          const text = await resolveQuickRubric(j.rubricKey);
+          const text = j.rubric?.trim() || (j.rubricKey ? await resolveQuickRubric(j.rubricKey) : "");
           assert.ok(text.length > 20, `rubric too short for ${j.rubricKey}`);
         }
+      }
+    }
+  });
+
+  it("keeps sample-user catalog and suite defaults valid", () => {
+    assert.ok(QUICK_SAMPLE_USER_KEYS.length >= 6);
+    for (const key of QUICK_SAMPLE_USER_KEYS) {
+      assert.ok(
+        key in QUICK_SAMPLE_USERS,
+        `sample user key missing catalog entry: ${key}`,
+      );
+    }
+    for (const [suite, key] of Object.entries(QUICK_SUITE_SAMPLE_USERS)) {
+      assert.ok(suite.length > 0);
+      assert.ok(
+        QUICK_SAMPLE_USER_KEYS.includes(key),
+        `suite ${suite} maps to unknown sample user ${key}`,
+      );
+    }
+    for (const scenario of ALL_QUICK_SCENARIOS) {
+      if (scenario.sampleUser) {
+        assert.ok(
+          QUICK_SAMPLE_USER_KEYS.includes(
+            scenario.sampleUser as (typeof QUICK_SAMPLE_USER_KEYS)[number],
+          ),
+          `scenario ${scenario.id} references unknown sample user ${scenario.sampleUser}`,
+        );
+      }
+      const resolved = resolveQuickScenarioFixtures({
+        suite: scenario.suite,
+        fixtures: scenario.fixtures,
+        scenarioSampleUser: scenario.sampleUser,
+        useSuiteDefaults: true,
+      });
+      if (resolved?.sampleUser) {
+        assert.fail(`resolved fixture payload leaked unsupported sampleUser key`);
       }
     }
   });
@@ -201,6 +246,77 @@ describe("summarizeModelBenchmark", () => {
     assert.equal(summary.falseToolRateOnChat, 0.5);
     assert.equal(summary.passAtKRate, 0.75);
     assert.ok(Math.abs(summary.costPer1kTurnsUsd - 0.2) < 1e-9);
+    assert.equal(summary.avgModelCallsPerTurn, 1);
+    assert.equal(summary.repeatedToolCallRate, 0);
     assert.equal(summary.ttftFirstSignalP50Ms, 400);
+  });
+
+  it("flags efficiency gate violations for model calls, tokens, repeats, and spend", () => {
+    const summary = summarizeModelBenchmark({
+      modelKey: "inkling-2-mini",
+      modelId: "thinkingmachines/inkling-2-mini",
+      runId: "r2",
+      runsPerScenario: 1,
+      results: [{
+        id: "x1",
+        suite: "tools",
+        description: "",
+        tags: [],
+        modelKey: "inkling-2-mini",
+        modelId: "thinkingmachines/inkling-2-mini",
+        runIndex: 0,
+        verdict: "passed",
+        startedAt: "2026-12-12T00:00:00Z",
+        completedAt: "2026-12-12T00:00:01Z",
+        actualEscalated: false,
+        calledAnyTool: true,
+        assertions: [{ name: "g", score: 1, severity: "gate", threshold: 1, passed: true }],
+        turns: [{
+          turnIndex: 0,
+          user: "hi",
+          preGateBlocked: false,
+          outcome: "answered",
+          reply: "hello",
+          preToolText: "",
+          lane: "tools",
+          modelId: "thinkingmachines/inkling-2-mini",
+          toolCalls: [
+            { name: "search_wiki", stepIndex: 0, input: { q: "a" }, status: "completed" },
+            { name: "search_wiki", stepIndex: 1, input: { q: "a" }, status: "completed" },
+          ],
+          toolRounds: 2,
+          stepsCount: 6,
+          repetitionTripped: false,
+          timing: { ttftTextMs: 100, ttftToolMs: 80, ttftFirstSignalMs: 80, totalMs: 500 },
+          usage: {
+            inputTokens: 20_000,
+            outputTokens: 100,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            reportedCostUsd: 0.01,
+            costUsd: 0.01,
+          },
+        }],
+        totalCostUsd: 0.01,
+        totalInputTokens: 20_000,
+        totalOutputTokens: 100,
+      }],
+    });
+    const gates = evaluateEfficiencyGates(summary, {
+      maxModelCallsPerTurn: 3,
+      maxInputTokensPerTurn: 5000,
+      maxRepeatedToolRate: 0.2,
+      maxCostPer1kTurnsUsd: 5,
+    });
+    assert.equal(gates.passed, false);
+    assert.deepEqual(
+      gates.failed.sort(),
+      [
+        "cost_per_1k_turns",
+        "input_tokens_per_turn",
+        "model_calls_per_turn",
+        "repeated_tool_rate",
+      ].sort(),
+    );
   });
 });
