@@ -31,9 +31,30 @@ Catalog components (props):
 - `Table`: `{ columns: string[], rows: string[][] }`
 - `Image`: `{ src: string, alt?: string }`
 - `Button`: `{ label: string, variant?: "default"|"secondary"|"outline" }`
+- `ProductOffers`: purchase-ready shopping cards (`title?`, `items[]` with `title`, `price`, `url`, optional `merchant`, `image`, `availability`, `sizeAvailability`, `recommendedSize`, `sizeConfidence`, `fitNote`, `note`)
 - `ActionBrief`: prioritized daily or cross-surface catch-up (`items` with `category`, `tone`, `title`, `detail`, optional `meta` and 1-tap `replyMessage`)
 - `DocumentReview`: PDF/contract/proposal review (`summary`, `findings` with `severity: "high"|"medium"|"low"`, optional `section`, plus optional `suggestedLanguage` and `followUpLabel`/`followUpMessage`)
 - `Shortlist`: curated prospect, sponsor, vendor, or lead shortlist (`title`, `items` with `name`, `subtitle`, `badge`, `badgeTone`, optional `totalCount`, `fileName`/`fileMeta`/`filePath`, and 1-tap follow-up)
+
+## Shopping
+
+For shopping/buying answers, prefer `ProductOffers` over `SearchResults`.
+Use `SearchResults` for generic web links, not purchase cards.
+
+- Every `ProductOffers` item must include:
+  - `title`
+  - `price`
+  - `url` (https)
+- Include `merchant`, `availability`, and `image` whenever returned by tools.
+- For apparel/shoes, read profile context first with `get_profile`
+  (`measurements`, and optionally `height` / `weight` when needed) and include
+  size fields when evidence exists:
+  - `recommendedSize`
+  - `sizeAvailability`
+  - `sizeConfidence`
+  - `fitNote`
+- If profile sizing or product size evidence is missing, set `fitNote` with an
+  explicit verify-at-checkout note rather than guessing.
 
 ## Gmail
 

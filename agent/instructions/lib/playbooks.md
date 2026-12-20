@@ -113,7 +113,10 @@ removing bank feeds still happens in the Finances UI.
 
 - For live flights, hotels, local places or shopping, look for `search_flights`,
 `search_hotels`, `search_places` or `search_shopping` first. Carry forward the
-user's dates and constraints on follow-ups. Never imply a booking or purchase.
+user's dates and constraints on follow-ups. For apparel or shoe shopping, call
+`get_profile` first for sizing context (`measurements`, and only `height` /
+`weight` when needed), then include a best-size recommendation only when tool
+evidence supports it. Never imply a booking or purchase.
 - `web_search` — quick single-fact / news / homepage lookups. Use it for
 current or checkable asks (open hours, conditions, “this week” news, local
 why/how when sources matter, demographic rankings) **before** answering —

@@ -845,6 +845,111 @@ export const chatRegistry: ComponentRegistry = {
       </View>
     );
   },
+  ProductOffers: ({ element }) => {
+    const items = asObjectArray(element.props.items);
+    const title = element.props.title == null ? null : asString(element.props.title);
+    return (
+      <View className="flex-col gap-3">
+        {title ? (
+          <Text variant="body" weight="medium">
+            {title}
+          </Text>
+        ) : null}
+        <View className="flex-col gap-2.5">
+          {items.map((item, index) => {
+            const image = httpsSrc(item.image);
+            const recommendedSize =
+              item.recommendedSize == null ? null : asString(item.recommendedSize);
+            const sizeAvailability =
+              item.sizeAvailability == null ? null : asString(item.sizeAvailability);
+            const fitNote = item.fitNote == null ? null : asString(item.fitNote);
+            const note = item.note == null ? null : asString(item.note);
+            const confidence =
+              item.sizeConfidence === "high" ||
+              item.sizeConfidence === "medium" ||
+              item.sizeConfidence === "low"
+                ? item.sizeConfidence
+                : null;
+
+            return (
+              <SourceRow key={`${asString(item.title)}-${index}`} url={item.url}>
+                <View className="border-border/60 bg-background/60 flex-row gap-3 rounded-xl border p-2.5">
+                  {image ? (
+                    <RNImage
+                      source={{ uri: image }}
+                      accessibilityLabel={asString(item.title)}
+                      className="border-border/50 h-20 w-20 shrink-0 rounded-lg border"
+                      contentFit="cover"
+                    />
+                  ) : null}
+                  <View className="min-w-0 flex-1 flex-col gap-1">
+                    <Text variant="secondary" weight="medium" className="leading-snug">
+                      {asString(item.title)}
+                    </Text>
+                    <View className="flex-row flex-wrap items-center gap-1.5">
+                      {item.merchant ? (
+                        <Text variant="caption">{asString(item.merchant)}</Text>
+                      ) : null}
+                      <Text variant="caption" weight="semibold" tone="default">
+                        {asString(item.price)}
+                      </Text>
+                      {item.availability ? (
+                        <Text variant="caption">{asString(item.availability)}</Text>
+                      ) : null}
+                    </View>
+                    {recommendedSize || sizeAvailability || fitNote ? (
+                      <View className="flex-row flex-wrap items-center gap-1.5">
+                        {recommendedSize ? (
+                          <Text
+                            variant="caption"
+                            weight="medium"
+                            className="rounded-md border border-foreground/20 px-1.5 py-0.5"
+                            tone="default"
+                          >
+                            Best size: {recommendedSize}
+                          </Text>
+                        ) : null}
+                        {sizeAvailability ? (
+                          <Text variant="caption">{sizeAvailability}</Text>
+                        ) : null}
+                        {confidence ? (
+                          <Text
+                            variant="caption"
+                            weight="medium"
+                            className={cn(
+                              "rounded-full px-1.5 py-0.5",
+                              confidence === "high" &&
+                                "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                              confidence === "medium" &&
+                                "bg-amber-500/15 text-amber-800 dark:text-amber-200",
+                              confidence === "low" && "bg-muted",
+                            )}
+                            tone={confidence === "low" ? "muted" : "default"}
+                          >
+                            Fit confidence: {confidence}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {fitNote ? (
+                      <Text variant="caption" className="leading-relaxed">
+                        {fitNote}
+                      </Text>
+                    ) : null}
+                    {note ? (
+                      <Text variant="caption" className="leading-relaxed">
+                        {note}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </SourceRow>
+            );
+          })}
+        </View>
+      </View>
+    );
+  },
   PlaceMap: ({ element }) => {
     const pins = asObjectArray(element.props.pins);
     const title = element.props.title ? asString(element.props.title) : null;

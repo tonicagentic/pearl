@@ -596,10 +596,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
  <div className="flex flex-col gap-2.5">
         {props.items.map((item, index) => {
           const image = httpsSrc(item.image);
-          return (
+          const href = httpsSrc(item.url);
+          const body = (
             <div
-              key={index}
- className={cn(
+              className={cn(
                 "gap-2.5",
                 image ? "flex flex-row items-start" : "flex flex-col",
               )}
@@ -609,29 +609,132 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
                 <img
                   src={image}
                   alt={item.title}
- className="border-border/50 h-16 w-16 shrink-0 rounded-lg border object-cover"
+                  className="border-border/50 h-16 w-16 shrink-0 rounded-lg border object-cover"
                 />
               ) : null}
- <div className="flex min-w-0 flex-1 flex-col gap-0.5">
- <div className="text-foreground text-[15px] font-medium leading-snug">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="text-foreground text-[15px] font-medium leading-snug">
                   {item.title}
                 </div>
                 {item.detail ? (
- <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+                  <div className="text-muted-foreground text-[13.5px] leading-relaxed">
                     {item.detail}
                   </div>
                 ) : null}
                 {item.meta ? (
- <div className="text-muted-foreground text-[12px]">
+                  <div className="text-muted-foreground text-[12px]">
                     {item.meta}
                   </div>
                 ) : null}
               </div>
             </div>
           );
+          return (
+            <div key={index}>
+              {href ? (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block transition-opacity hover:opacity-85"
+                >
+                  {body}
+                </a>
+              ) : (
+                body
+              )}
+            </div>
+          );
         })}
       </div>
     ),
+    ProductOffers: ({ props }) => {
+      const confidenceClass: Record<"high" | "medium" | "low", string> = {
+        high: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+        medium: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
+        low: "bg-muted text-muted-foreground",
+      };
+
+      return (
+        <div className="flex flex-col gap-3" data-slot="product-offers">
+          {props.title ? (
+            <div className="text-foreground text-[15px] font-medium">{props.title}</div>
+          ) : null}
+          <div className="flex flex-col gap-2.5">
+            {props.items.map((item, index) => {
+              const image = httpsSrc(item.image);
+              const href = httpsSrc(item.url);
+              const confidence = item.sizeConfidence;
+              const card = (
+                <div className="border-border/60 bg-background/60 flex gap-3 rounded-xl border p-2.5">
+                  {image ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- generative UI URLs are dynamic https sources
+                    <img
+                      src={image}
+                      alt={item.title}
+                      className="border-border/50 h-20 w-20 shrink-0 rounded-lg border object-cover"
+                    />
+                  ) : null}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="text-foreground text-[14px] font-medium leading-snug">
+                      {item.title}
+                    </div>
+                    <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-[12px]">
+                      {item.merchant ? <span>{item.merchant}</span> : null}
+                      <span className="text-foreground font-semibold">{item.price}</span>
+                      {item.availability ? <span>{item.availability}</span> : null}
+                    </div>
+                    {item.recommendedSize || item.sizeAvailability || item.fitNote ? (
+                      <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-[12px]">
+                        {item.recommendedSize ? (
+                          <span className="text-foreground rounded-md border border-foreground/20 px-1.5 py-0.5 font-medium">
+                            Best size: {item.recommendedSize}
+                          </span>
+                        ) : null}
+                        {item.sizeAvailability ? <span>{item.sizeAvailability}</span> : null}
+                        {confidence ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                              confidenceClass[confidence],
+                            )}
+                          >
+                            Fit confidence: {confidence}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {item.fitNote ? (
+                      <div className="text-muted-foreground text-[12px] leading-relaxed">
+                        {item.fitNote}
+                      </div>
+                    ) : null}
+                    {item.note ? (
+                      <div className="text-muted-foreground text-[12px] leading-relaxed">
+                        {item.note}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              );
+              return href ? (
+                <a
+                  key={`${item.title}-${index}`}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block transition-opacity hover:opacity-85"
+                >
+                  {card}
+                </a>
+              ) : (
+                <div key={`${item.title}-${index}`}>{card}</div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    },
     PlaceMap: ({ props }) => (
  <div className="flex flex-col gap-2">
         {props.title ? (

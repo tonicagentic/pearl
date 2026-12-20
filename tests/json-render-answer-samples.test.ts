@@ -8,7 +8,7 @@ const EXPECTED_ROOT_CHILD: Record<string, string> = {
   "answer-web": "SearchResults",
   "answer-location": "PlaceMap",
   "answer-places": "PlaceMap",
-  "answer-products": "SearchResults",
+  "answer-products": "ProductOffers",
   "answer-brief": "NewsBrief",
   "answer-entry": "Encyclopedia",
   "answer-pronounce": "Pronounce",
