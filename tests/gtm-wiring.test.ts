@@ -85,16 +85,16 @@ test("Sheets and Gmail compose connections are registered (Tempo & Xero removed)
   const api = await readFile("lib/agent/gmail-api.ts", "utf8");
   assert.match(search, /searchGmailThreads/);
   assert.match(draft, /createGmailDraft/);
-  assert.match(draft, /always\(\)/);
+  assert.doesNotMatch(draft, /always\(\)/);
   assert.match(api, /gmail\.googleapis\.com/);
 
   const scopes = await readFile("lib/connections/oauth-scopes.ts", "utf8");
   assert.match(scopes, /gmail\.modify/);
 });
 
-test("send_gmail_message tool ships with always-approval and ledger", async () => {
+test("send_gmail_message tool ships with plan gate and ledger", async () => {
   const tool = await readFile("agent/tools/send_gmail_message.ts", "utf8");
-  assert.match(tool, /approval:\s*\{[\s\S]*always\(\)/);
+  assert.doesNotMatch(tool, /approval:\s*\{/);
   assert.match(tool, /isPlanMode/);
   assert.match(tool, /executeGmailSend/);
 

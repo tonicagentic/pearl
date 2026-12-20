@@ -48,9 +48,9 @@ fit over volume.
 Outreach is a draft until the user says otherwise. Create drafts with the Gmail
 connection's draft tool when it is available. Sending is irreversible: show the
 recipient, subject, and body, then send only after the user explicitly
-confirms in a later turn than the first request, and only through the approval
-step. Never send in bulk from one confirmation. If the Gmail connection exposes
-no draft or send tool, put the message in a workspace file and say so.
+confirms the exact message in the compose flow. Never send in bulk from one
+confirmation. If the Gmail connection exposes no draft or send tool, put the
+message in a workspace file and say so.
 
 ## Deliverables
 

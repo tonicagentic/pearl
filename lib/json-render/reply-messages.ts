@@ -1,5 +1,26 @@
 /** Stable reply strings for answer-card confirm buttons (email / calendar / booking). */
 
+function buildEmailReplyMessage(prefix: string, props: {
+  readonly to: string;
+  readonly cc?: string | null;
+  readonly bcc?: string | null;
+  readonly subject: string;
+  readonly body: string;
+  readonly accountId?: string | null;
+  readonly threadId?: string | null;
+}): string {
+  const payload = {
+    to: props.to,
+    ...(props.cc ? { cc: props.cc } : {}),
+    ...(props.bcc ? { bcc: props.bcc } : {}),
+    subject: props.subject,
+    body: props.body,
+    ...(props.accountId ? { accountId: props.accountId } : {}),
+    ...(props.threadId ? { threadId: props.threadId } : {}),
+  };
+  return `${prefix}\n${JSON.stringify(payload, null, 2)}`;
+}
+
 export function emailDraftSaveMessage(props: {
   readonly to: string;
   readonly cc?: string | null;
@@ -9,17 +30,10 @@ export function emailDraftSaveMessage(props: {
   readonly accountId?: string | null;
   readonly threadId?: string | null;
 }): string {
-  const parts = [
-    "Save this email as a draft with create_gmail_draft:",
-    `to=${props.to}`,
-    props.cc ? `cc=${props.cc}` : null,
-    props.bcc ? `bcc=${props.bcc}` : null,
-    `subject=${props.subject}`,
-    props.accountId ? `accountId=${props.accountId}` : null,
-    props.threadId ? `threadId=${props.threadId}` : null,
-    `body=${props.body}`,
-  ];
-  return parts.filter(Boolean).join("\n");
+  return buildEmailReplyMessage(
+    "Save this email as a draft with create_gmail_draft using exactly this JSON:",
+    props,
+  );
 }
 
 export function emailDraftSendMessage(props: {
@@ -31,17 +45,10 @@ export function emailDraftSendMessage(props: {
   readonly accountId?: string | null;
   readonly threadId?: string | null;
 }): string {
-  const parts = [
-    "Send this email with send_gmail_message:",
-    `to=${props.to}`,
-    props.cc ? `cc=${props.cc}` : null,
-    props.bcc ? `bcc=${props.bcc}` : null,
-    `subject=${props.subject}`,
-    props.accountId ? `accountId=${props.accountId}` : null,
-    props.threadId ? `threadId=${props.threadId}` : null,
-    `body=${props.body}`,
-  ];
-  return parts.filter(Boolean).join("\n");
+  return buildEmailReplyMessage(
+    "Send this email with send_gmail_message using exactly this JSON:",
+    props,
+  );
 }
 
 export function emailBatchConfirmMessage(

@@ -31,6 +31,12 @@ const EVE_BUILTIN_TOOLS: ReadonlySet<string> = new Set([
   "profile__remove_memory",
 ]);
 
+/** Destructive-patterned tools that intentionally rely on in-card confirmation. */
+const UNGATED_DESTRUCTIVE_ALLOWLIST = new Set([
+  "create_gmail_draft",
+  "send_gmail_message",
+]);
+
 async function productionTools(): Promise<Set<string>> {
   const files = await readdir(AGENT_TOOLS_DIR);
   const tools = new Set(
@@ -112,6 +118,7 @@ test("destructive-patterned production tools are approval-gated", async () => {
     if (!file.endsWith(".ts")) continue;
     const name = file.replace(/\.ts$/, "");
     if (!/^send_|^delete_|^create_|^update_|^book_|^pay_|^cancel_|^archive_/.test(name)) continue;
+    if (UNGATED_DESTRUCTIVE_ALLOWLIST.has(name)) continue;
 
     const source = await readFile(`${AGENT_TOOLS_DIR}/${file}`, "utf8");
     if (!/approval:\s*(always\(\)|once\(\)|\{)/.test(source)) {

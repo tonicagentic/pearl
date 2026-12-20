@@ -1,4 +1,5 @@
 import type { ComponentRegistry } from "@json-render/react-native";
+import { useActions } from "@json-render/react-native";
 import { useCSSVariable } from "uniwind";
 import { CardBusyContext, CardReply } from "./card-actions";
 import { useComposerOwnsHitl } from "@/components/assistant-ui/elements/composer-owns-hitl";
@@ -59,7 +60,7 @@ import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { ChatActionContext } from "@/src/chat/paid-action";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
 import { MailIcon, Volume2Icon } from "@/components/ui/icons";
-import { Pressable, View, ScrollView, StyleSheet } from "react-native";
+import { Pressable, View, ScrollView, StyleSheet, TextInput } from "react-native";
 import { Image as RNImage } from "@/components/ui/image";
 import Svg, {
   Circle,
@@ -1939,12 +1940,25 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   EmailDraft: ({ element }) => {
+    const actions = useActions();
+    const [to, setTo] = useState(asString(element.props.to));
+    const [cc, setCc] = useState(
+      element.props.cc == null ? "" : asString(element.props.cc),
+    );
+    const [bcc, setBcc] = useState(
+      element.props.bcc == null ? "" : asString(element.props.bcc),
+    );
+    const [subject, setSubject] = useState(asString(element.props.subject));
+    const [body, setBody] = useState(asString(element.props.body));
+    const [showSecondaryRecipients, setShowSecondaryRecipients] = useState(
+      Boolean(cc.trim() || bcc.trim()),
+    );
     const draft = {
-      to: asString(element.props.to),
-      cc: element.props.cc == null ? null : asString(element.props.cc),
-      bcc: element.props.bcc == null ? null : asString(element.props.bcc),
-      subject: asString(element.props.subject),
-      body: asString(element.props.body),
+      to: to.trim(),
+      cc: cc.trim() ? cc.trim() : null,
+      bcc: bcc.trim() ? bcc.trim() : null,
+      subject: subject.trim(),
+      body,
       accountId:
         element.props.accountId == null
           ? null
@@ -1953,30 +1967,113 @@ export const chatRegistry: ComponentRegistry = {
         element.props.threadId == null
           ? null
           : asString(element.props.threadId) };
+    const canSubmit =
+      draft.to.length > 0 &&
+      draft.subject.length > 0 &&
+      draft.body.trim().length > 0;
     return (
  <View className="flex-col gap-3">
         <View className="gap-2">
           <View className="flex-row items-center gap-2">
             <Icon as={MailIcon} size={16} className="text-muted-foreground" />
-            <Text variant="secondary" className="min-w-0 flex-1">To: {draft.to}</Text>
+            <Text variant="secondary" className="min-w-0 flex-1">
+              New message
+            </Text>
           </View>
-          {draft.cc ? <Text variant="caption">Cc {draft.cc}</Text> : null}
-          {draft.bcc ? <Text variant="caption">Bcc {draft.bcc}</Text> : null}
-          <Text variant="body" weight="medium">
-            {draft.subject}
-          </Text>
-          <Text variant="detail" selectable>
-            {draft.body}
-          </Text>
+          <View className="gap-1">
+            <Text variant="caption" weight="medium">
+              To
+            </Text>
+            <TextInput
+              value={to}
+              onChangeText={setTo}
+              placeholder="Recipient"
+              className="border-border/60 bg-background text-foreground min-h-10 rounded-lg border px-2.5 py-2"
+            />
+          </View>
+          {showSecondaryRecipients ? (
+            <>
+              <View className="gap-1">
+                <Text variant="caption" weight="medium">
+                  Cc
+                </Text>
+                <TextInput
+                  value={cc}
+                  onChangeText={setCc}
+                  placeholder="Cc recipients"
+                  className="border-border/60 bg-background text-foreground min-h-10 rounded-lg border px-2.5 py-2"
+                />
+              </View>
+              <View className="gap-1">
+                <Text variant="caption" weight="medium">
+                  Bcc
+                </Text>
+                <TextInput
+                  value={bcc}
+                  onChangeText={setBcc}
+                  placeholder="Bcc recipients"
+                  className="border-border/60 bg-background text-foreground min-h-10 rounded-lg border px-2.5 py-2"
+                />
+              </View>
+            </>
+          ) : (
+            <Button
+              label="Add Cc/Bcc"
+              size="sm"
+              variant="ghost"
+              onPress={() => setShowSecondaryRecipients(true)}
+            />
+          )}
+          <View className="gap-1">
+            <Text variant="caption" weight="medium">
+              Subject
+            </Text>
+            <TextInput
+              value={subject}
+              onChangeText={setSubject}
+              placeholder="Subject"
+              className="border-border/60 bg-background text-foreground min-h-10 rounded-lg border px-2.5 py-2"
+            />
+          </View>
+          <View className="gap-1">
+            <Text variant="caption" weight="medium">
+              Message
+            </Text>
+            <TextInput
+              value={body}
+              onChangeText={setBody}
+              placeholder="Write your message"
+              multiline
+              textAlignVertical="top"
+              className="border-border/60 bg-background text-foreground min-h-40 rounded-lg border px-2.5 py-2"
+            />
+          </View>
         </View>
-        <ReplyButtons
-          primary={{
-            label: "Send",
-            message: emailDraftSendMessage(draft) }}
-          secondary={{
-            label: "Save draft",
-            message: emailDraftSaveMessage(draft) }}
-        />
+        <View className="flex-row flex-wrap gap-2">
+          <Button
+            label="Save draft"
+            size="sm"
+            variant="quiet"
+            disabled={!canSubmit}
+            onPress={() =>
+              void actions.execute({
+                action: "reply",
+                params: { message: emailDraftSaveMessage(draft) },
+              })
+            }
+          />
+          <Button
+            label="Send"
+            size="sm"
+            disabled={!canSubmit}
+            onPress={() =>
+              void actions.execute({
+                action: "reply",
+                params: { message: emailDraftSendMessage(draft) },
+              })
+            }
+          />
+        </View>
       </View>
     );
   },

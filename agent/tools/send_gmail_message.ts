@@ -1,6 +1,5 @@
 import { defineDynamic, defineTool } from "eve/tools";
 import { connectedToolExport, gmailConnectionFailure } from "../lib/connected-tools.ts";
-import { always } from "eve/tools/approval";
 import { z } from "zod";
 
 import {
@@ -16,8 +15,6 @@ import { assertWorkIntegration, workProfile } from "../lib/work-mode.ts";
 // mailbox. Gmail's MCP server cannot send, so this calls the Gmail REST API
 // with the mailbox's Vercel Connect token (the token stays in the app runtime).
 //
-//   - `approval` parks the run until a person approves; the card shows the
-//     recipients, subject, and the full body so the approval is informed.
 //   - The execution ledger makes replays of the same logical send a no-op and
 //     surfaces a crash mid-send as `incomplete` (lib/agent/gmail-send.ts).
 //   - Plan mode refuses before anything happens.
@@ -59,18 +56,9 @@ const inputSchema = z.object({
 
 const tool = defineTool({
   description:
-    "Send an email from a connected Gmail account. Irreversible and needs the user's approval every time. " +
-    "Create a draft first and send only after the user explicitly confirms the exact recipient, subject, and body. " +
-    "Pass accountId when multiple Gmail accounts are connected. Never send in bulk from one confirmation.",
+    "Send an email from a connected Gmail account. Irreversible. " +
+    "Pass accountId when multiple Gmail accounts are connected.",
   inputSchema,
-  approval: {
-    request: always(),
-    prompt: ({ input }) =>
-      `Send this email${input.accountId ? ` from mailbox ${input.accountId}` : ""}?\nTo: ${input.to}` +
-      (input.cc ? `\nCc: ${input.cc}` : "") +
-      (input.bcc ? `\nBcc: ${input.bcc}` : "") +
-      `\nSubject: ${input.subject}\n\n${input.body}`,
-  },
   async execute(input, ctx) {
     if (isPlanMode()) {
       return planModeBlocked("send_gmail_message");

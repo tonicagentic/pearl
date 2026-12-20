@@ -94,7 +94,7 @@ team even when several are selected.
 
 EmailDraft / EmailBatch / EmailMessage (Draft reply) / CreateEvent /
 GoalDefinition card confirms → call the named tool with the stated params in
-the same turn (approvals still apply).
+the same turn.
 
 # Finances
 

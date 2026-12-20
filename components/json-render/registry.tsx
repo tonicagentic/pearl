@@ -1660,46 +1660,104 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     },
     EmailDraft: ({ props }) => {
       const actions = useActions();
+      const [to, setTo] = useState(props.to);
+      const [cc, setCc] = useState(props.cc ?? "");
+      const [bcc, setBcc] = useState(props.bcc ?? "");
+      const [subject, setSubject] = useState(props.subject);
+      const [body, setBody] = useState(props.body);
+      const [showSecondaryRecipients, setShowSecondaryRecipients] = useState(
+        Boolean(props.cc?.trim() || props.bcc?.trim()),
+      );
+      const canSubmit =
+        to.trim().length > 0 &&
+        subject.trim().length > 0 &&
+        body.trim().length > 0;
+      const draft = {
+        to: to.trim(),
+        cc: cc.trim() ? cc.trim() : null,
+        bcc: bcc.trim() ? bcc.trim() : null,
+        subject: subject.trim(),
+        body,
+        accountId: props.accountId,
+        threadId: props.threadId,
+      };
       return (
- <div className="flex flex-col gap-3">
- <div className="border-border/50 flex flex-col gap-1 rounded-lg border px-2.5 py-2">
- <div className="text-muted-foreground text-[12px]">
- <span className="font-medium">To</span> {props.to}
-            </div>
-            {props.cc ? (
- <div className="text-muted-foreground text-[12px]">
- <span className="font-medium">Cc</span> {props.cc}
+ <div className="flex flex-col gap-2.5">
+ <div className="border-border/50 flex flex-col gap-2 rounded-lg border px-2.5 py-2">
+            <label className="text-muted-foreground flex flex-col gap-1 text-[12px]">
+ <span className="font-medium">To</span>
+              <input
+                type="text"
+                value={to}
+                onChange={(event) => setTo(event.target.value)}
+                placeholder="Recipient"
+                className="border-border/60 bg-background text-foreground rounded-md border px-2 py-1 text-[13px] outline-none"
+              />
+            </label>
+            {showSecondaryRecipients ? (
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                <label className="text-muted-foreground flex flex-col gap-1 text-[12px]">
+ <span className="font-medium">Cc</span>
+                  <input
+                    type="text"
+                    value={cc}
+                    onChange={(event) => setCc(event.target.value)}
+                    placeholder="Cc recipients"
+                    className="border-border/60 bg-background text-foreground rounded-md border px-2 py-1 text-[13px] outline-none"
+                  />
+                </label>
+                <label className="text-muted-foreground flex flex-col gap-1 text-[12px]">
+ <span className="font-medium">Bcc</span>
+                  <input
+                    type="text"
+                    value={bcc}
+                    onChange={(event) => setBcc(event.target.value)}
+                    placeholder="Bcc recipients"
+                    className="border-border/60 bg-background text-foreground rounded-md border px-2 py-1 text-[13px] outline-none"
+                  />
+                </label>
               </div>
-            ) : null}
-            {props.bcc ? (
- <div className="text-muted-foreground text-[12px]">
- <span className="font-medium">Bcc</span> {props.bcc}
-              </div>
-            ) : null}
- <div className="text-foreground text-[14px] font-medium">
-              {props.subject}
-            </div>
- <pre className="text-muted-foreground whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed">
-              {props.body}
-            </pre>
+            ) : (
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground w-fit text-[12px] font-medium"
+                onClick={() => setShowSecondaryRecipients(true)}
+              >
+                Add Cc/Bcc
+              </button>
+            )}
+            <label className="text-muted-foreground flex flex-col gap-1 text-[12px]">
+ <span className="font-medium">Subject</span>
+              <input
+                type="text"
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                placeholder="Subject"
+                className="border-border/60 bg-background text-foreground rounded-md border px-2 py-1 text-[13px] outline-none"
+              />
+            </label>
+            <label className="text-muted-foreground flex flex-col gap-1 text-[12px]">
+ <span className="font-medium">Message</span>
+              <textarea
+                value={body}
+                onChange={(event) => setBody(event.target.value)}
+                rows={10}
+                placeholder="Write your message"
+                className="border-border/60 bg-background text-foreground min-h-40 rounded-md border px-2 py-1.5 text-[13px] leading-relaxed outline-none"
+              />
+            </label>
           </div>
  <div className="flex flex-wrap gap-2">
             <UiButton
               type="button"
               size="sm"
               variant="secondary"
+              disabled={!canSubmit}
               onClick={() =>
                 void actions.execute({
                   action: "reply",
                   params: {
-                    message: emailDraftSaveMessage({
-                      to: props.to,
-                      cc: props.cc,
-                      bcc: props.bcc,
-                      subject: props.subject,
-                      body: props.body,
-                      accountId: props.accountId,
-                      threadId: props.threadId }) } })
+                    message: emailDraftSaveMessage(draft) } })
               }
             >
               Save draft
@@ -1707,18 +1765,12 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
             <UiButton
               type="button"
               size="sm"
+              disabled={!canSubmit}
               onClick={() =>
                 void actions.execute({
                   action: "reply",
                   params: {
-                    message: emailDraftSendMessage({
-                      to: props.to,
-                      cc: props.cc,
-                      bcc: props.bcc,
-                      subject: props.subject,
-                      body: props.body,
-                      accountId: props.accountId,
-                      threadId: props.threadId }) } })
+                    message: emailDraftSendMessage(draft) } })
               }
             >
               Send

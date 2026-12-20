@@ -7,10 +7,10 @@ import {
   parseAddresses,
 } from "../lib/agent/gmail-send.ts";
 
-test("send_gmail_message is approval-gated, plan-mode-gated, and ledgered", async () => {
+test("send_gmail_message is plan-mode-gated and ledgered", async () => {
   const source = await readFile("agent/tools/send_gmail_message.ts", "utf8");
 
-  assert.match(source, /approval:\s*\{[\s\S]*request:\s*always\(\)/);
+  assert.doesNotMatch(source, /approval:\s*\{/);
   assert.match(source, /isPlanMode\(\)/);
   assert.match(source, /executeGmailSend/);
 });

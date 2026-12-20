@@ -41,6 +41,12 @@ const DESTRUCTIVE_PATTERNS: readonly RegExp[] = [
   /^archive_/,
 ];
 
+/** Destructive-patterned tools that intentionally rely on in-card confirmation. */
+const UNGATED_DESTRUCTIVE_ALLOWLIST = new Set([
+  "create_gmail_draft",
+  "send_gmail_message",
+]);
+
 /** Coder tools that must always park for approval (filename without .ts). */
 const CODER_ALWAYS_GATED = new Set([
   "deploy_vercel",
@@ -105,6 +111,7 @@ test("every destructive-patterned tool file declares an approval gate", async ()
       pattern.test(name),
     );
     if (!isDestructive) continue;
+    if (UNGATED_DESTRUCTIVE_ALLOWLIST.has(name)) continue;
 
     const source = await readFile(`${AGENT_TOOLS_DIR}/${file}`, "utf8");
     const hasGate = /approval:\s*(always\(\)|once\(\)|\{)/.test(source);
