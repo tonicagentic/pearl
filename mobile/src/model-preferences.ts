@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 const MODEL_KEY = "pearl.default_model.v1";
 const IMAGE_MODEL_KEY = "pearl.image_model.v1";
 const VECTOR_MODEL_KEY = "pearl.vector_model.v1";
+const THINKING_LEVEL_KEY = "pearl.thinking_level.v1";
 
 export async function loadSavedModelSelection(): Promise<string | null> {
   if (Platform.OS === "web") {
@@ -25,6 +26,30 @@ export function saveModelSelection(key: string): Promise<void> {
     await SecureStore.setItemAsync(MODEL_KEY, key);
   });
   lastWrite = write;
+  return write;
+}
+
+export async function loadSavedThinkingLevel(): Promise<string | null> {
+  if (Platform.OS === "web") {
+    return typeof window === "undefined"
+      ? null
+      : window.localStorage.getItem(THINKING_LEVEL_KEY);
+  }
+  return SecureStore.getItemAsync(THINKING_LEVEL_KEY);
+}
+
+let lastThinkingWrite = Promise.resolve();
+export function saveThinkingLevel(level: string): Promise<void> {
+  const write = lastThinkingWrite.catch(() => {}).then(async () => {
+    if (Platform.OS === "web") {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(THINKING_LEVEL_KEY, level);
+      }
+      return;
+    }
+    await SecureStore.setItemAsync(THINKING_LEVEL_KEY, level);
+  });
+  lastThinkingWrite = write;
   return write;
 }
 

@@ -11,7 +11,7 @@ import { isJobListItem, isAssistantFooterVisible } from "../src/chat/chat-presen
 import { historyPendingImport, overlayHistory } from "../src/message-projection";
 import { applyAttachmentHolds, visibleMessages } from "../src/send-feedback";
 import {
-  DEFAULT_MODEL_KEY, getModelSelection, modelClientContext, restoreModelSelection, setModelSelection,
+  DEFAULT_MODEL_KEY, getModelSelection, getThinkingLevel, modelClientContext, restoreModelSelection, restoreThinkingLevel, setModelSelection, setThinkingLevel,
 } from "../src/model-selection";
 
 function writer() {
@@ -201,4 +201,18 @@ it("omits the unpicked default and forwards saved Sol, Auto and explicit Sol", a
   expect(modelClientContext().eveModelSelection).toBe("auto");
   await setModelSelection(DEFAULT_MODEL_KEY);
   expect(modelClientContext().eveModelSelection).toBe(DEFAULT_MODEL_KEY);
+});
+
+it("forwards an explicit thinking level and omits it on Auto", async () => {
+  expect(getThinkingLevel()).toBeUndefined();
+  expect(modelClientContext()).not.toHaveProperty("eveThinkingLevel");
+  await setThinkingLevel("high");
+  expect(modelClientContext().eveThinkingLevel).toBe("high");
+  await setThinkingLevel(undefined);
+  expect(modelClientContext()).not.toHaveProperty("eveThinkingLevel");
+  await restoreThinkingLevel(async () => "low");
+  expect(getThinkingLevel()).toBe("low");
+  await restoreThinkingLevel(async () => "extreme");
+  expect(getThinkingLevel()).toBe("low");
+  await setThinkingLevel(undefined);
 });

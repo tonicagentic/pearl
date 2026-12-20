@@ -34,9 +34,14 @@ import {
   COMPOSER_MODELS,
   DEFAULT_MODEL_KEY,
   getModelSelection,
+  getThinkingLevel,
   setModelSelection,
+  setThinkingLevel,
   subscribeModelSelection,
+  subscribeThinkingLevel,
+  THINKING_LEVELS,
   type ComposerModel,
+  type ThinkingLevel,
 } from "@/src/model-selection";
 import { usePearlForeground } from "@/src/navigation-theme";
 
@@ -95,6 +100,14 @@ export function ComposerModelPicker({
     COMPOSER_MODELS.find((model) => model.key === selectedKey) ??
     COMPOSER_MODELS[0];
   const isPinned = selectedModel.key !== DEFAULT_MODEL_KEY;
+  const thinkingLevel = useSyncExternalStore(
+    subscribeThinkingLevel,
+    getThinkingLevel,
+    getThinkingLevel,
+  );
+  const thinkingLabel = thinkingLevel
+    ? THINKING_LEVELS.find((level) => level.key === thinkingLevel)?.label
+    : undefined;
 
   const orderedModels = useMemo(() => orderModelsByFamily(COMPOSER_MODELS), []);
 
@@ -137,13 +150,29 @@ export function ComposerModelPicker({
     [closeMenu],
   );
 
+  const selectThinkingLevel = useCallback(
+    (level: ThinkingLevel | undefined) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
+        () => {},
+      );
+      void setThinkingLevel(level).catch(() =>
+        Alert.alert(
+          "Could not save thinking level",
+          "Try selecting it again.",
+        ),
+      );
+      closeMenu();
+    },
+    [closeMenu],
+  );
+
   const isIos = Platform.OS === "ios";
   const Trigger = isIos ? GesturePressable : Pressable;
 
   return (
     <>
       <Trigger
-        accessibilityLabel={`${modePrefix}Model: ${selectedModel.label}`}
+        accessibilityLabel={`${modePrefix}Model: ${selectedModel.label}${thinkingLabel ? `, thinking ${thinkingLabel}` : ""}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: menuOpen, disabled }}
         disabled={disabled}
@@ -172,12 +201,8 @@ export function ComposerModelPicker({
           style={isIos ? undefined : { includeFontPadding: false }}
         >
           {modePrefix}{selectedModel.label}
+          {thinkingLabel ? ` · ${thinkingLabel}` : ""}
         </Text>
-        <Icon
-          as={ChevronDownIcon}
-          size={12}
-          className={isPinned ? "text-foreground/70" : "text-muted-foreground"}
-        />
       </Trigger>
 
       <BottomSheetModal
@@ -240,6 +265,43 @@ export function ComposerModelPicker({
               ))}
             </View>
           ) : null}
+          <View className="mb-2">
+            <Text
+              variant="caption"
+              tone="muted"
+              weight="medium"
+              className="px-5 pt-1 pb-1 tracking-wide uppercase"
+            >
+              Thinking level
+            </Text>
+            <Pressable
+              accessibilityRole="radio"
+              accessibilityLabel="Thinking level: Auto"
+              accessibilityState={{ checked: thinkingLevel === undefined }}
+              className="min-h-12 flex-row items-center justify-between px-5 active:bg-foreground/5"
+              onPress={() => selectThinkingLevel(undefined)}
+            >
+              <Text variant="body">Auto</Text>
+              {thinkingLevel === undefined && (
+                <Icon as={CheckIcon} className="text-foreground size-5" />
+              )}
+            </Pressable>
+            {THINKING_LEVELS.map((level) => (
+              <Pressable
+                key={level.key}
+                accessibilityRole="radio"
+                accessibilityLabel={`Thinking level: ${level.label}`}
+                accessibilityState={{ checked: thinkingLevel === level.key }}
+                className="min-h-12 flex-row items-center justify-between px-5 active:bg-foreground/5"
+                onPress={() => selectThinkingLevel(level.key)}
+              >
+                <Text variant="body">{level.label}</Text>
+                {thinkingLevel === level.key && (
+                  <Icon as={CheckIcon} className="text-foreground size-5" />
+                )}
+              </Pressable>
+            ))}
+          </View>
           <View>
             {orderedModels.map((model) => (
               <ModelOption

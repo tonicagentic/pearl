@@ -71,6 +71,38 @@ export function resolveClientModelKey(
 
 export const MODEL_SELECTION_MARKER = "eveModelSelection";
 
+/** Client-pinned thinking level (reasoning effort) marker. */
+export const THINKING_LEVEL_MARKER = "eveThinkingLevel";
+
+const CLIENT_THINKING_LEVELS: readonly ClientModelReasoning[] = [
+  "low",
+  "medium",
+  "high",
+];
+
+/**
+ * Newest allowlisted thinking level from clientContext, or undefined when
+ * absent/unknown (Pearl then chooses the effort per turn).
+ */
+export function readClientThinkingLevel(
+  messages: readonly ScannedMessage[],
+): ClientModelReasoning | undefined {
+  const markerPattern = new RegExp(
+    `"${THINKING_LEVEL_MARKER}"\\s*:\\s*"([^"]+)"`,
+  );
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!isClientContextMessage(message)) continue;
+    const text = messageText(message.content);
+    if (!text) continue;
+    const match = text.match(markerPattern);
+    if (!match) continue;
+    const level = match[1] as ClientModelReasoning;
+    if (CLIENT_THINKING_LEVELS.includes(level)) return level;
+  }
+  return undefined;
+}
+
 // Image generation models for generate_image. Separate allowlist from chat
 // models so a client cannot select an image id as the reply model (or the
 // reverse). Only models expected to honor the ZDR / no-training gateway
@@ -189,7 +221,11 @@ export function readClientModelPreference(
     const key = match[1];
     if (key === AUTO_MODEL_KEY) return undefined;
     const resolved = resolveClientModelKey(key);
-    if (resolved) return resolved;
+    if (resolved) {
+      // An explicit client thinking level wins over the per-model default.
+      const thinking = readClientThinkingLevel(messages);
+      return thinking ? { ...resolved, reasoning: thinking } : resolved;
+    }
   }
   return undefined;
 }

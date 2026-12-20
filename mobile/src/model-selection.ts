@@ -286,10 +286,78 @@ export function subscribeVectorModelSelection(
   };
 }
 
+/**
+ * Thinking level: an optional client-pinned reasoning effort. Unset means
+ * Pearl chooses per turn (Auto). Sent as eveThinkingLevel clientContext; the
+ * agent allowlists low / medium / high (agent/model-selection.ts).
+ */
+export type ThinkingLevel = "low" | "medium" | "high";
+
+export const THINKING_LEVELS: readonly {
+  key: ThinkingLevel;
+  label: string;
+}[] = [
+  { key: "low", label: "Low" },
+  { key: "medium", label: "Medium" },
+  { key: "high", label: "High" },
+];
+
+let selectedThinkingLevel: ThinkingLevel | undefined;
+let thinkingLevelRevision = 0;
+let saveThinkingLevelPref: ((level: string) => Promise<void>) | undefined;
+const thinkingLevelListeners = new Set<() => void>();
+
+export function configureThinkingLevelPersistence(
+  save: (level: string) => Promise<void>,
+): void {
+  saveThinkingLevelPref = save;
+}
+
+export async function restoreThinkingLevel(
+  load: () => Promise<string | null>,
+): Promise<void> {
+  const revision = thinkingLevelRevision;
+  const saved = await load();
+  if (revision !== thinkingLevelRevision || !saved) return;
+  if (!THINKING_LEVELS.some((level) => level.key === saved)) return;
+  const level = saved as ThinkingLevel;
+  if (selectedThinkingLevel === level) return;
+  selectedThinkingLevel = level;
+  for (const listener of thinkingLevelListeners) listener();
+}
+
+export function getThinkingLevel(): ThinkingLevel | undefined {
+  return selectedThinkingLevel;
+}
+
+export function setThinkingLevel(
+  level: ThinkingLevel | undefined,
+): Promise<void> {
+  thinkingLevelRevision++;
+  // Persist "auto" for the cleared state so a restore cannot revive a level.
+  const persisted = level ?? "auto";
+  if (level === selectedThinkingLevel) {
+    return saveThinkingLevelPref?.(persisted) ?? Promise.resolve();
+  }
+  selectedThinkingLevel = level;
+  for (const listener of thinkingLevelListeners) listener();
+  return saveThinkingLevelPref?.(persisted) ?? Promise.resolve();
+}
+
+export function subscribeThinkingLevel(listener: () => void): () => void {
+  thinkingLevelListeners.add(listener);
+  return () => {
+    thinkingLevelListeners.delete(listener);
+  };
+}
+
 /** Ephemeral clientContext markers for chat + image + vector model pickers. */
 export function modelClientContext(): Record<string, string> {
   return {
     ...(selectedKey ? { eveModelSelection: selectedKey } : {}),
+    ...(selectedThinkingLevel
+      ? { eveThinkingLevel: selectedThinkingLevel }
+      : {}),
     eveImageModelSelection: getImageModelSelection(),
     eveVectorModelSelection: getVectorModelSelection(),
   };

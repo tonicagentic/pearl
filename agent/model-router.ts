@@ -21,6 +21,7 @@ import {
   DEFAULT_MODEL_REASONING,
   isExplicitAutoSelection,
   readClientModelPreference,
+  readClientThinkingLevel,
   type ClientModelReasoning,
   type ScannedMessageLike,
 } from "./model-selection.ts";
@@ -251,7 +252,11 @@ export function pearlRouteForStep(messages: ScannedMessageLike) {
     lane,
     selection: isExplicitAutoSelection(messages)
       ? null
-      : pinnedSelection(DEFAULT_MODEL, simple ? "low" : DEFAULT_MODEL_REASONING),
+      : pinnedSelection(
+          DEFAULT_MODEL,
+          readClientThinkingLevel(messages) ??
+            (simple ? "low" : DEFAULT_MODEL_REASONING),
+        ),
   };
 }
 

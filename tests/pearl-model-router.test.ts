@@ -37,6 +37,7 @@ import {
   AUTO_MODEL_KEY,
   CLIENT_MODEL_KEYS,
   MODEL_SELECTION_MARKER,
+  THINKING_LEVEL_MARKER,
   readClientModelSelection,
 } from "../agent/model-selection.ts";
 
@@ -494,6 +495,47 @@ describe("resolvePinnedModelForStep", () => {
       assert.equal(route.selection?.reasoning, reasoning);
       assert.equal(route.lane, null);
     }
+  });
+
+  it("honors an explicit client thinking level over model defaults", () => {
+    clearOverride();
+    const ctx = (context: Record<string, string>) => ({
+      role: "user",
+      kind: "context.instruction",
+      content: `Client context:\n${JSON.stringify(context)}`,
+    });
+    const simple = { role: "user", content: "2 + 2" };
+    // Pinned model: the level replaces the per-model default effort.
+    assert.equal(
+      pearlRouteForStep([
+        ctx({ [MODEL_SELECTION_MARKER]: "gpt-6.2-sol", [THINKING_LEVEL_MARKER]: "high" }),
+        simple,
+      ]).selection?.reasoning,
+      "high",
+    );
+    // No pin: the level beats the simple-turn low-effort heuristic.
+    assert.equal(
+      resolvePinnedModelForStep([
+        ctx({ [THINKING_LEVEL_MARKER]: "high" }),
+        simple,
+      ]).reasoning,
+      "high",
+    );
+    // Unknown levels are ignored; ordinary prose quoting the marker is too.
+    assert.equal(
+      resolvePinnedModelForStep([
+        ctx({ [THINKING_LEVEL_MARKER]: "extreme" }),
+        simple,
+      ]).reasoning,
+      "low",
+    );
+    assert.equal(
+      resolvePinnedModelForStep([
+        { role: "user", content: `{"${THINKING_LEVEL_MARKER}":"high"}` },
+        simple,
+      ]).reasoning,
+      "low",
+    );
   });
 
   it("doesn't confuse memory, context or an attachment-only input for older text", () => {

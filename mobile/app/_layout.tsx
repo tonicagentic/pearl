@@ -21,17 +21,21 @@ import { ChatsProvider } from "@/src/chat-context";
 import {
   configureImageModelSelectionPersistence,
   configureModelSelectionPersistence,
+  configureThinkingLevelPersistence,
   configureVectorModelSelectionPersistence,
   restoreImageModelSelection,
   restoreModelSelection,
+  restoreThinkingLevel,
   restoreVectorModelSelection,
 } from "@/src/model-selection";
 import {
   loadSavedImageModelSelection,
   loadSavedModelSelection,
+  loadSavedThinkingLevel,
   loadSavedVectorModelSelection,
   saveImageModelSelection,
   saveModelSelection,
+  saveThinkingLevel,
   saveVectorModelSelection,
 } from "@/src/model-preferences";
 import {
@@ -114,9 +118,11 @@ function AuthenticatedLayout() {
     Platform.OS === "ios" ? undefined : { backgroundColor };
   useEffect(() => {
     configureModelSelectionPersistence(saveModelSelection);
+    configureThinkingLevelPersistence(saveThinkingLevel);
     configureImageModelSelectionPersistence(saveImageModelSelection);
     configureVectorModelSelectionPersistence(saveVectorModelSelection);
     void restoreModelSelection(loadSavedModelSelection).catch(() => {});
+    void restoreThinkingLevel(loadSavedThinkingLevel).catch(() => {});
     void restoreImageModelSelection(loadSavedImageModelSelection).catch(
       () => {},
     );
