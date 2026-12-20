@@ -25,7 +25,10 @@ jest.mock("uniwind", () => ({
   useCSSVariable: () => "#111111",
   withUniwind: (component: unknown) => component,
 }));
-jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn() },
+  usePathname: () => "/chat",
+}));
 jest.mock("@/src/mailboxes-client", () => ({ authorizeMailbox: jest.fn() }));
 jest.mock("@/src/connections-client", () => ({ authorizeConnection: jest.fn() }));
 
@@ -53,6 +56,7 @@ it("opens Gmail once per tap, then only sends a trusted follow-up on Continue", 
   getBlock.mockReturnValue(null);
   await fireEvent.press(connect);
   expect(authorizeMailbox).toHaveBeenCalledTimes(1);
+  expect(authorizeMailbox).toHaveBeenCalledWith(undefined, "/chat");
   expect(openURL).toHaveBeenCalledWith(url);
   expect(mockAppend).not.toHaveBeenCalled();
   const resume = screen.getByRole("button", { name: /continue/i });
@@ -87,7 +91,7 @@ it("validates authorization links before handing them to the OS", async () => {
   jest.mocked(authorizeConnection).mockResolvedValue({ url: "http://example.test/" });
   await render(<ConnectionCards />);
   await fireEvent.press(screen.getByRole("button", { name: "Connect GitHub" }));
-  expect(authorizeConnection).toHaveBeenCalledWith("github");
+  expect(authorizeConnection).toHaveBeenCalledWith("github", "/chat");
   expect(openURL).not.toHaveBeenCalled();
   expect(screen.getByRole("alert")).toBeTruthy();
 });

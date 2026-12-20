@@ -39,6 +39,7 @@ export async function listMailboxes(): Promise<MailboxClientSummary[]> {
 
 export async function authorizeMailbox(
   mailboxId?: string,
+  returnPath?: string,
 ): Promise<{ mailboxId: string; url: string; userCode?: string }> {
   const response = await fetch(`${AGENT_URL}/api/mailboxes/authorize`, {
     method: "POST",
@@ -46,6 +47,7 @@ export async function authorizeMailbox(
     body: JSON.stringify({
       deviceCode: true,
       returnToApp: true,
+      ...(returnPath ? { returnPath } : {}),
       ...(mailboxId ? { mailboxId } : {}),
     }),
   });

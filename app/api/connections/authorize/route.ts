@@ -12,6 +12,20 @@ import { getSetupStatus } from "@/lib/setup";
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
 
+function safeReturnPath(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const candidate = input.trim();
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) return null;
+  if (/[\\\r\n]/.test(candidate)) return null;
+  try {
+    const parsed = new URL(candidate, "https://pearl.local");
+    if (parsed.origin !== "https://pearl.local") return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Explicit per-user OAuth start. Connect owns encrypted grants and the OAuth
  * callback; neither this route nor the clients store provider credentials. */
 export async function POST(request: Request) {
@@ -41,6 +55,7 @@ export async function POST(request: Request) {
     id?: unknown;
     deviceCode?: unknown;
     returnToApp?: unknown;
+    returnPath?: unknown;
   } | null;
   if (!isConnectionId(body?.id)) {
     return NextResponse.json(
@@ -65,9 +80,16 @@ export async function POST(request: Request) {
     // Fail before prompting if the connector is not attached in this environment.
     await getConnectorMetadata(config.connector);
     const returnToApp = body.returnToApp === true || body.deviceCode === true;
+    const returnPath = safeReturnPath(body.returnPath);
     const callbackUrl = returnToApp
-      ? `${origin}/connections/mobile-return?id=${encodeURIComponent(body.id)}`
-      : `${origin}/settings/connections/return`;
+      ? `${origin}/connections/mobile-return?${new URLSearchParams({
+        id: body.id,
+        ...(returnPath ? { returnPath } : {}),
+      }).toString()}`
+      : `${origin}/settings/connections/return?${new URLSearchParams({
+        connected: body.id,
+        ...(returnPath ? { returnPath } : {}),
+      }).toString()}`;
     const challenge = await startAuthorization(
       config.connector,
       {

@@ -130,11 +130,17 @@ export async function checkConnection(
 
 export async function authorizeConnection(
   id: ConnectionId,
+  returnPath?: string,
 ): Promise<{ url: string; userCode?: string }> {
   const response = await fetch(`${AGENT_URL}/api/connections/authorize`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ id, deviceCode: true, returnToApp: true }),
+    body: JSON.stringify({
+      id,
+      deviceCode: true,
+      returnToApp: true,
+      ...(returnPath ? { returnPath } : {}),
+    }),
   });
   if (!response.ok) {
     await parseError(response, "Could not start authorization");

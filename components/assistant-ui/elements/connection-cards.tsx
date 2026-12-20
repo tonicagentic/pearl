@@ -1,7 +1,7 @@
 "use client";
 
 import { useAui, useAuiState } from "@assistant-ui/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   connectionPromptsForParts,
@@ -24,6 +24,28 @@ function ConnectionCard({ prompt }: { prompt: QuickConnectionPrompt }) {
   const [opening, setOpening] = useState(false);
   const [opened, setOpened] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [autoResumed, setAutoResumed] = useState(false);
+
+  useEffect(() => {
+    if (autoResumed || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (
+      url.searchParams.get("oauthResume") !== "1" ||
+      url.searchParams.get("oauthConnected") !== prompt.provider
+    ) {
+      return;
+    }
+    if (aui.thread.getState().isRunning) return;
+    setAutoResumed(true);
+    aui.thread.append(prompt.resumePrompt);
+    url.searchParams.delete("oauthResume");
+    url.searchParams.delete("oauthConnected");
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [aui, autoResumed, prompt.provider, prompt.resumePrompt]);
 
   async function connect() {
     if (!prompt.authorizeEndpoint || opening) return;
@@ -36,11 +58,15 @@ function ConnectionCard({ prompt }: { prompt: QuickConnectionPrompt }) {
     tab.opener = null;
     setOpening(true);
     setError(null);
+    const returnPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     try {
       const response = await fetch(prompt.authorizeEndpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(prompt.connectionId ? { id: prompt.connectionId } : {}),
+        body: JSON.stringify({
+          ...(prompt.connectionId ? { id: prompt.connectionId } : {}),
+          returnPath,
+        }),
       });
       if (!response.ok) throw new Error();
       const url = new URL((await response.json()).url);

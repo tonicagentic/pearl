@@ -16,6 +16,20 @@ import { getSetupStatus } from "@/lib/setup";
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
 
+function safeReturnPath(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const candidate = input.trim();
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) return null;
+  if (/[\\\r\n]/.test(candidate)) return null;
+  try {
+    const parsed = new URL(candidate, "https://pearl.local");
+    if (parsed.origin !== "https://pearl.local") return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Start Gmail OAuth for a mailbox.
  *
@@ -52,6 +66,7 @@ export async function POST(request: Request) {
     mailboxId?: unknown;
     deviceCode?: unknown;
     returnToApp?: unknown;
+    returnPath?: unknown;
   } | null;
 
   const config = connectionConfiguration("gmail");
@@ -108,9 +123,16 @@ export async function POST(request: Request) {
     }
 
     const returnToApp = body?.returnToApp === true || body?.deviceCode === true;
+    const returnPath = safeReturnPath(body?.returnPath);
     const callbackUrl = returnToApp
-      ? `${origin}/connections/mobile-return?id=gmail`
-      : `${origin}/settings/connections/return`;
+      ? `${origin}/connections/mobile-return?${new URLSearchParams({
+        id: "gmail",
+        ...(returnPath ? { returnPath } : {}),
+      }).toString()}`
+      : `${origin}/settings/connections/return?${new URLSearchParams({
+        connected: "gmail",
+        ...(returnPath ? { returnPath } : {}),
+      }).toString()}`;
     const challenge = await startAuthorization(
       config.connector,
       {

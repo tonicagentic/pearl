@@ -19,6 +19,15 @@ describe("redirectSystemPath", () => {
     ).toBe("/settings/plugins/github");
   });
 
+  it("restores the exact route on cold launch when returnPath is provided", () => {
+    expect(
+      redirectSystemPath({
+        path: "https://pearl.diy/connections/mobile-return?id=gmail&returnPath=%2Fchat",
+        initial: true,
+      }),
+    ).toBe("/chat");
+  });
+
   it("falls back to Connections index when mobile OAuth return id is missing or unsafe", () => {
     expect(
       redirectSystemPath({
@@ -32,6 +41,12 @@ describe("redirectSystemPath", () => {
         initial: true,
       }),
     ).toBe("/settings/plugins");
+    expect(
+      redirectSystemPath({
+        path: "https://pearl.diy/connections/mobile-return?id=github&returnPath=//evil",
+        initial: true,
+      }),
+    ).toBe("/settings/plugins/github");
   });
 
   it("preserves normal deep links untouched", () => {

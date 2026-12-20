@@ -191,6 +191,24 @@ export function extractConnectionPromptFromToolOutput(
     ];
   }
 
+  // `list_mail_accounts` may report mailbox rows even when none are connected.
+  // In that case, still show the inline Gmail Connect card.
+  if (rec.status === "ok" && Array.isArray(rec.mailboxes)) {
+    const hasConnectedMailbox = rec.mailboxes.some((item) => (
+      item &&
+      typeof item === "object" &&
+      (item as Record<string, unknown>).status === "connected"
+    ));
+    const hasReconnectableMailbox = rec.mailboxes.some((item) => (
+      item &&
+      typeof item === "object" &&
+      (item as Record<string, unknown>).status === "not-connected"
+    ));
+    if (!hasConnectedMailbox && hasReconnectableMailbox) {
+      return CONNECTION_PROMPTS.gmail;
+    }
+  }
+
   return null;
 }
 

@@ -1,8 +1,8 @@
 import { useAui, useAuiState } from "@assistant-ui/react-native";
 import { openURL } from "expo-linking";
-import { router } from "expo-router";
-import { useContext, useRef, useState } from "react";
-import { View } from "react-native";
+import { router, usePathname } from "expo-router";
+import { useContext, useEffect, useRef, useState } from "react";
+import { AppState, Platform, View } from "react-native";
 import { validatedHttpsUrl } from "@/components/settings/plugins/plugin-helpers";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -35,12 +35,34 @@ const settings = {
 
 function ConnectionCard({ prompt }: { prompt: QuickConnectionPrompt }) {
   const aui = useAui();
+  const path = usePathname();
   const gate = useContext(ChatActionContext);
   const waiting = useComposerOwnsHitl();
   const [opening, setOpening] = useState(false);
   const [code, setCode] = useState<string>();
   const [error, setError] = useState(false);
   const lastPress = useRef(0);
+  const waitingForReturn = useRef(false);
+  const pendingResumePrompt = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return undefined;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active" || !waitingForReturn.current) return;
+      waitingForReturn.current = false;
+      const resumePrompt = pendingResumePrompt.current;
+      pendingResumePrompt.current = null;
+      if (
+        !resumePrompt ||
+        gate?.getBlock() ||
+        aui.thread.getState().isRunning
+      ) {
+        return;
+      }
+      aui.thread.append(resumePrompt);
+    });
+    return () => subscription.remove();
+  }, [aui, gate]);
 
   async function connect() {
     const { provider } = prompt;
@@ -53,15 +75,19 @@ function ConnectionCard({ prompt }: { prompt: QuickConnectionPrompt }) {
     setOpening(true);
     setError(false);
     setCode(undefined);
+    waitingForReturn.current = true;
+    pendingResumePrompt.current = prompt.resumePrompt;
     try {
       const result = provider === "gmail"
-        ? await authorizeMailbox()
-        : await authorizeConnection(provider);
+        ? await authorizeMailbox(undefined, path)
+        : await authorizeConnection(provider, path);
       const url = validatedHttpsUrl(result.url);
       if (!url) throw new Error();
       setCode(result.userCode);
       await openURL(url);
     } catch {
+      waitingForReturn.current = false;
+      pendingResumePrompt.current = null;
       setCode(undefined);
       setError(true);
     } finally {

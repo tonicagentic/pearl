@@ -5,7 +5,23 @@ import { useSearchParams } from "next/navigation";
 
 const SAFE_CONNECTION_ID = /^[a-z0-9-]+$/;
 
-function resolveMobileReturnUrl(rawId: string | null): string {
+function safeReturnPath(rawPath: string | null): string | null {
+  if (!rawPath) return null;
+  const candidate = rawPath.trim();
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) return null;
+  if (/[\\\r\n]/.test(candidate)) return null;
+  try {
+    const parsed = new URL(candidate, "https://pearl.local");
+    if (parsed.origin !== "https://pearl.local") return null;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function resolveMobileReturnUrl(rawId: string | null, rawPath: string | null): string {
+  const returnPath = safeReturnPath(rawPath);
+  if (returnPath) return `pearl://${returnPath}`;
   const id = rawId?.trim() ?? "";
   if (id && SAFE_CONNECTION_ID.test(id)) {
     return `pearl:///settings/plugins/${encodeURIComponent(id)}`;
@@ -15,7 +31,10 @@ function resolveMobileReturnUrl(rawId: string | null): string {
 
 export function MobileReturnClient() {
   const searchParams = useSearchParams();
-  const deepLink = resolveMobileReturnUrl(searchParams.get("id"));
+  const deepLink = resolveMobileReturnUrl(
+    searchParams.get("id"),
+    searchParams.get("returnPath"),
+  );
 
   useEffect(() => {
     window.location.replace(deepLink);

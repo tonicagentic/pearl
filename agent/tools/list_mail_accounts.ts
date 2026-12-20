@@ -19,8 +19,24 @@ const tool = defineTool({
       listMailboxSummaries(principal.principalId),
       listMailRules(principal.principalId),
     ]);
-    if (rows.every((row) => row.status === "not-connected")) {
-      return { ...buildNotConnectedToolResult("gmail"), mailboxes: [] };
+    const hasConnectedMailbox = rows.some((row) => row.status === "connected");
+    const hasReconnectableMailbox = rows.some(
+      (row) => row.status === "not-connected",
+    );
+    if (!hasConnectedMailbox && (rows.length === 0 || hasReconnectableMailbox)) {
+      return {
+        ...buildNotConnectedToolResult("gmail"),
+        mailboxes: rows.map(
+          ({ id, emailLabel, nickname, status, canModify, detail }) => ({
+            accountId: id,
+            email: emailLabel,
+            nickname,
+            status,
+            canModify,
+            detail,
+          }),
+        ),
+      };
     }
     return {
       status: "ok",

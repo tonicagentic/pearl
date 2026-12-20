@@ -100,7 +100,21 @@ test("chat cards use one local prompt per provider, only from settled tool resul
     { ...part, result: { ...result, provider: "unknown" } },
     part, part,
     { ...part, result: { connect: { provider: "finances" } } },
-  ]), [getQuickConnectionPrompt("drive"), getQuickConnectionPrompt("finances")]);
+    {
+      ...part,
+      result: {
+        status: "ok",
+        mailboxes: [
+          { accountId: "box-1", status: "not-connected" },
+          { accountId: "box-2", status: "unknown" },
+        ],
+      },
+    },
+  ]), [
+    getQuickConnectionPrompt("drive"),
+    getQuickConnectionPrompt("finances"),
+    getQuickConnectionPrompt("gmail"),
+  ]);
 });
 
 test("GitHub and Vercel grants are resolved afresh on resume, not taken from user input", async () => {
