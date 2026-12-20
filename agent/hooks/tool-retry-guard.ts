@@ -27,15 +27,71 @@ type ToolRetryState = {
   readonly completedByKey: Record<string, number>;
 };
 
-const toolRetryState = defineState<ToolRetryState>(
-  "pearl.tool-retry-guard",
-  () => ({
+function emptyToolRetryState(): ToolRetryState {
+  return {
     pendingByCallId: {},
     failedByKey: {},
     seenByKey: {},
     completedByKey: {},
-  }),
+  };
+}
+
+const toolRetryState = defineState<ToolRetryState>(
+  "pearl.tool-retry-guard",
+  emptyToolRetryState,
 );
+
+function asRecord<T>(value: unknown): Record<string, T> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return value as Record<string, T>;
+}
+
+/** Older sessions persist this slot without later fields such as completedByKey. */
+export function normalizeToolRetryState(current: unknown): ToolRetryState {
+  const record =
+    current && typeof current === "object" && !Array.isArray(current)
+      ? (current as Record<string, unknown>)
+      : {};
+  return {
+    pendingByCallId: asRecord<PendingCall>(record.pendingByCallId),
+    failedByKey: asRecord<FailedCall>(record.failedByKey),
+    seenByKey: asRecord<number>(record.seenByKey),
+    completedByKey: asRecord<number>(record.completedByKey),
+  };
+}
+
+export function pruneToolRetryStateForTurn(
+  current: unknown,
+  keepTurn: string,
+): ToolRetryState {
+  const state = normalizeToolRetryState(current);
+  return {
+    pendingByCallId: Object.fromEntries(
+      Object.entries(state.pendingByCallId).filter(
+        ([, pending]) => pending?.turnId === keepTurn,
+      ),
+    ),
+    failedByKey: Object.fromEntries(
+      Object.entries(state.failedByKey).filter(([key]) =>
+        key.startsWith(`${keepTurn}::`),
+      ),
+    ),
+    seenByKey: Object.fromEntries(
+      Object.entries(state.seenByKey).filter(([key]) =>
+        key.startsWith(`${keepTurn}::`),
+      ),
+    ),
+    completedByKey: Object.fromEntries(
+      Object.entries(state.completedByKey).filter(([key]) =>
+        key.startsWith(`${keepTurn}::`),
+      ),
+    ),
+  };
+}
+
+function readToolRetryState(): ToolRetryState {
+  return normalizeToolRetryState(toolRetryState.get());
+}
 
 function failedKey(
   turnId: string | null,
@@ -73,28 +129,9 @@ export default defineHook({
   events: {
     async "turn.started"(event) {
       const keepTurn = event.data.turnId;
-      toolRetryState.update((current) => ({
-        pendingByCallId: Object.fromEntries(
-          Object.entries(current.pendingByCallId).filter(
-            ([, pending]) => pending.turnId === keepTurn,
-          ),
-        ),
-        failedByKey: Object.fromEntries(
-          Object.entries(current.failedByKey).filter(([key]) =>
-            key.startsWith(`${keepTurn}::`),
-          ),
-        ),
-        seenByKey: Object.fromEntries(
-          Object.entries(current.seenByKey).filter(([key]) =>
-            key.startsWith(`${keepTurn}::`),
-          ),
-        ),
-        completedByKey: Object.fromEntries(
-          Object.entries(current.completedByKey).filter(([key]) =>
-            key.startsWith(`${keepTurn}::`),
-          ),
-        ),
-      }));
+      toolRetryState.update((current) =>
+        pruneToolRetryStateForTurn(current, keepTurn),
+      );
     },
 
     async "call.requested"(event, ctx) {
@@ -120,7 +157,7 @@ export default defineHook({
       const turnId = asString(event.scope?.turnId) ?? null;
       const inputSignature = toolInputSignature(event.data.input);
       const key = failedKey(turnId, toolName, inputSignature);
-      const state = toolRetryState.get();
+      const state = readToolRetryState();
       const prior = state.failedByKey[key];
 
       // Repeated discovery calls with the same query add cost without adding
@@ -162,23 +199,26 @@ export default defineHook({
         }
       }
 
-      toolRetryState.update((current) => ({
-        ...current,
-        pendingByCallId: {
-          ...current.pendingByCallId,
-          [callId]: { turnId, toolName, inputSignature },
-        },
-        seenByKey: {
-          ...current.seenByKey,
-          [key]: (current.seenByKey[key] ?? 0) + 1,
-        },
-      }));
+      toolRetryState.update((current) => {
+        const next = normalizeToolRetryState(current);
+        return {
+          ...next,
+          pendingByCallId: {
+            ...next.pendingByCallId,
+            [callId]: { turnId, toolName, inputSignature },
+          },
+          seenByKey: {
+            ...next.seenByKey,
+            [key]: (next.seenByKey[key] ?? 0) + 1,
+          },
+        };
+      });
     },
 
     async "call.settled"(event) {
       const callId = asString(event.data.callId);
       if (!callId) return;
-      const state = toolRetryState.get();
+      const state = readToolRetryState();
       const pending = state.pendingByCallId[callId];
       if (!pending) return;
 
