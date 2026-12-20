@@ -29,6 +29,16 @@ export type GmailThreadSummary = {
   readonly messages?: readonly GmailMessageSummary[];
 };
 
+export type GmailLabelSummary = {
+  readonly id: string;
+  readonly name: string;
+  readonly type?: string;
+  readonly messagesTotal?: number;
+  readonly messagesUnread?: number;
+  readonly threadsTotal?: number;
+  readonly threadsUnread?: number;
+};
+
 function headerMap(
   headers: readonly GmailHeader[] | undefined,
 ): Record<string, string> {
@@ -241,20 +251,37 @@ export async function getGmailMessage(
 }
 
 export async function listGmailLabels(token: string): Promise<
-  readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly type?: string;
-  }[]
+  readonly GmailLabelSummary[]
 > {
   const data = await gmailFetch<{
-    labels?: { id: string; name: string; type?: string }[];
+    labels?: GmailLabelSummary[];
   }>(token, "users/me/labels");
   return (data.labels ?? []).map((label) => ({
     id: label.id,
     name: label.name,
     type: label.type,
+    messagesTotal: label.messagesTotal,
+    messagesUnread: label.messagesUnread,
+    threadsTotal: label.threadsTotal,
+    threadsUnread: label.threadsUnread,
   }));
+}
+
+export async function getGmailMailboxStats(token: string): Promise<{
+  readonly mailboxUnreadMessages: number | null;
+  readonly mailboxUnreadThreads: number | null;
+  readonly inboxUnreadMessages: number | null;
+  readonly inboxUnreadThreads: number | null;
+}> {
+  const labels = await listGmailLabels(token);
+  const inbox = labels.find((label) => label.id === "INBOX" || label.name === "INBOX");
+  const unread = labels.find((label) => label.id === "UNREAD" || label.name === "UNREAD");
+  return {
+    mailboxUnreadMessages: unread?.messagesTotal ?? unread?.messagesUnread ?? null,
+    mailboxUnreadThreads: unread?.threadsTotal ?? unread?.threadsUnread ?? null,
+    inboxUnreadMessages: inbox?.messagesUnread ?? null,
+    inboxUnreadThreads: inbox?.threadsUnread ?? null,
+  };
 }
 
 export async function listGmailDrafts(

@@ -36,7 +36,7 @@ Local assistant tools you can use directly:
   - get_weather (current weather for a city)
 - Finances (read-only Pearl Finances via Plaid): list_finance_accounts, get_spend_summary, search_finance_transactions
 - Memories: list_memories, add_memory, update_memory, remove_memory
-- Mail (Gmail): list_mail_accounts, search_gmail_threads, get_gmail_thread, get_gmail_message, list_gmail_labels, list_gmail_drafts, create_gmail_draft (never sends email)
+- Mail (Gmail): list_mail_accounts, get_gmail_mailbox_stats, search_gmail_threads, get_gmail_thread, get_gmail_message, list_gmail_labels, list_gmail_drafts, create_gmail_draft (never sends email)
 - Google Drive (read-only): list_drive_files, read_drive_file
 - Calendar: list_calendars, list_calendar_events, get_calendar_event, create_calendar_event (Google Calendar); list_apple_calendar_events, create_apple_calendar_event (iPhone Apple Calendar)
 - Apple Reminders & Contacts: list_apple_reminders, create_apple_reminder, complete_apple_reminder, search_apple_contacts

@@ -174,7 +174,14 @@ export type QuickFixtureState = {
   readonly mailConnected?: boolean;
   readonly mailAccounts?: readonly QuickFixtureAccount[];
   readonly mailThreads?: readonly QuickFixtureEmailThread[];
-  readonly mailLabels?: readonly { readonly id: string; readonly name: string }[];
+  readonly mailLabels?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly messagesTotal?: number;
+    readonly messagesUnread?: number;
+    readonly threadsTotal?: number;
+    readonly threadsUnread?: number;
+  }[];
   readonly mailDrafts?: readonly {
     readonly id: string;
     readonly to: string;
@@ -1113,6 +1120,25 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
         };
       }
       return { status: "ok" as const, accounts };
+    },
+
+    get_gmail_mailbox_stats: async () => {
+      const err = checkInjectedError("get_gmail_mailbox_stats") ?? mailDisconnected();
+      if (err) return err;
+      const labels = state.mailLabels ?? [];
+      const inbox = labels.find((label) => label.id === "INBOX" || label.name === "INBOX");
+      const unread = labels.find((label) => label.id === "UNREAD" || label.name === "UNREAD");
+      return {
+        status: "ok" as const,
+        accountId: state.mailAccounts?.[0]?.id ?? "mb-1",
+        email: state.mailAccounts?.[0]?.emailLabel ?? "alex@example.com",
+        stats: {
+          mailboxUnreadMessages: unread?.messagesTotal ?? unread?.messagesUnread ?? null,
+          mailboxUnreadThreads: unread?.threadsTotal ?? unread?.threadsUnread ?? null,
+          inboxUnreadMessages: inbox?.messagesUnread ?? null,
+          inboxUnreadThreads: inbox?.threadsUnread ?? null,
+        },
+      };
     },
 
     search_gmail_threads: async (input) => {

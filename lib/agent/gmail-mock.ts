@@ -165,6 +165,54 @@ function requireStore(): GmailMockInbox {
   return store;
 }
 
+function labelRows(inbox: GmailMockInbox): Array<{
+  readonly id: string;
+  readonly name: string;
+  readonly type?: string;
+  readonly messagesTotal: number;
+  readonly messagesUnread: number;
+  readonly threadsTotal: number;
+  readonly threadsUnread: number;
+}> {
+  const messageTotals = new Map<string, number>();
+  const messageUnread = new Map<string, number>();
+  const threadTotals = new Map<string, number>();
+  const threadUnread = new Map<string, number>();
+
+  for (const thread of inbox.threads) {
+    const labelsInThread = new Set<string>();
+    const unreadLabelsInThread = new Set<string>();
+    for (const message of thread.messages) {
+      const labels = message.labelIds ?? [];
+      const isUnread = labels.includes("UNREAD");
+      for (const label of labels) {
+        messageTotals.set(label, (messageTotals.get(label) ?? 0) + 1);
+        labelsInThread.add(label);
+        if (isUnread) {
+          messageUnread.set(label, (messageUnread.get(label) ?? 0) + 1);
+          unreadLabelsInThread.add(label);
+        }
+      }
+    }
+    for (const label of labelsInThread) {
+      threadTotals.set(label, (threadTotals.get(label) ?? 0) + 1);
+    }
+    for (const label of unreadLabelsInThread) {
+      threadUnread.set(label, (threadUnread.get(label) ?? 0) + 1);
+    }
+  }
+
+  return inbox.labels.map((label) => ({
+    id: label.id,
+    name: label.name,
+    type: label.type,
+    messagesTotal: messageTotals.get(label.id) ?? 0,
+    messagesUnread: messageUnread.get(label.id) ?? 0,
+    threadsTotal: threadTotals.get(label.id) ?? 0,
+    threadsUnread: threadUnread.get(label.id) ?? 0,
+  }));
+}
+
 function headersFor(message: GmailMockMessage): { name: string; value: string }[] {
   const headers: { name: string; value: string }[] = [];
   if (message.from) headers.push({ name: "From", value: message.from });
@@ -278,7 +326,7 @@ export function mockGmailRequest(
   }
 
   if (pathname === "users/me/labels") {
-    return { labels: inbox.labels };
+    return { labels: labelRows(inbox) };
   }
 
   if (pathname === "users/me/threads" && method === "GET") {

@@ -12,6 +12,7 @@ process.env.GMAIL_MOCK = "1";
 
 const {
   createGmailDraft,
+  getGmailMailboxStats,
   getGmailMessage,
   getGmailProfileEmail,
   getGmailThread,
@@ -55,6 +56,13 @@ test("search finds the Acme invoice by query", async () => {
   const hit = result.threads.find((thread) => thread.id === "thread_invoice_4821");
   assert.ok(hit);
   assert.match(hit.messages?.[0]?.subject ?? "", /Invoice #4821/);
+});
+
+test("mailbox stats return unread message and thread counts", async () => {
+  const stats = await getGmailMailboxStats(GMAIL_MOCK_TOKEN);
+  assert.equal(typeof stats.mailboxUnreadMessages, "number");
+  assert.equal(typeof stats.mailboxUnreadThreads, "number");
+  assert.ok((stats.mailboxUnreadMessages ?? 0) >= (stats.mailboxUnreadThreads ?? 0));
 });
 
 test("get thread returns body text for reply-worthy mail", async () => {

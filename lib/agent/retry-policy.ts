@@ -162,6 +162,18 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "Gmail API search/read, no mutating side effect.",
   ),
+  scan_gmail_mailbox: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Paginated Gmail API thread reads only; resumable via nextPageToken.",
+  ),
+  get_gmail_mailbox_stats: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "Gmail labels counters read, no mutating side effect.",
+  ),
   get_gmail_message: policy(
     true,
     ["network", "timeout"],

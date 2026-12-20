@@ -617,7 +617,7 @@ exposed in product UI or agent tools for now.
 Gmail does **not** use Google's MCP server. Pearl calls `gmail.googleapis.com`
 with Connect-issued user tokens:
 
-- Pearl root lookup: `search_gmail_threads`, `get_gmail_thread`,
+- Pearl root lookup: `get_gmail_mailbox_stats`, `search_gmail_threads`, `get_gmail_thread`,
   `get_gmail_message`, `list_mail_accounts`
 - Pearl compose (EmailDraft cards): `create_gmail_draft` (approval every
   call), `send_gmail_message` (approval + execution ledger)

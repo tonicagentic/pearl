@@ -30,6 +30,7 @@ import {
 } from "@/lib/agent/drive-api";
 import {
   createGmailDraft,
+  getGmailMailboxStats,
   getGmailMessage,
   getGmailThread,
   listGmailDrafts,
@@ -144,6 +145,7 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   propose_job_handoff: "Preparing Job proposal",
   start_eve_session: "Starting full Job session",
   list_mail_accounts: "Checking your mailboxes",
+  get_gmail_mailbox_stats: "Checking unread counts",
   search_gmail_threads: "Checking your mail",
   get_gmail_thread: "Reading a thread",
   get_gmail_message: "Reading a message",
@@ -333,10 +335,39 @@ export function createLocalChatTools(input: {
       },
     }),
 
+    get_gmail_mailbox_stats: tool({
+      description:
+        "Read Gmail mailbox counters for unread messages and unread threads. " +
+        "Use this for exact unread counts.",
+      inputSchema: z.object({
+        accountId: z.string().nullish(),
+      }),
+      execute: async (input) => {
+        const auth = await resolveMailboxToken(userId, input.accountId);
+        if (!auth.ok) return buildNotConnectedToolResult("gmail", auth.error);
+        try {
+          const stats = await getGmailMailboxStats(auth.token);
+          return {
+            status: "ok" as const,
+            accountId: auth.accountId,
+            email: auth.emailLabel,
+            stats,
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error ? cause.message : "Mailbox stats failed.",
+          };
+        }
+      },
+    }),
+
     search_gmail_threads: tool({
       description:
         "Search Gmail threads with Gmail query syntax (is:unread, from:…). " +
-        "Returns metadata and snippets — use get_gmail_thread for bodies.",
+        "Returns metadata and snippets — use get_gmail_thread for bodies. " +
+        "resultSizeEstimate reflects matching threads, not message totals.",
       inputSchema: z.object({
         accountId: z.string().nullish(),
         query: z.string().nullish(),
