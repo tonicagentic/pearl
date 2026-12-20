@@ -328,7 +328,16 @@ export function ScreenChrome({
             paints its own LiquidGlassShell disc (see MorphingDrawerLeadingButton).
           */}
           <Stack.Toolbar.View hidesSharedBackground>
-            <MorphingDrawerLeadingButton variant="bare" />
+            {/*
+              Custom-view toolbar items sit ~4pt further in than native
+              Toolbar.Button items (20pt vs 16pt edge inset, measured on
+              device). Shift left so the disc's edge spacing mirrors the
+              native trailing button's.
+            */}
+            <MorphingDrawerLeadingButton
+              variant="bare"
+              style={{ marginLeft: -4 }}
+            />
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       ) : null}

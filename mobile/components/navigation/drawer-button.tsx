@@ -39,6 +39,21 @@ const MORPH_SPRING = {
   mass: 0.85,
 } as const;
 
+// Native iOS toolbar (Stack.Toolbar.Button) press feel: the liquid-glass
+// disc grows on touch-down and springs back with a slight overshoot on
+// release — it never dims. Custom toolbar-view buttons must fake this.
+const PRESS_IN_SPRING = {
+  damping: 20,
+  stiffness: 420,
+  mass: 0.7,
+} as const;
+const PRESS_OUT_SPRING = {
+  damping: 13,
+  stiffness: 320,
+  mass: 0.7,
+} as const;
+const PRESS_GROW = 1.12;
+
 // Native toolbar buttons need an image source. These masks use DrawerMenu[24].
 export const DRAWER_TOOLBAR_ICON: ImageSourcePropType = require("../../assets/drawer-menu.png");
 
@@ -120,6 +135,7 @@ export function MorphingDrawerLeadingButton({
   const lineColor = usePearlForeground();
   const backgroundColor = usePearlCardBackground();
   const motion = useMotion();
+  const pressed = useSharedValue(0);
   const samplesOpen = useSyncExternalStore(
     subscribeSuggestionDeckChrome,
     getSuggestionDeckExpanded,
@@ -156,6 +172,28 @@ export function MorphingDrawerLeadingButton({
       },
     ],
   }));
+
+  // Match the native toolbar button on the trailing side: grow the
+  // glass disc on press-in, spring back (slight overshoot) on release.
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: interpolate(
+          pressed.value,
+          [0, 1],
+          [1, PRESS_GROW],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+  }));
+
+  const onPressIn = () => {
+    if (motion) pressed.set(withSpring(1, PRESS_IN_SPRING));
+  };
+  const onPressOut = () => {
+    if (motion) pressed.set(withSpring(0, PRESS_OUT_SPRING));
+  };
 
   const onPress = () => {
     if (samplesOpen) {
@@ -204,10 +242,12 @@ export function MorphingDrawerLeadingButton({
         accessibilityLabel={label}
         hitSlop={8}
         onPress={onPress}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
         testID={samplesOpen ? "suggestion-close" : undefined}
-        style={({ pressed }) => [styles.hit, pressed ? styles.pressed : null, style]}
+        style={[styles.hit, style]}
       >
-        {glassDisc}
+        <Animated.View style={pressStyle}>{glassDisc}</Animated.View>
       </Pressable>
     );
   }
@@ -218,10 +258,12 @@ export function MorphingDrawerLeadingButton({
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       testID={samplesOpen ? "suggestion-close" : undefined}
       style={[drawerButtonShellStyle(variant, backgroundColor), style]}
     >
-      {glyphs}
+      <Animated.View style={pressStyle}>{glyphs}</Animated.View>
     </Pressable>
   );
 }
@@ -230,9 +272,6 @@ const styles = StyleSheet.create({
   hit: {
     width: DRAWER_BUTTON_SIZE,
     height: DRAWER_BUTTON_SIZE,
-  },
-  pressed: {
-    opacity: 0.85,
   },
   glassDisc: {
     width: DRAWER_BUTTON_SIZE,
