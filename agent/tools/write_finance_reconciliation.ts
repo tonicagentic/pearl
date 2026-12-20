@@ -109,6 +109,7 @@ const tools = {
         for (const item of input.items) {
           try {
             const categoryId = await resolveCategoryId(item);
+            const reconcile = item.reviewed == null ? undefined : item.reviewed;
             await patchTransaction(item.transactionId, {
               ...(categoryId !== undefined ? { categoryId } : {}),
               ...(item.type !== undefined ? { type: item.type ?? undefined } : {}),
@@ -118,7 +119,7 @@ const tools = {
               ...(item.counterpartyAccountId !== undefined
                 ? { counterpartyAccountId: item.counterpartyAccountId ?? null }
                 : {}),
-              ...(item.reviewed !== undefined ? { reconcile: item.reviewed } : {}),
+              ...(reconcile !== undefined ? { reconcile } : {}),
             });
             outcomes.push({
               transactionId: item.transactionId,
@@ -126,7 +127,7 @@ const tools = {
               changes: {
                 ...(categoryId !== undefined ? { categoryId } : {}),
                 ...(item.type !== undefined ? { type: item.type ?? undefined } : {}),
-                ...(item.reviewed !== undefined ? { reviewed: item.reviewed } : {}),
+                ...(reconcile !== undefined ? { reviewed: reconcile } : {}),
               },
             });
           } catch (error) {
