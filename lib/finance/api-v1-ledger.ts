@@ -16,7 +16,6 @@ import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prisma } from "@/lib/finance/prisma";
 import { setTransactionsReconciled } from "@/lib/finance/reconcile-clear";
 import { categoryMonthActuals } from "@/lib/finance/reports";
-import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
 import {
   encodeCursor,
   getRegisterFilterOptions,
@@ -25,6 +24,12 @@ import {
 } from "@/lib/finance/transactions";
 import { buildTransactionsPayload } from "@/lib/finance/api-v1";
 import { buildPlaidFeedsFreshness } from "@/lib/finance/plaid-freshness";
+import { seedBusinessDefaultsForEntity } from "@/lib/business/hubs";
+
+async function revalidateFinanceSpendLazy(userId: string, dates?: Date[]) {
+  const { revalidateFinanceSpend } = await import("@/lib/finance/spend-cache");
+  revalidateFinanceSpend(userId, dates);
+}
 
 function slugify(name: string) {
   return name
@@ -213,7 +218,7 @@ export async function createManualTransaction(input: CreateTransactionInput) {
     });
   }
 
-  revalidateFinanceSpend(getUserId(), [date]);
+  await revalidateFinanceSpendLazy(getUserId(), [date]);
 
   return { id: txn.id };
 }
@@ -418,7 +423,7 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     Boolean(nextType) ||
     counterpartyAccountId !== undefined
   ) {
-    revalidateFinanceSpend(getUserId(), [updated.date]);
+    await revalidateFinanceSpendLazy(getUserId(), [updated.date]);
   }
 
   if (counterpartyAccountId) {
@@ -656,7 +661,7 @@ export async function patchCategoryRecord(id: string, input: PatchCategoryInput)
   if (input.isArchived !== undefined) data.isArchived = input.isArchived;
 
   await prisma.category.update({ where: { id }, data });
-  revalidateFinanceSpend(getUserId());
+  await revalidateFinanceSpendLazy(getUserId());
   return { id };
 }
 
@@ -714,7 +719,7 @@ export async function patchCategoryGroupRecord(
     throw new Error("Nothing to update");
   }
   await prisma.categoryGroup.update({ where: { id }, data });
-  revalidateFinanceSpend(getUserId());
+  await revalidateFinanceSpendLazy(getUserId());
   return { id };
 }
 
@@ -796,6 +801,8 @@ export async function createEntityRecord(input: CreateEntityInput) {
       },
     });
   }
+
+  await seedBusinessDefaultsForEntity(entity.id, null);
 
   return entity;
 }
