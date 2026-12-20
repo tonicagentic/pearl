@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { assertChatMessageLength } from "@/lib/chat/limits";
+import { getChatRateLimitConfig } from "@/lib/chat/rate-limit-config";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
-
-const SEND_LIMIT = 25;
-const SEND_WINDOW_SECONDS = 60 * 60;
 
 /** Mobile/web REST parity for prepareSend rate limits (Bearer-safe). */
 export async function POST(request: Request) {
@@ -30,11 +28,12 @@ export async function POST(request: Request) {
     if (message) {
       assertChatMessageLength(message);
     }
+    const limits = getChatRateLimitConfig();
     await enforceRateLimit({
       key: viewer.id,
-      limit: SEND_LIMIT,
+      limit: limits.send.limit,
       prefix: "chat:send",
-      windowSeconds: SEND_WINDOW_SECONDS,
+      windowSeconds: limits.send.windowSeconds,
     });
     return NextResponse.json({ allowed: true as const });
   } catch (error) {

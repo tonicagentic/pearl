@@ -680,6 +680,20 @@ re-send a turn whose delivery is uncertain.
 
 After changing env vars, storage products, or Connect connectors, redeploy so production uses the newest project configuration.
 
+### Chat rate limits (optional)
+
+Chat send/create throttles are configurable via env vars. Defaults stay
+`25` requests per `3600` seconds.
+
+```bash
+CHAT_SEND_LIMIT_PER_WINDOW=100
+CHAT_SEND_WINDOW_SECONDS=3600
+CHAT_CREATE_LIMIT_PER_WINDOW=100
+CHAT_CREATE_WINDOW_SECONDS=3600
+```
+
+If create values are unset, they inherit send values.
+
 ## Troubleshooting
 
 If chat is disabled and says setup is required, check the tooltip. Missing migrations will show as `database migrations`. Run:

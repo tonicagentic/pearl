@@ -1,14 +1,12 @@
 import { NextResponse } from "next/server";
 import { assertChatMessageLength } from "@/lib/chat/limits";
+import { getChatRateLimitConfig } from "@/lib/chat/rate-limit-config";
 import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { createChat, InvalidChatDestination, listChatsPageByUser } from "@/lib/db/queries";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { isWorkMode } from "@/lib/work-mode";
-
-const SEND_LIMIT = 25;
-const SEND_WINDOW_SECONDS = 60 * 60;
 
 export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
@@ -64,6 +62,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     readonly pendingUserMessage?: string;
     readonly projectId?: string | null;
+    readonly businessEntityId?: string | null;
     readonly goalId?: string | null;
     readonly builtinSpecialistKey?: string | null;
     readonly workMode?: unknown;
@@ -95,15 +94,17 @@ export async function POST(request: Request) {
     if (body.workMode !== undefined && !isWorkMode(body.workMode)) {
       return NextResponse.json({ error: "Invalid work mode." }, { status: 400 });
     }
+    const limits = getChatRateLimitConfig();
     await enforceRateLimit({
       key: viewer.id,
-      limit: SEND_LIMIT,
+      limit: limits.create.limit,
       prefix: "chat:create",
-      windowSeconds: SEND_WINDOW_SECONDS,
+      windowSeconds: limits.create.windowSeconds,
     });
     const created = await createChat(viewer.id, {
       pendingUserMessage: body.pendingUserMessage,
       projectId: body.projectId,
+      businessEntityId: body.businessEntityId,
       goalId: body.goalId,
       builtinSpecialistKey: specialistKey,
       workMode: body.workMode,

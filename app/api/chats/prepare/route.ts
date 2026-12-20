@@ -1,4 +1,5 @@
 import { prepareChat, prepareChatInput } from "@/lib/db/prepare-chat";
+import { getChatRateLimitConfig } from "@/lib/chat/rate-limit-config";
 import { enforceRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -15,11 +16,22 @@ export async function POST(request: Request) {
   const parsed = prepareChatInput.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Invalid message or chat." }, { status: 400 });
   const input = parsed.data;
+  const limits = getChatRateLimitConfig();
   try {
-    const limit = { key: viewer.id, limit: 25, windowSeconds: 3600, requestId: input.requestId };
+    const base = { key: viewer.id, requestId: input.requestId };
     await Promise.all([
-      enforceRateLimit({ ...limit, prefix: "chat:send" }),
-      !input.chatId && enforceRateLimit({ ...limit, prefix: "chat:create" }),
+      enforceRateLimit({
+        ...base,
+        limit: limits.send.limit,
+        windowSeconds: limits.send.windowSeconds,
+        prefix: "chat:send",
+      }),
+      !input.chatId && enforceRateLimit({
+        ...base,
+        limit: limits.create.limit,
+        windowSeconds: limits.create.windowSeconds,
+        prefix: "chat:create",
+      }),
     ]);
   } catch (error) {
     if (!(error instanceof RateLimitError)) throw error;

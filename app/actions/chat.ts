@@ -23,14 +23,12 @@ import {
   maybeUpgradeChatTitle,
 } from "@/lib/chat/generate-title";
 import { assertChatMessageLength } from "@/lib/chat/limits";
+import { getChatRateLimitConfig } from "@/lib/chat/rate-limit-config";
 import { isBuiltinSpecialistSlug } from "@/lib/builtin-specialists/catalog";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { exportDiagnosticsForSettledTurns } from "@/lib/diagnostics/trace-export";
-
-const SEND_LIMIT = 25;
-const SEND_WINDOW_SECONDS = 60 * 60;
 
 function flushPresenceAfterResponse(chatId: string) {
   after(async () => {
@@ -46,6 +44,7 @@ function flushPresenceAfterResponse(chatId: string) {
 export async function createChatAction(input?: {
   readonly pendingUserMessage?: string;
   readonly projectId?: string | null;
+  readonly businessEntityId?: string | null;
   readonly builtinSpecialistKey?: string | null;
 }) {
   const viewer = await requireViewer();
@@ -58,17 +57,19 @@ export async function createChatAction(input?: {
   if (specialistKey && !isBuiltinSpecialistSlug(specialistKey)) {
     throw new Error("Unknown builtin specialist.");
   }
+  const limits = getChatRateLimitConfig();
 
   await enforceRateLimit({
     key: viewer.id,
-    limit: SEND_LIMIT,
+    limit: limits.create.limit,
     prefix: "chat:create",
-    windowSeconds: SEND_WINDOW_SECONDS,
+    windowSeconds: limits.create.windowSeconds,
   });
 
   return createChat(viewer.id, {
     pendingUserMessage: input?.pendingUserMessage,
     projectId: input?.projectId,
+    businessEntityId: input?.businessEntityId,
     builtinSpecialistKey: specialistKey,
   });
 }
@@ -81,6 +82,7 @@ export async function startBuiltinSpecialistChatAction(slug: string) {
 
 export async function checkSendLimitAction(input?: { readonly message?: string }) {
   const viewer = await requireViewer();
+  const limits = getChatRateLimitConfig();
 
   try {
     if (input?.message) {
@@ -89,9 +91,9 @@ export async function checkSendLimitAction(input?: { readonly message?: string }
 
     await enforceRateLimit({
       key: viewer.id,
-      limit: SEND_LIMIT,
+      limit: limits.send.limit,
       prefix: "chat:send",
-      windowSeconds: SEND_WINDOW_SECONDS,
+      windowSeconds: limits.send.windowSeconds,
     });
 
     return { allowed: true as const };
