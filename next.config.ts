@@ -38,7 +38,14 @@ const nextConfig: NextConfig = {
     },
   },
   // Native addons / packages that Turbopack cannot bundle.
-  serverExternalPackages: ["@firecrawl/pdf-inspector"],
+  serverExternalPackages: [
+    "@firecrawl/pdf-inspector",
+    "@firecrawl/pdf-inspector-linux-x64-gnu",
+    "@firecrawl/pdf-inspector-linux-x64-musl",
+    "@firecrawl/pdf-inspector-linux-arm64-gnu",
+    "@firecrawl/pdf-inspector-linux-arm64-musl",
+    "@firecrawl/pdf-inspector-darwin-arm64",
+  ],
   turbopack: {
     root: process.cwd(),
   },

@@ -1,11 +1,12 @@
-import {
-  classifyPdfAsync,
-  extractPagesMarkdownAsync,
-} from "@firecrawl/pdf-inspector";
-
 // PDF attachment parsing, isolated from the route so it is unit-testable
-// with plain `node --test` (this module only imports the pdf-inspector
-// native package and node built-ins — no path aliases).
+// with plain `node --test` (this module only loads the pdf-inspector
+// native package and node built-ins — no path aliases). The native
+// binding is imported on first parse so Next.js can collect route config
+// without requiring the platform optional dependency at build time.
+
+async function loadPdfInspector() {
+  return import("@firecrawl/pdf-inspector");
+}
 
 export const EXTRACTED_TEXT_LIMIT = 50_000;
 
@@ -47,6 +48,7 @@ export async function parsePdfAttachment(bytes: Buffer): Promise<PdfParseResult>
   let pagesNeedingOcr: readonly number[];
 
   try {
+    const { classifyPdfAsync } = await loadPdfInspector();
     const classified = await classifyPdfAsync(bytes);
     pdfType = String(classified.pdfType);
     pageCount = classified.pageCount;
@@ -73,6 +75,7 @@ export async function parsePdfAttachment(bytes: Buffer): Promise<PdfParseResult>
   let perPage: Array<{ page: number; markdown: string }>;
 
   try {
+    const { extractPagesMarkdownAsync } = await loadPdfInspector();
     const extracted = await extractPagesMarkdownAsync(bytes);
     perPage = extracted.pages.map((page) => ({
       page: page.page + 1,

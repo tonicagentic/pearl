@@ -53,6 +53,7 @@
     "@assistant-ui/react": "^0.15.33",
     "@assistant-ui/react-markdown": "^0.14.25",
     "@firecrawl/pdf-inspector": "^1.20.0",
+    "@firecrawl/pdf-inspector-linux-x64-gnu": "1.20.0",
     "@json-render/core": "^0.22.0",
     "@json-render/react": "^0.22.0",
     "@neondatabase/serverless": "1.1.0",
