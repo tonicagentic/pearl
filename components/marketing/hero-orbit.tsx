@@ -24,15 +24,15 @@ const CARD_SHELL =
 
 function MemoryFace() {
   const rows = [
-    { source: "Goal", detail: "Grow recurring client work" },
-    { source: "Preference", detail: "Be direct; show the tradeoffs" },
-    { source: "Project", detail: "Northline launch is Thursday" },
+    { source: "Follow-up", detail: "Harbor Co. invoice" },
+    { source: "Waiting on", detail: "Thursday shoot confirm" },
+    { source: "Deadline", detail: "Q2 estimated tax · Apr 15" },
   ] as const;
 
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
       <p className="text-[10px] tracking-wide text-muted-foreground">
-        Memory you control
+        What needs you this week
       </p>
       <ul className="mt-2 flex flex-col gap-1.5">
         {rows.map((row) => (
@@ -56,7 +56,7 @@ function MailFace() {
         <p className="text-[10px] font-medium text-foreground">3 need a reply</p>
       </div>
       <p className="mt-2 text-[11px] leading-snug text-foreground">
-        Draft ready for the Harbor invoice question.
+        Northline confirmed Thursday’s shoot.
       </p>
       <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[10px] font-medium text-foreground">
         Review before sending
@@ -72,13 +72,13 @@ function JobFace() {
         <div className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
           <PearlIcon className="size-2.5 text-foreground" />
         </div>
-        <p className="text-[11px] font-medium text-foreground">Coder job</p>
+        <p className="text-[11px] font-medium text-foreground">Reminder</p>
       </div>
       <p className="mt-2 text-[11px] leading-snug text-foreground">
-        Draft pull request is ready. Shipping waits for you.
+        Follow up Friday if the shot list is still missing.
       </p>
       <p className="mt-2 inline-flex rounded-md bg-muted px-2 py-1 text-[10px] font-medium text-foreground">
-        Pearl needs you
+        Heads-up sent
       </p>
     </div>
   );
@@ -88,10 +88,10 @@ function WorkspaceFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
       <p className="text-xs font-medium leading-snug text-foreground">
-        Northline brand refresh
+        Due this week
       </p>
       <ul className="mt-2 flex flex-col gap-1.5">
-        {["Task · Logo options due Thu", "Wiki · Client handoff"].map((item) => (
+        {["Decision before Thursday’s shoot", "Harbor follow-up"].map((item) => (
           <li
             className="rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-[11px] leading-snug text-foreground"
             key={item}
@@ -104,25 +104,18 @@ function WorkspaceFace() {
   );
 }
 
-function DeployFace() {
+function ScheduleFace() {
   return (
     <div className={cn(CARD_SHELL, "p-3")}>
       <p className="text-[10px] tracking-wide text-muted-foreground">
-        Build and run
+        Thursday
       </p>
       <p className="mt-1 text-xs font-medium text-foreground">
-        PR #48 · landing rewrite
+        Northline location scout
       </p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {["Vercel preview", "Expo build", "Sentry"].map((item) => (
-          <span
-            className="rounded-md bg-muted px-2 py-1 text-[10px] text-foreground"
-            key={item}
-          >
-            {item}
-          </span>
-        ))}
-      </div>
+      <p className="mt-2 text-[10px] text-muted-foreground">
+        2:00–4:00 PM · confirmed
+      </p>
     </div>
   );
 }
@@ -148,7 +141,7 @@ function FinancesFace() {
         </div>
       </div>
       <p className="mt-2 border-t border-border pt-2 text-[10px] text-muted-foreground">
-        Estimated tax · $2,105
+        Q2 estimated tax due Apr 15
       </p>
     </div>
   );
@@ -157,7 +150,7 @@ function FinancesFace() {
 const ORBIT_CARDS: readonly OrbitCardDef[] = [
   {
     id: "memory",
-    label: "Knows your work",
+    label: "What needs you",
     face: <MemoryFace />,
     left: "1%",
     top: "12%",
@@ -177,7 +170,7 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
   },
   {
     id: "job",
-    label: "Job",
+    label: "Heads-up",
     face: <JobFace />,
     left: "82%",
     top: "48%",
@@ -206,9 +199,9 @@ const ORBIT_CARDS: readonly OrbitCardDef[] = [
     mobile: false,
   },
   {
-    id: "deploy",
-    label: "Build and run",
-    face: <DeployFace />,
+    id: "schedule",
+    label: "Calendar",
+    face: <ScheduleFace />,
     left: "6%",
     top: "76%",
     width: 176,

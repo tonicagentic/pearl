@@ -24,6 +24,11 @@ import { MarketingContainer } from "@/components/marketing/section";
 import { marketingType } from "@/components/marketing/type";
 import { cn } from "@/lib/utils";
 
+const SCROLL_INTRO_TITLE = "Client work and business life, in one place";
+const SCROLL_INTRO_BODY =
+  "Pearl helps you see what needs attention, nudge you when something changes, and keep business deadlines next to client work—not scattered across apps.";
+const SCROLL_CLOSING_LINE = "Ask once. Pearl keeps the thread.";
+
 type SceneCard = {
   readonly id: MarketingChatCardId;
   readonly left: string;
@@ -38,7 +43,7 @@ type SceneCard = {
 
 const SCENE_CARDS: readonly SceneCard[] = [
   {
-    id: "deployment",
+    id: "schedule",
     left: "2%",
     top: "23%",
     scale: 0.66,
@@ -60,7 +65,7 @@ const SCENE_CARDS: readonly SceneCard[] = [
     deckTop: "24%",
   },
   {
-    id: "schedule",
+    id: "slides",
     left: "42%",
     top: "4%",
     scale: 0.52,
@@ -115,7 +120,7 @@ const SCENE_CARDS: readonly SceneCard[] = [
     deckTop: "56%",
   },
   {
-    id: "build",
+    id: "job",
     left: "34%",
     top: "78%",
     scale: 0.88,
@@ -126,7 +131,7 @@ const SCENE_CARDS: readonly SceneCard[] = [
     deckTop: "56%",
   },
   {
-    id: "job",
+    id: "build",
     left: "6%",
     top: "61%",
     scale: 0.8,
@@ -316,14 +321,8 @@ function StaticCapabilityList() {
     <div className="hidden py-20 motion-reduce:block">
       <MarketingContainer className="flex flex-col gap-20">
         <div className="mx-auto max-w-3xl text-center">
-          <h2 className={marketingType.sectionTitle}>
-            The context stays. The work keeps moving.
-          </h2>
-          <p className={`mt-4 ${marketingType.body}`}>
-            Pearl remembers the decisions, keeps the open loops together, and
-            can take the next step—whether you are at your desk or out in the
-            world.
-          </p>
+          <h2 className={marketingType.sectionTitle}>{SCROLL_INTRO_TITLE}</h2>
+          <p className={`mt-4 ${marketingType.body}`}>{SCROLL_INTRO_BODY}</p>
         </div>
 
         {CAPABILITY_STORIES.map((story, index) => {
@@ -423,13 +422,9 @@ function DesktopScrollScene() {
           >
             <div className="mx-auto max-w-3xl text-center">
               <h2 className={marketingType.sectionTitle}>
-                The context stays. The work keeps moving.
+                {SCROLL_INTRO_TITLE}
               </h2>
-              <p className={`mt-4 ${marketingType.body}`}>
-                Pearl remembers the decisions, keeps the open loops together,
-                and can take the next step—whether you are at your desk or out
-                in the world.
-              </p>
+              <p className={`mt-4 ${marketingType.body}`}>{SCROLL_INTRO_BODY}</p>
             </div>
           </motion.div>
 
@@ -466,7 +461,7 @@ function DesktopScrollScene() {
               y: closingY,
             }}
           >
-            Everything you’re carrying, in one place.
+            {SCROLL_CLOSING_LINE}
           </motion.p>
 
           <motion.div
@@ -533,13 +528,9 @@ function MobileScrollScene() {
           >
             <div className="mx-auto max-w-xl text-center">
               <h2 className={marketingType.sectionTitle}>
-                The context stays. The work keeps moving.
+                {SCROLL_INTRO_TITLE}
               </h2>
-              <p className={`mt-4 ${marketingType.body}`}>
-                Pearl remembers the decisions, keeps the open loops together,
-                and can take the next step—whether you are at your desk or out
-                in the world.
-              </p>
+              <p className={`mt-4 ${marketingType.body}`}>{SCROLL_INTRO_BODY}</p>
             </div>
           </motion.div>
 
@@ -570,7 +561,7 @@ function MobileScrollScene() {
             className="absolute right-4 bottom-[10%] left-4 text-center text-xl font-medium tracking-tight"
             style={{ opacity: closingOpacity }}
           >
-            Everything you’re carrying, in one place.
+            {SCROLL_CLOSING_LINE}
           </motion.p>
 
           <motion.div

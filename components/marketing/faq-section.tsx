@@ -12,7 +12,7 @@ const FAQS = [
   {
     question: "Who is Pearl for?",
     answer:
-      "Pearl is the AI assistant for self-employed professionals: freelancers, consultants, solo founders, and anyone balancing client work with the rest of life. It keeps the context of that practice and helps carry the work forward.",
+      "Pearl is the AI assistant for people who work for themselves—freelancers, consultants, solo founders, and anyone balancing client work with the rest of life. It keeps the context of that practice and helps carry the work forward.",
   },
   {
     question: "Do I have to replace the tools I already use?",

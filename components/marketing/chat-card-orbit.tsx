@@ -23,7 +23,7 @@ type CardPlacement = {
 
 const CHAT_CARDS: readonly ChatCardDef[] = [
   {
-    ...getMarketingChatCard("deployment"),
+    ...getMarketingChatCard("schedule"),
     desktop: {
       left: "-1%",
       top: "25%",
@@ -54,16 +54,6 @@ const CHAT_CARDS: readonly ChatCardDef[] = [
       scale: 0.48,
       opacity: 0.38,
       zIndex: 9,
-    },
-  },
-  {
-    ...getMarketingChatCard("schedule"),
-    desktop: {
-      left: "41%",
-      top: "1%",
-      scale: 0.45,
-      opacity: 0.2,
-      zIndex: 5,
     },
   },
   {
@@ -111,16 +101,6 @@ const CHAT_CARDS: readonly ChatCardDef[] = [
     },
   },
   {
-    ...getMarketingChatCard("slides"),
-    desktop: {
-      left: "66%",
-      top: "73%",
-      scale: 0.98,
-      opacity: 0.96,
-      zIndex: 28,
-    },
-  },
-  {
     ...getMarketingChatCard("finances"),
     desktop: {
       left: "40%",
@@ -134,16 +114,6 @@ const CHAT_CARDS: readonly ChatCardDef[] = [
       top: "68%",
       scale: 0.75,
       opacity: 1,
-      zIndex: 28,
-    },
-  },
-  {
-    ...getMarketingChatCard("build"),
-    desktop: {
-      left: "16%",
-      top: "74%",
-      scale: 0.98,
-      opacity: 0.95,
       zIndex: 28,
     },
   },
@@ -208,7 +178,7 @@ function orbitSequence(
 
 const DESKTOP_ORBIT = CHAT_CARDS.map((cardDef) => cardDef.desktop);
 const MOBILE_CARD_IDS = [
-  "deployment",
+  "schedule",
   "research",
   "mail",
   "finances",

@@ -11,12 +11,11 @@ export function FinalCtaSection({
   return (
     <MarketingSection id="get-started">
       <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-        <h2 className={marketingType.sectionTitle}>
-          Keep the work moving.
-        </h2>
+        <h2 className={marketingType.sectionTitle}>Start with one question</h2>
         <p className={`mt-4 ${marketingType.body}`}>
-          Pearl is the AI assistant for self-employed professionals. Pick up
-          where you left off, or hand Pearl the next step.
+          Pearl is the AI assistant for people who work for themselves. Ask what
+          needs you this week, set a reminder, or pick up a project where you
+          left off.
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <Button

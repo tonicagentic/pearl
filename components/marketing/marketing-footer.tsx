@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PearlIcon } from "@/components/icons";
+import { PearlLockup } from "@/components/brand/pearl-lockup";
 import { GITHUB_URL } from "@/components/marketing/constants";
 import { MarketingContainer } from "@/components/marketing/section";
 
@@ -82,18 +82,11 @@ export function MarketingFooter() {
   return (
     <footer className="border-t border-border">
       <MarketingContainer className="py-16 sm:py-20">
-        <div className="grid gap-12 lg:grid-cols-[1.2fr_repeat(3,1fr)] lg:gap-10">
-          <div>
-            <Link
-              className="inline-flex items-center gap-2 text-foreground"
-              href="/"
-            >
-              <PearlIcon className="size-8" />
-              <span className="text-sm font-medium tracking-tight">Pearl</span>
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_repeat(3,1fr)] lg:gap-10">
+          <div className="flex items-start">
+            <Link className="inline-flex text-foreground" href="/">
+              <PearlLockup className="h-6 sm:h-7" />
             </Link>
-            <p className="mt-4 max-w-xs font-serif text-base leading-relaxed text-foreground/90 italic">
-              Pearl is the AI assistant for self-employed professionals.
-            </p>
           </div>
 
           <FooterColumn title="Product">

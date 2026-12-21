@@ -19,8 +19,8 @@ const CONTROLS = [
     body: "Follow the steps in the thread, inspect tool activity, and review consequential actions later.",
   },
   {
-    title: "Keep the account yours",
-    body: "Connect only the services you choose, export your data, and disconnect whenever you want.",
+    title: "Connect and disconnect anytime",
+    body: "Link only the services you want Pearl to use, export your data, and disconnect whenever you want.",
   },
   {
     title: "Run Pearl on your stack",
@@ -36,9 +36,9 @@ export function ControlSection() {
           Your assistant. Your accounts. Your control.
         </h2>
         <p className={`mt-4 ${marketingType.body}`}>
-          Pearl can use the context you connect and keep working after you
-          leave the chat. You decide what it remembers, which model it uses,
-          and which actions are allowed to go through.
+          Pearl can read the apps you connect and keep working after you leave
+          the chat. You decide what it remembers, which model it uses, and which
+          actions need your approval before they go through.
         </p>
       </div>
       <ul className="mx-auto mt-12 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">

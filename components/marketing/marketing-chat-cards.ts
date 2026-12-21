@@ -27,24 +27,24 @@ export const MARKETING_CHAT_CARDS = [
     spec: card("memory", {
       type: "SpecSheet",
       props: {
-        title: "Memory you control",
+        title: "What needs you this week",
         subtitle: null,
         visibleCount: 3,
         rows: [
           {
-            label: "Goal",
-            value: "Grow recurring client work",
-            emphasis: null,
-          },
-          {
-            label: "Preference",
-            value: "Be direct; show the tradeoffs",
-            emphasis: null,
-          },
-          {
-            label: "Project",
-            value: "Northline launches Thursday",
+            label: "Follow-up",
+            value: "Harbor Co. invoice question",
             emphasis: true,
+          },
+          {
+            label: "Waiting on",
+            value: "Thursday shoot confirmation",
+            emphasis: null,
+          },
+          {
+            label: "Deadline",
+            value: "Q2 estimated tax · Apr 15",
+            emphasis: null,
           },
         ],
       },
@@ -75,15 +75,15 @@ export const MARKETING_CHAT_CARDS = [
       type: "ActionBrief",
       props: {
         date: null,
-        heading: "Pearl needs you",
+        heading: "Heads-up from Pearl",
         items: [
           {
-            category: "Research job",
+            category: "Reminder",
             tone: "warning",
-            title: "Market brief is ready",
-            detail: "8 sources gathered. Choose the recommendation to develop.",
-            meta: "Waiting for your decision",
-            replyMessage: "Open the market brief",
+            title: "Client confirmed Thursday’s shoot",
+            detail: "Northline replied in Gmail. Location still needs a decision.",
+            meta: "Set Friday if no shot list",
+            replyMessage: "Open the thread",
           },
         ],
       },
@@ -138,9 +138,9 @@ export const MARKETING_CHAT_CARDS = [
     spec: card("chart", {
       type: "Chart",
       props: {
-        label: "Practice cash flow",
-        value: "$6,240",
-        delta: "+12% this month",
+        label: "Estimated tax reserve",
+        value: "$2,105",
+        delta: "Q2 due April 15",
         trend: "up",
         upIsGood: true,
         points: [4.1, 4.8, 4.5, 5.2, 5.7, 6.24],
@@ -175,10 +175,10 @@ export const MARKETING_CHAT_CARDS = [
     spec: card("event", {
       type: "CalendarEvent",
       props: {
-        date: "Thursday, March 18",
-        title: "Harbor Co. handoff",
-        time: "2:00–2:45 PM",
-        location: "Google Meet",
+        date: "Thursday, April 17",
+        title: "Northline location scout",
+        time: "2:00–4:00 PM",
+        location: "On site",
       },
       children: [],
     }),

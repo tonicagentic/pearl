@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { PearlIcon } from "@/components/icons";
+import { MarketingPhoneFrame } from "@/components/marketing/marketing-phone-frame";
 import { cn } from "@/lib/utils";
 
 function BandVisual({
@@ -23,24 +24,14 @@ function BandVisual({
   );
 }
 
-function PhoneFrame({ children }: { readonly children: ReactNode }) {
-  return (
-    <div className="mx-auto w-full max-w-[292px] rounded-[2rem] border border-border bg-background p-2 shadow-sm">
-      <div className="mx-auto mb-2 h-1.5 w-14 rounded-full bg-muted" />
-      <div className="overflow-hidden rounded-[1.45rem] border border-border bg-card">
-        {children}
-      </div>
-    </div>
-  );
-}
-
 export function PersonalAssistantVisual() {
   return (
     <BandVisual>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
         <div className="flex justify-end">
           <p className="max-w-[88%] rounded-2xl bg-foreground px-3.5 py-2.5 text-sm leading-5 text-background">
-            Help me pressure-test the pricing for the new retainer.
+            Research retainer pricing with sources, then draft the proposal
+            for Northline.
           </p>
         </div>
         <div className="flex items-start gap-2.5">
@@ -48,8 +39,8 @@ export function PersonalAssistantVisual() {
             <PearlIcon className="size-3.5 text-foreground" />
           </div>
           <p className="rounded-2xl bg-card px-3.5 py-2.5 text-sm leading-5 text-foreground shadow-sm">
-            Your goal is steadier recurring revenue without adding more client
-            calls. Let’s compare a fixed scope with the usage-based option.
+            I’ll use the Northline project notes from last week, cite three
+            comparables, and keep the draft in this thread.
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
@@ -77,7 +68,7 @@ export function PersonalAssistantVisual() {
 export function MobileWorkVisual() {
   return (
     <BandVisual>
-      <PhoneFrame>
+      <MarketingPhoneFrame className="mx-auto shadow-sm">
         <div className="border-b border-border px-4 py-3">
           <p className="text-[11px] text-muted-foreground">Job · Researcher</p>
           <p className="mt-0.5 text-sm font-medium text-foreground">
@@ -113,7 +104,7 @@ export function MobileWorkVisual() {
             ))}
           </div>
         </div>
-      </PhoneFrame>
+      </MarketingPhoneFrame>
     </BandVisual>
   );
 }
@@ -164,18 +155,18 @@ export function BuildVisual() {
 export function MailVisual() {
   return (
     <BandVisual>
-      <PhoneFrame>
+      <MarketingPhoneFrame className="mx-auto shadow-sm">
         <div className="border-b border-border px-4 py-3">
-          <p className="text-[11px] text-muted-foreground">Mail specialist</p>
+          <p className="text-[11px] text-muted-foreground">Reminder</p>
           <p className="mt-0.5 text-sm font-medium text-foreground">
-            3 messages need a reply
+            Client confirmed Thursday’s shoot
           </p>
         </div>
         <div className="space-y-2.5 px-4 py-4">
           {[
-            ["Harbor Co.", "Invoice question · draft ready"],
-            ["Northline", "Review moved to Thursday"],
-            ["Newsletter", "Archive proposed"],
+            ["Northline", "Booking confirmed · heads-up sent"],
+            ["Harbor Co.", "Follow up Friday · reminder set"],
+            ["Inbox", "Draft ready when you want to send"],
           ].map(([sender, status]) => (
             <div
               className="rounded-xl border border-border bg-background px-3 py-2.5"
@@ -192,19 +183,19 @@ export function MailVisual() {
             <p className="text-[11px] text-muted-foreground">Allow · Deny</p>
           </div>
         </div>
-      </PhoneFrame>
+      </MarketingPhoneFrame>
     </BandVisual>
   );
 }
 
 export function WorkspaceVisual() {
   const rows = [
-    ["Project", "Northline brand refresh"],
-    ["Goal", "Reach $12k recurring months"],
-    ["Task", "Send revised logo options"],
-    ["Wiki", "How client handoff works"],
-    ["Responsibility", "Quarterly taxes · due Friday"],
-    ["Scheduled Job", "Monday practice review"],
+    ["Due this week", "Follow up with Harbor Co."],
+    ["Waiting on", "Client shot list for Thursday"],
+    ["Calendar", "Northline review · 2:00 PM"],
+    ["Task", "Decide location before the shoot"],
+    ["Finances", "Q2 estimated tax · Apr 15"],
+    ["Still open", "Proposal draft in project chat"],
   ] as const;
 
   return (
@@ -250,9 +241,9 @@ export function FinancesVisual() {
           </div>
         </div>
         {[
-          ["Reconciliation", "4 transactions need review"],
+          ["LLC annual report", "File by May 1"],
           ["Estimated tax", "$2,105 to set aside"],
-          ["Next payment", "Due January 15"],
+          ["Next payment", "Q2 due April 15"],
         ].map(([label, value]) => (
           <div
             className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
@@ -264,6 +255,48 @@ export function FinancesVisual() {
             </p>
           </div>
         ))}
+      </div>
+    </BandVisual>
+  );
+}
+
+export function ConnectionsVisual() {
+  const services = [
+    ["Gmail", "Connected"],
+    ["Google Calendar", "Connected"],
+    ["Finances", "Connected"],
+    ["GitHub", "Not connected"],
+  ] as const;
+
+  return (
+    <BandVisual>
+      <div className="mx-auto w-full max-w-sm space-y-3">
+        <p className="text-center text-sm font-medium text-foreground">
+          You choose what Pearl can use
+        </p>
+        <ul className="space-y-2">
+          {services.map(([name, status]) => (
+            <li
+              className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-sm"
+              key={name}
+            >
+              <p className="text-sm text-foreground">{name}</p>
+              <p
+                className={cn(
+                  "text-xs font-medium",
+                  status === "Connected"
+                    ? "text-foreground"
+                    : "text-muted-foreground",
+                )}
+              >
+                {status}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <p className="text-center text-xs text-muted-foreground">
+          Connect or disconnect anytime in Settings.
+        </p>
       </div>
     </BandVisual>
   );
