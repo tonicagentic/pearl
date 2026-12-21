@@ -5,6 +5,8 @@ import { useState, type FormEvent } from "react";
 import { SocialSignInButtons } from "@/components/auth/social-sign-in-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import posthog from "posthog-js";
+
 import { authClient } from "@/lib/auth-client";
 import { getPublicSocialProviders } from "@/lib/auth-social";
 
@@ -115,6 +117,12 @@ export function EmailSignInForm({
         setPending(false);
         return;
       }
+
+      const userId = result?.data?.user?.id;
+      if (userId) posthog.identify(userId);
+      posthog.capture(mode === "sign-up" ? "user_signed_up" : "user_signed_in", {
+        method: "email",
+      });
 
       onBeforeSignIn?.();
       window.location.assign(await resolvePostAuthPath());

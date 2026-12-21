@@ -28,6 +28,7 @@ import {
   type Replacement,
 } from "./offline/actions";
 import { remapQueries } from "./offline/query-cache";
+import { captureMobileEvent, captureMobileException } from "./posthog";
 
 import {
   deleteAutomationRequest,
@@ -1085,6 +1086,8 @@ export function OfflineMutationProvider({
           if (head.op.kind === "finance-txn:patch")
             invalidateForFailedOp(head.op, queryClient);
           setLastSyncError(message);
+          captureMobileEvent("offline_sync_failed", { kind: head.op.kind });
+          captureMobileException(cause);
         }
       }
     } finally {

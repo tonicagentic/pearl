@@ -1,6 +1,8 @@
 import { safeEqualString } from "@/lib/crypto/secrets";
 import { replayPendingMetronomeIngest } from "@/lib/billing/pending-ingest";
 import { reconcileAgedOpenSandboxes } from "@/lib/billing/sandbox-meter";
+import { runCronJob } from "@/lib/observability/cron";
+import { reportAppError } from "@/lib/observability/report-error";
 
 export const maxDuration = 300;
 
@@ -29,7 +31,7 @@ async function handle(request: Request) {
       sandboxes,
     });
   } catch (err) {
-    console.error("[cron/billing-reconcile]", err);
+    reportAppError(err, { source: "cron/billing-reconcile" });
     return Response.json(
       {
         error:
@@ -41,9 +43,9 @@ async function handle(request: Request) {
 }
 
 export async function GET(request: Request) {
-  return handle(request);
+  return runCronJob("billing-reconcile", () => handle(request));
 }
 
 export async function POST(request: Request) {
-  return handle(request);
+  return runCronJob("billing-reconcile", () => handle(request));
 }

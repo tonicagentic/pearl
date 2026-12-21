@@ -6,6 +6,9 @@ import { deferPlaidClassification } from "@/lib/finance/plaid-after";
 import { exchangePublicToken, markPlaidItemReconnected } from "@/lib/finance/plaid-link";
 import { syncPlaidItem } from "@/lib/finance/plaid-sync";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
+import { captureProductEvent } from "@/lib/observability/product-events";
+import { flushPearlTracing, withPearlSpan } from "@/lib/observability/otel";
+import { after } from "next/server";
 
 export const maxDuration = 300;
 
@@ -38,14 +41,25 @@ export async function POST(request: Request) {
       return Response.json({ error: "Could not link bank. Restart Link." }, { status: 400 });
     }
   }
-  const sync = reconnect
-    ? await markPlaidItemReconnected(link.itemId, userId)
-    : await syncPlaidItem(link.itemId, userId);
+  const sync = await withPearlSpan("plaid.sync", { reconnect: Boolean(reconnect) }, () =>
+    reconnect
+      ? markPlaidItemReconnected(link.itemId, userId)
+      : syncPlaidItem(link.itemId, userId),
+  );
+  captureProductEvent({
+    event: "plaid_link_completed",
+    distinctId: userId,
+    properties: { reconnect: Boolean(reconnect) },
+    headers: request.headers,
+  });
   if (sync.status === "archived") {
     return Response.json({ error: "Plaid item not found" }, { status: 404 });
   }
   const classificationQueued = deferPlaidClassification(userId, sync);
   const feeds = await withUserDb(userId, listPlaidFeeds);
+  after(() => {
+    void flushPearlTracing();
+  });
   return Response.json({
     ...link, ...(reconnect ? { reconnected: sync.ok } : {}),
     sync, feeds, classify: null, classificationQueued,

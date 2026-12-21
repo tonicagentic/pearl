@@ -9,6 +9,7 @@ import { isBillingProvidersConfigured } from "@/lib/billing/config";
 import { createSubscriptionCheckoutSession } from "@/lib/billing/stripe";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
+import { captureProductEvent } from "@/lib/observability/product-events";
 import { getSetupStatus } from "@/lib/setup";
 
 export async function POST(request: Request) {
@@ -92,6 +93,11 @@ export async function POST(request: Request) {
       successPath,
     });
 
+    captureProductEvent({
+      event: "billing_checkout_started",
+      distinctId: viewer.id,
+      headers: request.headers,
+    });
     return NextResponse.json({ url: session.url, sessionId: session.sessionId });
   } catch (error) {
     if (error instanceof RateLimitError) {

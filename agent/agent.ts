@@ -135,4 +135,5 @@ export default defineAgent({
   },
   ...compactionConfig(process.env.PEARL_COMPACTION_THRESHOLD),
   experimental: WORKFLOW_BATCHING,
+  build: { externalDependencies: ["pg", "@firecrawl/pdf-inspector"] },
 });

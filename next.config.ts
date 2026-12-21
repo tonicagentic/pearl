@@ -1,6 +1,7 @@
 import { networkInterfaces } from "node:os";
 import type { NextConfig } from "next";
 import { withAui } from "@assistant-ui/next";
+import { withPostHogConfig } from "@posthog/nextjs-config";
 import { withEve } from "eve/next";
 
 /** Phone → Mac LAN IP for Next.js 16 allowedDevOrigins (hostname only). */
@@ -26,6 +27,8 @@ function localLanDevOrigins(): string[] {
 const nextConfig: NextConfig = {
   allowedDevOrigins: localLanDevOrigins(),
   cacheComponents: true,
+  skipTrailingSlashRedirect: true,
+  productionBrowserSourceMaps: true,
   experimental: {
     // Composer attachments travel inline (base64 data URLs) inside the
     // message, and the chat template persists every event through server
@@ -76,6 +79,22 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return [
+      {
+        source: "/p7k/static/:path*",
+        destination: "https://us-assets.i.posthog.com/static/:path*",
+      },
+      {
+        source: "/p7k/array/:path*",
+        destination: "https://us-assets.i.posthog.com/array/:path*",
+      },
+      {
+        source: "/p7k/:path*",
+        destination: "https://us.i.posthog.com/:path*",
+      },
+    ];
+  },
 };
 
 // withEve only publishes `/eve/v1/*`. Chain the automations publisher onto
@@ -83,4 +102,17 @@ const nextConfig: NextConfig = {
 const eveBuildCommand =
   "node ./node_modules/eve/bin/eve.js build && node ./scripts/publish-automation-routes.mjs";
 
-export default withEve(withAui(nextConfig), { eveBuildCommand });
+export default withEve(
+  withPostHogConfig(withAui(nextConfig), {
+    personalApiKey: process.env.POSTHOG_API_KEY ?? "",
+    projectId: process.env.POSTHOG_PROJECT_ID ?? "830998",
+    host: "https://us.posthog.com",
+    sourcemaps: {
+      enabled: Boolean(process.env.POSTHOG_API_KEY?.trim()),
+      releaseName: "pearl",
+      deleteAfterUpload: true,
+      failOnError: false,
+    },
+  }),
+  { eveBuildCommand },
+);

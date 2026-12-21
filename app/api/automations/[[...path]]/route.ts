@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { captureProductEvent } from "@/lib/observability/product-events";
+import { getServerViewer } from "@/lib/session";
+import { getSetupStatus } from "@/lib/setup";
+
 /**
  * Eve serves these routes on its own process. Next only proxies `/eve/v1/*`,
  * so the mobile app and the web hub would 404 on `/api/automations` without
@@ -82,6 +86,17 @@ async function proxy(
   const responseHeaders = new Headers();
   const contentType = upstream.headers.get("content-type");
   if (contentType) responseHeaders.set("content-type", contentType);
+  if (request.method === "POST" && (!path || path.length === 0) && upstream.ok) {
+    const setup = await getSetupStatus();
+    const viewer = await getServerViewer(setup, request.headers);
+    if (viewer) {
+      captureProductEvent({
+        event: "automation_created",
+        distinctId: viewer.id,
+        headers: request.headers,
+      });
+    }
+  }
   return new Response(upstream.body, {
     status: upstream.status,
     headers: responseHeaders,

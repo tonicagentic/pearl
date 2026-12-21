@@ -17,6 +17,8 @@ import { PrivacyShieldOverlay } from "@/components/shell/privacy-shield-overlay"
 import { PushNotificationsBridge } from "@/components/shell/push-notifications-bridge";
 import { applyUpdatesOnLaunch } from "@/src/apply-updates";
 import { AuthProvider, useAuth } from "@/src/auth";
+import { posthog } from "@/src/posthog";
+import { PostHogProvider } from "posthog-react-native";
 import { ChatsProvider } from "@/src/chat-context";
 import {
   configureImageModelSelectionPersistence,
@@ -101,9 +103,17 @@ export default function RootLayout() {
         <ObserveErrorFallback resetError={resetError} />
       )}
     >
-      <AuthProvider>
-        <AuthenticatedLayout />
-      </AuthProvider>
+      {posthog ? (
+        <PostHogProvider client={posthog}>
+          <AuthProvider>
+            <AuthenticatedLayout />
+          </AuthProvider>
+        </PostHogProvider>
+      ) : (
+        <AuthProvider>
+          <AuthenticatedLayout />
+        </AuthProvider>
+      )}
     </ObserveRoot>
   );
 }

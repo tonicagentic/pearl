@@ -34,6 +34,7 @@ import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { createLiveVoice, type LiveVoice } from "@/modules/live-voice";
 import { useChats } from "@/src/chat-context";
+import { pauseMobileReplay, resumeMobileReplay } from "@/src/posthog";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { resizeLiveJpeg } from "@/src/live-camera";
 import {
@@ -146,6 +147,12 @@ export function LiveSession({ gate, onClose }: {
     clearSessionRecovery,
     recoverDeadSession,
   } = useChats();
+  useEffect(() => {
+    void pauseMobileReplay();
+    return () => {
+      void resumeMobileReplay();
+    };
+  }, []);
   const cameraRef = useRef<CameraView>(null);
   const onCapture = useRef<(buffer: AudioStreamBuffer) => void>(() => {});
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();

@@ -3,6 +3,8 @@ import { runDailyBooksPass, syncAllPlaidItems } from "@/lib/finance/agent-coach"
 import { withUserDb } from "@/lib/finance/db";
 import { listPlaidFinanceUserIds } from "@/lib/finance/plaid-item-index";
 import { revalidateFinanceSpend } from "@/lib/finance/spend-cache";
+import { runCronJob } from "@/lib/observability/cron";
+import { reportAppError } from "@/lib/observability/report-error";
 
 export const maxDuration = 300;
 
@@ -36,7 +38,7 @@ async function handle(request: Request) {
       revalidateFinanceSpend(userId);
       results.push({ userId, ok: imports.failCount === 0, ...result });
     } catch (err) {
-      console.error("[cron/finance-daily]", userId, err);
+      reportAppError(err, { source: "cron/finance-daily" });
       results.push({
         userId,
         ok: false,
@@ -54,9 +56,9 @@ async function handle(request: Request) {
 }
 
 export async function GET(request: Request) {
-  return handle(request);
+  return runCronJob("finance-daily", () => handle(request));
 }
 
 export async function POST(request: Request) {
-  return handle(request);
+  return runCronJob("finance-daily", () => handle(request));
 }

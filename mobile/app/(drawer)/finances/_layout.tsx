@@ -3,6 +3,7 @@ import { Redirect, Stack } from "expo-router";
 import { DrawerScene } from "@/components/navigation/drawer-scene";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { usePearlStackScreenOptions } from "@/src/navigation-theme";
+import { PearlSensitiveMask } from "@/src/posthog-mask";
 
 export const unstable_settings = {
   anchor: "index",
@@ -16,6 +17,7 @@ export default function FinancesStackLayout() {
   }
 
   return (
+    <PearlSensitiveMask>
     <DrawerScene>
       <Stack screenOptions={screenOptions}>
         <Stack.Screen name="index" options={{ title: "Finances" }} />
@@ -28,5 +30,6 @@ export default function FinancesStackLayout() {
         <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
       </Stack>
     </DrawerScene>
+    </PearlSensitiveMask>
   );
 }

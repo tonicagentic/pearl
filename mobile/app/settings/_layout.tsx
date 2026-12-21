@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 
 import { SettingsModalChromeProvider } from "@/components/settings/settings-modal-chrome";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import { PearlSensitiveMask } from "@/src/posthog-mask";
 
 /**
  * Settings as a root fullScreenModal: custom circular X / back chrome sits
@@ -11,6 +12,7 @@ export default function SettingsStackLayout() {
   const backgroundColor = usePearlScreenBackground();
 
   return (
+    <PearlSensitiveMask>
     <SettingsModalChromeProvider>
       <Stack
         screenOptions={{
@@ -75,5 +77,6 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="money/insurance" options={{ title: "Insurance" }} />
       </Stack>
     </SettingsModalChromeProvider>
+    </PearlSensitiveMask>
   );
 }

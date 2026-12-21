@@ -346,6 +346,10 @@ If both targets are configured, Pearl exports to both. All exports use hashed
 user/chat/turn identifiers (`DIAGNOSTICS_HASH_SALT`) and optional redacted text
 previews only when the user explicitly opts into conversation content sharing.
 
+### Production database
+
+Live Pearl data is Neon project `neon-aureolin-feather` (`soft-dew-84355503`), not the empty `pearl-db` project. `pg_stat_statements` is enabled on `neondb` so operators can rank slow queries with Neon MCP (`list_slow_queries`, `inspect_database`, `query_logs`).
+
 ### PostHog project setup
 
 1. Create or choose a PostHog project for Pearl diagnostics.
@@ -357,6 +361,17 @@ POSTHOG_PROJECT_API_KEY=<project-api-token>
 POSTHOG_HOST=<api-host> # e.g. https://app.posthog.com
 DIAGNOSTICS_HASH_SALT=<long-random-string>
 ```
+
+Product analytics, error tracking, masked session replay, and request traces use the same Pearl Diagnostics project:
+
+```bash
+NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN=<project-api-token>
+NEXT_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+EXPO_PUBLIC_POSTHOG_PROJECT_TOKEN=<project-api-token>
+EXPO_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
+```
+
+The browser SDK sends through the `/p7k` reverse proxy. `/api/health` is the uptime check. Missing PostHog env leaves the app bootable.
 
 ### Infisical -> Vercel sync (production)
 

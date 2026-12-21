@@ -13,6 +13,7 @@ import {
 } from "@/lib/billing/config";
 import { ensureMetronomeCustomer } from "@/lib/billing/metronome";
 import { getStripe, subscriptionPeriod } from "@/lib/billing/stripe";
+import { captureProductEvent } from "@/lib/observability/product-events";
 
 function customerIdOf(
   customer: string | Stripe.Customer | Stripe.DeletedCustomer | null,
@@ -107,6 +108,14 @@ async function syncSubscription(
         : "stripe",
     ...(replacingSandbox ? clearTestFlightPlan : {}),
   });
+
+  if (subscription.status === "active" || subscription.status === "trialing") {
+    captureProductEvent({
+      event: "billing_subscription_activated",
+      distinctId: userId,
+      properties: { status: subscription.status },
+    });
+  }
 }
 
 async function handleExtendedUsageSetup(

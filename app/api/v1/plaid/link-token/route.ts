@@ -2,6 +2,7 @@ import { createLinkToken } from "@/lib/finance/plaid-link";
 import { getPlaidEnv, plaidConfigured } from "@/lib/finance/plaid";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { withUserDb } from "@/lib/finance/db";
+import { captureProductEvent } from "@/lib/observability/product-events";
 
 export async function POST(request: Request) {
   const session = await requirePearlSession(request);
@@ -34,6 +35,11 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+    captureProductEvent({
+      event: "plaid_link_started",
+      distinctId: session.user.id,
+      headers: request.headers,
+    });
     return Response.json({
       ...result,
       sandbox: result.env === "sandbox",

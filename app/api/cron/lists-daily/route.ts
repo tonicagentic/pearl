@@ -4,6 +4,8 @@ import {
   spawnDueListsForUser,
 } from "@/lib/db/lists";
 import { spawnDueRoutinesForUser } from "@/lib/db/responsibilities";
+import { runCronJob } from "@/lib/observability/cron";
+import { reportAppError } from "@/lib/observability/report-error";
 
 export const maxDuration = 300;
 
@@ -42,7 +44,7 @@ async function handle(request: Request) {
       skipped,
     });
   } catch (err) {
-    console.error("[cron/lists-daily]", err);
+    reportAppError(err, { source: "cron/lists-daily" });
     return Response.json(
       { error: err instanceof Error ? err.message : "Lists daily failed" },
       { status: 500 },
@@ -51,9 +53,9 @@ async function handle(request: Request) {
 }
 
 export async function GET(request: Request) {
-  return handle(request);
+  return runCronJob("lists-daily", () => handle(request));
 }
 
 export async function POST(request: Request) {
-  return handle(request);
+  return runCronJob("lists-daily", () => handle(request));
 }

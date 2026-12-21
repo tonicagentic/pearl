@@ -23,6 +23,28 @@ function serializeError(error: unknown): {
   };
 }
 
+function captureClientException(error: unknown, context: ErrorContext): void {
+  void import("posthog-js")
+    .then(({ default: posthog }) => {
+      posthog.captureException(error, {
+        source: context.source,
+        digest: context.digest,
+        path: context.path,
+        ...(context.extra ?? {}),
+      });
+    })
+    .catch(() => {});
+}
+
+type ServerCapture = (error: unknown, context: ErrorContext) => void;
+
+let serverCapture: ServerCapture | undefined;
+
+/** Called from instrumentation so client bundles never import posthog-node. */
+export function setServerErrorCapture(capture: ServerCapture): void {
+  serverCapture = capture;
+}
+
 /**
  * Structured error logger + optional Better Stack / webhook forwarder.
  * Safe in both server routes and client error boundaries; never throws.
@@ -46,8 +68,16 @@ export function reportAppError(error: unknown, context: ErrorContext): void {
     console.error("[pearl:error]", serialized.message);
   }
 
-  // Server-side optional remote ingestion (Better Stack or generic webhook).
-  if (typeof window !== "undefined") return;
+  if (typeof window !== "undefined") {
+    captureClientException(error, context);
+    return;
+  }
+
+  try {
+    serverCapture?.(error, context);
+  } catch {
+    // Analytics must never throw from error reporting.
+  }
 
   const betterStackToken = process.env.BETTERSTACK_SOURCE_TOKEN?.trim();
   const betterStackHost =

@@ -1,5 +1,7 @@
 import { safeEqualString } from "@/lib/crypto/secrets";
 import { pruneAppendOnlyChatData } from "@/lib/db/retention";
+import { runCronJob } from "@/lib/observability/cron";
+import { reportAppError } from "@/lib/observability/report-error";
 
 export const maxDuration = 300;
 
@@ -20,7 +22,7 @@ async function handle(request: Request) {
     const pruned = await pruneAppendOnlyChatData();
     return Response.json({ ok: true, pruned });
   } catch (err) {
-    console.error("[cron/data-retention]", err);
+    reportAppError(err, { source: "cron/data-retention" });
     return Response.json(
       {
         error:
@@ -32,9 +34,9 @@ async function handle(request: Request) {
 }
 
 export async function GET(request: Request) {
-  return handle(request);
+  return runCronJob("data-retention", () => handle(request));
 }
 
 export async function POST(request: Request) {
-  return handle(request);
+  return runCronJob("data-retention", () => handle(request));
 }

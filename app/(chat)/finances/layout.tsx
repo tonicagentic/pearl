@@ -7,5 +7,9 @@ export default function FinancesLayout({
 }: {
   readonly children: ReactNode;
 }) {
-  return <FinancesShell>{children}</FinancesShell>;
+  return (
+    <div className="ph-no-capture contents" data-ph-mask="">
+      <FinancesShell>{children}</FinancesShell>
+    </div>
+  );
 }

@@ -4,6 +4,7 @@ import {
   usePearlScreenBackground,
   usePearlStackScreenOptions,
 } from "@/src/navigation-theme";
+import { PearlSensitiveMask } from "@/src/posthog-mask";
 
 /**
  * Auth gate stack — index is the intro/methods screen; email pushes with the
@@ -15,6 +16,7 @@ export default function SignInLayout() {
   const screenOptions = usePearlStackScreenOptions();
 
   return (
+    <PearlSensitiveMask>
     <Stack
       screenOptions={{
         ...screenOptions,
@@ -27,5 +29,6 @@ export default function SignInLayout() {
       <Stack.Screen name="index" options={{ animation: "none" }} />
       <Stack.Screen name="email" />
     </Stack>
+    </PearlSensitiveMask>
   );
 }

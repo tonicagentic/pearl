@@ -2,6 +2,7 @@ import { neon } from "@neondatabase/serverless";
 import { drizzle as drizzleNeonHttp, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import { drizzle as drizzleNodePostgres } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { wrapAsyncQuery } from "@/lib/observability/db-error";
 import * as schema from "./schema.ts";
 import * as bodySchema from "./body-schema.ts";
 
@@ -32,6 +33,32 @@ function isLocalDatabaseUrl(url: string) {
   }
 }
 
+const MAIN_QUERY_TIMEOUT_MS = 20_000;
+
+function instrumentPool(pool: Pool): Pool {
+  const original = pool.query.bind(pool);
+  pool.query = wrapAsyncQuery(
+    ((...args: unknown[]) => original(...(args as Parameters<Pool["query"]>))) as (
+      ...args: unknown[]
+    ) => Promise<unknown>,
+    "main",
+    MAIN_QUERY_TIMEOUT_MS,
+  ) as Pool["query"];
+  return pool;
+}
+
+function instrumentNeon<T extends { query: (...args: never[]) => Promise<unknown> }>(
+  client: T,
+): T {
+  const original = client.query.bind(client);
+  client.query = wrapAsyncQuery(
+    ((...args: never[]) => original(...args)) as T["query"],
+    "main",
+    MAIN_QUERY_TIMEOUT_MS,
+  ) as T["query"];
+  return client;
+}
+
 export function getDb() {
   if (!database) {
     const url = process.env.DATABASE_URL?.trim();
@@ -42,8 +69,8 @@ export function getDb() {
 
     database = (
       isLocalDatabaseUrl(url)
-        ? drizzleNodePostgres({ client: new Pool({ connectionString: url }), schema: fullSchema })
-        : drizzleNeonHttp({ client: neon(url), schema: fullSchema })
+        ? drizzleNodePostgres({ client: instrumentPool(new Pool({ connectionString: url })), schema: fullSchema })
+        : drizzleNeonHttp({ client: instrumentNeon(neon(url)), schema: fullSchema })
     ) as NeonHttpDatabase<typeof fullSchema>;
   }
 
@@ -84,7 +111,7 @@ async function checkSchema(url: string): Promise<boolean> {
   `;
 
   if (isLocalDatabaseUrl(url)) {
-    const pool = new Pool({ connectionString: url });
+    const pool = instrumentPool(new Pool({ connectionString: url }));
 
     try {
       const result = await pool.query<{
@@ -113,7 +140,7 @@ async function checkSchema(url: string): Promise<boolean> {
   }
 
   try {
-    const sql = neon(url);
+    const sql = instrumentNeon(neon(url));
     const rows = (await sql.query(readinessQuery)) as unknown as [
       {
         readonly account_ready: boolean;

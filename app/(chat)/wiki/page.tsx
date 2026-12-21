@@ -17,7 +17,7 @@ export const metadata: Metadata = {
  */
 export default function WikiPage() {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="ph-no-capture flex min-h-0 flex-1 flex-col" data-ph-mask="">
       <Suspense fallback={<WikiFallback />}>
         <ResolvedWiki />
       </Suspense>

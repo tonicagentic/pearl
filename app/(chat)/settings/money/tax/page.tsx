@@ -7,11 +7,13 @@ export const metadata: Metadata = { title: "Tax profile" };
 
 export default function MoneyTaxPage() {
   return (
+    <div className="ph-no-capture contents" data-ph-mask="">
     <MoneySettingsFrame
       title="Tax profile"
       description="Filing status, residency, and filer identity. SSN is write-only."
     >
       <TaxProfilePanel />
     </MoneySettingsFrame>
+    </div>
   );
 }

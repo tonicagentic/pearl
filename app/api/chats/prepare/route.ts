@@ -2,7 +2,10 @@ import { prepareChat, prepareChatInput } from "@/lib/db/prepare-chat";
 import { getChatRateLimitConfig } from "@/lib/chat/rate-limit-config";
 import { enforceRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
+import { captureProductEvent } from "@/lib/observability/product-events";
+import { attachPostHogSpanIdentity, flushPearlTracing, withPearlSpan } from "@/lib/observability/otel";
 import { getSetupStatus } from "@/lib/setup";
+import { after } from "next/server";
 
 /** Database-backed sends only. Preparing a writer must never start a model
  * call; the client submits the message once through its existing eve store. */
@@ -37,7 +40,16 @@ export async function POST(request: Request) {
     if (!(error instanceof RateLimitError)) throw error;
     return Response.json({ allowed: false, message: error.message, retryAfter: error.retryAfter });
   }
-  const chat = await prepareChat(viewer.id, input);
+  attachPostHogSpanIdentity(request.headers);
+  const chat = await withPearlSpan("chat.send", {}, () => prepareChat(viewer.id, input));
   if (!chat) return Response.json({ error: "Chat changed or unavailable. Reopen it before sending." }, { status: 409 });
+  captureProductEvent({
+    event: "chat_message_sent",
+    distinctId: viewer.id,
+    headers: request.headers,
+  });
+  after(() => {
+    void flushPearlTracing();
+  });
   return Response.json({ allowed: true, chat });
 }

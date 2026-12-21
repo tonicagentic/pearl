@@ -8,6 +8,7 @@ import {
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
+import { captureProductEvent } from "@/lib/observability/product-events";
 import { getSetupStatus } from "@/lib/setup";
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
@@ -110,6 +111,12 @@ export async function POST(request: Request) {
     ) {
       throw new Error("Connect returned an unsafe authorization URL.");
     }
+    captureProductEvent({
+      event: "connection_started",
+      distinctId: viewer.id,
+      properties: { connection: body.id },
+      headers: request.headers,
+    });
     return NextResponse.json(
       {
         url: url.href,
@@ -127,6 +134,12 @@ export async function POST(request: Request) {
         },
       );
     }
+    captureProductEvent({
+      event: "connection_failed",
+      distinctId: viewer.id,
+      properties: { connection: body.id },
+      headers: request.headers,
+    });
     // Connect errors can contain vendor tokens or IDs. Never reflect them to clients.
     return NextResponse.json(
       {

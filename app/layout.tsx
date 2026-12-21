@@ -5,6 +5,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AuthDisplayPreHydrationHead } from "@/components/auth/auth-display";
 import { GlobalSearchDialog } from "@/components/search/global-search-dialog";
 import { WebOfflineBanner } from "@/components/shell/web-offline-banner";
+import { PostHogIdentify } from "@/components/observability/posthog-identify";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -99,6 +100,7 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
       <body className="antialiased">
         <ThemeProvider>
           <TooltipProvider>
+            <PostHogIdentify />
             {children}
             <WebOfflineBanner />
             <GlobalSearchDialog />

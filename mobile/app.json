@@ -155,7 +155,8 @@
           }
         }
       ],
-      "expo-image"
+      "expo-image",
+      "expo-localization"
     ],
     "scheme": "pearl",
     "runtimeVersion": {

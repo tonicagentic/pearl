@@ -11,6 +11,11 @@ import {
 
 import { fetchBillingStatus } from "./billing-client";
 import {
+  captureMobileEvent,
+  identifyPostHogUser,
+  resetPostHogUser,
+} from "./posthog";
+import {
   AGENT_URL,
   getAuthCookie,
   restoreAgentUrl,
@@ -301,6 +306,10 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setMediaCacheAccountScope(signedIn && viewerId ? `${AGENT_URL}:${viewerId}` : null);
   }, [signedIn, viewerId]);
 
+  useEffect(() => {
+    if (signedIn && viewerId) identifyPostHogUser(viewerId);
+  }, [signedIn, viewerId]);
+
   // Cold-start restore: agent URL first (so API calls hit the right host),
   // then the stored session. If Keychain has a credential, enter the app
   // immediately — don’t block on the intro while get-session round-trips.
@@ -381,6 +390,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       const id = userId ?? idFromAuthUser(await readSessionUser(credential));
       if (!id) throw new Error("Couldn't confirm your account. Reconnect to sign in.");
       await saveSession(credential, email, id, AGENT_URL);
+      identifyPostHogUser(id);
+      captureMobileEvent("user_signed_in", { method: "session" });
       setViewerId(id);
       setAuthCookie(credential);
       setViewerEmail(anonymous ? null : email);
@@ -863,6 +874,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setSignInError(null);
     setBillingReady(true);
     setSignedIn(false);
+    if (explicit) captureMobileEvent("user_signed_out");
+    resetPostHogUser();
   }, []);
   const signOut = useCallback(() => endSession(true), [endSession]);
   useEffect(() => onSessionInvalid(() => endSession(false)), [endSession]);

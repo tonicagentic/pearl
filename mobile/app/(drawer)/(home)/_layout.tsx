@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { DrawerOpenSync } from "@/components/navigation/drawer-context";
 import { DrawerScene } from "@/components/navigation/drawer-scene";
 import { usePearlStackScreenOptions } from "@/src/navigation-theme";
+import { PearlSensitiveMask } from "@/src/posthog-mask";
 
 /** Keep home under /chat pushes so native back morphs to the menu. */
 export const unstable_settings = {
@@ -18,6 +19,7 @@ export default function HomeStackLayout() {
   const screenOptions = usePearlStackScreenOptions();
 
   return (
+    <PearlSensitiveMask>
     <DrawerScene>
       <DrawerOpenSync />
       <Stack screenOptions={screenOptions}>
@@ -94,5 +96,6 @@ export default function HomeStackLayout() {
         />
       </Stack>
     </DrawerScene>
+    </PearlSensitiveMask>
   );
 }

@@ -2,6 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { reportDatabaseError, wrapAsyncQuery } from "@/lib/observability/db-error";
+import { withPearlSpan } from "@/lib/observability/otel";
 import * as schema from "./schema";
 
 export * from "./schema";
@@ -25,8 +27,18 @@ function createClient() {
   });
   // An idle client dropping its socket must not crash the process.
   pool.on("error", (err) => {
-    console.error("[db] idle pg client error:", err.message);
+    reportDatabaseError(err, "finance");
   });
+  pool.on("connect", (client) => {
+    void client.query("SET statement_timeout TO 15000");
+  });
+  const original = pool.query.bind(pool);
+  pool.query = wrapAsyncQuery(
+    ((...args: unknown[]) => original(...(args as Parameters<Pool["query"]>))) as (
+      ...args: unknown[]
+    ) => Promise<unknown>,
+    "finance",
+  ) as Pool["query"];
   return { pool, db: drizzle(pool, { schema }) };
 }
 
@@ -98,18 +110,20 @@ export async function withUserDb<T>(
 
   // redirect()/notFound() thrown from fn: commit first, then rethrow.
   let controlFlow: unknown;
-  const result = await db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
-    try {
-      return await als.run({ tx, userId, queue: Promise.resolve() }, () => fn(tx));
-    } catch (error) {
-      if (isNextControlFlowError(error)) {
-        controlFlow = error;
-        return undefined as T;
+  const result = await withPearlSpan("finance.withUserDb", {}, async () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+      try {
+        return await als.run({ tx, userId, queue: Promise.resolve() }, () => fn(tx));
+      } catch (error) {
+        if (isNextControlFlowError(error)) {
+          controlFlow = error;
+          return undefined as T;
+        }
+        throw error;
       }
-      throw error;
-    }
-  });
+    }),
+  );
   if (controlFlow !== undefined) throw controlFlow;
   return result;
 }

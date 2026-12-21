@@ -1,5 +1,7 @@
 import { Alert } from "react-native";
 
+import { pauseMobileReplay, resumeMobileReplay } from "@/src/posthog";
+
 type OpenPlaidLinkInput = {
   linkToken: string;
   onSuccess: (publicToken: string, institutionName: string | null) => void;
@@ -45,21 +47,27 @@ export async function openPlaidLink(
     return false;
   }
 
+  await pauseMobileReplay();
   try {
     const session = await plaid.createPlaidLinkSession({
       token: input.linkToken,
       onSuccess: (result) => {
+        void resumeMobileReplay();
         input.onSuccess(
           result.publicToken,
           result.metadata?.institution?.name ?? null,
         );
       },
-      onExit: () => input.onExit?.(),
+      onExit: () => {
+        void resumeMobileReplay();
+        input.onExit?.();
+      },
       onEvent: () => {},
     });
     await session.open(false);
     return true;
   } catch (err) {
+    void resumeMobileReplay();
     const message =
       err instanceof Error && err.message
         ? err.message

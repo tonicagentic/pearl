@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import posthog from "posthog-js";
 
 const SAFE_CONNECTION_ID = /^[a-z0-9-]+$/;
 
@@ -40,8 +41,14 @@ export function ConnectionReturnClient() {
   );
 
   useEffect(() => {
+    const connected = searchParams.get("connected")?.trim() ?? "";
+    if (connected && SAFE_CONNECTION_ID.test(connected)) {
+      posthog.capture("connection_completed", { connection: connected });
+    } else if (searchParams.get("error")) {
+      posthog.capture("connection_failed");
+    }
     window.location.replace(destination);
-  }, [destination]);
+  }, [destination, searchParams]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-16">

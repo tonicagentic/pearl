@@ -737,6 +737,12 @@ const WaitingActionCard: FC<{
     void (async () => {
       try {
         await onRespond(optionId);
+        if (kind === "approval") {
+          const denied = /deny|cancel|reject|skip/i.test(optionId);
+          void import("posthog-js").then(({ default: posthog }) => {
+            posthog.capture(denied ? "approval_denied" : "approval_granted");
+          });
+        }
         // Keep the control retryable if the approval remains visible.
         submittingRef.current = false;
         setSubmitting(null);

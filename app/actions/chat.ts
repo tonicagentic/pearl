@@ -29,6 +29,9 @@ import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 import { exportDiagnosticsForSettledTurns } from "@/lib/diagnostics/trace-export";
+import { captureProductEvent } from "@/lib/observability/product-events";
+import { flushPearlTracing, withPearlSpan } from "@/lib/observability/otel";
+import { reportAppError } from "@/lib/observability/report-error";
 
 function flushPresenceAfterResponse(chatId: string) {
   after(async () => {
@@ -66,12 +69,17 @@ export async function createChatAction(input?: {
     windowSeconds: limits.create.windowSeconds,
   });
 
-  return createChat(viewer.id, {
+  const created = await createChat(viewer.id, {
     pendingUserMessage: input?.pendingUserMessage,
     projectId: input?.projectId,
     businessEntityId: input?.businessEntityId,
     builtinSpecialistKey: specialistKey,
   });
+  captureProductEvent({
+    event: "chat_created",
+    distinctId: viewer.id,
+  });
+  return created;
 }
 
 /** Start a built-in specialist session and open it. */
@@ -236,16 +244,28 @@ export async function appendChatEventsAction(input: ChatWriteGuard & {
     flushPresenceAfterResponse(input.chatId);
   }
   if (input.events.some(({ event }) => event.type === "turn.settled")) {
+    const failed = input.events.some(({ event }) => {
+      if (event.type !== "turn.settled") return false;
+      const data = event.data as { outcome?: string; error?: unknown } | undefined;
+      return data?.outcome === "failed" || Boolean(data?.error);
+    });
+    captureProductEvent({
+      event: failed ? "chat_turn_failed" : "chat_turn_settled",
+      distinctId: viewer.id,
+    });
     after(async () => {
       try {
-        await exportDiagnosticsForSettledTurns({
-          userId: viewer.id,
-          chatId: input.chatId,
-          events: input.events,
+        await withPearlSpan("chat.turn", { "chat.failed": failed }, async () => {
+          await exportDiagnosticsForSettledTurns({
+            userId: viewer.id,
+            chatId: input.chatId,
+            events: input.events,
+          });
         });
-      } catch {
-        // Diagnostics export is best-effort and must not block chat writes.
+      } catch (error) {
+        reportAppError(error, { source: "chat/diagnostics-export" });
       }
+      await flushPearlTracing();
     });
   }
 
