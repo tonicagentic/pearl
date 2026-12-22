@@ -65,8 +65,10 @@ export function selectedFormat(editor: Editor): DocumentFormat {
     if (editor.isActive("heading", { level })) active.push(`h${level}`);
   }
   const item = listItem(editor);
+  const { from, to } = editor.state.selection;
   return {
     active,
+    selection: editor.state.doc.textBetween(from, to, "\n"),
     link: selectedLink(editor),
     canIndent: editor.can().sinkListItem(item),
     canOutdent: editor.can().liftListItem(item),

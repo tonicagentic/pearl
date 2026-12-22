@@ -6,8 +6,13 @@ import {
   escapeLikePattern,
   rankSearchResults,
 } from "../lib/search/global-search.ts";
+import { mobileQuoteHref } from "../lib/search/quote-href.ts";
 
 describe("global-search helpers", () => {
+  it("routes a quote to its exact profile item on mobile", () => {
+    assert.equal(mobileQuoteHref("q/1 & 2"), "/settings/quotes?item=q%2F1%20%26%202");
+  });
+
   it("escapes LIKE wildcards literally", () => {
     assert.equal(
       escapeLikePattern("100% tax_rate\\2026"),

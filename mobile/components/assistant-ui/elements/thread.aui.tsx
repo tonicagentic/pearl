@@ -395,22 +395,17 @@ const SeedMessageBridge: FC = () => {
   return null;
 };
 
-/**
- * Library "Open chat" sets a pending message id; scroll once the transcript
- * for that chat is mounted.
- */
+/** Quotes can reopen the same message in an already-mounted chat. */
 const QuoteScrollBridge: FC = () => {
   const { activeChatId } = useActiveChat();
   const { scrollToMessage } = useContext(ThreadViewportContext);
   const aui = useAui();
-  const attemptedRef = useRef<string | null>(null);
+  const focused = useIsFocused();
 
   useEffect(() => {
-    if (!activeChatId) return;
+    if (!focused || !activeChatId) return;
     const messageId = takePendingQuoteScroll(activeChatId);
     if (!messageId) return;
-    if (attemptedRef.current === messageId) return;
-    attemptedRef.current = messageId;
 
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -433,7 +428,7 @@ const QuoteScrollBridge: FC = () => {
     return () => {
       if (timer) clearTimeout(timer);
     };
-  }, [activeChatId, aui, scrollToMessage]);
+  }, [activeChatId, aui, focused, scrollToMessage]);
 
   return null;
 };

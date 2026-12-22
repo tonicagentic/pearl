@@ -1,5 +1,5 @@
 appId: com.tonicagentic.pearl
-name: Library — edit note and reopen
+name: Files — open Pearl, edit a document and reopen
 tags:
   - core
 ---
@@ -19,6 +19,18 @@ tags:
     point: "50%,30%"
 - assertVisible: "Formatting"
 - waitForAnimationToEnd
+- tapOn: "Ask Pearl"
+- waitForAnimationToEnd
+- assertVisible: "Message Pearl.*"
+- tapOn: "Message Pearl.*"
+- inputText: "Review this draft"
+- tapOn: "Close file chat"
+- waitForAnimationToEnd
+- tapOn: "Ask Pearl"
+- waitForAnimationToEnd
+- assertVisible: ".*Review this draft.*"
+- tapOn: "Close file chat"
+- waitForAnimationToEnd
 - tapOn: "Formatting"
 - tapOn: "Bold"
 - inputText: "Document body saved"
@@ -37,7 +49,7 @@ tags:
 - inputText: "Review changes"
 - tapOn: "Done"
 - assertNotVisible: "Formatting"
-- tapOn: "Back"
+- tapOn: "Back|Files"
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible: ".*${E2E_NOTE}.*"

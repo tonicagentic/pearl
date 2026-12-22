@@ -6,6 +6,7 @@ import {
   check,
   customType,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -106,6 +107,30 @@ export const verification = pgTable("verification", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+// Each file conversation is keyed by its owner and stable storage identity,
+// independent of folder placement and any active Home conversation.
+export const fileChatTurn = pgTable(
+  "file_chat_turn",
+  {
+    id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["note", "artifact"] }).notNull(),
+    fileId: text("file_id").notNull(),
+    sessionId: text("session_id").notNull().unique(),
+    message: text("message").notNull(),
+    selection: text("selection"),
+    reply: text("reply"),
+    baseVersion: text("base_version").notNull(),
+    draft: text("draft"),
+    revision: integer("revision").notNull().default(0),
+    previous: text("previous"),
+    resultVersion: text("result_version"),
+    undone: boolean("undone").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (row) => [index("file_chat_history").on(row.userId, row.kind, row.fileId, row.createdAt)],
+);
 
 export const chat = pgTable(
   "chat",
@@ -2749,4 +2774,47 @@ export const userConnectorCredential = pgTable(
 
 export type UserConnectorCredentialRow =
   typeof userConnectorCredential.$inferSelect;
+
+/** Logical Files tree. Client-created IDs remain stable across offline replay. */
+export const fileFolder = pgTable(
+  "file_folder",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    foreignKey({
+      name: "file_folder_parent",
+      columns: [table.userId, table.parentId],
+      foreignColumns: [table.userId, table.id],
+    }),
+    index("idx_file_folder_parent").on(table.userId, table.parentId),
+    check("file_folder_name", sql`char_length(btrim(${table.name})) between 1 and 255`),
+  ],
+);
+
+/** Absence means root. Neither project membership nor Blob keys change on move. */
+export const filePlacement = pgTable(
+  "file_placement",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    folderId: text("folder_id").notNull(),
+    noteId: text("note_id").references(() => projectNote.id, { onDelete: "cascade" }),
+    pathname: text("pathname"),
+  },
+  (table) => [
+    foreignKey({
+      name: "file_placement_folder",
+      columns: [table.userId, table.folderId],
+      foreignColumns: [fileFolder.userId, fileFolder.id],
+    }),
+    check("file_placement_item", sql`num_nonnulls(${table.noteId}, ${table.pathname}) = 1`),
+    uniqueIndex("idx_file_placement_note").on(table.userId, table.noteId),
+    uniqueIndex("idx_file_placement_artifact").on(table.userId, table.pathname),
+    index("idx_file_placement_folder").on(table.userId, table.folderId),
+  ],
+);
 

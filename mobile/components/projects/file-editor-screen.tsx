@@ -3,7 +3,8 @@ import { Alert, ScrollView, View } from "react-native";
 import { router } from "expo-router";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { KeepOfflineButton } from "@/components/library/keep-offline-button";
-import { artifactBytes, isTextArtifact, localArtifactText, shareArtifact } from "@/src/artifacts-client";
+import { artifactBytes, localArtifactText, previewArtifact } from "@/src/artifacts-client";
+import { isEditableFileName, isNativeDocument } from "../../../lib/library/artifact-types";
 import { useNetworkStatus } from "@/src/network-status";
 import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { hasPendingAction } from "@/src/offline/actions";
@@ -39,7 +40,7 @@ export function FileEditorScreen(props: {
   const artifactId = useWorkspaceId(props.artifactId);
   const project = client.getQueryData<ProjectWorkspaceDto>(queryKeys.project(projectId));
   const linked = project?.artifacts.find((item) => item.id === artifactId);
-  if (linked && !isTextArtifact(linked.pathname)) return <BinaryFile artifact={linked} />;
+  if (linked && !isEditableFileName(linked.pathname)) return <BinaryFile artifact={linked} />;
   return (
     <FileEditorScreenInner
       key={`${props.projectId}:${props.artifactId}`}
@@ -65,8 +66,8 @@ function BinaryFile({ artifact }: { artifact: ProjectArtifactDto }) {
       <View className="gap-4 p-5">
         <Text>{basename}</Text>
         {error && <Text tone="muted">{error}</Text>}
-        <Button label="Share / Open" onPress={() => {
-          void shareArtifact({ pathname, basename }).then(() => setError(undefined)).catch((cause) => setError(cause.message));
+        <Button label={isNativeDocument(pathname) ? "Preview" : "Share / Open"} onPress={() => {
+          void previewArtifact({ pathname, basename }).then(() => setError(undefined)).catch((cause) => setError(cause.message));
         }} />
         <KeepOfflineButton pathname={pathname} />
       </View>
@@ -108,7 +109,7 @@ function FileEditorScreenInner({
       try {
         const key = fileKey(projectId, artifactId);
         const cached = client.getQueryData<Awaited<ReturnType<typeof saveFile>>>(key);
-        // A just-linked Library file has not yet acquired a project file query.
+        // A newly linked file has not yet acquired a project file query.
         const linked = client.getQueryData<ProjectWorkspaceDto>(queryKeys.project(projectId))
           ?.artifacts.find((item) => item.id === artifactId);
         const text = !cached && linked ? localArtifactText(linked.pathname) : undefined;
@@ -120,7 +121,7 @@ function FileEditorScreenInner({
         if (!cached && !local && !onlineManager.isOnline()) throw new Error(FILE_UNAVAILABLE);
         const row = cached ?? local ?? await readFile(client, projectId, artifactId, new AbortController().signal);
         if (loadSeqRef.current !== seq) return;
-        if (!isTextArtifact(row.artifact.pathname)) throw new Error("Open this file from the Library.");
+        if (!isEditableFileName(row.artifact.pathname)) throw new Error("Open this file from Files.");
         if (!cached) client.setQueryData(key, row);
         setArtifact(row.artifact);
         setPath(row.path);

@@ -25,7 +25,8 @@ import { useCSSVariable } from "uniwind";
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
 import DocumentEditor, { type DocumentEditorRef } from "@/components/notes/document-editor";
 import type { DocumentFormat } from "@/components/notes/document-format";
-import { DocumentLinkToolbar, DocumentToolbar } from "@/components/notes/document-toolbar";
+import { DocumentLinkToolbar, DocumentToolbar, FileChatToolbar } from "@/components/notes/document-toolbar";
+import { FileChatSheet } from "@/components/notes/file-chat-sheet";
 import {
   ScreenChrome,
   type ScreenChromeAction,
@@ -45,6 +46,7 @@ import { useNetworkStatus } from "@/src/network-status";
 import type { NoteDto } from "@/src/notes-client";
 import { defaultNoteTitle } from "@/src/note-title";
 import { isTempId, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+import { getLocal, hasStore, putLocal } from "@/src/offline/store";
 import { readNote } from "@/src/offline/workspace";
 import { cacheNote, deleteNote, useWorkspaceId, writeLocal } from "@/src/offline/workspace-cache";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
@@ -100,6 +102,8 @@ export function NoteEditorScreen({
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [format, setFormat] = useState<DocumentFormat | null>(null);
+  const [chatSelection, setChatSelection] = useState<string | null>(null);
+  const plainSelection = useRef({ start: 0, end: 0 });
   const [link, setLink] = useState<{ destination: string | null } | null>(null);
   const [plainMarkdown, setPlainMarkdown] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -287,8 +291,8 @@ export function NoteEditorScreen({
   }, [applyKeyboardHeight]);
 
   const restingPad = Math.max(insets.bottom, 8);
-  const editing = (titleFocused || bodyFocused) && !link;
-  const showAccessory = plainMarkdown === null && (bodyFocused || !!link);
+  const editing = (titleFocused || bodyFocused) && !link && chatSelection === null;
+  const showAccessory = chatSelection === null && (bodyFocused || !!link);
 
   useEffect(() => {
     accessoryPad.set(showAccessory
@@ -496,11 +500,24 @@ export function NoteEditorScreen({
 
   const accessoryBar = (
     <View onLayout={onAccessoryLayout}>
-      {link ? (
+      {plainMarkdown !== null ? (
+        <FileChatToolbar
+          onChat={() => {
+            const { start, end } = plainSelection.current;
+            setChatSelection(markdownRef.current.slice(start, end));
+            dismissEditorKeyboard();
+          }}
+          onDismiss={dismissEditorKeyboard}
+        />
+      ) : link ? (
         <DocumentLinkToolbar destination={link.destination} onClose={closeLink} />
       ) : (
         <DocumentToolbar
           run={(command) => editorRef.current?.command(command)}
+          onChat={() => {
+            setChatSelection(format?.selection ?? "");
+            dismissEditorKeyboard();
+          }}
           onDismiss={dismissEditorKeyboard}
           onLink={() => {
             setLink({ destination: format?.link ?? null });
@@ -568,6 +585,7 @@ export function NoteEditorScreen({
                 defaultValue={plainMarkdown}
                 placeholder="Start writing…"
                 onChangeText={onChangeMarkdown}
+                onSelectionChange={({ nativeEvent }) => { plainSelection.current = nativeEvent.selection; }}
                 onFocus={() => setBodyFocused(true)}
                 onBlur={() => {
                   setBodyFocused(false);
@@ -640,6 +658,38 @@ export function NoteEditorScreen({
             </Animated.View>
           )
         ) : null}
+        <FileChatSheet
+          open={chatSelection !== null}
+          title={title.trim() || note.title}
+          kind="note"
+          fileId={routeId}
+          selection={chatSelection ?? ""}
+          flush={flushPendingSave}
+          getContent={() => markdownRef.current}
+          onClose={() => {
+            setChatSelection(null);
+            requestAnimationFrame(focusBody);
+          }}
+          onChange={({ content, updatedAt }) => {
+            const id = isTempId(routeId) ? getLocal<string>(`alias:${routeId}`) ?? noteId : noteId;
+            const updated = { ...(noteRef.current ?? note), id, markdown: content, updatedAt };
+            cancelPendingSave();
+            noteRef.current = updated;
+            markdownRef.current = content;
+            writeLocal(() => {
+              if (hasStore()) putLocal(`version:note:${id}`, Date.parse(updatedAt));
+              cacheNote(queryClient, updated);
+            });
+            setChatSelection("");
+            setFormat(null);
+            if (plainBodyRef.current) {
+              plainBodyRef.current.setNativeProps({ text: content });
+              setPlainMarkdown(content);
+            } else {
+              editorRef.current?.replaceSaved?.();
+            }
+          }}
+        />
       </View>
     </ScreenChrome>
   );

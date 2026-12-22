@@ -48,56 +48,13 @@ describe("library-format pure helpers", () => {
     expect(formatNoteUpdatedAt(iso)).toBe(expected);
   });
 
-  test("libraryEmptyCopy covers the empty / filtered / scoped cases", () => {
-    expect(
-      libraryEmptyCopy({
-        hasItems: false,
-        hasQuotes: false,
-        hasNotes: false,
-        filter: "all",
-        scopeFilter: "all",
-      }),
-    ).toBe(
-      "Nothing in your library yet. Documents you write, files Pearl saves, and quotes from chat all show up here.",
-    );
-    expect(
-      libraryEmptyCopy({
-        hasItems: false,
-        hasQuotes: false,
-        hasNotes: true,
-        filter: "all",
-        scopeFilter: "all",
-      }),
-    ).toBe("No matches.");
-    expect(
-      libraryEmptyCopy({
-        hasItems: false,
-        hasQuotes: true,
-        hasNotes: false,
-        filter: "quotes",
-        scopeFilter: "all",
-      }),
-    ).toBe("No quotes yet. Bookmark text from a chat to save it here.");
-    expect(
-      libraryEmptyCopy({
-        hasItems: true,
-        hasQuotes: false,
-        hasNotes: false,
-        filter: "all",
-        scopeFilter: { projectId: "p1" },
-      }),
-    ).toBe("No matches in this filter.");
-    expect(
-      libraryEmptyCopy({
-        hasItems: false,
-        hasQuotes: true,
-        hasNotes: false,
-        filter: "all",
-        scopeFilter: { projectId: "p1" },
-      }),
-    ).toBe(
-      "No matches in this filter. Quotes aren’t scoped by project — choose All to see them.",
-    );
+  test("Files distinguishes empty folders from offline and filtered results", () => {
+    const root = { filtered: false, offline: false };
+    expect(libraryEmptyCopy(root)).toBe("No files yet");
+    expect(libraryEmptyCopy({ ...root, folderId: "a" })).toBe("This folder is empty");
+    expect(libraryEmptyCopy({ ...root, offline: true })).toBe("No files saved offline");
+    expect(libraryEmptyCopy({ ...root, filtered: true })).toBe("No matches");
+    expect(libraryEmptyCopy({ filtered: true, offline: true })).toBe("No saved matches");
   });
 
   test("formatLibraryListDate prefers relative short labels", () => {

@@ -9,7 +9,7 @@ import {
   ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
-  LibraryIcon,
+  FolderIcon,
   TargetIcon,
   WalletIcon,
   type LucideIcon,
@@ -115,9 +115,9 @@ export function HomeMoreView() {
     const list: MoreCard[] = [
       {
         key: "library",
-        label: "Library",
+        label: "Files",
         href: "/library",
-        Icon: LibraryIcon,
+        Icon: FolderIcon,
         iconClassName: "text-sky-400",
       },
       {

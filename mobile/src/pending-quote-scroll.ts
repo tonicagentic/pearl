@@ -1,4 +1,4 @@
-/** Library → chat: scroll to the message a quote was saved from. */
+/** Profile → chat: scroll to the message a quote was saved from. */
 
 type Pending = {
   readonly chatId: string;

@@ -1,67 +1,76 @@
-import { useCallback, useState } from "react";
-import { View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
-import { PlusIcon } from "@/components/ui/icons";
-import { LibraryHubBody } from "@/components/library/library-hub-body";
-import { parseKindParam, type LibraryCreateNoteBind } from "@/components/library/library-format";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
-import { usePearlScreenBackground } from "@/src/navigation-theme";
-import { useStackSearch } from "@/src/use-stack-search";
+import { LayoutTemplateIcon } from "@/components/ui/icons";
+import { useFileFolders } from "@/src/file-folders";
+import { parseKindParam, parseSingleParam, type FileFilter } from "./library-format";
+import { LibraryHubBody } from "./library-hub-body";
 
-/** Principal Library: documents, durable files/images, quotes, and templates. */
-export function LibraryScreen({
-  leading = "drawer",
-  onBack,
-}: {
+type Props = {
   readonly leading?: "drawer" | "back";
   readonly onBack?: () => void;
-} = {}) {
-  const params = useLocalSearchParams<{ kind?: string | string[]; item?: string }>();
-  const search = useStackSearch();
-  const backgroundColor = usePearlScreenBackground();
-  const [createBind, setCreateBind] = useState<LibraryCreateNoteBind | null>(
-    null,
-  );
+};
 
-  const onCreateNoteBind = useCallback((bind: LibraryCreateNoteBind) => {
-    setCreateBind(bind);
-  }, []);
+export function LibraryScreen(props: Props = {}) {
+  const params = useLocalSearchParams();
+  const kind = parseKindParam(params.kind);
+  const item = parseSingleParam(params.item);
+  if (kind === "quotes") {
+    return <Redirect href={{ pathname: "/settings/quotes", params: item ? { item } : {} }} />;
+  }
+  if (kind === "templates") return <Redirect href="/agent-directory" />;
 
   return (
+    <FilesScreen
+      {...props}
+      key={JSON.stringify([params.folder, kind, item])}
+      kind={kind}
+      item={item}
+      folderId={parseSingleParam(params.folder) || null}
+      grid={params.view === "grid"}
+      sortByDate={params.sort === "date"}
+    />
+  );
+}
+
+function FilesScreen({
+  leading = "drawer",
+  onBack,
+  kind,
+  item,
+  folderId,
+  grid,
+  sortByDate,
+}: Props & {
+  kind: FileFilter;
+  item?: string;
+  folderId: string | null;
+  grid: boolean;
+  sortByDate: boolean;
+}) {
+  const model = useFileFolders();
+  const current = model.folders.find((row) => row.id === folderId);
+  return (
     <ScreenChrome
-      title="Library"
-      leading={leading}
-      onBack={onBack}
+      title={current?.name ?? "Files"}
+      leading={folderId ? "back" : leading}
+      onBack={router.canGoBack() ? undefined : onBack}
       actions={[
         {
-          label: "New document",
-          systemImage: "plus",
-          icon: PlusIcon,
-          onPress: () => createBind?.createNote(),
-          disabled: !createBind || createBind.creatingNote,
+          label: "Templates",
+          systemImage: "rectangle.3.group",
+          icon: LayoutTemplateIcon,
+          onPress: () => router.push("/agent-directory"),
         },
       ]}
-      search={{
-        placeholder: "Search library",
-        hideWhenScrolling: true,
-        autoCapitalize: "none",
-        onChangeText: search.onChangeText,
-        onCancelButtonPress: search.onCancelButtonPress,
-      }}
     >
-      <View style={{ flex: 1, backgroundColor }}>
-        <LibraryHubBody
-          key={params.item}
-          initialItem={params.item}
-          scrollable
-          searchActive={search.active}
-          searchQuery={search.query}
-          initialKind={parseKindParam(params.kind)}
-          onCreateNoteBind={onCreateNoteBind}
-          contentBottom={hubListContentBottom({ withFab: false })}
-        />
-      </View>
+      <LibraryHubBody
+        model={model}
+        folderId={folderId}
+        initialItem={item}
+        initialKind={kind}
+        initialGrid={grid}
+        initialSort={sortByDate ? "date" : "name"}
+      />
     </ScreenChrome>
   );
 }

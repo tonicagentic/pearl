@@ -1,0 +1,30 @@
+appId: com.tonicagentic.pearl
+name: Files — folder navigation preserves the parent view
+tags:
+  - core
+---
+- runFlow: ../subflows/signed-in-ready.yaml
+- tapOn: Workspace
+- tapOn: Files
+- waitForAnimationToEnd
+- assertNotVisible: "Options for ${E2E_NOTE} Folder"
+- tapOn: New folder
+- waitForAnimationToEnd
+- tapOn: Folder name
+- inputText: "${E2E_NOTE} Folder"
+- tapOn: Create
+- waitForAnimationToEnd
+- tapOn: Grid view
+- waitForAnimationToEnd
+- tapOn: "${E2E_NOTE} Folder, 0 items"
+- assertVisible: This folder is empty
+- tapOn: "Back|Files"
+- waitForAnimationToEnd
+- assertVisible: List view
+- tapOn: List view
+- tapOn: "Options for ${E2E_NOTE} Folder"
+- tapOn: Delete
+- assertVisible: "Delete folder[?]"
+- assertVisible: "${E2E_NOTE} Folder"
+- tapOn: Delete
+- assertNotVisible: "Options for ${E2E_NOTE} Folder"

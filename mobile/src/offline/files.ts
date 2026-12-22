@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { MAX_EDITABLE_CHARS } from "../../../lib/library/artifact-upload";
 import { artifactBytes, fetchArtifactText, isTextArtifact, listArtifacts } from "../artifacts-client";
 import "../chat-files";
+import { fileFoldersQuery } from "../file-folders";
 import { listQuotes, publishQuotes } from "../quotes-client";
 import { hasPendingAction } from "./actions";
 import { fileInfo } from "./file-cache";
@@ -14,6 +16,9 @@ export async function syncFiles(signal: AbortSignal, client: QueryClient): Promi
   const failures: unknown[] = [];
   const jobs: (() => Promise<void>)[] = [
     async () => {
+      await client.fetchQuery(fileFoldersQuery);
+    },
+    async () => {
       const rows = await listQuotes(null, signal);
       if (active()) publishQuotes(client, rows);
     },
@@ -21,9 +26,11 @@ export async function syncFiles(signal: AbortSignal, client: QueryClient): Promi
       const library = await listArtifacts({ signal });
       if (!active()) return;
       client.setQueryData(["library"], library);
-      for (const { pathname, basename } of library.artifacts) {
+      for (const { pathname, basename, size } of library.artifacts) {
         const entity = `artifact:${pathname}`;
-        const text = isTextArtifact(basename);
+        // Larger text uploads are read-only. Don't decode a 25 MB file into
+        // the encrypted text cache on every device during background sync.
+        const text = isTextArtifact(basename) && size <= MAX_EDITABLE_CHARS * 4;
         const info = fileInfo(entity);
         if (!text && !info?.pinned) continue;
         jobs.push(async () => {

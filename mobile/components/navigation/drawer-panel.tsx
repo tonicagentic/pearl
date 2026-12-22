@@ -8,7 +8,7 @@ import {
   FolderKanbanIcon,
   ListChecksIcon,
   ProjectsNavIcon,
-  LibraryIcon,
+  FolderIcon,
   WalletIcon,
 } from "@/components/ui/icons";
 
@@ -39,7 +39,6 @@ import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
-import { fetchAllNotes } from "@/src/notes-client";
 import { usePinnedChats } from "@/src/pinned-chats";
 import { fetchProjects } from "@/src/projects-client";
 import { fetchBusinesses } from "@/src/businesses-client";
@@ -103,12 +102,6 @@ export function DrawerPanel({
     staleTime: DOMAIN_LIST_STALE_MS,
     enabled: workspaceEnabled,
   });
-  const notesQuery = useQuery({
-    queryKey: queryKeys.notes,
-    queryFn: fetchAllNotes,
-    staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: workspaceEnabled,
-  });
   const businessesQuery = useQuery({
     queryKey: queryKeys.businesses,
     queryFn: fetchBusinesses,
@@ -163,7 +156,6 @@ export function DrawerPanel({
       (p) => p.status !== "completed" && p.status !== "canceled",
     ).length;
     const businessCount = businessesQuery.data?.length ?? 0;
-    const noteCount = notesQuery.data?.length ?? 0;
     const wikiCount = Array.isArray(wikiQuery.data)
       ? wikiQuery.data.length
       : 0;
@@ -185,10 +177,9 @@ export function DrawerPanel({
         badge: businessCount > 0 ? String(businessCount) : undefined,
       },
       {
-        label: "Library",
+        label: "Files",
         href: "/library",
-        icon: LibraryIcon,
-        badge: noteCount > 0 ? String(noteCount) : undefined,
+        icon: FolderIcon,
       },
       {
         label: "Wiki",
@@ -222,7 +213,6 @@ export function DrawerPanel({
   }, [
     automationsQuery.data,
     businessesQuery.data,
-    notesQuery.data,
     projectsQuery.data,
     responsibilitiesQuery.data,
     wikiQuery.data,

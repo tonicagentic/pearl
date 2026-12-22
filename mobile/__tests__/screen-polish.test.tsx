@@ -60,9 +60,7 @@ test("empty, offline, and filtered states do not imply missing accounts or conte
   expect(historyEmptyLabel({ ...state, chatsReady: false, chatsError: "failed" })).toBe("Couldn’t load history");
   expect(historyEmptyLabel({ ...state, offline: true, search: { ...state.search, active: true } }))
     .toBe("No matches in saved chats");
-  expect(libraryEmptyCopy({
-    filter: "quotes", scopeFilter: "all", hasQuotes: true, hasItems: false, hasNotes: false, searching: true,
-  })).toBe("No matching items.");
+  expect(libraryEmptyCopy({ filtered: true, offline: true })).toBe("No saved matches");
   expect(formatLibraryListDate("2026-03-14T23:55:00", new Date("2026-03-15T00:01:00"))).toBe("Yesterday");
 });
 

@@ -12,7 +12,7 @@ tags:
 # Drawer rows include the count in their accessibility label when nonzero.
 # Wait for destination-only toolbar controls, but never press them.
 - assertVisible: 'Projects(, [0-9]+)?'
-- assertVisible: 'Library(, [0-9]+)?'
+- assertVisible: 'Files(, [0-9]+)?'
 - assertVisible: 'Wiki(, [0-9]+)?'
 - assertVisible: 'Scheduled Jobs(, [0-9]+)?'
 - tapOn: 'Projects(, [0-9]+)?'
@@ -21,7 +21,7 @@ tags:
     timeout: 15000
 - waitForAnimationToEnd
 - runFlow: ../subflows/open-drawer.yaml
-- tapOn: 'Library(, [0-9]+)?'
+- tapOn: 'Files(, [0-9]+)?'
 - extendedWaitUntil:
     visible: "New document"
     timeout: 15000

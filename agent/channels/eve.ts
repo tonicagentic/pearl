@@ -1,12 +1,12 @@
 import { eveChannel, defaultEveAuth } from "eve/channels/eve";
 import { localDev, vercelOidc } from "eve/channels/auth";
-import { CHAT_ID_MARKER } from "@/lib/agent-mode-context";
+import { CHAT_ID_MARKER, FILE_TURN_MARKER } from "@/lib/agent-mode-context";
 import { betterAuthEveAuth, passwordEveAuth } from "@/lib/eve-auth";
 import { claimChatHistory, HistoryClaimBusy } from "@/lib/db/history-import";
 
-function chatIdFromClientContext(value: unknown): string | null {
+function marker(value: unknown, key: string): string | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const raw = (value as Record<string, unknown>)[CHAT_ID_MARKER];
+  const raw = (value as Record<string, unknown>)[key];
   return typeof raw === "string" && raw.trim() ? raw.trim() : null;
 }
 
@@ -23,9 +23,17 @@ export default eveChannel({
       return { auth };
     }
 
+    const fileTurn = marker(ctx.eve.clientContext, FILE_TURN_MARKER);
+    if (fileTurn) {
+      if (!ctx.eve.sessionId) throw new Error("Open the file conversation before sending.");
+      const { fileTurnHistory } = await import("@/lib/db/file-chat");
+      const history = await fileTurnHistory(auth.principalId, ctx.eve.sessionId, fileTurn);
+      return { auth, history };
+    }
+
     try {
       const history = await claimChatHistory({
-        chatId: chatIdFromClientContext(ctx.eve.clientContext),
+        chatId: marker(ctx.eve.clientContext, CHAT_ID_MARKER),
         sessionId: ctx.eve.sessionId,
         userId: auth.principalId,
       });

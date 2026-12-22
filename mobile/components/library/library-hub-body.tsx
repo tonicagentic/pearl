@@ -1,1030 +1,395 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ElementRef,
-} from "react";
-import {
-  Alert,
-  Pressable,
-  View,
-} from "react-native";
-import { LegendList } from "@legendapp/list/react-native";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import { Alert, Keyboard, Pressable, ScrollView, Share, View, useWindowDimensions } from "react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { LibraryQuoteEditor } from "./library-quote-editor";
-import { LibraryUpload } from "./library-upload";
-import { KeepOfflineButton } from "./keep-offline-button";
-import {
-  BookmarkIcon,
-  EllipsisIcon,
-  FileIcon,
-  FileTextIcon,
-  Trash2Icon,
-} from "@/components/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AgentTemplateList } from "@/components/home/agent-template-browser";
-import { LibraryImageThumb } from "@/components/library/library-image-thumb";
-import { LibraryListRow } from "@/components/library/library-list-row";
-import {
-  LibraryImageViewer,
-  measureViewerOrigin,
-  type ViewerOrigin,
-} from "@/components/library/library-image-viewer";
-import { usePearlDrawer } from "@/components/navigation/drawer-context";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
-import { LoadingCenter } from "@/components/ui/loading-center";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import {
-  HorizontalPillSubnav,
-  type PillSubnavTab,
-} from "@/components/ui/horizontal-pill-subnav";
+  ChevronDownIcon, DownloadIcon, FilePlusIcon, FolderIcon, FolderOpenIcon,
+  FolderTreeIcon, LayoutGridIcon, ListFilterIcon, ListIcon, PencilIcon,
+  SearchXIcon, ShareIcon, TrashIcon, XIcon,
+} from "@/components/ui/icons";
+import { LoadingCenter } from "@/components/ui/loading-center";
 import { OfflineBanner } from "@/components/ui/offline-banner";
-import { PillChip } from "@/components/ui/pill-chip";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
+import { SearchField } from "@/components/ui/text-field";
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import {
-  deleteArtifact,
-  isTextArtifact,
-  shareArtifact,
-  listArtifacts,
-  type ArtifactDto,
-  type ProjectArtifactLinkDto,
+  artifactOfflineState, deleteArtifact, isTextArtifact, keepArtifactOffline,
+  listArtifacts, previewArtifact, shareArtifact, type ArtifactsPayload, type ArtifactDto,
 } from "@/src/artifacts-client";
-import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
-import { createNote as addNote } from "@/src/offline/workspace-cache";
 import { fetchAllGoals } from "@/src/goals-client";
-import { usePearlMutedBackground } from "@/src/navigation-theme";
-import {
-  fetchAllNotes,
-  type NoteSummaryDto,
-} from "@/src/notes-client";
 import { useNetworkStatus } from "@/src/network-status";
+import { fetchAllNotes, type NoteDto } from "@/src/notes-client";
+import { useOfflineSyncStatus } from "@/src/offline-mutation-queue";
+import { hasStore } from "@/src/offline/store";
+import { readNote } from "@/src/offline/workspace";
+import { createNote, deleteNote } from "@/src/offline/workspace-cache";
 import { fetchProjects } from "@/src/projects-client";
+import { queryErrorMessage, queryKeys, showQueryErrorBanner } from "@/src/query-client";
 import {
-  queryErrorMessage,
-  queryKeys,
-  showQueryErrorBanner,
-} from "@/src/query-client";
-import {
-  deleteQuote,
-  listQuotes,
-  publishQuotes,
-  type QuoteDto,
-} from "@/src/quotes-client";
-import { setPendingQuoteScroll } from "@/src/pending-quote-scroll";
-import {
-  formatLibraryListDate,
-  libraryEmptyCopy,
-  scopeFilterLabel,
-  type KindFilter,
-  type ScopeFilter,
-  type LibraryCreateNoteBind,
-} from "./library-format";
-export type { LibraryCreateNoteBind };
+  browserEntries, folderPath, visibleEntries,
+  type BrowserEntry, type FileFolders, type FileSort,
+} from "./file-browser";
+import { FileBrowserRow, type ThumbnailView } from "./file-browser-row";
+import { FilterSheet, FolderNameSheet, MoveSheet, useFileMenu } from "./file-browser-sheets";
+import { fileFilterLabel, libraryEmptyCopy, scopeFilterLabel, type FileFilter, type ScopeFilter } from "./library-format";
+import { LibraryImageViewer, measureViewerOrigin, type ViewerOrigin } from "./library-image-viewer";
+import { LibraryUpload } from "./library-upload";
 
-/** Main strip stays Space-short; Templates lives in the filter menu. */
-const LIBRARY_KIND_TABS: readonly PillSubnavTab<
-  Exclude<KindFilter, "templates">
->[] = [
-  { key: "all", label: "All" },
-  { key: "notes", label: "Documents" },
-  { key: "files", label: "Files" },
-  { key: "images", label: "Images" },
-  { key: "quotes", label: "Quotes" },
-];
+const staleTime = 60_000;
+const keyFor = (row: BrowserEntry) => `${row.kind}:${row.id}`;
 
+type Sheet =
+  | { type: "filter" }
+  | { type: "name"; folder?: Extract<BrowserEntry, { kind: "folder" }> }
+  | { type: "move"; row: BrowserEntry };
 
-const LIBRARY_STALE_MS = 60_000;
+function openDocument(id: string, compose = false) {
+  router.push({ pathname: "/notes/[id]", params: { id, ...(compose ? { compose: "1" } : {}) } });
+}
 
-
-/**
- * Shared Library hub body (kind pills, compact scope filter, flat list).
- * Used by the drawer Library screen.
- * Pass `scrollable` when this body owns the screen scroll (LegendList).
- */
 export function LibraryHubBody({
-  scrollable = false,
-  searchActive = false,
-  searchQuery = "",
-  initialKind = "all",
-  initialItem,
-  onCreateNoteBind,
-  contentBottom,
+  model, folderId, initialItem, initialKind, initialGrid, initialSort,
 }: {
-  readonly scrollable?: boolean;
-  readonly searchActive?: boolean;
-  readonly searchQuery?: string;
-  readonly initialKind?: KindFilter;
-  readonly initialItem?: string;
-  readonly onCreateNoteBind?: (bind: LibraryCreateNoteBind) => void;
-  readonly contentBottom?: number;
-} = {}) {
-  const queryClient = useQueryClient();
-  const { onSelectChatFromDrawer } = usePearlDrawer();
-  const { offline } = useNetworkStatus();
-  const [filter, setFilter] = useState<KindFilter>(initialKind);
-  const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
-  const [busyPath, setBusyPath] = useState<string | null>(null);
-  const [busyQuoteId, setBusyQuoteId] = useState<string | null>(null);
-  const [editingQuote, setEditingQuote] = useState<QuoteDto | null>();
-  const [creatingNote, setCreatingNote] = useState(false);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [viewerOrigin, setViewerOrigin] = useState<ViewerOrigin | null>(null);
-  const rowRefs = useRef(new Map<string, ElementRef<typeof View> | null>());
-  const mutedColor = usePearlMutedBackground();
-
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-
-  const matchesSearch = useCallback(
-    (...parts: readonly (string | null | undefined)[]) => {
-      if (!searchActive) return true;
-      const needle = deferredSearchQuery.trim().toLowerCase();
-      if (!needle) return true;
-      return parts.some((part) =>
-        (part ?? "").toLowerCase().includes(needle),
-      );
-    },
-    [searchActive, deferredSearchQuery],
-  );
-
-  const libraryQuery = useQuery({
-    queryKey: queryKeys.library,
-    queryFn: listArtifacts,
-    staleTime: LIBRARY_STALE_MS,
-  });
-
-  const quotesQuery = useQuery({
-    queryKey: queryKeys.quotes,
-    queryFn: () => listQuotes(),
-    staleTime: LIBRARY_STALE_MS,
-  });
-
-  const notesQuery = useQuery({
-    queryKey: queryKeys.notes,
-    queryFn: fetchAllNotes,
-    staleTime: LIBRARY_STALE_MS,
-  });
-
-  const projectsQuery = useQuery({
-    queryKey: queryKeys.projects,
-    queryFn: fetchProjects,
-    staleTime: LIBRARY_STALE_MS,
-  });
-
-  const goalsQuery = useQuery({
-    queryKey: queryKeys.goals,
-    queryFn: fetchAllGoals,
-    staleTime: LIBRARY_STALE_MS,
-  });
-
-  const items = libraryQuery.data?.artifacts ?? null;
-  const quotes = quotesQuery.data ?? null;
-  const notes = notesQuery.data ?? null;
-  const projectLinks = useMemo(
-    () => libraryQuery.data?.projectLinks ?? [],
-    [libraryQuery.data],
-  );
-  const loadError =
-    libraryQuery.error ??
-    quotesQuery.error ??
-    notesQuery.error ??
-    projectsQuery.error ??
-    goalsQuery.error;
-  const showError = showQueryErrorBanner(offline, loadError);
-  const offlineEmpty = (() => {
-    if (!offline) return false;
-    switch (filter) {
-      case "templates":
-        return false;
-      case "notes":
-        return notes === null && !notesQuery.isFetching;
-      case "files":
-      case "images":
-        return items === null && !libraryQuery.isFetching;
-      case "quotes":
-        return quotes === null && !quotesQuery.isFetching;
-      case "all": {
-        const activeQueries =
-          scopeFilter === "all"
-            ? [
-                { hasData: items !== null, isFetching: libraryQuery.isFetching },
-                { hasData: quotes !== null, isFetching: quotesQuery.isFetching },
-                { hasData: notes !== null, isFetching: notesQuery.isFetching },
-              ]
-            : [
-                { hasData: items !== null, isFetching: libraryQuery.isFetching },
-                { hasData: notes !== null, isFetching: notesQuery.isFetching },
-              ];
-        return (
-          activeQueries.every((query) => !query.hasData) &&
-          activeQueries.every((query) => !query.isFetching)
-        );
-      }
-    }
-  })();
-  const pending = (() => {
-    // A paused query with no data remains pending until the radio returns.
-    // Show the rows we do have, including newly added files and quotes.
-    if (offline || offlineEmpty) return false;
-    switch (filter) {
-      case "templates":
-        return false;
-      case "notes":
-        return notes === null && notesQuery.isPending;
-      case "files":
-      case "images":
-        return items === null && libraryQuery.isPending;
-      case "quotes":
-        return quotes === null && quotesQuery.isPending;
-      case "all": {
-        const activeQueries =
-          scopeFilter === "all"
-            ? [
-                { hasData: items !== null, isPending: libraryQuery.isPending },
-                { hasData: quotes !== null, isPending: quotesQuery.isPending },
-                { hasData: notes !== null, isPending: notesQuery.isPending },
-              ]
-            : [
-                { hasData: items !== null, isPending: libraryQuery.isPending },
-                { hasData: notes !== null, isPending: notesQuery.isPending },
-              ];
-        return (
-          activeQueries.every((query) => !query.hasData) &&
-          activeQueries.some((query) => query.isPending)
-        );
-      }
-    }
-  })();
-
-  const deleteMutation = useMutation({
-    networkMode: "always",
-    mutationFn: deleteArtifact,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.library });
-    },
-  });
-
-  const deleteQuoteMutation = useMutation({
-    networkMode: "always",
-    mutationFn: deleteQuote,
-    onSuccess: () => {
-      publishQuotes(queryClient, queryClient.getQueryData<QuoteDto[]>(queryKeys.quotes) ?? []);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.quotes });
-    },
-  });
-
-  const projectOptions = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const project of projectsQuery.data ?? []) {
-      byId.set(project.id, project.name);
-    }
-    for (const link of projectLinks) {
-      if (!byId.has(link.projectId)) {
-        byId.set(link.projectId, link.projectName);
-      }
-    }
-    return [...byId.entries()]
-      .map(([projectId, projectName]) => ({ projectId, projectName }))
-      .sort((a, b) => a.projectName.localeCompare(b.projectName));
-  }, [projectLinks, projectsQuery.data]);
-
-  const goalOptions = useMemo(() => {
-    return [...(goalsQuery.data ?? [])]
-      .map((goal) => ({
-        goalId: goal.id,
-        title: goal.title,
-        projectId: goal.projectId,
-      }))
-      .sort((a, b) => a.title.localeCompare(b.title));
-  }, [goalsQuery.data]);
-
-  const linkedPathnames = useMemo(() => {
-    const set = new Set<string>();
-    for (const link of projectLinks) set.add(link.pathname);
-    return set;
-  }, [projectLinks]);
-
-  const pathnamesForScope = useMemo(() => {
-    if (scopeFilter === "all" || scopeFilter === "unlinked") return null;
-    if ("projectId" in scopeFilter) {
-      const set = new Set<string>();
-      for (const link of projectLinks) {
-        if (link.projectId === scopeFilter.projectId) {
-          set.add(link.pathname);
-        }
-      }
-      return set;
-    }
-    const goal = goalOptions.find((row) => row.goalId === scopeFilter.goalId);
-    if (!goal?.projectId) return new Set<string>();
-    const set = new Set<string>();
-    for (const link of projectLinks) {
-      if (link.projectId === goal.projectId) set.add(link.pathname);
-    }
-    return set;
-  }, [goalOptions, projectLinks, scopeFilter]);
-
-  const scopedNotes = useMemo(() => {
-    if (
-      filter === "files" ||
-      filter === "images" ||
-      filter === "quotes" ||
-      filter === "templates"
-    ) {
-      return [];
-    }
-    const rows = notes ?? [];
-    return rows.filter((note) => {
-      if (scopeFilter === "unlinked") {
-        if (note.projectId != null || note.goalId != null) return false;
-      } else if (
-        typeof scopeFilter === "object" &&
-        "projectId" in scopeFilter
-      ) {
-        if (note.projectId !== scopeFilter.projectId) return false;
-      } else if (typeof scopeFilter === "object" && "goalId" in scopeFilter) {
-        if (note.goalId !== scopeFilter.goalId) return false;
-      }
-      return matchesSearch(note.title, note.projectName);
-    });
-  }, [filter, notes, scopeFilter, matchesSearch]);
-
-  const visible = useMemo(() => {
-    if (
-      filter === "quotes" ||
-      filter === "templates" ||
-      filter === "notes"
-    ) {
-      return [];
-    }
-    const rows = items ?? [];
-    return rows.filter((item) => {
-      if (filter === "images" && item.kind !== "image") return false;
-      if (filter === "files" && item.kind !== "file") return false;
-      if (scopeFilter === "unlinked") {
-        if (linkedPathnames.has(item.pathname)) return false;
-      } else if (pathnamesForScope) {
-        if (!pathnamesForScope.has(item.pathname)) return false;
-      }
-      return matchesSearch(item.basename);
-    }).sort((a, b) => Number(b.pathname === initialItem) - Number(a.pathname === initialItem));
-  }, [
-    items,
-    initialItem,
-    filter,
-    scopeFilter,
-    linkedPathnames,
-    pathnamesForScope,
-    matchesSearch,
-  ]);
-
-  const visibleQuotes = useMemo(() => {
-    if (scopeFilter !== "all") return [];
-    if (
-      filter === "files" ||
-      filter === "images" ||
-      filter === "templates" ||
-      filter === "notes"
-    ) {
-      return [];
-    }
-    const rows = quotes ?? [];
-    return rows.filter((quote) => matchesSearch(quote.text, quote.chatTitle))
-      .sort((a, b) => Number(b.id === initialItem) - Number(a.id === initialItem));
-  }, [quotes, filter, scopeFilter, matchesSearch, initialItem]);
-
-  const showTemplates = filter === "templates" && scopeFilter === "all";
-
-  const images = useMemo(
-    () => visible.filter((item) => item.kind === "image"),
-    [visible],
-  );
-  const files = useMemo(
-    () => visible.filter((item) => item.kind !== "image"),
-    [visible],
-  );
-
-  const openFile = useCallback((item: ArtifactDto) => {
-    if (item.kind === "image") return;
-    if (isTextArtifact(item.basename) && isEditableCanvasPath(item.basename)) {
-      router.push({
-        pathname: "/library/file",
-        params: { pathname: item.pathname },
-      });
-      return;
-    }
-    void (async () => {
-      setBusyPath(item.pathname);
-      try {
-        await shareArtifact(item);
-      } catch (cause) {
-        Alert.alert(
-          "Could not open",
-          cause instanceof Error ? cause.message : "Try again.",
-        );
-      } finally {
-        setBusyPath(null);
-      }
-    })();
-  }, []);
-
-  const openNote = useCallback(({ id }: Pick<NoteSummaryDto, "id">, compose = false) => {
-    router.push({
-      pathname: "/notes/[id]",
-      params: { id, returnTo: "/library", ...(compose ? { compose: "1" } : {}) },
-    });
-  }, []);
-
+  model: FileFolders;
+  folderId: string | null;
+  initialItem?: string;
+  initialKind: FileFilter;
+  initialGrid: boolean;
+  initialSort: FileSort;
+}) {
+  const client = useQueryClient();
   const { enqueueMutation } = useOfflineSyncStatus();
-  const createNote = useCallback(() => {
-    if (creatingNote) return;
-    setCreatingNote(true);
-    const projectId =
-      typeof scopeFilter === "object" && "projectId" in scopeFilter
-        ? scopeFilter.projectId
-        : undefined;
-    const goalId =
-      typeof scopeFilter === "object" && "goalId" in scopeFilter
-        ? scopeFilter.goalId
-        : undefined;
-    void addNote(queryClient, enqueueMutation, {
-      ...(projectId ? { projectId } : {}),
-      ...(goalId ? { goalId } : {}),
-    })
-      .then((created) => {
-        openNote(created, true);
-      })
-      .catch((cause) => {
-        Alert.alert(
-          "Could not create note",
-          cause instanceof Error ? cause.message : "Try again.",
-        );
-      })
-      .finally(() => setCreatingNote(false));
-  }, [creatingNote, enqueueMutation, openNote, queryClient, scopeFilter]);
+  const { offline } = useNetworkStatus();
+  const { width } = useWindowDimensions();
+  const { showMenu, menuSheet } = useFileMenu();
+  const list = useRef<LegendListRef>(null);
+  const [grid, setGrid] = useState(initialGrid);
+  const [sort, setSort] = useState(initialSort);
+  const [filter, setFilter] = useState(initialKind);
+  const [scope, setScope] = useState<ScopeFilter>("all");
+  const [search, setSearch] = useState("");
+  const query = useDeferredValue(search.trim());
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [viewer, setViewer] = useState<{
+    images: ArtifactDto[]; index: number; origin: ViewerOrigin | null;
+  } | null>(null);
+  const closeViewer = useCallback(() => setViewer(null), []);
 
-  useEffect(() => {
-    onCreateNoteBind?.({ createNote, creatingNote });
-  }, [onCreateNoteBind, createNote, creatingNote]);
+  const files = useQuery({ queryKey: queryKeys.library, queryFn: listArtifacts, staleTime });
+  const notes = useQuery({ queryKey: queryKeys.notes, queryFn: fetchAllNotes, staleTime });
+  const projects = useQuery({ queryKey: queryKeys.projects, queryFn: fetchProjects, staleTime });
+  const goals = useQuery({ queryKey: queryKeys.goals, queryFn: fetchAllGoals, staleTime });
+  const projectOptions = useMemo(() => {
+    const names = new Map(files.data?.projectLinks.map((link) => [link.projectId, link.projectName]));
+    for (const project of projects.data ?? []) names.set(project.id, project.name);
+    return [...names].map(([projectId, projectName]) => ({ projectId, projectName }))
+      .sort((a, b) => a.projectName.localeCompare(b.projectName));
+  }, [files.data, projects.data]);
+  const goalOptions = useMemo(() => (goals.data ?? [])
+    .map(({ id, title, projectId }) => ({ goalId: id, title, projectId }))
+    .sort((a, b) => a.title.localeCompare(b.title)), [goals.data]);
+  const goalProjectId = typeof scope === "object" && "goalId" in scope
+    ? goalOptions.find((goal) => goal.goalId === scope.goalId)?.projectId
+    : null;
 
-  const openImageViewer = useCallback(
-    async (item: ArtifactDto, index: number) => {
-      const node = rowRefs.current.get(item.pathname);
-      const origin = await measureViewerOrigin(
-        node && typeof node.measureInWindow === "function" ? node : null,
-      );
-      setViewerOrigin(origin);
-      setViewerIndex(index);
-    },
-    [],
+  const { folders, folderFor } = model;
+  const byId = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
+  const entries = useMemo(
+    () => browserEntries(folders, folderFor, notes.data ?? [], files.data),
+    [folders, folderFor, notes.data, files.data],
   );
+  const { rows, acrossFolders } = useMemo(() => visibleEntries(entries, {
+    folderId, query, filter, scope, goalProjectId, sort, initialItem,
+  }), [entries, folderId, query, filter, scope, goalProjectId, sort, initialItem]);
+  const filtered = filter !== "all" || scope !== "all";
+  const filterLabel = fileFilterLabel(filter, scope, scopeFilterLabel(scope, projectOptions, goalOptions));
+  const missingFolder = !!folderId && !byId.has(folderId);
+  const loadError = model.error ?? files.error ?? notes.error ?? projects.error ?? goals.error;
+  const showError = showQueryErrorBanner(offline, loadError);
+  const pending = !offline && (
+    (filter !== "notes" && files.isPending) ||
+    ((filter === "notes" || filter === "all") && notes.isPending));
+  const offlineEmpty = offline && !entries.length && !files.data && !notes.data;
 
-  const scopeChipLabel =
-    filter === "templates"
-      ? "Templates"
-      : scopeFilterLabel(scopeFilter, projectOptions, goalOptions);
-
-  const openScopeMenu = useCallback(() => {
-    const buttons: {
-      text: string;
-      style?: "cancel" | "destructive" | "default";
-      onPress?: () => void;
-    }[] = [
-      {
-        text: "All",
-        onPress: () => {
-          setFilter((current) =>
-            current === "templates" ? "all" : current,
-          );
-          setScopeFilter("all");
-        },
-      },
-      {
-        text: "Unlinked",
-        onPress: () => {
-          setFilter((current) =>
-            current === "templates" ? "all" : current,
-          );
-          setScopeFilter("unlinked");
-        },
-      },
-      ...projectOptions.map((project) => ({
-        text: project.projectName,
-        onPress: () => {
-          setFilter((current) =>
-            current === "templates" ? "all" : current,
-          );
-          setScopeFilter({ projectId: project.projectId });
-        },
-      })),
-      ...goalOptions.map((goal) => ({
-        text: goal.title,
-        onPress: () => {
-          setFilter((current) =>
-            current === "templates" ? "all" : current,
-          );
-          setScopeFilter({ goalId: goal.goalId });
-        },
-      })),
-      {
-        text: "Templates",
-        onPress: () => {
-          setScopeFilter("all");
-          setFilter("templates");
-        },
-      },
-      { text: "Cancel", style: "cancel" },
-    ];
-    Alert.alert("Filter", undefined, buttons);
-  }, [goalOptions, projectOptions]);
-
-  const closeImageViewer = useCallback(() => {
-    setViewerIndex(null);
-    setViewerOrigin(null);
-  }, []);
-
-  const confirmDelete = useCallback(
-    (item: ArtifactDto) => {
-      Alert.alert("Delete from library?", item.basename, [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              setBusyPath(item.pathname);
-              const snapshot = libraryQuery.data;
-              queryClient.setQueryData<{
-                artifacts: readonly ArtifactDto[];
-                projectLinks: readonly ProjectArtifactLinkDto[];
-              }>(queryKeys.library, (current) =>
-                current
-                  ? {
-                      artifacts: current.artifacts.filter(
-                        (row) => row.pathname !== item.pathname,
-                      ),
-                      projectLinks: current.projectLinks.filter(
-                        (row) => row.pathname !== item.pathname,
-                      ),
-                    }
-                  : current,
-              );
-              try {
-                await deleteMutation.mutateAsync(item.pathname);
-              } catch (cause) {
-                if (snapshot) {
-                  queryClient.setQueryData(queryKeys.library, snapshot);
-                }
-                Alert.alert(
-                  "Could not delete",
-                  cause instanceof Error ? cause.message : "Try again.",
-                );
-              } finally {
-                setBusyPath(null);
-              }
-            })();
-          },
-        },
-      ]);
-    },
-    [deleteMutation, libraryQuery.data, queryClient],
-  );
-
-  const confirmDeleteQuote = useCallback(
-    (quote: QuoteDto) => {
-      Alert.alert("Delete quote?", undefined, [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              setBusyQuoteId(quote.id);
-              const snapshot = quotesQuery.data;
-              queryClient.setQueryData<readonly QuoteDto[]>(
-                queryKeys.quotes,
-                (current) =>
-                  current
-                    ? current.filter((row) => row.id !== quote.id)
-                    : current,
-              );
-              try {
-                await deleteQuoteMutation.mutateAsync(quote.id);
-              } catch (cause) {
-                if (snapshot) {
-                  queryClient.setQueryData(queryKeys.quotes, snapshot);
-                }
-                Alert.alert(
-                  "Could not delete",
-                  cause instanceof Error ? cause.message : "Try again.",
-                );
-              } finally {
-                setBusyQuoteId(null);
-              }
-            })();
-          },
-        },
-      ]);
-    },
-    [deleteQuoteMutation, queryClient, quotesQuery.data],
-  );
-
-  const quoteMenu = useCallback((quote: QuoteDto) => {
-    Alert.alert("Quote", quote.text, [
-      { text: "Edit", onPress: () => setEditingQuote(quote) },
-      { text: "Delete", style: "destructive", onPress: () => confirmDeleteQuote(quote) },
-      { text: "Cancel", style: "cancel" },
-    ]);
-  }, [confirmDeleteQuote]);
-
-  const openQuoteChat = useCallback(
-    (quote: QuoteDto) => {
-      if (!quote.chatId) return;
-      if (quote.messageId) {
-        setPendingQuoteScroll({
-          chatId: quote.chatId,
-          messageId: quote.messageId,
-        });
-      }
-      void onSelectChatFromDrawer(quote.chatId);
-    },
-    [onSelectChatFromDrawer],
-  );
-
-  const empty =
-    scopedNotes.length === 0 &&
-    visible.length === 0 &&
-    visibleQuotes.length === 0 &&
-    !showTemplates;
-
-  type LibraryRow =
-    | { readonly type: "templates" }
-    | { readonly type: "empty" }
-    | { readonly type: "note"; readonly note: NoteSummaryDto }
-    | { readonly type: "quote"; readonly quote: QuoteDto }
-    | {
-        readonly type: "image";
-        readonly item: ArtifactDto;
-        readonly index: number;
-      }
-    | { readonly type: "file"; readonly item: ArtifactDto };
-
-  const libraryRows = useMemo((): readonly LibraryRow[] => {
-    if (pending) return [];
-    if (showTemplates) return [{ type: "templates" }];
-    if (empty) return [{ type: "empty" }];
-
-    if (filter !== "all") {
-      const rows: LibraryRow[] = [];
-      for (const note of scopedNotes) rows.push({ type: "note", note });
-      for (const quote of visibleQuotes) rows.push({ type: "quote", quote });
-      images.forEach((item, index) => {
-        rows.push({ type: "image", item, index });
-      });
-      for (const item of files) rows.push({ type: "file", item });
-      return rows;
-    }
-
-    type Dated = {
-      readonly at: number;
-      readonly row: LibraryRow;
-    };
-    const dated: Dated[] = [];
-    for (const note of scopedNotes) {
-      dated.push({
-        at: new Date(note.updatedAt).getTime(),
-        row: { type: "note", note },
-      });
-    }
-    for (const quote of visibleQuotes) {
-      dated.push({
-        at: new Date(quote.createdAt).getTime(),
-        row: { type: "quote", quote },
-      });
-    }
-    images.forEach((item, index) => {
-      dated.push({
-        at: new Date(item.uploadedAt).getTime(),
-        row: { type: "image", item, index },
-      });
-    });
-    for (const item of files) {
-      dated.push({
-        at: new Date(item.uploadedAt).getTime(),
-        row: { type: "file", item },
-      });
-    }
-    dated.sort((a, b) => b.at - a.at);
-    return dated.map((entry) => entry.row);
-  }, [
-    empty,
-    files,
-    filter,
-    images,
-    pending,
-    scopedNotes,
-    showTemplates,
-    visibleQuotes,
-  ]);
-
-  const renderLibraryRow = useCallback(
-    ({ item }: { item: LibraryRow }) => {
-      switch (item.type) {
-        case "templates":
-          return (
-            <View className="py-2">
-              <Text variant="secondary" tone="muted" className="mb-3">
-                Add a ready-made role into one of your projects.
-              </Text>
-              <AgentTemplateList
-                onSelect={(slug) => {
-                  router.push(
-                    `/agent-directory/${encodeURIComponent(slug)}` as never,
-                  );
-                }}
-              />
-            </View>
-          );
-        case "empty":
-          if (showError) return null;
-          return (
-            <EmptyState
-              text={libraryEmptyCopy({
-                hasItems: (items?.length ?? 0) > 0,
-                hasQuotes: (quotes?.length ?? 0) > 0,
-                hasNotes: (notes?.length ?? 0) > 0,
-                searching: searchActive,
-                offline,
-                filter,
-                scopeFilter,
-              })}
-              className="py-8"
-            />
-          );
-        case "note": {
-          const subtitle = [
-            formatLibraryListDate(item.note.updatedAt),
-            scopeFilter === "all" && item.note.projectName
-              ? item.note.projectName
-              : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <LibraryListRow
-              title={item.note.title || "Untitled"}
-              subtitle={subtitle}
-              onPress={() => openNote(item.note)}
-              icon={
-                <Icon
-                  as={FileTextIcon}
-                  className="size-5 text-muted-foreground"
-                />
-              }
-            />
-          );
-        }
-        case "quote":
-          return (
-            <LibraryListRow
-              title={item.quote.text}
-              subtitle={[
-                formatLibraryListDate(item.quote.createdAt),
-                item.quote.chatTitle,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              onPress={() => {
-                if (item.quote.chatId) openQuoteChat(item.quote);
-                else setEditingQuote(item.quote);
-              }}
-              onLongPress={() => quoteMenu(item.quote)}
-              busy={busyQuoteId === item.quote.id}
-              icon={
-                <Icon
-                  as={BookmarkIcon}
-                  className="size-5 text-muted-foreground"
-                />
-              }
-              trailing={
-                busyQuoteId === item.quote.id ? undefined : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Quote options"
-                    hitSlop={8}
-                    onPress={() => quoteMenu(item.quote)}
-                    className="p-1"
-                  >
-                    <Icon
-                      as={EllipsisIcon}
-                      className="size-4 text-muted-foreground"
-                    />
-                  </Pressable>
-                )
-              }
-            />
-          );
-        case "image":
-          return (
-            <View
-              ref={(node) => {
-                rowRefs.current.set(item.item.pathname, node);
-              }}
-            >
-              <LibraryListRow
-                title={item.item.basename}
-                subtitle={formatLibraryListDate(item.item.uploadedAt)}
-                onPress={() => void openImageViewer(item.item, item.index)}
-                onLongPress={() => confirmDelete(item.item)}
-                icon={
-                  <LibraryImageThumb
-                    pathname={item.item.pathname}
-                    version={item.item.uploadedAt}
-                    mutedColor={mutedColor}
-                  />
-                }
-                trailing={!isTextArtifact(item.item.basename) && <KeepOfflineButton pathname={item.item.pathname} />}
-              />
-            </View>
-          );
-        case "file":
-          return (
-            <LibraryListRow
-              title={item.item.basename}
-              subtitle={formatLibraryListDate(item.item.uploadedAt)}
-              onPress={() => openFile(item.item)}
-              onLongPress={() => confirmDelete(item.item)}
-              busy={busyPath === item.item.pathname}
-              icon={
-                <Icon as={FileIcon} className="size-5 text-muted-foreground" />
-              }
-              trailing={
-                busyPath === item.item.pathname ? undefined : (
-                  <>
-                    {!isTextArtifact(item.item.basename) && <KeepOfflineButton pathname={item.item.pathname} />}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Delete"
-                      hitSlop={8}
-                      onPress={() => confirmDelete(item.item)}
-                      className="p-2"
-                    >
-                      <Icon
-                        as={Trash2Icon}
-                        className="size-4 text-muted-foreground"
-                      />
-                    </Pressable>
-                  </>
-                )
-              }
-            />
-          );
-        default:
-          return null;
-      }
-    },
-    [
-      busyPath,
-      busyQuoteId,
-      confirmDelete,
-      quoteMenu,
-      filter,
-      items?.length,
-      mutedColor,
-      notes?.length,
-      offline,
-      searchActive,
-      showError,
-      openFile,
-      openImageViewer,
-      openNote,
-      openQuoteChat,
-      quotes?.length,
-      scopeFilter,
-    ],
-  );
-
-  const filterPadClass = scrollable ? "px-5 pb-1 pt-1" : "pb-1 pt-1";
-
-  const list = !pending ? (
-    <LegendList
-      className={scrollable ? "flex-1" : undefined}
-      data={libraryRows}
-      scrollEnabled={scrollable}
-      keyExtractor={(row, index) => {
-        switch (row.type) {
-          case "templates":
-            return "templates";
-          case "empty":
-            return "empty";
-          case "note":
-            return `note:${row.note.id}`;
-          case "quote":
-            return `quote:${row.quote.id}`;
-          case "image":
-            return `image:${row.item.pathname}`;
-          case "file":
-            return `file:${row.item.pathname}`;
-          default:
-            return `row:${index}`;
-        }
-      }}
-      estimatedItemSize={64}
-      recycleItems
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{
-        paddingHorizontal: scrollable ? 20 : 0,
-        paddingBottom:
-          contentBottom ??
-          (scrollable ? hubListContentBottom({ withFab: false }) : 8),
-      }}
-      contentInsetAdjustmentBehavior={scrollable ? "automatic" : undefined}
-      renderItem={renderLibraryRow}
-    />
-  ) : null;
-
-  const kindTabValue =
-    filter === "templates" ? "all" : filter;
-
-  const body = (
-    <>
-      <View className={filterPadClass}>
-        <HorizontalPillSubnav
-          className="mb-2"
-          tabs={LIBRARY_KIND_TABS}
-          value={kindTabValue}
-          onChange={(key) => {
-            setFilter(key);
-            if (key === "quotes") setScopeFilter("all");
-          }}
-        />
-        {filter !== "quotes" ? (
-          <View className="mb-2 flex-row gap-2">
-            <PillChip
-              label={scopeChipLabel}
-              accessibilityLabel={`Filter: ${scopeChipLabel}`}
-              selected={filter === "templates" || scopeFilter !== "all"}
-              onPress={openScopeMenu}
-            />
-            {scopeFilter === "all" && (filter === "files" || filter === "all") ? <LibraryUpload /> : null}
-          </View>
-        ) : (
-          <View className="mb-2 flex-row">
-            <PillChip label="New quote" selected={false} onPress={() => setEditingQuote(null)} />
-          </View>
-        )}
-      </View>
-
-      {!offlineEmpty ? <OfflineBanner compact className={scrollable ? undefined : "px-0"} /> : null}
-
-      {showError ? (
-        <RetryBanner
-          className={scrollable ? "mx-5 my-3" : "mb-3"}
-          message={queryErrorMessage(loadError, "Failed to load library.")}
-          onPress={() => {
-            void libraryQuery.refetch();
-            void quotesQuery.refetch();
-            void notesQuery.refetch();
-            void projectsQuery.refetch();
-            void goalsQuery.refetch();
-          }}
-        />
-      ) : null}
-
-      {offlineEmpty ? (
-        <View className={scrollable ? "px-5 pt-2" : "pt-2"}>
-          <ErrorState variant="offline" compact />
-        </View>
-      ) : pending ? (
-        <LoadingCenter />
-      ) : (
-        list
-      )}
-
-      {editingQuote !== undefined ? (
-        <LibraryQuoteEditor quote={editingQuote} onClose={() => setEditingQuote(undefined)} />
-      ) : null}
-      {viewerIndex != null ? (
-        <LibraryImageViewer
-          images={images}
-          index={viewerIndex}
-          origin={viewerOrigin}
-          onClose={closeImageViewer}
-          onIndexChange={setViewerIndex}
-        />
-      ) : null}
-    </>
-  );
-
-  if (scrollable) {
-    return <View className="flex-1">{body}</View>;
+  function resetScroll() {
+    void list.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+  function clearFilters() {
+    setFilter("all");
+    setScope("all");
+    setSearch("");
+    resetScroll();
+  }
+  function retry() {
+    void model.refetch();
+    void files.refetch();
+    void notes.refetch();
+    void projects.refetch();
+    void goals.refetch();
   }
 
-  return <View>{body}</View>;
+  async function run(row: BrowserEntry, failure: string, action: () => Promise<unknown>) {
+    setBusy(keyFor(row));
+    try {
+      await action();
+    } catch (cause) {
+      Alert.alert(failure, queryErrorMessage(cause, "Try again."));
+    } finally {
+      setBusy((key) => key === keyFor(row) ? null : key);
+    }
+  }
+
+  async function newDocument() {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const created = await createNote(client, enqueueMutation, typeof scope === "object" ? scope : {});
+      try {
+        if (folderId) await model.move("note", created.id, folderId);
+      } catch (cause) {
+        Alert.alert("Document created in Files", queryErrorMessage(cause, "Could not move it to this folder."));
+      }
+      openDocument(created.id, true);
+    } catch (cause) {
+      Alert.alert("Could not create document", queryErrorMessage(cause, "Try again."));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  function openFolder(id: string | null) {
+    // One native stack entry per folder keeps the parent's scroll and search intact.
+    if (id === folderId) {
+      clearFilters();
+      return;
+    }
+    if (!id) {
+      router.navigate("/library");
+      return;
+    }
+    router.push({ pathname: "/library/folder/[folder]", params: { folder: id, view: grid ? "grid" : "list", sort } });
+  }
+
+  function open(row: BrowserEntry, thumbnail: ThumbnailView | null) {
+    Keyboard.dismiss();
+    if (row.kind === "folder") {
+      openFolder(row.id);
+    } else if (row.kind === "note") {
+      openDocument(row.id);
+    } else if (row.artifact.kind === "image") {
+      const images = rows.flatMap((entry) =>
+        entry.kind === "artifact" && entry.artifact.kind === "image" ? [entry.artifact] : []);
+      const index = images.findIndex((image) => image.pathname === row.id);
+      if (index >= 0) {
+        void measureViewerOrigin(thumbnail).then((origin) => setViewer({ images, index, origin }));
+      }
+    } else if (isTextArtifact(row.name) && isEditableCanvasPath(row.name)) {
+      router.push({ pathname: "/library/file", params: { pathname: row.id } });
+    } else {
+      void run(row, "Could not preview file", () => previewArtifact(row.artifact));
+    }
+  }
+
+  async function share(row: BrowserEntry) {
+    if (row.kind === "artifact") return shareArtifact(row.artifact);
+    if (row.kind !== "note") return;
+    const key = queryKeys.note(row.id);
+    const note = client.getQueryData<NoteDto>(key) ?? (!offline && await client.fetchQuery({
+      queryKey: key, queryFn: ({ signal }) => readNote(client, row.id, signal),
+    }));
+    if (!note) throw new Error("Reconnect to share this document.");
+    const title = note.title || row.name;
+    await Share.share({ title, message: [title, note.markdown].filter(Boolean).join("\n\n") });
+  }
+
+  function confirmDelete(row: BrowserEntry) {
+    const type = row.kind === "folder" ? "folder" : row.kind === "note" ? "document" : "file";
+    Alert.alert(`Delete ${type}?`, row.name, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete", style: "destructive",
+        onPress: () => void run(row, `Could not delete ${type}`, async () => {
+          if (row.kind === "folder") return model.remove(row.id);
+          if (row.kind === "note") return deleteNote(client, enqueueMutation, row.id);
+          await deleteArtifact(row.id);
+          client.setQueryData<ArtifactsPayload>(queryKeys.library, (current) => current && ({
+            artifacts: current.artifacts.filter((file) => file.pathname !== row.id),
+            projectLinks: current.projectLinks.filter((link) => link.pathname !== row.id),
+          }));
+          void client.invalidateQueries({ queryKey: queryKeys.library });
+        }),
+      },
+    ]);
+  }
+
+  function options(row: BrowserEntry) {
+    Keyboard.dismiss();
+    const canPin = row.kind === "artifact" && !isTextArtifact(row.name) && hasStore();
+    const pinned = canPin && artifactOfflineState(row.id).pinned;
+    const canDelete = row.kind !== "folder" || (row.count === 0 && !!notes.data && !!files.data && !model.isLoading);
+    showMenu(row.name, [
+      { label: "Open", icon: FolderOpenIcon, onPress: () => open(row, null) },
+      ...(acrossFolders ? [{
+        label: "Show in folder", icon: FolderIcon, onPress: () => openFolder(row.parentId),
+      }] : []),
+      { label: "Move", icon: FolderTreeIcon, onPress: () => setSheet({ type: "move", row }) },
+      row.kind === "folder"
+        ? { label: "Rename", icon: PencilIcon, onPress: () => setSheet({ type: "name", folder: row }) }
+        : { label: "Share", icon: ShareIcon, onPress: () => void run(row, "Could not share", () => share(row)) },
+      ...(canPin ? [{
+        label: pinned ? "Stop keeping offline" : "Keep offline", icon: DownloadIcon,
+        onPress: () => void run(row, "Could not update offline copy", () => keepArtifactOffline(row.id, !pinned)),
+      }] : []),
+      ...(canDelete ? [{
+        label: "Delete", icon: TrashIcon, destructive: true, onPress: () => confirmDelete(row),
+      }] : []),
+    ]);
+  }
+
+  function chooseSort(next: FileSort) {
+    setSort(next);
+    resetScroll();
+  }
+  const closeSheet = () => setSheet(null);
+  const emptyTitle = libraryEmptyCopy({ folderId, filtered: filtered || !!query, offline });
+  const empty = pending ? <LoadingCenter /> : offlineEmpty ? <ErrorState variant="offline" compact />
+    : showError ? undefined : query || filtered ? (
+      <EmptyState
+        icon={SearchXIcon}
+        title={emptyTitle}
+        action={{ label: "Clear search and filters", onPress: clearFilters }}
+      />
+    ) : (
+      <EmptyState
+        icon={FolderOpenIcon}
+        title={emptyTitle}
+        description={offline ? "Reconnect to see more files." : "Upload a file or create a document to get started."}
+      />
+    );
+
+  return (
+    <View className="flex-1">
+      {!offlineEmpty ? <OfflineBanner compact /> : null}
+      {showError ? (
+        <RetryBanner className="mx-5 mb-3" message={queryErrorMessage(loadError, "Could not load files.")} onPress={retry} />
+      ) : null}
+      {model.isLoading ? <LoadingCenter /> : missingFolder ? (
+        <EmptyState title="Folder unavailable" action={{ label: "Go back", onPress: () => router.back() }} />
+      ) : (
+        <>
+          <View className="mx-5 flex-row items-center">
+            <SearchField
+              containerClassName="flex-1" accessibilityLabel="Search all files" placeholder="Search all files"
+              value={search} returnKeyType="search" clearButtonMode="never"
+              onChangeText={(text) => { setSearch(text); resetScroll(); }}
+            />
+            {search ? <IconButton icon={XIcon} label="Clear search" onPress={() => { setSearch(""); resetScroll(); }} /> : null}
+          </View>
+          <View className="mt-3">
+            <ScrollView
+              horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 4 }}
+            >
+              <LibraryUpload onUploaded={async (pathname: string) => {
+                if (folderId) await model.move("artifact", pathname, folderId);
+                clearFilters();
+              }} />
+              <Button label="New folder" size="sm" variant="secondary" icon={FolderIcon} onPress={() => setSheet({ type: "name" })} />
+              <Button label="New document" size="sm" variant="secondary" icon={FilePlusIcon} loading={creating} onPress={newDocument} />
+            </ScrollView>
+          </View>
+          <View className="mx-5 mt-1 flex-row items-center gap-3 border-b border-border/50">
+            <Pressable
+              accessibilityRole="button" accessibilityLabel={`Sort by ${sort}`}
+              className="min-h-12 flex-row items-center gap-1 active:opacity-60"
+              onPress={() => showMenu("Sort by", [
+                { label: "Name (A–Z)", selected: sort === "name", onPress: () => chooseSort("name") },
+                { label: "Date (newest first)", selected: sort === "date", onPress: () => chooseSort("date") },
+              ])}
+            >
+              <Text variant="detail" weight="medium">{sort === "name" ? "Name" : "Date"}</Text>
+              <Icon as={ChevronDownIcon} size={14} className="text-foreground" />
+            </Pressable>
+            <View className="min-w-0 flex-1 items-end">
+              <Pressable
+                accessibilityRole="button" accessibilityLabel={`Filter: ${filterLabel}`}
+                accessibilityState={{ selected: filtered }}
+                onPress={() => setSheet({ type: "filter" })}
+                className="min-h-11 max-w-full flex-row items-center gap-1.5 active:opacity-60"
+              >
+                <Icon as={ListFilterIcon} size={18} className={filtered ? "text-foreground" : "text-muted-foreground"} />
+                <Text variant="secondary" weight="medium" tone={filtered ? "default" : "muted"} numberOfLines={1} className="shrink">
+                  {filterLabel}
+                </Text>
+              </Pressable>
+            </View>
+            <IconButton
+              label={grid ? "List view" : "Grid view"} icon={grid ? ListIcon : LayoutGridIcon}
+              className="-mr-2" iconSize={20} onPress={() => setGrid(!grid)}
+            />
+          </View>
+          <LegendList
+            ref={list}
+            className="flex-1"
+            data={rows}
+            extraData={`${grid}:${busy}`}
+            keyExtractor={keyFor}
+            numColumns={grid ? Math.max(2, Math.floor(width / 180)) : 1}
+            estimatedItemSize={grid ? 176 : 68}
+            recycleItems
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            contentInsetAdjustmentBehavior="never"
+            contentContainerStyle={{ paddingHorizontal: 14, paddingTop: grid ? 14 : 4, paddingBottom: hubListContentBottom() }}
+            ListEmptyComponent={empty}
+            renderItem={({ item }) => (
+              <FileBrowserRow
+                row={item} grid={grid} busy={busy === keyFor(item)}
+                location={acrossFolders ? folderPath(byId, item.parentId) : undefined}
+                onOpen={open} onMenu={options}
+              />
+            )}
+          />
+        </>
+      )}
+      {menuSheet}
+      {sheet?.type === "filter" ? (
+        <FilterSheet
+          filter={filter} scope={scope} projects={projectOptions} goals={goalOptions}
+          onClose={closeSheet}
+          onApply={(kind, link) => { setFilter(kind); setScope(link); closeSheet(); resetScroll(); }}
+        />
+      ) : sheet?.type === "name" ? (
+        <FolderNameSheet
+          name={sheet.folder?.name} onClose={closeSheet}
+          onSave={async (name) => {
+            if (sheet.folder) return model.rename(sheet.folder.id, name);
+            await model.create(name, folderId);
+            clearFilters();
+          }}
+        />
+      ) : sheet?.type === "move" ? (
+        <MoveSheet
+          row={sheet.row} folders={byId} onClose={closeSheet}
+          onMove={(parentId) => model.move(sheet.row.kind, sheet.row.id, parentId)}
+        />
+      ) : null}
+      {viewer ? (
+        <LibraryImageViewer
+          {...viewer} onClose={closeViewer}
+          onIndexChange={(index) => setViewer((current) => current && ({ ...current, index }))}
+        />
+      ) : null}
+    </View>
+  );
 }

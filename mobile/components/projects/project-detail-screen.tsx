@@ -418,7 +418,7 @@ function ProjectDetailScreenInner({
   const linkLibraryArtifact = useCallback(() => {
     setError(null);
     if (offline && !queryClient.getQueryData(queryKeys.library)) {
-      setError("Reconnect to load your library.");
+      setError("Reconnect to load your files.");
       return;
     }
     void queryClient
@@ -436,12 +436,12 @@ function ProjectDetailScreenInner({
           Alert.alert(
             "Nothing to link",
             linked.size > 0
-              ? "All library items are already linked."
-              : "Save something to Library first.",
+              ? "All files are already linked."
+              : "Save something to Files first.",
           );
           return;
         }
-        Alert.alert("Link from Library", undefined, [
+        Alert.alert("Link from Files", undefined, [
           ...available.slice(0, 6).map((row) => ({
             text: row.basename,
             onPress: () => {
@@ -465,7 +465,7 @@ function ProjectDetailScreenInner({
       })
       .catch((cause) => {
         setError(
-          cause instanceof Error ? cause.message : "Could not load library.",
+          cause instanceof Error ? cause.message : "Could not load files.",
         );
       });
   }, [offline, projectId, queryClient, workspace?.artifacts]);
@@ -882,7 +882,7 @@ function ProjectDetailScreenInner({
 
   const resourceActions = [
       { text: "New file", onPress: createFile },
-      { text: "Link from Library", onPress: linkLibraryArtifact },
+      { text: "Link from Files", onPress: linkLibraryArtifact },
       { text: "Add URL", onPress: promptAddUrl },
       {
         text: "Link repo",
@@ -1055,7 +1055,7 @@ function ProjectDetailScreenInner({
             onDetach={(id) => {
               const note = queryClient.getQueryData<NoteSummaryDto[]>(queryKeys.notes)?.find((row) => row.id === id);
               if (!note) return setError("Reconnect to load this document.");
-              Alert.alert("Detach document?", "The document will stay in Library.", [
+              Alert.alert("Detach document?", "The document will stay in Files.", [
                 { text: "Cancel", style: "cancel" },
                 { text: "Detach", onPress: () => linkNote(queryClient, enqueueMutation, note, { projectId: null, projectName: null }) },
               ]);

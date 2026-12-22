@@ -9,6 +9,8 @@ export const WORK_MODE_MARKER = "eveWorkMode";
 export const PROJECT_ID_MARKER = "eveProjectId";
 /** Lets onMessage load spoken live turns before the chat row has an eve session. */
 export const CHAT_ID_MARKER = "eveChatId";
+/** The file tool independently verifies the account and bound eve session. */
+export const FILE_TURN_MARKER = "pearlFileTurn";
 /**
  * Connected private eve agent for this turn. Absent or empty means Pearl.
  * Value is the connected_agent row id owned by the signed-in user.

@@ -1,16 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
-  ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
+  TextInput,
   View,
 } from "react-native";
+import { useCSSVariable } from "uniwind";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { EllipsisIcon, FileIcon, ShareIcon } from "@/components/ui/icons";
 
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
-import { MarkdownRichEditor } from "@/components/markdown-rich-editor";
+import DocumentEditor, { type DocumentEditorRef } from "@/components/notes/document-editor";
+import { FileChatToolbar } from "@/components/notes/document-toolbar";
+import { FileChatSheet } from "@/components/notes/file-chat-sheet";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { ErrorState } from "@/components/ui/error-state";
 import { LoadingCenter } from "@/components/ui/loading-center";
@@ -18,12 +24,12 @@ import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text } from "@/components/ui/text";
-import { isEditableCanvasPath } from "../../../lib/design/file-preview";
+import { isEditableFileName, MAX_EDITABLE_CHARS } from "../../../lib/library/artifact-upload";
 import {
+  cacheConfirmedArtifactText,
   deleteArtifact,
   shareArtifact,
   fetchArtifactText,
-  isTextArtifact,
   localLibrary,
   saveArtifactText,
   type ArtifactsPayload,
@@ -31,10 +37,11 @@ import {
 } from "@/src/artifacts-client";
 import { queryKeys } from "@/src/query-client";
 import { currentStore } from "@/src/offline/store";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 const SAVE_DEBOUNCE_MS = 800;
 
-/** In-app Library file editor — text/markdown via PUT /api/artifacts/content. */
+/** Text and Markdown files keep their original storage path across moves. */
 export function LibraryArtifactEditor({
   pathname,
 }: {
@@ -48,11 +55,18 @@ export function LibraryArtifactEditor({
     return parts[parts.length - 1] || pathname;
   }, [pathname]);
 
-  const editable = isTextArtifact(basename) && isEditableCanvasPath(basename);
-  const isMarkdown = useMemo(
-    () => /\.(md|markdown)$/i.test(basename) || basename.includes("/docs/plans/"),
-    [basename],
-  );
+  const editable = isEditableFileName(basename);
+  const isMarkdown = /\.(md|markdown)$/i.test(basename);
+  const headerHeight = useStableHeaderHeight();
+  const { bottom } = useSafeAreaInsets();
+  const foreground = useCSSVariable("--color-foreground") as string;
+  const muted = useCSSVariable("--color-muted-foreground") as string;
+  const rich = useRef<DocumentEditorRef>(null);
+  const plain = useRef<ComponentRef<typeof TextInput>>(null);
+  const selection = useRef("");
+  const [plainFallback, setPlainFallback] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [chatSelection, setChatSelection] = useState<string | null>(null);
 
   const [content, setContent] = useState("");
   const [baseline, setBaseline] = useState<string | null>(null);
@@ -77,15 +91,14 @@ export function LibraryArtifactEditor({
   const loadArtifact = useCallback(
     async (seq: number) => {
       try {
-        if (!editable) {
+        const library = queryClient.getQueryData<ArtifactsPayload>(queryKeys.library) ?? localLibrary();
+        const size = library.artifacts.find((row) => row.pathname === pathname)?.size;
+        if (!editable || (size && size > MAX_EDITABLE_CHARS * 4)) {
           if (loadSeqRef.current !== seq) return;
           setLoaded(true);
-          setError("This file type opens via share, not the in-app editor.");
           return;
         }
         const text = await fetchArtifactText(pathname);
-        // An offline React Query fetch can remain paused until reconnect.
-        const library = queryClient.getQueryData<ArtifactsPayload>(queryKeys.library) ?? localLibrary();
         if (loadSeqRef.current !== seq) return;
         setContent(text);
         setBaseline(text);
@@ -189,7 +202,7 @@ export function LibraryArtifactEditor({
   }, [basename, flushNow, pathname]);
 
   const confirmDelete = useCallback(() => {
-    Alert.alert("Delete from library?", basename, [
+    Alert.alert("Delete from Files?", basename, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete",
@@ -269,7 +282,7 @@ export function LibraryArtifactEditor({
 
   if (!loaded && error) {
     return (
-      <ScreenChrome title={basename} leading="back" contentPaddingTop={0}>
+      <ScreenChrome title={basename} leading="back" contentPaddingTop={headerHeight}>
         <ErrorState
           title="Could not load file"
           message={error}
@@ -282,59 +295,81 @@ export function LibraryArtifactEditor({
 
   if (!loaded) {
     return (
-      <ScreenChrome title={basename} leading="back" contentPaddingTop={0}>
+      <ScreenChrome title={basename} leading="back" contentPaddingTop={headerHeight}>
         <LoadingCenter />
       </ScreenChrome>
     );
   }
 
-  return (
-    <ScreenChrome
-      title={basename}
-      leading="back"
-      contentPaddingTop={0}
-      actions={headerActions}
-    >
-      <ScrollView
-        className="flex-1 px-5"
-        contentContainerClassName="pb-28 gap-3"
-        contentContainerStyle={{ paddingTop: 12 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {statusLabel ? (
-          <Text variant="caption" tone={error ? "destructive" : "muted"}>
-            {statusLabel}
-          </Text>
-        ) : null}
-        {error ? (
-          <Text variant="caption" tone="destructive">
-            {error}
-          </Text>
-        ) : null}
+  const tooLarge = editable && (baseline === null || baseline.length > MAX_EDITABLE_CHARS);
+  const canEdit = editable && !tooLarge && !content.includes("\0");
+  function dismiss() {
+    rich.current?.command?.("blur");
+    plain.current?.blur();
+    setFocused(false);
+    void flushNow();
+  }
 
-        {editable ? (
-          <MarkdownRichEditor
-            key={pathname}
-            defaultValue={content}
-            onChangeMarkdown={onChangeMarkdown}
-            placeholder="File contents…"
-            plainText={!isMarkdown}
-            variant="document"
+  return (
+    <ScreenChrome title={basename} leading="back" contentPaddingTop={headerHeight} actions={headerActions}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={headerHeight}>
+        {statusLabel ? (
+          <Text className="px-5 py-1" variant="caption" tone={error ? "destructive" : "muted"}>
+            {error || statusLabel}
+          </Text>
+        ) : null}
+        {!canEdit ? (
+          <ScrollView className="flex-1 px-5" contentContainerClassName="gap-3 py-4">
+            <Text tone="muted">
+              {tooLarge ? "Read only. Editing is limited to 202,000 characters. Open the original for the full file." :
+                "This file is not editable as text."}
+            </Text>
+            <Button label="Share / Open" variant="quiet" size="inline" onPress={() => void shareFile()} />
+            {tooLarge && content ? <Text selectable>{content.slice(0, MAX_EDITABLE_CHARS)}</Text> : null}
+          </ScrollView>
+        ) : isMarkdown && !plainFallback ? (
+          <DocumentEditor
+            ref={rich}
+            loadMarkdown={async () => contentRef.current}
+            foreground={foreground}
+            muted={muted}
+            onMarkdown={async (next) => onChangeMarkdown(next)}
+            onFormat={async (format) => { selection.current = format.selection; }}
+            onEditing={async (editing) => {
+              setFocused(editing);
+              if (!editing) await flushNow();
+            }}
+            onReady={async () => setFocused(false)}
+            onFailure={async () => setPlainFallback(true)}
+            dom={{
+              useExpoDOMWebView: false, style: { flex: 1, backgroundColor: "transparent" },
+              contentInsetAdjustmentBehavior: "never", automaticallyAdjustContentInsets: false,
+              keyboardDisplayRequiresUserAction: false, hideKeyboardAccessoryView: true,
+              allowsLinkPreview: false, onError: () => setPlainFallback(true),
+            }}
           />
         ) : (
-          <Button
-            label="Share / Open"
-            variant="quiet"
-            size="inline"
-            onPress={() => void shareFile()}
+          <TextInput
+            ref={plain}
+            accessibilityLabel="File contents"
+            className="flex-1 px-5 py-2 text-base text-foreground"
+            style={{ fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace" }}
+            multiline textAlignVertical="top" autoCapitalize="none" autoCorrect={false} spellCheck={false}
+            value={content} onChangeText={onChangeMarkdown}
+            placeholder="File contents…" placeholderTextColor={muted}
+            onSelectionChange={({ nativeEvent: { selection: range } }) => {
+              selection.current = contentRef.current.slice(range.start, range.end);
+            }}
+            onFocus={() => setFocused(true)}
+            onBlur={() => { setFocused(false); void flushNow(); }}
           />
         )}
 
-        {projectLinks.length > 0 ? (
-          <View className="gap-2 pt-2">
-            <Text variant="caption" tone="muted" weight="medium">
-              Linked projects
-            </Text>
+        {focused && canEdit && chatSelection === null ? (
+          <FileChatToolbar onChat={() => { setChatSelection(selection.current); dismiss(); }} onDismiss={dismiss} />
+        ) : (
+          <View style={{ paddingBottom: bottom }}>
             {projectLinks.map((link) => (
               <SettingsRow
                 key={`${link.projectId}:${link.pathname}`}
@@ -345,17 +380,33 @@ export function LibraryArtifactEditor({
               />
             ))}
           </View>
-        ) : null}
-
-        {saving ? (
-          <View className="flex-row items-center gap-2">
-            <ActivityIndicator />
-            <Text variant="caption" tone="muted">
-              Saving…
-            </Text>
-          </View>
-        ) : null}
-      </ScrollView>
+        )}
+      </KeyboardAvoidingView>
+      {canEdit ? (
+        <FileChatSheet
+          kind="artifact" fileId={pathname} title={basename} selection={chatSelection ?? ""}
+          open={chatSelection !== null} flush={flushNow} getContent={() => contentRef.current}
+          onClose={() => {
+            setChatSelection(null);
+            requestAnimationFrame(() => {
+              if (plain.current) plain.current.focus();
+              else rich.current?.command?.("focus");
+            });
+          }}
+          onChange={({ content: next, version }) => {
+            cancelPending();
+            cacheConfirmedArtifactText(pathname, next, version);
+            baselineRef.current = contentRef.current = next;
+            setContent(next);
+            setBaseline(next);
+            setChatSelection("");
+            selection.current = "";
+            rich.current?.replaceSaved?.();
+            if (store) queryClient.setQueryData(queryKeys.library, localLibrary());
+            else void queryClient.invalidateQueries({ queryKey: queryKeys.library });
+          }}
+        />
+      ) : null}
     </ScreenChrome>
   );
 }

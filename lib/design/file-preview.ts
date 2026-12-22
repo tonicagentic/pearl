@@ -2,6 +2,7 @@ import {
   previewKindForPath,
   type DesignPreviewKind,
 } from "./preview-kind.ts";
+import { isEditableFileName, officeMimeType } from "../library/artifact-types.ts";
 
 /** Basename of a workspace path. */
 export function fileBasename(path: string): string {
@@ -34,6 +35,8 @@ export function previewKindLabel(kind: DesignPreviewKind): string {
 
 /** MIME type for Android native preview intents. */
 export function mimeTypeForPath(path: string): string {
+  const office = officeMimeType(path);
+  if (office) return office;
   const kind = previewKindForPath(path);
   const lower = path.toLowerCase();
   switch (kind) {
@@ -63,6 +66,8 @@ export function mimeTypeForPath(path: string): string {
     default:
       if (lower.endsWith(".json")) return "application/json";
       if (lower.endsWith(".csv")) return "text/csv";
+      if (lower.endsWith(".tsv")) return "text/tab-separated-values";
+      if (lower.endsWith(".markdown")) return "text/markdown";
       return "text/plain";
   }
 }
@@ -92,8 +97,7 @@ export function prefersInAppPreview(path: string): boolean {
  * editable canvas. HTML/SVG/images stay on the read-only preview path.
  */
 export function isEditableCanvasPath(path: string): boolean {
-  const kind = previewKindForPath(path);
-  return kind === "markdown" || kind === "text" || kind === "mermaid";
+  return isEditableFileName(path);
 }
 
 const SNIPPET_CHARS = 280;

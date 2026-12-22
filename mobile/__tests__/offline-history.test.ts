@@ -12,7 +12,7 @@ import {
   cacheHistoryWorkMode, queueHistoryEdit, readHistory, reconcileHistory, savedHistory, searchHistory, syncHistory,
 } from "@/src/offline/history";
 import { putLocal } from "@/src/offline/store";
-import { searchSavedWorkspace } from "@/src/search-client";
+import { searchSavedWorkspace, searchWorkspace } from "@/src/search-client";
 import { searchChats } from "@/src/chats-client";
 
 const mockRecords = new Map<string, { value: unknown; body: string }>();
@@ -135,15 +135,28 @@ test("backfills all manifest and text pages without raw session data; local sear
 });
 
 test("offline search finds quotes and saved file bodies without duplicate file hits", () => {
-  putLocal("quote:q", { id: "q", text: "Read the itinerary" }, "Read the itinerary");
+  putLocal("quote:q/1", { id: "q/1", text: "Read the itinerary" }, "Read the itinerary");
   putLocal("artifact-row:Trips/day one.md", { basename: "day one.md", kind: "file" }, "day one");
   putLocal("artifact-text:Trips/day one.md", { content: "itinerary" }, "day one itinerary");
   expect(searchSavedWorkspace("itinerary")).toMatchObject([
-    { kind: "quote", mobileHref: "/library?kind=quotes&item=q" },
+    { kind: "quote", mobileHref: "/settings/quotes?item=q%2F1" },
     { kind: "file", mobileHref: "/library?kind=files&item=Trips%2Fday%20one.md" },
   ]);
   expect(searchSavedWorkspace("day one")).toHaveLength(1);
   expect(request).not.toHaveBeenCalled();
+});
+
+test("online quote hits from older servers still open the matching profile item", async () => {
+  const fetchSpy = jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({ results: [{ kind: "quote", id: "a & b", href: "/library", mobileHref: "/library" }] }),
+  );
+  try {
+    expect(await searchWorkspace("itinerary")).toMatchObject([
+      { kind: "quote", href: "/library", mobileHref: "/settings/quotes?item=a%20%26%20b" },
+    ]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 test("offline task search targets the canonical Goals-tab detail route", () => {

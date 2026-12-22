@@ -1,7 +1,8 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import {
   artifactBytes, deleteArtifact, fetchArtifactText, keepArtifactOffline, listArtifacts,
-  localArtifactText, localLibrary, saveArtifactText, uploadArtifact,
+  cacheConfirmedArtifactText, localArtifactText, localLibrary, rememberArtifactVersion,
+  saveArtifactText, uploadArtifact,
 } from "@/src/artifacts-client";
 import { fetchChatFileContent, saveChatFile } from "@/src/chat-files";
 import { authedFetch, authedJson, authedVoid, HttpError } from "@/src/http";
@@ -33,12 +34,18 @@ jest.mock("@/src/http", () => ({
   ...jest.requireActual("@/src/http"),
   authedFetch: jest.fn(), authedJson: jest.fn(), authedVoid: jest.fn(),
 }));
-jest.mock("expo-crypto", () => ({ randomUUID: () => "test-id" }));
+jest.mock("expo-crypto", () => {
+  let n = 0;
+  return { randomUUID: () => `test-${++n}` };
+});
 const http = jest.mocked(authedJson);
 const download = jest.mocked(authedFetch);
 const client = new QueryClient();
 const bytes = new Uint8Array([123, 0, 254]);
 const row = (pathname: string, uploadedAt = "1") => ({ pathname, basename: pathname, uploadedAt, size: 3 });
+const response = (etag: string, text = "full body") => ({
+  ok: true, headers: new Headers({ etag }), text: async () => text, arrayBuffer: async () => bytes.buffer,
+}) as Response;
 const library = { artifacts: [row("a.md"), row("b.pdf"), row("c.png"), row("d.docx")], projectLinks: [] };
 const sync = () => syncFiles(new AbortController().signal, client);
 async function replay(index: number) {
@@ -48,15 +55,15 @@ async function replay(index: number) {
 }
 
 beforeEach(() => {
+  mockScope = {};
   mockRecords.clear();
   mockBytes.clear();
   client.clear();
   onlineManager.setOnline(true);
   jest.resetAllMocks();
-  http.mockImplementation(async (url) => url.startsWith("/api/quotes") ? { quotes: [] } : library);
-  download.mockImplementation(async () => ({
-    ok: true, text: async () => "full body", arrayBuffer: async () => bytes.buffer,
-  }) as Response);
+  http.mockImplementation(async (url) => url.startsWith("/api/quotes") ? { quotes: [] } :
+    url.startsWith("/api/file-folders") ? { folders: [], placements: [] } : library);
+  download.mockImplementation(async () => response("base"));
 });
 afterEach(() => onlineManager.setOnline(true));
 
@@ -76,11 +83,22 @@ test("sync downloads text only; pin and open download once, then read offline", 
   expect(download).toHaveBeenCalledTimes(3);
 });
 
+test("background sync leaves oversized source files on the server", async () => {
+  http.mockImplementation(async (url) => url.startsWith("/api/quotes") ? { quotes: [] } :
+    url.startsWith("/api/file-folders") ? { folders: [], placements: [] } : {
+      artifacts: [{ ...row("large.csv"), size: 25 * 1024 * 1024 }], projectLinks: [],
+    });
+  await sync();
+  expect(download).not.toHaveBeenCalled();
+  expect(localArtifactText("large.csv")).toBeUndefined();
+});
+
 test("stale list and body cannot overwrite an offline edit or restore a deletion", async () => {
   await listArtifacts();
   download.mockImplementationOnce(async () => {
+    rememberArtifactVersion("a.md", "before");
     await saveArtifactText("a.md", "edited");
-    return { ok: true, text: async () => "old" } as Response;
+    return response("stale", "old");
   });
   expect(await fetchArtifactText("a.md")).toBe("edited");
   await deleteArtifact("c.png");
@@ -88,9 +106,62 @@ test("stale list and body cannot overwrite an offline edit or restore a deletion
   expect(localLibrary().artifacts.map((item) => item.pathname)).not.toContain("c.png");
   expect(localArtifactText("a.md")).toBe("edited");
   await replay(0);
-  expect(authedVoid).toHaveBeenCalledWith("/api/artifacts/content", {
-    method: "PUT", json: { pathname: "a.md", content: "edited" },
+  expect(download).toHaveBeenCalledWith("/api/artifacts/content", {
+    method: "PUT", headers: { "if-match": "before" }, json: { pathname: "a.md", content: "edited" },
   });
+});
+
+test("background reads and outbox replay cannot advance an editor's base", async () => {
+  await listArtifacts();
+  await fetchArtifactText("a.md");
+  http.mockResolvedValueOnce({ artifacts: [row("a.md", "2")], projectLinks: [] });
+  await listArtifacts();
+  download.mockResolvedValueOnce(response("remote", "remote changes"));
+  await fetchArtifactText("a.md", new AbortController().signal);
+  await saveArtifactText("a.md", "draft");
+  rememberArtifactVersion("a.md", "newer");
+  download.mockResolvedValueOnce({ ok: false, status: 409 } as Response);
+  await expect(replay(0)).rejects.toMatchObject({ status: 409 });
+  expect(download).toHaveBeenLastCalledWith("/api/artifacts/content", expect.objectContaining({
+    headers: { "if-match": "base" },
+  }));
+  expect(localArtifactText("a.md")).toBe("draft");
+  expect(() => cacheConfirmedArtifactText("a.md", "chat", "chat-tag")).toThrow("Sync pending");
+});
+
+test("only an acknowledged predecessor can advance consecutive offline saves", async () => {
+  await listArtifacts();
+  await fetchArtifactText("a.md");
+  await saveArtifactText("a.md", "first");
+  await saveArtifactText("a.md", "second");
+  await expect(replay(1)).rejects.toMatchObject({ status: 409 });
+  download.mockResolvedValueOnce(response("first-saved")).mockResolvedValueOnce(response("second-saved"));
+  await replay(0);
+  await replay(0); // crash after receipt, before queue removal
+  await replay(1);
+  expect(download).toHaveBeenCalledTimes(3);
+  expect(download).toHaveBeenLastCalledWith("/api/artifacts/content", {
+    method: "PUT", json: { pathname: "a.md", content: "second" }, headers: { "if-match": "first-saved" },
+  });
+  expect(mockRecords.get("artifact-etag:a.md")).toBe("second-saved");
+  mockRecords.delete("outbox");
+  cacheConfirmedArtifactText("a.md", "chat", "chat-saved");
+  expect(localArtifactText("a.md")).toBe("chat");
+  expect(queuedActions()).toHaveLength(0);
+  await saveArtifactText("a.md", "manual");
+  await replay(0);
+  expect(download).toHaveBeenLastCalledWith("/api/artifacts/content", expect.objectContaining({
+    headers: { "if-match": "chat-saved" },
+  }));
+});
+
+test("missing versions, binaries, unknown files and oversized saves fail closed", async () => {
+  await expect(saveArtifactText("a.md", "missing")).rejects.toThrow("version");
+  for (const name of ["a.docx", "b.html", "c.bin"]) {
+    await expect(saveArtifactText(name, "oops")).rejects.toThrow("read-only");
+  }
+  await expect(saveArtifactText("a.md", "x".repeat(202001))).rejects.toThrow("202,000");
+  expect(queuedActions()).toHaveLength(0);
 });
 
 test("eviction excludes pinned and pending bytes; replay remaps the upload without losing a new edit", async () => {
@@ -103,13 +174,17 @@ test("eviction excludes pinned and pending bytes; replay remaps the upload witho
   expect(mockBytes.has("other:0")).toBe(false);
   expect(mockBytes.has(`artifact:${temp}`)).toBe(true);
   expect(JSON.stringify(queuedActions()[0])).not.toContain("first");
-  http.mockResolvedValueOnce({ pathname: "server/draft.txt" });
+  http.mockResolvedValueOnce({ pathname: "server/draft.txt", etag: "initial" });
   const mapping = { tempId: temp, serverId: "server/draft.txt" };
   expect(await replay(0)).toEqual(mapping);
   expect(await replay(0)).toEqual(mapping);
   expect(localArtifactText(temp)).toBe("second");
   expect(localArtifactText(mapping.serverId)).toBe("second");
   expect(mockBytes.has(`artifact:${temp}`)).toBe(false);
+  await replay(1);
+  expect(download).toHaveBeenLastCalledWith("/api/artifacts/content", {
+    method: "PUT", json: { pathname: mapping.serverId, content: "second" }, headers: { "if-match": "initial" },
+  });
 });
 
 test("quote CRUD is immediately visible globally and in chat; delete replay tolerates 404", async () => {

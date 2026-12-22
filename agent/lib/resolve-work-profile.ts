@@ -1,7 +1,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DynamicModelContext } from "eve/models";
 import {
-  CHAT_ID_MARKER, CUSTOM_AGENT_ID_MARKER, REMOTE_AGENT_ID_MARKER, WORK_MODE_MARKER,
+  CHAT_ID_MARKER, CUSTOM_AGENT_ID_MARKER, FILE_TURN_MARKER, REMOTE_AGENT_ID_MARKER, WORK_MODE_MARKER,
 } from "@/lib/agent-mode-context";
 import { getBuiltinSpecialistPrefs } from "@/lib/builtin-specialists/prefs";
 import { listCustomAgentIntegrationIds } from "@/lib/custom-agents/config";
@@ -44,6 +44,16 @@ export async function resolveWorkProfile(
   // execution gates still check current grants when the user approves.
   if (turnId && prior?.turnId === turnId && prior.userId === userId) return prior;
   const intent = readTurnClientIntent(messages);
+  const fileTurnId = readMarker(messages, FILE_TURN_MARKER);
+  if (fileTurnId && userId) {
+    // Editing source in Files is not an instruction to open a cloud computer.
+    const profile: WorkProfile = {
+      turnId, userId, fileTurnId, mode: "auto", external: false, plan: intent.mode === "plan",
+      inline: false, instructions: "", integrations: [],
+    };
+    workProfile.update(() => profile);
+    return profile;
+  }
   const chatId = readMarker(messages, CHAT_ID_MARKER);
   const custom = readMarker(messages, CUSTOM_AGENT_ID_MARKER);
   const remote = readMarker(messages, REMOTE_AGENT_ID_MARKER);

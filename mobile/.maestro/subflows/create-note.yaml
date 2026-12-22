@@ -1,8 +1,8 @@
-# Create a library document titled ${E2E_NOTE} via /library → New document.
+# Create a document titled ${E2E_NOTE} via Files → New document.
 appId: com.tonicagentic.pearl
 ---
 - tapOn: "Workspace"
-- tapOn: "Library"
+- tapOn: "Files"
 - waitForAnimationToEnd:
     timeout: 3000
 - extendedWaitUntil:
@@ -16,7 +16,7 @@ appId: com.tonicagentic.pearl
 - inputText: "${E2E_NOTE}"
 - tapOn: "Done"
 - assertNotVisible: "Done"
-- tapOn: "Back"
+- tapOn: "Back|Files"
 - waitForAnimationToEnd
 - extendedWaitUntil:
     visible: ".*${E2E_NOTE}.*"

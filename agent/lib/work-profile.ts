@@ -5,6 +5,7 @@ import type { PearlLane } from "../../lib/pearl-lane.ts";
 
 export type WorkProfile = {
   turnId: string;
+  fileTurnId?: string;
   userId: string | null;
   mode: WorkMode;
   inline: boolean;

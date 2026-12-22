@@ -4,9 +4,8 @@ import {
   artifactsPrefix,
   isSafeScopedArtifactPathname,
 } from "@/agent/lib/artifacts";
-import { contentTypeForWorkspacePath } from "@/agent/lib/design-files";
-import { putPrivateBlob } from "@/lib/blob/private";
-import { isEditableCanvasPath } from "@/lib/design/file-preview";
+import { readEditableFile, writeEditableFile } from "@/lib/library/editable-file";
+import { checkFileVersion, FileEditError } from "@/lib/library/file-edit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
 
@@ -15,7 +14,6 @@ import { getSetupStatus } from "@/lib/setup";
 // `?download=1` adds a Content-Disposition attachment header.
 // PUT overwrites text/markdown bodies for the Library editor.
 
-const MAX_TEXT_BYTES = 202_000;
 const ACTIVE_WEB_CONTENT_TYPE =
   /\b(html|xhtml|svg|javascript|ecmascript|xml)\b/i;
 
@@ -51,7 +49,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const result = await get(pathname, { access: "private" });
+    const result = await get(pathname, { access: "private", useCache: false });
 
     if (!result || result.statusCode !== 200 || !result.stream) {
       return NextResponse.json(
@@ -65,6 +63,7 @@ export async function GET(request: Request) {
     const basename = pathname.slice(prefix.length);
     const headers = new Headers({
       "content-type": contentType,
+      etag: result.blob.etag,
       "x-content-type-options": "nosniff",
       "cache-control": "private, no-store",
     });
@@ -141,39 +140,23 @@ export async function PUT(request: Request) {
     );
   }
 
-  const basename = pathname.slice(prefix.length);
-  if (!isEditableCanvasPath(basename)) {
-    return NextResponse.json(
-      { error: "Only text and markdown artifacts can be edited." },
-      { status: 400 },
-    );
-  }
-
-  if (content.length > MAX_TEXT_BYTES) {
-    return NextResponse.json(
-      { error: `Content must be ${MAX_TEXT_BYTES} characters or fewer.` },
-      { status: 400 },
-    );
-  }
-
   try {
-    const existing = await get(pathname, { access: "private" });
-    if (!existing || existing.statusCode !== 200) {
-      return NextResponse.json(
-        { error: "Artifact not found." },
-        { status: 404 },
-      );
+    const target = { kind: "artifact", fileId: pathname } as const;
+    const current = await readEditableFile(viewer.id, target);
+    // Older clients don't send If-Match. Still protect the read/write window.
+    if (current.content !== content) {
+      checkFileVersion(current, request.headers.get("if-match") ?? current.version);
     }
-
-    await putPrivateBlob(pathname, content, {
-      addRandomSuffix: false,
-      allowOverwrite: true,
-      contentType: contentTypeForWorkspacePath(basename),
-      signGet: false,
-    });
-
-    return NextResponse.json({ ok: true, pathname, basename });
+    const saved = current.content === content ? current :
+      await writeEditableFile(viewer.id, target, content, current.version);
+    return NextResponse.json(
+      { ok: true, pathname, basename: pathname.slice(prefix.length), etag: saved.version },
+      { headers: { etag: saved.version } },
+    );
   } catch (error) {
+    if (error instanceof FileEditError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     return NextResponse.json(
       {
         error:

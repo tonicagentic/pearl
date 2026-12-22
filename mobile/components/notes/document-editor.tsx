@@ -11,6 +11,7 @@ import "./document-editor.css";
 
 export type DocumentEditorRef = DOMImperativeFactory & {
   command: (command: DocumentCommand, url?: string | null) => void;
+  replaceSaved: () => void;
 };
 
 type Props = {
@@ -51,6 +52,21 @@ export default function DocumentEditor({ ref, foreground, muted, ...props }: Pro
   useDOMImperativeHandle<DOMImperativeFactory>(
     ref,
     () => ({
+      replaceSaved() {
+        const editor = instance.current;
+        if (!editor) return;
+        const { doc, selection } = editor.state;
+        const top = window.scrollY;
+        void initial.current.loadMarkdown().then((markdown) => {
+          if (editor.isDestroyed || editor.state.doc !== doc) return;
+          editor.chain()
+            .setContent(markdown, { contentType: "markdown", emitUpdate: false })
+            .setTextSelection({ from: selection.from, to: selection.to })
+            .setMeta("addToHistory", false)
+            .run();
+          window.scrollTo(0, top);
+        });
+      },
       command(name, url) {
         if (instance.current && typeof name === "string") {
           runDocumentCommand(

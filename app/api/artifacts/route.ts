@@ -9,16 +9,19 @@ import {
   listUserProjectArtifactLinks,
 } from "@/lib/db/project-artifacts";
 import { artifactKindFromBasename } from "@/lib/library/artifact-kind";
-import { artifactDisplayName, MAX_ARTIFACT_BYTES, validArtifactName } from "@/lib/library/artifact-upload";
-import { mimeTypeForPath } from "@/lib/design/file-preview";
-import { putPrivateBlob } from "@/lib/blob/private";
+import { artifactDisplayName, MAX_INLINE_ARTIFACT_BYTES } from "@/lib/library/artifact-upload";
+import { matchesArtifactType, publishUpload, readUpload, uploadPath } from "@/lib/library/artifact-upload-server";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/lib/db/client";
+import { fileChatTurn } from "@/lib/db/schema";
+import { deleteArtifactPlacement } from "@/lib/db/file-folders";
 
 // Stored artifacts: the durable, principal-scoped copies the agent syncs with
 // save_artifact and restores at session start (docs:
-// artifact-persistence-plan.md). Blob calls stay server-side behind the app's
-// auth; the browser never receives Blob credentials.
+// artifact-persistence-plan.md). Large uploads use the separate, scoped
+// staging endpoint; the browser never receives store credentials.
 
 export async function GET(request: Request) {
   const setupStatus = await getSetupStatus();
@@ -100,28 +103,23 @@ export async function POST(request: Request) {
   }
   const prefix = artifactsPrefix({ principalId: viewer.id, principalType: "user" });
   const params = new URL(request.url).searchParams;
-  const name = params.get("name")?.trim() ?? "";
+  const name = params.get("name") ?? "";
   const id = params.get("id") ?? "";
-  const pathname = `${prefix}uploads/${id}/${name}`;
-  if (!validArtifactName(name) ||
-      !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id) ||
-      !isSafeScopedArtifactPathname(pathname, prefix)) {
+  const pathname = uploadPath(prefix, id, name);
+  if (!pathname) {
     return NextResponse.json({ error: "Invalid upload." }, { status: 400 });
   }
-  if (Number(request.headers.get("content-length")) > MAX_ARTIFACT_BYTES) {
+  if (Number(request.headers.get("content-length")) > MAX_INLINE_ARTIFACT_BYTES) {
     return NextResponse.json({ error: "File is too large." }, { status: 413 });
   }
-  const bytes = await request.arrayBuffer();
-  if (!bytes.byteLength || bytes.byteLength > MAX_ARTIFACT_BYTES) {
+  const bytes = await readUpload(request.body, MAX_INLINE_ARTIFACT_BYTES);
+  if (!bytes) {
     return NextResponse.json({ error: "Invalid file size." }, { status: 413 });
   }
-  const blob = await putPrivateBlob(pathname, bytes, {
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    contentType: mimeTypeForPath(name),
-    signGet: false,
-  });
-  return NextResponse.json({ pathname: blob.pathname });
+  if (!await matchesArtifactType(name, bytes)) {
+    return NextResponse.json({ error: "File contents do not match the extension. Text must be UTF-8." }, { status: 415 });
+  }
+  return publishUpload(pathname, bytes, request.signal);
 }
 
 export async function DELETE(request: Request) {
@@ -163,7 +161,13 @@ export async function DELETE(request: Request) {
 
   try {
     await del(pathname);
-    await deleteProjectArtifactLinksByPathname(viewer.id, pathname);
+    await Promise.all([
+      deleteProjectArtifactLinksByPathname(viewer.id, pathname),
+      deleteArtifactPlacement(viewer.id, pathname),
+      db.delete(fileChatTurn).where(and(
+        eq(fileChatTurn.userId, viewer.id), eq(fileChatTurn.kind, "artifact"), eq(fileChatTurn.fileId, pathname),
+      )),
+    ]);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -292,6 +292,8 @@ export function SettingsScreen() {
     "Birthday",
     "Clothing sizes",
     "Preferences",
+    "Saved quotes",
+    "Bookmarks",
     "Memory",
     accountHeading,
     viewerName,

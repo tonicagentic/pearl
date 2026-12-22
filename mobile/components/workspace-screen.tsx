@@ -397,7 +397,7 @@ export function WorkspacePanel({
                 : tab.kind === "desktop"
                   ? tab.title || "Desktop"
                   : tab.kind === "library"
-                    ? tab.title || "Library"
+                    ? tab.title || "Files"
                     : tab.title || tab.url || "Page";
             return (
               <View
@@ -557,7 +557,7 @@ export function WorkspacePanel({
           />
         ) : active?.kind === "library" ? (
           <View className="flex-1 items-center justify-center px-6">
-            <Text className="text-muted-foreground text-center text-sm">Open this item in Library to preview it.</Text>
+            <Text className="text-muted-foreground text-center text-sm">Open this item in Files to preview it.</Text>
           </View>
         ) : null}
       </View>

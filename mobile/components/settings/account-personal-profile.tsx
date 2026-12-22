@@ -6,6 +6,7 @@ import { router } from "expo-router";
 import { BirthdayPicker } from "@/components/settings/birthday-picker";
 import { SettingsEditSheet } from "@/components/settings/settings-edit-sheet";
 import { useProfileEditor } from "@/components/settings/use-profile-editor";
+import { useSavedQuotes } from "@/components/settings/use-saved-quotes";
 import {
   SettingsButton,
   SettingsFormText,
@@ -39,6 +40,7 @@ export function AccountPersonalProfile({
     queryFn: memories.read,
     staleTime: DOMAIN_LIST_STALE_MS,
   });
+  const quotesQuery = useSavedQuotes();
   const [sheet, setSheet] = useState<ProfileSheet>(null);
   const [birthdate, setBirthdate] = useState("");
   const [sizes, setSizes] = useState<MeasurementParts | null>(null);
@@ -92,19 +94,16 @@ export function AccountPersonalProfile({
 
   const profileReady = profile !== undefined;
   const status = loadError ? "Unavailable" : profileReady ? undefined : "Loading…";
-  const preferencesDetail = memoriesQuery.isError
-    ? "Unavailable"
-    : memoriesQuery.data === undefined
-      ? "Loading…"
-      : memoriesQuery.data.entries.length === 0
-        ? "None saved"
-        : `${memoriesQuery.data.entries.length} saved`;
+  const savedDetail = (count: number | undefined, unavailable: boolean) => {
+    if (count === undefined) return unavailable ? "Unavailable" : "Loading…";
+    return count === 0 ? "None saved" : `${count} saved`;
+  };
 
   return (
     <>
       <SettingsSection
         title="Personal details"
-        footer="Pearl uses these details only when they help with a relevant request."
+        footer="Pearl uses personal details when relevant. Saved quotes are separate from memory."
       >
         <SettingsRow
           label="Birthday"
@@ -114,8 +113,14 @@ export function AccountPersonalProfile({
         />
         <SettingsRow
           label="Preferences"
-          detail={preferencesDetail}
+          detail={savedDetail(memoriesQuery.data?.entries.length, memoriesQuery.isError)}
           onPress={() => router.push("/settings/memory")}
+          showSeparator
+        />
+        <SettingsRow
+          label="Quotes"
+          detail={savedDetail(quotesQuery.data?.length, quotesQuery.isError || quotesQuery.isPaused)}
+          onPress={() => router.push("/settings/quotes")}
           showSeparator
         />
         <SettingsRow

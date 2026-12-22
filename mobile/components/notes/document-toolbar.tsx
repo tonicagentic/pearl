@@ -24,6 +24,7 @@ import {
   LinkIcon,
   ListIcon,
   QuoteIcon,
+  SparklesIcon,
   XIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
@@ -124,14 +125,34 @@ export function DocumentLinkToolbar({
   );
 }
 
+export function FileChatToolbar({ onChat, onDismiss }: { onChat: () => void; onDismiss: () => void }) {
+  return (
+    <ToolStrip>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Ask Pearl"
+        className="h-11 flex-1 flex-row items-center gap-2 px-3 active:opacity-55"
+        onPress={onChat}
+      >
+        <Icon as={SparklesIcon} size={19} />
+        <Text weight="medium">Ask Pearl</Text>
+      </Pressable>
+      <View className="mx-1 h-5 w-px bg-border" />
+      <ToolButton label="Dismiss keyboard" icon={ChevronDownIcon} press={onDismiss} />
+    </ToolStrip>
+  );
+}
+
 export function DocumentToolbar({
   run,
   format,
+  onChat,
   onLink,
   onDismiss,
 }: {
   run: (command: DocumentCommand) => void;
   format: DocumentFormat | null;
+  onChat: () => void;
   onLink: () => void;
   onDismiss: () => void;
 }) {
@@ -192,7 +213,9 @@ export function DocumentToolbar({
     <ToolStrip>
       {group !== "main" ? (
         <ToolButton label="All tools" icon={ChevronLeftIcon} press={() => setGroup("main")} />
-      ) : null}
+      ) : (
+        <ToolButton label="Ask Pearl" icon={SparklesIcon} press={onChat} />
+      )}
       <ScrollView
         key={group}
         horizontal
@@ -202,7 +225,7 @@ export function DocumentToolbar({
         contentContainerStyle={{ flexGrow: 1, justifyContent: "space-around" }}
       >
         {tools.map((tool) => (
-          <ToolButton key={tool.label} compact={group === "format"} {...tool} />
+          <ToolButton key={tool.label} compact={group !== "lists"} {...tool} />
         ))}
       </ScrollView>
       <View className="mx-1 h-5 w-px bg-border" />

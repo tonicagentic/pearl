@@ -15,6 +15,7 @@ export const unstable_settings = {
 
 const workspaceHubs = new Set([
   "library/index",
+  "library/folder/[folder]",
   "wiki/index",
   "goals/index",
   "responsibilities/index",
@@ -57,7 +58,8 @@ export default function WorkspaceStackLayout() {
   return (
     <Stack screenOptions={screenOptions} screenLayout={workspaceScreenLayout}>
       <Stack.Screen name="workspace" options={{ title: "Workspace" }} />
-      <Stack.Screen name="library/index" options={{ title: "Library" }} />
+      <Stack.Screen name="library/index" options={{ title: "Files" }} />
+      <Stack.Screen name="library/folder/[folder]" options={{ title: "Files" }} />
       <Stack.Screen name="library/file" options={{ title: "File" }} />
       <Stack.Screen name="notes/index" options={{ headerShown: false }} />
       <Stack.Screen name="notes/[id]" options={{ title: "Document" }} />
@@ -125,7 +127,7 @@ export default function WorkspaceStackLayout() {
         }}
       />
       <Stack.Screen name="more/projects" options={{ title: "Projects" }} />
-      <Stack.Screen name="more/library" options={{ title: "Library" }} />
+      <Stack.Screen name="more/library" options={{ title: "Files" }} />
       <Stack.Screen name="more/wiki" options={{ title: "Wiki" }} />
       <Stack.Screen
         name="more/responsibilities/index"

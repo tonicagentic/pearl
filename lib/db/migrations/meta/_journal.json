@@ -680,6 +680,20 @@
       "when": 1800300000000,
       "tag": "0102_wiki_instructions",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1800400000000,
+      "tag": "0103_file_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1800500000000,
+      "tag": "0104_file_chat",
+      "breakpoints": true
     }
   ]
 }

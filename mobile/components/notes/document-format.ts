@@ -19,6 +19,7 @@ export type DocumentCommand =
 
 export type DocumentFormat = {
   active: DocumentCommand[];
+  selection: string;
   link: string | null;
   canIndent: boolean;
   canOutdent: boolean;

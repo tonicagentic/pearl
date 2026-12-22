@@ -16,6 +16,7 @@ import {
 import { searchWiki } from "@/lib/db/wiki";
 import { listBusinessHubs, loadBusinessHub } from "@/lib/business/hubs";
 import { withUserDb } from "@/lib/finance/db";
+import { mobileQuoteHref } from "./quote-href";
 
 export type GlobalSearchKind =
   | "chat"
@@ -93,7 +94,7 @@ export function rankSearchResults(
 
 /**
  * Unified workspace search across Chats, Projects, Goals, Tasks, Notes,
- * Encrypted Wiki pages, and saved Library Quotes for one user.
+ * Encrypted Wiki pages, and saved quotes for one user.
  */
 export async function searchUserWorkspace(
   userId: string,
@@ -388,8 +389,8 @@ export async function searchUserWorkspace(
         id: row.id,
         title: buildSearchSnippet(row.text, query, 90) ?? row.text.slice(0, 90),
         snippet: null,
-        href: `/library`,
-        mobileHref: `/library`,
+        href: "/library",
+        mobileHref: mobileQuoteHref(row.id),
         updatedAt: row.createdAt.toISOString(),
       });
     }

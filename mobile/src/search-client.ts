@@ -1,3 +1,4 @@
+import { mobileQuoteHref } from "../../lib/search/quote-href";
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { sessionInvalid } from "./session-store";
 import { reconcileHistory, searchHistory } from "./offline/history";
@@ -42,13 +43,13 @@ export function searchSavedWorkspace(query: string, limit = 30): GlobalSearchHit
   const chats = searchHistory(query, limit).map((hit) => ({
     ...hit, kind: "chat" as const, href: "/chat", mobileHref: "/",
   }));
-  const library: GlobalSearchHit[] = [];
+  const saved: GlobalSearchHit[] = [];
   for (const key of searchLocal("quote:", query, limit)) {
     const row = getLocal<QuoteDto>(key);
     if (!row) continue;
-    library.push({
+    saved.push({
       kind: "quote", id: row.id, title: row.text.slice(0, 90), snippet: row.chatTitle,
-      href: "/library", mobileHref: `/library?kind=quotes&item=${encodeURIComponent(row.id)}`,
+      href: "/library", mobileHref: mobileQuoteHref(row.id),
       updatedAt: row.createdAt,
     });
   }
@@ -59,12 +60,12 @@ export function searchSavedWorkspace(query: string, limit = 30): GlobalSearchHit
     const row = getLocal<ArtifactDto>(`artifact-row:${path}`);
     if (!row) continue;
     const kind = row.kind === "image" ? "images" : "files";
-    library.push({
+    saved.push({
       kind: "file", id: path, title: row.basename, snippet: null, href: "/library",
       mobileHref: `/library?kind=${kind}&item=${encodeURIComponent(path)}`, updatedAt: row.uploadedAt,
     });
   }
-  return [...chats, ...workspace, ...library];
+  return [...chats, ...workspace, ...saved];
 }
 
 export async function searchWorkspace(
@@ -91,7 +92,10 @@ export async function searchWorkspace(
   const payload = (await response.json()) as {
     results?: readonly GlobalSearchHit[];
   };
-  return (payload.results ?? []).flatMap((hit) =>
-    hit.kind === "chat" ? reconcileHistory([hit]) : [hit],
-  );
+  return (payload.results ?? []).flatMap((hit) => {
+    if (hit.kind === "chat") return reconcileHistory([hit]);
+    // Older servers return "/library" without a quote id in the URL.
+    if (hit.kind === "quote") return [{ ...hit, mobileHref: mobileQuoteHref(hit.id) }];
+    return [hit];
+  });
 }

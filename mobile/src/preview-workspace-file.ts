@@ -11,6 +11,7 @@ import {
   prefersInAppPreview,
 } from "../../lib/design/file-preview";
 import { previewKindForPath } from "../../lib/design/preview-kind";
+import { isNativeDocument, isTextArtifactName } from "../../lib/library/artifact-types";
 
 function sanitizeName(name: string): string {
   const cleaned = name.replace(/[/\\?%*:|"<>]/g, "_").trim();
@@ -23,22 +24,18 @@ async function writePreviewFile(args: {
 }): Promise<File | null> {
   const name = sanitizeName(fileBasename(args.path));
   const kind = previewKindForPath(args.path);
+  const binary = kind === "image" || isNativeDocument(args.path);
   const trimmed = args.content.trim();
 
+  // Borrowed files must never be deleted, even when the viewer throws.
+  if (binary && /^file:/i.test(trimmed)) {
+    const borrowed = new File(trimmed);
+    return borrowed.exists ? borrowed : null;
+  }
   let file: File | undefined;
   try {
-    // Image/PDF bodies are often a remote or data URL — download or decode
-    // into a real cache file so Quick Look / Android can open them.
     if (
-      (kind === "image" || kind === "pdf") &&
-      /^file:/i.test(trimmed)
-    ) {
-      file = new File(trimmed);
-      return file.exists ? file : null;
-    }
-
-    if (
-      (kind === "image" || kind === "pdf") &&
+      binary &&
       isContentUrl(trimmed) &&
       /^https?:\/\//i.test(trimmed)
     ) {
@@ -53,7 +50,7 @@ async function writePreviewFile(args: {
     }
 
     if (
-      (kind === "image" || kind === "pdf") &&
+      binary &&
       /^data:/i.test(trimmed)
     ) {
       const comma = trimmed.indexOf(",");
@@ -78,6 +75,7 @@ async function writePreviewFile(args: {
       return file;
     }
 
+    if (binary) return null;
     file = new File(
       Paths.cache,
       `pearl-preview-${Date.now()}-${name}`,
@@ -102,24 +100,27 @@ export async function previewWorkspaceFile(args: {
   readonly path: string;
   readonly content: string;
 }): Promise<boolean> {
-  if (prefersInAppPreview(args.path)) return false;
+  const kind = previewKindForPath(args.path);
+  if (prefersInAppPreview(args.path) || kind === "svg" || kind === "text" &&
+    !isNativeDocument(args.path) && !isTextArtifactName(args.path)) return false;
 
   const file = await writePreviewFile(args);
   if (!file) return false;
+  const opened = await presentNativeFile(file, args.path);
+  if (!opened && !/^file:/i.test(args.content.trim())) deleteTempFileSafe(file);
+  return opened;
+}
 
+/** Expo resolves at presentation, not dismissal. Leave successful handoffs
+ * for Pearl's next startup/sign-out temp-file sweep. */
+export async function presentNativeFile(file: File, path: string): Promise<boolean> {
   try {
-    const mimeType = mimeTypeForPath(args.path);
+    const mimeType = mimeTypeForPath(path);
     const can = await file.canPreview({ mimeType });
     if (!can) return false;
-    await file.preview({ title: fileBasename(args.path), mimeType });
+    await file.preview({ title: fileBasename(path), mimeType });
     return true;
   } catch {
     return false;
-  } finally {
-    try {
-      if (file.exists) file.delete();
-    } catch {
-      // Best-effort temp cleanup.
-    }
   }
 }

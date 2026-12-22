@@ -74,7 +74,7 @@ async function saveQuoteText(
   return quote;
 }
 
-/** App-wide: native Bookmark menu → Library quote. Mount once near chat root. */
+/** App-wide: native Bookmark menu → saved quote. Mount once near chat root. */
 export function SelectionBookmarkBridge() {
   const queryClient = useQueryClient();
   useEffect(() => {
@@ -238,7 +238,7 @@ export function SaveQuoteAction({
         accessibilityLabel={
           hasSelection
             ? "Save selected text as quote"
-            : "Save quote to Library"
+            : "Save quote to profile"
         }
         className={actionButtonClassName}
         hitSlop={actionHitSlop}
@@ -333,7 +333,7 @@ export function SaveQuoteAction({
           </View>
 
           <Text variant="caption" tone="muted" className="px-4 pt-3">
-            Keep the passage you want in your Library.
+            Find saved quotes in Settings → Account → Quotes.
           </Text>
           <TextInput
             multiline

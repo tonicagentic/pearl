@@ -1,5 +1,5 @@
 /**
- * Pure Library helpers — parse route params and format row copy.
+ * Pure Files helpers — parse route params and format row copy.
  * Kept free of React/Query imports so they are unit-testable.
  */
 
@@ -10,6 +10,16 @@ export type KindFilter =
   | "images"
   | "quotes"
   | "templates";
+
+/** Quotes and templates are legacy deep links to separate screens. */
+export type FileFilter = Exclude<KindFilter, "quotes" | "templates">;
+
+export const fileFilterLabels = {
+  all: "All types",
+  notes: "Documents",
+  files: "Files",
+  images: "Images",
+} satisfies Record<FileFilter, string>;
 
 export type ScopeFilter =
   | "all"
@@ -97,33 +107,13 @@ export function scopeFilterLabel(
 }
 
 export function libraryEmptyCopy(input: {
-  readonly hasItems: boolean;
-  readonly hasQuotes: boolean;
-  readonly hasNotes: boolean;
-  readonly filter: KindFilter;
-  readonly scopeFilter: ScopeFilter;
-  readonly searching?: boolean;
-  readonly offline?: boolean;
+  readonly folderId?: string | null;
+  readonly filtered: boolean;
+  readonly offline: boolean;
 }): string {
-  if (input.searching) return input.offline ? "No matches in saved items." : "No matching items.";
-  if (input.offline) return "No saved items for this filter.";
-  const hasAnything = input.hasItems || input.hasQuotes || input.hasNotes;
-  if (!hasAnything) {
-    return "Nothing in your library yet. Documents you write, files Pearl saves, and quotes from chat all show up here.";
-  }
-  if (input.filter === "quotes") {
-    return "No quotes yet. Bookmark text from a chat to save it here.";
-  }
-  if (input.filter === "templates") {
-    return "No templates here. Pick a ready-made role to add to a project.";
-  }
-  if (input.scopeFilter !== "all") {
-    if (input.hasQuotes) {
-      return "No matches in this filter. Quotes aren’t scoped by project — choose All to see them.";
-    }
-    return "No matches in this filter.";
-  }
-  return "No matches.";
+  if (input.filtered) return input.offline ? "No saved matches" : "No matches";
+  if (input.offline) return "No files saved offline";
+  return input.folderId ? "This folder is empty" : "No files yet";
 }
 
 /** Normalize an expo-router search param that may be string | string[]. */
@@ -131,8 +121,11 @@ export function parseSingleParam(raw: string | string[] | undefined): string | u
   return typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : undefined;
 }
 
-/** Bind for the "New document" action exposed by LibraryHubBody. */
-export type LibraryCreateNoteBind = {
-  readonly createNote: () => void;
-  readonly creatingNote: boolean;
-};
+export function fileFilterLabel(
+  filter: FileFilter,
+  scope: ScopeFilter,
+  scopeLabel: string,
+) {
+  if (scope === "all") return filter === "all" ? "Filter" : fileFilterLabels[filter];
+  return filter === "all" ? scopeLabel : `${fileFilterLabels[filter]} · ${scopeLabel}`;
+}
