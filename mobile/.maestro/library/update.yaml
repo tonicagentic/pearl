@@ -6,16 +6,47 @@ tags:
 
 - runFlow: ../subflows/signed-in-ready.yaml
 - runFlow: ../subflows/create-note.yaml
-- tapOn: "${E2E_NOTE}"
+- tapOn: ".*${E2E_NOTE}.*"
+- assertVisible: "More"
+- assertVisible: "Document body"
+- swipe:
+    start: 50%,75%
+    end: 50%,35%
+    duration: 500
+- waitForAnimationToEnd
+- assertNotVisible: "Done"
 - tapOn:
-    text: "Start writing"
-    optional: true
-- inputText: " body"
-- tapOn:
-    text: "Back"
-    optional: true
+    point: "50%,30%"
+- assertVisible: "Formatting"
+- waitForAnimationToEnd
+- tapOn: "Formatting"
+- tapOn: "Bold"
+- inputText: "Document body saved"
+- tapOn: "Bold"
+- tapOn: "All tools"
+- pressKey: Enter
+- tapOn: "Quote"
+- inputText: "Quoted line"
+- pressKey: Enter
+- pressKey: Enter
+- tapOn: "Inline code"
+- inputText: "index.ts"
+- tapOn: "Inline code"
+- pressKey: Enter
+- tapOn: "Checklist"
+- inputText: "Review changes"
+- tapOn: "Done"
+- assertNotVisible: "Formatting"
+- tapOn: "Back"
+- waitForAnimationToEnd
 - extendedWaitUntil:
-    visible: "${E2E_NOTE}"
+    visible: ".*${E2E_NOTE}.*"
     timeout: 15000
-- tapOn: "${E2E_NOTE}"
-- assertVisible: "${E2E_NOTE}"
+- tapOn: ".*${E2E_NOTE}.*"
+- assertVisible: "More"
+- assertNotVisible: "Done"
+- assertVisible: "(?s).*Document body saved.*"
+- assertVisible: "(?s).*Quoted line.*"
+- assertVisible: "(?s).*index[.]ts.*"
+- assertVisible: "(?s).*Review changes.*"
+- assertNotVisible: "(?s).*(- \\[ \\] Review changes|> Quoted line|`index[.]ts`).*"

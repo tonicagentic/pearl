@@ -3,7 +3,6 @@ import {
   Alert,
   Keyboard,
   Platform,
-  Pressable,
   Share,
   TextInput,
   View,
@@ -15,10 +14,8 @@ import {
   CheckIcon,
   EllipsisIcon,
   FileTextIcon,
-  ShareIcon,
 } from "@/components/ui/icons";
 import Animated, {
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
 } from "react-native-reanimated";
@@ -26,13 +23,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
 import { useAutosaveDocument } from "@/components/editors/use-autosave-document";
-import {
-  isEnrichedMarkdownNativeAvailable,
-  MarkdownFormatToolbar,
-  MarkdownRichEditor,
-  type EnrichedMarkdownTextInputInstance,
-  type StyleState,
-} from "@/components/markdown-rich-editor";
+import DocumentEditor, { type DocumentEditorRef } from "@/components/notes/document-editor";
+import type { DocumentFormat } from "@/components/notes/document-format";
+import { DocumentLinkToolbar, DocumentToolbar } from "@/components/notes/document-toolbar";
 import {
   ScreenChrome,
   type ScreenChromeAction,
@@ -55,11 +48,11 @@ import { isTempId, useOfflineSyncStatus } from "@/src/offline-mutation-queue";
 import { readNote } from "@/src/offline/workspace";
 import { cacheNote, deleteNote, useWorkspaceId, writeLocal } from "@/src/offline/workspace-cache";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 const SAVE_DEBOUNCE_MS = 800;
 /** Fallback until the sticky accessory reports its real height. */
-const ACCESSORY_BAR_FALLBACK_HEIGHT = 48;
-const ENRICHED_NATIVE = isEnrichedMarkdownNativeAvailable();
+const ACCESSORY_BAR_FALLBACK_HEIGHT = 56;
 const KEYBOARD_CONTROLLER_NATIVE = isKeyboardControllerAvailable();
 
 function formatNoteDate(iso: string): string {
@@ -84,7 +77,8 @@ export function NoteEditorScreen({
   readonly noteId: string;
 }) {
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
+  const params = useLocalSearchParams<{ returnTo?: string | string[]; compose?: string }>();
+  const compose = params.compose === "1";
   const returnToRaw = params.returnTo;
   const returnTo =
     typeof returnToRaw === "string"
@@ -97,19 +91,27 @@ export function NoteEditorScreen({
   const { enqueueMutation } = useOfflineSyncStatus();
   const noteId = useWorkspaceId(routeId);
   const insets = useSafeAreaInsets();
+  const headerHeight = useStableHeaderHeight();
+  const foreground = useCSSVariable("--color-foreground") as string;
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
 
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [styleState, setStyleState] = useState<StyleState | null>(null);
+  const [format, setFormat] = useState<DocumentFormat | null>(null);
+  const [link, setLink] = useState<{ destination: string | null } | null>(null);
+  const [plainMarkdown, setPlainMarkdown] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
   const [bodyFocused, setBodyFocused] = useState(false);
   const [titleFocused, setTitleFocused] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [editorEpoch, setEditorEpoch] = useState(0);
 
-  const editorRef = useRef<EnrichedMarkdownTextInputInstance | null>(null);
+  const editorRef = useRef<DocumentEditorRef>(null);
+  const pendingFocus = useRef(false);
+  const titleInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const composeFocused = useRef(false);
+  const generatedTitle = useRef<string | null>(null);
   const plainBodyRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const noteRef = useRef<NoteDto | null>(null);
   const titleRef = useRef(title);
@@ -132,13 +134,31 @@ export function NoteEditorScreen({
     const dirty = prior && ((titleRef.current.trim() || prior.title) !== prior.title ||
       markdownRef.current !== prior.markdown);
     if (dirty) return;
-    if (prior && prior.markdown !== note.markdown) setEditorEpoch((value) => value + 1);
+    if (prior && prior.markdown !== note.markdown) {
+      setReady(false);
+      setPlainMarkdown(null);
+      setEditorEpoch((value) => value + 1);
+    }
+    if (!prior && compose && !note.markdown && note.title === defaultNoteTitle(new Date(note.createdAt))) {
+      generatedTitle.current = note.title;
+    }
     noteRef.current = note;
-    titleRef.current = note.title;
+    titleRef.current = note.title === generatedTitle.current ? "" : note.title;
     markdownRef.current = note.markdown;
-    setTitle(note.title);
+    setTitle(titleRef.current);
     setError(null);
-  }, [note]);
+  }, [compose, note]);
+
+  // Creation intent belongs to this visit, not to empty content or a temporary ID.
+  useEffect(() => {
+    if (!compose || !note || composeFocused.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!navigation.isFocused() || !titleInputRef.current) return;
+      composeFocused.current = true;
+      titleInputRef.current.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [compose, navigation, note]);
 
   const isNoteDirty = useCallback(() => {
     const current = noteRef.current;
@@ -151,7 +171,6 @@ export function NoteEditorScreen({
   }, []);
 
   const {
-    saving,
     scheduleSave,
     flushNow: flushPendingSave,
     cancelPending: cancelPendingSave,
@@ -219,16 +238,11 @@ export function NoteEditorScreen({
     return unsub;
   }, [flushPendingSave, hasPendingTimer, navigation]);
 
-  const syncKeyboardOpen = useCallback((open: boolean) => {
-    setKeyboardOpen(open);
-  }, []);
-
   const applyKeyboardHeight = useCallback(
     (height: number) => {
       keyboardHeight.set(Math.max(0, height));
-      syncKeyboardOpen(height > 0);
     },
-    [keyboardHeight, syncKeyboardOpen],
+    [keyboardHeight],
   );
 
   useKeyboardHandler({
@@ -236,7 +250,6 @@ export function NoteEditorScreen({
       "worklet";
       const height = Math.max(0, event.height);
       keyboardHeight.set(height);
-      runOnJS(syncKeyboardOpen)(height > 0);
     },
     onMove: (event) => {
       "worklet";
@@ -250,7 +263,6 @@ export function NoteEditorScreen({
       "worklet";
       const height = Math.max(0, event.height);
       keyboardHeight.set(height);
-      runOnJS(syncKeyboardOpen)(height > 0);
     },
   });
 
@@ -275,16 +287,14 @@ export function NoteEditorScreen({
   }, [applyKeyboardHeight]);
 
   const restingPad = Math.max(insets.bottom, 8);
-  const showAccessory =
-    keyboardOpen && (titleFocused || bodyFocused);
-  const showFormatBar =
-    showAccessory && ENRICHED_NATIVE && bodyFocused;
+  const editing = (titleFocused || bodyFocused) && !link;
+  const showAccessory = plainMarkdown === null && (bodyFocused || !!link);
 
   useEffect(() => {
     accessoryPad.set(showAccessory
       ? measuredAccessoryHeightRef.current
       : 0);
-  }, [accessoryPad, showAccessory, showFormatBar]);
+  }, [accessoryPad, showAccessory]);
 
   const onAccessoryLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -299,9 +309,8 @@ export function NoteEditorScreen({
   );
 
   const editorPadStyle = useAnimatedStyle(() => {
-    const kb = Math.max(0, keyboardHeight.value - restingPad);
     return {
-      paddingBottom: accessoryPad.value + kb,
+      paddingBottom: Math.max(restingPad, keyboardHeight.value) + accessoryPad.value,
     };
   }, [restingPad]);
 
@@ -311,25 +320,37 @@ export function NoteEditorScreen({
     if (KEYBOARD_CONTROLLER_NATIVE) {
       return { bottom: 0 };
     }
-    return { bottom: Math.max(0, keyboardHeight.value) };
+    return { bottom: Math.max(restingPad, keyboardHeight.value) };
   });
 
   const focusBody = useCallback(() => {
-    if (ENRICHED_NATIVE) {
-      editorRef.current?.focus();
-      return;
-    }
-    plainBodyRef.current?.focus();
-  }, []);
+    if (plainBodyRef.current) plainBodyRef.current.focus();
+    else if (ready && editorRef.current?.command) editorRef.current.command("focus");
+    else pendingFocus.current = true;
+  }, [ready]);
 
   const dismissEditorKeyboard = useCallback(() => {
+    pendingFocus.current = false;
+    titleInputRef.current?.blur();
+    editorRef.current?.command?.("blur");
+    plainBodyRef.current?.blur();
     dismissKeyboard();
     void KeyboardController.dismiss();
     void flushPendingSave();
   }, [flushPendingSave]);
 
+  const closeLink = (url?: string | null) => {
+    setLink(null);
+    // Release the native URL input before asking the document for focus.
+    requestAnimationFrame(() => {
+      if (url === undefined) focusBody();
+      else editorRef.current?.command("link", url);
+    });
+  };
+
   const onChangeTitle = useCallback(
     (next: string) => {
+      generatedTitle.current = null;
       setTitle(next);
       titleRef.current = next;
       scheduleSave();
@@ -374,21 +395,38 @@ export function NoteEditorScreen({
     void Share.share({ message, title: shareTitle }).catch(() => {});
   }, [note?.title]);
 
+  const showDetails = useCallback(() => {
+    if (!note) return;
+    return Alert.alert(
+      "Document details",
+      [
+        note.projectName && `Project: ${note.projectName}`,
+        `Updated ${formatNoteDate(note.updatedAt)}`,
+        `Created ${formatNoteDate(note.createdAt)}`,
+      ].filter(Boolean).join("\n"),
+    );
+  }, [note]);
+
+  const showMore = useCallback(() => {
+    Alert.alert("Document", undefined, [
+      { text: "Share", onPress: shareNote },
+      { text: "Details", onPress: showDetails },
+      { text: "Delete", style: "destructive", onPress: confirmDelete },
+      ...(Platform.OS === "android" ? [] : [{ text: "Cancel", style: "cancel" as const }]),
+    ], { cancelable: true });
+  }, [confirmDelete, shareNote, showDetails]);
+
   const headerActions = useMemo((): readonly ScreenChromeAction[] => {
     const actions: ScreenChromeAction[] = [
-      {
-        label: "Share",
-        systemImage: "square.and.arrow.up",
-        icon: ShareIcon,
-        onPress: shareNote,
-      },
       {
         type: "menu",
         label: "More",
         systemImage: "ellipsis",
         icon: EllipsisIcon,
-        onPress: confirmDelete,
+        onPress: showMore,
         items: [
+          { label: "Share", systemImage: "square.and.arrow.up", onPress: shareNote },
+          { label: "Details", systemImage: "info.circle", onPress: showDetails },
           {
             label: "Delete",
             systemImage: "trash",
@@ -398,7 +436,7 @@ export function NoteEditorScreen({
         ],
       },
     ];
-    if (keyboardOpen && (titleFocused || bodyFocused)) {
+    if (editing) {
       return [...actions, {
         label: "Done",
         systemImage: "checkmark",
@@ -409,20 +447,15 @@ export function NoteEditorScreen({
     }
     return actions;
   }, [
-    bodyFocused,
+    editing,
     confirmDelete,
     dismissEditorKeyboard,
-    keyboardOpen,
     shareNote,
-    titleFocused,
+    showDetails,
+    showMore,
   ]);
 
-  const dateLabel = note ? formatNoteDate(note.updatedAt) : null;
-  const statusLabel = error
-    ? "Couldn't save"
-    : saving
-      ? "Saving…"
-      : offline ? "Offline" : noteQuery.isRefetchError ? "Couldn’t refresh" : null;
+  const statusLabel = offline ? "Offline" : noteQuery.isRefetchError ? "Couldn’t refresh" : null;
 
   const goBack = useCallback(() => {
     if (returnTo?.startsWith("/")) {
@@ -439,7 +472,7 @@ export function NoteEditorScreen({
         title="Document"
         leading="back"
         onBack={goBack}
-        contentPaddingTop={0}
+        contentPaddingTop={headerHeight}
       >
         {offline ? (
           <ErrorState variant="offline" onBack={goBack} message="Reconnect to load this document." />
@@ -461,27 +494,20 @@ export function NoteEditorScreen({
     );
   }
 
-  const loadedNote = note;
-
   const accessoryBar = (
     <View onLayout={onAccessoryLayout}>
-      {showFormatBar ? (
-        <MarkdownFormatToolbar
-          editorRef={editorRef}
-          onDone={dismissEditorKeyboard}
-          styleState={styleState}
-        />
+      {link ? (
+        <DocumentLinkToolbar destination={link.destination} onClose={closeLink} />
       ) : (
-        <View className="flex-row items-center justify-end border-t border-border/60 bg-card px-3 py-1.5">
-          <Pressable
-            accessibilityLabel="Done"
-            accessibilityRole="button"
-            className="min-h-11 items-center justify-center px-2"
-            onPress={dismissEditorKeyboard}
-          >
-            <Text className="text-sm font-semibold text-foreground">Done</Text>
-          </Pressable>
-        </View>
+        <DocumentToolbar
+          run={(command) => editorRef.current?.command(command)}
+          onDismiss={dismissEditorKeyboard}
+          onLink={() => {
+            setLink({ destination: format?.link ?? null });
+            editorRef.current?.command("blur");
+          }}
+          format={format}
+        />
       )}
     </View>
   );
@@ -491,97 +517,114 @@ export function NoteEditorScreen({
       title=""
       leading="back"
       onBack={goBack}
-      contentPaddingTop={0}
+      contentPaddingTop={headerHeight}
       actions={headerActions}
     >
       <View className="flex-1">
         <Animated.View style={[{ flex: 1 }, editorPadStyle]}>
-          <View className="gap-3 px-5 pt-3">
+          <View className="gap-2 px-5 pt-2">
             {error ? (
               <Text className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
                 {error}
               </Text>
             ) : null}
 
-            <View className="gap-1.5 border-b border-border/40 pb-3">
-              <View className="flex-row items-start gap-2.5">
-                <Icon
-                  as={FileTextIcon}
-                  className="mt-1.5 size-6 text-muted-foreground"
-                />
-                <TextInput
-                  accessibilityLabel="Document title"
-                  blurOnSubmit={false}
-                  className="min-h-10 flex-1 text-foreground text-[28px] font-bold leading-9"
-                  onBlur={() => {
-                    setTitleFocused(false);
-                    void flushPendingSave();
-                  }}
-                  onChangeText={onChangeTitle}
-                  onFocus={() => setTitleFocused(true)}
-                  onSubmitEditing={focusBody}
-                  placeholder="New document"
-                  placeholderTextColor={placeholderColor}
-                  returnKeyType="next"
-                  value={title}
-                />
-              </View>
-              {dateLabel || loadedNote.projectName || statusLabel ? (
-                <View
-                  className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5"
-                  style={{ marginLeft: 34 }}
-                >
-                  {dateLabel ? (
-                    <Text variant="caption" tone="muted">
-                      {dateLabel}
-                    </Text>
-                  ) : null}
-                  {loadedNote.projectName ? (
-                    <Text variant="caption" tone="muted">
-                      · {loadedNote.projectName}
-                    </Text>
-                  ) : null}
-                  {statusLabel ? (
-                    <Text
-                      variant="caption"
-                      tone={error ? "destructive" : "muted"}
-                    >
-                      · {statusLabel}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
+            {statusLabel ? (
+              <Text variant="caption" tone="muted">{statusLabel}</Text>
+            ) : null}
+            <View className="flex-row items-center gap-2">
+              <Icon as={FileTextIcon} className="size-5 text-muted-foreground" />
+              <TextInput
+                ref={titleInputRef}
+                accessibilityLabel="Document title"
+                submitBehavior="submit"
+                className="min-h-10 flex-1 py-0 text-foreground text-[24px] font-semibold"
+                onBlur={() => {
+                  setTitleFocused(false);
+                  void flushPendingSave();
+                }}
+                onChangeText={onChangeTitle}
+                onFocus={() => {
+                  setLink(null);
+                  setTitleFocused(true);
+                }}
+                onSubmitEditing={focusBody}
+                placeholder="New document"
+                placeholderTextColor={placeholderColor}
+                returnKeyType="next"
+                value={title}
+              />
             </View>
           </View>
 
-            <Pressable
-              accessibilityLabel="Document body"
-              className="min-h-0 flex-1"
-              onPress={focusBody}
-            >
-              <MarkdownRichEditor
-                key={`${routeId}:${editorEpoch}`}
-                className="flex-1"
-                defaultValue={loadedNote.markdown}
-                editorRef={editorRef}
-                plainInputRef={plainBodyRef}
+          <View className="min-h-0 flex-1" key={`${routeId}:${editorEpoch}`}>
+            {plainMarkdown !== null ? (
+              <TextInput
+                ref={plainBodyRef}
+                accessibilityLabel="Document body"
+                multiline
+                textAlignVertical="top"
+                className="flex-1 px-5 py-2 text-base text-foreground"
+                defaultValue={plainMarkdown}
+                placeholder="Start writing…"
+                onChangeText={onChangeMarkdown}
+                onFocus={() => setBodyFocused(true)}
                 onBlur={() => {
                   setBodyFocused(false);
                   void flushPendingSave();
                 }}
-                onChangeMarkdown={onChangeMarkdown}
-                onChangeState={setStyleState}
-                onFocus={() => setBodyFocused(true)}
-                placeholder="Start writing…"
-                variant="document"
               />
-            </Pressable>
+            ) : (
+              <DocumentEditor
+                ref={editorRef}
+                loadMarkdown={async () => noteRef.current ? markdownRef.current : note.markdown}
+                foreground={foreground}
+                muted={placeholderColor ?? "#898990"}
+                onReady={async () => {
+                  // Reloading the document discards the old web view's selection.
+                  setBodyFocused(false);
+                  setFormat(null);
+                  setLink(null);
+                  setReady(true);
+                  if (pendingFocus.current) {
+                    pendingFocus.current = false;
+                    editorRef.current?.command?.("focus");
+                  }
+                }}
+                onFailure={async () => setPlainMarkdown(markdownRef.current)}
+                onFormat={async (next) => setFormat(next)}
+                onMarkdown={async (markdown) => onChangeMarkdown(markdown)}
+                onEditing={async (focused) => {
+                  setBodyFocused(focused);
+                  if (focused) setLink(null);
+                  else await flushPendingSave();
+                }}
+                dom={{
+                  useExpoDOMWebView: false,
+                  style: { flex: 1, backgroundColor: "transparent" },
+                  contentInsetAdjustmentBehavior: "never",
+                  automaticallyAdjustContentInsets: false,
+                  keyboardDisplayRequiresUserAction: false,
+                  hideKeyboardAccessoryView: true,
+                  allowsLinkPreview: false,
+                  onError: () => setPlainMarkdown(markdownRef.current),
+                }}
+              />
+            )}
+            {!ready && plainMarkdown === null ? (
+              <View pointerEvents="none" className="absolute inset-0 bg-background">
+                {note.markdown ? <LoadingCenter /> : (
+                  <Text tone="muted" className="px-5 pt-1.5 text-[17px]">Start writing…</Text>
+                )}
+              </View>
+            ) : null}
+          </View>
         </Animated.View>
 
         {showAccessory ? (
           KEYBOARD_CONTROLLER_NATIVE ? (
             <KeyboardStickyView
-              offset={{ closed: 0, opened: 0 }}
+              offset={{ closed: -restingPad, opened: 0 }}
               style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
             >
               {accessoryBar}

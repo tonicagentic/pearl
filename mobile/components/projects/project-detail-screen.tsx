@@ -372,7 +372,7 @@ function ProjectDetailScreenInner({
   const createNote = useCallback(() => {
     void addNote(queryClient, enqueueMutation, { projectId })
       .then((note) => {
-        router.push(tabOwnedHref(documentHref(note.id)) as never);
+        router.push(`${documentHref(note.id)}?compose=1` as never);
       })
       .catch((cause) => {
         setError(

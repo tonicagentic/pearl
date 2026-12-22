@@ -267,7 +267,7 @@ function GoalDetailScreenInner({
       goalId,
     })
       .then((note) => {
-        router.push(documentHref(note.id) as never);
+        router.push(`${documentHref(note.id)}?compose=1` as never);
       })
       .catch((cause) => {
         setError(

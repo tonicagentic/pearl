@@ -434,10 +434,10 @@ export function LibraryHubBody({
     })();
   }, []);
 
-  const openNote = useCallback(({ id }: Pick<NoteSummaryDto, "id">) => {
+  const openNote = useCallback(({ id }: Pick<NoteSummaryDto, "id">, compose = false) => {
     router.push({
       pathname: "/notes/[id]",
-      params: { id, returnTo: "/library" },
+      params: { id, returnTo: "/library", ...(compose ? { compose: "1" } : {}) },
     });
   }, []);
 
@@ -458,7 +458,7 @@ export function LibraryHubBody({
       ...(goalId ? { goalId } : {}),
     })
       .then((created) => {
-        openNote(created);
+        openNote(created, true);
       })
       .catch((cause) => {
         Alert.alert(
