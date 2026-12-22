@@ -1,33 +1,28 @@
-import { memo, useCallback, useState, useSyncExternalStore } from "react";
+import { memo, useCallback } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  Platform,
   Pressable,
   Switch,
   View,
 } from "react-native";
-import { router, useFocusEffect } from "expo-router";
 import { LegendList } from "@legendapp/list/react-native";
 import { ZapIcon } from "@/components/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AutomationsListIOS } from "@/components/automations/automations-list";
+import { useAutomationsHubList } from "@/components/automations/use-automations-hub-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
+import { SwipeToDeleteRow } from "@/components/ui/swipe-to-delete-row";
 import { Text } from "@/components/ui/text";
 import { formatQuietCheck } from "../../../lib/automations/schedule";
 import type { AutomationDto } from "@/src/automations-client";
-import { useNetworkStatus } from "@/src/network-status";
-import { schedules } from "@/src/offline/settings";
-import { subscribeLocal } from "@/src/offline/store";
 import {
-  DOMAIN_LIST_STALE_MS,
   queryErrorMessage,
-  queryKeys,
-  showQueryErrorBanner,
 } from "@/src/query-client";
 
 /**
@@ -40,84 +35,62 @@ export function AutomationsHubBody({
   readonly scrollable?: boolean;
 } = {}) {
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
-  const { offline } = useNetworkStatus();
-  const pending = useSyncExternalStore(subscribeLocal, schedules.pending, () => false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const {
+    busyId,
+    handleDelete,
+    listQuery,
+    loading,
+    openEdit,
+    openNew,
+    pending,
+    refetch,
+    rows,
+    showError,
+    showOfflineEmpty,
+    toggleRow,
+  } = useAutomationsHubList();
+
   const mutedFg = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
   const primary = useCSSVariable("--color-primary") as string | undefined;
 
-  const listQuery = useQuery({
-    queryKey: queryKeys.automations,
-    queryFn: schedules.read,
-    staleTime: DOMAIN_LIST_STALE_MS,
-  });
+  const contentBottomInset = scrollable
+    ? hubListContentBottom({
+        withFab: false,
+        extra: Math.max(insets.bottom, 24),
+      })
+    : 8;
 
-  const { isStale, refetch } = listQuery;
-  useFocusEffect(
-    useCallback(() => {
-      if (isStale && !offline) {
-        void refetch({ cancelRefetch: false });
-      }
-    }, [isStale, offline, refetch]),
-  );
-
-  const rows = listQuery.data ?? [];
-  const loading = listQuery.isPending && !listQuery.data;
-  const showError = showQueryErrorBanner(offline, listQuery.error);
-
-  const changeSchedule = useCallback(
-    (change: Parameters<typeof schedules.write>[1]) => {
-      setBusyId(change.id);
-      void schedules.write(queryClient, change)
-        .catch((error) => Alert.alert("Could not update scheduled job", queryErrorMessage(error, "Try again.")))
-        .finally(() => setBusyId((cur) => cur === change.id ? null : cur));
-    },
-    [queryClient],
-  );
-
-  const handleDelete = useCallback(
-    (row: AutomationDto) => {
-      Alert.alert(
-        "Delete scheduled job?",
-        `Remove “${row.name}”? This cannot be undone.`,
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Delete",
-            style: "destructive",
-            onPress: () => changeSchedule({ op: "delete", id: row.id }),
-          },
-        ],
-      );
-    },
-    [changeSchedule],
-  );
-
-  const openNew = useCallback(() => router.push("/automations/new"), []);
-  const openEdit = useCallback(
-    (id: string) =>
-      router.push(`/automations/edit?id=${encodeURIComponent(id)}` as never),
-    [],
-  );
+  const useIosNativeList = Platform.OS === "ios" && scrollable;
 
   const renderAutomationItem = useCallback(
-    ({ item: row }: { item: AutomationDto }) => (
-      <AutomationRow
-        row={row}
-        trackColor={primary}
-        busy={busyId === row.id}
-        onPress={() => openEdit(row.id)}
-        onToggle={(enabled) => changeSchedule({ op: "toggle", id: row.id, enabled })}
-        onDelete={() => handleDelete(row)}
-      />
-    ),
-    [busyId, handleDelete, changeSchedule, openEdit, primary],
-  );
+    ({ item: row }: { item: AutomationDto }) => {
+      const rowNode = (
+        <AutomationRow
+          row={row}
+          trackColor={primary}
+          busy={busyId === row.id}
+          onPress={() => openEdit(row.id)}
+          onToggle={(enabled) => toggleRow(row, enabled)}
+        />
+      );
 
-  const showOfflineEmpty = offline && !listQuery.data && !listQuery.isFetching;
+      if (Platform.OS === "android") {
+        return (
+          <SwipeToDeleteRow
+            disabled={busyId === row.id}
+            onDelete={() => handleDelete(row)}
+          >
+            {rowNode}
+          </SwipeToDeleteRow>
+        );
+      }
+
+      return rowNode;
+    },
+    [busyId, handleDelete, openEdit, primary, toggleRow],
+  );
 
   const syncHint = pending ? (
     <Text variant="secondary" tone="muted" className="pb-3">
@@ -165,6 +138,22 @@ export function AutomationsHubBody({
     );
   }
 
+  if (useIosNativeList) {
+    return (
+      <AutomationsListIOS
+        rows={rows}
+        busyId={busyId}
+        pending={pending}
+        showError={showError}
+        contentBottomInset={contentBottomInset}
+        onOpenEdit={openEdit}
+        onToggle={toggleRow}
+        onDelete={handleDelete}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
+
   const list = (
     <LegendList
       className={scrollable ? "flex-1" : undefined}
@@ -175,22 +164,20 @@ export function AutomationsHubBody({
       scrollEnabled={scrollable}
       ListHeaderComponent={
         <>
-        {syncHint}
-        {showError ? (
-          <RetryBanner message="Couldn’t refresh scheduled jobs." onPress={() => void refetch()} />
-        ) : (
-          <OfflineBanner compact className="px-0 pb-3" />
-        )}
+          {syncHint}
+          {showError ? (
+            <RetryBanner
+              message="Couldn't refresh scheduled jobs."
+              onPress={() => void refetch()}
+            />
+          ) : (
+            <OfflineBanner compact className="px-0 pb-3" />
+          )}
         </>
       }
       contentContainerStyle={{
         paddingHorizontal: scrollable ? 20 : 0,
-        paddingBottom: scrollable
-          ? hubListContentBottom({
-              withFab: false,
-              extra: Math.max(insets.bottom, 24),
-            })
-          : 8,
+        paddingBottom: contentBottomInset,
       }}
       contentInsetAdjustmentBehavior={
         scrollable ? "automatic" : undefined
@@ -209,20 +196,17 @@ const AutomationRow = memo(function AutomationRow({
   busy,
   onPress,
   onToggle,
-  onDelete,
 }: {
   readonly row: AutomationDto;
   readonly trackColor?: string;
   readonly busy: boolean;
   readonly onPress: () => void;
   readonly onToggle: (enabled: boolean) => void;
-  readonly onDelete: () => void;
 }) {
   return (
     <View className="min-h-16 flex-row items-center gap-3 border-b border-border/50">
       <Pressable
         accessibilityRole="button"
-        onLongPress={busy ? undefined : onDelete}
         onPress={onPress}
         className="min-h-11 min-w-0 flex-1 justify-center gap-0.5 py-3 active:opacity-70"
       >
