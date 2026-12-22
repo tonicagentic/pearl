@@ -21,7 +21,7 @@ export function SavedTranscript({ top = 12 }: { top?: number }) {
         ) : (
           <Pressable
             accessibilityRole="button"
-            onPress={() => void selectChat(activeChatId, { switchToChatTab: false })}
+            onPress={() => void selectChat(activeChatId)}
             className="py-3"
           >
             <Text tone="primary">Viewing a saved copy. Tap to reconnect.</Text>

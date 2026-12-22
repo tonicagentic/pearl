@@ -36,10 +36,8 @@ import {
  */
 export function AutomationsHubBody({
   scrollable = false,
-  basePath = "/automations",
 }: {
   readonly scrollable?: boolean;
-  readonly basePath?: "/automations" | "/scheduled-jobs";
 } = {}) {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
@@ -98,14 +96,11 @@ export function AutomationsHubBody({
     [changeSchedule],
   );
 
-  const openNew = useCallback(
-    () => router.push(`${basePath}/new` as never),
-    [basePath],
-  );
+  const openNew = useCallback(() => router.push("/automations/new"), []);
   const openEdit = useCallback(
     (id: string) =>
-      router.push(`${basePath}/edit?id=${encodeURIComponent(id)}` as never),
-    [basePath],
+      router.push(`/automations/edit?id=${encodeURIComponent(id)}` as never),
+    [],
   );
 
   const renderAutomationItem = useCallback(

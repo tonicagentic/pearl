@@ -7,9 +7,14 @@ import {
   overviewGoalHref,
   overviewGoalsLead,
   overviewGreeting,
+  overviewNoteHref,
   overviewProjectHref,
   overviewProjectsLead,
+  overviewSpecialistHref,
+  overviewTaskHref,
   overviewTasksLead,
+  projectNoteHref,
+  projectTaskHref,
   projectChromeLeading,
 } from "@/src/overview-ui";
 
@@ -53,8 +58,8 @@ describe("Overview home contracts", () => {
     expect(overviewProjectsLead(2)).toBe("2 projects.");
   });
 
-  it("pushes Overview projects onto the home stack", () => {
-    expect(overviewProjectHref("abc 1")).toBe("/project/abc%201");
+  it("uses the canonical Projects-tab route for overview projects", () => {
+    expect(overviewProjectHref("abc 1")).toBe("/projects/abc%201");
   });
 
   it("opens drawer projects with from=drawer", () => {
@@ -67,14 +72,24 @@ describe("Overview home contracts", () => {
     expect(projectChromeLeading(undefined)).toBe("back");
   });
 
-  it("pushes Goals-tab goals onto the home stack", () => {
-    expect(overviewGoalHref("ep 1")).toBe("/goal/ep%201");
-    expect(goalReturnHref("ep 1", "overview")).toBe("/goal/ep%201");
+  it("uses the canonical Goals-tab route for all goal origins", () => {
+    expect(overviewGoalHref("ep 1")).toBe("/goals/ep%201");
+    expect(goalReturnHref("ep 1", "overview")).toBe("/goals/ep%201");
   });
 
   it("pushes drawer goals onto the goals stack", () => {
     expect(drawerGoalHref("ep 1")).toBe("/goals/ep%201");
     expect(goalReturnHref("ep 1", "drawer")).toBe("/goals/ep%201");
     expect(goalReturnHref("ep 1", undefined)).toBe("/goals/ep%201");
+  });
+
+  it("uses canonical tab-owned task, note, and agent routes", () => {
+    expect(overviewTaskHref("task 1")).toBe("/tasks/task%201");
+    expect(projectTaskHref("project", "task 1")).toBe("/tasks/task%201");
+    expect(overviewNoteHref("note 1")).toBe("/notes/note%201");
+    expect(projectNoteHref("project", "note 1")).toBe("/notes/note%201");
+    expect(overviewSpecialistHref("daily planner")).toBe(
+      "/agents/daily%20planner",
+    );
   });
 });

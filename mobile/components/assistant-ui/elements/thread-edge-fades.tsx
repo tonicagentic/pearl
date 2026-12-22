@@ -12,7 +12,7 @@ import {
   FrostedEdge,
   usePearlFrostBlur,
 } from "@/components/navigation/frosted-edge";
-import { HOME_TAB_BAR_FADE } from "@/components/home/home-tab-bar";
+import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
 /** Soft top fade so message overflow dissolves into the nav chrome. */
@@ -32,7 +32,7 @@ export function ThreadEdgeFades({
   const keyboardHeight = useContext(KeyboardHeightContext);
 
   const bottomFrostHeight =
-    bottomSolidHeight > 0 ? bottomSolidHeight + HOME_TAB_BAR_FADE : 0;
+    bottomSolidHeight > 0 ? bottomSolidHeight + BOTTOM_CHROME_FADE : 0;
 
   const solidMaskStyle = useAnimatedStyle(() => {
     const lifted = keyboardHeight?.value ?? 0;
@@ -67,7 +67,7 @@ export function ThreadEdgeFades({
         >
           <FrostedEdge
             edge="bottom"
-            fadeLength={HOME_TAB_BAR_FADE}
+            fadeLength={BOTTOM_CHROME_FADE}
             solidBandHeight={bottomSolidHeight}
             backgroundColor={background}
             blurEnabled={frostBlur}

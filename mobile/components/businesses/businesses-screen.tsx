@@ -23,8 +23,10 @@ export function BusinessesScreen() {
 
 export function BusinessesScreenShell({
   entryFrom,
+  onBack,
 }: {
   readonly entryFrom: BusinessEntryFrom;
+  readonly onBack?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
@@ -38,6 +40,7 @@ export function BusinessesScreenShell({
       <ScreenChrome
         title="Businesses"
         leading={businessChromeLeading(entryFrom)}
+        onBack={onBack}
         actions={[
           {
             label: "New business",

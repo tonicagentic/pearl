@@ -42,6 +42,7 @@ import {
 import { BUILTIN_SPECIALISTS } from "../../../lib/builtin-specialists/catalog";
 import type { AgentTemplateSummary } from "../../../lib/custom-agents/template-types";
 import { drawerSpecialistHref } from "@/src/overview-ui";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 function toCustomAgentRef(row: CustomAgentDto): CustomAgentRef {
   return {
@@ -155,7 +156,7 @@ export function AgentsHubBody({
       const ok = await selectChat(chatId);
       if (ok) {
         // Dedicated chat route so the session shows as this agent, not Pearl home.
-        router.push("/chat", { withAnchor: true });
+        router.navigate(tabOwnedHref("/") as never);
       }
     },
     [selectChat],

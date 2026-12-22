@@ -57,13 +57,13 @@ import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { listArtifacts } from "@/src/artifacts-client";
-import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { useAuth } from "@/src/auth";
 import { useChats } from "@/src/chat-context";
 import {
   type ChatListItem,
 } from "@/src/chats-client";
 import { startGoalChat } from "@/src/start-goal-chat";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import {
   type IssueDto,
 } from "@/src/issues-client";
@@ -174,7 +174,6 @@ function ProjectDetailScreenInner({
     startNewChatWithMessage,
   } = useChats();
   const { isAnonymous } = useAuth();
-  const drawer = usePearlDrawerOptional();
   const query = useQuery({
     queryKey: queryKeys.project(projectId),
     queryFn: ({ signal }) => readProject(queryClient, projectId, signal),
@@ -306,16 +305,15 @@ function ProjectDetailScreenInner({
 
   const leaveProject = useCallback(() => {
     if (entryFrom === "overview") {
-      drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
       if (router.canGoBack()) {
         router.back();
       } else {
-        router.navigate("/");
+        router.navigate(tabOwnedHref("/") as never);
       }
       return;
     }
     if (entryFrom === "drawer") {
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
       return;
     }
     if (router.canGoBack()) {
@@ -323,7 +321,7 @@ function ProjectDetailScreenInner({
       return;
     }
     router.replace("/projects");
-  }, [drawer, entryFrom]);
+  }, [entryFrom]);
 
   const confirmDelete = useCallback(() => {
     Alert.alert(
@@ -355,13 +353,10 @@ function ProjectDetailScreenInner({
     startGoalChat({
       isAnonymous,
       startNewChatWithMessage,
-      notifyChatSelectedFromDrawer:
-        drawer?.notifyChatSelectedFromDrawer ?? (() => {}),
       setActiveProjectId,
       projectId,
     });
   }, [
-    drawer?.notifyChatSelectedFromDrawer,
     isAnonymous,
     projectId,
     setActiveProjectId,
@@ -370,16 +365,14 @@ function ProjectDetailScreenInner({
 
   const documentHref = useCallback(
     (noteId: string) =>
-      entryFrom === "overview"
-        ? `/note/${encodeURIComponent(noteId)}`
-        : `/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`,
-    [entryFrom, projectId],
+      tabOwnedHref(`/notes/${encodeURIComponent(noteId)}`),
+    [],
   );
 
   const createNote = useCallback(() => {
     void addNote(queryClient, enqueueMutation, { projectId })
       .then((note) => {
-        router.push(documentHref(note.id) as never);
+        router.push(tabOwnedHref(documentHref(note.id)) as never);
       })
       .catch((cause) => {
         setError(
@@ -1031,9 +1024,7 @@ function ProjectDetailScreenInner({
                 onUpdated={updateIssue}
                 contentBottom={contentBottom}
                 taskHref={(taskId) =>
-                  entryFrom === "overview"
-                    ? `/task/${encodeURIComponent(taskId)}`
-                    : `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`
+                  tabOwnedHref(`/tasks/${encodeURIComponent(taskId)}`)
                 }
               />
             ) : (
@@ -1089,7 +1080,7 @@ function ProjectDetailScreenInner({
             ])}
             onSelect={(chatId) => {
               setActiveProjectId(projectId);
-              void selectChat(chatId, { switchToChatTab: false }).then((selected) => {
+              void selectChat(chatId).then((selected) => {
                 if (!selected) return;
                 revealChatThread({
                   returnProjectId: projectId,
@@ -1190,7 +1181,7 @@ function ProjectDetailScreenInner({
                         key={goal.id}
                         title={goal.title}
                         subtitle={done ? "Completed" : "Active"}
-                        onPress={() => router.push(href as never)}
+                        onPress={() => router.push(tabOwnedHref(href) as never)}
                         onLongPress={() => toggleGoal(goal)}
                       />
                     );

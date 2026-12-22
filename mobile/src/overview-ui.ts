@@ -1,4 +1,4 @@
-/** Pure empty-chat overview copy + project navigation contracts (home vs drawer). */
+/** Pure empty-chat overview copy + canonical workspace navigation contracts. */
 
 export type ProjectEntryFrom = "overview" | "drawer" | undefined;
 
@@ -71,9 +71,9 @@ export function overviewProjectsLead(projectCount: number): string {
   return pluralCount(projectCount, "One project.", "{n} projects.");
 }
 
-/** Home-stack push from Overview — native slide + system back. */
+/** Canonical project detail owned by the Projects tab. */
 export function overviewProjectHref(projectId: string): string {
-  return `/project/${encodeURIComponent(projectId)}`;
+  return `/projects/${encodeURIComponent(projectId)}`;
 }
 
 /** Drawer destination — menu leading, not a back chevron. */
@@ -83,9 +83,9 @@ export function drawerProjectHref(projectId: string): string {
 
 export type BusinessEntryFrom = "overview" | "drawer" | undefined;
 
-/** Home-stack push from Overview/More — native back gesture. */
+/** Canonical business detail owned by the Workspace tab. */
 export function overviewBusinessHref(businessId: string): string {
-  return `/business/${encodeURIComponent(businessId)}`;
+  return `/businesses/${encodeURIComponent(businessId)}`;
 }
 
 /** Drawer destination route. */
@@ -111,30 +111,28 @@ export function projectChromeLeading(
 
 export type GoalEntryFrom = "overview" | "drawer" | undefined;
 
-/** Home-stack push from the Goals tab — native slide + system back. */
+/** Canonical goal detail owned by Workspace. */
 export function overviewGoalHref(goalId: string): string {
-  return `/goal/${encodeURIComponent(goalId)}`;
+  return `/goals/${encodeURIComponent(goalId)}`;
 }
 
-/** Goals-stack push from the drawer list — system back pops to that list. */
+/** Workspace Goals push — system back pops to the Goals list. */
 export function drawerGoalHref(goalId: string): string {
   return `/goals/${encodeURIComponent(goalId)}`;
 }
 
 export function goalReturnHref(
   goalId: string,
-  entryFrom: GoalEntryFrom,
+  _entryFrom: GoalEntryFrom,
 ): string {
-  return entryFrom === "overview"
-    ? overviewGoalHref(goalId)
-    : drawerGoalHref(goalId);
+  return drawerGoalHref(goalId);
 }
 
 export type SpecialistEntryFrom = "overview" | "drawer" | undefined;
 
-/** Home-stack push from the Agents tab — native slide + system back. */
+/** Canonical agent detail owned by the Workspace tab. */
 export function overviewSpecialistHref(slug: string): string {
-  return `/specialist/${encodeURIComponent(slug)}`;
+  return `/agents/${encodeURIComponent(slug)}`;
 }
 
 /** Agents-stack push from the drawer list — system back pops to that list. */
@@ -142,19 +140,19 @@ export function drawerSpecialistHref(slug: string): string {
   return `/agents/${encodeURIComponent(slug)}`;
 }
 
-/** Home-stack task push from overview — native slide + system back. */
+/** Canonical task detail owned by Workspace. */
 export function overviewTaskHref(taskId: string): string {
-  return `/task/${encodeURIComponent(taskId)}`;
+  return `/tasks/${encodeURIComponent(taskId)}`;
 }
 
 /** Goals-stack task nested under a goal. */
 export function goalTaskHref(taskId: string): string {
-  return `/goals/task/${encodeURIComponent(taskId)}`;
+  return overviewTaskHref(taskId);
 }
 
 /** Project-stack task nested under a project. */
-export function projectTaskHref(projectId: string, taskId: string): string {
-  return `/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`;
+export function projectTaskHref(_projectId: string, taskId: string): string {
+  return overviewTaskHref(taskId);
 }
 
 /** Notes hub detail. */
@@ -162,19 +160,19 @@ export function drawerNoteHref(noteId: string): string {
   return `/notes/${encodeURIComponent(noteId)}`;
 }
 
-/** Home-stack note push from overview. */
+/** Canonical note detail owned by the Workspace tab. */
 export function overviewNoteHref(noteId: string): string {
-  return `/note/${encodeURIComponent(noteId)}`;
+  return drawerNoteHref(noteId);
 }
 
 /** Goals-stack note nested under a goal. */
 export function goalNoteHref(noteId: string): string {
-  return `/goals/note/${encodeURIComponent(noteId)}`;
+  return drawerNoteHref(noteId);
 }
 
 /** Project-stack note nested under a project. */
-export function projectNoteHref(projectId: string, noteId: string): string {
-  return `/projects/${encodeURIComponent(projectId)}/notes/${encodeURIComponent(noteId)}`;
+export function projectNoteHref(_projectId: string, noteId: string): string {
+  return drawerNoteHref(noteId);
 }
 
 /** Project-stack file editor. */

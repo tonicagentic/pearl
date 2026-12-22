@@ -1,11 +1,11 @@
 import { traceLiveStage } from "@/src/stream-trace";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useIsFocused, usePathname, useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { Alert, AppState, Platform } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useExternalStoreRuntime } from "@assistant-ui/react-native";
 
-import { tabBarInsetForPath } from "@/components/home/home-tab-bar";
+import { nativeTabOverlayClearance } from "@/components/navigation/native-tab-layout";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { StackScreen } from "@/components/ui/stack-screen";
 import { useAuth } from "@/src/auth";
@@ -519,8 +519,7 @@ export function ChatScreen({
     },
   });
 
-  const pathname = usePathname();
-  const composerBottomExtra = tabBarInsetForPath(pathname);
+  const composerBottomExtra = embedded ? nativeTabOverlayClearance() : 0;
 
   const body = (
     <ChatScreenBody

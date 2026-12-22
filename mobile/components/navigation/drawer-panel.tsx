@@ -16,10 +16,6 @@ import {
 
 import { ChatHistoryContent } from "@/components/history/chat-history-content";
 import {
-  setHomeOverviewPage,
-  useHomeOverview,
-} from "@/components/home/home-overview-context";
-import {
   navigateAfterDrawerClose,
   useDrawerSettleHaptic,
   usePearlDrawer,
@@ -41,6 +37,7 @@ import {
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
 import { schedules } from "@/src/offline/settings";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
 import { focusComposerInput } from "@/src/composer-input-focus";
@@ -72,7 +69,6 @@ export function DrawerPanel({
     open: drawerOpen,
     closeDrawer: closePearlDrawer,
     onSelectChatFromDrawer,
-    notifyChatSelectedFromDrawer,
   } = usePearlDrawer();
   const closeDrawer = useCallback(() => {
     if (navigation?.closeDrawer) {
@@ -152,19 +148,17 @@ export function DrawerPanel({
   // The drawer's logical state closes before its spring. Focusing the keyed
   // input during that spring can raise the keyboard on the departing scene.
   const drawerProgress = useDrawerProgress();
-  const { page } = useHomeOverview();
   const [focusRequested, setFocusRequested] = useState(false);
   const finishNewChat = useCallback(() => {
     setFocusRequested(false);
     if (
       pathname === "/" &&
-      page === "chat" &&
       activeChatId == null &&
       !isAnonymous
     ) {
       focusComposerInput();
     }
-  }, [activeChatId, isAnonymous, page, pathname]);
+  }, [activeChatId, isAnonymous, pathname]);
   useAnimatedReaction(
     () => focusRequested ? drawerProgress.value : null,
     (progress, previous) => {
@@ -182,9 +176,7 @@ export function DrawerPanel({
       navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
       return;
     }
-    notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
-    setHomeOverviewPage("chat", "tap");
     if (Platform.OS === "ios") {
       setFocusRequested(true);
       navigateAfterDrawerClose(closeDrawer, "/");
@@ -192,10 +184,10 @@ export function DrawerPanel({
     }
     closeDrawer();
     requestAnimationFrame(() => {
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
       requestAnimationFrame(() => focusComposerInput());
     });
-  }, [closeDrawer, isAnonymous, newChat, notifyChatSelectedFromDrawer]);
+  }, [closeDrawer, isAnonymous, newChat]);
 
   const openProfile = useCallback(() => {
     if (isAnonymous) {

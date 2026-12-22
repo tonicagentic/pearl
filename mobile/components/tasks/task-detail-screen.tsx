@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { router } from "expo-router";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2Icon,
@@ -78,7 +79,7 @@ function TaskDetailScreenInner({
       return;
     }
     if (router.canGoBack()) router.back();
-    else router.replace("/");
+    else router.replace(tabOwnedHref("/") as never);
   }, [returnTo]);
   const queryClient = useQueryClient();
   const issueId = useWorkspaceId(routeId);
@@ -450,7 +451,11 @@ function TaskDetailScreenInner({
             <>
               <Pressable accessibilityRole="button" className="min-h-11 justify-center" onPress={() => {
                 setPicker(null);
-                router.push(`/${picker}s/${encodeURIComponent(currentLink)}` as never);
+                router.push(
+                  tabOwnedHref(
+                    `/${picker}s/${encodeURIComponent(currentLink)}`,
+                  ) as never,
+                );
               }}>
                 <Text>Open {picker}</Text>
               </Pressable>

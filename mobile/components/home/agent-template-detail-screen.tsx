@@ -13,6 +13,7 @@ import { addAgentFromTemplateRequest } from "@/src/agent-templates-client";
 import { useActiveChat } from "@/src/chat-context";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { fetchProjects, type ProjectDto } from "@/src/projects-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 /** Template detail — review standing instructions / kit, then add into a project. */
 export function AgentTemplateDetailScreen() {
@@ -45,7 +46,7 @@ export function AgentTemplateDetailScreen() {
   const openAgentChat = (chatId: string) => {
     void selectChat(chatId).then((ok) => {
       if (!ok) return;
-      router.push("/chat", { withAnchor: true });
+      router.navigate(tabOwnedHref("/") as never);
     });
   };
 

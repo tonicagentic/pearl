@@ -26,7 +26,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { HubEmptyIcon, HubEmptyState } from "@/components/ui/hub-empty-state";
 import {
-  hubHomeScrollInsetAdjustment,
+  hubScrollInsetAdjustment,
   hubListContentBottom,
 } from "@/components/ui/hub-list-padding";
 import { Icon } from "@/components/ui/icon";
@@ -84,7 +84,7 @@ export function GoalsHubBody({
   readonly contentBottom?: number;
   /** Home overview: pad list content so rows scroll under the nav fade. */
   readonly contentTop?: number;
-  /** Stack path for a goal. Home tab pushes `/goal/:id`; the drawer list pushes `/goals/:id`. */
+  /** Canonical Goals-tab detail path. */
   readonly goalHref?: (goalId: string) => string;
   readonly onCreateGoal?: () => void;
 } = {}) {
@@ -364,7 +364,7 @@ export function GoalsHubBody({
               contentBottom ??
               hubListContentBottom({ withFab: false, extra: 32 }),
           }}
-          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+          contentInsetAdjustmentBehavior={hubScrollInsetAdjustment(
             contentTop,
           )}
           showsVerticalScrollIndicator={false}
@@ -403,7 +403,7 @@ export function GoalsHubBody({
             contentBottom ??
             hubListContentBottom({ withFab: false, extra: 32 }),
         }}
-        contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+        contentInsetAdjustmentBehavior={hubScrollInsetAdjustment(
           contentTop,
         )}
         renderItem={renderHubRow}

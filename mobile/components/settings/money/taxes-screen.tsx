@@ -15,6 +15,7 @@ import { invalidateFinanceQueries } from "@/src/finance-invalidation";
 import { fetchTaxSummary } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryKeys } from "@/src/query-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 const sections = { plan: "Plan", inputs: "Inputs", payments: "Payments", filing: "Filing" } as const;
 
@@ -84,7 +85,7 @@ export function MoneyTaxesScreen() {
         {section === "filing" && (
           <>
             <TaxFilingPanel year={year} onChange={onChange} />
-            <Button label="Review contractors & W-9s" variant="quiet" onPress={() => router.push("/businesses")} />
+            <Button label="Review contractors & W-9s" variant="quiet" onPress={() => router.push(tabOwnedHref("/businesses") as never)} />
             <Button label="Deductions & filed status" variant="secondary" onPress={() => select("inputs")} />
           </>
         )}

@@ -6,17 +6,21 @@ import { useCSSVariable } from "uniwind";
 
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
-import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { startGoalChat } from "@/src/start-goal-chat";
 
 /** Goals hub: tracking list. New goal opens a direct creation sheet with chat planning as a secondary option. */
-export function GoalsScreen() {
+export function GoalsScreen({
+  leading = "drawer",
+  onBack,
+}: {
+  readonly leading?: "drawer" | "back";
+  readonly onBack?: () => void;
+} = {}) {
   const { isAnonymous } = useAuth();
   const { startNewChatWithMessage } = useActiveChat();
-  const drawer = usePearlDrawerOptional();
   const [createOpen, setCreateOpen] = useState(false);
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -34,18 +38,14 @@ export function GoalsScreen() {
     startGoalChat({
       isAnonymous,
       startNewChatWithMessage,
-      notifyChatSelectedFromDrawer:
-        drawer?.notifyChatSelectedFromDrawer ??
-        (() => {
-          /* drawer optional outside shell */
-        }),
     });
-  }, [drawer?.notifyChatSelectedFromDrawer, isAnonymous, startNewChatWithMessage]);
+  }, [isAnonymous, startNewChatWithMessage]);
 
   return (
     <ScreenChrome
       title="Goals"
-      leading="drawer"
+      leading={leading}
+      onBack={onBack}
       actions={[
         {
           label: "New goal",

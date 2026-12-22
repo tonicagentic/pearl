@@ -8,6 +8,11 @@ import { useWorkspaceTaskResolution } from "@/components/tasks/use-workspace-tas
 import { searchChats, type ChatSearchHit } from "@/src/chats-client";
 import { setIssueResolvedRequest, type IssueDto } from "@/src/issues-client";
 import { isRetryableMutationError } from "@/src/offline-mutation-queue";
+import {
+  responsibilityDetailHref,
+  responsibilityListHref,
+  responsibilityTaskHref,
+} from "@/src/responsibilities-hrefs";
 
 const mockQueue = jest.fn();
 jest.mock("expo-router", () => ({}));
@@ -24,17 +29,26 @@ jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ setQueryData: jest.fn(), invalidateQueries: jest.fn() }),
 }));
 
-test.each(["", "/more"])("finance links preserve the %s stack and filters", (prefix) => {
-  const base = `${prefix}/finances`;
+test("finance links use canonical routes and preserve filters", () => {
   for (const page of ["spend", "accounts", "bills", "reconcile", "transactions"]) {
-    expect(financeHref(base, `/finances/${page}`)).toBe(`${base}/${page}`);
+    expect(financeHref(`/finances/${page}`)).toBe(`/finances/${page}`);
   }
-  expect(financeHref(`${base}/spend`, "/finances/group?month=9&groupName=A%26B", "x/y"))
-    .toBe(`${base}/group?month=9&groupName=A%26B&accountId=x%2Fy`);
-  expect(financeHref(`${base}/group`, "/finances/categories/food?month=9", "a"))
-    .toBe(`${base}/categories/food?month=9&accountId=a`);
-  expect(financeHref(`${base}/accounts`, "/finances/transactions", "a&b"))
-    .toBe(`${base}/transactions?accountId=a%26b`);
+  expect(financeHref("/finances/group?month=9&groupName=A%26B", "x/y"))
+    .toBe("/finances/group?month=9&groupName=A%26B&accountId=x%2Fy");
+  expect(financeHref("/finances/categories/food?month=9", "a"))
+    .toBe("/finances/categories/food?month=9&accountId=a");
+  expect(financeHref("/finances/transactions", "a&b"))
+    .toBe("/finances/transactions?accountId=a%26b");
+});
+
+test("responsibility links use canonical tab-owned routes", () => {
+  expect(responsibilityListHref("more")).toBe("/responsibilities");
+  expect(responsibilityDetailHref("more", "area 1")).toBe(
+    "/responsibilities/area%201",
+  );
+  expect(responsibilityTaskHref("drawer", "task 1")).toBe(
+    "/tasks/task%201",
+  );
 });
 
 test("empty, offline, and filtered states do not imply missing accounts or content", () => {

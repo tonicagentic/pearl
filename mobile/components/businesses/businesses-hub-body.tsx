@@ -12,7 +12,7 @@ import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Icon } from "@/components/ui/icon";
 import { FolderKanbanIcon } from "@/components/ui/icons";
 import {
-  hubHomeScrollInsetAdjustment,
+  hubScrollInsetAdjustment,
   hubListContentBottom,
 } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
@@ -160,7 +160,7 @@ export function BusinessesHubBody({
             paddingTop: contentTop,
             paddingBottom: contentBottom ?? hubListContentBottom({ withFab: false }),
           }}
-          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(contentTop)}
+          contentInsetAdjustmentBehavior={hubScrollInsetAdjustment(contentTop)}
           showsVerticalScrollIndicator={false}
         >
           <OfflineBanner compact className="px-0" />

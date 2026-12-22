@@ -83,7 +83,7 @@ test("a net-zero group keeps both cents and refunds, and drilldowns retain the r
   expect(screen.getByLabelText("Food, $0")).toBeTruthy();
   expect(screen.getByLabelText("Market, $1.12")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Cafe, -$1.12"));
-  expect(mockPush).toHaveBeenCalledWith("/more/finances/categories/cafe?year=2026&month=1&accountId=card&entityId=me");
+  expect(mockPush).toHaveBeenCalledWith("/finances/categories/cafe?year=2026&month=1&accountId=card&entityId=me");
 });
 
 test("January debit is not credited before confirmation and matches the previous year's manual entry once", async () => {

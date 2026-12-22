@@ -12,8 +12,10 @@ import { useStackSearch } from "@/src/use-stack-search";
 /** Principal Library: documents, durable files/images, quotes, and templates. */
 export function LibraryScreen({
   leading = "drawer",
+  onBack,
 }: {
   readonly leading?: "drawer" | "back";
+  readonly onBack?: () => void;
 } = {}) {
   const params = useLocalSearchParams<{ kind?: string | string[]; item?: string }>();
   const search = useStackSearch();
@@ -30,6 +32,7 @@ export function LibraryScreen({
     <ScreenChrome
       title="Library"
       leading={leading}
+      onBack={onBack}
       actions={[
         {
           label: "New document",

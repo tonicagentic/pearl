@@ -60,7 +60,6 @@ jest.mock("../src/message-projection", () => ({
 jest.mock("../src/eve-transport", () => ({}));
 jest.mock("../src/http", () => ({}));
 jest.mock("../src/connected-agents-client", () => ({}));
-jest.mock("@/components/home/home-overview-context", () => ({ setHomeOverviewPage: jest.fn() }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "id" }));
 
 const chat = (id: string, sessionId = id) => ({

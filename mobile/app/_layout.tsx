@@ -88,7 +88,7 @@ if (observeAvailable) {
 
 /** Prefer New Chat when the router has no deeper path to restore. */
 export const unstable_settings = {
-  initialRouteName: "(drawer)",
+  anchor: "(drawer)",
 };
 
 // Apply saved theme before the first painted frame when possible (splash still

@@ -25,7 +25,7 @@ describe("redirectSystemPath", () => {
         path: "https://pearl.diy/connections/mobile-return?id=gmail&returnPath=%2Fchat",
         initial: true,
       }),
-    ).toBe("/chat");
+    ).toBe("/(drawer)/(tabs)/(home)/chat");
   });
 
   it("falls back to Connections index when mobile OAuth return id is missing or unsafe", () => {
@@ -56,6 +56,22 @@ describe("redirectSystemPath", () => {
         initial: false,
       }),
     ).toBe("pearl:///settings/plugins/vercel");
+  });
+
+  it.each([
+    ["pearl:///wiki", "/(drawer)/(tabs)/(workspace)/wiki"],
+    [
+      "pearl:///projects/p-1?from=link#files",
+      "/(drawer)/(tabs)/(projects)/projects/p-1?from=link#files",
+    ],
+    [
+      "https://pearl.diy/tasks/t-1?from=notification",
+      "/(drawer)/(tabs)/(workspace)/tasks/t-1?from=notification",
+    ],
+    ["https://pearl.diy/", "/(drawer)/(tabs)/(home)"],
+  ])("selects the owning native tab for direct link %s", (path, expected) => {
+    expect(redirectSystemPath({ path, initial: true })).toBe(expected);
+    expect(redirectSystemPath({ path, initial: false })).toBe(expected);
   });
 
   it("normalizes universal and custom-scheme email verification links", () => {

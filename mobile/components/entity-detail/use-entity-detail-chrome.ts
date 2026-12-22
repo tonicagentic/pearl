@@ -1,19 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Platform } from "react-native";
 
-import {
-  HOME_TAB_BAR_FADE,
-  HOME_TAB_BAR_ROW,
-} from "@/components/home/home-tab-bar";
-
 /** Shared bottom inset + update prompt for goal/project detail hubs. */
 export function useEntityDetailChrome<T extends string>(initialTab: T) {
   const [tab, setTab] = useState<T>(initialTab);
 
-  const contentBottom = useMemo(
-    () => 24 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE,
-    [],
-  );
+  const contentBottom = useMemo(() => 24, []);
 
   const promptNewUpdate = useCallback(
     (opts: {

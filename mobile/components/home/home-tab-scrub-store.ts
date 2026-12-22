@@ -124,14 +124,13 @@ export function resetTabScrubState(): void {
   setTabScrubState(IDLE_STATE);
 }
 
-/** Whether `hoveredPage` is the already-visible page on the current route. */
+/** Whether `hoveredPage` is the already-visible route-backed tab. */
 export function isCommittedHomePage(
-  pathname: string,
+  _pathname: string,
   committedPage: HomeOverviewPage,
   hoveredPage: HomeOverviewPage,
 ): boolean {
-  const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
-  return path === "/" && committedPage === hoveredPage;
+  return committedPage === hoveredPage;
 }
 
 export function useTabScrubState(): TabScrubState {

@@ -1,16 +1,20 @@
-export type HomeOverviewPage = "chat" | "jobs" | "goals" | "more";
+import type { TabGroup } from "@/src/tab-owned-href";
+
+export type HomeOverviewPage = "chat" | "jobs" | "feed" | "more";
 
 export type HomeOverviewPageDef = {
   readonly key: HomeOverviewPage;
   readonly label: string;
+  readonly group: TabGroup;
+  readonly root: string;
 };
 
 /** Ordered home overview destinations (matches bottom tab order). */
 export const HOME_OVERVIEW_PAGES: readonly HomeOverviewPageDef[] = [
-  { key: "chat", label: "Home" },
-  { key: "jobs", label: "Projects" },
-  { key: "goals", label: "Goals" },
-  { key: "more", label: "More" },
+  { key: "chat", label: "Home", group: "(home)", root: "/" },
+  { key: "jobs", label: "Projects", group: "(projects)", root: "/projects" },
+  { key: "feed", label: "Feed", group: "(feed)", root: "/feed" },
+  { key: "more", label: "Workspace", group: "(workspace)", root: "/workspace" },
 ];
 
 export const HOME_OVERVIEW_PAGE_COUNT = HOME_OVERVIEW_PAGES.length;

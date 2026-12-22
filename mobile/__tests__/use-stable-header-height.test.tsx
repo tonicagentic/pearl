@@ -39,4 +39,16 @@ describe("useStableHeaderHeight", () => {
     expect(second.result.current).toBe(112);
     await second.unmount();
   });
+
+  it("does not reuse an expanded search header for a standard sibling tab", async () => {
+    mockHeaderHeight = 180;
+    const searchHeader = await renderHook(() => useStableHeaderHeight());
+    expect(searchHeader.result.current).toBe(180);
+    await searchHeader.unmount();
+
+    mockHeaderHeight = 0;
+    const standardHeader = await renderHook(() => useStableHeaderHeight());
+    expect(standardHeader.result.current).toBe(103);
+    await standardHeader.unmount();
+  });
 });

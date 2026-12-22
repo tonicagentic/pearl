@@ -7,6 +7,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { router } from "expo-router";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ExternalLinkIcon, XIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
@@ -86,7 +87,11 @@ export function InAppBrowserScreen({ url }: { readonly url: string }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
-          onPress={() => router.canGoBack() ? router.back() : router.replace("/")}
+          onPress={() =>
+            router.canGoBack()
+              ? router.back()
+              : router.replace(tabOwnedHref("/") as never)
+          }
           className="size-11 items-center justify-center rounded-full active:opacity-70"
         >
           <Icon as={XIcon} className="text-foreground size-5" />

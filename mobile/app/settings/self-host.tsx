@@ -2,6 +2,7 @@ import { Redirect, router } from "expo-router";
 
 import { SelfHostScreen } from "@/components/settings/self-host-screen";
 import { isHostedLocked } from "@/src/eve-transport";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 /**
  * Self-host / custom agent URL. Available signed-in (Settings) or signed-out
@@ -15,10 +16,10 @@ export default function SelfHost() {
   return (
     <SelfHostScreen
       onConnected={() => {
-        router.replace("/");
+        router.replace(tabOwnedHref("/") as never);
       }}
       onUseHosted={() => {
-        router.replace("/");
+        router.replace(tabOwnedHref("/") as never);
       }}
     />
   );

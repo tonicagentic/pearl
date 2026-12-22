@@ -16,6 +16,7 @@ import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { openWebUrlExternally } from "@/src/open-web-url";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import {
   addPinDomain,
   fetchPinDatabase,
@@ -102,7 +103,7 @@ export function WorkbenchDetailScreen() {
       ) : tab === "overview" ? (
         <OverviewTab
           status={status}
-          onAskPearl={() => router.push("/chat")}
+          onAskPearl={() => router.navigate(tabOwnedHref("/") as never)}
         />
       ) : tab === "resources" && id ? (
         <ResourcesTab pinId={id} />

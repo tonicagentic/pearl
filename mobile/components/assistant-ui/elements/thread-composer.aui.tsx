@@ -48,8 +48,7 @@ import {
 } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
-import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
-import { HOME_TAB_BAR_COMPOSER_GAP } from "@/components/home/home-tab-bar-layout";
+import { NATIVE_TAB_COMPOSER_GAP } from "@/components/navigation/native-tab-layout";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { chatAttachmentKey } from "@/src/pending-attachments";
@@ -138,7 +137,7 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   const keyboardSpan = useContext(KeyboardSpanContext);
   const chromeApi = useComposerChrome();
   const safeBottom = insets.bottom;
-  const tabBarBottom = homeTabBarBottomPadding(safeBottom);
+  const nativeBottom = Math.max(safeBottom, 8);
   const minimizedBottom = Math.max(COMPOSER_MINIMIZED_BOTTOM_GAP, safeBottom - 8);
   const hitlActive = waitingAction != null;
   const scheme = useColorScheme();
@@ -175,13 +174,13 @@ export const ComposerDock: FC<ComposerDockProps> = ({
   const dockStyle = useAnimatedStyle(() => {
     const closedBottom =
       bottomExtra > 0
-        ? tabBarBottom + bottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+        ? nativeBottom + bottomExtra + NATIVE_TAB_COMPOSER_GAP
         : minimizedBottom;
     if (!floats) {
       return {
         paddingBottom:
           bottomExtra > 0
-            ? tabBarBottom + bottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+            ? nativeBottom + bottomExtra + NATIVE_TAB_COMPOSER_GAP
             : safeBottom + 8,
       };
     }

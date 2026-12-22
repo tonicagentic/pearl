@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useMemo } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
-import { useFocusEffect } from "expo-router";
+import { useIsFocused } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
@@ -12,7 +12,7 @@ import { ErrorState } from "@/components/ui/error-state";
 import { HubEmptyIcon, HubEmptyState } from "@/components/ui/hub-empty-state";
 import { ProjectsNavIcon } from "@/components/ui/icons";
 import {
-  hubHomeScrollInsetAdjustment,
+  hubScrollInsetAdjustment,
   hubListContentBottom,
 } from "@/components/ui/hub-list-padding";
 import { OfflineBanner } from "@/components/ui/offline-banner";
@@ -56,6 +56,7 @@ export function ProjectsHubBody({
   readonly contentTop?: number;
 } = {}) {
   const { offline } = useNetworkStatus();
+  const focused = useIsFocused();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as
     | string
     | undefined;
@@ -64,17 +65,8 @@ export function ProjectsHubBody({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
     staleTime: DOMAIN_LIST_STALE_MS,
+    enabled: focused,
   });
-
-  const { isStale: projectsIsStale, refetch: refetchProjects } = projectsQuery;
-
-  useFocusEffect(
-    useCallback(() => {
-      if (projectsIsStale && !offline) {
-        void refetchProjects({ cancelRefetch: false });
-      }
-    }, [offline, projectsIsStale, refetchProjects]),
-  );
 
   const projects = projectsQuery.data ?? null;
   const showError = showQueryErrorBanner(offline, projectsQuery.error);
@@ -203,7 +195,7 @@ export function ProjectsHubBody({
             paddingBottom:
               contentBottom ?? hubListContentBottom({ withFab: false }),
           }}
-          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+          contentInsetAdjustmentBehavior={hubScrollInsetAdjustment(
             contentTop,
           )}
           showsVerticalScrollIndicator={false}
@@ -247,7 +239,7 @@ export function ProjectsHubBody({
               contentBottom ?? hubListContentBottom({ withFab: false }),
             paddingTop: contentTop ?? 8,
           }}
-          contentInsetAdjustmentBehavior={hubHomeScrollInsetAdjustment(
+          contentInsetAdjustmentBehavior={hubScrollInsetAdjustment(
             contentTop,
           )}
           keyboardShouldPersistTaps="handled"

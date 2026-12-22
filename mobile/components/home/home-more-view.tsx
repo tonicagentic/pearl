@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpenIcon,
@@ -9,16 +9,12 @@ import {
   FileTextIcon,
   FolderKanbanIcon,
   LibraryIcon,
+  TargetIcon,
   WalletIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { HubScrollTopFade } from "@/components/home/hub-scroll-top-fade";
-import {
-  HOME_TAB_BAR_FADE,
-  homeTabBarHeight,
-} from "@/components/home/home-tab-bar";
 import { Icon } from "@/components/ui/icon";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Text } from "@/components/ui/text";
@@ -33,13 +29,15 @@ import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
 import { fetchAllNotes } from "@/src/notes-client";
 import { fetchProjects } from "@/src/projects-client";
 import { DOMAIN_LIST_STALE_MS, queryKeys } from "@/src/query-client";
-import { homeHubContentPaddingTop } from "@/components/ui/hub-list-padding";
-import { useStableHeaderHeight } from "@/src/use-stable-header-height";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 const FINANCES_PREFETCH_STALE_MS = 5 * 60_000;
 
 type WorkspaceTileKey =
   | "library"
   | "wiki"
+  | "goals"
   | "responsibilities"
   | "businesses"
   | "finances";
@@ -65,37 +63,36 @@ type RecentJumpItem = {
 export function HomeMoreView() {
   const { signedIn, isAnonymous } = useAuth();
   const queryClient = useQueryClient();
-  const headerHeight = useStableHeaderHeight();
-  const insets = useSafeAreaInsets();
-  const top = homeHubContentPaddingTop(headerHeight);
-  const bottom = homeTabBarHeight(insets.bottom) + HOME_TAB_BAR_FADE + 16;
+  const focused = useIsFocused();
+  const bottom = hubListContentBottom({ withFab: false, extra: 16 });
   const authed = signedIn && !isAnonymous;
+  const fetchWorkspace = focused && authed;
 
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects,
     queryFn: fetchProjects,
     staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: authed,
+    enabled: fetchWorkspace,
   });
 
   const notesQuery = useQuery({
     queryKey: queryKeys.notes,
     queryFn: fetchAllNotes,
     staleTime: DOMAIN_LIST_STALE_MS,
-    enabled: authed,
+    enabled: fetchWorkspace,
   });
 
-  const financesAccountsQuery = useQuery({
+  useQuery({
     queryKey: queryKeys.financesAccounts,
     queryFn: fetchFinanceAccounts,
     staleTime: FINANCES_PREFETCH_STALE_MS,
-    enabled: FINANCES_ENABLED && authed,
+    enabled: FINANCES_ENABLED && fetchWorkspace,
   });
 
   // Warm the Finances current-month summary + recent transactions cache so
   // tapping Finances renders immediately.
   useEffect(() => {
-    if (!FINANCES_ENABLED || !authed) return;
+    if (!FINANCES_ENABLED || !fetchWorkspace) return;
     const now = new Date();
     const year = now.getFullYear();
     const month = now.getMonth() + 1;
@@ -110,35 +107,42 @@ export function HomeMoreView() {
         fetchFinancesTransactions(new URLSearchParams("limit=5")),
       staleTime: FINANCES_PREFETCH_STALE_MS,
     });
-  }, [authed, queryClient]);
+  }, [fetchWorkspace, queryClient]);
 
   const cards = useMemo((): readonly MoreCard[] => {
     const list: MoreCard[] = [
       {
         key: "library",
         label: "Library",
-        href: "/more/library",
+        href: "/library",
         Icon: LibraryIcon,
         iconClassName: "text-sky-400",
       },
       {
         key: "wiki",
         label: "Wiki",
-        href: "/more/wiki",
+        href: "/wiki",
         Icon: BookOpenIcon,
         iconClassName: "text-violet-400",
       },
       {
+        key: "goals",
+        label: "Goals",
+        href: "/goals",
+        Icon: TargetIcon,
+        iconClassName: "text-rose-400",
+      },
+      {
         key: "responsibilities",
         label: "Responsibilities",
-        href: "/more/responsibilities",
+        href: "/responsibilities",
         Icon: ListChecksIcon,
         iconClassName: "text-amber-400",
       },
       {
         key: "businesses",
         label: "Businesses",
-        href: "/more/businesses",
+        href: "/businesses",
         Icon: FolderKanbanIcon,
         iconClassName: "text-cyan-400",
       },
@@ -148,7 +152,7 @@ export function HomeMoreView() {
       list.push({
         key: "finances",
         label: "Finances",
-        href: "/more/finances",
+        href: "/finances",
         Icon: WalletIcon,
         iconClassName: "text-emerald-400",
       });
@@ -174,7 +178,7 @@ export function HomeMoreView() {
         title: p.name,
         kind: "Project",
         updatedAt: p.updatedAt,
-        href: `/project/${encodeURIComponent(p.id)}`,
+        href: `/projects/${encodeURIComponent(p.id)}`,
         Icon: FolderKanbanIcon,
       });
     }
@@ -184,7 +188,7 @@ export function HomeMoreView() {
         title: n.title || "Untitled note",
         kind: n.projectName ? `Note · ${n.projectName}` : "Note",
         updatedAt: n.updatedAt,
-        href: `/note/${encodeURIComponent(n.id)}`,
+        href: `/notes/${encodeURIComponent(n.id)}`,
         Icon: FileTextIcon,
       });
     }
@@ -201,9 +205,9 @@ export function HomeMoreView() {
       <ScrollView
         className="flex-1"
         showsVerticalScrollIndicator={false}
-        contentInsetAdjustmentBehavior="never"
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{
-          paddingTop: top,
+          paddingTop: 12,
           paddingBottom: bottom,
           paddingHorizontal: 20,
           gap: 12,
@@ -216,7 +220,7 @@ export function HomeMoreView() {
               key={item.href}
               accessibilityRole="button"
               accessibilityLabel={item.label}
-              onPress={() => router.push(item.href as never)}
+              onPress={() => router.push(tabOwnedHref(item.href) as never)}
               className="min-h-[88px] min-w-0 gap-3 rounded-[20px] border-border bg-card p-4 active:bg-muted"
               style={{ width: "48.5%", borderWidth: StyleSheet.hairlineWidth }}
             >
@@ -249,7 +253,7 @@ export function HomeMoreView() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${item.title}, ${item.kind}`}
-                    onPress={() => router.push(item.href as never)}
+                    onPress={() => router.push(tabOwnedHref(item.href) as never)}
                     className="flex-row items-center gap-3 px-4 py-3 active:bg-muted/50"
                   >
                     <View className="size-8 shrink-0 items-center justify-center rounded-full bg-muted">
@@ -284,7 +288,7 @@ export function HomeMoreView() {
         </View>
       ) : null}
       </ScrollView>
-      <HubScrollTopFade height={HOME_TAB_BAR_FADE} />
+      <HubScrollTopFade height={BOTTOM_CHROME_FADE} />
     </View>
   );
 }

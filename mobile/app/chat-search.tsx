@@ -28,6 +28,7 @@ import {
   type GlobalSearchHit,
   type GlobalSearchKind,
 } from "@/src/search-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 const SEARCH_DEBOUNCE_MS = 220;
 const DOCK_CLEARANCE = 72;
@@ -87,7 +88,7 @@ export default function ChatSearchScreen() {
           return;
         }
         closeDrawer();
-        router.navigate(hit.mobileHref as never);
+        router.navigate(tabOwnedHref(hit.mobileHref) as never);
       });
     },
     [closeDrawer, dismiss, onSelectChatFromDrawer],

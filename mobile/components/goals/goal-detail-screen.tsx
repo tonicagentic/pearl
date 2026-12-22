@@ -54,6 +54,7 @@ import {
   useOfflineSyncStatus,
 } from "@/src/offline-mutation-queue";
 import { queryKeys } from "@/src/query-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import { ErrorState } from "@/components/ui/error-state";
 import { readGoal } from "@/src/offline/workspace";
 import { changeChatGoal, postUpdate as addUpdate } from "@/src/offline/workspace-actions";
@@ -134,7 +135,7 @@ function GoalDetailScreenInner({
       return;
     }
     if (entryFrom === "overview") {
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
       return;
     }
     router.replace("/goals");
@@ -243,7 +244,7 @@ function GoalDetailScreenInner({
       revealChatThread();
       await selectChat(created.id);
       await reload();
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
     },
     [
       goalId,
@@ -256,10 +257,8 @@ function GoalDetailScreenInner({
 
   const documentHref = useCallback(
     (noteId: string) =>
-      entryFrom === "overview"
-        ? `/note/${encodeURIComponent(noteId)}`
-        : `/goals/note/${encodeURIComponent(noteId)}`,
-    [entryFrom],
+      tabOwnedHref(`/notes/${encodeURIComponent(noteId)}`),
+    [],
   );
 
   const createNote = useCallback(() => {
@@ -483,9 +482,7 @@ function GoalDetailScreenInner({
             onUpdated={updateTask}
             contentBottom={contentBottom}
             taskHref={(taskId) =>
-              entryFrom === "overview"
-                ? `/task/${encodeURIComponent(taskId)}`
-                : `/goals/task/${encodeURIComponent(taskId)}`
+              `/tasks/${encodeURIComponent(taskId)}`
             }
           />
         ) : null}
@@ -510,7 +507,7 @@ function GoalDetailScreenInner({
               if (projectId) setActiveProjectId(projectId);
               revealChatThread();
               void selectChat(chatId);
-              router.navigate("/");
+              router.navigate(tabOwnedHref("/") as never);
             }}
             contentBottom={contentBottom}
           />

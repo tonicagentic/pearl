@@ -3,6 +3,7 @@ import { ObserveInteractiveMarker } from "@/src/observe";
 
 import { SignInScreen } from "@/components/auth/sign-in-screen";
 import { useAuth } from "@/src/auth";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 /**
  * Signed-out entry: capable-line reveal → full-bleed video + continue methods.
@@ -33,7 +34,7 @@ export default function SignInGateRoute() {
                   router.back();
                   return;
                 }
-                router.replace("/");
+                router.replace(tabOwnedHref("/") as never);
               }
             : undefined
         }

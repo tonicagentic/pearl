@@ -229,9 +229,11 @@ function listBottom() {
 
 export function ResponsibilitiesScreen({
   leading = "drawer",
+  onBack,
   stack = "drawer",
 }: {
   readonly leading?: "drawer" | "back";
+  readonly onBack?: () => void;
   readonly stack?: ResponsibilityStack;
 } = {}) {
   const { query, offline } = useResponsibilitiesQuery();
@@ -409,6 +411,7 @@ export function ResponsibilitiesScreen({
     <ScreenChrome
       title="Responsibilities"
       leading={leading}
+      onBack={onBack}
       actions={[
         {
           label: "New area",

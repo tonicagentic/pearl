@@ -40,7 +40,7 @@ export function searchSavedWorkspace(query: string, limit = 30): GlobalSearchHit
       mobileHref, updatedAt: "", snippet: null }];
   });
   const chats = searchHistory(query, limit).map((hit) => ({
-    ...hit, kind: "chat" as const, href: "/chat", mobileHref: "/chat",
+    ...hit, kind: "chat" as const, href: "/chat", mobileHref: "/",
   }));
   const library: GlobalSearchHit[] = [];
   for (const key of searchLocal("quote:", query, limit)) {

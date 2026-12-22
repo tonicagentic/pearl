@@ -16,9 +16,11 @@ import {
 export function FinancesScreen({
   initialTab = "overview",
   leading = "drawer",
+  onBack,
 }: {
   readonly initialTab?: FinancesTab;
   readonly leading?: "drawer" | "back";
+  readonly onBack?: () => void;
 } = {}) {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -62,7 +64,12 @@ export function FinancesScreen({
   );
 
   return (
-    <ScreenChrome title="Finances" leading={leading} actions={actions}>
+    <ScreenChrome
+      title="Finances"
+      leading={leading}
+      onBack={onBack}
+      actions={actions}
+    >
       <View style={{ flex: 1, backgroundColor }}>
         <FinancesHubBody scrollable initialTab={initialTab} />
       </View>

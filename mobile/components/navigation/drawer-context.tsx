@@ -13,8 +13,9 @@ import { router, useNavigation } from "expo-router";
 import { useDrawerStatus } from "expo-router/drawer";
 import * as Haptics from "expo-haptics";
 
-import { useActiveChat, useChatList } from "@/src/chat-context";
+import { useActiveChatActions, useChatList } from "@/src/chat-context";
 import type { ChatListMode } from "@/src/chats-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 type DrawerNav = {
   openDrawer?: () => void;
@@ -37,30 +38,19 @@ function resolveDrawerNav(navigation: DrawerNav): DrawerNav | null {
   return null;
 }
 
-export type HomeChatSelectOptions = {
-  /** Which New Chat home tab to show (Chat | Track). */
-  readonly tab?: "pearl" | "track";
-};
-
-type HomeChatHandler = (options?: HomeChatSelectOptions) => void;
-
 type PearlDrawerContextValue = {
   readonly open: boolean;
   readonly setOpen: (open: boolean) => void;
   /** False while a nested stack screen that can go back is focused. */
   readonly swipeEnabled: boolean;
   readonly setSwipeEnabled: (enabled: boolean) => void;
-  readonly setHomeChatHandler: (handler: HomeChatHandler | null) => void;
-  readonly notifyChatSelectedFromDrawer: (
-    options?: HomeChatSelectOptions,
-  ) => void;
 };
 
 const PearlDrawerContext = createContext<PearlDrawerContextValue | null>(null);
 
 /**
- * Holds drawer open flag + mail-home embed handler. Open/close resolve from
- * the caller's navigation tree so this provider can sit above the Drawer.
+ * Holds drawer open and swipe state. Open/close resolve from the caller's
+ * navigation tree so this provider can sit above the Drawer.
  */
 export function PearlDrawerProvider({
   children,
@@ -69,33 +59,16 @@ export function PearlDrawerProvider({
 }) {
   const [open, setOpen] = useState(false);
   const [swipeEnabled, setSwipeEnabled] = useState(true);
-  const homeChatHandlerRef = useRef<HomeChatHandler | null>(null);
-
-  const setHomeChatHandler = useCallback((handler: HomeChatHandler | null) => {
-    homeChatHandlerRef.current = handler;
-  }, []);
-
-  const notifyChatSelectedFromDrawer = useCallback(
-    (options?: HomeChatSelectOptions) => {
-      homeChatHandlerRef.current?.(options);
-    },
-    [],
-  );
-
   const value = useMemo(
     () => ({
       open,
       setOpen,
       swipeEnabled,
       setSwipeEnabled,
-      setHomeChatHandler,
-      notifyChatSelectedFromDrawer,
     }),
     [
       open,
       swipeEnabled,
-      setHomeChatHandler,
-      notifyChatSelectedFromDrawer,
     ],
   );
 
@@ -130,14 +103,20 @@ export function useDrawerSettleHaptic() {
   }, [status]);
 }
 
-export function usePearlDrawer() {
+/** Stack gestures and the drawer navigator don't need chat subscriptions. */
+export function usePearlDrawerState() {
   const ctx = useContext(PearlDrawerContext);
   if (!ctx) {
-    throw new Error("usePearlDrawer must be used within PearlDrawerProvider");
+    throw new Error("Drawer state requires PearlDrawerProvider");
   }
+  return ctx;
+}
+
+export function usePearlDrawer() {
+  const ctx = usePearlDrawerState();
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { chats, reloadChats } = useChatList();
-  const { selectChat } = useActiveChat();
+  const { reloadChats } = useChatList();
+  const { selectChat } = useActiveChatActions();
 
   const openDrawer = useCallback(() => {
     void reloadChats({ silent: true });
@@ -159,23 +138,20 @@ export function usePearlDrawer() {
 
   const onSelectChatFromDrawer = useCallback(
     async (chatId: string, _options?: { readonly mode?: ChatListMode }) => {
-      const ok = await selectChat(chatId, { switchToChatTab: true });
+      const ok = await selectChat(chatId);
       if (!ok) return;
       closeDrawer();
-      ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
     },
-    [closeDrawer, ctx, selectChat],
+    [closeDrawer, selectChat],
   );
 
   return {
     openDrawer,
     closeDrawer,
     toggleDrawer,
-    setHomeChatHandler: ctx.setHomeChatHandler,
-    notifyChatSelectedFromDrawer: ctx.notifyChatSelectedFromDrawer,
     onSelectChatFromDrawer,
     open: ctx.open,
     swipeEnabled: ctx.swipeEnabled,
@@ -197,19 +173,20 @@ export function navigateAfterDrawerClose(
 ): void {
   closeDrawer();
   requestAnimationFrame(() => {
+    const destination = tabOwnedHref(href);
     if (options?.withAnchor || options?.push) {
-      router.push(href as never, options?.withAnchor ? { withAnchor: true } : undefined);
+      router.push(destination as never, options?.withAnchor ? { withAnchor: true } : undefined);
       return;
     }
-    router.navigate(href as never);
+    router.navigate(destination as never);
   });
 }
 
 export function usePearlDrawerOptional() {
   const ctx = useContext(PearlDrawerContext);
   const navigation = useNavigation() as unknown as DrawerNav;
-  const { chats, reloadChats } = useChatList();
-  const { selectChat } = useActiveChat();
+  const { reloadChats } = useChatList();
+  const { selectChat } = useActiveChatActions();
 
   const openDrawer = useCallback(() => {
     void reloadChats({ silent: true });
@@ -226,19 +203,16 @@ export function usePearlDrawerOptional() {
     openDrawer,
     closeDrawer,
     toggleDrawer: openDrawer,
-    setHomeChatHandler: ctx.setHomeChatHandler,
-    notifyChatSelectedFromDrawer: ctx.notifyChatSelectedFromDrawer,
     onSelectChatFromDrawer: async (
       chatId: string,
       _options?: { readonly mode?: ChatListMode },
     ) => {
-      const ok = await selectChat(chatId, { switchToChatTab: true });
+      const ok = await selectChat(chatId);
       if (!ok) return;
       closeDrawer();
-      ctx.notifyChatSelectedFromDrawer({ tab: "pearl" });
       // navigate (not dismissTo): dismissTo emits POP_TO, which Drawer
       // routers ignore — from Projects/Tasks/etc. the action is a no-op.
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
     },
     open: ctx.open,
     openSidebar: openDrawer,

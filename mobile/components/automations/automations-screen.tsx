@@ -9,10 +9,8 @@ import { ScreenChrome } from "@/components/navigation/screen-chrome";
 /** Scheduled Jobs list + empty state — drawer hub or pushed from Jobs. */
 export function AutomationsScreen({
   leading = "drawer",
-  basePath = "/automations",
 }: {
   readonly leading?: "drawer" | "back";
-  readonly basePath?: "/automations" | "/scheduled-jobs";
 } = {}) {
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -27,12 +25,12 @@ export function AutomationsScreen({
           label: "New Scheduled Job",
           systemImage: "plus",
           icon: PlusIcon,
-          onPress: () => router.push(`${basePath}/new` as never),
+          onPress: () => router.push("/automations/new"),
         },
       ]}
     >
       <View style={{ flex: 1, backgroundColor }}>
-        <AutomationsHubBody scrollable basePath={basePath} />
+        <AutomationsHubBody scrollable />
       </View>
     </ScreenChrome>
   );

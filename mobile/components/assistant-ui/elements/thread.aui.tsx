@@ -62,8 +62,10 @@ import { MessageFileToolClaims } from "@/components/assistant-ui/elements/file-t
 import { ToolFallback } from "@/components/assistant-ui/elements/tool-fallback";
 import { TypingIndicator } from "@/components/assistant-ui/elements/typing-indicator";
 import { ThreadEdgeFades } from "@/components/assistant-ui/elements/thread-edge-fades";
-import { HOME_TAB_BAR_FADE } from "@/components/home/home-tab-bar";
-import { homeChatFrostSolidCenteredOnComposer } from "@/components/home/home-tab-bar-layout";
+import {
+  BOTTOM_CHROME_FADE,
+  composerFrostSolidHeight,
+} from "@/components/navigation/native-tab-layout";
 import { ProjectMentionChip } from "@/components/assistant-ui/elements/composer-project-mention";
 import { ComposerDock } from "@/components/assistant-ui/elements/thread-composer.aui";
 import { WalkthroughHost } from "@/components/home/home-walkthrough";
@@ -650,12 +652,12 @@ export const Thread: FC<ThreadProps> = ({
   const bottomInset = (floatsComposer ? composerOverlayHeight : 0) + COMPOSER_CLEARANCE;
   const bottomFrostSolid = floatsComposer
     ? Math.max(
-        homeChatFrostSolidCenteredOnComposer(
+        composerFrostSolidHeight(
           insets.bottom,
           composerBottomExtra,
-          HOME_TAB_BAR_FADE,
+          BOTTOM_CHROME_FADE,
         ),
-        composerOverlayHeight - HOME_TAB_BAR_FADE,
+        composerOverlayHeight - BOTTOM_CHROME_FADE,
       )
     : 0;
   const updateRunway = useCallback(() => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { router, usePathname } from "expo-router";
+import type { BottomTabBarProps } from "expo-router/js-tabs";
 import Animated, {
   Easing,
   Extrapolation,
@@ -19,33 +20,20 @@ import {
   ProjectsNavIcon,
   HomeIcon,
   LayoutGridIcon,
-  TargetIcon,
+  NewspaperIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
 import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  BOOT_CHROME_RISE_PX,
-  bootRiseEnter,
-  useMotion,
-} from "@/components/assistant-ui/elements/surfaces";
-import {
-  BOOT_BOTTOM_CHROME_DELAY_MS,
-  useBootEntrance,
-} from "@/components/shell/boot-entrance";
-import { WalkthroughHost } from "@/components/home/home-walkthrough";
-import { usePearlDrawerOptional } from "@/components/navigation/drawer-context";
-import { useActiveChat, useActiveChatActions } from "@/src/chat-context";
+import { useMotion } from "@/components/assistant-ui/elements/surfaces";
+import { useActiveChatActions } from "@/src/chat-context";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { DRAWER_SPRING_FAST } from "@/src/drawer-spring";
 import { useKeyboardCovered, useTabKeyboardProgress } from "@/src/keyboard-motion";
 import {
-  setHomeOverviewPage,
-  useHomeOverview,
-} from "@/components/home/home-overview-context";
-import {
   HOME_OVERVIEW_PAGE_COUNT,
+  HOME_OVERVIEW_PAGES,
   HOME_TAB_PILL_HEIGHT,
   HOME_TAB_PILL_WIDTH,
   homeOverviewIndexForKey,
@@ -72,6 +60,7 @@ import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { dismissKeyboard } from "@/components/shell/dismiss-keyboard";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import {
   HOME_TAB_BAR_ROW,
   isEditorPath,
@@ -130,17 +119,19 @@ type TabDef = {
   readonly Icon: LucideIcon;
 };
 
-export const HOME_TAB_DEFS: readonly TabDef[] = [
-  { key: "chat", label: "New chat", shortLabel: "Home", Icon: HomeIcon },
-  {
-    key: "jobs",
-    label: "Projects",
-    shortLabel: "Projects",
-    Icon: ProjectsNavIcon,
-  },
-  { key: "goals", label: "Goals", shortLabel: "Goals", Icon: TargetIcon },
-  { key: "more", label: "Workspace", shortLabel: "Workspace", Icon: LayoutGridIcon },
-];
+const TAB_ICONS = {
+  chat: HomeIcon,
+  jobs: ProjectsNavIcon,
+  feed: NewspaperIcon,
+  more: LayoutGridIcon,
+};
+
+export const HOME_TAB_DEFS = HOME_OVERVIEW_PAGES.map((tab) => ({
+  ...tab,
+  label: tab.key === "chat" ? "New chat" : tab.label,
+  shortLabel: tab.label,
+  Icon: TAB_ICONS[tab.key],
+}));
 
 function tabDefForKey(key: HomeOverviewPage): TabDef {
   return HOME_TAB_DEFS.find((tab) => tab.key === key) ?? HOME_TAB_DEFS[0]!;
@@ -178,27 +169,24 @@ function composerCoversTabBar(
  * {@link ThreadEdgeFades} so welcome/message scroll is sampled in-thread.
  * Mount under the drawer dim so an open menu washes the frost too.
  */
-export function HomeTabBarScrim({
-  suppressed = false,
+function HomeTabBarScrim({
+  page,
+  pathname,
 }: {
-  readonly suppressed?: boolean;
+  readonly page: HomeOverviewPage;
+  readonly pathname: string;
 }) {
-  const pathname = usePathname();
-  const { page } = useHomeOverview();
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
   const motion = useMotion();
   const frostBlur = usePearlFrostBlur();
-  const editorHidden =
-    isEditorPath(pathname) || isTabBarHiddenForPath(pathname);
-
   const onChatComposer = composerCoversTabBar(pathname, page);
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
   const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
   const height = HOME_TAB_BAR_FADE + solidHeight;
 
   const { style } = useTabVisibility(
-    suppressed || editorHidden || onChatComposer,
+    onChatComposer,
     true,
     motion,
   );
@@ -225,7 +213,7 @@ export function HomeTabBarScrim({
 
 /**
  * Fullscreen preview cover while holding or scrubbing across the tab bar.
- * Mount in DrawerScene between HomeTabBarScrim and PersistentTabBar so it
+ * Mount between HomeTabBarScrim and HomeTabBar so it
  * covers the header, screen body, and composer while keeping the tab bar
  * and floating label pill sharp on top.
  */
@@ -337,26 +325,12 @@ function TabItem({
   readonly motion: boolean;
   readonly onPress: () => void;
 }) {
-  const pressed = useSharedValue(0);
   const iconOpacity = useSharedValue(highlighted ? 1 : 0.45);
 
   useEffect(() => {
     const target = highlighted ? 1 : 0.45;
     iconOpacity.set(motion ? withSpring(target, DRAWER_SPRING_FAST) : target);
   }, [highlighted, iconOpacity, motion]);
-
-  const pressStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scale: interpolate(
-          pressed.value,
-          [0, 1],
-          [1, motion ? 0.94 : 1],
-          Extrapolation.CLAMP,
-        ),
-      },
-    ],
-  }));
 
   const iconStyle = useAnimatedStyle(() => ({
     opacity: iconOpacity.value,
@@ -368,12 +342,6 @@ function TabItem({
       accessibilityLabel={tab.label}
       accessibilityState={{ selected }}
       onPress={onPress}
-      onPressIn={() => {
-        if (motion) pressed.set(withSpring(1, DRAWER_SPRING_FAST));
-      }}
-      onPressOut={() => {
-        if (motion) pressed.set(withSpring(0, DRAWER_SPRING_FAST));
-      }}
       style={{
         flex: 1,
         height: HOME_TAB_BAR_ROW,
@@ -390,7 +358,6 @@ function TabItem({
             justifyContent: "center",
             borderRadius: HOME_TAB_PILL_HEIGHT / 2,
           },
-          pressStyle,
         ]}
       >
         <Animated.View style={iconStyle}>
@@ -410,15 +377,18 @@ function TabItem({
  * Icon tab bar with quick-tap switching, press-and-hold preview, and
  * continuous horizontal drag-scrub across destinations.
  */
-export function HomeTabBar({
+function HomeTabBar({
+  page,
+  pathname,
   suppressed = false,
   onSelectTab,
   keyboardDriven = false,
 }: {
   /** Hide while the keyboard is up so the composer can sit on the home indicator. */
   readonly suppressed?: boolean;
-  /** When set, replaces the default page switch (app shell navigates home). */
-  readonly onSelectTab?: (
+  readonly page: HomeOverviewPage;
+  readonly pathname: string;
+  readonly onSelectTab: (
     key: HomeOverviewPage,
     source?: TabSelectSource,
   ) => void;
@@ -427,10 +397,8 @@ export function HomeTabBar({
 }) {
   const insets = useSafeAreaInsets();
   const background = usePearlScreenBackground();
-  const { page, index } = useHomeOverview();
+  const index = homeOverviewIndexForKey(page);
   const motion = useMotion();
-  const boot = useBootEntrance();
-  const pathname = usePathname();
   const paddingBottom = homeTabBarBottomPadding(insets.bottom);
   const { style: barStyle, progress } = useTabVisibility(
     suppressed,
@@ -556,15 +524,7 @@ export function HomeTabBar({
       ) {
         void Haptics.selectionAsync().catch(() => {});
       }
-      if (onSelectTab) {
-        if (source === "scrub") {
-          onSelectTab(key, "scrub");
-        } else {
-          onSelectTab(key);
-        }
-        return;
-      }
-      setHomeOverviewPage(key, "tap");
+      onSelectTab(key, source);
     },
     [onSelectTab, page, pathname],
   );
@@ -770,17 +730,6 @@ export function HomeTabBar({
     >
       <GestureDetector gesture={scrubGesture}>
         <Animated.View
-          // Cold-launch entrance on the track, not the root: the root
-          // owns keyboard-driven opacity (useTabVisibility). Rise only,
-          // in the same slot as the composer dock.
-          entering={
-            boot && motion
-              ? bootRiseEnter(
-                  BOOT_BOTTOM_CHROME_DELAY_MS,
-                  BOOT_CHROME_RISE_PX,
-                )
-              : undefined
-          }
           testID="home-tab-bar-track"
           style={{ position: "relative", overflow: "visible" }}
           onLayout={(event) => {
@@ -835,8 +784,7 @@ export function HomeTabBar({
             />
           ) : null}
 
-          <WalkthroughHost
-            id="carousel"
+          <View
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -857,7 +805,7 @@ export function HomeTabBar({
                 }}
               />
             ))}
-          </WalkthroughHost>
+          </View>
         </Animated.View>
       </GestureDetector>
     </Animated.View>
@@ -865,30 +813,38 @@ export function HomeTabBar({
 }
 
 /**
- * Tab bar for every drawer scene. Hidden on editors and while the keyboard
- * is up. Choosing a tab clears the open thread and returns home — except
- * re-tapping the already-active non-chat tab (no-op), empty chat (focus), or
- * releasing a scrub back on the currently active tab (no-op).
+ * Route-backed tab bar for every drawer scene. Hidden on editors and while
+ * the keyboard is up. Switching tabs preserves each native stack and the
+ * current chat; re-tapping Home starts a new chat when a thread is open.
  */
-export function PersistentTabBar() {
+export function PersistentTabBar({
+  state,
+  emitter,
+  navigateToTab,
+}: BottomTabBarProps) {
   const pathname = usePathname();
-  const { page } = useHomeOverview();
-  const { newChat } = useActiveChatActions();
-  const { activeChatId } = useActiveChat();
-  const drawer = usePearlDrawerOptional();
+  const current = state.routes[state.index];
+  const selected = HOME_TAB_DEFS.find((tab) => tab.group === current?.name);
+  const { newChat, getActiveChatId } = useActiveChatActions();
   const hidden =
     isEditorPath(pathname) || isTabBarHiddenForPath(pathname);
 
   const selectTab = useCallback(
     (key: HomeOverviewPage, source: TabSelectSource = "tap") => {
-      const path = (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
-      const onHome = path === "/";
-
-      if (onHome && key === page) {
+      const tab = HOME_TAB_DEFS.find((item) => item.key === key);
+      if (!tab) return;
+      if (tab === selected) {
+        const path =
+          (pathname.split("?")[0] ?? pathname).replace(/\/$/, "") || "/";
+        const root = tab.root;
+        if (path !== root) {
+          router.dismissTo(tabOwnedHref(root) as never);
+          return;
+        }
         if (source === "scrub") {
           return;
         }
-        if (key === "chat" && activeChatId == null) {
+        if (key === "chat" && getActiveChatId() == null) {
           focusComposerInput();
           return;
         }
@@ -897,20 +853,37 @@ export function PersistentTabBar() {
           return;
         }
         // Active chat tab while a thread is open → fresh chat below.
+        newChat();
+        return;
       }
 
-      drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
-      newChat();
-      setHomeOverviewPage(key, "tap");
-      router.navigate("/");
+      // Select the existing route; navigating to its root would also reset
+      // the native stack the user left open on that tab.
+      const route = state.routes.find((item) => item.name === tab.group);
+      if (!route) return;
+      const event = emitter.emit({
+        type: "tabPress",
+        target: route.key,
+        canPreventDefault: true,
+      });
+      if (!event.defaultPrevented) navigateToTab(route.key);
     },
-    [activeChatId, drawer, newChat, page, pathname],
+    [emitter, getActiveChatId, navigateToTab, newChat, pathname, selected, state.routes],
   );
 
-  if (hidden) return null;
+  if (hidden || !selected) return null;
 
   return (
-    <HomeTabBar keyboardDriven onSelectTab={selectTab} />
+    <>
+      <HomeTabBarScrim page={selected.key} pathname={pathname} />
+      <HomeTabBarScrubOverlay />
+      <HomeTabBar
+        page={selected.key}
+        pathname={pathname}
+        keyboardDriven
+        onSelectTab={selectTab}
+      />
+    </>
   );
 }
 

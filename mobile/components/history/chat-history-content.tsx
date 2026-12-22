@@ -489,7 +489,6 @@ export function ChatHistoryListAndroid({
     ({ item: chat }: { item: ChatListItem }) => {
       const open = () => {
         void selectChat(chat.id, {
-          switchToChatTab: true,
           openAnchor: {
             chatId: chat.id,
             mode: chat.presence === "unread" ? "first-unread" : "latest",

@@ -10,7 +10,6 @@ import {
 import { AppState, type AppStateStatus } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { Client, SessionStore } from "eve/client";
-import { setHomeOverviewPage } from "@/components/home/home-overview-context";
 import { AGENT_URL, getAuthCookie } from "../eve-transport";
 import { authedVoid } from "../http";
 import { enqueueOnBinding } from "./persist-queue";
@@ -587,11 +586,9 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     async (
       chatId: string,
       options?: {
-        readonly switchToChatTab?: boolean;
         readonly openAnchor?: ChatOpenAnchor;
       },
     ): Promise<boolean> => {
-      const switchToChatTab = options?.switchToChatTab ?? true;
       const requestedOpenAnchor =
         options?.openAnchor && options.openAnchor.chatId === chatId
           ? options.openAnchor
@@ -627,13 +624,11 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setConnectionError(null);
         setSavedTranscript(saved.turns);
         setStore(reader);
-        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         return true;
       };
       if (chatId === activeChatIdRef.current && (!readerRef.current || offline)) {
         const active = activeStoreRef.current;
         // Specialist threads open on Home with the thread visible.
-        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setOpenAnchor(requestedOpenAnchor);
         if (offline) return true;
         if (active) void reconnect(active);
@@ -662,7 +657,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         setActiveCustomAgentState(binding.customAgent);
         activeBuiltinSpecialistKeyRef.current = binding.builtinSpecialistKey;
         setActiveBuiltinSpecialistKeyState(binding.builtinSpecialistKey);
-        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(binding.remoteAgentId);
         // The receipt or a new consumption clears the marker on this binding.
         // An earlier turn's delivery cannot confirm the pending follow-up.
@@ -701,7 +695,6 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
         activeBuiltinSpecialistKeyRef.current =
           chat.builtinSpecialistKey ?? null;
         setActiveBuiltinSpecialistKeyState(chat.builtinSpecialistKey ?? null);
-        if (switchToChatTab) setHomeOverviewPage("chat", "tap");
         setRemoteAgentSelection(chat.remoteAgentId ?? null);
         setPendingMessage(chat.pendingUserMessage ?? null);
         setSpokenTurns(chat.spokenTurns ?? []);
@@ -1225,7 +1218,7 @@ export function ChatsProvider({ children }: { readonly children: ReactNode }) {
     setConnectionError(null);
     void reloadChats({ silent: true });
     if (readerRef.current && activeChatIdRef.current) {
-      void selectChat(activeChatIdRef.current, { switchToChatTab: false });
+      void selectChat(activeChatIdRef.current);
     }
   }, [offline, signedIn, reloadChats, selectChat]);
 

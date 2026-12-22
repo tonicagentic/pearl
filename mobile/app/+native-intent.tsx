@@ -1,3 +1,5 @@
+import { tabOwnedHref } from "@/src/tab-owned-href";
+
 const SAFE_CONNECTION_ID = /^[a-z0-9-]+$/;
 function safeReturnPath(value: string | null): string | null {
   const candidate = value?.trim() ?? "";
@@ -28,14 +30,18 @@ export function redirectSystemPath({
 }): string | null {
   try {
     const parsed = new URL(path, "pearl://");
-    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+    const schemePath =
+      parsed.protocol === "pearl:" && parsed.hostname
+        ? `/${parsed.hostname}${parsed.pathname}`
+        : parsed.pathname;
+    const pathname = schemePath.replace(/\/+$/, "") || "/";
 
     if (pathname === "/connections/mobile-return") {
       // Returning from OAuth while already in the app: keep the user on the
       // exact screen that started Connect while `useOAuthReturnRefresh` reloads.
       if (!initial) return null;
       const returnPath = safeReturnPath(parsed.searchParams.get("returnPath"));
-      if (returnPath) return returnPath;
+      if (returnPath) return tabOwnedHref(returnPath);
       const id = parsed.searchParams.get("id")?.trim() ?? "";
       if (id && SAFE_CONNECTION_ID.test(id)) {
         return `/settings/plugins/${encodeURIComponent(id)}`;
@@ -47,7 +53,9 @@ export function redirectSystemPath({
       return initial ? "/settings/money/bank-feeds" : null;
     }
 
-    return path;
+    const canonicalPath = `${schemePath || "/"}${parsed.search}${parsed.hash}`;
+    const qualifiedPath = tabOwnedHref(canonicalPath);
+    return qualifiedPath === canonicalPath ? path : qualifiedPath;
   } catch {
     return path;
   }

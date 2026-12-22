@@ -3,10 +3,7 @@ import * as Haptics from "expo-haptics";
 import { PlusIcon, type LucideIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  HOME_TAB_BAR_FADE,
-  HOME_TAB_BAR_ROW,
-} from "@/components/home/home-tab-bar";
+import { nativeTabFloatingBottom } from "@/components/navigation/native-tab-layout";
 import { Icon } from "@/components/ui/icon";
 import { LiquidGlassShell } from "@/components/ui/liquid-glass";
 import { usePearlCardBackground } from "@/src/navigation-theme";
@@ -32,8 +29,7 @@ export function TaskMagicPlusFab({
 }) {
   const insets = useSafeAreaInsets();
   const cardColor = usePearlCardBackground();
-  const restingPad =
-    Math.max(insets.bottom, 12) + 4 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
+  const restingPad = nativeTabFloatingBottom(insets.bottom);
 
   if (hidden) return null;
 

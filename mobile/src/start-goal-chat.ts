@@ -1,14 +1,12 @@
 import { router } from "expo-router";
 
 import { SET_NEW_GOAL_MESSAGE } from "@/src/pending-seed-message";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 type StartGoalChatDeps = {
   readonly isAnonymous: boolean;
   /** Prefer `startNewChatWithMessage` so seed is queued after the store swap. */
   readonly startNewChatWithMessage: (text: string) => void;
-  readonly notifyChatSelectedFromDrawer: (opts: {
-    readonly tab: "pearl";
-  }) => void;
   readonly setActiveProjectId?: (projectId: string | null) => void;
   readonly projectId?: string | null;
   /** Optional life-area label for “I want to set a new {area} goal”. */
@@ -37,8 +35,7 @@ export function startGoalChat(deps: StartGoalChatDeps): void {
   if (deps.projectId && deps.setActiveProjectId) {
     deps.setActiveProjectId(deps.projectId);
   }
-  deps.notifyChatSelectedFromDrawer({ tab: "pearl" });
   requestAnimationFrame(() => {
-    router.navigate("/");
+    router.navigate(tabOwnedHref("/") as never);
   });
 }

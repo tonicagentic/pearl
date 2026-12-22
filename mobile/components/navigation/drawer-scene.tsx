@@ -8,11 +8,6 @@ import Animated, {
 import { useDrawerProgress } from "expo-router/drawer";
 
 import {
-  HomeTabBarScrim,
-  HomeTabBarScrubOverlay,
-  PersistentTabBar,
-} from "@/components/home/home-tab-bar";
-import {
   usePearlMutedBackground,
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
@@ -72,10 +67,6 @@ export function DrawerScene({ children }: { readonly children: ReactNode }) {
         ]}
       >
         <View className="flex-1">{children}</View>
-        {/* Under the dim wash so an open drawer fades scrim + tab bar together. */}
-        <HomeTabBarScrim />
-        <HomeTabBarScrubOverlay />
-        <PersistentTabBar />
         <Animated.View
           pointerEvents="none"
           style={[

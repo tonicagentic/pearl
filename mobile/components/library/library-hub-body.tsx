@@ -13,7 +13,7 @@ import {
   View,
 } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
-import { router, usePathname } from "expo-router";
+import { router } from "expo-router";
 import { LibraryQuoteEditor } from "./library-quote-editor";
 import { LibraryUpload } from "./library-upload";
 import { KeepOfflineButton } from "./keep-offline-button";
@@ -128,7 +128,6 @@ export function LibraryHubBody({
   const queryClient = useQueryClient();
   const { onSelectChatFromDrawer } = usePearlDrawer();
   const { offline } = useNetworkStatus();
-  const fromMore = usePathname() === "/more/library";
   const [filter, setFilter] = useState<KindFilter>(initialKind);
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [busyPath, setBusyPath] = useState<string | null>(null);
@@ -436,10 +435,11 @@ export function LibraryHubBody({
   }, []);
 
   const openNote = useCallback(({ id }: Pick<NoteSummaryDto, "id">) => {
-    router.push(fromMore
-      ? { pathname: "/note/[id]", params: { id } }
-      : { pathname: "/notes/[id]", params: { id, returnTo: "/library" } });
-  }, [fromMore]);
+    router.push({
+      pathname: "/notes/[id]",
+      params: { id, returnTo: "/library" },
+    });
+  }, []);
 
   const { enqueueMutation } = useOfflineSyncStatus();
   const createNote = useCallback(() => {

@@ -165,7 +165,6 @@ export function ChatHistoryListIOS({
   const openChat = useCallback(
     (chat: ChatListItem) => {
       void selectChat(chat.id, {
-        switchToChatTab: true,
         openAnchor: {
           chatId: chat.id,
           mode: chat.presence === "unread" ? "first-unread" : "latest",

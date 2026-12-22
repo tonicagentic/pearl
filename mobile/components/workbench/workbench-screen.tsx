@@ -19,13 +19,14 @@ import {
   type SuggestedPinDto,
   type WorkbenchPinDto,
 } from "@/src/workbench-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 function goHomeOrBack(router: ReturnType<typeof useRouter>) {
   if (router.canGoBack()) {
     router.back();
     return;
   }
-  router.replace("/");
+  router.replace(tabOwnedHref("/") as never);
 }
 
 /** Pinned repos for phone management of GitHub / Vercel / Expo. */
@@ -55,7 +56,7 @@ export function WorkbenchScreen() {
     // Stale `/repos` → `/workbench` redirects often leave this as the stack
     // root with no back target. Bounce to Mail home instead of trapping here.
     if (!router.canGoBack()) {
-      router.replace("/");
+      router.replace(tabOwnedHref("/") as never);
       return;
     }
     void reload();

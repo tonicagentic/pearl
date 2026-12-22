@@ -46,7 +46,6 @@ jest.mock("@/src/chat/build-store", () => ({
     return store;
   },
 }));
-jest.mock("@/components/home/home-overview-context", () => ({ setHomeOverviewPage: jest.fn() }));
 jest.mock("@/src/offline/store", () => ({
   currentStore: () => mockScope,
   subscribeLocal: () => () => {},
@@ -145,6 +144,17 @@ test("offline search finds quotes and saved file bodies without duplicate file h
   ]);
   expect(searchSavedWorkspace("day one")).toHaveLength(1);
   expect(request).not.toHaveBeenCalled();
+});
+
+test("offline task search targets the canonical Goals-tab detail route", () => {
+  putLocal(
+    "search:task:t1",
+    { kind: "task", id: "t1", title: "Scheduled review" },
+    "scheduled review",
+  );
+  expect(searchSavedWorkspace("scheduled")).toMatchObject([
+    { kind: "task", mobileHref: "/tasks/t1" },
+  ]);
 });
 
 async function seed() {

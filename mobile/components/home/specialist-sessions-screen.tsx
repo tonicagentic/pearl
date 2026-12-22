@@ -30,6 +30,7 @@ import { useNetworkStatus } from "@/src/network-status";
 import { savedHistory, subscribeHistory } from "@/src/offline/history";
 import { createChat, listChats, type ChatListItem } from "@/src/chats-client";
 import { formatChatUpdatedAt } from "@/src/format-chat-updated-at";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import {
   builtinSpecialistBySlug,
   isBuiltinSpecialistSlug,
@@ -119,7 +120,7 @@ export function SpecialistSessionsScreen({
       if (!ok) return;
       // Push on the home stack so Back returns to this specialist's sessions —
       // not the empty Pearl home tab.
-      router.push("/chat", { withAnchor: true });
+      router.navigate(tabOwnedHref("/") as never);
     },
     [selectChat],
   );

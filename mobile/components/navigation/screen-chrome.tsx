@@ -17,7 +17,6 @@ import {
 import { useLockDrawerSwipeOnStackBack } from "@/components/navigation/drawer-swipe-sync";
 import { Icon } from "@/components/ui/icon";
 import { StackScreen } from "@/components/ui/stack-screen";
-import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /** Shared header control hit target (drawer, Android actions, custom back). */
 export const HEADER_CONTROL_SIZE = DRAWER_BUTTON_SIZE;
@@ -235,10 +234,8 @@ function renderAndroidActions(actions: readonly ScreenChromeAction[]) {
  * platform trailing actions, optional SearchBar, StackScreen body.
  *
  * Body rule: with the native header shown, wrap content in StackScreen /
- * SheetScaffold (no SafeArea `top` edge). On iOS, Liquid Glass makes the
- * header layout-transparent — pad the body by `useHeaderHeight()` so chips
- * and titles are not drawn under the status bar. Hub scrollers should set
- * `contentInsetAdjustmentBehavior="automatic"`.
+ * SheetScaffold (no SafeArea `top` edge). The native stack owns the status
+ * and navigation-bar inset; `contentPaddingTop` is content spacing only.
  */
 export function ScreenChrome({
   title = "",
@@ -261,12 +258,7 @@ export function ScreenChrome({
   const showCustomBack = leading === "back" && Boolean(onBack);
   // Prefer stack back gesture over full-width drawer swipe when pushed.
   useLockDrawerSwipeOnStackBack(leading === "back");
-  // Liquid Glass forces a transparent header for layout; body starts at y=0
-  // unless we pad by the measured nav+status height. useStableHeaderHeight
-  // caches the last iOS height and falls back to safe-area + 44 so frame 1
-  // never starts behind the status bar and jumps down on frame 2.
-  const headerHeight = useStableHeaderHeight();
-  const bodyPadTop = headerHeight + contentPaddingTop;
+  const bodyPadTop = contentPaddingTop;
 
   const androidLeading = showDrawerLeading ? (
     <MorphingDrawerLeadingButton variant="disc" />

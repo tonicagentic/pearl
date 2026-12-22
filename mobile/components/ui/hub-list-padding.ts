@@ -1,33 +1,29 @@
-import {
-  HOME_TAB_BAR_FADE,
-  HOME_TAB_BAR_ROW,
-} from "@/components/home/home-tab-bar";
 import { LIQUID_GLASS_ADD_FAB_CLEARANCE } from "@/components/ui/liquid-glass-add-fab";
 import { TASK_MAGIC_PLUS_CLEARANCE } from "@/components/tasks/task-magic-plus-fab";
 
-/** Gap below the liquid-glass nav before the first hub row (home tabs, wrapBody=false). */
-export const HOME_HUB_NAV_GAP = 4;
+/** Gap below layout-transparent navigation chrome. */
+export const HUB_NAV_GAP = 4;
 
-export function homeHubContentPaddingTop(headerHeight: number): number {
-  return headerHeight + HOME_HUB_NAV_GAP;
+export function hubContentPaddingTop(headerHeight: number): number {
+  return headerHeight + HUB_NAV_GAP;
 }
 
 /**
- * Home hub lists pad by `homeHubContentPaddingTop`; UIKit `automatic` would double-count
+ * Hubs with an explicit top pad must opt out or UIKit would double-count
  * the nav inset when the header is layout-transparent.
  */
-export function hubHomeScrollInsetAdjustment(
+export function hubScrollInsetAdjustment(
   contentTop?: number,
 ): "automatic" | "never" {
   return contentTop != null ? "never" : "automatic";
 }
 
-/** Both drawer and home scenes overlay the tab bar. Insets are handled by the scroll view. */
+/** Native tabs supply their own scroll insets; this is content-only clearance. */
 export function hubListContentBottom(
   opts: { readonly withFab?: boolean; readonly extra?: number } = {},
 ): number {
   const fab = opts.withFab ? LIQUID_GLASS_ADD_FAB_CLEARANCE : 0;
-  return HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE + (opts.extra ?? 24) + fab;
+  return (opts.extra ?? 24) + fab;
 }
 
 /** Bottom padding for task hubs that use TaskMagicPlusFab. */

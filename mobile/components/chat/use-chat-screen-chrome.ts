@@ -38,6 +38,7 @@ import {
 import { isEditableCanvasPath } from "../../../lib/design/file-preview";
 import { chatChromeActionVisibility } from "@/src/chat/chat-presentation";
 import { useWorkspace } from "@/src/workspace-context";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 import type { ActiveChatContextValue } from "@/src/chat-context";
 
 // The iOS toolbar tints the 24pt Computer master as a native template image.
@@ -267,10 +268,9 @@ export function useChatScreenChrome({
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     dismissComputer();
     // Leave the pushed thread and open empty-home compose (New Chat title).
-    drawer?.notifyChatSelectedFromDrawer({ tab: "pearl" });
     newChat();
     requestAnimationFrame(() => {
-      router.navigate("/");
+      router.navigate(tabOwnedHref("/") as never);
       setTimeout(() => focusComposerInput(), 60);
       setTimeout(() => focusComposerInput(), 160);
     });
@@ -279,18 +279,18 @@ export function useChatScreenChrome({
   const leaveToReturnProject = useCallback(() => {
     if (!returnProjectId) {
       if (router.canGoBack()) router.back();
-      else router.navigate("/");
+      else router.navigate(tabOwnedHref("/") as never);
       return;
     }
     if (returnEntryFrom === "drawer") {
-      router.navigate(drawerProjectHref(returnProjectId));
+      router.navigate(tabOwnedHref(drawerProjectHref(returnProjectId)) as never);
       return;
     }
     if (router.canGoBack()) {
       router.back();
       return;
     }
-    router.navigate(overviewProjectHref(returnProjectId));
+    router.navigate(tabOwnedHref(overviewProjectHref(returnProjectId)) as never);
   }, [returnEntryFrom, returnProjectId]);
   const openHistory = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -298,7 +298,7 @@ export function useChatScreenChrome({
       drawer.openSidebar();
       return;
     }
-    router.navigate("/history");
+    router.navigate(tabOwnedHref("/history") as never);
   }, [drawer]);
   const ephemeral = useSyncExternalStore(
     subscribeEphemeralMode,

@@ -6,10 +6,7 @@ import { PlusIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 
-import {
-  HOME_TAB_BAR_FADE,
-  HOME_TAB_BAR_ROW,
-} from "@/components/home/home-tab-bar";
+import { nativeTabFloatingBottom } from "@/components/navigation/native-tab-layout";
 import { Icon } from "@/components/ui/icon";
 import { LiquidGlassShell } from "@/components/ui/liquid-glass";
 import { usePearlCardBackground } from "@/src/navigation-theme";
@@ -41,8 +38,7 @@ export function LiquidGlassAddFab({
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
-  const restingPad =
-    Math.max(insets.bottom, 12) + 4 + HOME_TAB_BAR_ROW + HOME_TAB_BAR_FADE;
+  const restingPad = nativeTabFloatingBottom(insets.bottom);
 
   if (hidden || items.length === 0) return null;
 

@@ -88,7 +88,6 @@ export type ActiveChatContextValue = {
   readonly selectChat: (
     chatId: string,
     options?: {
-      readonly switchToChatTab?: boolean;
       readonly openAnchor?: ChatOpenAnchor;
     },
   ) => Promise<boolean>;

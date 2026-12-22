@@ -1,30 +1,21 @@
 export type ResponsibilityStack = "drawer" | "more";
 
-/** Detail push that stays on the stack that opened the list. */
+/** Canonical responsibility detail owned by the Workspace tab. */
 export function responsibilityDetailHref(
-  stack: ResponsibilityStack,
+  _stack: ResponsibilityStack,
   id: string,
 ): string {
-  const encoded = encodeURIComponent(id);
-  return stack === "more"
-    ? `/more/responsibilities/${encoded}`
-    : `/responsibilities/${encoded}`;
+  return `/responsibilities/${encodeURIComponent(id)}`;
 }
 
-/**
- * Task push on the same stack as the routine.
- * More already lives on the home stack, which owns `/task/[id]`.
- */
+/** Canonical task detail owned by the Goals tab. */
 export function responsibilityTaskHref(
-  stack: ResponsibilityStack,
+  _stack: ResponsibilityStack,
   issueId: string,
 ): string {
-  const encoded = encodeURIComponent(issueId);
-  return stack === "more"
-    ? `/task/${encoded}`
-    : `/responsibilities/task/${encoded}`;
+  return `/tasks/${encodeURIComponent(issueId)}`;
 }
 
-export function responsibilityListHref(stack: ResponsibilityStack): string {
-  return stack === "more" ? "/more/responsibilities" : "/responsibilities";
+export function responsibilityListHref(_stack: ResponsibilityStack): string {
+  return "/responsibilities";
 }

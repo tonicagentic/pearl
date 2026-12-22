@@ -29,6 +29,7 @@ import {
 import { useActiveChat } from "@/src/chat-context";
 import { useNetworkStatus } from "@/src/network-status";
 import { queryKeys } from "@/src/query-client";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
 const FILTERS: ReadonlyArray<{
   readonly id: ActivityCategory | "all";
@@ -64,19 +65,25 @@ export function ActivityScreen() {
       }
       if (item.chatId) {
         void selectChat(item.chatId);
-        router.navigate("/(drawer)/(home)/chat");
+        router.navigate(tabOwnedHref("/") as never);
         return;
       }
       if (item.wikiPageId) {
-        router.navigate(`/(drawer)/wiki/${item.wikiPageId}` as never);
+        router.navigate(
+          tabOwnedHref(`/wiki/${encodeURIComponent(item.wikiPageId)}`) as never,
+        );
         return;
       }
       if (item.projectId) {
-        router.navigate(`/(drawer)/projects/${item.projectId}` as never);
+        router.navigate(
+          tabOwnedHref(`/projects/${encodeURIComponent(item.projectId)}`) as never,
+        );
         return;
       }
       if (item.goalId) {
-        router.navigate(`/(drawer)/goals/${item.goalId}` as never);
+        router.navigate(
+          tabOwnedHref(`/goals/${encodeURIComponent(item.goalId)}`) as never,
+        );
       }
     },
     [selectChat],
