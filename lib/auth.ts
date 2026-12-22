@@ -6,6 +6,10 @@ import { nextCookies } from "better-auth/next-js";
 import { anonymous, bearer } from "better-auth/plugins";
 import { generateAppleClientSecret } from "@/lib/auth/apple-client-secret";
 import { reassignAnonymousUserData } from "@/lib/auth/link-anonymous-user";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "@/lib/auth/password-policy";
 import { getAppUrlHost, getEffectiveAppUrl } from "@/lib/auth-url";
 import { db } from "@/lib/db/client";
 import {
@@ -61,6 +65,17 @@ const appleProviderConfigured = Boolean(
 
 const authBaseUrl = getEffectiveAppUrl();
 const authProtocol = new URL(authBaseUrl).protocol === "https:" ? "https" : "http";
+const verificationReturnUrl =
+  process.env.PEARL_EMAIL_VERIFY_URL?.trim() ||
+  (process.env.NODE_ENV === "production"
+    ? "https://pearl.diy/verify-email"
+    : "pearl://verify-email");
+
+function mobileVerificationUrl(token: string): string {
+  const url = new URL(verificationReturnUrl);
+  url.searchParams.set("token", token);
+  return url.toString();
+}
 
 // Local-device testing (the phone on the LAN, Expo Go) signs in from origins
 // like http://192.168.0.250:3000 (or the Metro dev-server origin on :8081).
@@ -268,6 +283,10 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     disableSignUp: false,
+    requireEmailVerification: true,
+    autoSignIn: false,
+    minPasswordLength: PASSWORD_MIN_LENGTH,
+    maxPasswordLength: PASSWORD_MAX_LENGTH,
     // Fire-and-forget so timing attacks cannot infer whether the email exists;
     // Better Auth already runs this via runInBackgroundOrAwait.
     sendResetPassword: async ({ user, url }) => {
@@ -299,10 +318,19 @@ export const auth = betterAuth({
     },
   },
   emailVerification: {
-    sendVerificationEmail: async ({ user, url }) => {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, token }) => {
+      const {
+        captureE2eEmailVerification,
+        demoEmailVerificationEnabled,
+      } = await import("@/lib/e2e/helpers");
+      if (demoEmailVerificationEnabled()) {
+        captureE2eEmailVerification({ email: user.email, token });
+      }
       void sendVerificationLinkEmail({
         to: user.email,
-        url,
+        url: mobileVerificationUrl(token),
         subject: "Verify your Pearl email",
       }).catch((error) => {
         console.error("[auth] failed to send verification email", error);

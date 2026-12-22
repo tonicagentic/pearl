@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
-import { View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import { router, Stack } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { AnswersScreen } from "@/components/settings/answers-screen";
 import { ResearchScreen } from "@/components/settings/research-screen";
@@ -21,7 +21,9 @@ import {
 } from "@/components/settings/plugins/plugin-status";
 import { SheetScaffold } from "@/components/settings/sheet-scaffold";
 import { Button } from "@/components/ui/button";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { fetchBillingStatus } from "@/src/billing-client";
 import { queryKeys } from "@/src/query-client";
 import { isVaultProviderId } from "../../../lib/connections/credential-providers";
 import { capabilitiesForPlugin } from "../../../lib/plugins/capabilities";
@@ -40,6 +42,11 @@ export function PluginDetailScreen({
 }) {
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  const billingQuery = useQuery({
+    queryKey: queryKeys.billingStatus,
+    queryFn: fetchBillingStatus,
+    enabled: plugin.id === "coder",
+  });
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -52,6 +59,7 @@ export function PluginDetailScreen({
         queryClient.invalidateQueries({ queryKey: queryKeys.appleSyncStatus }),
         queryClient.invalidateQueries({ queryKey: queryKeys.connections }),
         queryClient.invalidateQueries({ queryKey: ["plugin-catalog"] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.billingStatus }),
       ]);
     } finally {
       setRefreshing(false);
@@ -68,9 +76,15 @@ export function PluginDetailScreen({
   const pluginCapabilities = capabilitiesForPlugin(plugin.id);
 
   if (plugin.id === "coder") {
+    const billingStatus = billingQuery.data;
+    const freeTier =
+      billingStatus?.tier === "free" ||
+      billingStatus?.free === true ||
+      billingStatus?.modelAccess === "token-pass";
+
     return (
       <>
-        <Stack.Screen options={{ title: plugin.label }} />
+        <Stack.Screen options={{ title: "Cloud Coding" }} />
         <SheetScaffold
           refreshing={refreshing}
           onRefresh={() => void onRefresh()}
@@ -78,21 +92,31 @@ export function PluginDetailScreen({
           <View className="items-center gap-2 px-4 pb-1 pt-2">
             <PluginLogo id="coder" size={56} />
             <Text variant="title" weight="semibold" className="text-center">
-              Coder
+              Cloud Coding
             </Text>
             <Text
               variant="secondary"
               tone="muted"
               className="text-center leading-5"
             >
-              Builds in a cloud sandbox, opens GitHub PRs, and ships previews on
-              Vercel and EAS.
+              Pearl can build websites and apps on a cloud computer, open
+              GitHub pull requests, and deploy your work to production.
             </Text>
           </View>
 
-          <CoderBehavior />
-          <CoderTools />
-          <CoderAdvanced />
+          {billingQuery.isPending ? (
+            <View className="items-center py-8">
+              <ActivityIndicator />
+            </View>
+          ) : freeTier ? (
+            <CloudCodingUpgrade />
+          ) : (
+            <>
+              <CoderBehavior />
+              <CoderTools />
+              <CoderAdvanced />
+            </>
+          )}
         </SheetScaffold>
       </>
     );
@@ -199,5 +223,33 @@ export function PluginDetailScreen({
         )}
       </SheetScaffold>
     </>
+  );
+}
+
+function CloudCodingUpgrade() {
+  return (
+    <SettingsCard>
+      <View className="gap-4 px-5 py-5">
+        <View className="items-start gap-2">
+          <View className="rounded-full bg-primary/15 px-3 py-1">
+            <Text variant="caption" weight="semibold" tone="primary">
+              PRO FEATURE
+            </Text>
+          </View>
+          <Text variant="title" weight="semibold">
+            Upgrade to use Cloud Coding
+          </Text>
+          <Text variant="body" tone="muted" className="leading-[22px]">
+            Cloud Coding is included with Pearl Monthly. Upgrade to give Pearl
+            a cloud computer for building apps, creating pull requests, and
+            deploying to production.
+          </Text>
+        </View>
+        <Button
+          label="Upgrade to Pearl Monthly"
+          onPress={() => router.push("/settings/billing")}
+        />
+      </View>
+    </SettingsCard>
   );
 }

@@ -11,7 +11,7 @@ appId: com.tonicagentic.pearl
       notVisible: "Ask Pearl"
       notVisible: "Continue with Email"
       notVisible: "Search settings"
-      notVisible: "Skip walkthrough"
+      notVisible: "What would you like help with?"
       notVisible: "Inbox"
       notVisible: "Models"
       notVisible: "History"
@@ -28,7 +28,7 @@ appId: com.tonicagentic.pearl
       visible: "Continue with Email"
     commands:
       - runFlow: sign-in-with-env.yaml
-      - runFlow: dismiss-walkthrough.yaml
+      - runFlow: dismiss-onboarding.yaml
 # Cold-launch recovery only when still no home *and* no settings/history chrome.
 - runFlow:
     when:
@@ -36,7 +36,7 @@ appId: com.tonicagentic.pearl
       notVisible: "Today"
       notVisible: "Ask Pearl"
       notVisible: "Continue with Email"
-      notVisible: "Skip walkthrough"
+      notVisible: "What would you like help with?"
       notVisible: "Search settings"
       notVisible: "Close settings"
       notVisible: "Appearance"
@@ -51,8 +51,8 @@ appId: com.tonicagentic.pearl
             visible: "Continue with Email"
           commands:
             - runFlow: sign-in-with-env.yaml
-            - runFlow: dismiss-walkthrough.yaml
+            - runFlow: dismiss-onboarding.yaml
 - extendedWaitUntil:
-    visible: 'Open menu|Today|Ask Pearl|Skip walkthrough|Search settings|Close settings|History|Recent chats|Home'
+    visible: 'Open menu|Today|Ask Pearl|What would you like help with?|Search settings|Close settings|History|Recent chats|Home'
     timeout: 60000
-- runFlow: dismiss-walkthrough.yaml
+- runFlow: dismiss-onboarding.yaml

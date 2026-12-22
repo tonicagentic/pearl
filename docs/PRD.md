@@ -170,4 +170,5 @@
 ### Milestone 3 — Last-Mile Polish & Beta Readiness
 - [x] **Artifact Export & Share:** One-tap Copy Markdown, `.md` download, and Print/PDF on Web Documents plus native Share on Mobile Notes & Encrypted Wiki pages.
 - [x] **Web Offline Resilience & Mobile Settings Caching:** Calm web offline/reconnect connectivity banner (`WebOfflineBanner`), and shared TanStack Query caching across Mobile Settings (`SettingsScreen`, `Usage`, `Memory`, `Capabilities`, `Billing`, `Agents`, and `DrawerPanel`).
-- [ ] **First-Run Onboarding & Expanded Evals:** Calm 3-step post-sign-in setup and expanded Maestro / behavioral eval coverage across Wiki, Automations, and Custom Agents.
+- [x] **Activation-Led Onboarding:** Animated signed-out welcome, optional post-sign-in focus selection, cross-device completion state, and personalized editable starter prompts on web and mobile.
+- [ ] **Expanded Evals:** Add Maestro and behavioral eval coverage across Wiki, Automations, and Custom Agents.

@@ -9,9 +9,9 @@ appId: com.tonicagentic.pearl
       - tapOn: "Cancel"
 - runFlow:
     when:
-      visible: "Skip walkthrough"
+      visible: "What would you like help with?"
     commands:
-      - tapOn: "Skip walkthrough"
+      - tapOn: "Not now"
 - runFlow:
     when:
       visible: "Skip"

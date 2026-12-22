@@ -13,9 +13,11 @@ import { db } from "@/lib/db/client";
 import { workspaceCreateId } from "@/lib/db/workspace-create-id";
 import {
   user,
+  userSkill,
   wikiPage,
   wikiPageRevision,
   wikiUserKey,
+  type WikiPageKind,
   type WikiRevisionActor,
 } from "@/lib/db/schema";
 
@@ -40,6 +42,7 @@ export type WikiPageDto = {
   readonly parentId: string | null;
   readonly sortIndex: number;
   readonly version: number;
+  readonly pageKind: WikiPageKind;
   readonly title: string;
   readonly markdown: string;
   readonly deletedAt: string | null;
@@ -52,6 +55,7 @@ export type WikiPageMetaDto = {
   readonly parentId: string | null;
   readonly sortIndex: number;
   readonly version: number;
+  readonly pageKind: WikiPageKind;
   readonly title: string;
   readonly deletedAt: string | null;
   readonly createdAt: string;
@@ -165,6 +169,7 @@ function toMeta(
     parentId: row.parentId,
     sortIndex: row.sortIndex,
     version: row.version,
+    pageKind: row.pageKind,
     title,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -247,6 +252,7 @@ export async function ensureWikiBootstrap(userId: string): Promise<{
   readonly openPageId: string;
 }> {
   await requireNonAnonymousUser(userId);
+  await migrateCustomSkillsToWiki(userId);
   let pages = await listWikiPages(userId);
   if (pages.length === 0) {
     const created = await createWikiPage(userId, {
@@ -263,6 +269,56 @@ export async function ensureWikiBootstrap(userId: string): Promise<{
   return { pages, openPageId: open.id };
 }
 
+/**
+ * Copy legacy custom skill instructions into encrypted Wiki pages. The
+ * original rows remain for export and rollback, but are disabled after the
+ * encrypted Wiki copy is available so stale hidden instructions cannot keep
+ * influencing the agent.
+ */
+async function migrateCustomSkillsToWiki(userId: string): Promise<void> {
+  const skills = await db
+    .select({
+      id: userSkill.id,
+      title: userSkill.title,
+      markdown: userSkill.markdown,
+      enabled: userSkill.enabled,
+    })
+    .from(userSkill)
+    .where(and(eq(userSkill.userId, userId), eq(userSkill.source, "custom")));
+  if (skills.length === 0) return;
+
+  const migrated = await db
+    .select({ legacySkillId: wikiPage.legacySkillId })
+    .from(wikiPage)
+    .where(eq(wikiPage.userId, userId));
+  const migratedIds = new Set(
+    migrated.flatMap((row) =>
+      row.legacySkillId ? [row.legacySkillId] : [],
+    ),
+  );
+
+  for (const skill of skills) {
+    if (!migratedIds.has(skill.id)) {
+      await createWikiPage(userId, {
+        title: skill.title,
+        markdown: skill.markdown,
+        parentId: null,
+        pageKind: "instruction",
+        legacySkillId: skill.id,
+        actor: "user",
+      });
+    }
+    if (skill.enabled) {
+      await db
+        .update(userSkill)
+        .set({ enabled: false, updatedAt: new Date() })
+        .where(
+          and(eq(userSkill.id, skill.id), eq(userSkill.userId, userId)),
+        );
+    }
+  }
+}
+
 export async function createWikiPage(
   userId: string,
   input: {
@@ -270,6 +326,8 @@ export async function createWikiPage(
     readonly title?: string;
     readonly markdown?: string;
     readonly parentId?: string | null;
+    readonly pageKind?: WikiPageKind;
+    readonly legacySkillId?: string | null;
     readonly actor?: WikiRevisionActor;
   },
 ): Promise<WikiPageDto> {
@@ -280,6 +338,7 @@ export async function createWikiPage(
   assertLimits(title, markdown);
   const actor = input.actor ?? "user";
   const parentId = input.parentId ?? null;
+  const pageKind = input.pageKind ?? "page";
 
   if (parentId) {
     const [parent] = await db
@@ -326,6 +385,8 @@ export async function createWikiPage(
     parentId,
     sortIndex,
     version: 1,
+    pageKind,
+    legacySkillId: input.legacySkillId ?? null,
     titleCiphertext,
     bodyCiphertext,
     createdAt: now,
@@ -359,6 +420,7 @@ export async function createWikiPage(
     parentId,
     sortIndex,
     version: 1,
+    pageKind,
     title,
     markdown,
     deletedAt: null,
@@ -476,6 +538,7 @@ export async function saveWikiPage(
         w.parent_id,
         w.sort_index,
         w.version,
+        w.page_kind,
         w.deleted_at,
         w.created_at,
         w.updated_at,
@@ -522,6 +585,7 @@ export async function saveWikiPage(
     parent_id: string | null;
     sort_index: number;
     version: number;
+    page_kind: WikiPageKind;
     deleted_at: Date | string | null;
     created_at: Date | string;
     updated_at: Date | string;
@@ -558,6 +622,7 @@ export async function saveWikiPage(
       parentId: row.parent_id,
       sortIndex: Number(row.sort_index),
       version: Number(row.version),
+      pageKind: row.page_kind,
       title,
       markdown,
       deletedAt: row.deleted_at

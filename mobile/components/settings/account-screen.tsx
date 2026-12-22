@@ -32,6 +32,10 @@ import { LoadingCenter } from "@/components/ui/loading-center";
 import { SettingsRow } from "@/components/ui/settings-row";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import {
+  passwordValidationMessage,
+  validatePassword,
+} from "@/lib/auth/password-policy";
 import { useAuth } from "@/src/auth";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { usePearlHairlineBorder } from "@/src/navigation-theme";
@@ -122,6 +126,7 @@ export function AccountScreen() {
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordHint, setPasswordHint] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const passwordPolicy = validatePassword(newPassword, confirmPassword);
 
   const [providersState, setProvidersState] =
     useState<AccountProvidersResponse | null>(null);
@@ -458,12 +463,12 @@ export function AccountScreen() {
     if (passwordSaving) return;
     setPasswordError(null);
     setPasswordHint(null);
-    if (newPassword.length < 8) {
-      setPasswordError("Use at least 8 characters for your password.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError("Passwords don’t match.");
+    const validationError = passwordValidationMessage(
+      newPassword,
+      confirmPassword,
+    );
+    if (validationError) {
+      setPasswordError(validationError);
       return;
     }
     if (hasPassword && !currentPassword) {
@@ -1166,6 +1171,12 @@ export function AccountScreen() {
             }}
             value={confirmPassword}
           />
+          <SettingsFormText>
+            {`${passwordPolicy.longEnough && passwordPolicy.shortEnough ? "✓" : "○"} 8–128 characters`}
+          </SettingsFormText>
+          <SettingsFormText>
+            {`${confirmPassword.length > 0 && passwordPolicy.matches ? "✓" : "○"} Passwords match`}
+          </SettingsFormText>
         </SettingsSection>
         {passwordError ? (
           <SettingsFormText

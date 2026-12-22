@@ -36,6 +36,13 @@ export function redirectSystemPath({
         : parsed.pathname;
     const pathname = schemePath.replace(/\/+$/, "") || "/";
 
+    if (pathname === "/verify-email") {
+      const token = parsed.searchParams.get("token")?.trim() ?? "";
+      return token
+        ? `/verify-email?token=${encodeURIComponent(token)}`
+        : "/verify-email";
+    }
+
     if (pathname === "/connections/mobile-return") {
       // Returning from OAuth while already in the app: keep the user on the
       // exact screen that started Connect while `useOAuthReturnRefresh` reloads.

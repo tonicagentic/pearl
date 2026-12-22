@@ -15,7 +15,7 @@ tags:
 - tapOn: "Password"
 - inputText: ${E2E_GATE_PASSWORD}
 - tapOn: "Continue"
-- runFlow: ../subflows/dismiss-walkthrough.yaml
+- runFlow: ../subflows/dismiss-onboarding.yaml
 - extendedWaitUntil:
     visible:
       id: "chat-manage-billing"

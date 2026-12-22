@@ -68,7 +68,6 @@ import {
 } from "@/components/navigation/native-tab-layout";
 import { ProjectMentionChip } from "@/components/assistant-ui/elements/composer-project-mention";
 import { ComposerDock } from "@/components/assistant-ui/elements/thread-composer.aui";
-import { WalkthroughHost } from "@/components/home/home-walkthrough";
 import {
   EMPTY_THREAD_COMPONENTS,
   ThreadComponentsContext,
@@ -1118,18 +1117,16 @@ export const Thread: FC<ThreadProps> = ({
               (statusNotice ? null : <ThreadFollowupSuggestions />)}
             <View className="relative" pointerEvents="box-none">
               {!dockedJump && <ThreadScrollToBottom />}
-              <WalkthroughHost id="composer">
-                <ComposerDock
-                  floats={floatsComposer}
-                  waitingAction={waitingAction}
-                  textReplyPending={textReplyPending}
-                  autoFocus={autoFocus && !signupBlocked}
-                  focusNewChatKey={focusNewChatKey}
-                  conversationId={conversationId}
-                  bottomExtra={composerBottomExtra}
-                  composerPlaceholder={composerPlaceholder}
-                />
-              </WalkthroughHost>
+              <ComposerDock
+                floats={floatsComposer}
+                waitingAction={waitingAction}
+                textReplyPending={textReplyPending}
+                autoFocus={autoFocus && !signupBlocked}
+                focusNewChatKey={focusNewChatKey}
+                conversationId={conversationId}
+                bottomExtra={composerBottomExtra}
+                composerPlaceholder={composerPlaceholder}
+              />
             </View>
           </View>
         </Animated.View>

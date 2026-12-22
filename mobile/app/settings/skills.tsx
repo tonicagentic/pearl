@@ -1,11 +1,7 @@
-import { SkillsScreen } from "@/components/settings/skills-screen";
-import { RequireSignedIn } from "@/src/require-signed-in";
+import { Redirect } from "expo-router";
+import { tabOwnedHref } from "@/src/tab-owned-href";
 
-/** Skills settings route; requires the auth gate (redirects home otherwise). */
+/** Legacy deep link: reusable user instructions now live in Wiki. */
 export default function Skills() {
-  return (
-    <RequireSignedIn>
-      <SkillsScreen />
-    </RequireSignedIn>
-  );
+  return <Redirect href={tabOwnedHref("/wiki") as never} />;
 }

@@ -42,6 +42,10 @@ export function GET() {
                   "/": "/connections/mobile-return/*",
                   comment: "Vercel Connect OAuth return paths",
                 },
+                {
+                  "/": "/verify-email",
+                  comment: "Email verification return for iOS universal links",
+                },
               ],
             },
           ]

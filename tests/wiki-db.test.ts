@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { ensureUserForPrincipal } from "../lib/db/issues.ts";
 import { db } from "../lib/db/client.ts";
 import {
+  userSkill,
   wikiPage,
   wikiPageRevision,
   wikiUserKey,
@@ -14,6 +15,7 @@ import {
   WIKI_COALESCE_WINDOW_MS,
   clearWikiDataKeyMemo,
   createWikiPage,
+  ensureWikiBootstrap,
   getWikiPage,
   listWikiPages,
   moveWikiPage,
@@ -47,6 +49,33 @@ dbTest("wiki: create, nest, save, coalesce, conflict, isolate", async () => {
   await seedUser(userA);
   await seedUser(userB);
 
+  const [legacySkill] = await db
+    .insert(userSkill)
+    .values({
+      userId: userA,
+      slug: `weekly-review-${randomUUID()}`,
+      title: "Legacy weekly review",
+      description: "A reusable review workflow.",
+      markdown: "Review goals and open loops.",
+      source: "custom",
+      enabled: true,
+    })
+    .returning();
+  await ensureWikiBootstrap(userA);
+  const migratedInstructions = await listWikiPages(userA);
+  assert.ok(
+    migratedInstructions.some(
+      (page) =>
+        page.title === "Legacy weekly review" &&
+        page.pageKind === "instruction",
+    ),
+  );
+  const [disabledLegacySkill] = await db
+    .select({ enabled: userSkill.enabled })
+    .from(userSkill)
+    .where(eq(userSkill.id, legacySkill!.id));
+  assert.equal(disabledLegacySkill?.enabled, false);
+
   const root = await createWikiPage(userA, {
     title: "Systems",
     markdown: "Root docs",
@@ -54,6 +83,15 @@ dbTest("wiki: create, nest, save, coalesce, conflict, isolate", async () => {
   });
   assert.equal(root.version, 1);
   assert.equal(root.title, "Systems");
+  assert.equal(root.pageKind, "page");
+
+  const instruction = await createWikiPage(userA, {
+    title: "Weekly review",
+    markdown: "Review goals and open loops.",
+    pageKind: "instruction",
+    actor: "user",
+  });
+  assert.equal(instruction.pageKind, "instruction");
 
   const child = await createWikiPage(userA, {
     title: "Home router",
@@ -65,6 +103,10 @@ dbTest("wiki: create, nest, save, coalesce, conflict, isolate", async () => {
 
   const tree = await listWikiPages(userA);
   assert.ok(tree.some((p) => p.id === root.id));
+  assert.equal(
+    tree.find((p) => p.id === instruction.id)?.pageKind,
+    "instruction",
+  );
   assert.ok(tree.some((p) => p.id === child.id && p.parentId === root.id));
 
   // First content change bumps version.
@@ -73,6 +115,7 @@ dbTest("wiki: create, nest, save, coalesce, conflict, isolate", async () => {
     markdown: "Admin at 192.168.1.1 — fiber uplink",
     expectedVersion: child.version,
     actor: "user",
+    forceNewRevision: true,
   });
   assert.equal(save1.ok, true);
   if (!save1.ok) return;
@@ -155,6 +198,7 @@ after(async () => {
       await db.delete(wikiPageRevision).where(eq(wikiPageRevision.userId, userId));
       await db.delete(wikiPage).where(eq(wikiPage.userId, userId));
       await db.delete(wikiUserKey).where(eq(wikiUserKey.userId, userId));
+      await db.delete(userSkill).where(eq(userSkill.userId, userId));
     } catch {
       // Best-effort cleanup.
     }

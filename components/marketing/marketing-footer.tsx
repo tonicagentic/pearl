@@ -24,6 +24,7 @@ const RESOURCE_LINKS: readonly FooterNavLink[] = [
 
 const COMPANY_LINKS: readonly FooterNavLink[] = [
   { href: "/about", label: "About" },
+  { href: "/brand", label: "Brand" },
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
 ];

@@ -30,7 +30,6 @@ const TITLE_BY_SEGMENT: Record<string, string> = {
   identity: "Identity",
   memory: "Memory",
   capabilities: "Capabilities",
-  skills: "Skills",
   plugins: "Connections",
   email: "Email",
   calendar: "Calendar",

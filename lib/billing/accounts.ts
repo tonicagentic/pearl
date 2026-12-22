@@ -27,7 +27,9 @@ export type BillingPaymentProvider = "stripe" | "apple";
 export type BillingAccess = {
   readonly enabled: boolean;
   readonly exempt: boolean;
-  /** Friend trial (no Stripe, soft monthly cap). */
+  readonly tier: "disabled" | "exempt" | "guest" | "free" | "paid";
+  readonly free: boolean;
+  /** @deprecated Compatibility alias for free-tier clients. */
   readonly trial: boolean;
   /** Temporary anonymous guest before sign-up. */
   readonly guest: boolean;
@@ -314,6 +316,8 @@ function emptyAccess(
 ): BillingAccess {
   return {
     exempt: false,
+    tier: "disabled",
+    free: false,
     trial: false,
     guest: false,
     reason: null,
@@ -344,7 +348,7 @@ export function effectiveUsageCapCents(account: {
   return account.usageCapCents + Math.max(0, account.prepaidCreditCents ?? 0);
 }
 
-async function friendTrialAccess(userId: string, current?: CurrentTurn): Promise<BillingAccess> {
+async function freeTierAccess(userId: string, current?: CurrentTurn): Promise<BillingAccess> {
   const period = calendarMonthPeriod();
   const [spentCents, reservedCents] = await Promise.all([
     sumSpentCents(userId, period.start),
@@ -359,10 +363,12 @@ async function friendTrialAccess(userId: string, current?: CurrentTurn): Promise
   })) {
     return emptyAccess({
       enabled: true,
+      tier: "free",
+      free: true,
       trial: true,
       allowed: false,
       reason: "trial_cap_reached",
-      status: "trial",
+      status: "free",
       usageCapCents,
       periodStart: period.start,
       periodEnd: period.end,
@@ -372,9 +378,11 @@ async function friendTrialAccess(userId: string, current?: CurrentTurn): Promise
   }
   return emptyAccess({
     enabled: true,
+    tier: "free",
+    free: true,
     trial: true,
     allowed: true,
-    status: "trial",
+    status: "free",
     usageCapCents,
     periodStart: period.start,
     periodEnd: period.end,
@@ -406,6 +414,7 @@ export async function getBillingAccess(
     const spentCents = await sumSpentCents(userId, period.start);
     return emptyAccess({
       enabled: true,
+      tier: "exempt",
       exempt: true,
       allowed: true,
       status: "exempt",
@@ -421,6 +430,7 @@ export async function getBillingAccess(
     const allowed = guestMessageCount < GUEST_MESSAGE_LIMIT;
     return emptyAccess({
       enabled: true,
+      tier: "guest",
       guest: true,
       allowed,
       reason: allowed ? null : "guest_limit_reached",
@@ -433,15 +443,16 @@ export async function getBillingAccess(
   const account = await getBillingAccount(userId);
   const paying = hasActivePlan(account);
 
-  // Every non-paying account gets the friend trial (soft monthly cap).
+  // Every non-paying account gets the explicit free tier.
   // Stripe is only for people who subscribe.
   if (!paying) {
-    return friendTrialAccess(userId, current);
+    return freeTierAccess(userId, current);
   }
 
   if (account?.paymentProvider !== "apple" && !isBillingProvidersConfigured()) {
     return emptyAccess({
       enabled: true,
+      tier: "paid",
       allowed: false,
       reason: "billing_misconfigured",
     });
@@ -497,6 +508,7 @@ export async function getBillingAccess(
   })) {
     return emptyAccess({
       enabled: true,
+      tier: "paid",
       allowed: false,
       reason: "cap_reached",
       status: account!.status,
@@ -517,6 +529,7 @@ export async function getBillingAccess(
 
   return emptyAccess({
     enabled: true,
+    tier: "paid",
     allowed: true,
     status: account!.status,
     usageCapCents: capCents,

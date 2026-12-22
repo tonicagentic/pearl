@@ -6,6 +6,7 @@ import {
   FileTextIcon,
   PlusIcon,
   RotateCcwIcon,
+  SparklesIcon,
   Trash2Icon,
 } from "@/components/ui/icons";
 
@@ -89,12 +90,19 @@ function TreeRow({
           className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 rounded-lg px-1 active:opacity-70"
         >
           <Icon
-            as={FileTextIcon}
+            as={node.pageKind === "instruction" ? SparklesIcon : FileTextIcon}
             className="size-4 shrink-0 text-muted-foreground"
           />
           <Text variant="body" className="min-w-0 flex-1" numberOfLines={1}>
             {node.title}
           </Text>
+          {node.pageKind === "instruction" ? (
+            <View className="rounded-full bg-primary/10 px-2 py-0.5">
+              <Text variant="caption" tone="primary" weight="medium">
+                Instruction
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
         <Pressable
           accessibilityRole="button"

@@ -285,7 +285,6 @@ export function FinancesHubBody({
     const onboard = (
       <FinancesOnboarding
         onStart={() => setOnboarding(true)}
-        onTaxes={() => { setOnboarding(false); setTab("taxes"); }}
         onComplete={() => {
           setOnboarding(false);
           void accountsQuery.refetch().then((result) => {

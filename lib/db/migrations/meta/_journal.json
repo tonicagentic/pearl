@@ -656,8 +656,29 @@
     {
       "idx": 96,
       "version": "7",
+      "when": 1800000000000,
+      "tag": "0099_user_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
       "when": 1800100000000,
       "tag": "0100_email_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1800200000000,
+      "tag": "0101_onboarding_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1800300000000,
+      "tag": "0102_wiki_instructions",
       "breakpoints": true
     }
   ]

@@ -7,6 +7,11 @@ import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
 /** Icon row above the home indicator. Composer closed-padding adds this. */
 export const HOME_TAB_BAR_ROW = 48;
 
+/** The fixed part of Pearl's floating tab bar, including the home indicator. */
+export function homeTabBarHeight(bottomInset: number): number {
+  return HOME_TAB_BAR_ROW + homeTabBarBottomPadding(bottomInset);
+}
+
 /** Clear vertical gap between the collapsed composer bottom and the tab row top. */
 export const HOME_TAB_BAR_COMPOSER_GAP = 10;
 

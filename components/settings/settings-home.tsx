@@ -25,7 +25,6 @@ import {
   MoonIcon,
   NotebookPenIcon,
   ShieldCheckIcon,
-  WrenchIcon,
 } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
@@ -130,12 +129,6 @@ export function SettingsHome() {
           href="/profile"
           icon={NotebookPenIcon}
           label="Memory"
-        />
-        <SettingsLink
-          detail="Reusable workflows"
-          href="/settings/skills"
-          icon={WrenchIcon}
-          label="Skills"
         />
         <SettingsLink
           detail="Desktop control"

@@ -9,8 +9,12 @@ import posthog from "posthog-js";
 
 import { authClient } from "@/lib/auth-client";
 import { getPublicSocialProviders } from "@/lib/auth-social";
+import {
+  passwordValidationMessage,
+  validatePassword,
+} from "@/lib/auth/password-policy";
 
-type FormMode = "sign-in" | "sign-up" | "forgot";
+type FormMode = "sign-in" | "sign-up" | "forgot" | "verify";
 
 export function EmailSignInForm({
   callbackPath,
@@ -28,6 +32,7 @@ export function EmailSignInForm({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const passwordPolicy = validatePassword(password, confirmPassword);
 
   async function resolvePostAuthPath(): Promise<string> {
     try {
@@ -54,6 +59,25 @@ export function EmailSignInForm({
     event.preventDefault();
 
     if (!email || pending) {
+      return;
+    }
+
+    if (mode === "verify") {
+      setPending(true);
+      setError(null);
+      try {
+        const response = await fetch("/api/auth/send-verification-email", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        if (!response.ok) throw new Error();
+        setInfo("A new verification link is on its way.");
+      } catch {
+        setError("Unable to resend the verification email. Try again.");
+      } finally {
+        setPending(false);
+      }
       return;
     }
 
@@ -88,12 +112,9 @@ export function EmailSignInForm({
     }
 
     if (mode === "sign-up") {
-      if (password.length < 8) {
-        setError("Use at least 8 characters for your password.");
-        return;
-      }
-      if (password !== confirmPassword) {
-        setError("Passwords don’t match.");
+      const validationError = passwordValidationMessage(password, confirmPassword);
+      if (validationError) {
+        setError(validationError);
         return;
       }
     }
@@ -113,7 +134,19 @@ export function EmailSignInForm({
           : await authClient.signIn.email({ email, password });
 
       if (result?.error) {
-        setError(result.error.message ?? "Unable to continue.");
+        const message = result.error.message ?? "Unable to continue.";
+        if (
+          mode === "sign-in" &&
+          message.toLowerCase().includes("email") &&
+          message.toLowerCase().includes("verif")
+        ) {
+          setMode("verify");
+          setInfo(`Verify ${email} before signing in.`);
+          setError(null);
+          setPending(false);
+          return;
+        }
+        setError(message);
         setPending(false);
         return;
       }
@@ -123,6 +156,13 @@ export function EmailSignInForm({
       posthog.capture(mode === "sign-up" ? "user_signed_up" : "user_signed_in", {
         method: "email",
       });
+
+      if (mode === "sign-up") {
+        setMode("verify");
+        setInfo(`We sent a verification link to ${email}.`);
+        setPending(false);
+        return;
+      }
 
       onBeforeSignIn?.();
       window.location.assign(await resolvePostAuthPath());
@@ -141,7 +181,7 @@ export function EmailSignInForm({
 
   return (
     <div className="space-y-3">
-      {showSocial && mode !== "forgot" ? (
+      {showSocial && mode !== "forgot" && mode !== "verify" ? (
         <>
           <SocialSignInButtons
             callbackPath={callbackPath}
@@ -161,7 +201,12 @@ export function EmailSignInForm({
         </>
       ) : null}
       <form className="space-y-3" onSubmit={handleSubmit}>
-      <Input
+      {mode === "verify" ? (
+        <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
+          Check <span className="font-medium text-foreground">{email}</span> and
+          open the link to finish creating your account.
+        </div>
+      ) : <Input
         aria-label="Email"
         autoComplete="email"
         autoFocus
@@ -172,8 +217,8 @@ export function EmailSignInForm({
         placeholder="you@example.com"
         type="email"
         value={email}
-      />
-      {mode !== "forgot" ? (
+      />}
+      {mode !== "forgot" && mode !== "verify" ? (
         <Input
           aria-label="Password"
           autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
@@ -185,6 +230,7 @@ export function EmailSignInForm({
         />
       ) : null}
       {mode === "sign-up" ? (
+        <>
         <Input
           aria-label="Confirm password"
           autoComplete="new-password"
@@ -195,6 +241,11 @@ export function EmailSignInForm({
           type="password"
           value={confirmPassword}
         />
+        <div className="min-h-10 space-y-1 text-xs text-muted-foreground" aria-live="polite">
+          <p>{passwordPolicy.longEnough && passwordPolicy.shortEnough ? "✓" : "○"} 8–128 characters</p>
+          <p>{confirmPassword.length > 0 && passwordPolicy.matches ? "✓" : "○"} Passwords match</p>
+        </div>
+        </>
       ) : null}
       {error ? (
         <p aria-live="polite" className="text-sm text-destructive" role="alert">
@@ -211,11 +262,15 @@ export function EmailSignInForm({
         {pending
           ? mode === "forgot"
             ? "Sending…"
+            : mode === "verify"
+              ? "Resending…"
             : mode === "sign-up"
               ? "Creating account…"
               : "Signing in…"
           : mode === "forgot"
             ? "Send reset link"
+            : mode === "verify"
+              ? "Resend verification email"
             : mode === "sign-up"
               ? "Create account"
               : "Continue"}
@@ -235,7 +290,7 @@ export function EmailSignInForm({
         disabled={pending}
         onClick={() =>
           switchMode(
-            mode === "forgot"
+            mode === "forgot" || mode === "verify"
               ? "sign-in"
               : mode === "sign-in"
                 ? "sign-up"
@@ -246,6 +301,8 @@ export function EmailSignInForm({
       >
         {mode === "forgot"
           ? "Back to sign in"
+          : mode === "verify"
+            ? "Use a different email"
           : mode === "sign-in"
             ? "Need an account? Create one"
             : "Already have an account? Sign in"}

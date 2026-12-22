@@ -12,6 +12,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
+import {
+  passwordValidationMessage,
+  validatePassword,
+} from "@/lib/auth/password-policy";
 import { useAuth } from "@/src/auth";
 import { usePearlScreenBackground } from "@/src/navigation-theme";
 
@@ -39,6 +43,7 @@ export default function ResetPasswordRoute() {
 
   const busy = signInState === "signing-in";
   const error = localError ?? signInError;
+  const passwordPolicy = validatePassword(password, confirmPassword);
 
   const submit = () => {
     setLocalError(null);
@@ -46,12 +51,9 @@ export default function ResetPasswordRoute() {
       setLocalError("Missing reset token.");
       return;
     }
-    if (password.length < 8) {
-      setLocalError("Use at least 8 characters for your password.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setLocalError("Passwords don’t match.");
+    const validationError = passwordValidationMessage(password, confirmPassword);
+    if (validationError) {
+      setLocalError(validationError);
       return;
     }
     void resetPassword(token, password)
@@ -124,7 +126,7 @@ export default function ResetPasswordRoute() {
               Choose a new password
             </Text>
             <Text variant="body" tone="muted" className="mb-1 text-center leading-[22px]">
-              Use at least 8 characters.
+              Use 8–128 characters.
             </Text>
             <View className="gap-3">
               <TextField
@@ -148,9 +150,23 @@ export default function ResetPasswordRoute() {
                 textContentType="newPassword"
                 value={confirmPassword}
               />
+              <View className="min-h-11 gap-1 px-1">
+                <Text
+                  variant="secondary"
+                  tone={passwordPolicy.longEnough && passwordPolicy.shortEnough ? "muted" : "destructive"}
+                >
+                  {passwordPolicy.longEnough && passwordPolicy.shortEnough ? "✓" : "○"} 8–128 characters
+                </Text>
+                <Text
+                  variant="secondary"
+                  tone={confirmPassword.length === 0 || passwordPolicy.matches ? "muted" : "destructive"}
+                >
+                  {confirmPassword.length > 0 && passwordPolicy.matches ? "✓" : "○"} Passwords match
+                </Text>
+              </View>
             </View>
             <Button
-              disabled={password.length === 0 || confirmPassword.length === 0}
+              disabled={!passwordPolicy.valid || confirmPassword.length === 0}
               label="Update password"
               loading={busy}
               loadingLabel="Saving…"

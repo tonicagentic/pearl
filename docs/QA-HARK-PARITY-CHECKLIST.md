@@ -12,8 +12,9 @@ Manual verification for preview Web + iOS preview binary (runtime `0.1.10`, OTA 
 
 ## First-run onboarding
 
-- [ ] **Web**: new account shows 3-step FirstRunFlow. Step 1 Name/City/Preference → Continue POSTs `/api/profile` (no 405). Step 2 connection chips open Gmail/Calendar/Plaid/Slack/Outlook. Step 3 starter prompts open `/?q=…` and auto-send.
-- [ ] **Mobile**: FirstRunCard Step 1 Name/City saves via POST profile. Step 2 links to Plugins / Banking. Step 3 starters seed a new chat.
+- [ ] **Web**: a new account sees the focus picker; Continue or Not now persists through `/api/onboarding` and does not reappear after reload or on another device.
+- [ ] **Mobile**: the signed-out screen animates the Pearl mark and prompt examples; reduced motion shows a stable frame. After signup, the focus picker can be completed, skipped, retried after failure, or continued offline.
+- [ ] **Activation handoff**: focus choices rank the shared starter prompts. Selecting one only prefills and focuses the composer; the user can edit it and must explicitly send.
 
 ## Core chat
 
@@ -31,10 +32,11 @@ Manual verification for preview Web + iOS preview binary (runtime `0.1.10`, OTA 
 - [ ] Empty sections show starter prompts (habit tracker / scan follow-ups).
 - [ ] Cold-start mobile Feed hydrates from disk snapshot before network.
 
-## Agents & specialties
+## Agents & reusable instructions
 
 - [ ] Agents remain under More / Drawer / `/agents`.
-- [ ] Specialties settings (web user menu **Specialties**, mobile Skills screen) lists saved skills; chat `save_user_skill` persists one.
+- [ ] Wiki offers **New instruction**; instruction pages are visually identified and can open a Pearl chat grounded in that page.
+- [ ] Legacy `/settings/skills` links redirect to Wiki and no consumer skill-registry import UI is exposed.
 
 ## Browser handoff
 

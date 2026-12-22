@@ -4,11 +4,14 @@ import { authedFetch, authedJson, HttpError } from "./http";
 import { hasPendingAction } from "./offline/actions";
 import { cached, mergePending, type QuerySource } from "./offline/workspace-read";
 
+export type WikiPageKind = "page" | "instruction";
+
 export type WikiPageDto = {
   readonly id: string;
   readonly parentId: string | null;
   readonly sortIndex: number;
   readonly version: number;
+  readonly pageKind: WikiPageKind;
   readonly title: string;
   readonly markdown: string;
   readonly deletedAt: string | null;
@@ -21,6 +24,7 @@ export type WikiPageMetaDto = {
   readonly parentId: string | null;
   readonly sortIndex: number;
   readonly version: number;
+  readonly pageKind: WikiPageKind;
   readonly title: string;
   readonly deletedAt: string | null;
   readonly createdAt: string;
@@ -92,6 +96,7 @@ export async function createWikiPage(input: {
   readonly title?: string;
   readonly markdown?: string;
   readonly parentId?: string | null;
+  readonly pageKind?: WikiPageKind;
 } = {}): Promise<WikiPageDto> {
   const data = await authedJson<{ page: WikiPageDto }>("/api/wiki", {
     method: "POST",

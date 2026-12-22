@@ -44,7 +44,7 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   add("Writing", /\b(?:draft|write|rewrite|revise|article|essay|copyedit|blog|newsletter|lint against style)\b/i.test(cues) && mode !== "coder");
   add("Feed (Action Cards & Panels)", /\b(?:feed|action cards?|panels?)\b/i.test(cues));
   add("Automations & scheduled monitors", /\b(?:automations?|recurring|every|schedule[ds]?|monitors?|remind)\b/i.test(cues));
-  add("Specialties (reusable workflows)", /\b(?:specialt(?:y|ies)|skills?|remember how)\b/i.test(cues));
+  add("Wiki instructions (reusable workflows)", /\b(?:instructions?|workflows?|specialt(?:y|ies)|skills?|remember how)\b/i.test(cues));
   add("Live collaborative browser", /\b(?:browser|browse|saved sites?|open the page)\b/i.test(cues));
   if (mode === "designer" || /\b(?:generate image|generate svg|render design|mockups?|design|3d scene)\b/i.test(cues)) result.push(design);
   if (list || /\b(?:gtm|go.to.market|positioning|outreach|pipeline|prospecting|offers?|pricing|proposals?)\b/i.test(cues)) result.push(gtm);

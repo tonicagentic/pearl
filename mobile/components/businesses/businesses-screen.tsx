@@ -63,6 +63,7 @@ export function BusinessesScreenShell({
           searchQuery={search.query}
           businessHref={href}
           contentBottom={hubListContentBottom({ withFab: false })}
+          onCreateBusiness={openCreate}
         />
       </ScreenChrome>
 

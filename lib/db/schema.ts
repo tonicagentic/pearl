@@ -658,6 +658,35 @@ export const userProfile = pgTable("user_profile", {
 
 export type UserProfile = typeof userProfile.$inferSelect;
 
+/** Cross-device activation state shared by mobile and web. */
+export const userOnboarding = pgTable("user_onboarding", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  version: integer("version").notNull().default(2),
+  status: text("status", {
+    enum: ["pending", "completed", "skipped"],
+  })
+    .notNull()
+    .default("pending"),
+  focusIds: jsonb("focus_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  currentStep: text("current_step", {
+    enum: ["name", "welcome", "focus", "tour", "upgrade", "done"],
+  })
+    .notNull()
+    .default("name"),
+  tourCompleted: boolean("tour_completed").notNull().default(false),
+  upgradeOutcome: text("upgrade_outcome", {
+    enum: ["subscribed", "continued_free"],
+  }),
+  completedAt: timestamp("completed_at"),
+  skippedAt: timestamp("skipped_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export type UserOnboarding = typeof userOnboarding.$inferSelect;
+
 // Per-user Coder agent behavior settings (kept off Better Auth's user table so
 // un-migrated deploys never break session reads).
 export const userCoderSettings = pgTable("user_coder_settings", {
@@ -2207,6 +2236,7 @@ export const wikiUserKey = pgTable("wiki_user_key", {
 export type WikiUserKey = typeof wikiUserKey.$inferSelect;
 
 export type WikiRevisionActor = "user" | "agent";
+export type WikiPageKind = "page" | "instruction";
 
 /**
  * One Wiki page. Nested via parentId (same tree shape as areas). Titles may
@@ -2226,6 +2256,12 @@ export const wikiPage = pgTable(
     }),
     sortIndex: integer("sort_index").notNull().default(0),
     version: integer("version").notNull().default(1),
+    pageKind: text("page_kind", { enum: ["page", "instruction"] })
+      .notNull()
+      .default("page"),
+    legacySkillId: text("legacy_skill_id").references(() => userSkill.id, {
+      onDelete: "set null",
+    }),
     titleCiphertext: text("title_ciphertext").notNull(),
     bodyCiphertext: text("body_ciphertext").notNull(),
     deletedAt: timestamp("deleted_at"),
@@ -2236,6 +2272,8 @@ export const wikiPage = pgTable(
     index("idx_wiki_page_user").on(table.userId),
     index("idx_wiki_page_user_parent").on(table.userId, table.parentId),
     index("idx_wiki_page_user_deleted").on(table.userId, table.deletedAt),
+    index("idx_wiki_page_user_kind").on(table.userId, table.pageKind),
+    uniqueIndex("idx_wiki_page_legacy_skill").on(table.legacySkillId),
   ],
 );
 

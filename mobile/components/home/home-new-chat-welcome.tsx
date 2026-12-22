@@ -18,9 +18,13 @@ import {
 } from "@/components/home/suggestion-deck";
 import { Text } from "@/components/ui/text";
 import { EMPTY_STATE_PROMPTS } from "@/lib/chat/empty-state-prompts";
+import { rankOnboardingPrompts } from "@/lib/onboarding/catalog";
 import { useAuth } from "@/src/auth";
 import { focusComposerInput } from "@/src/composer-input-focus";
+import { useOnboarding } from "@/src/onboarding";
+import { activateOnboardingPrompt } from "@/src/onboarding-activation";
 import { firstNameFrom, overviewGreeting } from "@/src/overview-ui";
+import { captureMobileEvent } from "@/src/posthog";
 import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /** Chat greeting and starters. */
@@ -37,6 +41,7 @@ export function NewChatWelcome({
   readonly onPrefillPrompt?: (text: string) => void;
 } = {}) {
   const { viewerName, viewerProfileReady = true } = useAuth();
+  const { state: onboarding } = useOnboarding();
   const motion = useMotion();
   const boot = useBootEntrance();
   const headerHeight = useStableHeaderHeight();
@@ -48,27 +53,40 @@ export function NewChatWelcome({
   const greeting = overviewGreeting(clock, firstName);
 
   const handleStarter = useCallback(
-    (prompt: string) => {
+    (id: string, prompt: string) => {
       if (onPrefillPrompt) {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        onPrefillPrompt(prompt);
-        requestAnimationFrame(() => focusComposerInput());
+        activateOnboardingPrompt({
+          id,
+          prompt,
+          version: onboarding.version,
+          prefill: onPrefillPrompt,
+          focus: () => requestAnimationFrame(() => focusComposerInput()),
+          capture: captureMobileEvent,
+          haptic: () => {
+            void Haptics.impactAsync(
+              Haptics.ImpactFeedbackStyle.Light,
+            ).catch(() => {});
+          },
+        });
       }
     },
-    [onPrefillPrompt],
+    [onPrefillPrompt, onboarding.version],
   );
 
   const items = useMemo(
     (): readonly SuggestionItem[] =>
-      EMPTY_STATE_PROMPTS.map((action) => ({
+      rankOnboardingPrompts(
+        EMPTY_STATE_PROMPTS,
+        onboarding.focusIds,
+      ).map((action) => ({
         id: action.id,
         emoji: action.emoji,
         title: action.title,
         body: action.body,
         cta: action.cta,
-        onPress: () => handleStarter(action.prompt),
+        onPress: () => handleStarter(action.id, action.prompt),
       })),
-    [handleStarter],
+    [handleStarter, onboarding.focusIds],
   );
 
   const header = greetingReady ? (

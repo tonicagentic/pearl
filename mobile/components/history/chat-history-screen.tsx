@@ -12,7 +12,7 @@ export function ChatHistoryScreen() {
   return (
     <ScreenChrome
       title="History"
-      leading="drawer"
+      leading="back"
       search={{
         placeholder: "Search history",
         iosOnly: true,

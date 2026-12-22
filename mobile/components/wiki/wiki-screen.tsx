@@ -22,7 +22,9 @@ import { WikiIllustration } from "@/components/ui/hub-empty-illustrations";
 import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { OfflineBanner } from "@/components/ui/offline-banner";
 import { RetryBanner } from "@/components/ui/retry-banner";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
+import { Button } from "@/components/ui/button";
 import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 import {
   queryErrorMessage,
@@ -37,6 +39,7 @@ import {
   fetchWikiBootstrap,
   listWikiPages,
   type WikiPageMetaDto,
+  type WikiPageKind,
 } from "@/src/wiki-client";
 import { newPage, setPageTrash } from "@/src/offline/wiki";
 import { WikiTree } from "@/components/wiki/wiki-tree";
@@ -80,12 +83,20 @@ export function WikiScreen({
   }, []);
 
   const createPage = useCallback(
-    async (parentId: string | null) => {
+    async (
+      parentId: string | null,
+      pageKind: WikiPageKind = "page",
+    ) => {
       if (busy) return;
       setBusy(true);
       setActionError(null);
       try {
-        const page = await newPage(queryClient, parentId);
+        const page = await newPage(
+          queryClient,
+          parentId,
+          pageKind,
+          pageKind === "instruction" ? "New instruction" : "Untitled",
+        );
         openPage(page.id);
       } catch (cause) {
         setActionError(
@@ -242,6 +253,28 @@ export function WikiScreen({
             <Text variant="secondary" className="px-1">
               Restore pages you moved to trash.
             </Text>
+          ) : null}
+
+          {!trashMode && hasCachedPages && !loadError ? (
+            <SettingsCard>
+              <View className="gap-3 px-4 py-4">
+                <View className="gap-1">
+                  <Text variant="label" weight="semibold">
+                    Instructions for Pearl
+                  </Text>
+                  <Text variant="secondary" tone="muted" className="leading-5">
+                    Keep reusable workflows and guidance here. Pearl can read
+                    them when you ask.
+                  </Text>
+                </View>
+                <Button
+                  label="New instruction"
+                  variant="secondary"
+                  loading={busy}
+                  onPress={() => void createPage(null, "instruction")}
+                />
+              </View>
+            </SettingsCard>
           ) : null}
 
           {!showOfflineEmpty && listQuery.isLoading && pages.length === 0 ? (

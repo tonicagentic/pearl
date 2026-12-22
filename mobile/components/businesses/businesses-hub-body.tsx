@@ -6,11 +6,17 @@ import { useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
-import { HubEmptyState } from "@/components/ui/hub-empty-state";
 import { Icon } from "@/components/ui/icon";
-import { FolderKanbanIcon } from "@/components/ui/icons";
+import {
+  Building2Icon,
+  ClipboardCheckIcon,
+  FileTextIcon,
+  UserIcon,
+  type LucideIcon,
+} from "@/components/ui/icons";
 import {
   hubScrollInsetAdjustment,
   hubListContentBottom,
@@ -65,6 +71,7 @@ export function BusinessesHubBody({
   businessHref = drawerBusinessHref,
   contentBottom,
   contentTop,
+  onCreateBusiness,
 }: {
   readonly scrollable?: boolean;
   readonly searchQuery?: string;
@@ -72,6 +79,7 @@ export function BusinessesHubBody({
   readonly businessHref?: (businessId: string) => string;
   readonly contentBottom?: number;
   readonly contentTop?: number;
+  readonly onCreateBusiness?: () => void;
 } = {}) {
   const { offline } = useNetworkStatus();
   const placeholderColor = useCSSVariable("--color-muted-foreground") as string | undefined;
@@ -141,14 +149,8 @@ export function BusinessesHubBody({
     const empty = searchActive && q.length > 0 ? (
       <EmptyState text={`No businesses match “${q}”.`} />
     ) : (
-      <HubEmptyState
-        graphic={
-          <View className="size-16 items-center justify-center rounded-2xl border border-border bg-card">
-            <Icon as={FolderKanbanIcon} className="size-7 text-muted-foreground" />
-          </View>
-        }
-        title="No business hubs yet"
-        description="Create your first business hub on web, then manage setup and filings here."
+      <BusinessesEmptyState
+        onCreate={onCreateBusiness}
       />
     );
     if (scrollable) {
@@ -212,6 +214,106 @@ export function BusinessesHubBody({
           <BusinessRow key={hub.id} hub={hub} href={businessHref(hub.id)} />
         ))}
       </View>
+    </View>
+  );
+}
+
+const BUSINESS_CAPABILITIES: readonly {
+  readonly title: string;
+  readonly detail: string;
+  readonly icon: LucideIcon;
+}[] = [
+  {
+    title: "LLC records",
+    detail: "Formation, ownership, and registration documents",
+    icon: Building2Icon,
+  },
+  {
+    title: "Compliance",
+    detail: "Annual reports, requirements, and due dates",
+    icon: ClipboardCheckIcon,
+  },
+  {
+    title: "Vendors",
+    detail: "Payees, W-9s, and contractor records",
+    icon: UserIcon,
+  },
+  {
+    title: "Tax forms",
+    detail: "1099 readiness and filing documents",
+    icon: FileTextIcon,
+  },
+];
+
+function BusinessesEmptyState({
+  onCreate,
+}: {
+  readonly onCreate?: () => void;
+}) {
+  return (
+    <View
+      className="justify-center gap-6 px-5 pt-4 pb-20"
+      style={{ flexGrow: 1 }}
+    >
+      <View className="items-center gap-2 px-2">
+        <Text
+          accessibilityRole="header"
+          variant="title"
+          weight="semibold"
+          className="text-center"
+        >
+          Run your business in one place
+        </Text>
+        <Text
+          variant="body"
+          tone="muted"
+          className="max-w-[330px] text-center leading-[22px]"
+        >
+          Keep registrations, reporting requirements, vendors, and tax forms
+          organized around each business.
+        </Text>
+      </View>
+
+      <View className="gap-3">
+        {[0, 2].map((start) => (
+          <View key={start} className="flex-row gap-3">
+            {BUSINESS_CAPABILITIES.slice(start, start + 2).map((capability) => (
+              <View
+                key={capability.title}
+                className="border-border/50 bg-card flex-1 justify-between rounded-[24px] border p-4"
+                style={{ minHeight: 142 }}
+              >
+                <View className="bg-muted size-10 items-center justify-center rounded-2xl">
+                  <Icon
+                    as={capability.icon}
+                    className="size-5 text-foreground"
+                  />
+                </View>
+                <View className="mt-4 gap-1">
+                  <Text variant="detail" weight="semibold">
+                    {capability.title}
+                  </Text>
+                  <Text
+                    variant="caption"
+                    tone="muted"
+                    className="leading-4"
+                  >
+                    {capability.detail}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+
+      {onCreate ? (
+        <Button
+          label="Create business hub"
+          variant="quiet"
+          onPress={onCreate}
+        />
+      ) : null}
     </View>
   );
 }

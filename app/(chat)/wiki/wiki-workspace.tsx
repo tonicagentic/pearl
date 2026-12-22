@@ -3,6 +3,7 @@
 import {
   DownloadIcon,
   HistoryIcon,
+  SparklesIcon,
   Trash2Icon,
 } from "@/components/ui/icons";
 import dynamic from "next/dynamic";
@@ -221,13 +222,22 @@ export function WikiWorkspace({
   );
 
   const createPage = useCallback(
-    async (parentId: string | null) => {
+    async (
+      parentId: string | null,
+      pageKind: "page" | "instruction" = "page",
+    ) => {
       setError(null);
       try {
         const response = await fetch("/api/wiki", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ parentId, title: "Untitled", markdown: "" }),
+          body: JSON.stringify({
+            parentId,
+            pageKind,
+            title:
+              pageKind === "instruction" ? "New instruction" : "Untitled",
+            markdown: "",
+          }),
         });
         const data = (await response.json().catch(() => null)) as {
           page?: WikiPageDto;
@@ -360,6 +370,19 @@ export function WikiWorkspace({
             <DownloadIcon className="size-3.5" />
           </Button>
         </div>
+        {!trashMode ? (
+          <div className="px-2 pt-2">
+            <Button
+              className="w-full justify-start"
+              onClick={() => void createPage(null, "instruction")}
+              type="button"
+              variant="secondary"
+            >
+              <SparklesIcon className="size-4" />
+              New instruction
+            </Button>
+          </div>
+        ) : null}
         <WikiTree
           activeId={page?.id ?? null}
           onCreateChild={(parentId) => void createPage(parentId)}
@@ -393,6 +416,11 @@ export function WikiWorkspace({
                   value={title}
                 />
                 <div className="flex shrink-0 items-center gap-2 pt-2">
+                  {page.pageKind === "instruction" ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
+                      Pearl instruction
+                    </span>
+                  ) : null}
                   <span className="text-xs text-muted-foreground">
                     {status ?? `v${page.version}`}
                   </span>

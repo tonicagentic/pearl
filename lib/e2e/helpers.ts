@@ -46,7 +46,19 @@ function safeEqual(left: string, right: string): boolean {
 }
 
 function localHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost");
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname.endsWith(".localhost") ||
+    hostname.startsWith("10.") ||
+    hostname.startsWith("192.168.")
+  ) {
+    return true;
+  }
+  const private172 = /^172\.(\d{1,2})\./.exec(hostname);
+  const octet = private172?.[1] ? Number(private172[1]) : -1;
+  return octet >= 16 && octet <= 31;
 }
 
 function parseHost(raw: string | null): string | null {
@@ -84,8 +96,30 @@ export function e2eRequestAuthorized(request: Request): boolean {
   return false;
 }
 
+/** Fixed-code email verification is on by default for local demo builds only. */
+export function demoEmailVerificationEnabled(): boolean {
+  if (process.env.VERCEL_ENV === "production") return false;
+  if (process.env.NODE_ENV === "production") return false;
+  return process.env.PEARL_DEMO_EMAIL_VERIFICATION !== "off";
+}
+
+export function demoEmailVerificationRequestAuthorized(
+  request: Request,
+): boolean {
+  if (!demoEmailVerificationEnabled()) return false;
+  const requestHost = parseHost(new URL(request.url).host);
+  if (requestHost && localHost(requestHost)) return true;
+  const originHost = parseHost(request.headers.get("origin"));
+  return Boolean(originHost && localHost(originHost));
+}
+
 const CAPTURE_DIR = join(process.cwd(), "tmp");
 const RESET_CAPTURE_PATH = join(CAPTURE_DIR, "e2e-last-reset-url.json");
+const EMAIL_VERIFY_CAPTURE_PATH = join(
+  CAPTURE_DIR,
+  "e2e-last-email-verification.json",
+);
+export const DEFAULT_E2E_EMAIL_VERIFY_CODE = "424242";
 
 export function captureE2eResetUrl(input: {
   readonly email: string;
@@ -150,6 +184,61 @@ function extractResetToken(url: string): string | null {
   if (queryMatch?.[1]) return decodeURIComponent(queryMatch[1]);
   const pathMatch = /\/reset-password\/([^/?#]+)/.exec(url);
   return pathMatch?.[1] ? decodeURIComponent(pathMatch[1]) : null;
+}
+
+export function captureE2eEmailVerification(input: {
+  readonly email: string;
+  readonly token: string;
+}): void {
+  if (!demoEmailVerificationEnabled()) return;
+  mkdirSync(CAPTURE_DIR, { recursive: true });
+  writeFileSync(
+    EMAIL_VERIFY_CAPTURE_PATH,
+    JSON.stringify(
+      {
+        email: input.email.trim().toLowerCase(),
+        token: input.token,
+        capturedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+}
+
+export function readE2eEmailVerification(input: {
+  readonly email: string;
+  readonly code: string;
+}): { readonly token: string; readonly capturedAt: string } | null {
+  if (
+    !demoEmailVerificationEnabled() ||
+    !existsSync(EMAIL_VERIFY_CAPTURE_PATH)
+  ) {
+    return null;
+  }
+  const expected =
+    process.env.PEARL_E2E_EMAIL_VERIFY_CODE?.trim() ||
+    DEFAULT_E2E_EMAIL_VERIFY_CODE;
+  if (!safeEqual(input.code.trim(), expected)) return null;
+  try {
+    const raw = JSON.parse(
+      readFileSync(EMAIL_VERIFY_CAPTURE_PATH, "utf8"),
+    ) as {
+      email?: string;
+      token?: string;
+      capturedAt?: string;
+    };
+    if (
+      raw.email?.trim().toLowerCase() !== input.email.trim().toLowerCase() ||
+      !raw.token
+    ) {
+      return null;
+    }
+    return { token: raw.token, capturedAt: raw.capturedAt ?? "" };
+  } catch {
+    return null;
+  }
 }
 
 /** Insert a usage event that exhausts the friend-trial soft cap. */

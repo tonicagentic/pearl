@@ -10,7 +10,7 @@
 
 | # | Epic | Web | Mobile | Agent Tools | Status |
 |---|---|---|---|---|---|
-| E1 | Auth, Onboarding & Billing | `app/sign-in`, `/billing`, `/pricing`, `/reset-password`, first-run gate | `mobile/app/sign-in/`, `settings/billing`, `FirstRunCard` | Spend ledger, trial & cap guards | `[x]` Core + 3-step first-run onboarding |
+| E1 | Auth, Onboarding & Billing | `app/sign-in`, `/billing`, `/pricing`, `/reset-password`, first-run gate | `mobile/app/sign-in/`, `/onboarding`, `settings/billing` | Spend ledger, trial & cap guards | `[x]` Core + activation-led onboarding |
 | E2 | Core Chat, Streaming, Voice & Ephemeral Mode | `app/page.tsx`, `/chat/[id]` | `mobile/app/(drawer)/(home)/`, `/chat` | `eve` runtime, `/api/chat/quick`, `/api/live/token`, `/api/speech` | `[x]` Implemented |
 | E3 | Human-in-the-Loop Approvals, Activity & Trust | `/settings/activity`, `/profile`, `/api/account/export` | `settings/activity`, `settings/account` | `confirm_step`, `ask_question`, execution ledger | `[x]` Implemented |
 | E4 | Goals, Tasks (Open Loops) & Reminders | `/goals`, `/tasks`, `/api/reminders/due` | `(drawer)/goals/`, `(drawer)/tasks/` | `create_goal`, `update_goal`, `list_goals`, `create_issue`, `resolve_issue`, `list_issues`, `add_update` | `[x]` Implemented |
@@ -18,7 +18,7 @@
 | E6 | Library, File Canvas & Encrypted Wiki | `/library`, `/library/notes/[id]`, `/library/files`, `/wiki`, `/wiki/[pageId]` | `(drawer)/library/`, `(drawer)/notes/`, `(drawer)/wiki/` | `write_file`, `edit_file`, `list_wiki_pages`, `read_wiki_page`, `write_wiki_page`, `search_wiki`, `delete_wiki_page` | `[x]` Implemented |
 | E7 | Unified Global Search | `Cmd+K` (`GlobalSearchDialog`) | `mobile/app/chat-search.tsx` | `GET /api/search` (7 surfaces) | `[x]` Implemented |
 | E8 | Specialists, Custom Agents & Automations | `/agents`, `/agents/specialists/[slug]`, `/agents/directory/[slug]`, `/automations`, `/settings/agents` | `(drawer)/agents/`, `(drawer)/agent-directory/`, `(drawer)/automations/`, `settings/connected-agents` | 6 specialists + `create/update/delete/set_enabled_pearl_automation` + `send_notification` | `[x]` Implemented |
-| E9 | Memory, Identity, Capabilities & Skills | `/profile`, `/settings/identity`, `/settings/capabilities`, `/settings/skills` (Specialties) | `settings/memory`, `settings/identity`, `settings/capabilities`, `settings/skills` | `add_agent_memory`, `remove_agent_memory`, `get_profile`, `save_capability`, `list_capabilities`, `archive_capability`, `list_skills`, `get_skill`, `save_user_skill`, `schemas` | `[x]` Implemented incl. auto-learned Specialties |
+| E9 | Memory, Identity, Capabilities & Instructions | `/profile`, `/settings/identity`, `/settings/capabilities`, `/wiki` | `settings/memory`, `settings/identity`, `settings/capabilities`, `(drawer)/wiki` | `add_agent_memory`, `remove_agent_memory`, `get_profile`, `save_capability`, `list_capabilities`, `archive_capability`, Wiki tools, `schemas` | `[x]` Reusable instructions live in Wiki |
 | E10 | Computer Use, Live Browser & Workbench | Computer panel, `/settings/computer`, `/repos`, `/api/workbench/*`, `/api/browser/site-sessions` | `mobile/app/browser.tsx`, `mobile/app/workbench/`, `settings/computer-use` | `browser` (+ site hydrate), `list_saved_browser_sites`, `desktop`, Coder tools | `[x]` Encrypted browser site sessions + Save login UI |
 | E11 | Pearl Finances (Money, Life Admin & Tax) | `/finances/*`, `/settings/money/*` | `(drawer)/finances/*`, `settings/money/*` | `list_finance_accounts`, `search_finance_transactions`, `get_spend_summary` | `[~]` Web complete; mobile covers core banking/spend/bills/lifestyle/tax profile |
 | E12 | Connections & Integrations | `/settings/connections/*` | `settings/plugins/`, `settings/email`, `settings/calendar` | Gmail, Calendar, Drive, GitHub, Vercel, Expo, Neon, Better Stack, Plaid, Slack, Outlook | `[x]` Catalog + tools for Slack/Outlook (Connect grant when connector env set) |
@@ -37,10 +37,10 @@
 - **`[x]` Subscription, Trial Cap & Usage Billing**
   - Web: `app/billing/page.tsx`, `app/billing/success/page.tsx`, `app/pricing/page.tsx`, `/api/billing/*`, `/api/usage`
   - Mobile: `mobile/components/settings/billing-screen.tsx` (Apple StoreKit IAP + spend caps), `usage-screen.tsx`, `billing-gate-screen.tsx`
-- **`[x]` Calm 3-Step First-Run Onboarding**
+- **`[x]` Activation-Led First-Run Onboarding**
   - Web: `components/onboarding/first-run-flow.tsx` + `FirstRunGate` in chat shell
-  - Mobile: `mobile/components/home/first-run-card.tsx`
-  - Capture basic context/preferences → optional 1-tap connect everyday services → pick or type a first request (dismissible forever).
+  - Mobile: `mobile/app/onboarding.tsx` + `mobile/components/onboarding/onboarding-screen.tsx`
+  - Choose or skip focus areas → rank shared starter prompts → prefill an editable first request without auto-sending. Versioned state is persisted server-side across devices.
 
 ---
 
@@ -111,7 +111,7 @@
   - Mobile: `mobile/components/chat/file-canvas.tsx`
 - **`[x]` User-Encrypted Wiki with Revisions, Trash & Export**
   - Web: `app/(chat)/wiki/page.tsx`, `app/(chat)/wiki/[pageId]/page.tsx`, `/api/wiki/*` (search, revisions, restore, move, trash, ZIP export)
-  - Mobile: `(drawer)/wiki/index.tsx`, `(drawer)/wiki/[id].tsx` (autosave, revision history + restore, native Share)
+  - Mobile: `(drawer)/wiki/index.tsx`, `(drawer)/wiki/[id].tsx` (autosave, revision history + restore, native Share, reusable Pearl instructions)
   - Agent tools: `list_wiki_pages`, `read_wiki_page`, `write_wiki_page`, `search_wiki`, `delete_wiki_page`
 
 ---
@@ -137,7 +137,7 @@
 
 ---
 
-### E9. Memory, Identity, Capabilities & Skills
+### E9. Memory, Identity, Capabilities & Instructions
 - **`[x]` Long-Term File Memory**
   - Web: `/profile` · Mobile: `settings/memory` (TanStack Query cached)
   - Agent tools: `add_agent_memory`, `remove_agent_memory`
@@ -147,9 +147,10 @@
 - **`[x]` Capabilities (Marketable Skills / Products / Services)**
   - Web: `/settings/capabilities` · Mobile: `settings/capabilities` (TanStack Query cached)
   - Agent tools: `save_capability`, `list_capabilities`, `archive_capability`
-- **`[x]` User Skills / Specialties**
-  - Web: `/settings/skills` (Specialties copy) · Mobile: `settings/skills`
-  - Agent tools: `list_skills`, `get_skill`, `save_user_skill` (auto-learned workflows behind confirmation)
+- **`[x]` Reusable Instructions**
+  - Web and Mobile: Wiki instruction pages; legacy `/settings/skills` links redirect to Wiki.
+  - Existing custom skills are copied into encrypted Wiki instruction pages while legacy runtime rows remain compatible.
+  - New workflows are saved with `write_wiki_page`; consumer-facing registry importing is not exposed.
 
 ---
 

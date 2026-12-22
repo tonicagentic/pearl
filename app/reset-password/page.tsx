@@ -7,6 +7,10 @@ import { Suspense, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
+import {
+  passwordValidationMessage,
+  validatePassword,
+} from "@/lib/auth/password-policy";
 
 export default function ResetPasswordPage() {
   return (
@@ -35,18 +39,16 @@ function ResetPasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const passwordPolicy = validatePassword(password, confirmPassword);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token || pending) {
       return;
     }
-    if (password.length < 8) {
-      setError("Use at least 8 characters for your password.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords don’t match.");
+    const validationError = passwordValidationMessage(password, confirmPassword);
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
@@ -107,7 +109,7 @@ function ResetPasswordForm() {
       <div className="space-y-1 pb-1">
         <h1 className="text-xl font-semibold tracking-tight">Choose a new password</h1>
         <p className="text-sm text-muted-foreground">
-          Use at least 8 characters.
+          Use 8–128 characters.
         </p>
       </div>
       <Input
@@ -129,6 +131,10 @@ function ResetPasswordForm() {
         type="password"
         value={confirmPassword}
       />
+      <div className="min-h-10 space-y-1 text-xs text-muted-foreground" aria-live="polite">
+        <p>{passwordPolicy.longEnough && passwordPolicy.shortEnough ? "✓" : "○"} 8–128 characters</p>
+        <p>{confirmPassword.length > 0 && passwordPolicy.matches ? "✓" : "○"} Passwords match</p>
+      </div>
       {error ? (
         <p aria-live="polite" className="text-sm text-destructive" role="alert">
           {error}

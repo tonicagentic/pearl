@@ -366,10 +366,10 @@ export const BUILTIN_PLUGINS: readonly BuiltinPluginEntry[] = [
   {
     id: "coder",
     kind: "builtin",
-    label: "Coder",
-    detail: "Build, PR, deploy, and EAS builds",
+    label: "Cloud Coding",
+    detail: "Build apps, open PRs, and deploy",
     description:
-      "A specialized coding agent that can work in a sandbox, open PRs, deploy to Vercel, and kick off Expo/EAS builds on your connected Expo account. Pearl delegates here when you ask to build or ship software.",
+      "Pearl can use a cloud computer to build websites and apps, open GitHub pull requests, deploy to production, and kick off Expo/EAS builds on your connected Expo account.",
   },
   {
     id: "projects",

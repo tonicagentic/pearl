@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   PlusIcon,
+  SparklesIcon,
   Trash2Icon } from "@/components/ui/icons";
 import { useMemo, useState } from "react";
 
@@ -87,7 +88,11 @@ function TreeRow({
           onClick={() => onSelect(node.id)}
           type="button"
         >
- <FileTextIcon className="size-3.5 shrink-0 opacity-70" />
+ {node.pageKind === "instruction" ? (
+   <SparklesIcon className="size-3.5 shrink-0 opacity-70" />
+ ) : (
+   <FileTextIcon className="size-3.5 shrink-0 opacity-70" />
+ )}
  <span className="truncate">{node.title}</span>
         </button>
         <button

@@ -52,6 +52,7 @@ export async function POST(request: Request) {
     readonly title?: string;
     readonly markdown?: string;
     readonly parentId?: string | null;
+    readonly pageKind?: "page" | "instruction";
   };
 
   try {
@@ -60,6 +61,8 @@ export async function POST(request: Request) {
       title: typeof body.title === "string" ? body.title : undefined,
       markdown: typeof body.markdown === "string" ? body.markdown : undefined,
       parentId: body.parentId === undefined ? null : body.parentId,
+      pageKind:
+        body.pageKind === "instruction" ? "instruction" : "page",
       actor: "user",
     });
     return NextResponse.json({ page });

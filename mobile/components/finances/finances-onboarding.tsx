@@ -20,11 +20,9 @@ type OnboardingStep = "intro" | "connect" | "chart";
 export function FinancesOnboarding({
   onComplete,
   onStart,
-  onTaxes,
 }: {
   readonly onComplete: () => void;
   readonly onStart: () => void;
-  readonly onTaxes: () => void;
 }) {
   const [step, setStep] = useState<OnboardingStep>("intro");
 
@@ -272,7 +270,6 @@ export function FinancesOnboarding({
             Connect accounts
           </Text>
         </Pressable>
-        <Button variant="secondary" label="Open taxes without linking" onPress={onTaxes} />
       </View>
     );
   }

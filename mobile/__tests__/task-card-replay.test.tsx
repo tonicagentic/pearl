@@ -70,7 +70,6 @@ jest.mock("@/components/assistant-ui/elements/typing-indicator", () => ({}));
 jest.mock("@/components/assistant-ui/elements/coder-receipt", () => ({}));
 jest.mock("@/components/assistant-ui/elements/deploy-watch-card", () => ({}));
 jest.mock("@/components/json-render/chat-json-render", () => ({}));
-jest.mock("@/components/home/home-walkthrough", () => ({}));
 jest.mock("@/components/ui/liquid-glass", () => ({}));
 jest.mock("@/src/keyboard-controller", () => ({}));
 jest.mock("@/src/keyboard-motion", () => ({}));

@@ -11,7 +11,7 @@ tags:
     env:
       EMAIL: ${E2E_DELETE_EMAIL}
       PASSWORD: ${E2E_DELETE_PASSWORD}
-- runFlow: ../subflows/dismiss-walkthrough.yaml
+- runFlow: ../subflows/dismiss-onboarding.yaml
 - runFlow: ../subflows/open-settings.yaml
 - runFlow:
     when:
@@ -44,5 +44,5 @@ tags:
     env:
       EMAIL: ${E2E_DELETE_EMAIL}
       PASSWORD: ${E2E_DELETE_PASSWORD}
-- runFlow: ../subflows/dismiss-walkthrough.yaml
+- runFlow: ../subflows/dismiss-onboarding.yaml
 - assertVisible: 'Open menu|Today|Message'

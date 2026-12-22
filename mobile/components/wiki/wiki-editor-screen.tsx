@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { router, useNavigation } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { EllipsisIcon, HistoryIcon } from "@/components/ui/icons";
+import { EllipsisIcon, HistoryIcon, SparklesIcon } from "@/components/ui/icons";
 import Animated, {
   runOnJS,
   useAnimatedStyle,
@@ -43,6 +43,7 @@ import {
   useKeyboardHandler,
 } from "@/src/keyboard-controller";
 import { useNetworkStatus } from "@/src/network-status";
+import { useActiveChat } from "@/src/chat-context";
 import {
   isTempId,
   useOfflineSyncStatus,
@@ -59,6 +60,7 @@ import {
   type WikiPageDto,
   type WikiPageMetaDto,
 } from "@/src/wiki-client";
+import { startWikiInstructionChat } from "@/src/start-wiki-instruction-chat";
 
 const SAVE_DEBOUNCE_MS = 1500;
 const ACCESSORY_BAR_HEIGHT = 48;
@@ -73,6 +75,7 @@ export function WikiEditorScreen({
 }) {
   const navigation = useNavigation();
   const queryClient = useQueryClient();
+  const { startNewChatWithMessage } = useActiveChat();
   const { offline } = useNetworkStatus();
   const { enqueueMutation } = useOfflineSyncStatus();
   const pageId = useWorkspaceId(routeId);
@@ -364,6 +367,21 @@ export function WikiEditorScreen({
     void Share.share({ message, title: shareTitle }).catch(() => {});
   }, []);
 
+  const useWithPearl = useCallback((): void => {
+    void flushPendingSave().then((saved) => {
+      if (!saved) return;
+      startWikiInstructionChat({
+        pageId,
+        title: titleRef.current,
+        startNewChatWithMessage,
+      });
+    });
+  }, [
+    flushPendingSave,
+    pageId,
+    startNewChatWithMessage,
+  ]);
+
   const chooseParent = (parentId: string | null) => {
     setMoving(false);
     void movePage(queryClient, pageId, parentId).catch((cause) => {
@@ -373,11 +391,25 @@ export function WikiEditorScreen({
 
   const headerActions = useMemo(
     () => [
+      ...(page?.pageKind === "instruction"
+        ? [
+            {
+              label: "Use with Pearl",
+              systemImage: "sparkles" as const,
+              icon: SparklesIcon,
+              onPress: useWithPearl,
+            },
+          ]
+        : []),
       {
         label: "History",
         systemImage: "clock.arrow.circlepath" as const,
         icon: HistoryIcon,
-        onPress: () => void flushPendingSave().then((ok) => { if (ok) setHistoryOpen(true); }),
+        onPress: (): void => {
+          void flushPendingSave().then((ok) => {
+            if (ok) setHistoryOpen(true);
+          });
+        },
       },
       {
         type: "menu" as const,
@@ -405,7 +437,7 @@ export function WikiEditorScreen({
         ],
       },
     ],
-    [confirmDelete, flushPendingSave, sharePage],
+    [confirmDelete, flushPendingSave, page?.pageKind, sharePage, useWithPearl],
   );
 
   const statusLabel = error
@@ -505,6 +537,13 @@ export function WikiEditorScreen({
               />
 
               <View className="mt-1 mb-2 flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
+                {loadedPage.pageKind === "instruction" ? (
+                  <View className="rounded-full bg-primary/10 px-2 py-0.5">
+                    <Text variant="caption" tone="primary" weight="medium">
+                      Pearl instruction
+                    </Text>
+                  </View>
+                ) : null}
                 {statusLabel ? (
                   <Text
                     variant="caption"
@@ -532,7 +571,11 @@ export function WikiEditorScreen({
               onChangeMarkdown={onChangeMarkdown}
               onChangeState={setStyleState}
               onFocus={() => setBodyFocused(true)}
-              placeholder="Write documentation…"
+              placeholder={
+                loadedPage.pageKind === "instruction"
+                  ? "Write instructions for Pearl…"
+                  : "Write documentation…"
+              }
               variant="document"
             />
 

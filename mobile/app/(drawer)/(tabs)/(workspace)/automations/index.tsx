@@ -4,7 +4,7 @@ import { RequireSignedIn } from "@/src/require-signed-in";
 export default function AutomationsRoute() {
   return (
     <RequireSignedIn>
-      <AutomationsScreen />
+      <AutomationsScreen leading="back" />
     </RequireSignedIn>
   );
 }

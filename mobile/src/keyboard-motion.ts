@@ -7,18 +7,22 @@ import {
   type SharedValue,
 } from "react-native-reanimated";
 
-import { KeyboardController, useKeyboardHandler } from "@/src/keyboard-controller";
+import {
+  KeyboardController,
+  useKeyboardHandler,
+} from "@/src/keyboard-controller";
 
-/** Both the tab row and its separate scrim follow actual keyboard travel. */
+/** Drive the custom tab row from actual keyboard travel. */
 export function useTabKeyboardProgress() {
   const ios = Platform.OS === "ios";
   const visible = KeyboardController.isVisible();
   const progress = useSharedValue(visible ? 1 : 0);
-  const span = useSharedValue(ios && visible ? KeyboardController.state().height : 0);
+  const span = useSharedValue(
+    ios && visible ? KeyboardController.state().height : 0,
+  );
 
   const move = (event: { height: number }) => {
     "worklet";
-    // Preserve Android's existing fixed range.
     const range = ios ? Math.max(1, span.value) : 280;
     progress.value = Math.min(1, Math.max(0, event.height) / range);
   };
@@ -32,11 +36,10 @@ export function useTabKeyboardProgress() {
           progress.value = 1;
           return;
         }
-        // iOS reports a destination, never a visible frame. A resize of an
-        // open keyboard should keep the bar hidden throughout the change.
-        span.value = progress.value === 1 && span.value > 0
-          ? Math.min(span.value, event.height)
-          : event.height;
+        span.value =
+          progress.value === 1 && span.value > 0
+            ? Math.min(span.value, event.height)
+            : event.height;
       },
       onMove: move,
       onInteractive: move,

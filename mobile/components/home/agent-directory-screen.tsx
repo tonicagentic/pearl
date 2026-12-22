@@ -12,7 +12,7 @@ export function AgentDirectoryScreen() {
     typeof params.projectId === "string" ? params.projectId : null;
 
   return (
-    <ScreenChrome title="Templates" leading="drawer" wrapBody={false}>
+    <ScreenChrome title="Templates" leading="back" wrapBody={false}>
       <ScrollView
         className="flex-1 bg-background"
         contentContainerClassName="px-4 pb-10 pt-2"

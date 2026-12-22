@@ -25,7 +25,6 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   WalletIcon,
-  WrenchIcon,
 } from "@/components/ui/icons";
 
 import { SearchDock } from "@/components/search/search-dock";
@@ -44,7 +43,7 @@ import { fetchAppleSyncStatus } from "@/src/apple-sync";
 import { useAuth } from "@/src/auth";
 import { queuedActions } from "@/src/offline/actions";
 import { fetchBillingStatus } from "@/src/billing-client";
-import { capabilities, skills } from "@/src/offline/settings";
+import { capabilities } from "@/src/offline/settings";
 import { getConnectionGrants } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
 import {
@@ -111,11 +110,6 @@ export function SettingsScreen() {
   const [pushPending, setPushPending] = useState(false);
   const dataExport = useAccountDataExport();
 
-  const skillsQuery = useQuery({
-    queryKey: queryKeys.skills,
-    queryFn: skills.read,
-    staleTime: DOMAIN_LIST_STALE_MS,
-  });
   const capabilitiesQuery = useQuery({
     queryKey: queryKeys.capabilities,
     queryFn: capabilities.read,
@@ -174,9 +168,6 @@ export function SettingsScreen() {
     }, []),
   );
 
-  const skillsDetail = skillsQuery.data
-    ? skillCountLabel(skillsQuery.data.skills.length)
-    : "Instructions";
   const capabilitiesDetail = capabilitiesQuery.data
     ? capabilitiesQuery.data.length === 0
       ? "What you can sell"
@@ -374,12 +365,6 @@ export function SettingsScreen() {
       "product",
       "service",
     );
-  const showSkills = search.matches(
-    "Skills",
-    "Instructions",
-    "Workflows",
-    skillsDetail,
-  );
   const showUsage = search.matches(
     "Usage",
     "Daily",
@@ -435,7 +420,7 @@ export function SettingsScreen() {
   const showUsageSubscriptionSection = showUsage || showSubscription;
   const showPreferencesSection = showAppearance || showNotifications;
   const showPersonalizationAgentSection =
-    showSkills || showModels || showCapabilities;
+    showModels || showCapabilities;
   const showConnectedMoneySection = showConnections || showCoder || showFinances;
   const showSecurityActivitySection = showActivity || showSignOut;
 
@@ -523,17 +508,6 @@ export function SettingsScreen() {
 
         {showPersonalizationAgentSection ? (
           <Section title="Personalization & agent">
-            {showSkills ? (
-              <SettingsRow
-                icon={
-                  <Icon as={WrenchIcon} className="size-5 text-foreground" />
-                }
-                label="Skills"
-                detail={skillsDetail}
-                onPress={() => router.push("/settings/skills")}
-                showSeparator={showModels || showCapabilities}
-              />
-            ) : null}
             {showModels ? (
               <SettingsRow
                 icon={
@@ -807,12 +781,6 @@ function AppearanceInlineRow({
       ) : null}
     </View>
   );
-}
-
-function skillCountLabel(count: number): string {
-  if (count === 0) return "None yet";
-  if (count === 1) return "1 skill";
-  return `${count} skills`;
 }
 
 function formatBytes(bytes: number): string {

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { after } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { passwordValidationMessage } from "@/lib/auth/password-policy";
 import { getConfiguredSocialProviders } from "@/lib/auth-social";
 import { db } from "@/lib/db/client";
 import { account } from "@/lib/db/schema";
@@ -102,9 +103,10 @@ export async function POST(request: Request) {
   if (op === "set-password") {
     const newPassword =
       typeof body.newPassword === "string" ? body.newPassword : "";
-    if (newPassword.length < 8) {
+    const validationError = passwordValidationMessage(newPassword);
+    if (validationError) {
       return NextResponse.json(
-        { error: "Use at least 8 characters for your password." },
+        { error: validationError },
         { status: 400, headers: PRIVATE },
       );
     }

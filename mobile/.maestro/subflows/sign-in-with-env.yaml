@@ -30,5 +30,5 @@ appId: com.tonicagentic.pearl
       - inputText: ${E2E_PASSWORD}
       - tapOn: "Continue"
 - extendedWaitUntil:
-    visible: 'Skip|Open menu|Ask Pearl|Today|Skip walkthrough'
+    visible: 'What would you like help with?|Open menu|Ask Pearl|Today'
     timeout: 60000

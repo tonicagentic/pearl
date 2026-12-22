@@ -63,6 +63,7 @@ import { usePearlScreenBackground } from "@/src/navigation-theme";
 import { tabOwnedHref } from "@/src/tab-owned-href";
 import {
   HOME_TAB_BAR_ROW,
+  homeTabBarHeight,
   isEditorPath,
   isTabBarHiddenForPath,
 } from "@/components/home/home-tab-bar-layout";
@@ -70,6 +71,7 @@ import {
 export {
   HOME_TAB_BAR_COMPOSER_GAP,
   HOME_TAB_BAR_ROW,
+  homeTabBarHeight,
   isEditorPath,
   isTabBarHiddenForPath,
   tabBarInsetForPath,
@@ -105,10 +107,6 @@ const TOOLTIP_SPRING = {
   mass: 0.7,
   overshootClamping: true,
 } as const;
-
-export function homeTabBarHeight(bottomInset: number): number {
-  return HOME_TAB_BAR_ROW + homeTabBarBottomPadding(bottomInset);
-}
 
 export type TabSelectSource = "tap" | "scrub";
 
@@ -181,8 +179,7 @@ function HomeTabBarScrim({
   const motion = useMotion();
   const frostBlur = usePearlFrostBlur();
   const onChatComposer = composerCoversTabBar(pathname, page);
-  const paddingBottom = homeTabBarBottomPadding(insets.bottom);
-  const solidHeight = HOME_TAB_BAR_ROW + paddingBottom;
+  const solidHeight = homeTabBarHeight(insets.bottom);
   const height = HOME_TAB_BAR_FADE + solidHeight;
 
   const { style } = useTabVisibility(

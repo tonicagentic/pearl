@@ -40,6 +40,7 @@ type NavLink = {
 const RESOURCE_LINKS: readonly NavLink[] = [
   { href: "/#faq", label: "FAQ" },
   { href: "/changelog", label: "Changelog" },
+  { href: "/brand", label: "Brand" },
   { href: "/about", label: "About" },
   { href: GITHUB_URL, label: "GitHub", external: true },
 ];

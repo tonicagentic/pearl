@@ -4,7 +4,7 @@ import { authedVoid, HttpError } from "../http";
 import { queryKeys as keys } from "../query-client";
 import {
   createWikiPage, deleteWikiPage, fetchWikiPage, restoreWikiPageFromTrash, restoreWikiRevision,
-  type WikiPageDto, type WikiPageMetaDto, type WikiRevisionDto,
+  type WikiPageDto, type WikiPageKind, type WikiPageMetaDto, type WikiRevisionDto,
 } from "../wiki-client";
 import { enqueueAction, hasPendingCore, registerAction } from "./actions";
 import { currentStore, hasStore, transaction } from "./store";
@@ -17,26 +17,32 @@ export function cacheWikiPage(client: QueryClient, page: WikiPageDto) {
     (rows) => reconcile(rows ?? [], page.id, meta));
 }
 
-registerAction<{ id: string; parentId: string | null }>("wiki:create", async ({ id, parentId }, mutationId) => {
-  const page = await createWikiPage({ parentId, title: "Untitled", markdown: "", mutationId });
+registerAction<{ id: string; parentId: string | null; pageKind?: WikiPageKind; title?: string }>("wiki:create", async ({ id, parentId, pageKind, title }, mutationId) => {
+  const page = await createWikiPage({ parentId, pageKind: pageKind ?? "page", title: title ?? "Untitled", markdown: "", mutationId });
   return { tempId: id, serverId: page.id };
 });
 
-export async function newPage(client: QueryClient, parentId: string | null) {
+export async function newPage(
+  client: QueryClient,
+  parentId: string | null,
+  pageKind: WikiPageKind = "page",
+  title = "Untitled",
+) {
   if (!hasStore()) {
-    const page = await createWikiPage({ parentId });
+    const page = await createWikiPage({ parentId, pageKind, title });
     cacheWikiPage(client, page);
     return page;
   }
   const now = new Date().toISOString();
   const pages = client.getQueryData<WikiPageMetaDto[]>(keys.wiki) ?? [];
   const page: WikiPageDto = {
-    id: createTempId(), parentId, title: "Untitled", markdown: "", version: 1,
+    id: createTempId(), parentId, title, markdown: "", version: 1,
+    pageKind,
     sortIndex: pages.filter((p) => p.parentId === parentId).length,
     deletedAt: null, createdAt: now, updatedAt: now,
   };
   transaction(() => {
-    enqueueAction("wiki:create", "wiki-tree", { id: page.id, parentId });
+    enqueueAction("wiki:create", "wiki-tree", { id: page.id, parentId, pageKind, title });
     cacheWikiPage(client, page);
   });
   return page;

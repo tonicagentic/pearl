@@ -62,6 +62,8 @@
 
   "exclude": [
     "**/__tests__/**",
+    "android/build",
+    "ios/build",
     "jest.setup.ts",
     "node_modules"
   ]

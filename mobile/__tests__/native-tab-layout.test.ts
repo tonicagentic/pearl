@@ -1,3 +1,4 @@
+import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
 import {
   BOTTOM_CHROME_FADE,
   NATIVE_TAB_BAR_CLEARANCE,
@@ -7,6 +8,11 @@ import {
 } from "@/components/navigation/native-tab-layout";
 
 describe("route-backed custom tab layout", () => {
+  it("reserves the tab row and indicator padding once for workspace hubs", () => {
+    expect(homeTabBarHeight(0)).toBe(48 + 8);
+    expect(homeTabBarHeight(34)).toBe(48 + 28);
+  });
+
   it("keeps floating controls above the custom tabs and safe area", () => {
     expect(nativeTabFloatingBottom(0, "ios")).toBe(
       8 + NATIVE_TAB_BAR_CLEARANCE,

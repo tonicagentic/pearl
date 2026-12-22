@@ -47,7 +47,11 @@ import {
   requestGoogleIdToken,
 } from "./social-auth";
 
-export type SignInState = "idle" | "signing-in" | "error";
+export type SignInState =
+  | "idle"
+  | "signing-in"
+  | "awaiting-verification"
+  | "error";
 
 /** Window-relative frame of the auth CTA used to morph into the composer. */
 export type AuthCtaFrame = {
@@ -96,6 +100,7 @@ type AuthContextValue = {
   readonly authHandOff: AuthHandOff | null;
   readonly signInState: SignInState;
   readonly signInError: string | null;
+  readonly pendingVerificationEmail: string | null;
   readonly signIn: (
     email: string,
     password: string,
@@ -106,6 +111,10 @@ type AuthContextValue = {
     password: string,
     handOffFrom?: AuthCtaFrame | null,
   ) => Promise<void>;
+  readonly resendVerificationEmail: (email?: string) => Promise<boolean>;
+  readonly verifyEmailToken: (token: string) => Promise<boolean>;
+  readonly verifyEmailCode: (email: string, code: string) => Promise<boolean>;
+  readonly clearPendingVerification: () => void;
   /** Native Google ID token → better-auth bearer session. */
   readonly signInWithGoogle: (handOffFrom?: AuthCtaFrame | null) => Promise<void>;
   /** Native Apple ID token → better-auth bearer session (iOS). */
@@ -165,6 +174,14 @@ function nameFromAuthUser(user: unknown): string | null {
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }
 
+function emailFromAuthUser(user: unknown): string | null {
+  if (!user || typeof user !== "object") return null;
+  const email = (user as { email?: unknown }).email;
+  return typeof email === "string" && email.trim()
+    ? email.trim().toLowerCase()
+    : null;
+}
+
 function imageFromAuthUser(user: unknown): string | null {
   if (!user || typeof user !== "object") return null;
   const image = (user as { image?: unknown }).image;
@@ -190,6 +207,9 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
   const [authHandOff, setAuthHandOff] = useState<AuthHandOff | null>(null);
   const [signInState, setSignInState] = useState<SignInState>("idle");
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<
+    string | null
+  >(null);
 
   const billingGeneration = useRef(0);
   const refreshBillingGate = useCallback(async (reason?: "denied") => {
@@ -577,8 +597,15 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           result.userId,
         );
       } catch (cause) {
-        setSignInState("error");
         const message = cause instanceof Error ? cause.message : String(cause);
+        const normalized = message.toLowerCase();
+        if (normalized.includes("email") && normalized.includes("verif")) {
+          setPendingVerificationEmail(email.trim().toLowerCase());
+          setSignInState("awaiting-verification");
+          setSignInError(null);
+          return;
+        }
+        setSignInState("error");
         setSignInError(
           message.toLowerCase().includes("abort")
             ? "Can't reach Pearl. Check your connection and try again."
@@ -593,37 +620,26 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     async (
       email: string,
       password: string,
-      handOffFrom?: AuthCtaFrame | null,
+      _handOffFrom?: AuthCtaFrame | null,
     ) => {
       setSignInState("signing-in");
       setSignInError(null);
 
       try {
-        // Prefer a bearer token from sign-up; otherwise sign in immediately.
-        const fromSignUp = await requestToken(
+        await requestToken(
           "sign-up/email",
           email,
           password,
           { requireToken: false },
         );
-        const result = fromSignUp.credential
-          ? fromSignUp
-          : await requestToken("sign-in/email", email, password);
-        if (!result.credential) {
-          throw new Error("Sign-up failed.");
-        }
-        await commitSession(
-          result.credential,
-          email,
-          handOffFrom,
-          result.name,
-          false,
-          result.image,
-          result.userId,
-        );
+        setPendingVerificationEmail(email.trim().toLowerCase());
+        setSignInState("awaiting-verification");
+        captureMobileEvent("email_verification_sent", {
+          source: "sign_up",
+        });
       } catch (cause) {
-        setSignInState("error");
         const message = cause instanceof Error ? cause.message : String(cause);
+        setSignInState("error");
         setSignInError(
           message.toLowerCase().includes("abort")
             ? "Can't reach Pearl. Check your connection and try again."
@@ -631,8 +647,158 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         );
       }
     },
-    [commitSession, requestToken],
+    [requestToken],
   );
+
+  const resendVerificationEmail = useCallback(
+    async (email?: string): Promise<boolean> => {
+      const target = (email ?? pendingVerificationEmail)?.trim().toLowerCase();
+      if (!target) return false;
+      setSignInError(null);
+      try {
+        const response = await fetch(
+          `${AGENT_URL}/api/auth/send-verification-email`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ email: target }),
+            signal: AbortSignal.timeout(45_000),
+          },
+        );
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as {
+            message?: string;
+            error?: { message?: string } | string;
+          } | null;
+          throw new Error(
+            parseAuthErrorBody(body) ?? "Couldn’t resend the verification email.",
+          );
+        }
+        setPendingVerificationEmail(target);
+        setSignInState("awaiting-verification");
+        captureMobileEvent("email_verification_sent", {
+          source: "resend",
+        });
+        return true;
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setSignInError(
+          message.toLowerCase().includes("abort")
+            ? "Can’t reach Pearl. Check your connection and try again."
+            : message,
+        );
+        setSignInState("error");
+        return false;
+      }
+    },
+    [pendingVerificationEmail],
+  );
+
+  const verifyEmailToken = useCallback(
+    async (token: string): Promise<boolean> => {
+      const trimmed = token.trim();
+      if (!trimmed) {
+        setSignInError("This verification link is missing its token.");
+        setSignInState("error");
+        return false;
+      }
+      setSignInState("signing-in");
+      setSignInError(null);
+      try {
+        const response = await fetch(
+          `${AGENT_URL}/api/auth/verify-email?token=${encodeURIComponent(trimmed)}`,
+          {
+            method: "GET",
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(45_000),
+          },
+        );
+        const body = (await response.json().catch(() => null)) as {
+          status?: boolean;
+          message?: string;
+          error?: { message?: string } | string;
+        } | null;
+        const credential = response.headers.get("set-auth-token");
+        if (!response.ok || !credential) {
+          throw new Error(
+            parseAuthErrorBody(body) ??
+              "This verification link is invalid or has expired.",
+          );
+        }
+        const user = await readSessionUser(credential);
+        const email =
+          emailFromAuthUser(user) ?? pendingVerificationEmail ?? "verified-user";
+        setPendingVerificationEmail(null);
+        await commitSession(
+          credential,
+          email,
+          null,
+          nameFromAuthUser(user),
+          false,
+          imageFromAuthUser(user),
+          idFromAuthUser(user),
+        );
+        captureMobileEvent("email_verified", { source: "email_link" });
+        return true;
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setSignInError(
+          message.toLowerCase().includes("abort")
+            ? "Can’t reach Pearl. Check your connection and try again."
+            : message,
+        );
+        setSignInState("error");
+        return false;
+      }
+    },
+    [
+      commitSession,
+      pendingVerificationEmail,
+      readSessionUser,
+    ],
+  );
+
+  const verifyEmailCode = useCallback(
+    async (email: string, code: string): Promise<boolean> => {
+      setSignInState("signing-in");
+      setSignInError(null);
+      try {
+        const response = await fetch(
+          `${AGENT_URL}/api/e2e/email-verification`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              email: email.trim().toLowerCase(),
+              code: code.trim(),
+            }),
+            signal: AbortSignal.timeout(45_000),
+          },
+        );
+        const body = (await response.json().catch(() => null)) as {
+          token?: string;
+          error?: string;
+        } | null;
+        if (!response.ok || !body?.token) {
+          throw new Error(body?.error ?? "Could not verify that demo code.");
+        }
+        return await verifyEmailToken(body.token);
+      } catch (cause) {
+        setSignInError(
+          cause instanceof Error ? cause.message : "Could not verify that demo code.",
+        );
+        setSignInState("error");
+        return false;
+      }
+    },
+    [verifyEmailToken],
+  );
+
+  const clearPendingVerification = useCallback(() => {
+    setPendingVerificationEmail(null);
+    setSignInError(null);
+    setSignInState("idle");
+  }, []);
 
   const signInWithGoogle = useCallback(
     async (handOffFrom?: AuthCtaFrame | null) => {
@@ -872,6 +1038,7 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
     setAuthHandOff(null);
     setSignInState("idle");
     setSignInError(null);
+    setPendingVerificationEmail(null);
     setBillingReady(true);
     setSignedIn(false);
     if (explicit) captureMobileEvent("user_signed_out");
@@ -895,8 +1062,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       authHandOff,
       signInState,
       signInError,
+      pendingVerificationEmail,
       signIn,
       signUp,
+      resendVerificationEmail,
+      verifyEmailToken,
+      verifyEmailCode,
+      clearPendingVerification,
       signInWithGoogle,
       signInWithApple,
       requestPasswordReset,
@@ -924,8 +1096,13 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
       authHandOff,
       signInState,
       signInError,
+      pendingVerificationEmail,
       signIn,
       signUp,
+      resendVerificationEmail,
+      verifyEmailToken,
+      verifyEmailCode,
+      clearPendingVerification,
       signInWithGoogle,
       signInWithApple,
       requestPasswordReset,

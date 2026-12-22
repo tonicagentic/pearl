@@ -12,8 +12,10 @@ import { useCSSVariable } from "uniwind";
 
 import {
   DRAWER_BUTTON_SIZE,
+  DRAWER_TOOLBAR_ICON,
   MorphingDrawerLeadingButton,
 } from "@/components/navigation/drawer-button";
+import { usePearlDrawer } from "@/components/navigation/drawer-context";
 import { useLockDrawerSwipeOnStackBack } from "@/components/navigation/drawer-swipe-sync";
 import { Icon } from "@/components/ui/icon";
 import { StackScreen } from "@/components/ui/stack-screen";
@@ -104,6 +106,22 @@ type ScreenChromeProps = {
   readonly contentPaddingTop?: number;
   readonly children: ReactNode;
 };
+
+// Keep the glass and shadow on the navigation bar. A custom glass view is
+// snapshotted at its hit bounds during a push, clipping its shadow to a square.
+function DrawerToolbar() {
+  const { openDrawer } = usePearlDrawer();
+  return (
+    <Stack.Toolbar placement="left">
+      <Stack.Toolbar.Button
+        icon={DRAWER_TOOLBAR_ICON}
+        iconRenderingMode="template"
+        accessibilityLabel="Open menu"
+        onPress={openDrawer}
+      />
+    </Stack.Toolbar>
+  );
+}
 
 function AndroidHeaderControl({
   label,
@@ -313,12 +331,10 @@ export function ScreenChrome({
                 : undefined,
         }}
       />
-      {IS_IOS && showDrawerLeading ? (
+      {IS_IOS && leading === "drawer" ? <DrawerToolbar /> : null}
+      {IS_IOS && leading === "history" ? (
         <Stack.Toolbar placement="left">
-          {/*
-            hidesSharedBackground avoids the toolbar squircle stretch; the button
-            paints its own LiquidGlassShell disc (see MorphingDrawerLeadingButton).
-          */}
+          {/* Only Home morphs the menu into a close button for suggestions. */}
           <Stack.Toolbar.View hidesSharedBackground>
             {/*
               Custom-view toolbar items sit ~4pt further in than native

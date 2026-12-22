@@ -13,9 +13,9 @@ appId: com.tonicagentic.pearl
           point: "68%,56%"
 - runFlow:
     when:
-      visible: "Skip walkthrough"
+      visible: "What would you like help with?"
     commands:
-      - tapOn: "Skip walkthrough"
+      - tapOn: "Not now"
 - runFlow:
     when:
       visible: "Skip"

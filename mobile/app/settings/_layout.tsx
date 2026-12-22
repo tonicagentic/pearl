@@ -28,7 +28,6 @@ export default function SettingsStackLayout() {
         <Stack.Screen name="appearance" options={{ title: "Appearance" }} />
         <Stack.Screen name="memory" options={{ title: "Memory" }} />
         <Stack.Screen name="capabilities" options={{ title: "Capabilities" }} />
-        <Stack.Screen name="skills" options={{ title: "Skills" }} />
         <Stack.Screen name="plugins/index" options={{ title: "Connections" }} />
         <Stack.Screen name="plugins/[id]" options={{ title: "Connection" }} />
         <Stack.Screen name="email" options={{ title: "Email" }} />

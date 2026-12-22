@@ -21,7 +21,7 @@ export function AgentsScreen() {
   return (
     <ScreenChrome
       title="Agents"
-      leading="drawer"
+      leading="back"
       wrapBody={false}
       actions={ADD_ACTIONS}
     >
