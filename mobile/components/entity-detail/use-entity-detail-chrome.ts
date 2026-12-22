@@ -1,11 +1,23 @@
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
+import { hubListContentBottom } from "@/components/ui/hub-list-padding";
 
 /** Shared bottom inset + update prompt for goal/project detail hubs. */
 export function useEntityDetailChrome<T extends string>(initialTab: T) {
   const [tab, setTab] = useState<T>(initialTab);
+  const insets = useSafeAreaInsets();
 
-  const contentBottom = useMemo(() => 24, []);
+  const contentBottom = useMemo(
+    () =>
+      hubListContentBottom({
+        withFab: false,
+        extra: homeTabBarHeight(insets.bottom),
+      }),
+    [insets.bottom],
+  );
 
   const promptNewUpdate = useCallback(
     (opts: {

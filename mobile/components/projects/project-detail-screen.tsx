@@ -903,7 +903,7 @@ function ProjectDetailScreenInner({
       <ScreenChrome
         title="Project"
         leading={chromeLeading}
-        contentPaddingTop={0}
+        onBack={chromeLeading === "back" ? leaveProject : undefined}
       >
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
@@ -930,7 +930,7 @@ function ProjectDetailScreenInner({
     <ScreenChrome
       title={workspace?.project.name || "Project"}
       leading={chromeLeading}
-      contentPaddingTop={0}
+      onBack={chromeLeading === "back" ? leaveProject : undefined}
       actions={chromeActions}
     >
       <View className="flex-1">

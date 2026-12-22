@@ -418,7 +418,7 @@ function GoalDetailScreenInner({
 
   if (!workspace) {
     return (
-      <ScreenChrome title="Goal" leading="back" contentPaddingTop={0}>
+      <ScreenChrome title="Goal" leading="back" onBack={leaveGoal}>
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
             message={offline ? "Reconnect to load this goal." : error ?? undefined} onBack={leaveGoal} onRetry={reload} />
@@ -431,7 +431,7 @@ function GoalDetailScreenInner({
     <ScreenChrome
       title="Goal"
       leading="back"
-      contentPaddingTop={0}
+      onBack={leaveGoal}
       actions={chromeActions}
     >
       <View style={{ flex: 1, backgroundColor }} className="flex-1">

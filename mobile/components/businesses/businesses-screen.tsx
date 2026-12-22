@@ -1,12 +1,18 @@
 import { useCallback, useState } from "react";
+import { View } from "react-native";
 import { router } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "@/components/ui/icons";
 
+import { HubScrollTopFade } from "@/components/home/hub-scroll-top-fade";
 import { CreateBusinessModal } from "@/components/businesses/create-business-modal";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
 import { BusinessesHubBody } from "@/components/businesses/businesses-hub-body";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import {
+  HUB_NAV_GAP,
+  hubListContentBottom,
+} from "@/components/ui/hub-list-padding";
 import type { BusinessHubListItem } from "@/src/businesses-client";
 import { queryKeys } from "@/src/query-client";
 import {
@@ -48,12 +54,16 @@ export function BusinessesScreenShell({
           },
         ]}
       >
-        <BusinessesHubBody
-          scrollable
-          businessHref={href}
-          contentBottom={hubListContentBottom({ withFab: false })}
-          onCreateBusiness={openCreate}
-        />
+        <View style={{ flex: 1 }}>
+          <BusinessesHubBody
+            scrollable
+            businessHref={href}
+            contentTop={HUB_NAV_GAP}
+            contentBottom={hubListContentBottom({ withFab: false })}
+            onCreateBusiness={openCreate}
+          />
+          <HubScrollTopFade height={BOTTOM_CHROME_FADE} />
+        </View>
       </ScreenChrome>
 
       <CreateBusinessModal

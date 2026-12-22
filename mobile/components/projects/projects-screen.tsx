@@ -5,24 +5,31 @@ import { PlusIcon } from "@/components/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
+import { HubScrollTopFade } from "@/components/home/hub-scroll-top-fade";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
 import { CreateProjectModal } from "@/components/projects/create-project-modal";
 import { ProjectsHubBody } from "@/components/projects/projects-hub-body";
-import { hubListContentBottom } from "@/components/ui/hub-list-padding";
+import {
+  hubContentPaddingTop,
+  hubListContentBottom,
+} from "@/components/ui/hub-list-padding";
 import { isTempId } from "@/src/offline-mutation-queue";
 import type { ProjectDto } from "@/src/projects-client";
 import { queryKeys } from "@/src/query-client";
-import { drawerProjectHref } from "@/src/overview-ui";
+import { overviewProjectHref } from "@/src/overview-ui";
+import { useStableHeaderHeight } from "@/src/use-stable-header-height";
 
 /** Projects screen — chrome + shared hub body. */
 export function ProjectsScreen({
   leading = "drawer",
-  projectHref = drawerProjectHref,
+  projectHref = overviewProjectHref,
 }: {
   readonly leading?: "drawer" | "back";
   readonly projectHref?: (id: string) => string;
 } = {}) {
   const queryClient = useQueryClient();
+  const headerHeight = useStableHeaderHeight();
   const [showForm, setShowForm] = useState(false);
   const backgroundColor = useCSSVariable("--color-background") as
     | string
@@ -48,8 +55,10 @@ export function ProjectsScreen({
           scrollable
           projectHref={projectHref}
           onCreatePress={openComposer}
+          contentTop={hubContentPaddingTop(headerHeight)}
           contentBottom={hubListContentBottom({ withFab: false })}
         />
+        <HubScrollTopFade height={BOTTOM_CHROME_FADE} />
       </View>
 
       <CreateProjectModal

@@ -4,9 +4,15 @@ import { router } from "expo-router";
 import { PlusIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
+import { HubScrollTopFade } from "@/components/home/hub-scroll-top-fade";
 import { CreateGoalModal } from "@/components/goals/create-goal-modal";
 import { GoalsHubBody } from "@/components/goals/goals-hub-body";
 import { ScreenChrome } from "@/components/navigation/screen-chrome";
+import { BOTTOM_CHROME_FADE } from "@/components/navigation/native-tab-layout";
+import {
+  HUB_NAV_GAP,
+  hubListContentBottom,
+} from "@/components/ui/hub-list-padding";
 import { useAuth } from "@/src/auth";
 import { useActiveChat } from "@/src/chat-context";
 import { startGoalChat } from "@/src/start-goal-chat";
@@ -58,8 +64,11 @@ export function GoalsScreen({
       <View style={{ flex: 1, backgroundColor }}>
         <GoalsHubBody
           scrollable
+          contentTop={HUB_NAV_GAP}
+          contentBottom={hubListContentBottom({ withFab: false })}
           onCreateGoal={openCreateGoal}
         />
+        <HubScrollTopFade height={BOTTOM_CHROME_FADE} />
       </View>
       <CreateGoalModal
         open={createOpen}

@@ -25,7 +25,7 @@ import {
   queryKeys,
   showQueryErrorBanner,
 } from "@/src/query-client";
-import { drawerProjectHref } from "@/src/overview-ui";
+import { overviewProjectHref } from "@/src/overview-ui";
 
 type ListRow =
   | { readonly type: "section"; readonly id: string; readonly label: string }
@@ -38,7 +38,7 @@ type ListRow =
  */
 export function ProjectsHubBody({
   scrollable = false,
-  projectHref = drawerProjectHref,
+  projectHref = overviewProjectHref,
   onCreatePress,
   contentBottom,
   contentTop,

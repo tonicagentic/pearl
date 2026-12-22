@@ -14,7 +14,7 @@ export default function GoalDetailRoute() {
 
   return (
     <RequireSignedIn>
-      <GoalDetailScreen goalId={goalId} entryFrom="drawer" />
+      <GoalDetailScreen goalId={goalId} />
     </RequireSignedIn>
   );
 }
