@@ -37,6 +37,10 @@ import {
   subscribeEphemeralMode,
   toggleEphemeralMode,
 } from "@/src/ephemeral-mode";
+import {
+  getComposerExpanded,
+  subscribeComposerExpanded,
+} from "@/src/composer-expanded";
 import { VOICE_MODE_ENABLED } from "@/src/feature-flags";
 import type { ThreadTraceEvent } from "@/src/thread-trace";
 
@@ -136,11 +140,16 @@ export function MailHomeScreen() {
     getEphemeralMode,
     getEphemeralMode,
   );
+  const composerExpanded = useSyncExternalStore(
+    subscribeComposerExpanded,
+    getComposerExpanded,
+    getComposerExpanded,
+  );
   const showVoiceAction =
     VOICE_MODE_ENABLED &&
     !hasVisibleChat &&
     !gate.block;
-  const showTemporaryChatAction = !hasVisibleChat;
+  const showTemporaryChatAction = !hasVisibleChat && composerExpanded;
 
   const openLiveVoice = useCallback(() => {
     if (gate.getBlock()) return;
@@ -180,6 +189,7 @@ export function MailHomeScreen() {
       },
     ];
   }, [
+    composerExpanded,
     ephemeral,
     openLiveVoice,
     openThreadDetails,

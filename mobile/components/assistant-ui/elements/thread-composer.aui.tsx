@@ -51,6 +51,7 @@ import {
 import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
 import { homeChatComposerClosedBottom } from "@/components/home/home-tab-bar-layout";
+import { setComposerExpanded } from "@/src/composer-expanded";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { chatAttachmentKey } from "@/src/pending-attachments";
@@ -335,7 +336,9 @@ const Composer: FC<{
   );
   const applyComposerOpen = useCallback((open: boolean) => {
     setComposerOpen(open);
+    setComposerExpanded(open);
   }, []);
+  useEffect(() => () => setComposerExpanded(false), []);
   useAnimatedReaction(
     () =>
       Platform.OS === "ios"
