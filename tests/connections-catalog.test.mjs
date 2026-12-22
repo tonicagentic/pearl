@@ -29,7 +29,9 @@ import {
   CONNECTION_OPT_IN_ENV,
   connectionConfiguration,
   connectionSubjectForUser,
+  googleWorkspaceConfiguration,
   isConnectionId,
+  legacyConnectionConfiguration,
 } from "../lib/connections/catalog.ts";
 import {
   VAULT_PROVIDER_IDS,
@@ -163,6 +165,36 @@ test("opt-in Google, GitHub, Vercel, and coder connectors need env vars", () => 
     connectionConfiguration("sheets", { SHEETS_CONNECTOR: "sheets/test" })
       .connector,
     "sheets/test",
+  );
+});
+
+test("one Workspace connector backs every non-Cloud Google product", () => {
+  const env = {
+    GOOGLE_WORKSPACE_CONNECTOR: "google/pearl-workspace",
+    GMAIL_CONNECTOR: "google/legacy-gmail",
+  };
+  for (const id of [
+    "gmail",
+    "calendar",
+    "drive",
+    "docs",
+    "slides",
+    "sheets",
+    "google-contacts",
+  ]) {
+    assert.equal(
+      connectionConfiguration(id, env).connector,
+      "google/pearl-workspace",
+    );
+  }
+  assert.equal(connectionConfiguration("google-cloud", env).connector, null);
+  assert.equal(
+    legacyConnectionConfiguration("gmail", env).connector,
+    "google/legacy-gmail",
+  );
+  assert.equal(
+    googleWorkspaceConfiguration(env).connector,
+    "google/pearl-workspace",
   );
 });
 

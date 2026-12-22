@@ -3,7 +3,9 @@ import { test } from "node:test";
 
 import {
   connectionSubjectForMailbox,
+  connectionSubjectForGoogleAccount,
   gmailConnectionSlug,
+  googleWorkspaceSubjectId,
   isLegacyMailboxSubject,
   mailboxSubjectId,
 } from "../lib/mail/subjects.ts";
@@ -25,6 +27,20 @@ test("legacy mailbox subject is the Better Auth user id", () => {
       id: "user_1:gmail:abc",
       issuer: "better-auth",
     },
+  );
+});
+
+test("workspace subjects are stable and account-specific", () => {
+  const subjectId = googleWorkspaceSubjectId("user_1", "account_1");
+  assert.equal(subjectId, "user_1:google:account_1");
+  assert.deepEqual(connectionSubjectForGoogleAccount(subjectId), {
+    type: "user",
+    id: "user_1:google:account_1",
+    issuer: "better-auth",
+  });
+  assert.notEqual(
+    googleWorkspaceSubjectId("user_1", "account_1"),
+    googleWorkspaceSubjectId("user_1", "account_2"),
   );
 });
 

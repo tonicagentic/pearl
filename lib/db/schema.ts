@@ -1761,13 +1761,12 @@ export const libraryQuote = pgTable(
 export type LibraryQuote = typeof libraryQuote.$inferSelect;
 
 /**
- * Gmail mailboxes linked to a Pearl user. Tokens stay in Vercel Connect;
- * this table stores the Connect subject id and a safe display label.
- * The first / legacy mailbox uses subjectId === userId so an existing
- * grant keeps working without reconnecting.
+ * Google accounts linked to a Pearl user. Tokens stay in Vercel Connect.
+ * `subjectId` preserves the old Gmail-only subject during migration, while
+ * `workspaceSubjectId` identifies the unified Workspace grant.
  */
-export const mailAccount = pgTable(
-  "mail_account",
+export const googleAccount = pgTable(
+  "google_account",
   {
     id: text("id")
       .primaryKey()
@@ -1775,23 +1774,33 @@ export const mailAccount = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** Connect user subject id (userId for legacy, `{userId}:gmail:{id}` otherwise). */
+    /** Legacy Gmail Connect subject, retained until the account is unified. */
     subjectId: text("subject_id").notNull(),
+    /** Unified Google Workspace Connect subject. */
+    workspaceSubjectId: text("workspace_subject_id").notNull(),
     emailLabel: text("email_label"),
     nickname: text("nickname"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    index("idx_mail_account_user").on(table.userId),
-    uniqueIndex("idx_mail_account_user_subject").on(
+    index("idx_google_account_user").on(table.userId),
+    uniqueIndex("idx_google_account_user_subject").on(
       table.userId,
       table.subjectId,
+    ),
+    uniqueIndex("idx_google_account_user_workspace_subject").on(
+      table.userId,
+      table.workspaceSubjectId,
     ),
   ],
 );
 
-export type MailAccountRow = typeof mailAccount.$inferSelect;
+export type GoogleAccountRow = typeof googleAccount.$inferSelect;
+/** @deprecated Use googleAccount. Kept while mailbox callers migrate. */
+export const mailAccount = googleAccount;
+/** @deprecated Use GoogleAccountRow. */
+export type MailAccountRow = GoogleAccountRow;
 
 export const MAIL_RULE_ACTIONS = [
   "archive",

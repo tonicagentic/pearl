@@ -4,14 +4,23 @@ import {
 } from "@vercel/connect";
 import { NextResponse } from "next/server";
 
-import { connectionConfiguration } from "@/lib/connections/catalog";
-import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
+import {
+  googleWorkspaceConfiguration,
+  legacyConnectionConfiguration,
+} from "@/lib/connections/catalog";
+import {
+  connectionTokenParams,
+  googleWorkspaceTokenParams,
+} from "@/lib/connections/oauth-scopes";
 import {
   deleteMailAccount,
   getMailAccountForUser,
-  listMailboxSummaries,
 } from "@/lib/mail/accounts";
-import { connectionSubjectForMailbox } from "@/lib/mail/subjects";
+import { listGoogleAccountSummaries } from "@/lib/google/accounts";
+import {
+  connectionSubjectForGoogleAccount,
+  connectionSubjectForMailbox,
+} from "@/lib/mail/subjects";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -61,15 +70,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const config = connectionConfiguration("gmail");
-  if (!config.connector) {
+  const workspace = googleWorkspaceConfiguration();
+  const legacy = legacyConnectionConfiguration("gmail");
+  if (!workspace.connector && !legacy.connector) {
     return NextResponse.json(
-      { error: config.reason },
+      { error: workspace.reason },
       { status: 409, headers: PRIVATE },
     );
   }
-
-  const subject = connectionSubjectForMailbox(viewer.id, mailbox.subjectId);
 
   try {
     await enforceRateLimit({
@@ -78,18 +86,49 @@ export async function POST(request: Request) {
       limit: 12,
       windowSeconds: 300,
     });
-    const tokenParams = {
-      subject,
-      ...connectionTokenParams("gmail"),
-    };
-    try {
-      await revokeToken(config.connector, { subject });
-    } catch {
-      // Grant may already be gone; still drop the row.
+    if (workspace.connector) {
+      const subject = connectionSubjectForGoogleAccount(
+        mailbox.workspaceSubjectId,
+      );
+      try {
+        await revokeToken(workspace.connector, { subject });
+      } catch {
+        // Grant may already be gone; still drop the row.
+      }
+      deleteTokenCacheEntry(workspace.connector, {
+        subject,
+        ...googleWorkspaceTokenParams(),
+      });
     }
-    deleteTokenCacheEntry(config.connector, tokenParams);
+    if (legacy.connector) {
+      const subject = connectionSubjectForMailbox(
+        viewer.id,
+        mailbox.subjectId,
+      );
+      try {
+        await revokeToken(legacy.connector, { subject });
+      } catch {
+        // Best-effort cleanup of a pre-unification Gmail grant.
+      }
+      deleteTokenCacheEntry(legacy.connector, {
+        subject,
+        ...connectionTokenParams("gmail"),
+      });
+    }
     await deleteMailAccount(viewer.id, mailbox.id);
-    const mailboxes = await listMailboxSummaries(viewer.id);
+    const accounts = await listGoogleAccountSummaries(viewer.id);
+    const mailboxes = accounts.map((item) => ({
+      id: item.id,
+      emailLabel: item.emailLabel,
+      nickname: item.nickname,
+      isLegacy: item.status === "legacy",
+      status:
+        item.status === "connected" || item.status === "legacy"
+          ? ("connected" as const)
+          : item.status,
+      detail: item.detail,
+      canModify: item.status === "connected" || item.status === "legacy",
+    }));
     return NextResponse.json({ mailboxes }, { headers: PRIVATE });
   } catch (error) {
     if (error instanceof RateLimitError) {

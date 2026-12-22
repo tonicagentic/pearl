@@ -15,6 +15,24 @@ export function mailboxSubjectId(userId: string, mailboxId: string): string {
   return `${userId}:gmail:${mailboxId}`;
 }
 
+/** Connect subject id shared by Gmail, Calendar, Drive, and Workspace APIs. */
+export function googleWorkspaceSubjectId(
+  userId: string,
+  accountId: string,
+): string {
+  return `${userId}:google:${accountId}`;
+}
+
+export function connectionSubjectForGoogleAccount(
+  workspaceSubjectId: string,
+): { type: "user"; id: string; issuer: string } {
+  return {
+    type: "user",
+    id: workspaceSubjectId,
+    issuer: "better-auth",
+  };
+}
+
 /** True when this subject is the legacy single-grant subject (user id alone). */
 export function isLegacyMailboxSubject(
   userId: string,

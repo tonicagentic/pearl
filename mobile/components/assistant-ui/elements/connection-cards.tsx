@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
 import { ChatActionContext } from "@/src/chat/paid-action";
 import { authorizeConnection } from "@/src/connections-client";
-import { authorizeMailbox } from "@/src/mailboxes-client";
+import {
+  authorizeGoogleAccount,
+  GOOGLE_WORKSPACE_CONNECTION_IDS,
+} from "@/src/google-accounts-client";
 import {
   connectionPromptsForParts,
   type QuickConnectionPrompt,
@@ -78,8 +81,8 @@ function ConnectionCard({ prompt }: { prompt: QuickConnectionPrompt }) {
     waitingForReturn.current = true;
     pendingResumePrompt.current = prompt.resumePrompt;
     try {
-      const result = provider === "gmail"
-        ? await authorizeMailbox(undefined, path)
+      const result = GOOGLE_WORKSPACE_CONNECTION_IDS.has(provider)
+        ? await authorizeGoogleAccount(undefined, path)
         : await authorizeConnection(provider, path);
       const url = validatedHttpsUrl(result.url);
       if (!url) throw new Error();

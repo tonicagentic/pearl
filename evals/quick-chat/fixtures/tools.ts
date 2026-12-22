@@ -1122,6 +1122,27 @@ export function createQuickEvalTools(overrides?: Partial<QuickFixtureState>): {
       return { status: "ok" as const, accounts };
     },
 
+    list_google_accounts: async () => {
+      const err =
+        checkInjectedError("list_google_accounts") ?? mailDisconnected();
+      if (err) return err;
+      const accounts = (state.mailAccounts ?? []).map((account) => ({
+        accountId: account.id,
+        email: account.emailLabel,
+        nickname: account.nickname ?? null,
+        status: "connected" as const,
+        detail: `Connected as ${account.emailLabel}.`,
+        legacyConnectionIds: [],
+      }));
+      return {
+        status: "ok" as const,
+        accounts,
+        ...(accounts.length === 0
+          ? { connect: getQuickConnectionPrompt("gmail") }
+          : {}),
+      };
+    },
+
     get_gmail_mailbox_stats: async () => {
       const err = checkInjectedError("get_gmail_mailbox_stats") ?? mailDisconnected();
       if (err) return err;

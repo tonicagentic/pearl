@@ -8,8 +8,8 @@ import {
 import { randomUUID } from "node:crypto";
 
 import {
-  connectionConfiguration,
   connectionSubjectForUser,
+  legacyConnectionConfiguration,
 } from "@/lib/connections/catalog";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 import { accountLabelFromToken } from "@/lib/connections/status";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/agent/gmail-mock";
 import {
   connectionSubjectForMailbox,
+  googleWorkspaceSubjectId,
   isLegacyMailboxSubject,
   mailboxSubjectId,
 } from "@/lib/mail/subjects";
@@ -83,7 +84,7 @@ export async function ensureLegacyMailAccount(
   const existing = await listMailAccounts(userId);
   if (existing.length > 0) return existing[0] ?? null;
 
-  const connector = connectionConfiguration("gmail").connector;
+  const connector = legacyConnectionConfiguration("gmail").connector;
   if (!connector) return null;
 
   let token: ConnectTokenResponse;
@@ -114,6 +115,7 @@ export async function ensureLegacyMailAccount(
       id,
       userId,
       subjectId: userId,
+      workspaceSubjectId: googleWorkspaceSubjectId(userId, id),
       emailLabel,
     })
     .returning();
@@ -131,6 +133,7 @@ export async function createMailAccount(
       id,
       userId,
       subjectId: mailboxSubjectId(userId, id),
+      workspaceSubjectId: googleWorkspaceSubjectId(userId, id),
       emailLabel: null,
     })
     .returning();
@@ -162,6 +165,7 @@ export async function ensurePrimaryMailAccount(
       id,
       userId,
       subjectId: userId,
+      workspaceSubjectId: googleWorkspaceSubjectId(userId, id),
       emailLabel: null,
     })
     .returning();
@@ -245,7 +249,7 @@ async function probeMailbox(
     };
   }
 
-  const connector = connectionConfiguration("gmail").connector;
+  const connector = legacyConnectionConfiguration("gmail").connector;
   if (!connector) {
     return {
       id: row.id,
@@ -333,11 +337,24 @@ async function probeMailbox(
 export async function listMailboxSummaries(
   userId: string,
 ): Promise<readonly MailboxSummary[]> {
-  if (!isGmailMockEnabled()) {
-    await ensureLegacyMailAccount(userId);
+  if (isGmailMockEnabled()) {
+    const rows = await listMailAccounts(userId);
+    return Promise.all(rows.map((row) => probeMailbox(userId, row)));
   }
-  const rows = await listMailAccounts(userId);
-  return Promise.all(rows.map((row) => probeMailbox(userId, row)));
+  const { listGoogleAccountSummaries } = await import("@/lib/google/accounts");
+  const accounts = await listGoogleAccountSummaries(userId);
+  return accounts.map((account) => ({
+    id: account.id,
+    emailLabel: account.emailLabel,
+    nickname: account.nickname,
+    isLegacy: account.status === "legacy",
+    status:
+      account.status === "connected" || account.status === "legacy"
+        ? "connected"
+        : account.status,
+    detail: account.detail,
+    canModify: account.status === "connected" || account.status === "legacy",
+  }));
 }
 
 /** Resolve a Gmail bearer for a mailbox, or the sole/legacy mailbox. */
@@ -375,24 +392,12 @@ export async function getGmailTokenForMailbox(
   if (isGmailMockEnabled()) {
     return { token: GMAIL_MOCK_TOKEN, mailbox };
   }
-
-  const connector = connectionConfiguration("gmail").connector;
-  if (!connector) {
-    throw new Error(
-      "Gmail is not configured. Attach GMAIL_CONNECTOR, then connect Gmail in Settings.",
-    );
-  }
-
-  const token = (
-    await getTokenResponse(
-      connector,
-      {
-        subject: connectionSubjectForMailbox(userId, mailbox.subjectId),
-        ...connectionTokenParams("gmail"),
-      },
-      { forceRefresh: true },
-    )
-  ).token;
-
-  return { token, mailbox };
+  const { resolveGoogleAccountToken } = await import("@/lib/google/accounts");
+  const resolved = await resolveGoogleAccountToken(
+    "gmail",
+    userId,
+    mailbox.id,
+    { forceRefresh: true },
+  );
+  return { token: resolved.token, mailbox: resolved.account };
 }

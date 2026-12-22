@@ -3,9 +3,19 @@ import { NextResponse } from "next/server";
 import {
   connectionConfiguration,
   connectionSubjectForUser,
+  isGoogleWorkspaceConnectionId,
   isConnectionId,
 } from "@/lib/connections/catalog";
-import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
+import {
+  connectionTokenParams,
+  googleWorkspaceTokenParams,
+} from "@/lib/connections/oauth-scopes";
+import {
+  createGoogleAccount,
+  listGoogleAccounts,
+} from "@/lib/google/accounts";
+import type { GoogleAccountRow } from "@/lib/db/schema";
+import { connectionSubjectForGoogleAccount } from "@/lib/mail/subjects";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { captureProductEvent } from "@/lib/observability/product-events";
@@ -80,6 +90,20 @@ export async function POST(request: Request) {
     });
     // Fail before prompting if the connector is not attached in this environment.
     await getConnectorMetadata(config.connector);
+    let googleAccount: GoogleAccountRow | null = null;
+    if (isGoogleWorkspaceConnectionId(body.id)) {
+      const accounts = await listGoogleAccounts(viewer.id);
+      if (accounts.length > 1) {
+        return NextResponse.json(
+          {
+            error:
+              "Choose a Google account in Settings → Connections before updating access.",
+          },
+          { status: 409, headers: PRIVATE },
+        );
+      }
+      googleAccount = accounts[0] ?? (await createGoogleAccount(viewer.id));
+    }
     const returnToApp = body.returnToApp === true || body.deviceCode === true;
     const returnPath = safeReturnPath(body.returnPath);
     const callbackUrl = returnToApp
@@ -94,12 +118,19 @@ export async function POST(request: Request) {
     const challenge = await startAuthorization(
       config.connector,
       {
-        subject: connectionSubjectForUser(viewer.id),
-        ...connectionTokenParams(body.id),
+        subject: googleAccount
+          ? connectionSubjectForGoogleAccount(
+              googleAccount.workspaceSubjectId,
+            )
+          : connectionSubjectForUser(viewer.id),
+        ...(googleAccount
+          ? googleWorkspaceTokenParams()
+          : connectionTokenParams(body.id)),
       },
       {
         callbackUrl,
         deviceCode: body.deviceCode === true,
+        ...(googleAccount ? { prompt: "select_account" } : {}),
       },
     );
     const url = new URL(challenge.url);
@@ -120,6 +151,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         url: url.href,
+        ...(googleAccount ? { accountId: googleAccount.id } : {}),
         ...(challenge.deviceCode ? { userCode: challenge.deviceCode } : {}),
       },
       { headers: PRIVATE },

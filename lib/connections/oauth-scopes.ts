@@ -66,6 +66,23 @@ export const GOOGLE_CONTACTS_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/contacts.readonly",
 ] as const;
 
+/** One consent grant used by every non-Cloud Google Workspace capability. */
+export const GOOGLE_WORKSPACE_OAUTH_SCOPES = [
+  ...new Set([
+    ...GMAIL_OAUTH_SCOPES,
+    ...CALENDAR_OAUTH_SCOPES,
+    ...DRIVE_OAUTH_SCOPES,
+    ...GOOGLE_DOCS_OAUTH_SCOPES,
+    ...GOOGLE_SLIDES_OAUTH_SCOPES,
+    ...SHEETS_OAUTH_SCOPES,
+    ...GOOGLE_CONTACTS_OAUTH_SCOPES,
+  ]),
+] as const;
+
+export function googleWorkspaceTokenParams(): { readonly scopes: string[] } {
+  return { scopes: [...GOOGLE_WORKSPACE_OAUTH_SCOPES] };
+}
+
 /** Google Cloud REST — read-only project, service, and log inspection. */
 export const GOOGLE_CLOUD_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/cloud-platform.read-only",

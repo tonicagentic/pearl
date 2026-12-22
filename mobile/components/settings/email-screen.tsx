@@ -17,11 +17,11 @@ import {
 } from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import {
-  authorizeMailbox,
-  listMailboxes,
-  revokeMailbox,
-  type MailboxClientSummary,
-} from "@/src/mailboxes-client";
+  authorizeGoogleAccount as authorizeMailbox,
+  listGoogleAccounts as listMailboxes,
+  revokeGoogleAccount as revokeMailbox,
+  type GoogleAccountSummary as MailboxClientSummary,
+} from "@/src/google-accounts-client";
 import {
   capabilitiesForConnection,
   type PluginCapabilities,
@@ -42,6 +42,8 @@ function statusLabel(status: MailboxClientSummary["status"]): string {
   switch (status) {
     case "connected":
       return "Connected";
+    case "legacy":
+      return "Needs update";
     case "not-connected":
       return "Not connected";
     case "unavailable":
@@ -187,12 +189,11 @@ export function EmailScreen() {
       <SettingsForm
         footer={
           <SettingsFormText tone="secondary">
-            Each address is authorized separately through Google. Pearl never
-            stores provider tokens on this device. Archive and mark-read need a
-            one-time reconnect if an account was linked before those permissions
-            were added. Apple does not expose iOS Mail inbox reading to apps, so
-            connect Gmail here for mail search, drafts, and approval-gated
-            sends.
+            Each Google account is authorized separately and is shared by
+            Gmail, Calendar, Drive, Docs, Sheets, Slides, and Contacts. Pearl
+            never stores provider tokens on this device. Apple does not expose
+            iOS Mail inbox reading to apps, so connect Google here for mail
+            search, drafts, and approval-gated sends.
           </SettingsFormText>
         }
       >
@@ -250,9 +251,7 @@ export function EmailScreen() {
                 label="Status"
                 value={
                   statusLabel(mailbox.status) +
-                  (mailbox.status === "connected" && !mailbox.canModify
-                    ? " · reconnect for archive and mark-read"
-                    : "")
+                  (mailbox.detail ? ` · ${mailbox.detail}` : "")
                 }
               />
               {mailbox.status === "connected" ? (

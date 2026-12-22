@@ -11,6 +11,12 @@ const tool = defineTool({
     "List or search events in the signed-in user's Google Calendar. " +
     "Pass ISO-8601 timeMin/timeMax to scope the window. Defaults to the primary calendar.",
   inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
     calendarId: z.string().nullish(),
     timeMin: z.string().nullish(),
     timeMax: z.string().nullish(),
@@ -18,7 +24,10 @@ const tool = defineTool({
     maxResults: z.number().int().min(1).max(50).nullish(),
   }),
   async execute(input, ctx) {
-    const auth = await resolveCalendarToolToken(ctx.session.auth.current);
+    const auth = await resolveCalendarToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
     try {
       const events = await listCalendarEvents(auth.token, {
@@ -42,6 +51,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.CALENDAR_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("calendar", tool)(ctx);
 });

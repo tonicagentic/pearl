@@ -93,12 +93,15 @@ function summarizeEvent(raw: {
 }
 
 /** Resolve a Calendar bearer for the signed-in user, or a clear error object. */
-export async function resolveCalendarToken(userId: string): Promise<
+export async function resolveCalendarToken(
+  userId: string,
+  accountId?: string | null,
+): Promise<
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly error: string }
 > {
   try {
-    const token = await getCalendarUserToken(userId);
+    const token = await getCalendarUserToken(userId, accountId);
     return { ok: true, token };
   } catch (cause) {
     return {

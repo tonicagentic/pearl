@@ -10,6 +10,7 @@ export async function resolveCalendarToolToken(
       }
     | null
     | undefined,
+  accountId?: string | null,
 ): Promise<
   | { readonly ok: true; readonly userId: string; readonly token: string }
   | { readonly ok: false; readonly error: string }
@@ -22,7 +23,7 @@ export async function resolveCalendarToolToken(
     };
   }
   try {
-    const token = await getCalendarUserToken(auth.principalId);
+    const token = await getCalendarUserToken(auth.principalId, accountId);
     return { ok: true, userId: auth.principalId, token };
   } catch (cause) {
     return {

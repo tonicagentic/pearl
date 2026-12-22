@@ -10,6 +10,12 @@ import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
 import { assertWorkIntegration, workProfile } from "../lib/work-mode.ts";
 
 const inputSchema = z.object({
+  accountId: z
+    .string()
+    .nullish()
+    .describe(
+      "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+    ),
   calendarId: z
     .string()
     .nullish()
@@ -55,7 +61,10 @@ const tool = defineTool({
       return planModeBlocked("create_calendar_event");
     }
     if (workProfile.get()?.inline) await assertWorkIntegration(ctx, "calendar");
-    const auth = await resolveCalendarToolToken(ctx.session.auth.current);
+    const auth = await resolveCalendarToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
     try {
       const event = await createCalendarEvent(auth.token, {
@@ -83,6 +92,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.CALENDAR_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("calendar", tool, { write: true })(ctx);
 });

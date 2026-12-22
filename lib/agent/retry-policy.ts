@@ -157,6 +157,12 @@ export const TOOL_RETRY_POLICIES: Readonly<Record<string, RetryPolicy>> = {
     2,
     "DB + Connect status read of Gmail mailboxes, no side effect.",
   ),
+  list_google_accounts: policy(
+    true,
+    ["network", "timeout"],
+    2,
+    "DB + Connect status read of Google accounts, no side effect.",
+  ),
   search_gmail_threads: policy(
     true,
     ["network", "timeout"],

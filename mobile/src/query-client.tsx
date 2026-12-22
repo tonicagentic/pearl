@@ -138,6 +138,7 @@ export const queryKeys = {
   memories: ["memories"] as const,
   capabilities: ["capabilities"] as const,
   mailboxes: ["mailboxes"] as const,
+  googleAccounts: ["google-accounts"] as const,
   usageSummary: ["usage-summary"] as const,
   billingStatus: ["billing-status"] as const,
   wikiRevisions: (id: string) => ["wiki", "revisions", id] as const,

@@ -11,6 +11,8 @@ import {
   CONNECTION_IDS,
   connectionConfiguration,
   connectionSubjectForUser,
+  googleWorkspaceConfiguration,
+  isGoogleWorkspaceConnectionId,
   type ConnectionId,
   type ConnectionStatus,
 } from "./catalog";
@@ -30,7 +32,11 @@ export async function listConnectionStatuses(
 export async function connectionStatus(
   id: ConnectionId,
 ): Promise<ConnectionStatus> {
-  const config = connectionConfiguration(id);
+  const workspace = isGoogleWorkspaceConnectionId(id)
+    ? googleWorkspaceConfiguration()
+    : null;
+  const config =
+    workspace?.connector ? workspace : connectionConfiguration(id);
   if (!config.connector) {
     return {
       id,
@@ -80,54 +86,51 @@ export async function checkConnectionStatus(
 ): Promise<ConnectionStatus> {
   const available = await connectionStatus(id);
   if (available.status !== "available") return available;
-  const connector = connectionConfiguration(id).connector;
-  if (!connector) return available;
 
-  // Gmail can have several Connect grants (one per mailbox). Summarize from
-  // mail_account rows so Plugins shows Connected when any mailbox is live.
-  if (id === "gmail") {
-    const { listMailboxSummaries } = await import("@/lib/mail/accounts");
-    const mailboxes = await listMailboxSummaries(userId);
-    const connected = mailboxes.filter((box) => box.status === "connected");
+  if (isGoogleWorkspaceConnectionId(id)) {
+    const { listGoogleAccountSummaries } = await import(
+      "@/lib/google/accounts"
+    );
+    const accounts = await listGoogleAccountSummaries(userId);
+    const connected = accounts.filter(
+      (account) =>
+        account.status === "connected" ||
+        (account.status === "legacy" &&
+          account.legacyConnectionIds.includes(id)),
+    );
     if (connected.length > 0) {
-      const labels = connected
-        .map((box) => box.emailLabel?.trim())
-        .filter((label): label is string => Boolean(label));
-      const accountLabel =
-        labels.length === 0
-          ? undefined
-          : labels.length === 1
-            ? labels[0]
-            : `${labels.length} accounts`;
       return {
         id,
         label: available.label,
         status: "connected",
-        accountLabel,
+        accountLabel:
+          connected.length === 1
+            ? connected[0]?.emailLabel ?? undefined
+            : `${connected.length} accounts`,
         detail:
           connected.length === 1
-            ? accountLabel
-              ? `Connected as ${accountLabel}.`
-              : "Connected to your Gmail account."
-            : `Connected to ${connected.length} Gmail accounts.`,
+            ? connected[0]?.detail
+            : `Connected to ${connected.length} Google accounts.`,
       };
     }
-    if (mailboxes.some((box) => box.status === "unknown")) {
+    if (accounts.some((account) => account.status === "unknown")) {
       return {
         id,
         label: available.label,
         status: "unknown",
-        detail: "Could not verify your authorization right now.",
+        detail: "Could not verify your Google authorization right now.",
       };
     }
     return {
       id,
       label: available.label,
       status: "not-connected",
-      detail:
-        "Not authorized for your account. You can connect here or authorize when Pearl needs it in chat.",
+      detail: "Connect a Google account once to enable Google Workspace.",
     };
   }
+
+  const connector = connectionConfiguration(id).connector;
+  if (!connector) return available;
 
   try {
     // Match lib/eve-auth.ts's principal id and issuer exactly so a status

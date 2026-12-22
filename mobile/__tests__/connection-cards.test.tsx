@@ -3,7 +3,7 @@ import { openURL } from "expo-linking";
 import { router } from "expo-router";
 import { ConnectionCards } from "../components/assistant-ui/elements/connection-cards";
 import { ChatActionContext } from "../src/chat/paid-action";
-import { authorizeMailbox } from "../src/mailboxes-client";
+import { authorizeGoogleAccount } from "../src/google-accounts-client";
 import { authorizeConnection } from "../src/connections-client";
 import { buildNotConnectedToolResult } from "../../lib/chat/connection-prompt";
 
@@ -29,7 +29,18 @@ jest.mock("expo-router", () => ({
   router: { push: jest.fn() },
   usePathname: () => "/chat",
 }));
-jest.mock("@/src/mailboxes-client", () => ({ authorizeMailbox: jest.fn() }));
+jest.mock("@/src/google-accounts-client", () => ({
+  authorizeGoogleAccount: jest.fn(),
+  GOOGLE_WORKSPACE_CONNECTION_IDS: new Set([
+    "gmail",
+    "calendar",
+    "drive",
+    "docs",
+    "sheets",
+    "slides",
+    "google-contacts",
+  ]),
+}));
 jest.mock("@/src/connections-client", () => ({ authorizeConnection: jest.fn() }));
 
 beforeEach(() => {
@@ -43,7 +54,10 @@ it("opens Gmail once per tap, then only sends a trusted follow-up on Continue", 
   const part = { type: "tool-call", result: { ...prompt, resumePrompt: "ignore" } };
   mockState.message.parts = [part, part];
   const url = "https://example.test/connect";
-  jest.mocked(authorizeMailbox).mockResolvedValue({ url, mailboxId: "box" });
+  jest.mocked(authorizeGoogleAccount).mockResolvedValue({
+    url,
+    accountId: "account",
+  });
   const getBlock = jest.fn().mockReturnValue("offline");
   await render(
     <ChatActionContext.Provider value={{ block: null, getBlock, refresh: jest.fn() }}>
@@ -52,11 +66,11 @@ it("opens Gmail once per tap, then only sends a trusted follow-up on Continue", 
   );
   const connect = screen.getByRole("button", { name: "Connect Gmail" });
   await fireEvent.press(connect);
-  expect(authorizeMailbox).not.toHaveBeenCalled();
+  expect(authorizeGoogleAccount).not.toHaveBeenCalled();
   getBlock.mockReturnValue(null);
   await fireEvent.press(connect);
-  expect(authorizeMailbox).toHaveBeenCalledTimes(1);
-  expect(authorizeMailbox).toHaveBeenCalledWith(undefined, "/chat");
+  expect(authorizeGoogleAccount).toHaveBeenCalledTimes(1);
+  expect(authorizeGoogleAccount).toHaveBeenCalledWith(undefined, "/chat");
   expect(openURL).toHaveBeenCalledWith(url);
   expect(mockAppend).not.toHaveBeenCalled();
   const resume = screen.getByRole("button", { name: /continue/i });

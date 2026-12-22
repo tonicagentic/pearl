@@ -51,6 +51,39 @@ export type ConnectionConfiguration = {
   readonly reason: string;
 };
 
+export const GOOGLE_WORKSPACE_CONNECTION_IDS = [
+  "gmail",
+  "calendar",
+  "drive",
+  "docs",
+  "slides",
+  "sheets",
+  "google-contacts",
+] as const satisfies readonly ConnectionId[];
+
+export type GoogleWorkspaceConnectionId =
+  (typeof GOOGLE_WORKSPACE_CONNECTION_IDS)[number];
+
+export function isGoogleWorkspaceConnectionId(
+  id: ConnectionId,
+): id is GoogleWorkspaceConnectionId {
+  return GOOGLE_WORKSPACE_CONNECTION_IDS.some((candidate) => candidate === id);
+}
+
+export function googleWorkspaceConfiguration(
+  env: NodeJS.ProcessEnv = process.env,
+): ConnectionConfiguration {
+  const connector = env.GOOGLE_WORKSPACE_CONNECTOR?.trim() || null;
+  return {
+    id: "gmail",
+    label: "Google Workspace",
+    connector,
+    reason: connector
+      ? "Connector is not attached to this project or environment."
+      : "A Google Workspace connector has not been configured.",
+  };
+}
+
 const LABELS: Record<ConnectionId, string> = {
   gmail: "Gmail",
   calendar: "Google Calendar",
@@ -104,6 +137,26 @@ export const CONNECTION_OPT_IN_ENV: Record<ConnectionId, string> = {
 };
 
 export function connectionConfiguration(
+  id: ConnectionId,
+  env: NodeJS.ProcessEnv = process.env,
+): ConnectionConfiguration {
+  const label = LABELS[id];
+  if (isGoogleWorkspaceConnectionId(id)) {
+    const workspaceConnector = env.GOOGLE_WORKSPACE_CONNECTOR?.trim() || null;
+    if (workspaceConnector) {
+      return {
+        id,
+        label,
+        connector: workspaceConnector,
+        reason: "Connector is not attached to this project or environment.",
+      };
+    }
+  }
+  return legacyConnectionConfiguration(id, env);
+}
+
+/** Product-specific connector used only while pre-unification grants migrate. */
+export function legacyConnectionConfiguration(
   id: ConnectionId,
   env: NodeJS.ProcessEnv = process.env,
 ): ConnectionConfiguration {

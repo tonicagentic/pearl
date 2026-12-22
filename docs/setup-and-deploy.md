@@ -528,7 +528,7 @@ Open the matching local URL and make sure the Vercel App contains the same callb
 
 ## Optional Vercel Connect Integrations
 
-Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides, Google Contacts, Google Cloud, Outlook, GitHub, Vercel, Expo, Neon, Better Stack, Notion, Figma, Sentry, Stripe, PostHog, Brex, Resend, and DocuSign are optional and user-scoped: each signed-in person authorizes their own account from Settings (web or mobile) or through the in-chat Connect card. Bank linking for Pearl Finances uses Plaid (Finances → Connections). Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins. Connect stays unavailable until the matching `*_CONNECTOR` env var is set.
+Slack is optional and is not part of the required deploy button flow. Gmail, Google Calendar, Google Drive, Google Docs, Google Sheets, Google Slides, and Google Contacts share one user-scoped Google Workspace grant: each person connects each Google account once from Settings (web or mobile) or an in-chat Connect card. Google Cloud stays separate because its broad cloud scope should not be bundled into personal Workspace consent. Outlook, GitHub, Vercel, Expo, Neon, Better Stack, Notion, Figma, Sentry, Stripe, PostHog, Brex, Resend, and DocuSign remain optional and user-scoped. Bank linking for Pearl Finances uses Plaid (Finances → Connections). Expo, Neon, and Better Stack are connected from Profile → Coder. Public multi-tenant deploys need Better Auth (`email` / `vercel`), not shared-password mode, for per-user plugins.
 
 Create any connectors you want to use:
 
@@ -537,33 +537,23 @@ Create any connectors you want to use:
 vercel connect create slack --name eve-chat-template --triggers
 vercel connect attach <slack-connector-uid> --triggers --trigger-path /eve/v1/slack --yes
 
-# Gmail is first-party REST (not Google's MCP). Enable the Gmail API in Google
-# Cloud, create a Web OAuth client with redirect
+# Google Workspace. Enable Gmail, Calendar, Drive, Docs, Sheets, Slides, and
+# People APIs in Google Cloud. Create one Web OAuth client with redirect
 # https://connect.vercel.com/callback, then:
-#   vercel connect create google --connection-method oauth --name pearl-gmail \
-#     --data @.secrets/pearl-gmail-oauth.json
-# where the JSON has { "clientId", "clientSecret" }. Set GMAIL_CONNECTOR to the
-# returned UID. Scopes: gmail.readonly, gmail.compose, gmail.modify.
+#   vercel connect create google --connection-method oauth --name pearl-google-workspace \
+#     --data @.secrets/pearl-google-oauth.json
+# where the JSON has { "clientId", "clientSecret" }. Set
+# GOOGLE_WORKSPACE_CONNECTOR to the returned UID. Pearl requests the union of
+# its Gmail, Calendar, Drive, Docs, Sheets, Slides, and Contacts scopes once
+# per Google account. Existing GMAIL_CONNECTOR / CALENDAR_CONNECTOR /
+# DRIVE_CONNECTOR / SHEETS_CONNECTOR grants remain fallback-only until users
+# reconnect through the unified flow.
 # For local evals without Google OAuth, set GMAIL_MOCK=1 (see evals/README.md § mail/).
 # Never set GMAIL_MOCK in production.
-#
-# Google Calendar uses first-party REST (same pattern as Gmail, not preview MCP):
-# Enable the Google Calendar API in Google Cloud, reuse the Web OAuth client
-# with redirect https://connect.vercel.com/callback, then:
-#   vercel connect create google --connection-method oauth --name pearl-calendar \
-#     --data @.secrets/pearl-google-oauth.json
-# Set CALENDAR_CONNECTOR to the returned UID. Scopes: calendar.readonly, calendar.events.
-#
-# Drive uses Workspace MCP (developer preview) with explicit drive.readonly scope.
-# Enable Drive API / Drive MCP in Google Cloud, then:
-vercel connect create https://drivemcp.googleapis.com/mcp/v1 --name drive
 
-# Google Sheets MCP (developer preview, same Google Cloud project and OAuth
-# client as above). Also enable the Google Sheets API and the Google Sheets MCP
-# API (sheetsmcp.googleapis.com). Override the endpoint with SHEETS_MCP_URL if
-# Google moves it. The server has no create-spreadsheet tool; Pearl reads and
-# edits sheets you already have. Writes need approval each call.
-vercel connect create https://sheetsmcp.googleapis.com/mcp/v1 --name sheets
+# Google Sheets uses Google's developer-preview MCP with the bearer from the
+# shared grant. Enable sheetsmcp.googleapis.com. Override SHEETS_MCP_URL if
+# Google moves it. Writes still need approval each call.
 
 # User-scoped GitHub hosted MCP (OAuth bearer accepted by the readonly server;
 # do not use the managed GitHub App installation method). A bare
@@ -641,15 +631,12 @@ Set the matching environment variable to each connector UID (never put provider 
 
 ```bash
 printf '%s' "<slack-connector-uid>" | vercel env add SLACK_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add GMAIL_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add CALENDAR_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add DRIVE_CONNECTOR production preview development
+printf '%s' "<google-workspace-connector-uid>" | vercel env add GOOGLE_WORKSPACE_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add GITHUB_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add VERCEL_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add EXPO_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add NEON_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add BETTERSTACK_CONNECTOR production preview development
-printf '%s' "<connector-uid>" | vercel env add SHEETS_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add NOTION_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add STRIPE_CONNECTOR production preview development
 printf '%s' "<connector-uid>" | vercel env add SENTRY_CONNECTOR production preview development
@@ -777,18 +764,18 @@ with Connect-issued user tokens:
 
 Google Cloud setup:
 
-1. Enable **Gmail API** only (not Gmail MCP API).
-2. OAuth consent screen (External / Testing is fine for personal use) with
-   scopes `gmail.readonly`, `gmail.compose`, `gmail.modify`.
+1. Enable Gmail, Calendar, Drive, Docs, Sheets, Slides, and People APIs.
+2. Configure one OAuth consent screen (External / Testing is fine for personal
+   use) with the combined scopes in `lib/connections/oauth-scopes.ts`.
 3. Create a **Web application** OAuth client with redirect URI
    `https://connect.vercel.com/callback`. No “AI-powered agent” flag needed.
-4. Add every mailbox address as a Test user while the app is in Testing.
-5. `vercel connect create google --connection-method oauth --name pearl-gmail --data @.secrets/pearl-gmail-oauth.json`
-   then attach and set `GMAIL_CONNECTOR`.
+4. Add every Google account as a Test user while the app is in Testing.
+5. `vercel connect create google --connection-method oauth --name pearl-google-workspace --data @.secrets/pearl-google-oauth.json`
+   then attach and set `GOOGLE_WORKSPACE_CONNECTOR`.
 
-Multiple Gmail accounts share that connector. Each mailbox is a separate
-Connect grant (legacy first account uses the Better Auth user id as the
-subject; additional accounts use `{userId}:gmail:{mailboxId}`).
+Multiple Google accounts share that connector. Each identity is a separate
+Connect grant using `{userId}:google:{accountId}` and works across all seven
+Workspace product surfaces.
 
 Until those env vars are set, Settings shows Unavailable for that service and
 the agent does not register the connection. Shared-password and local

@@ -30,7 +30,10 @@ import {
 } from "@/src/connections-client";
 import { getCredentialConnections } from "@/src/credentials-client";
 import { GMAIL_ENABLED } from "@/src/feature-flags";
-import { authorizeMailbox } from "@/src/mailboxes-client";
+import {
+  authorizeGoogleAccount,
+  GOOGLE_WORKSPACE_CONNECTION_IDS,
+} from "@/src/google-accounts-client";
 import { queryErrorMessage, queryKeys } from "@/src/query-client";
 import type {
   VaultCredentialStatus,
@@ -305,10 +308,9 @@ export function PluginsScreen() {
     setActionError(null);
     setUserCode(null);
     try {
-      const result =
-        plugin.connectionId === "gmail"
-          ? await authorizeMailbox()
-          : await authorizeConnection(plugin.connectionId);
+      const result = GOOGLE_WORKSPACE_CONNECTION_IDS.has(plugin.connectionId)
+        ? await authorizeGoogleAccount()
+        : await authorizeConnection(plugin.connectionId);
       const url = validatedHttpsUrl(result.url);
       if (!url) {
         throw new Error("The authorization link is not a valid HTTPS URL.");

@@ -10,15 +10,10 @@ import {
   Pressable,
   View,
 } from "react-native";
-import * as Linking from "expo-linking";
 import { Stack, useFocusEffect } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 
-import {
-  STATUS_LABEL,
-  validatedHttpsUrl,
-} from "@/components/settings/plugins/plugin-helpers";
-import { useOAuthReturnRefresh } from "@/components/settings/use-oauth-return-refresh";
+import { GoogleAccountsPanel } from "@/components/settings/plugins/plugin-google-accounts-panel";
 import {
   SettingsButton,
   SettingsForm,
@@ -28,10 +23,6 @@ import {
 } from "@/components/ui/settings-form";
 import { LoadingCenter } from "@/components/ui/loading-center";
 import { Text } from "@/components/ui/text";
-import {
-  capabilitiesForConnection,
-  type PluginCapabilities,
-} from "../../../lib/plugins/capabilities";
 import {
   disconnectAppleSource,
   fetchAppleSyncStatus,
@@ -45,12 +36,6 @@ import {
   type AppleSyncKindStatus,
   type DeviceAppleSource,
 } from "@/src/apple-sync";
-import {
-  authorizeConnection,
-  getConnectionGrants,
-  revokeConnection,
-  type ConnectionGrantSummary,
-} from "@/src/connections-client";
 import { queryKeys } from "@/src/query-client";
 
 function formatLastSynced(iso: string | null): string {
@@ -78,8 +63,6 @@ function formatSyncDevice(
 /** Mobile Settings → Calendar: Google Calendar + on-device Apple Calendar (iOS). */
 export function CalendarScreen() {
   const queryClient = useQueryClient();
-  const [googleGrant, setGoogleGrant] =
-    useState<ConnectionGrantSummary | null>(null);
   const [appleStatus, setAppleStatus] = useState<AppleSyncKindStatus | null>(
     null,
   );
@@ -93,12 +76,9 @@ export function CalendarScreen() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [userCode, setUserCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
-  const waitingForReturn = useRef(false);
   const busy = loading || busyId !== null;
-  const googleCapabilities = capabilitiesForConnection("calendar");
   const isIos = Platform.OS === "ios";
   const appleNativeAvailable = isAppleCalendarNativeAvailable();
 
@@ -106,8 +86,7 @@ export function CalendarScreen() {
     setLoading(true);
     setError(null);
     try {
-      const [grants, syncStatus, perm] = await Promise.all([
-        getConnectionGrants(),
+      const [syncStatus, perm] = await Promise.all([
         isIos ? fetchAppleSyncStatus().catch(() => null) : Promise.resolve(null),
         isIos
           ? getApplePermissionStatus("calendar")
@@ -116,16 +95,6 @@ export function CalendarScreen() {
       const calendars =
         isIos && perm === "granted" ? await listDeviceAppleCalendars() : [];
       if (mounted.current) {
-        setGoogleGrant(
-          grants.find((item) => item.id === "calendar") ?? null,
-        );
-        if (
-          grants.some(
-            (item) => item.id === "calendar" && item.status === "connected",
-          )
-        ) {
-          setUserCode(null);
-        }
         if (syncStatus) {
           const calState = syncStatus.sources.calendar;
           setAppleStatus(calState);
@@ -163,79 +132,6 @@ export function CalendarScreen() {
       mounted.current = false;
     };
   }, []);
-
-  useOAuthReturnRefresh(waitingForReturn, load);
-
-  const authorizeGoogle = async () => {
-    if (busy) return;
-    setBusyId("google");
-    setError(null);
-    setUserCode(null);
-    try {
-      const result = await authorizeConnection("calendar");
-      const url = validatedHttpsUrl(result.url);
-      if (!url) {
-        throw new Error("The authorization link is not a valid HTTPS URL.");
-      }
-      if (
-        mounted.current &&
-        typeof result.userCode === "string" &&
-        result.userCode
-      ) {
-        setUserCode(result.userCode);
-      }
-      waitingForReturn.current = true;
-      await Linking.openURL(url);
-    } catch (cause) {
-      waitingForReturn.current = false;
-      if (mounted.current) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Could not open authorization. Try again.",
-        );
-      }
-    } finally {
-      if (mounted.current) setBusyId(null);
-    }
-  };
-
-  const disconnectGoogle = async () => {
-    if (busy) return;
-    setBusyId("google-disconnect");
-    setError(null);
-    try {
-      await revokeConnection("calendar");
-      await load();
-    } catch (cause) {
-      if (mounted.current) {
-        setError(
-          cause instanceof Error ? cause.message : "Could not disconnect.",
-        );
-      }
-    } finally {
-      if (mounted.current) setBusyId(null);
-    }
-  };
-
-  const confirmDisconnectGoogle = () => {
-    const title = "Disconnect Google Calendar?";
-    const body = googleGrant?.accountLabel?.trim() || "Google Calendar";
-    const run = () => void disconnectGoogle();
-    if (Platform.OS === "web") {
-      if (
-        typeof window !== "undefined" &&
-        window.confirm(`${title}\n\n${body}`)
-      ) {
-        run();
-      }
-      return;
-    }
-    Alert.alert(title, body, [
-      { text: "Cancel", style: "cancel" },
-      { text: "Disconnect", style: "destructive", onPress: run },
-    ]);
-  };
 
   const toggleAppleCalendar = (id: string) => {
     setSelectedAppleCalendarIds((prev) =>
@@ -318,7 +214,6 @@ export function CalendarScreen() {
     );
   };
 
-  const googleConnected = googleGrant?.status === "connected";
   const appleStatusText = !appleNativeAvailable
     ? "Requires updated iOS build"
     : appleStatus?.enabled
@@ -352,7 +247,7 @@ export function CalendarScreen() {
           <SettingsFormText tone="destructive">{error}</SettingsFormText>
         ) : null}
 
-        {loading && googleGrant == null ? <LoadingCenter /> : null}
+        {loading ? <LoadingCenter /> : null}
 
         {isIos ? (
           <SettingsSection title="Apple Calendar (This iPhone)">
@@ -437,87 +332,11 @@ export function CalendarScreen() {
           </SettingsSection>
         ) : null}
 
-        <SettingsSection title="Google Calendar">
-          <SettingsLabeledValue
-            label="Status"
-            value={
-              (googleGrant
-                ? STATUS_LABEL[googleGrant.status]
-                : loading
-                  ? "Loading…"
-                  : "Not connected") +
-              (googleGrant?.accountLabel?.trim()
-                ? ` · ${googleGrant.accountLabel.trim()}`
-                : "")
-            }
-          />
-          {userCode ? (
-            <SettingsLabeledValue label="Code" value={userCode} />
-          ) : null}
-          {googleConnected ? (
-            <SettingsButton
-              disabled={busy}
-              label={busyId === "google" ? "Opening…" : "Update"}
-              onPress={() => void authorizeGoogle()}
-            />
-          ) : googleGrant?.status !== "unavailable" ? (
-            <SettingsButton
-              disabled={busy}
-              label={busyId === "google" ? "Connecting…" : "Connect"}
-              onPress={() => void authorizeGoogle()}
-            />
-          ) : null}
-          {googleConnected || googleGrant?.status === "unknown" ? (
-            <SettingsButton
-              destructive
-              disabled={busy}
-              label={
-                busyId === "google-disconnect" ? "Disconnecting…" : "Disconnect"
-              }
-              onPress={confirmDisconnectGoogle}
-            />
-          ) : null}
-        </SettingsSection>
-
-        {googleCapabilities ? (
-          <CapabilitiesSection
-            capabilities={googleCapabilities}
-            heading={
-              googleConnected
-                ? "What Pearl can do with Google Calendar"
-                : "What Pearl can do after you connect Google Calendar"
-            }
-          />
-        ) : null}
+        <GoogleAccountsPanel
+          connectionId="calendar"
+          pluginLabel="Google Calendar"
+        />
       </SettingsForm>
     </>
-  );
-}
-
-function CapabilitiesSection({
-  capabilities,
-  heading,
-}: {
-  readonly capabilities: PluginCapabilities;
-  readonly heading: string;
-}) {
-  return (
-    <SettingsSection title={heading}>
-      {capabilities.canDo.map((item) => (
-        <SettingsFormText key={item} tone="secondary">
-          {`• ${item}`}
-        </SettingsFormText>
-      ))}
-      {capabilities.needsApproval.length > 0 ? (
-        <>
-          <SettingsFormText>Needs your approval</SettingsFormText>
-          {capabilities.needsApproval.map((item) => (
-            <SettingsFormText key={item} tone="secondary">
-              {`• ${item}`}
-            </SettingsFormText>
-          ))}
-        </>
-      ) : null}
-    </SettingsSection>
   );
 }

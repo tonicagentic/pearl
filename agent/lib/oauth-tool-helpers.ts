@@ -16,7 +16,10 @@ export async function resolveConnectionToolToken(
       }
     | null
     | undefined,
-  options?: { readonly forceRefresh?: boolean },
+  options?: {
+    readonly accountId?: string | null;
+    readonly forceRefresh?: boolean;
+  },
 ): Promise<
   | { readonly ok: true; readonly userId: string; readonly token: string }
   | { readonly ok: false; readonly error: string }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { listMailboxSummaries } from "@/lib/mail/accounts";
+import { listGoogleAccountSummaries } from "@/lib/google/accounts";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -47,6 +47,19 @@ export async function GET(request: Request) {
     );
   }
 
-  const mailboxes = await listMailboxSummaries(viewer.id);
+  const accounts = await listGoogleAccountSummaries(viewer.id);
+  const mailboxes = accounts.map((account) => ({
+    id: account.id,
+    emailLabel: account.emailLabel,
+    nickname: account.nickname,
+    isLegacy: account.status === "legacy",
+    status:
+      account.status === "connected" || account.status === "legacy"
+        ? ("connected" as const)
+        : account.status,
+    detail: account.detail,
+    canModify: account.status === "connected" || account.status === "legacy",
+    missingScopes: undefined,
+  }));
   return NextResponse.json({ mailboxes }, { headers: PRIVATE });
 }

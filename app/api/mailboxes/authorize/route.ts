@@ -1,15 +1,15 @@
 import { getConnectorMetadata, startAuthorization } from "@vercel/connect";
 import { NextResponse } from "next/server";
 
-import { connectionConfiguration } from "@/lib/connections/catalog";
-import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
+import { googleWorkspaceConfiguration } from "@/lib/connections/catalog";
+import { googleWorkspaceTokenParams } from "@/lib/connections/oauth-scopes";
 import {
   createMailAccount,
   ensurePrimaryMailAccount,
   getMailAccountForUser,
   listMailAccounts,
 } from "@/lib/mail/accounts";
-import { connectionSubjectForMailbox } from "@/lib/mail/subjects";
+import { connectionSubjectForGoogleAccount } from "@/lib/mail/subjects";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     returnPath?: unknown;
   } | null;
 
-  const config = connectionConfiguration("gmail");
+  const config = googleWorkspaceConfiguration();
   if (!config.connector) {
     return NextResponse.json(
       { error: config.reason },
@@ -136,8 +136,10 @@ export async function POST(request: Request) {
     const challenge = await startAuthorization(
       config.connector,
       {
-        subject: connectionSubjectForMailbox(viewer.id, mailbox.subjectId),
-        ...connectionTokenParams("gmail"),
+        subject: connectionSubjectForGoogleAccount(
+          mailbox.workspaceSubjectId,
+        ),
+        ...googleWorkspaceTokenParams(),
       },
       {
         callbackUrl,

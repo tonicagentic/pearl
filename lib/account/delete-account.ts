@@ -8,8 +8,9 @@ import { deletePrivateBlobs } from "@/lib/blob/private";
 import { deleteLegacyMemory } from "@/lib/memory/profile-document";
 import {
   CONNECTION_IDS,
-  connectionConfiguration,
   connectionSubjectForUser,
+  googleWorkspaceConfiguration,
+  legacyConnectionConfiguration,
 } from "@/lib/connections/catalog";
 import { db } from "@/lib/db/client";
 import { runClaimedEmail } from "@/lib/db/email-delivery";
@@ -22,6 +23,11 @@ import {
   user,
 } from "@/lib/db/schema";
 import { decryptSecret } from "@/lib/finance/crypto";
+import { listGoogleAccounts } from "@/lib/google/accounts";
+import {
+  connectionSubjectForGoogleAccount,
+  connectionSubjectForMailbox,
+} from "@/lib/mail/subjects";
 import { sendTemplateEmail } from "@/lib/email/resend";
 import {
   financeAccounts,
@@ -319,6 +325,7 @@ async function collectUserBlobTargets(userId: string): Promise<string[]> {
  */
 export async function deleteUserAccount(userId: string): Promise<void> {
   const subject = connectionSubjectForUser(userId);
+  const googleAccounts = await listGoogleAccounts(userId).catch(() => []);
   const [deletingUser] = await db
     .select({ email: user.email, name: user.name })
     .from(user)
@@ -359,7 +366,7 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   }
 
   for (const id of CONNECTION_IDS) {
-    const config = connectionConfiguration(id);
+    const config = legacyConnectionConfiguration(id);
     if (!config.connector) {
       continue;
     }
@@ -368,6 +375,38 @@ export async function deleteUserAccount(userId: string): Promise<void> {
       deleteTokenCacheEntry(config.connector, { subject });
     } catch {
       // Best-effort: a missing grant or Connect outage must not block deletion.
+    }
+  }
+
+  const workspace = googleWorkspaceConfiguration();
+  for (const account of googleAccounts) {
+    if (workspace.connector) {
+      const workspaceSubject = connectionSubjectForGoogleAccount(
+        account.workspaceSubjectId,
+      );
+      try {
+        await revokeToken(workspace.connector, {
+          subject: workspaceSubject,
+        });
+        deleteTokenCacheEntry(workspace.connector, {
+          subject: workspaceSubject,
+        });
+      } catch {
+        // Best-effort cleanup.
+      }
+    }
+    const gmail = legacyConnectionConfiguration("gmail");
+    if (gmail.connector) {
+      const gmailSubject = connectionSubjectForMailbox(
+        userId,
+        account.subjectId,
+      );
+      try {
+        await revokeToken(gmail.connector, { subject: gmailSubject });
+        deleteTokenCacheEntry(gmail.connector, { subject: gmailSubject });
+      } catch {
+        // Best-effort cleanup.
+      }
     }
   }
 

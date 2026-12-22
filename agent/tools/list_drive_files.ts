@@ -11,6 +11,12 @@ const tool = defineTool({
     "List recent files or search files in the signed-in user's Google Drive (read-only). " +
     "Pass folderId to list the children of a folder. Returns file names, IDs, MIME types, modified times, and links.",
   inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
     query: z
       .string()
       .nullish()
@@ -22,7 +28,10 @@ const tool = defineTool({
     maxResults: z.number().int().min(1).max(50).nullish(),
   }),
   async execute(input, ctx) {
-    const auth = await resolveDriveToolToken(ctx.session.auth.current);
+    const auth = await resolveDriveToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
     try {
       const files = await listDriveFiles(auth.token, {
@@ -44,6 +53,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.DRIVE_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.DRIVE_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("drive", tool)(ctx);
 });

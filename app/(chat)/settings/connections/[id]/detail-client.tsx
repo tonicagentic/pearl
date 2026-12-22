@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarAccountsPanel } from "@/components/connections/calendar-accounts-panel";
-import { GmailMailboxesPanel } from "@/components/connections/gmail-mailboxes-panel";
+import { GoogleAccountsPanel } from "@/components/connections/google-accounts-panel";
 import { PluginLogo } from "@/components/connections/plugin-logo";
 import { GrantDetails } from "@/components/connections/grant-panel";
 import { readResponseError } from "@/lib/connections/api-error";
-import type { ConnectionId } from "@/lib/connections/catalog";
+import {
+  isGoogleWorkspaceConnectionId,
+  type ConnectionId,
+} from "@/lib/connections/catalog";
 import {
   isVaultProviderId,
   VAULT_PROVIDER_SPECS,
@@ -63,8 +66,8 @@ export function PluginDetailClient({
       {showCalendarPanel ? (
         <CalendarAccountsPanel />
       ) : isConnectablePlugin(plugin) ? (
-        plugin.connectionId === "gmail" ? (
-          <GmailMailboxesPanel />
+        isGoogleWorkspaceConnectionId(plugin.connectionId) ? (
+          <GoogleAccountsPanel connectionId={plugin.connectionId} />
         ) : (
           <ConnectionPanel connectionId={plugin.connectionId} />
         )

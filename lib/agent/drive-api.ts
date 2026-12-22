@@ -114,12 +114,13 @@ function summarizeDriveFile(raw: RawDriveFile): DriveFileSummary {
 
 export async function resolveDriveToken(
   userId: string,
+  accountId?: string | null,
 ): Promise<
   | { readonly ok: true; readonly token: string }
   | { readonly ok: false; readonly error: string }
 > {
   try {
-    const token = await getDriveUserToken(userId);
+    const token = await getDriveUserToken(userId, accountId);
     return { ok: true, token };
   } catch (cause) {
     return {

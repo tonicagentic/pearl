@@ -12,6 +12,12 @@ const tool = defineTool({
     "This returns lyrics or speech, not a full mix or arrangement analysis. " +
     "The chat UI can play the file; call this when the user asks what is sung or said.",
   inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
     fileId: z.string().min(1).describe("Drive file id of the audio file."),
   }),
   label: {
@@ -19,7 +25,10 @@ const tool = defineTool({
     complete: () => "Transcribed Drive audio",
   },
   async execute(input, ctx) {
-    const auth = await resolveDriveToolToken(ctx.session.auth.current);
+    const auth = await resolveDriveToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
     try {
       const result = await transcribeDriveAudio(
@@ -41,6 +50,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.DRIVE_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.DRIVE_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("drive", tool)(ctx);
 });

@@ -17,6 +17,7 @@ import {
   EXPO_OAUTH_SCOPES,
   GITHUB_OAUTH_SCOPES,
   GMAIL_OAUTH_SCOPES,
+  GOOGLE_WORKSPACE_OAUTH_SCOPES,
   NEON_OAUTH_SCOPES,
 } from "../lib/connections/oauth-scopes.ts";
 
@@ -33,6 +34,32 @@ test("requestedScopesFor returns catalog scopes for github and gmail", () => {
   assert.deepEqual(GRANT_SCOPE_CATALOGS.expo, EXPO_OAUTH_SCOPES);
   assert.deepEqual(GRANT_SCOPE_CATALOGS.neon, NEON_OAUTH_SCOPES);
   assert.deepEqual(GRANT_SCOPE_CATALOGS.betterstack, BETTERSTACK_OAUTH_SCOPES);
+});
+
+test("Google Workspace consent deduplicates all non-Cloud product scopes", () => {
+  assert.equal(
+    GOOGLE_WORKSPACE_OAUTH_SCOPES.length,
+    new Set(GOOGLE_WORKSPACE_OAUTH_SCOPES).size,
+  );
+  for (const scope of GMAIL_OAUTH_SCOPES) {
+    assert.ok(GOOGLE_WORKSPACE_OAUTH_SCOPES.includes(scope));
+  }
+  assert.ok(
+    GOOGLE_WORKSPACE_OAUTH_SCOPES.includes(
+      "https://www.googleapis.com/auth/calendar.events",
+    ),
+  );
+  assert.ok(
+    GOOGLE_WORKSPACE_OAUTH_SCOPES.includes(
+      "https://www.googleapis.com/auth/spreadsheets",
+    ),
+  );
+  assert.equal(
+    GOOGLE_WORKSPACE_OAUTH_SCOPES.includes(
+      "https://www.googleapis.com/auth/cloud-platform.read-only",
+    ),
+    false,
+  );
 });
 
 test("missingFromGranted finds compose and repo gaps", () => {

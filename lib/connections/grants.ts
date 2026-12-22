@@ -15,6 +15,7 @@ import {
   CONNECTION_IDS,
   connectionConfiguration,
   connectionSubjectForUser,
+  isGoogleWorkspaceConnectionId,
   type ConnectionId,
 } from "@/lib/connections/catalog";
 import type {
@@ -79,6 +80,12 @@ async function summarizeGrant(
     return base;
   }
 
+  // Account-level Google grant details are rendered by GoogleAccountsPanel.
+  // Product grant rows only summarize whether that shared capability is live.
+  if (isGoogleWorkspaceConnectionId(id)) {
+    return base;
+  }
+
   const connector = connectionConfiguration(id).connector;
   if (!connector) return base;
 
@@ -123,16 +130,7 @@ async function summarizeGrant(
     github = probe.details;
   } else if (id === "vercel") {
     vercel = await probeVercel(tokenResponse.token);
-  } else if (
-    id === "gmail" ||
-    id === "calendar" ||
-    id === "drive" ||
-    id === "docs" ||
-    id === "slides" ||
-    id === "sheets" ||
-    id === "google-contacts" ||
-    id === "google-cloud"
-  ) {
+  } else if (id === "google-cloud") {
     const googleScopes = await probeGoogleScopes(tokenResponse.token);
     if (googleScopes.length > 0) grantedScopes = googleScopes;
   }

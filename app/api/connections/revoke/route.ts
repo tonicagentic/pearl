@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import {
   connectionConfiguration,
   connectionSubjectForUser,
+  isGoogleWorkspaceConnectionId,
   isConnectionId,
 } from "@/lib/connections/catalog";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
@@ -13,6 +14,7 @@ import { checkConnectionStatus } from "@/lib/connections/status";
 import { RateLimitError, enforceRateLimit } from "@/lib/rate-limit";
 import { getServerViewer } from "@/lib/session";
 import { getSetupStatus } from "@/lib/setup";
+import { listGoogleAccounts } from "@/lib/google/accounts";
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
 
@@ -48,6 +50,33 @@ export async function POST(request: Request) {
       { error: "Unknown connection." },
       { status: 400, headers: PRIVATE },
     );
+  }
+  if (isGoogleWorkspaceConnectionId(body.id)) {
+    const accounts = await listGoogleAccounts(viewer.id);
+    if (accounts.length > 1) {
+      return NextResponse.json(
+        {
+          error:
+            "Choose the Google account to disconnect in Settings → Connections.",
+        },
+        { status: 409, headers: PRIVATE },
+      );
+    }
+    if (accounts[0]) {
+      const { POST: revokeGoogleAccount } = await import(
+        "@/app/api/google-accounts/revoke/route"
+      );
+      return revokeGoogleAccount(
+        new Request(
+          new URL("/api/google-accounts/revoke", request.url),
+          {
+            method: "POST",
+            headers: request.headers,
+            body: JSON.stringify({ accountId: accounts[0].id }),
+          },
+        ),
+      );
+    }
   }
   const config = connectionConfiguration(body.id);
   if (!config.connector) {

@@ -19,10 +19,11 @@ export type QuickConnectionPrompt = {
   readonly label: string;
   /** POST endpoint to initiate one-click web OAuth, or null for iOS-only Apple sync. */
   readonly authorizeEndpoint:
+    | "/api/google-accounts/authorize"
     | "/api/mailboxes/authorize"
     | "/api/connections/authorize"
     | null;
-  /** Body `id` for `/api/connections/authorize`, or null when using `/api/mailboxes/authorize` / iOS Settings. */
+  /** Body `id` for `/api/connections/authorize`, or null for account-wide/iOS flows. */
   readonly connectionId: string | null;
   /** In-app Settings route for managing this connection. */
   readonly settingsPath: string;
@@ -38,29 +39,29 @@ const CONNECTION_PROMPTS: Readonly<
   gmail: {
     provider: "gmail",
     label: "Gmail",
-    authorizeEndpoint: "/api/mailboxes/authorize",
+    authorizeEndpoint: "/api/google-accounts/authorize",
     connectionId: null,
     settingsPath: "/settings/connections",
-    settingsLabel: "Settings → Email",
-    resumePrompt: "I connected Gmail — go ahead and check now.",
+    settingsLabel: "Settings → Connections → Google",
+    resumePrompt: "I connected my Google account — go ahead and check now.",
   },
   calendar: {
     provider: "calendar",
     label: "Google Calendar",
-    authorizeEndpoint: "/api/connections/authorize",
-    connectionId: "calendar",
+    authorizeEndpoint: "/api/google-accounts/authorize",
+    connectionId: null,
     settingsPath: "/settings/connections/calendar",
     settingsLabel: "Settings → Connections → Google Calendar",
-    resumePrompt: "I connected Google Calendar — go ahead and check now.",
+    resumePrompt: "I connected my Google account — go ahead and check now.",
   },
   drive: {
     provider: "drive",
     label: "Google Drive",
-    authorizeEndpoint: "/api/connections/authorize",
-    connectionId: "drive",
+    authorizeEndpoint: "/api/google-accounts/authorize",
+    connectionId: null,
     settingsPath: "/settings/connections/drive",
     settingsLabel: "Settings → Connections → Google Drive",
-    resumePrompt: "I connected Google Drive — go ahead and check now.",
+    resumePrompt: "I connected my Google account — go ahead and check now.",
   },
   github: {
     provider: "github",

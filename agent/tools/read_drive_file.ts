@@ -12,10 +12,19 @@ const tool = defineTool({
     "Exports Google Docs, Sheets, and Slides as plain text or CSV. Extracts text from PDFs. " +
     "Audio files return metadata only; call transcribe_drive_audio to transcribe lyrics or speech.",
   inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
     fileId: z.string().min(1),
   }),
   async execute(input, ctx) {
-    const auth = await resolveDriveToolToken(ctx.session.auth.current);
+    const auth = await resolveDriveToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
     try {
       const result = await readDriveFileContent(auth.token, input.fileId);
@@ -33,6 +42,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.DRIVE_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.DRIVE_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("drive", tool)(ctx);
 });

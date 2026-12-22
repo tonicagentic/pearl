@@ -127,6 +127,7 @@ import {
   getGmailTokenForMailbox,
   listMailAccounts,
 } from "@/lib/mail/accounts";
+import { listGoogleAccountSummaries } from "@/lib/google/accounts";
 import {
   listProfileMemory,
   MemoryUnavailableError,
@@ -145,6 +146,7 @@ export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   escalate: "Opening full agent",
   propose_job_handoff: "Preparing Job proposal",
   start_eve_session: "Starting full Job session",
+  list_google_accounts: "Checking your Google accounts",
   list_mail_accounts: "Checking your mailboxes",
   get_gmail_mailbox_stats: "Checking unread counts",
   search_gmail_threads: "Checking your mail",
@@ -226,7 +228,15 @@ const READ_TOOL_CACHE_TTL_MS = Number(
 const READ_TOOL_CACHE = new Map<string, ReadCacheEntry>();
 const READ_TOOL_CACHE_KEYS_BY_USER = new Map<string, Set<string>>();
 
+const googleAccountIdSchema = z
+  .string()
+  .nullish()
+  .describe(
+    "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+  );
+
 const READ_ONLY_LOCAL_TOOLS = new Set<string>([
+  "list_google_accounts",
   "list_mail_accounts",
   "get_gmail_mailbox_stats",
   "search_gmail_threads",
@@ -436,6 +446,45 @@ export function createLocalChatTools(input: {
         reason: z.string().optional(),
       }),
       execute: async () => ({ escalated: true }),
+    }),
+
+    list_google_accounts: tool({
+      description:
+        "List connected Google accounts and their accountId values. Use the chosen accountId with Calendar, Drive, Docs, Slides, Contacts, and Gmail tools when more than one account is connected.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        try {
+          const rows = await listGoogleAccountSummaries(userId);
+          return {
+            status: "ok" as const,
+            accounts: rows.map(
+              ({
+                id,
+                emailLabel,
+                nickname,
+                status,
+                detail,
+                legacyConnectionIds,
+              }) => ({
+                accountId: id,
+                email: emailLabel,
+                nickname,
+                status,
+                detail,
+                legacyConnectionIds,
+              }),
+            ),
+          };
+        } catch (cause) {
+          return {
+            status: "error" as const,
+            error:
+              cause instanceof Error
+                ? cause.message
+                : "Could not list Google accounts.",
+          };
+        }
+      },
     }),
 
     list_mail_accounts: tool({
@@ -688,9 +737,11 @@ export function createLocalChatTools(input: {
 
     list_calendars: tool({
       description: "List the signed-in user's Google calendars.",
-      inputSchema: z.object({}),
-      execute: async () => {
-        const auth = await resolveCalendarToken(userId);
+      inputSchema: z.object({
+        accountId: googleAccountIdSchema,
+      }),
+      execute: async (input) => {
+        const auth = await resolveCalendarToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const calendars = await listCalendars(auth.token);
@@ -712,6 +763,7 @@ export function createLocalChatTools(input: {
         "List or search upcoming Google Calendar events. Prefer ISO-8601 " +
         "timeMin/timeMax. Defaults to the primary calendar.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         calendarId: z.string().nullish(),
         timeMin: z.string().nullish(),
         timeMax: z.string().nullish(),
@@ -719,7 +771,7 @@ export function createLocalChatTools(input: {
         maxResults: z.number().int().min(1).max(50).nullish(),
       }),
       execute: async (input) => {
-        const auth = await resolveCalendarToken(userId);
+        const auth = await resolveCalendarToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const events = await listCalendarEvents(auth.token, input);
@@ -739,11 +791,12 @@ export function createLocalChatTools(input: {
     get_calendar_event: tool({
       description: "Read one Google Calendar event by id.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         calendarId: z.string().nullish(),
         eventId: z.string().min(1),
       }),
       execute: async (input) => {
-        const auth = await resolveCalendarToken(userId);
+        const auth = await resolveCalendarToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const event = await getCalendarEvent(auth.token, input);
@@ -764,12 +817,13 @@ export function createLocalChatTools(input: {
       description:
         "List recent files or search files in the signed-in user's Google Drive (read-only). Pass folderId to list the children of a folder.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         query: z.string().nullish(),
         folderId: z.string().nullish(),
         maxResults: z.number().int().min(1).max(50).nullish(),
       }),
       execute: async (input) => {
-        const auth = await resolveDriveToken(userId);
+        const auth = await resolveDriveToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
         try {
           const files = await listDriveFiles(auth.token, input);
@@ -790,10 +844,11 @@ export function createLocalChatTools(input: {
       description:
         "Read metadata and text content of a Google Drive file by fileId (read-only). Exports Docs, Sheets, and Slides as plain text or CSV. Extracts text from PDFs. Audio files return metadata only; call transcribe_drive_audio to transcribe lyrics or speech.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         fileId: z.string().min(1),
       }),
       execute: async (input) => {
-        const auth = await resolveDriveToken(userId);
+        const auth = await resolveDriveToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
         try {
           const result = await readDriveFileContent(auth.token, input.fileId);
@@ -814,10 +869,11 @@ export function createLocalChatTools(input: {
       description:
         "Transcribe a Google Drive audio file (song demo, voice memo, recording) to text. This returns lyrics or speech, not a full mix or arrangement analysis.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         fileId: z.string().min(1),
       }),
       execute: async (input) => {
-        const auth = await resolveDriveToken(userId);
+        const auth = await resolveDriveToken(userId, input.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("drive", auth.error);
         try {
           const result = await transcribeDriveAudio(auth.token, input.fileId);
@@ -2734,6 +2790,7 @@ export function createLocalChatTools(input: {
         "Create an event on the signed-in user's Google Calendar when they " +
         "explicitly ask to add or schedule an event.",
       inputSchema: z.object({
+        accountId: googleAccountIdSchema,
         calendarId: z.string().nullish(),
         summary: z.string().min(1).max(500),
         start: z
@@ -2751,7 +2808,7 @@ export function createLocalChatTools(input: {
         attendees: z.array(z.string().email()).nullish(),
       }),
       execute: async (toolInput) => {
-        const auth = await resolveCalendarToken(userId);
+        const auth = await resolveCalendarToken(userId, toolInput.accountId);
         if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
         try {
           const event = await createCalendarEvent(auth.token, {

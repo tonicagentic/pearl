@@ -15,7 +15,10 @@ import {
   resetGmailMockStore,
   type GmailMockFixtureFile,
 } from "../../lib/agent/gmail-mock.ts";
-import { mailboxSubjectId } from "../../lib/mail/subjects.ts";
+import {
+  googleWorkspaceSubjectId,
+  mailboxSubjectId,
+} from "../../lib/mail/subjects.ts";
 
 const EVAL_PRINCIPAL = "local-dev";
 
@@ -66,6 +69,7 @@ export async function seedMockMailbox(opts?: {
     id,
     userId: principalId,
     subjectId: mailboxSubjectId(principalId, id),
+    workspaceSubjectId: googleWorkspaceSubjectId(principalId, id),
     emailLabel: GMAIL_MOCK_EMAIL,
   });
 

@@ -15,6 +15,7 @@ import {
 import { ConnectionPanel } from "@/components/settings/plugins/plugin-connection-panel";
 import { CredentialConnectionPanel } from "@/components/settings/plugins/plugin-credential-panel";
 import { GmailMailboxSummaryPanel } from "@/components/settings/plugins/plugin-gmail-panel";
+import { GoogleAccountsPanel } from "@/components/settings/plugins/plugin-google-accounts-panel";
 import {
   CapabilitiesCard,
   StatusCard,
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { Text } from "@/components/ui/text";
 import { fetchBillingStatus } from "@/src/billing-client";
+import { GOOGLE_WORKSPACE_CONNECTION_IDS } from "@/src/google-accounts-client";
 import { queryKeys } from "@/src/query-client";
 import { isVaultProviderId } from "../../../lib/connections/credential-providers";
 import { capabilitiesForPlugin } from "../../../lib/plugins/capabilities";
@@ -153,6 +155,11 @@ export function PluginDetailScreen({
         ) : isConnectablePlugin(plugin) ? (
           plugin.connectionId === "gmail" ? (
             <GmailMailboxSummaryPanel />
+          ) : GOOGLE_WORKSPACE_CONNECTION_IDS.has(plugin.connectionId) ? (
+            <GoogleAccountsPanel
+              connectionId={plugin.connectionId}
+              pluginLabel={plugin.label}
+            />
           ) : (
             <ConnectionPanel
               connectionId={plugin.connectionId}

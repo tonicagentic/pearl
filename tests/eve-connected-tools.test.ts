@@ -166,7 +166,7 @@ test("Gmail shows a Connect card, resumes reads and distinguishes mailbox ambigu
   const { list_gmail_labels: labels, list_gmail_drafts: drafts } = await gmail(ctx);
   for (const tool of [accounts, labels, drafts]) {
     const card = extractConnectionPromptFromToolOutput(await tool.execute({}, ctx));
-    assert.equal(card?.authorizeEndpoint, "/api/mailboxes/authorize");
+    assert.equal(card?.authorizeEndpoint, "/api/google-accounts/authorize");
   }
   state.connected = true;
   assert.equal((await accounts.execute({}, ctx)).mailboxes[0].accountId, "box-1");

@@ -95,7 +95,10 @@ describe("quick-chat eval fixture tool parity", () => {
     ).execute({ query: "invoice" });
     assert.equal(mailResult.status, "not_connected");
     assert.equal(mailResult.provider, "gmail");
-    assert.equal(mailResult.authorizeEndpoint, "/api/mailboxes/authorize");
+    assert.equal(
+      mailResult.authorizeEndpoint,
+      "/api/google-accounts/authorize",
+    );
 
     const weatherResult = await (
       disconnected.tools.get_weather as {

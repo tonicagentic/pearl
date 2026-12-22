@@ -12,6 +12,12 @@ const tool = defineTool({
   description:
     "Append text to the end of an existing Google Doc. Always asks for user approval first.",
   inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
     documentId: z.string().min(1).describe("Google Docs document ID."),
     text: z.string().min(1).describe("Plain text to append."),
   }),
@@ -25,6 +31,7 @@ const tool = defineTool({
     const auth = await resolveConnectionToolToken(
       "docs",
       ctx.session.auth.current,
+      { accountId: input.accountId },
     );
     if (!auth.ok) return { status: "error", error: auth.error };
     try {
@@ -46,6 +53,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.GOOGLE_DOCS_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.GOOGLE_DOCS_CONNECTOR?.trim()
+  ) return null;
   return gatedToolExport("docs", tool)(ctx);
 });

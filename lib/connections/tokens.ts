@@ -28,9 +28,12 @@ export async function getGithubUserToken(userId: string): Promise<string> {
  * REST send call. Prefer {@link getGmailTokenForMailbox} when a mailbox id is
  * known. Requests compose + modify scopes; older grants must re-authorize.
  */
-export async function getGmailUserToken(userId: string): Promise<string> {
+export async function getGmailUserToken(
+  userId: string,
+  accountId?: string | null,
+): Promise<string> {
   const { getGmailTokenForMailbox } = await import("@/lib/mail/accounts");
-  const { token } = await getGmailTokenForMailbox(userId);
+  const { token } = await getGmailTokenForMailbox(userId, accountId);
   return token;
 }
 
@@ -38,44 +41,32 @@ export async function getGmailUserToken(userId: string): Promise<string> {
  * Resolve the signed-in user's Google Calendar OAuth bearer via Vercel Connect.
  * Tokens stay in the app runtime — never passed into the sandbox.
  */
-export async function getCalendarUserToken(userId: string): Promise<string> {
-  const connector = connectionConfiguration("calendar").connector;
-  if (!connector) {
-    throw new Error(
-      "Calendar is not configured. Attach CALENDAR_CONNECTOR, then connect Google Calendar in Settings.",
-    );
-  }
-  // Bypass the per-container @vercel/connect in-memory cache so reconnecting
-  // in Settings immediately takes effect across warm serverless instances.
-  return getToken(
-    connector,
-    {
-      subject: connectionSubjectForUser(userId),
-      ...connectionTokenParams("calendar"),
-    },
-    { forceRefresh: true },
-  );
+export async function getCalendarUserToken(
+  userId: string,
+  accountId?: string | null,
+): Promise<string> {
+  const { resolveGoogleAccountToken } = await import("@/lib/google/accounts");
+  return (
+    await resolveGoogleAccountToken("calendar", userId, accountId, {
+      forceRefresh: true,
+    })
+  ).token;
 }
 
 /**
  * Resolve the signed-in user's Google Drive OAuth bearer via Vercel Connect.
  * Tokens stay in the app runtime — never passed into the sandbox.
  */
-export async function getDriveUserToken(userId: string): Promise<string> {
-  const connector = connectionConfiguration("drive").connector;
-  if (!connector) {
-    throw new Error(
-      "Google Drive is not configured. Attach DRIVE_CONNECTOR, then connect Google Drive in Settings.",
-    );
-  }
-  return getToken(
-    connector,
-    {
-      subject: connectionSubjectForUser(userId),
-      ...connectionTokenParams("drive"),
-    },
-    { forceRefresh: true },
-  );
+export async function getDriveUserToken(
+  userId: string,
+  accountId?: string | null,
+): Promise<string> {
+  const { resolveGoogleAccountToken } = await import("@/lib/google/accounts");
+  return (
+    await resolveGoogleAccountToken("drive", userId, accountId, {
+      forceRefresh: true,
+    })
+  ).token;
 }
 
 /** Resolve the signed-in user's Vercel OAuth bearer via Vercel Connect. */

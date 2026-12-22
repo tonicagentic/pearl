@@ -8,9 +8,19 @@ import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
 
 const tool = defineTool({
   description: "List the signed-in user's Google Calendars.",
-  inputSchema: z.object({}),
-  async execute(_input, ctx) {
-    const auth = await resolveCalendarToolToken(ctx.session.auth.current);
+  inputSchema: z.object({
+    accountId: z
+      .string()
+      .nullish()
+      .describe(
+        "Google account id from list_google_accounts. Required when more than one Google account is connected; omit when there is only one.",
+      ),
+  }),
+  async execute(input, ctx) {
+    const auth = await resolveCalendarToolToken(
+      ctx.session.auth.current,
+      input.accountId,
+    );
     if (!auth.ok) return buildNotConnectedToolResult("calendar", auth.error);
     try {
       const calendars = await listCalendars(auth.token);
@@ -26,6 +36,9 @@ const tool = defineTool({
 });
 
 export default defineDynamic(async (ctx) => {
-  if (!process.env.CALENDAR_CONNECTOR?.trim()) return null;
+  if (
+    !process.env.GOOGLE_WORKSPACE_CONNECTOR?.trim() &&
+    !process.env.CALENDAR_CONNECTOR?.trim()
+  ) return null;
   return connectedToolExport("calendar", tool)(ctx);
 });

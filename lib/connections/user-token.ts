@@ -3,6 +3,7 @@ import { getToken } from "@vercel/connect";
 import {
   connectionConfiguration,
   connectionSubjectForUser,
+  isGoogleWorkspaceConnectionId,
   type ConnectionId,
 } from "@/lib/connections/catalog";
 import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
@@ -14,8 +15,17 @@ import { connectionTokenParams } from "@/lib/connections/oauth-scopes";
 export async function getUserConnectionToken(
   id: ConnectionId,
   userId: string,
-  options?: { readonly forceRefresh?: boolean },
+  options?: {
+    readonly forceRefresh?: boolean;
+    readonly accountId?: string | null;
+  },
 ): Promise<string> {
+  if (isGoogleWorkspaceConnectionId(id)) {
+    const { resolveGoogleAccountToken } = await import("@/lib/google/accounts");
+    return (
+      await resolveGoogleAccountToken(id, userId, options?.accountId, options)
+    ).token;
+  }
   const config = connectionConfiguration(id);
   if (!config.connector) {
     throw new Error(
