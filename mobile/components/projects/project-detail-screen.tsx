@@ -199,8 +199,14 @@ function ProjectDetailScreenInner({
   const [linkDraft, setLinkDraft] = useState<{ id?: string; title: string; url: string } | null>(null);
   const linkId = useWorkspaceId(linkDraft?.id ?? "");
   const [workSection, setWorkSection] = useState<"tasks" | "updates">("tasks");
-  const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
-    useEntityDetailChrome<ProjectTab>("overview");
+  const {
+    tab,
+    setTab,
+    contentTop,
+    scrollInsetAdjustment,
+    contentBottom,
+    promptNewUpdate: promptUpdate,
+  } = useEntityDetailChrome<ProjectTab>("overview");
   const [datesOpen, setDatesOpen] = useState(false);
   const [draftStartDate, setDraftStartDate] = useState("");
   const [draftTargetDate, setDraftTargetDate] = useState("");
@@ -904,6 +910,7 @@ function ProjectDetailScreenInner({
         title="Project"
         leading={chromeLeading}
         onBack={chromeLeading === "back" ? leaveProject : undefined}
+        contentPaddingTop={contentTop}
       >
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
@@ -932,6 +939,7 @@ function ProjectDetailScreenInner({
       leading={chromeLeading}
       onBack={chromeLeading === "back" ? leaveProject : undefined}
       actions={chromeActions}
+      contentPaddingTop={contentTop}
     >
       <View className="flex-1">
         <View className="gap-3 px-5 pt-3">
@@ -1035,7 +1043,7 @@ function ProjectDetailScreenInner({
                   paddingTop: 12,
                   paddingBottom: contentBottom,
                 }}
-                contentInsetAdjustmentBehavior="automatic"
+                contentInsetAdjustmentBehavior={scrollInsetAdjustment}
                 keyboardShouldPersistTaps="handled"
               >
                 <ActivityUpdatesSection
@@ -1099,7 +1107,7 @@ function ProjectDetailScreenInner({
               paddingTop: 12,
               paddingBottom: contentBottom,
             }}
-            contentInsetAdjustmentBehavior="automatic"
+            contentInsetAdjustmentBehavior={scrollInsetAdjustment}
             keyboardShouldPersistTaps="handled"
           >
             <View className="gap-2">

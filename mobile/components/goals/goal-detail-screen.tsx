@@ -121,8 +121,14 @@ function GoalDetailScreenInner({
   const [chatComposeOpen, setChatComposeOpen] = useState(false);
   const [attachChatOpen, setAttachChatOpen] = useState(false);
   const [attachNoteOpen, setAttachNoteOpen] = useState(false);
-  const { tab, setTab, contentBottom, promptNewUpdate: promptUpdate } =
-    useEntityDetailChrome<GoalTab>("overview");
+  const {
+    tab,
+    setTab,
+    contentTop,
+    scrollInsetAdjustment,
+    contentBottom,
+    promptNewUpdate: promptUpdate,
+  } = useEntityDetailChrome<GoalTab>("overview");
   const summary = useQuery({
     queryKey: [...queryKeys.goal(goalId), "summary"],
     queryFn: () => fetchGoalStatusSummary(goalId),
@@ -418,7 +424,12 @@ function GoalDetailScreenInner({
 
   if (!workspace) {
     return (
-      <ScreenChrome title="Goal" leading="back" onBack={leaveGoal}>
+      <ScreenChrome
+        title="Goal"
+        leading="back"
+        onBack={leaveGoal}
+        contentPaddingTop={contentTop}
+      >
         {offline || error ? (
           <ErrorState variant={offline ? "offline" : undefined}
             message={offline ? "Reconnect to load this goal." : error ?? undefined} onBack={leaveGoal} onRetry={reload} />
@@ -433,6 +444,7 @@ function GoalDetailScreenInner({
       leading="back"
       onBack={leaveGoal}
       actions={chromeActions}
+      contentPaddingTop={contentTop}
     >
       <View style={{ flex: 1, backgroundColor }} className="flex-1">
         <View className="gap-3 px-5 pt-3">
@@ -518,6 +530,7 @@ function GoalDetailScreenInner({
             className="flex-1"
             automaticallyAdjustKeyboardInsets
             contentContainerStyle={{ paddingBottom: contentBottom }}
+            contentInsetAdjustmentBehavior={scrollInsetAdjustment}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
           >
