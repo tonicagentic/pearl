@@ -1,18 +1,19 @@
 import { Pressable, StyleSheet, View } from "react-native";
-import { ChevronRightIcon, NewChatIcon, UserIcon } from "@/components/ui/icons";
+import { SearchIcon, UserIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FrostedEdge, usePearlFrostBlur } from "@/components/navigation/frosted-edge";
 import { DRAWER_EDGE } from "@/components/navigation/drawer-rows";
-import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { LiquidGlassShell } from "@/components/ui/liquid-glass";
 import { Text } from "@/components/ui/text";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/src/auth";
 import { initials as viewerInitials } from "@/src/initials";
 import {
+  usePearlCardBackground,
   usePearlDrawerBackground,
-  usePearlPressWash,
+  usePearlHairlineBorder,
 } from "@/src/navigation-theme";
 
 const FOOTER_PAD_TOP = 8;
@@ -34,21 +35,19 @@ export function useDrawerNavFooterInset(): number {
  */
 export function DrawerNavFooter({
   onProfilePress,
-  onNewChatPress,
+  onSearchPress,
 }: {
   readonly onProfilePress: () => void;
-  readonly onNewChatPress: () => void;
+  readonly onSearchPress: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const drawerBackground = usePearlDrawerBackground();
-  const pressWash = usePearlPressWash();
+  const cardBackground = usePearlCardBackground();
+  const hairline = usePearlHairlineBorder();
   const { isAnonymous, viewerEmail, viewerName, viewerImage } = useAuth();
   const profileInitials = isAnonymous
     ? null
     : viewerInitials(viewerName, viewerEmail);
-  const displayName = isAnonymous
-    ? "Sign in"
-    : viewerName?.trim() || viewerEmail?.split("@")[0]?.trim() || "Account";
 
   const bottomPad = Math.max(insets.bottom, 12);
   const solidHeight = FOOTER_PAD_TOP + FOOTER_CONTENT_HEIGHT + bottomPad;
@@ -81,69 +80,97 @@ export function DrawerNavFooter({
         }}
       >
         <View
-          className="flex-row items-center justify-between gap-2"
+          className="items-end justify-center"
           style={{ minHeight: FOOTER_CONTENT_HEIGHT }}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isAnonymous ? "Sign in" : "Settings"}
-            testID={isAnonymous ? "e2e-sign-in" : "e2e-open-settings"}
-            onPress={onProfilePress}
-            className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2.5 rounded-full py-1 pl-1 pr-2.5"
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? pressWash : "transparent",
-            })}
+          <LiquidGlassShell
+            interactive
+            fallbackColor={cardBackground}
+            style={styles.control}
+            contentStyle={styles.controlContent}
           >
-            {isAnonymous ? (
-              <View className="size-9 items-center justify-center rounded-full bg-muted">
-                <Icon as={UserIcon} className="size-4 text-foreground" />
-              </View>
-            ) : viewerImage ? (
-              <UserAvatar
-                image={viewerImage}
-                name={viewerName}
-                email={viewerEmail}
-                size={36}
-                shape="circle"
-              />
-            ) : (
-              <View className="size-9 items-center justify-center rounded-full bg-muted">
-                <Text variant="caption" tone="default" weight="semibold">
-                  {profileInitials ?? "·"}
-                </Text>
-              </View>
-            )}
-            <View className="min-w-0 flex-1">
-              <Text
-                variant="secondary"
-                weight="semibold"
-                numberOfLines={1}
-              >
-                {displayName}
-              </Text>
-              <View className="flex-row items-center gap-0.5">
-                <Text variant="caption" tone="muted" numberOfLines={1}>
-                  {isAnonymous ? "Sync chats" : "Settings"}
-                </Text>
-                <Icon
-                  as={ChevronRightIcon}
-                  size={12}
-                  className="text-muted-foreground"
-                />
-              </View>
-            </View>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Search history"
+              onPress={onSearchPress}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.segment,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Icon as={SearchIcon} className="size-5 text-foreground" />
+            </Pressable>
 
-          <Button
-            variant="primary"
-            size="inline"
-            icon={NewChatIcon}
-            label="Chat"
-            accessibilityLabel="New chat"
-            onPress={onNewChatPress}
-          />
+            <View
+              pointerEvents="none"
+              style={[styles.divider, { backgroundColor: hairline }]}
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isAnonymous ? "Sign in" : "Settings"}
+              testID={isAnonymous ? "e2e-sign-in" : "e2e-open-settings"}
+              onPress={onProfilePress}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.segment,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              {isAnonymous ? (
+                <View className="size-8 items-center justify-center rounded-full bg-muted">
+                  <Icon as={UserIcon} className="size-4 text-foreground" />
+                </View>
+              ) : viewerImage ? (
+                <UserAvatar
+                  image={viewerImage}
+                  name={viewerName}
+                  email={viewerEmail}
+                  size={32}
+                  shape="circle"
+                />
+              ) : (
+                <View className="size-8 items-center justify-center rounded-full bg-muted">
+                  <Text variant="caption" tone="default" weight="semibold">
+                    {profileInitials ?? "·"}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+          </LiquidGlassShell>
         </View>
       </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  control: {
+    width: 104,
+    height: FOOTER_CONTENT_HEIGHT,
+    borderRadius: FOOTER_CONTENT_HEIGHT / 2,
+  },
+  controlContent: {
+    width: 104,
+    height: FOOTER_CONTENT_HEIGHT,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  segment: {
+    width: 52,
+    height: FOOTER_CONTENT_HEIGHT,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  divider: {
+    position: "absolute",
+    left: 52,
+    top: 12,
+    width: StyleSheet.hairlineWidth,
+    height: FOOTER_CONTENT_HEIGHT - 24,
+  },
+  pressed: {
+    opacity: 0.62,
+  },
+});

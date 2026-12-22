@@ -1,17 +1,13 @@
 import { StyleSheet, View } from "react-native";
-import { router } from "expo-router";
 import { Image } from "expo-image";
-import { SearchIcon } from "@/components/ui/icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DrawerGlassButton } from "@/components/navigation/drawer-glass-button";
 import { FrostedEdge, usePearlFrostBlur } from "@/components/navigation/frosted-edge";
 import {
   DRAWER_EDGE,
   DRAWER_ROW_PAD_X,
 } from "@/components/navigation/drawer-rows";
 import { HEADER_CONTROL_SIZE } from "@/components/navigation/screen-chrome";
-import { Icon } from "@/components/ui/icon";
 import {
   usePearlDrawerBackground,
   usePearlForeground,
@@ -65,7 +61,7 @@ export function DrawerNavHeader() {
         }}
       >
         <View
-          className="flex-row items-center justify-between"
+          className="flex-row items-center"
           style={{ minHeight: HEADER_CONTROL_SIZE }}
         >
           <View
@@ -86,13 +82,6 @@ export function DrawerNavHeader() {
               }}
             />
           </View>
-
-          <DrawerGlassButton
-            accessibilityLabel="Search history"
-            onPress={() => router.push("/chat-search")}
-          >
-            <Icon as={SearchIcon} className="size-5 text-foreground" />
-          </DrawerGlassButton>
         </View>
       </View>
     </View>

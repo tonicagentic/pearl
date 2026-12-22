@@ -1,8 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
-import { Platform, View } from "react-native";
-import { runOnJS, useAnimatedReaction } from "react-native-reanimated";
+import { useCallback, useMemo } from "react";
+import { View } from "react-native";
 import { router, usePathname } from "expo-router";
-import { useDrawerProgress } from "expo-router/drawer";
 import { useQuery } from "@tanstack/react-query";
 import {
   BookOpenIcon,
@@ -37,10 +35,8 @@ import {
 } from "@/components/navigation/drawer-rows";
 import { useAuth } from "@/src/auth";
 import { schedules } from "@/src/offline/settings";
-import { tabOwnedHref } from "@/src/tab-owned-href";
 import { useActiveChat, useChatList } from "@/src/chat-context";
 import type { ChatListItem } from "@/src/chats-client";
-import { focusComposerInput } from "@/src/composer-input-focus";
 import { FINANCES_ENABLED } from "@/src/feature-flags";
 import { usePearlDrawerBackground } from "@/src/navigation-theme";
 import { fetchAllNotes } from "@/src/notes-client";
@@ -91,7 +87,7 @@ export function DrawerPanel({
   );
   const { isAnonymous, signedIn } = useAuth();
   const pathname = usePathname();
-  const { activeChatId, newChat, selectChat } = useActiveChat();
+  const { activeChatId, selectChat } = useActiveChat();
   const { chats } = useChatList();
   const { pinnedIds, togglePin } = usePinnedChats();
   const borderColor = useCSSVariable("--color-border") as string | undefined;
@@ -145,50 +141,6 @@ export function DrawerPanel({
     [closeDrawer],
   );
 
-  // The drawer's logical state closes before its spring. Focusing the keyed
-  // input during that spring can raise the keyboard on the departing scene.
-  const drawerProgress = useDrawerProgress();
-  const [focusRequested, setFocusRequested] = useState(false);
-  const finishNewChat = useCallback(() => {
-    setFocusRequested(false);
-    if (
-      pathname === "/" &&
-      activeChatId == null &&
-      !isAnonymous
-    ) {
-      focusComposerInput();
-    }
-  }, [activeChatId, isAnonymous, pathname]);
-  useAnimatedReaction(
-    () => focusRequested ? drawerProgress.value : null,
-    (progress, previous) => {
-      if (progress === null) return;
-      if (progress <= 0) runOnJS(finishNewChat)();
-      // Don't focus on a later, unrelated close if the gesture reversed.
-      else if (previous != null && progress > previous) {
-        runOnJS(setFocusRequested)(false);
-      }
-    },
-  );
-
-  const openNewChat = useCallback(() => {
-    if (isAnonymous) {
-      navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
-      return;
-    }
-    newChat();
-    if (Platform.OS === "ios") {
-      setFocusRequested(true);
-      navigateAfterDrawerClose(closeDrawer, "/");
-      return;
-    }
-    closeDrawer();
-    requestAnimationFrame(() => {
-      router.navigate(tabOwnedHref("/") as never);
-      requestAnimationFrame(() => focusComposerInput());
-    });
-  }, [closeDrawer, isAnonymous, newChat]);
-
   const openProfile = useCallback(() => {
     if (isAnonymous) {
       navigateAfterDrawerClose(closeDrawer, "/sign-in", { push: true });
@@ -197,6 +149,10 @@ export function DrawerPanel({
     // Keep the drawer open under the Settings full-screen modal.
     router.push("/settings");
   }, [closeDrawer, isAnonymous]);
+
+  const openSearch = useCallback(() => {
+    router.push("/chat-search");
+  }, []);
 
   const openSeeAll = useCallback(() => {
     go("/history");
@@ -343,7 +299,7 @@ export function DrawerPanel({
       <DrawerNavHeader />
       <DrawerNavFooter
         onProfilePress={openProfile}
-        onNewChatPress={openNewChat}
+        onSearchPress={openSearch}
       />
     </View>
   );

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import * as Haptics from "expo-haptics";
 import Animated, {
   Extrapolation,
@@ -19,7 +24,9 @@ import {
   useBootEntrance,
 } from "@/components/shell/boot-entrance";
 import { setSuggestionDeckChrome } from "@/components/home/suggestion-deck-chrome";
+import { LiquidGlassSurface } from "@/components/ui/liquid-glass";
 import { Text } from "@/components/ui/text";
+import { usePearlHairlineBorder } from "@/src/navigation-theme";
 
 export type SuggestionItem = {
   readonly id: string;
@@ -33,8 +40,8 @@ export type SuggestionItem = {
 
 const COMPACT_HEIGHT = 64;
 const GAP = 12;
-const STACK_OFFSET = 8;
-const CARD_RADIUS = 22;
+const STACK_OFFSET = 12;
+const CARD_RADIUS = 24;
 const EXPAND_FALLBACK = 188;
 
 const EXPAND_SPRING = {
@@ -65,7 +72,26 @@ function expandedTotal(count: number, heights: readonly number[]): number {
 
 function collapsedStackHeight(count: number): number {
   "worklet";
-  return COMPACT_HEIGHT + STACK_OFFSET * Math.min(2, Math.max(0, count - 1));
+  return COMPACT_HEIGHT + STACK_OFFSET * Math.min(1, Math.max(0, count - 1));
+}
+
+function cardOpacity(index: number, progress: number): number {
+  "worklet";
+  if (index === 0) return 1;
+  if (index === 1) {
+    return interpolate(
+      progress,
+      [0, 0.2, 1],
+      [0.72, 0.78, 1],
+      Extrapolation.CLAMP,
+    );
+  }
+  return interpolate(
+    progress,
+    [0, 0.28, 1],
+    [0, 0, 1],
+    Extrapolation.CLAMP,
+  );
 }
 
 function SuggestionCard({
@@ -85,9 +111,12 @@ function SuggestionCard({
   readonly height: number;
   readonly heights: readonly number[];
 }) {
+  const hairline = usePearlHairlineBorder();
   const cardStyle = useAnimatedStyle(() => {
     const p = progress.value;
-    const collapsedY = index * STACK_OFFSET;
+    // At rest, only one backing card peeks out. Deeper suggestions stay
+    // co-located and invisible until the deck starts expanding.
+    const collapsedY = Math.min(index, 1) * STACK_OFFSET;
     const openY = expandedOffset(index, heights);
     const openH = measuredHeight(height);
     return {
@@ -98,15 +127,7 @@ function SuggestionCard({
         [COMPACT_HEIGHT, openH],
         Extrapolation.CLAMP,
       ),
-      opacity:
-        index === 0
-          ? 1
-          : interpolate(
-              p,
-              [0, 0.2, 1],
-              [Math.max(0.2, 0.35 - index * 0.08), 0.55, 1],
-              Extrapolation.CLAMP,
-            ),
+      opacity: cardOpacity(index, p),
       transform: [
         {
           translateY: interpolate(
@@ -120,7 +141,7 @@ function SuggestionCard({
           scale: interpolate(
             p,
             [0, 1],
-            [index === 0 ? 1 : Math.max(0.96, 0.98 - (index - 1) * 0.02), 1],
+            [index === 0 ? 1 : 0.97, 1],
             Extrapolation.CLAMP,
           ),
         },
@@ -137,6 +158,31 @@ function SuggestionCard({
     ),
   }));
 
+  const contentStyle = useAnimatedStyle(() => ({
+    opacity:
+      index === 0
+        ? 1
+        : interpolate(
+            progress.value,
+            [0, 0.3, 1],
+            [0, 0, 1],
+            Extrapolation.CLAMP,
+          ),
+    paddingHorizontal: 18,
+    paddingTop: interpolate(
+      progress.value,
+      [0, 1],
+      [12, 16],
+      Extrapolation.CLAMP,
+    ),
+    paddingBottom: interpolate(
+      progress.value,
+      [0, 1],
+      [12, 16],
+      Extrapolation.CLAMP,
+    ),
+  }));
+
   const ctaStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0.55, 1], [0, 1], Extrapolation.CLAMP),
   }));
@@ -144,10 +190,23 @@ function SuggestionCard({
   return (
     <Animated.View
       pointerEvents="box-none"
-      className="absolute left-0 right-0 overflow-hidden border-border bg-card"
+      className="absolute left-0 right-0 overflow-hidden"
       style={[styles.card, cardStyle]}
     >
-      <View collapsable={false} className="px-[18px] py-4">
+      <LiquidGlassSurface style={styles.cardSurface} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.cardRim,
+          {
+            borderColor: hairline,
+          },
+        ]}
+      />
+      <Animated.View
+        collapsable={false}
+        style={contentStyle}
+      >
         <View className="flex-row items-start gap-3">
           <Text
             className="text-[28px] leading-[32px]"
@@ -166,10 +225,12 @@ function SuggestionCard({
             </Text>
             <Animated.View style={bodyStyle}>
               <Text
-                variant={expanded ? "body" : "caption"}
-                tone="muted"
+                variant={expanded ? "body" : "secondary"}
+                tone={expanded ? "muted" : "default"}
                 numberOfLines={expanded ? undefined : 1}
-                className="mt-0.5"
+                className={
+                  expanded ? "mt-0.5" : "mt-0.5 text-foreground/75"
+                }
               >
                 {item.body}
               </Text>
@@ -201,7 +262,7 @@ function SuggestionCard({
             </Text>
           </Pressable>
         </Animated.View>
-      </View>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -393,6 +454,17 @@ export function SuggestionDeck({
 
 const styles = StyleSheet.create({
   card: {
+    borderRadius: CARD_RADIUS,
+  },
+  cardSurface: {
+    borderRadius: CARD_RADIUS,
+  },
+  cardRim: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: CARD_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
   },

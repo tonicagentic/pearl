@@ -103,9 +103,6 @@ export function NewChatWelcome({
       <Text variant="title" weight="regular" className="text-center">
         {greeting}
       </Text>
-      <Text variant="label" tone="muted" weight="regular" className="mt-1 text-center">
-        What can I help you with?
-      </Text>
     </Animated.View>
   ) : null;
 

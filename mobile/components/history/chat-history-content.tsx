@@ -10,17 +10,22 @@ import {
   Alert,
   Platform,
   Pressable,
+  StyleSheet,
   Text,
+  useColorScheme,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { BlurView } from "expo-blur";
 import { FlatList } from "react-native-gesture-handler";
 import { useFocusEffect } from "expo-router";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import {
   EllipsisIcon,
   FolderIcon,
   ListIcon,
+  MessageSquareIcon,
 } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
 
@@ -72,6 +77,206 @@ import { useStackSearch } from "@/src/use-stack-search";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const FOCUS_RELOAD_MIN_INTERVAL_MS = 10_000;
+
+const DRAWER_SKELETON_WIDTHS = [0.74, 0.56, 0.68] as const;
+
+function DrawerConversationGhostRows({
+  rows = 3,
+}: {
+  readonly rows?: number;
+}) {
+  return (
+    <View className="gap-3">
+      {Array.from({ length: rows }, (_, index) => {
+        const width =
+          DRAWER_SKELETON_WIDTHS[index % DRAWER_SKELETON_WIDTHS.length] ?? 0.68;
+        return (
+          <View
+            key={index}
+            className="flex-row items-center gap-3"
+            style={{ transform: [{ translateX: index % 2 === 1 ? 18 : 0 }] }}
+          >
+            <View className="size-8 rounded-full bg-foreground/10" />
+            <View className="gap-1.5" style={{ flex: 1 }}>
+              <View
+                className="h-2.5 rounded-full bg-foreground/15"
+                style={{ width: `${width * 100}%` }}
+              />
+              <View
+                className="h-2 rounded-full bg-foreground/10"
+                style={{ width: `${width * 62}%` }}
+              />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function DrawerHistoryLoadingState() {
+  const scheme = useColorScheme();
+  const drawerBackground = usePearlDrawerBackground();
+
+  return (
+    <View
+      accessible
+      accessibilityLabel="Loading chat history"
+      accessibilityState={{ busy: true }}
+      className="mx-1 mt-3 overflow-hidden"
+      style={{ minHeight: 150 }}
+    >
+      <View
+        pointerEvents="none"
+        className="absolute inset-0 justify-center px-5 opacity-80"
+      >
+        <DrawerConversationGhostRows />
+      </View>
+      <BlurView
+        pointerEvents="none"
+        intensity={scheme === "dark" ? 22 : 14}
+        tint={scheme === "dark" ? "dark" : "light"}
+        style={StyleSheet.absoluteFill}
+      />
+      <View
+        pointerEvents="none"
+        className="absolute inset-0 bg-background/20"
+      />
+      <DrawerSkeletonEdgeFades backgroundColor={drawerBackground} />
+    </View>
+  );
+}
+
+function DrawerSkeletonEdgeFades({
+  backgroundColor,
+}: {
+  readonly backgroundColor: string;
+}) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg style={styles.skeletonFadeTop}>
+        <Defs>
+          <LinearGradient id="drawerSkeletonTop" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={backgroundColor} stopOpacity="1" />
+            <Stop offset="1" stopColor={backgroundColor} stopOpacity="0" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#drawerSkeletonTop)" />
+      </Svg>
+      <Svg style={styles.skeletonFadeBottom}>
+        <Defs>
+          <LinearGradient
+            id="drawerSkeletonBottom"
+            x1="0"
+            y1="0"
+            x2="0"
+            y2="1"
+          >
+            <Stop offset="0" stopColor={backgroundColor} stopOpacity="0" />
+            <Stop offset="1" stopColor={backgroundColor} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#drawerSkeletonBottom)" />
+      </Svg>
+      <Svg style={styles.skeletonFadeLeft}>
+        <Defs>
+          <LinearGradient id="drawerSkeletonLeft" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor={backgroundColor} stopOpacity="1" />
+            <Stop offset="1" stopColor={backgroundColor} stopOpacity="0" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#drawerSkeletonLeft)" />
+      </Svg>
+      <Svg style={styles.skeletonFadeRight}>
+        <Defs>
+          <LinearGradient id="drawerSkeletonRight" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor={backgroundColor} stopOpacity="0" />
+            <Stop offset="1" stopColor={backgroundColor} stopOpacity="1" />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#drawerSkeletonRight)" />
+      </Svg>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  skeletonFadeTop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 38,
+  },
+  skeletonFadeBottom: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 38,
+  },
+  skeletonFadeLeft: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 40,
+  },
+  skeletonFadeRight: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: 40,
+  },
+});
+
+function DrawerHistoryEmptyState() {
+  const scheme = useColorScheme();
+
+  return (
+    <View
+      accessible
+      accessibilityLabel="No chats yet. New conversations will appear here."
+      className="mx-1 mt-3 overflow-hidden rounded-[24px] border border-border/50"
+      style={{ minHeight: 150 }}
+    >
+      <View
+        pointerEvents="none"
+        className="absolute inset-0 justify-center px-5 opacity-60"
+      >
+        <DrawerConversationGhostRows />
+      </View>
+
+      <BlurView
+        pointerEvents="none"
+        intensity={scheme === "dark" ? 42 : 30}
+        tint={scheme === "dark" ? "dark" : "light"}
+        style={StyleSheet.absoluteFill}
+      />
+      <View
+        pointerEvents="none"
+        className="absolute inset-0 bg-background/45"
+      />
+
+      <View className="flex-1 items-center justify-center px-6 py-6">
+        <View className="mb-3 size-10 items-center justify-center rounded-full border border-border/60 bg-foreground/5">
+          <Icon
+            as={MessageSquareIcon}
+            size={18}
+            className="text-muted-foreground"
+          />
+        </View>
+        <Text className="text-center text-[15px] font-semibold text-foreground">
+          No chats yet
+        </Text>
+        <Text className="mt-1 text-center text-xs leading-[17px] text-muted-foreground">
+          New conversations will appear here.
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 /**
  * Shared history list body for the `/history` route and the swipe sidebar.
@@ -541,6 +746,12 @@ export function ChatHistoryListAndroid({
   );
 
   const emptyLabel = historyEmptyLabel({ search, offline, signedIn, chatsReady, chatsLoading, chatsError });
+  const drawerHistoryLoading =
+    isDrawer &&
+    !search.active &&
+    !offline &&
+    !chatsError &&
+    (chatsLoading || !chatsReady);
 
   return (
     <View style={{ flex: 1, backgroundColor: listBackground }}>
@@ -598,9 +809,19 @@ export function ChatHistoryListAndroid({
           </>
         }
         ListEmptyComponent={
-          !search.active && chatsError && !offline ? undefined : <View className="px-3 py-8">
-            <Text className="text-muted-foreground text-sm">{emptyLabel}</Text>
-          </View>
+          !search.active && chatsError && !offline ? undefined : (
+            drawerHistoryLoading ? (
+              <DrawerHistoryLoadingState />
+            ) : isDrawer && emptyLabel === "No chats yet" ? (
+              <DrawerHistoryEmptyState />
+            ) : (
+              <View className="px-3 py-8">
+                <Text className="text-muted-foreground text-sm">
+                  {emptyLabel}
+                </Text>
+              </View>
+            )
+          )
         }
         ListFooterComponent={
           <>
