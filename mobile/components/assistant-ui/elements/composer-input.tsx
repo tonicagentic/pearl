@@ -283,17 +283,15 @@ export const DefaultComposerInput: FC<{
       chromeApi?.stickyExpanded.value ?? 0,
       chromeApi?.textExpanded.value ?? 0,
     );
+    const progress = composerChromeProgress(
+      keyboardHeight?.value ?? 0,
+      chromeApi?.stickyExpanded.value ?? 0,
+      keyboardSpan?.value ?? COMPOSER_MORPH_RANGE,
+      chromeApi?.textExpanded.value ?? 0,
+    );
     return {
       opacity: composerPlaceholderOpacity(width),
-      transform: [
-        {
-          translateY: interpolate(
-            width,
-            [0, 1],
-            [COMPOSER_COLLAPSED_INPUT_PAD_Y - 6, 0],
-          ),
-        },
-      ],
+      top: interpolate(progress, [0, 1], [COMPOSER_COLLAPSED_INPUT_PAD_Y, 6]),
     };
   });
   const composerTypeStyle = {
@@ -416,7 +414,6 @@ export const DefaultComposerInput: FC<{
                 {
                   position: "absolute",
                   left: 8,
-                  top: 6,
                   maxWidth: Math.max(
                     80,
                     windowWidth -

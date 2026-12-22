@@ -1,6 +1,6 @@
 import {
+  COMPOSER_COLLAPSED_SHELL_HEIGHT,
   COMPOSER_MINIMIZED_BOTTOM_GAP,
-  COMPOSER_MIN_INPUT,
 } from "@/components/assistant-ui/elements/composer-morph";
 import { homeTabBarBottomPadding } from "@/components/home/home-overview-pages";
 
@@ -15,8 +15,13 @@ export function homeTabBarHeight(bottomInset: number): number {
 /** Clear vertical gap between the collapsed composer bottom and the tab row top. */
 export const HOME_TAB_BAR_COMPOSER_GAP = 10;
 
+/** Closed floating composer: tab bar stack + gap (matches {@link ComposerDock}). */
+export function homeChatComposerClosedBottom(bottomInset: number): number {
+  return homeTabBarHeight(bottomInset) + HOME_TAB_BAR_COMPOSER_GAP;
+}
+
 /** Collapsed composer shell height (matches thread-composer shellStyle padding). */
-export const HOME_CHAT_COMPOSER_COLLAPSED_SHELL = 10 + COMPOSER_MIN_INPUT + 10;
+export const HOME_CHAT_COMPOSER_COLLAPSED_SHELL = COMPOSER_COLLAPSED_SHELL_HEIGHT;
 
 /**
  * Solid frost band so the dissolve sits centered on the collapsed composer pill.
@@ -27,15 +32,14 @@ export function homeChatFrostSolidCenteredOnComposer(
   composerBottomExtra: number,
   fadeLength: number,
 ): number {
-  const tabBarBottom = homeTabBarBottomPadding(bottomInset);
   const composerShellBottom =
     composerBottomExtra > 0
-      ? tabBarBottom + composerBottomExtra + HOME_TAB_BAR_COMPOSER_GAP
+      ? homeChatComposerClosedBottom(bottomInset)
       : Math.max(COMPOSER_MINIMIZED_BOTTOM_GAP, bottomInset - 8);
   const composerMid =
     composerShellBottom + HOME_CHAT_COMPOSER_COLLAPSED_SHELL / 2;
   const minSolid =
-    composerBottomExtra > 0 ? tabBarBottom + composerBottomExtra : 0;
+    composerBottomExtra > 0 ? homeTabBarHeight(bottomInset) : 0;
   return Math.max(minSolid, composerMid - fadeLength / 2);
 }
 

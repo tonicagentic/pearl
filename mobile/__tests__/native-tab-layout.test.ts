@@ -1,4 +1,7 @@
-import { homeTabBarHeight } from "@/components/home/home-tab-bar-layout";
+import {
+  homeChatComposerClosedBottom,
+  homeTabBarHeight,
+} from "@/components/home/home-tab-bar-layout";
 import {
   BOTTOM_CHROME_FADE,
   NATIVE_TAB_BAR_CLEARANCE,
@@ -36,8 +39,7 @@ describe("route-backed custom tab layout", () => {
       BOTTOM_CHROME_FADE,
     );
     expect(withTabs).toBeGreaterThan(withoutTabs);
-    expect(withTabs).toBeGreaterThanOrEqual(
-      34 + NATIVE_TAB_BAR_CLEARANCE,
-    );
+    expect(withTabs).toBeGreaterThanOrEqual(homeChatComposerClosedBottom(34));
+    expect(withTabs).toBeGreaterThanOrEqual(homeTabBarHeight(34));
   });
 });

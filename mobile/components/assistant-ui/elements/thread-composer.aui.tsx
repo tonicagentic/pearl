@@ -14,6 +14,8 @@ import {
 import { ComposerTrailingControls } from "@/components/assistant-ui/elements/composer-trailing-controls";
 import {
   COMPOSER_CHIP,
+  COMPOSER_COLLAPSED_ROW_HEIGHT,
+  COMPOSER_COLLAPSED_SHELL_PAD_Y,
   COMPOSER_EDGE,
   COMPOSER_EXPANDED_INPUT_MIN,
   COMPOSER_HOLD_SPRING,
@@ -48,7 +50,7 @@ import {
 } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ComposerModelPicker } from "@/components/chat/model-picker";
 import { ComposerRemoteAgentPicker } from "@/components/chat/remote-agent-picker";
-import { NATIVE_TAB_COMPOSER_GAP } from "@/components/navigation/native-tab-layout";
+import { homeChatComposerClosedBottom } from "@/components/home/home-tab-bar-layout";
 import { focusComposerInput } from "@/src/composer-input-focus";
 import { KeyboardController } from "@/src/keyboard-controller";
 import { chatAttachmentKey } from "@/src/pending-attachments";
@@ -169,26 +171,34 @@ export const ComposerDock: FC<ComposerDockProps> = ({
 
   const showGlass = CAN_USE_LIQUID_GLASS && !reducedTransparency;
 
+  const closedComposerBottom = useMemo(
+    () =>
+      bottomExtra > 0
+        ? homeChatComposerClosedBottom(safeBottom)
+        : minimizedBottom,
+    [bottomExtra, safeBottom, minimizedBottom],
+  );
+  const dockPaddingBottomNonFloat = useMemo(
+    () =>
+      bottomExtra > 0
+        ? homeChatComposerClosedBottom(safeBottom)
+        : safeBottom + 8,
+    [bottomExtra, safeBottom],
+  );
+
   // Side inset follows chrome (sticky keeps full width while menus are open);
   // bottom pad still tracks the real keyboard so the dock sits correctly.
   const dockStyle = useAnimatedStyle(() => {
-    const closedBottom =
-      bottomExtra > 0
-        ? nativeBottom + bottomExtra + NATIVE_TAB_COMPOSER_GAP
-        : minimizedBottom;
     if (!floats) {
       return {
-        paddingBottom:
-          bottomExtra > 0
-            ? nativeBottom + bottomExtra + NATIVE_TAB_COMPOSER_GAP
-            : safeBottom + 8,
+        paddingBottom: dockPaddingBottomNonFloat,
       };
     }
     // HITL keeps the expanded floating inset (no mini-player tuck).
     if (hitlActive) {
       return {
         paddingHorizontal: COMPOSER_EDGE,
-        paddingBottom: closedBottom,
+        paddingBottom: closedComposerBottom,
       };
     }
     const lifted = keyboardHeight?.value ?? 0;
@@ -211,11 +221,19 @@ export const ComposerDock: FC<ComposerDockProps> = ({
       paddingBottom: interpolate(
         keyboardProgress,
         [0, 1],
-        [closedBottom, COMPOSER_EDGE],
+        [closedComposerBottom, COMPOSER_EDGE],
         Extrapolation.CLAMP,
       ),
     };
-  });
+  }, [
+    closedComposerBottom,
+    dockPaddingBottomNonFloat,
+    floats,
+    hitlActive,
+    chromeApi,
+    keyboardHeight,
+    keyboardSpan,
+  ]);
 
   return (
     <Animated.View
@@ -461,9 +479,10 @@ const Composer: FC<{
         : 1;
     // Collapsed hold shrink only — scaling the focused field dismisses the keyboard.
     const holdScale = composerHoldScale(progress, pressed.value, holdEnabled);
+    const collapsedPad = COMPOSER_COLLAPSED_SHELL_PAD_Y;
     return {
-      paddingTop: 10,
-      paddingBottom: interpolate(progress, [0, 1], [10, 8]),
+      paddingTop: interpolate(progress, [0, 1], [collapsedPad, 10]),
+      paddingBottom: interpolate(progress, [0, 1], [collapsedPad, 8]),
       paddingHorizontal: COMPOSER_SHELL_PAD_X,
       transform: [{ scale: holdScale }],
     };
@@ -491,7 +510,11 @@ const Composer: FC<{
     return {
       // Was 16 — left a tall empty gutter under a one-line Ask anything.
       marginTop: interpolate(progress, [0, 1], [0, 6]),
-      height: COMPOSER_MIN_INPUT,
+      height: interpolate(
+        progress,
+        [0, 1],
+        [COMPOSER_COLLAPSED_ROW_HEIGHT, COMPOSER_MIN_INPUT],
+      ),
       alignItems: "center" as const,
       // Above the absolute text field so + / send stay tappable when the
       // field's frame still covers this row (width opens before height).
@@ -551,7 +574,7 @@ const Composer: FC<{
       height: interpolate(
         progress,
         [0, 1],
-        [COMPOSER_MIN_INPUT, expandedHeight.value],
+        [COMPOSER_COLLAPSED_ROW_HEIGHT, expandedHeight.value],
       ),
       transform: [{ translateX: frame.left }],
       zIndex: 2,

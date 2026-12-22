@@ -1,6 +1,5 @@
 import { Easing, Extrapolation, interpolate } from "react-native-reanimated";
 
-export const COMPOSER_SHELL_RADIUS = 28;
 /** Side/bottom float for the iOS composer dock (expanded width). */
 export const COMPOSER_EDGE = 12;
 /** Collapsed side inset — wide ChatGPT-style capsule aligned with screen margins. */
@@ -11,13 +10,31 @@ export const COMPOSER_SHELL_PAD_X = 10;
 export const COMPOSER_MINIMIZED_BOTTOM_GAP = 4;
 /** Keyboard height range that morphs minimized ↔ expanded chrome (follows interactive drag). */
 export const COMPOSER_MORPH_RANGE = 120;
-/** Control chip diameter (+, remote agent, Send/Stop) — with 8px top/bottom pad gives a 52px stadium pill. */
+/** Control chip diameter (+, remote agent, Send/Stop). */
 export const COMPOSER_CHIP = 36;
 export const COMPOSER_ROW_GAP = 6;
 /** Collapsed field/row height — match the + / Send chips for vertical centering. */
 export const COMPOSER_MIN_INPUT = COMPOSER_CHIP;
-/** 17px / 22 leading centered in COMPOSER_MIN_INPUT. */
-export const COMPOSER_COLLAPSED_INPUT_PAD_Y = (COMPOSER_MIN_INPUT - 22) / 2;
+/**
+ * Collapsed in-row height — Apple Music album-art well (~44pt); chips stay
+ * {@link COMPOSER_CHIP} and center inside this row.
+ */
+export const COMPOSER_COLLAPSED_ROW_HEIGHT = 44;
+/**
+ * Collapsed capsule height — Apple Music now-playing mini bar parity (52pt).
+ */
+export const COMPOSER_COLLAPSED_SHELL_HEIGHT = 52;
+export const COMPOSER_COLLAPSED_SHELL_PAD_Y =
+  (COMPOSER_COLLAPSED_SHELL_HEIGHT - COMPOSER_COLLAPSED_ROW_HEIGHT) / 2;
+/** Stadium cap radius — matches {@link COMPOSER_COLLAPSED_SHELL_HEIGHT} at rest. */
+export const COMPOSER_SHELL_RADIUS = COMPOSER_COLLAPSED_SHELL_HEIGHT / 2;
+const COMPOSER_TEXT_LINE_HEIGHT = 22;
+/** 17px / 22 leading centered in the collapsed row (44pt well). */
+export const COMPOSER_COLLAPSED_INPUT_PAD_Y =
+  (COMPOSER_COLLAPSED_ROW_HEIGHT - COMPOSER_TEXT_LINE_HEIGHT) / 2;
+/** Expanded single-line pad inside {@link COMPOSER_MIN_INPUT}. */
+export const COMPOSER_EXPANDED_INPUT_PAD_Y =
+  (COMPOSER_MIN_INPUT - COMPOSER_TEXT_LINE_HEIGHT) / 2;
 /** One line + compact pad — keep tight to the action row when empty. */
 export const COMPOSER_EXPANDED_INPUT_MIN = 34;
 export const COMPOSER_EXPANDED_INPUT_MAX = 192;
