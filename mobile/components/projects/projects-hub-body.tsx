@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { useIsFocused } from "expo-router";
@@ -7,7 +7,6 @@ import { useCSSVariable } from "uniwind";
 
 import { ProjectListRow } from "@/components/projects/project-list-row";
 import { groupProjectsByStatus } from "@/components/projects/project-list-sections";
-import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { HubEmptyIcon, HubEmptyState } from "@/components/ui/hub-empty-state";
 import { ProjectsNavIcon } from "@/components/ui/icons";
@@ -39,16 +38,12 @@ type ListRow =
  */
 export function ProjectsHubBody({
   scrollable = false,
-  searchQuery = "",
-  searchActive = false,
   projectHref = drawerProjectHref,
   onCreatePress,
   contentBottom,
   contentTop,
 }: {
   readonly scrollable?: boolean;
-  readonly searchQuery?: string;
-  readonly searchActive?: boolean;
   readonly projectHref?: (projectId: string) => string;
   readonly onCreatePress?: () => void;
   readonly contentBottom?: number;
@@ -70,22 +65,9 @@ export function ProjectsHubBody({
 
   const projects = projectsQuery.data ?? null;
   const showError = showQueryErrorBanner(offline, projectsQuery.error);
-  const deferredSearchQuery = useDeferredValue(searchQuery);
-
-  const filtered = useMemo(() => {
-    const all = projects ?? [];
-    if (!searchActive) return all;
-    const q = deferredSearchQuery.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter(
-      (project) =>
-        project.name.toLowerCase().includes(q) ||
-        project.instructions.toLowerCase().includes(q),
-    );
-  }, [deferredSearchQuery, projects, searchActive]);
 
   const rows = useMemo((): readonly ListRow[] => {
-    const sections = groupProjectsByStatus(filtered);
+    const sections = groupProjectsByStatus(projects ?? []);
     const out: ListRow[] = [];
     for (const section of sections) {
       if (section.projects.length === 0) continue;
@@ -99,7 +81,7 @@ export function ProjectsHubBody({
       }
     }
     return out;
-  }, [filtered]);
+  }, [projects]);
 
   const showOfflineEmpty =
     offline && projects === null && !projectsQuery.isFetching;
@@ -167,7 +149,7 @@ export function ProjectsHubBody({
     );
   }
 
-  if (isEmpty && !searchQuery.trim()) {
+  if (isEmpty) {
     const emptyContent = (
       <>
         <OfflineBanner compact className={scrollable ? undefined : "px-0"} />
@@ -243,11 +225,6 @@ export function ProjectsHubBody({
             contentTop,
           )}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={
-            searchActive ? (
-              <EmptyState text={offline ? "No matching saved projects" : "No matching projects"} className="px-0 py-8" />
-            ) : null
-          }
           renderItem={renderRow}
         />
       </View>
@@ -258,19 +235,15 @@ export function ProjectsHubBody({
     <View>
       <OfflineBanner compact className="px-0" />
       {banner}
-      {rows.length === 0 && searchActive ? (
-        <EmptyState text={offline ? "No matching saved projects" : "No matching projects"} className="px-0 py-8" />
-      ) : (
-        rows.map((row, index) => (
-          <View
-            key={
-              row.type === "project" ? row.project.id : `${row.type}:${row.id}`
-            }
-          >
-            {renderRow({ item: row, index })}
-          </View>
-        ))
-      )}
+      {rows.map((row, index) => (
+        <View
+          key={
+            row.type === "project" ? row.project.id : `${row.type}:${row.id}`
+          }
+        >
+          {renderRow({ item: row, index })}
+        </View>
+      ))}
     </View>
   );
 }

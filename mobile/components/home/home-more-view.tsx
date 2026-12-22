@@ -6,6 +6,7 @@ import {
   BookOpenIcon,
   ChevronRightIcon,
   ListChecksIcon,
+  ClockIcon,
   FileTextIcon,
   FolderKanbanIcon,
   LibraryIcon,
@@ -40,6 +41,7 @@ type WorkspaceTileKey =
   | "goals"
   | "responsibilities"
   | "businesses"
+  | "scheduled"
   | "finances";
 
 type MoreCard = {
@@ -145,6 +147,13 @@ export function HomeMoreView() {
         href: "/businesses",
         Icon: FolderKanbanIcon,
         iconClassName: "text-cyan-400",
+      },
+      {
+        key: "scheduled",
+        label: "Scheduled",
+        href: "/automations",
+        Icon: ClockIcon,
+        iconClassName: "text-indigo-400",
       },
     ];
 

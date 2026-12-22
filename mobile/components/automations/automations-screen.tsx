@@ -18,7 +18,7 @@ export function AutomationsScreen({
 
   return (
     <ScreenChrome
-      title="Scheduled Jobs"
+      title="Scheduled"
       leading={leading}
       actions={[
         {

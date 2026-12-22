@@ -213,7 +213,7 @@ export function DrawerPanel({
           ]
         : []),
       {
-        label: "Scheduled Jobs",
+        label: "Scheduled",
         href: "/automations",
         icon: ClockIcon,
         badge: activeSchedules > 0 ? String(activeSchedules) : undefined,

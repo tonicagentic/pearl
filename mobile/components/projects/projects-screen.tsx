@@ -13,7 +13,6 @@ import { isTempId } from "@/src/offline-mutation-queue";
 import type { ProjectDto } from "@/src/projects-client";
 import { queryKeys } from "@/src/query-client";
 import { drawerProjectHref } from "@/src/overview-ui";
-import { useStackSearch } from "@/src/use-stack-search";
 
 /** Projects screen — chrome + shared hub body. */
 export function ProjectsScreen({
@@ -25,7 +24,6 @@ export function ProjectsScreen({
 } = {}) {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
-  const search = useStackSearch();
   const backgroundColor = useCSSVariable("--color-background") as
     | string
     | undefined;
@@ -44,19 +42,10 @@ export function ProjectsScreen({
           onPress: openComposer,
         },
       ]}
-      search={{
-        placeholder: "Search projects",
-        hideWhenScrolling: true,
-        autoCapitalize: "none",
-        onChangeText: search.onChangeText,
-        onCancelButtonPress: search.onCancelButtonPress,
-      }}
     >
       <View style={{ flex: 1, backgroundColor }}>
         <ProjectsHubBody
           scrollable
-          searchActive={search.active}
-          searchQuery={search.query}
           projectHref={projectHref}
           onCreatePress={openComposer}
           contentBottom={hubListContentBottom({ withFab: false })}
