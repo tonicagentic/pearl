@@ -4,72 +4,61 @@ import { useAuiState } from "@assistant-ui/react";
 import { useEveAgents, useEveEvents } from "@assistant-ui/eve";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-indicator";
-import { isTimelineToolCall } from "@/components/assistant-ui/elements/session-timeline";
+import { isTimelineToolCall, SessionTimeline } from "./session-timeline";
 import {
   getTransportPhase,
   getWaitingLabel,
   subscribeWaitingLabel,
 } from "@/lib/waiting-label";
 import {
-  getWebLiveReplyText,
-  getWebLiveReplyVersion,
+  getWebLiveReplyParts,
   subscribeWebLiveReply,
 } from "@/lib/chat/web-live-reply";
 import {
   createThinkingStateDweller,
   deriveLiveThinkingState,
-  hasTrailingAnswerContent,
   type ThinkingMessagePart,
 } from "@/lib/stream-thinking-state";
 
-// In-thread agent status driven by the shared eve stream state machine.
-// Stays live across pre-content, reasoning, streaming tool calls, and
-// subagent phases — yielding once reply prose paints a real word (`/\S+\s/`),
-// when SessionTimeline already owns live work chrome, or when an inline
-// requires-action card already owns approval chrome.
-
-function hasPaintedWord(
-  parts: readonly ThinkingMessagePart[],
-  liveText: string,
-  statusType: string | undefined,
-): boolean {
-  if (/\S+\s/.test(liveText)) return true;
-  if (statusType !== "running" && liveText.trim().length > 0) return true;
-  return parts.some(
-    (part) =>
-      part.type === "text" &&
-      typeof part.text === "string" &&
-      (/\S+\s/.test(part.text) ||
-        (statusType !== "running" && part.text.trim().length > 0)),
-  );
-}
-
-function hasLiveTimeline(
-  parts: readonly ThinkingMessagePart[],
-  statusType: string | undefined,
-): boolean {
-  if (statusType !== "running") return false;
-  return parts.some(
-    (part) =>
-      part.type === "reasoning" ||
-      isTimelineToolCall(
-        part as {
-          type?: string;
-          toolName?: string;
-          status?: { type?: string };
-        },
-      ),
-  );
-}
-
-function hasInlineRequiresAction(parts: readonly ThinkingMessagePart[]): boolean {
-  return parts.some(
-    (part) =>
-      part.type === "tool-call" && part.status?.type === "requires-action",
-  );
-}
+const noSubscription = () => () => {};
+const noLiveWord = () => false;
 
 export function AssistantThinking() {
+  const statusType = useAuiState((s) => s.message.status?.type);
+  const parts = useAuiState((s) => s.message.parts);
+  const running = statusType === "running";
+  const timeline = parts.some((part) => part.type === "reasoning" || isTimelineToolCall(part));
+  // Deltas can precede the text part itself. Don't yield until a renderer
+  // exists, and don't mistake narration before a tool for the reply.
+  const lastWork = parts.findLastIndex((part) => part.type === "tool-call" || part.type === "reasoning");
+  const text = parts.findLast((part, i) => i > lastWork && part.type === "text");
+  const partId = text && "id" in text ? text.id : undefined;
+  const liveWord = useSyncExternalStore(
+    running && text ? subscribeWebLiveReply : noSubscription,
+    () => !!(running && text) && getWebLiveReplyParts().some(
+      (part) => (!partId || part.id === partId) && /\S+\s/.test(part.text),
+    ),
+    noLiveWord,
+  );
+  const answering = liveWord || (text?.type === "text" && /\S+\s/.test(text.text));
+  const inlineApproval = statusType === "requires-action" && parts.some(
+    (part) => part.type === "tool-call" && part.status?.type === "requires-action",
+  );
+
+  return (
+    <>
+      {!inlineApproval && ((running && !timeline && !answering) || statusType === "requires-action") && (
+        <LiveThinking statusType={statusType} parts={parts} />
+      )}
+      {timeline && <SessionTimeline answering={answering} />}
+    </>
+  );
+}
+
+function LiveThinking({ statusType, parts }: {
+  statusType: string | undefined;
+  parts: readonly ThinkingMessagePart[];
+}) {
   const waitingLabel = useSyncExternalStore(
     subscribeWaitingLabel,
     getWaitingLabel,
@@ -80,45 +69,8 @@ export function AssistantThinking() {
     getTransportPhase,
     getTransportPhase,
   );
-  const liveReplyVersion = useSyncExternalStore(
-    subscribeWebLiveReply,
-    getWebLiveReplyVersion,
-    getWebLiveReplyVersion,
-  );
-  const liveText = useMemo(() => {
-    void liveReplyVersion;
-    return getWebLiveReplyText();
-  }, [liveReplyVersion]);
   const events = useEveEvents();
   const agents = useEveAgents();
-  const statusType = useAuiState((s) => s.message.status?.type);
-  const parts = useAuiState(
-    (s) => s.message.parts as readonly ThinkingMessagePart[],
-  );
-
-  const paintedWord = useMemo(
-    () => hasPaintedWord(parts, liveText, statusType),
-    [parts, liveText, statusType],
-  );
-  const answerPhase = useMemo(
-    () =>
-      paintedWord ||
-      (hasTrailingAnswerContent(parts) && liveText.trim().length === 0
-        ? false
-        : hasTrailingAnswerContent(parts) && paintedWord),
-    [paintedWord, parts, liveText],
-  );
-
-  // Single-speaker policy (matches Mobile): yield to SessionTimeline once it
-  // has live steps, and yield to inline requires-action approval cards.
-  const timelineOwnsChrome = useMemo(
-    () => hasLiveTimeline(parts, statusType) && !paintedWord,
-    [parts, statusType, paintedWord],
-  );
-  const inlineApprovalOwnsChrome = useMemo(
-    () => statusType === "requires-action" && hasInlineRequiresAction(parts),
-    [parts, statusType],
-  );
 
   const derived = useMemo(
     () =>
@@ -126,7 +78,9 @@ export function AssistantThinking() {
         events: events as unknown as Parameters<
           typeof deriveLiveThinkingState
         >[0]["events"],
-        parts,
+        // Partial words count as visible work in the shared state machine.
+        // Keep the existing label until the parent sees a completed word.
+        parts: parts.filter((part) => part.type !== "text"),
         agents: agents as unknown as Parameters<
           typeof deriveLiveThinkingState
         >[0]["agents"],
@@ -134,9 +88,8 @@ export function AssistantThinking() {
         waitingLabel,
         transportPhase,
         showPreContentFallback: true,
-        answerPhase,
       }),
-    [agents, answerPhase, events, parts, statusType, transportPhase, waitingLabel],
+    [agents, events, parts, statusType, transportPhase, waitingLabel],
   );
 
   const dwellerRef = useRef(createThinkingStateDweller());
@@ -153,10 +106,9 @@ export function AssistantThinking() {
     return () => window.clearTimeout(timer);
   }, [derived.label]);
 
-  if (timelineOwnsChrome || inlineApprovalOwnsChrome) return null;
   if (label === undefined) return null;
 
   return (
-    <ThinkingIndicator label={label} data-testid="assistant-thinking" />
+    <ThinkingIndicator role="status" label={label} data-testid="assistant-thinking" />
   );
 }

@@ -12,6 +12,10 @@ const tool = defineTool({
     "snippets — use get_gmail_thread for full bodies. resultSizeEstimate is " +
     "a thread estimate, not a message count. Pass accountId when " +
     "more than one mailbox is connected.",
+  label: {
+    start: () => "Checking your mail",
+    complete: () => "Checked your mail",
+  },
   inputSchema: z.object({
     accountId: z.string().nullish(),
     query: z.string().nullish(),

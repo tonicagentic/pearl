@@ -10,6 +10,10 @@ const tool = defineTool({
     "Read one Gmail message by id, including a capped plain-text body. " +
     "Prefer get_gmail_thread for conversation context. Pass accountId when " +
     "multiple mailboxes are connected.",
+  label: {
+    start: () => "Reading a message",
+    complete: () => "Read a message",
+  },
   inputSchema: z.object({
     accountId: z.string().nullish(),
     messageId: z.string().min(1),

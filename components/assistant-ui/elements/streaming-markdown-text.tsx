@@ -14,7 +14,7 @@ import {
   splitClosedAndOpen,
   stabilizeStreamingMarkdown,
 } from "@/lib/markdown-tail";
-import { useStreamingReveal } from "@/lib/streaming-text-reveal";
+import { useStreamFades } from "@/lib/streaming-text-reveal";
 import { cn } from "@/lib/utils";
 
 export function useLivePartText(partId: string | undefined): string {
@@ -104,24 +104,15 @@ export const StreamingMarkdownBody = memo(function StreamingMarkdownBody({
   readonly className?: string;
 }) {
   const fallbackId = useId();
-  const { visibleText, writing } = useStreamingReveal(
-    text,
-    streaming,
-    undefined,
-    revealKey ?? fallbackId,
-  );
+  const fades = useStreamFades(text, revealKey ?? fallbackId, streaming);
   const { closed, open } = useMemo(
-    () => splitClosedAndOpen(visibleText),
-    [visibleText],
+    () => splitClosedAndOpen(text),
+    [text],
   );
-  // Guard with `!closed` so trailing blank lines never duplicate `closed`
-  // alongside `visibleText`.
-  const openSource =
-    open.length === 0 && visibleText.length > 0 && !closed ? visibleText : open;
-  const openDisplay = stabilizeStreamingMarkdown(openSource);
+  const openDisplay = stabilizeStreamingMarkdown(open);
   const hasVisibleContent = Boolean(closed || openDisplay);
   const hasWord = process.env.NEXT_PUBLIC_STREAM_TRACE === "1" &&
-    hasVisibleContent && (!writing || /\S+\s/.test(visibleText));
+    hasVisibleContent && (!streaming || /\S+\s/.test(text));
   useEffect(() => {
     if (hasWord) markWebTurn("word");
   }, [hasWord]);
@@ -129,12 +120,12 @@ export const StreamingMarkdownBody = memo(function StreamingMarkdownBody({
   return (
     <div
       className={cn("aui-streaming-md", className)}
-      aria-busy={writing}
-      data-writing={writing && hasVisibleContent ? "true" : undefined}
+      aria-busy={streaming}
+      data-writing={streaming && hasVisibleContent ? "true" : undefined}
       data-slot="streaming-markdown-body"
     >
       {closed ? <MarkdownContent text={closed} /> : null}
-      {openDisplay ? <MarkdownContent text={openDisplay} /> : null}
+      {openDisplay ? <MarkdownContent text={openDisplay} fades={fades} sourceOffset={closed.length} /> : null}
     </div>
   );
 });

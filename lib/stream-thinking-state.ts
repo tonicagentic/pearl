@@ -11,6 +11,7 @@ import {
   statusLabelForTool,
   type ActivityToolPart,
 } from "./thread-activity.ts";
+import { sanitizeReasoningHeading } from "./tool-display-format.ts";
 
 export { extractPartialArgString };
 
@@ -128,7 +129,9 @@ export function extractReasoningHeading(
 
   const headings = [...trimmed.matchAll(/\*\*([^*]{2,80})\*\*/g)];
   const lastHeading = headings.at(-1)?.[1]?.trim();
-  if (lastHeading) return clipPhrase(lastHeading, maxLen);
+  if (lastHeading) {
+    return clipPhrase(sanitizeReasoningHeading(lastHeading), maxLen);
+  }
 
   const firstLine = trimmed.split(/\n+/)[0]?.trim() ?? "";
   if (!firstLine) return null;
@@ -138,7 +141,7 @@ export function extractReasoningHeading(
   // Prefer a clause before a period / em dash when the line is long.
   const clause = cleaned.split(/(?<=[.!?])\s+| — | – |: /)[0]?.trim() ?? cleaned;
   if (clause.length < 3) return null;
-  return clipPhrase(clause, maxLen);
+  return clipPhrase(sanitizeReasoningHeading(clause), maxLen);
 }
 
 function clipPhrase(value: string, maxLen: number): string {
@@ -517,7 +520,7 @@ export function deriveLiveThinkingState(
   }
 
   if (hasOpenCompaction(turnEvents)) {
-    return { phase: "compaction", label: "Summarizing earlier context" };
+    return { phase: "compaction", label: "Catching up on earlier messages" };
   }
 
   if (hasPendingModelRetry(turnEvents)) {

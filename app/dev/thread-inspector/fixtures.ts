@@ -4,10 +4,12 @@ import {
   type ConversationState,
   type SessionStreamEvent,
 } from "eve/client";
-import { eventsFromReplaySample } from "@/lib/sample-stream-replay";
+import { eventsFromReplaySample, REFERENCE_REPLAYS } from "@/lib/sample-stream-replay";
 
 export type WebReplayScenarioId =
+  | (typeof REFERENCE_REPLAYS)[number]["id"]
   | "reasoning-tools"
+  | "friendly-labels"
   | "rapid-burst"
   | "approval-park"
   | "todos"
@@ -231,6 +233,186 @@ const CORE_WEB_REPLAY_SCENARIOS: WebReplayScenario[] = [
       },
       {
         atMs: 4700,
+        raw: {
+          type: "turn.settled",
+          scope: turnScope,
+          data: { turnId: TURN, outcome: "completed" },
+        },
+      },
+    ]),
+  },
+  {
+    id: "friendly-labels",
+    title: "Friendly labels",
+    description:
+      "Mail, calendar, Drive, search and command tools with catalog verbs and chips.",
+    events: stamp([
+      ...prelude("What's in my inbox and on my calendar this week?"),
+      {
+        atMs: 400,
+        raw: {
+          type: "call.requested",
+          scope: runScope,
+          data: {
+            callId: "c_mail",
+            capability: { kind: "tool", name: "search_gmail_threads" },
+            owner: { runId: RUN },
+            input: { query: "is:unread" },
+          },
+        },
+      },
+      {
+        atMs: 500,
+        raw: { type: "call.started", scope: runScope, data: { callId: "c_mail" } },
+      },
+      {
+        atMs: 1400,
+        raw: {
+          type: "call.settled",
+          scope: runScope,
+          data: {
+            callId: "c_mail",
+            outcome: "completed",
+            output: { threads: [] },
+          },
+        },
+      },
+      {
+        atMs: 1500,
+        raw: {
+          type: "call.requested",
+          scope: runScope,
+          data: {
+            callId: "c_cal",
+            capability: { kind: "tool", name: "list_calendar_events" },
+            owner: { runId: RUN },
+            input: {},
+          },
+        },
+      },
+      {
+        atMs: 1600,
+        raw: { type: "call.started", scope: runScope, data: { callId: "c_cal" } },
+      },
+      {
+        atMs: 2400,
+        raw: {
+          type: "call.settled",
+          scope: runScope,
+          data: {
+            callId: "c_cal",
+            outcome: "completed",
+            output: { events: [] },
+          },
+        },
+      },
+      {
+        atMs: 2500,
+        raw: {
+          type: "call.requested",
+          scope: runScope,
+          data: {
+            callId: "c_drive",
+            capability: { kind: "tool", name: "read_drive_file" },
+            owner: { runId: RUN },
+            input: { fileId: "1a2b3c4d5e6f7g8h9i0j" },
+          },
+        },
+      },
+      {
+        atMs: 2600,
+        raw: { type: "call.started", scope: runScope, data: { callId: "c_drive" } },
+      },
+      {
+        atMs: 3300,
+        raw: {
+          type: "call.settled",
+          scope: runScope,
+          data: {
+            callId: "c_drive",
+            outcome: "completed",
+            output: { title: "Notes" },
+          },
+        },
+      },
+      {
+        atMs: 3400,
+        raw: {
+          type: "call.requested",
+          scope: runScope,
+          data: {
+            callId: "c_grep",
+            capability: { kind: "tool", name: "grep" },
+            owner: { runId: RUN },
+            input: { pattern: "inbox" },
+          },
+        },
+      },
+      {
+        atMs: 3500,
+        raw: { type: "call.started", scope: runScope, data: { callId: "c_grep" } },
+      },
+      {
+        atMs: 4100,
+        raw: {
+          type: "call.settled",
+          scope: runScope,
+          data: { callId: "c_grep", outcome: "completed", output: {} },
+        },
+      },
+      {
+        atMs: 4200,
+        raw: {
+          type: "call.requested",
+          scope: runScope,
+          data: {
+            callId: "c_bash",
+            capability: { kind: "tool", name: "bash" },
+            owner: { runId: RUN },
+            input: { command: "pnpm exec jest --silent" },
+          },
+        },
+      },
+      {
+        atMs: 4300,
+        raw: { type: "call.started", scope: runScope, data: { callId: "c_bash" } },
+      },
+      {
+        atMs: 5000,
+        raw: {
+          type: "call.settled",
+          scope: runScope,
+          data: { callId: "c_bash", outcome: "completed", output: { code: 0 } },
+        },
+      },
+      {
+        atMs: 5200,
+        raw: {
+          type: "content.delta",
+          scope: runScope,
+          data: {
+            partId: "t1",
+            kind: "text",
+            delta: "You have no unread mail. Your calendar is clear for the week.",
+          },
+        },
+      },
+      {
+        atMs: 5600,
+        raw: {
+          type: "content.completed",
+          scope: runScope,
+          data: {
+            partId: "t1",
+            kind: "text",
+            phase: "reply",
+            runId: RUN,
+            value: "You have no unread mail. Your calendar is clear for the week.",
+          },
+        },
+      },
+      {
+        atMs: 5800,
         raw: {
           type: "turn.settled",
           scope: turnScope,
@@ -873,6 +1055,7 @@ export const GALLERY_MESSAGES: readonly ThreadMessageLike[] = [
 ];
 
 export const WEB_REPLAY_SCENARIOS: readonly WebReplayScenario[] = [
+  ...REFERENCE_REPLAYS,
   ...CORE_WEB_REPLAY_SCENARIOS,
   {
     id: "gallery",

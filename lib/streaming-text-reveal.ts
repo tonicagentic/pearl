@@ -59,40 +59,73 @@ type RevealProgress = {
  */
 const progressByKey = new Map<string, RevealProgress>();
 
-type NativeTip = { text: string; start: number | null };
-const nativeTips = new Map<string, NativeTip>();
+/** A fade describes already visible text, never a queue of words to release. */
+export const STREAM_FADE_MS = 460;
+export type StreamFade = { start: number; end: number; startedAt: number };
+type FadeState = { text: string; ranges: readonly StreamFade[] };
+const liveFades = new Map<string, FadeState>();
+const noFades: readonly StreamFade[] = [];
 
-/** Only inspect the append and its left boundary. An extension of a partial
- * word keeps its key; a burst, replacement or already-buffered reply snaps. */
-export function nextStreamingTip(previous: NativeTip | undefined, text: string): number | null {
-  if (!previous?.text || !text.startsWith(previous.text)) return null;
-  const offset = previous.text.length - 1;
-  let start = previous.start;
-  let added = false;
-  for (let i = offset + 1; i < text.length; i++) {
+export function advanceStreamFades(
+  previous: FadeState | undefined,
+  text: string,
+  now: number,
+): FadeState {
+  if (!previous?.text || !text.startsWith(previous.text)) return { text, ranges: noFades };
+  const ranges = previous.ranges.filter((r) => now - r.startedAt < STREAM_FADE_MS);
+  const offset = previous.text.length;
+  let start = text.length;
+  let words = 0;
+  for (let i = offset; i < text.length; i++) {
     if (/\s/.test(text[i - 1]!) && !/\s/.test(text[i]!)) {
-      if (added) return null;
-      start = i;
-      added = true;
+      if (++words > LIVE_FADE_BURST_MAX) return { text, ranges: noFades };
+      if (words === 1) start = i;
     }
   }
-  return start;
+  // A split word (including punctuation) inherits its original clock.
+  const last = ranges.at(-1);
+  if (last && last.end === offset && start > offset) {
+    ranges[ranges.length - 1] = { ...last, end: start };
+  }
+  if (words) ranges.push({ start, end: text.length, startedAt: now });
+  return { text, ranges };
 }
 
-/** The native renderer always paints the full string. Unlike the desktop
- * reveal API it needs only a single character offset, not a token array.
- * Commit progress after React accepts a render; abandoned renders don't count. */
-export function useStreamingTip(text: string, key: string | undefined, motion: boolean) {
-  const start = motion && key ? nextStreamingTip(nativeTips.get(key), text) : null;
+/** Only publish committed renders. A replacement tree in the same commit
+ * inherits the clocks; a genuine unmount releases the buffered text. */
+export function useStreamFades(text: string, key: string | undefined, live: boolean) {
+  const state = live && key ? advanceStreamFades(liveFades.get(key), text, nowMs()) : null;
   useLayoutEffect(() => {
-    if (!key) return;
-    const current = { text, start };
-    nativeTips.set(key, current);
+    if (key && state) liveFades.set(key, state);
+  });
+  useLayoutEffect(() => {
+    if (!key || !live) return;
     return () => {
-      if (nativeTips.get(key) === current) nativeTips.delete(key);
+      const old = liveFades.get(key);
+      queueMicrotask(() => {
+        if (liveFades.get(key) === old) liveFades.delete(key);
+      });
     };
-  }, [key, text, start]);
-  return start;
+  }, [key, live]);
+  return state?.ranges ?? noFades;
+}
+
+/** Split a literal Markdown leaf at the intersecting arrival boundaries.
+ * Offsets are relative to the whole source, including its closed prefix. */
+export function fadeLeaf(text: string, offset: number, ranges: readonly StreamFade[]) {
+  const parts: { text: string; start: number; startedAt?: number }[] = [];
+  let cursor = offset;
+  const end = offset + text.length;
+  for (const range of ranges) {
+    if (range.end <= cursor) continue;
+    if (range.start >= end) break;
+    const start = Math.max(cursor, range.start);
+    if (cursor < start) parts.push({ text: text.slice(cursor - offset, start - offset), start: cursor });
+    cursor = Math.min(end, range.end);
+    parts.push({ text: text.slice(start - offset, cursor - offset), start, startedAt: range.startedAt });
+  }
+  if (cursor < end) parts.push({ text: text.slice(cursor - offset), start: cursor });
+  return parts;
 }
 
 function nowMs(): number {
@@ -140,8 +173,8 @@ function snapProgress(progress: RevealProgress): void {
  * not known yet, and only the active chat paints. Pass a key to snap one part.
  */
 export function snapStreamingReveal(key?: string | null): void {
-  if (key) nativeTips.delete(key);
-  else nativeTips.clear();
+  if (key) liveFades.delete(key);
+  else liveFades.clear();
   if (key == null || key.length === 0) {
     if (progressByKey.size === 0) {
       snapProgress(getProgress(DEFAULT_REVEAL_KEY));
@@ -284,5 +317,5 @@ export function useStreamingReveal(
 /** Test helper — clear cross-turn module progress. */
 export function __resetStreamingRevealForTests(): void {
   progressByKey.clear();
-  nativeTips.clear();
+  liveFades.clear();
 }

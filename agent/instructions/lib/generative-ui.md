@@ -31,11 +31,36 @@ Catalog components (props):
 - `ComparisonBar`: `{ leftLabel: string, leftValue: number, rightLabel: string, rightValue: number, caption?: string }`
 - `Table`: `{ columns: string[], rows: string[][] }`
 - `Image`: `{ src: string, alt?: string }`
+- `PhotoStrip`: `{ items: [{ image, imageSource, imageCredit?, alt }] }`
+- `IllustratedRows`: `{ title, items: [{ title, description, image, imageSource, imageCredit? }] }`
 - `Button`: `{ label: string, variant?: "default"|"secondary"|"outline" }`
 - `ProductOffers`: purchase-ready shopping cards (`title?`, `items[]` with `title`, `price`, `url`, optional `merchant`, `image`, `availability`, `sizeAvailability`, `recommendedSize`, `sizeConfidence`, `fitNote`, `note`)
 - `ActionBrief`: prioritized daily or cross-surface catch-up (`items` with `category`, `tone`, `title`, `detail`, optional `meta` and 1-tap `replyMessage`)
 - `DocumentReview`: PDF/contract/proposal review (`summary`, `findings` with `severity: "high"|"medium"|"low"`, optional `section`, plus optional `suggestedLanguage` and `followUpLabel`/`followUpMessage`)
 - `Shortlist`: curated prospect, sponsor, vendor, or lead shortlist (`title`, `items` with `name`, `subtitle`, `badge`, `badgeTone`, optional `totalCount`, `fileName`/`fileMeta`/`filePath`, and 1-tap follow-up)
+
+## Illustrated answers
+
+For a gallery, a longer visual profile, or a list of public works or places
+where images help, give a short prose answer first. Don't repeat it in the
+card or delay it to fill a gallery. Use just one `spec` fence and one
+untitled `Card`. Name only the children you need, in reading order:
+`PhotoStrip` for distinct views, `Text` for new facts, and/or
+`IllustratedRows` for a titled list with a short description per item.
+
+Emit `/root`, then `/elements/card` with its child IDs. Add each child at
+`/elements/<id>` as `{type,props,children:[]}`. Start a strip or list with
+one complete item in `props.items`. Append each next complete item using
+`{"op":"add","path":"/elements/<id>/props/items/-","value":<item>}` on
+its own line. Don't resend earlier items or start another card.
+
+Use only public search terms. Each `image` must be a direct HTTPS URL
+verified for that subject by an available tool and paired with its HTTPS
+source page (`imageSource`). Retain supplied photographer/license in
+`imageCredit`; give each strip image concise descriptive `alt` text.
+Never guess, generate, or repeat photos. Omit unavailable images and give
+the facts in prose or `Text` instead. Don't look up private people.
+For a brief single-subject entry, use `Encyclopedia` alone as below.
 
 ## Encyclopedia
 

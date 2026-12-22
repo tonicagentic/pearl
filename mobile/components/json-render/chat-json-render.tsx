@@ -1,5 +1,5 @@
 import { Component, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import {
   ActionProvider,
   Renderer,
@@ -10,7 +10,7 @@ import type { Spec } from "@json-render/core";
 import { useAui, useAuiState } from "@assistant-ui/react-native";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import { Text } from "@/components/ui/text";
-import { parseInlineSpec } from "../../../lib/json-render/inline-spec";
+import { hasCardActions, inlineSegments, segmentRevealKey } from "../../../lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
 import { CardBusyContext } from "./card-actions";
 import { ChatActionContext } from "@/src/chat/paid-action";
@@ -56,7 +56,7 @@ const SpecSkeleton: FC = () => (
   <View
     accessibilityRole="progressbar"
     accessibilityLabel="Loading card"
-    className="border-border/50 bg-muted/20 my-1 gap-2.5 rounded-xl border px-3.5 py-3"
+    className="gap-2.5 py-3"
   >
     <View className="bg-muted-foreground/15 h-4 w-1/3 rounded" />
     <View className="bg-muted-foreground/10 h-3 w-3/4 rounded" />
@@ -86,14 +86,11 @@ const SpecBlock: FC<{
     [],
   );
 
-  const hasRootElement = Boolean(spec.root && spec.elements[spec.root]);
-  if (!hasRootElement) {
-    return loading ? <SpecSkeleton /> : null;
-  }
-
+  const interactive = hasCardActions(spec);
   return (
     <View
-      className="my-1 max-w-full"
+      className={interactive ? "border-border bg-card max-w-full rounded-2xl p-4" : "max-w-full"}
+      style={interactive ? { borderWidth: StyleSheet.hairlineWidth } : undefined}
       accessibilityState={{ busy: loading }}
     >
       <SpecErrorBoundary spec={spec} loading={loading}>
@@ -169,10 +166,8 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
     }
   }, [liveStore, messageRunning, partId, text.length, hasLiveWord]);
 
-  const parsed = useMemo(
-    () => text.includes("```") || text.includes("{")
-      ? parseInlineSpec(text, { complete: !messageRunning })
-      : null,
+  const segments = useMemo(
+    () => inlineSegments(text, messageRunning),
     [text, messageRunning],
   );
   const ownsDecision = useComposerOwnsHitl();
@@ -185,21 +180,10 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
     if (lock.current) clearTimeout(lock.current);
   }, []);
 
-  if (!parsed || (!parsed.hasSpec && !parsed.specPending)) {
-    return (
-      <MarkdownText
-        type="text"
-        text={text}
-        status={textStatus}
-        revealKey={revealKey}
-      />
-    );
-  }
-
   return (
     <CardBusyContext.Provider value={blocked || submitting}>
-    <View className="flex-col gap-3">
-      {parsed.segments.map((segment, index) => {
+    <View className="flex-col gap-4">
+      {segments.map((segment, index) => {
         if (segment.type === "text") {
           if (!segment.text.trim()) return null;
           return (
@@ -207,17 +191,13 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
               key={`text-${index}`}
               type="text"
               text={segment.text}
-              status={
-                index === parsed.segments.length - 1
-                  ? textStatus
-                  : ({ type: "complete" } as const)
-              }
-              revealKey={`${revealKey}:${index}`}
+              status={textStatus}
+              revealKey={segmentRevealKey(revealKey, index)}
             />
           );
         }
         if (segment.type === "spec-pending") {
-          return <SpecSkeleton key={`spec-pending-${index}`} />;
+          return index === 0 ? <SpecSkeleton key="pending" /> : null;
         }
         return (
           <SpecBlock

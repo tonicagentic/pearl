@@ -48,6 +48,13 @@ import {
   goalDefinitionSaveMessage } from "@/lib/json-render/reply-messages";
 import { playSpeakable } from "@/lib/json-render/speak";
 import {
+  mediaItems,
+  mediaSize,
+  photoSourceLabel,
+  type MediaItem,
+  type MediaKind,
+} from "@/lib/json-render/sourced-media";
+import {
   formatSnowLevelCount,
   snowTrailLevelMeta } from "@/lib/json-render/snow";
 import { resolveVideoEmbed } from "@/lib/json-render/video-embed";
@@ -114,6 +121,47 @@ function httpsSrc(src: string | null | undefined): string | null {
 }
 
 const ENCYCLOPEDIA_PHOTO_MAX_HEIGHT = 320;
+
+function SourcedPhoto({ item, kind }: { item: MediaItem; kind: MediaKind }) {
+  const [failed, setFailed] = useState(false);
+  const size = mediaSize[kind];
+  const label = photoSourceLabel(item);
+  const content = item.image && !failed ? (
+    // eslint-disable-next-line @next/next/no-img-element -- tool-sourced HTTPS photos
+    <img
+      src={item.image}
+      alt={item.label}
+      width={size.width}
+      height={size.height}
+      className="size-full object-cover"
+      referrerPolicy="no-referrer"
+      ref={(image) => {
+        if (image?.complete && !image.naturalWidth) setFailed(true);
+      }}
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <span className="line-clamp-5 px-2 text-center text-xs [overflow-wrap:anywhere]">
+      {kind === "PhotoStrip" ? item.label : "Image unavailable"}
+    </span>
+  );
+  const frame = "bg-muted text-muted-foreground flex shrink-0 items-center justify-center overflow-hidden";
+  return item.imageSource ? (
+    <a
+      href={item.imageSource}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      title={label}
+      style={size}
+      className={`${frame} hover:opacity-85 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring`}
+    >
+      {content}
+    </a>
+  ) : (
+    <span style={size} className={frame}>{content}</span>
+  );
+}
 
 function EncyclopediaPhoto({
   src,
@@ -494,16 +542,16 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       </div>
     ),
     Card: ({ props, children }) => (
- <div className="border-border/60 bg-muted/20 flex flex-col gap-3 rounded-xl border px-3.5 py-3">
+      <div className="flex min-w-0 flex-col gap-4">
         {(props.title || props.description) && (
  <div className="flex flex-col gap-0.5">
             {props.title ? (
- <div className="text-foreground text-[15px] font-medium leading-snug">
+              <div className="text-foreground text-[1.0625rem] leading-6 font-semibold">
                 {props.title}
               </div>
             ) : null}
             {props.description ? (
- <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+              <div className="text-muted-foreground text-base leading-6">
                 {props.description}
               </div>
             ) : null}
@@ -515,10 +563,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
  Divider: () => <hr className="border-border/60 my-1 border-t" />,
     Heading: ({ props }) => {
  const className = cn(
-        "text-foreground font-medium",
+        "text-foreground font-semibold",
         props.level === "1" && "text-lg leading-7",
         props.level === "3" && "text-sm leading-5",
-        (!props.level || props.level === "2") && "text-base leading-6",
+        (!props.level || props.level === "2") && "text-[1.0625rem] leading-6",
       );
  if (props.level === "1") return <h2 className={className}>{props.text}</h2>;
  if (props.level === "3") return <h4 className={className}>{props.text}</h4>;
@@ -527,7 +575,7 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
     Text: ({ props }) => (
       <p
  className={cn(
-          "text-[15px] leading-6",
+          "text-[1.0625rem] leading-6",
           props.muted ? "text-muted-foreground" : "text-foreground",
         )}
       >
@@ -892,10 +940,41 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         ) : null}
       </div>
     ),
+    PhotoStrip: ({ props }) => {
+      const items = mediaItems("PhotoStrip", props.items);
+      if (!items.length) return null;
+      return (
+        <div role="group" aria-label="Photos" className="flex min-w-0 gap-2 overflow-x-auto [scrollbar-width:none]">
+          {items.map((item, index) => (
+            <SourcedPhoto key={`${index}:${item.image}`} item={item} kind="PhotoStrip" />
+          ))}
+        </div>
+      );
+    },
+    IllustratedRows: ({ props }) => {
+      const items = mediaItems("IllustratedRows", props.items);
+      if (!items.length) return null;
+      return (
+        <section className="text-foreground flex min-w-0 flex-col gap-4 text-[1.0625rem] leading-6 [overflow-wrap:anywhere]">
+          {typeof props.title === "string" && props.title.trim() ? (
+            <h3 className="font-semibold">{props.title}</h3>
+          ) : null}
+          {items.map((item, index) => (
+            <div key={`${index}:${item.label}`} className="flex items-start gap-2">
+              <SourcedPhoto key={item.image} item={item} kind="IllustratedRows" />
+              <div className="min-w-0 flex-1">
+                <h4 className="font-semibold">{item.label}</h4>
+                {item.description ? <p>{item.description}</p> : null}
+              </div>
+            </div>
+          ))}
+        </section>
+      );
+    },
     Encyclopedia: ({ props }) => {
       const image = httpsSrc(props.image);
       return (
- <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-4">
           {image ? (
             <EncyclopediaPhoto
               key={image}
@@ -907,12 +986,12 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
           ) : null}
  <div className="flex flex-col gap-1">
             <h2 className="text-foreground text-xl font-semibold">{props.title}</h2>
-            <div className="text-foreground text-sm leading-relaxed">{props.lead}</div>
+            <div className="text-foreground text-[1.0625rem] leading-6">{props.lead}</div>
           </div>
         {props.infobox && props.infobox.length > 0 ? (
- <div className="border-border/60 bg-muted/30 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
+          <div className="flex flex-col gap-1.5">
             {props.infobox.map((pair) => (
- <div key={pair.label} className="flex justify-between gap-3 text-[12.5px]">
+              <div key={pair.label} className="flex justify-between gap-3 text-base">
  <span className="text-muted-foreground font-medium">{pair.label}</span>
  <span className="text-foreground text-right">{pair.value}</span>
               </div>
@@ -921,10 +1000,10 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
         ) : null}
         {props.sections?.map((section) => (
  <div key={section.heading} className="flex flex-col gap-0.5">
- <div className="text-foreground text-[15px] font-medium">
+            <div className="text-foreground text-[1.0625rem] leading-6 font-semibold">
               {section.heading}
             </div>
- <div className="text-muted-foreground text-[13.5px] leading-relaxed">
+            <div className="text-foreground text-[1.0625rem] leading-6">
               {section.body}
             </div>
           </div>

@@ -12,8 +12,6 @@ import { ThinkingIndicator } from "@/components/assistant-ui/elements/thinking-i
 import {
   hasComposerOpenQuestion,
   hasOpenQuestion,
-  isTrailingContentPhase,
-  splitAssistantBlocks,
   type AssistantMessagePart,
 } from "@/components/assistant-ui/elements/session-timeline";
 import { useChatConversation } from "@/src/conversation-context";
@@ -28,7 +26,6 @@ import {
 import {
   createThinkingStateDweller,
   deriveLiveThinkingState,
-  hasTrailingAnswerContent,
   type ThinkingMessagePart,
 } from "../../../../lib/stream-thinking-state";
 
@@ -41,7 +38,13 @@ const REPLY_TO_CONTINUE_LABEL = "Reply to continue";
  * the turn (unless parked on the person). Raw reasoning stays in timeline
  * StepRow detail.
  */
-export function AssistantThinking() {
+export function AssistantThinking({
+  answerPainted,
+  hasTimeline,
+}: {
+  answerPainted: boolean;
+  hasTimeline: boolean;
+}) {
   const { waitKind, conversation } = useChatConversation();
   const { store } = useActiveChat();
   const events = useEveEvents();
@@ -96,23 +99,8 @@ export function AssistantThinking() {
     : waitKind
       ? pendingWaitLabel(waitKind)
       : null;
-  const answerPhase = isTrailingContentPhase(splitAssistantBlocks(parts));
-  // Don't clear chrome the instant a text part mounts — wait until at least
-  // one finished word (trailing whitespace) or the turn has settled with copy.
-  const answerHasPaintedWord = parts.some(
-    (part) =>
-      part.type === "text" &&
-      typeof part.text === "string" &&
-      (/\S+\s/.test(part.text) ||
-        (statusType !== "running" && part.text.trim().length > 0)),
-  );
-  // Prefer block-split + painted word; also accept trailing answer content so
-  // Planning cannot return over a painted reply while status stays running.
-  const answerOwnsChrome =
-    ((answerPhase && answerHasPaintedWord) ||
-      hasTrailingAnswerContent(parts as readonly ThinkingMessagePart[])) &&
-    !askingQuestions &&
-    !personWaitLabel;
+  const parkedOnPerson = personWaitLabel != null || askingQuestions;
+  const answerOwnsChrome = answerPainted && !parkedOnPerson;
 
   const derived = useMemo(
     () =>
@@ -120,7 +108,10 @@ export function AssistantThinking() {
         events: events as unknown as Parameters<
           typeof deriveLiveThinkingState
         >[0]["events"],
-        parts: parts as readonly ThinkingMessagePart[],
+        // A partial first word is already visible, but isn't a handoff yet.
+        parts: (answerPainted || hasTimeline
+          ? parts
+          : parts.filter((part) => part.type !== "text")) as readonly ThinkingMessagePart[],
         agents: agents as unknown as Parameters<
           typeof deriveLiveThinkingState
         >[0]["agents"],
@@ -137,9 +128,11 @@ export function AssistantThinking() {
     [
       agents,
       answerOwnsChrome,
+      answerPainted,
       askingQuestions,
       catchingUp,
       events,
+      hasTimeline,
       parts,
       personWaitLabel,
       statusType,
@@ -168,26 +161,8 @@ export function AssistantThinking() {
     return () => clearTimeout(timer);
   }, [derived.label]);
 
-  const parkedOnPerson = personWaitLabel != null || askingQuestions;
-  const trailingTimelineLive = useAuiState((s) => {
-    if (s.message.status?.type !== "running") return false;
-    const msgParts = s.message.parts as readonly AssistantMessagePart[];
-    const blocks = splitAssistantBlocks(msgParts);
-    if (blocks.length === 0) return false;
-    if (blocks[blocks.length - 1]?.kind === "timeline") return true;
-    // Content exists but no finished word yet — timeline still owns chrome.
-    return !msgParts.some(
-      (part) =>
-        part.type === "text" &&
-        typeof part.text === "string" &&
-        /\S+\s/.test(part.text),
-    );
-  });
-
-  if (answerOwnsChrome && !parkedOnPerson) return null;
-  if (trailingTimelineLive && !askingQuestions && !parkedOnPerson) {
-    return null;
-  }
+  if (answerOwnsChrome || (hasTimeline && !parkedOnPerson)) return null;
+  if (statusType !== "running" && statusType !== "requires-action") return null;
   if (label === undefined) return null;
 
   return <ThinkingIndicator label={label} />;

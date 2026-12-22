@@ -53,11 +53,6 @@ export const THINK_SWAP_MS = 150;
 export const THINK_GAP_MS = 50;
 export const THINK_SWAP_Y = 8;
 export const STEP_ENTER_MS = 220;
-export const MESSAGE_ENTER_MS = 220;
-
-/** Message enter: approx mobile spring FadeInDown (Y≈14). */
-export const messageEnter =
-  "fade-in slide-in-from-bottom-[14px] animate-in fill-mode-both duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none";
 
 /** Timeline / thinking step enter: mobile STEP_ENTER (Y≈6, 220ms). */
 export const stepEnter =
@@ -78,11 +73,10 @@ export const live = "text-blue-500 dark:text-blue-400";
 
 export const mono = "font-mono text-[11px] tracking-tight";
 
-/** Shared thread type scale: body and meta stay the same size. */
-export const threadText = "text-[15px] leading-6";
+export const threadText = "text-[1.0625rem] leading-6";
 
-/** Thinking, tool, and timeline chrome — same size as body, quieter color. */
-export const threadMeta = `${threadText} text-muted-foreground`;
+/** Reserve one line of prose height for the quieter activity label. */
+export const threadMeta = "text-sm leading-6 text-muted-foreground";
 
 export const threadDiffAdd = "text-emerald-600 dark:text-emerald-400";
 export const threadDiffRemove = "text-red-600 dark:text-red-400";
@@ -199,11 +193,9 @@ export function ThinkingStatesLabel({
   const [active, setActive] = useState<0 | 1>(0);
   const activeRef = useRef<0 | 1>(0);
   const [slots, setSlots] = useState<[string, string]>([label, label]);
-  // First paint uses the same enter path as a mid-turn swap (plant below,
-  // then rise after --think-gap) so model.requested → Planning next moves
-  // doesn't pop in cold.
+  // Paint the first status immediately. Only subsequent label changes swap.
   const [phases, setPhases] = useState<[ThinkSlotPhase, ThinkSlotPhase]>([
-    "enter-start",
+    "in",
     "exit",
   ]);
   const currentRef = useRef(label);
@@ -213,34 +205,6 @@ export function ThinkingStatesLabel({
   const [widthTransit, setWidthTransit] = useState(false);
   const widthRef = useRef<number | null>(null);
   const gapTimer = useRef<number | null>(null);
-
-  useLayoutEffect(() => {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reduced) {
-      setPhases(["in", "exit"]);
-      return;
-    }
-
-    // Release the planted first label after --think-gap. A label change that
-    // lands first clears this timer and owns the swap instead.
-    gapTimer.current = window.setTimeout(() => {
-      setPhases((prev) => {
-        if (prev[0] !== "enter-start") return prev;
-        return ["in", "exit"];
-      });
-      gapTimer.current = null;
-    }, THINK_GAP_MS);
-
-    return () => {
-      if (gapTimer.current !== null) {
-        window.clearTimeout(gapTimer.current);
-        gapTimer.current = null;
-      }
-    };
-  }, []);
 
   useLayoutEffect(() => {
     if (label === currentRef.current) return;
@@ -270,6 +234,8 @@ export function ThinkingStatesLabel({
       label.startsWith(previous) || previous.startsWith(label);
     if (streamingRefine) {
       const slot = activeRef.current;
+      // A refinement may have cancelled the release timer mid-swap.
+      setPhases(slot === 0 ? ["in", "exit"] : ["exit", "in"]);
       setSlots((prev) => {
         const copy: [string, string] = [prev[0], prev[1]];
         copy[slot] = label;
@@ -333,7 +299,7 @@ export function ThinkingStatesLabel({
   }, [label]);
 
   return (
-    <span className={cn("relative inline-block", className)}>
+    <span className={cn("relative inline-block min-w-0 max-w-full overflow-x-clip", className)}>
       <span
         ref={sizerRef}
         aria-hidden

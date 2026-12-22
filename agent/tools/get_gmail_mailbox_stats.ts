@@ -8,6 +8,10 @@ import { resolveGmailToken } from "../lib/gmail-tool-helpers.ts";
 const tool = defineTool({
   description:
     "Read Gmail mailbox counters for unread messages/threads. Use this for exact unread counts; search_gmail_threads returns thread search matches, not message totals.",
+  label: {
+    start: () => "Checking unread counts",
+    complete: () => "Checked unread counts",
+  },
   inputSchema: z.object({
     accountId: z.string().nullish(),
   }),

@@ -1,0 +1,57 @@
+/* The canvas and document viewer share the Markdown renderers, not the
+   conversation type scale. Keep both live and settled overrides here. */
+.conversation {
+  --chat-block-gap: 1rem;
+}
+
+.conversation :global(.aui-md) {
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+}
+
+.conversation :is(:global(.aui-md-p), :global(.aui-md-ul), :global(.aui-md-ol), :global(.aui-md-li)) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.conversation :global(.aui-md) > * {
+  margin-block: 0;
+}
+
+/* The open tail is a separate Markdown root until a block closes. */
+.conversation :global(.aui-md) > * + *,
+.conversation :global(.aui-md) + :global(.aui-md),
+.conversation :global(.aui-streaming-md) + :global(.aui-streaming-md) {
+  margin-block-start: var(--chat-block-gap);
+}
+
+.conversation :global(.aui-md) > :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+}
+
+.conversation :global(.aui-md) > :is(h1, h2) {
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+}
+
+.conversation :is(:global(.aui-md-ul), :global(.aui-md-ol)) {
+  margin-inline-start: 0;
+  padding-inline-start: 1.35em;
+  list-style-position: outside;
+}
+
+.conversation :global(.aui-md-li) {
+  margin-block-start: 0;
+  padding-inline-start: 0.125em;
+}
+
+.conversation :global(.aui-md-li) + :global(.aui-md-li),
+.conversation :global(.aui-md-li) > :is(ul, ol) {
+  margin-block: 0.5rem 0;
+}
+
+.conversation :global(.aui-code-header-root) + pre {
+  margin-block-start: 0;
+}

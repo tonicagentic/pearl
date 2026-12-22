@@ -101,6 +101,7 @@ function turnIdFor(message: ReplayMessage, fallback: string): string {
  */
 export function eventsFromReplaySample(
   sample: ReplaySample,
+  arrivals?: readonly string[],
 ): SampleTimedStreamEvent[] {
   const list: { atMs: number; raw: RawEvent }[] = [
     { atMs: 0, raw: { type: "session.started", data: {} } },
@@ -226,7 +227,7 @@ export function eventsFromReplaySample(
 
       if (part.type === "text" && typeof part.text === "string") {
         const partId = `t_${turnId}_${partIndex}`;
-        const chunks = chunkText(part.text, 32);
+        const chunks = arrivals ?? chunkText(part.text, 32);
         chunks.forEach((delta, i) => {
           push(
             {
@@ -238,7 +239,7 @@ export function eventsFromReplaySample(
                 delta,
               },
             },
-            i === 0 ? 160 : 70,
+            i === 0 ? (arrivals ? 950 : 160) : 70,
           );
         });
         push(
@@ -253,7 +254,7 @@ export function eventsFromReplaySample(
               value: part.text,
             },
           },
-          80,
+          arrivals ? 500 : 80,
         );
         return;
       }
@@ -387,3 +388,70 @@ export function eventsFromReplaySample(
 
   return stamp(list);
 }
+
+/** Identical arrival times in the native playground and web thread inspector.
+ * This is fixture timing, not a limit on how fast a production reply paints. */
+function referenceReplay(id: string, prompt: string, chunks: string[]) {
+  return eventsFromReplaySample({
+    id,
+    messages: [
+      { role: "user", content: prompt },
+      { role: "assistant", content: chunks.join("") },
+    ],
+  }, chunks);
+}
+
+function spacePhoto(path: string, alt: string, imageCredit: string) {
+  return {
+    alt,
+    image: `https://upload.wikimedia.org/wikipedia/commons/${path}`,
+    imageSource: `https://commons.wikimedia.org/wiki/File:${path.split("/").at(-1)}`,
+    imageCredit,
+  };
+}
+
+const spacePhotos = [
+  spacePhoto("9/97/The_Earth_seen_from_Apollo_17.jpg", "Earth from Apollo 17", "NASA"),
+  spacePhoto("e/e1/FullMoon2010.jpg", "The full Moon", "Gregory H. Revera"),
+  spacePhoto("0/02/OSIRIS_Mars_true_color.jpg", "Mars", "ESA / OSIRIS"),
+  spacePhoto("a/a8/NASA-Apollo8-Dec24-Earthrise.jpg", "Earthrise", "NASA / Bill Anders"),
+];
+
+function add(path: string, value: unknown) {
+  return JSON.stringify({ op: "add", path, value }) + "\n";
+}
+
+const worlds = [
+  ["Earth", "Liquid water covers most of the surface. The white bands are clouds."],
+  ["The Moon", "The dark patches are broad plains of cooled lava."],
+  ["Mars", "Iron minerals in the dust give the surface its rusty color."],
+].map(([title, description], i) => ({ ...spacePhotos[i], title, description }));
+
+const illustrated = [
+  ..."From space, Earth stands out for its deep blue oceans and shifting white clouds. The Moon and Mars look very different under the same sunlight.".match(/\S+\s*/g)!,
+  "\n\n```spec\n",
+  add("/root", "card"),
+  add("/elements/card", { type: "Card", props: {}, children: ["photos"] }),
+  add("/elements/photos", { type: "PhotoStrip", props: { items: spacePhotos.slice(0, 1) }, children: [] }),
+  ...spacePhotos.slice(1).map((item) => add("/elements/photos/props/items/-", item)),
+  add("/elements/places", { type: "IllustratedRows", props: { title: "Three worlds", items: worlds.slice(0, 1) }, children: [] }),
+  add("/elements/card/children/-", "places"),
+  ...worlds.slice(1).map((item) => add("/elements/places/props/items/-", item)),
+  "```\n\n",
+  ..."Look closely at the last photo in the strip. That small blue planet above the lunar horizon is Earth.".match(/\S+\s*/g)!,
+];
+
+export const REFERENCE_REPLAYS = [
+  {
+    id: "reference-greeting",
+    title: "Greeting",
+    description: "Short reply with a split word and a coalesced arrival.",
+    events: referenceReplay("hello", "hi there", ["Hey ", "there! ", "How ", "are you ", "doing ", "to", "day?"]),
+  },
+  {
+    id: "reference-media",
+    title: "Illustrated answer",
+    description: "Overlapping prose, a photo strip, illustrated rows and more prose.",
+    events: referenceReplay("space", "How do Earth, the Moon and Mars compare?", illustrated),
+  },
+] as const;

@@ -7,8 +7,6 @@ import {
   useSyncExternalStore,
   type FC,
 } from "react";
-import { Platform } from "react-native";
-import Animated from "react-native-reanimated";
 import { useAuiState } from "@assistant-ui/react-native";
 
 import {
@@ -37,7 +35,6 @@ import {
   ToolTimeline,
   type TimelineStep,
 } from "./tool-timeline";
-import { stepEnter, useMotion } from "./surfaces";
 export {
   TimelineDurationEventsContext,
   TimelineDurationEventsProvider,
@@ -165,8 +162,7 @@ export const SessionTimelineSegment: FC<{
   const showLive =
     live &&
     (streaming || (!catchingUp && awaitingInput && !askingQuestions));
-  // Event-log span once the turn settles; while the answer is still printing
-  // we reuse the frozen live clock from TurnElapsedProvider instead.
+  // Use the recorded span, including on history load. Never tick during prose.
   const settledDuration = useMemo(() => {
     if (!isLast || showLive || awaitingInput || streaming || !turnId) {
       return undefined;
@@ -240,43 +236,35 @@ export const SessionTimelineSegment: FC<{
     return () => clearTimeout(timer);
   }, [derivedLiveHeader, header.text, showLive]);
 
-  const motion = useMotion();
-  const nativeMotion = motion && Platform.OS !== "web";
   const workspace = useWorkspaceOptional();
 
   if (steps.length === 0) return null;
 
-  // Settled duration only — no live Ns ticks while streaming.
-  const duration =
-    isLast && !showLive ? settledDuration : undefined;
-
   return (
-    <Animated.View entering={nativeMotion ? stepEnter : undefined}>
-      <ToolTimeline
-        steps={steps}
-        visibleSteps={steps.length}
-        streaming={showLive}
-        open={userOpen ?? false}
-        onOpenChange={setUserOpen}
-        restingLabel={
-          <ActivityPhrase
-            bits={[...(showLive ? openHeader.bits : header.bits)]}
-            emphasis={duration ? "detail" : "call"}
-          />
-        }
-        activeLabel={activeLabel}
-        headerAdded={header.added}
-        headerRemoved={header.removed}
-        elapsed={duration}
-        onOpenFile={
-          workspace
-            ? (path) => {
-                void workspace.openPath(path);
-              }
-            : undefined
-        }
-      />
-    </Animated.View>
+    <ToolTimeline
+      steps={steps}
+      visibleSteps={steps.length}
+      streaming={showLive}
+      open={userOpen ?? false}
+      onOpenChange={setUserOpen}
+      restingLabel={
+        <ActivityPhrase
+          bits={showLive ? openHeader.bits : header.bits}
+          numberOfLines={1}
+        />
+      }
+      activeLabel={activeLabel}
+      headerAdded={header.added}
+      headerRemoved={header.removed}
+      elapsed={settledDuration}
+      onOpenFile={
+        workspace
+          ? (path) => {
+              void workspace.openPath(path);
+            }
+          : undefined
+      }
+    />
   );
 };
 

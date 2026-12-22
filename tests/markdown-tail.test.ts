@@ -26,6 +26,14 @@ test("splitClosedAndOpen returns whole string as open when no break", () => {
   assert.equal(open, "Hello world");
 });
 
+test("live lists, soft wraps and tables stay in the same block through settle", () => {
+  for (const src of ["- one\n- two", "soft\nwrap", "| a |\n| --- |\n| b |"]) {
+    assert.deepEqual(splitClosedAndOpen(src), { closed: "", open: src });
+  }
+  const code = "```ts\nconst a = 1;\n\nconst b = 2;\n```\n";
+  assert.deepEqual(splitClosedAndOpen(code + "Next"), { closed: code, open: "Next" });
+});
+
 test("stabilizeStreamingMarkdown closes dangling bold and code", () => {
   assert.equal(stabilizeStreamingMarkdown("**hi"), "**hi**");
   assert.equal(stabilizeStreamingMarkdown("`code"), "`code`");

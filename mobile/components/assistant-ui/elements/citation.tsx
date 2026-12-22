@@ -23,7 +23,7 @@ import { Icon } from "@/components/ui/icon";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { openWebUrl } from "@/src/open-web-url";
-import { CollapsePanel, textButtonHitSlop, threadMeta } from "./surfaces";
+import { CollapsePanel, threadMeta, useMotion } from "./surfaces";
 
 /** Portal to document.body on Expo web only — avoid pulling react-dom into native. */
 function portalToBody(node: ReactNode): ReactNode {
@@ -238,6 +238,7 @@ function CitationPeek({
   readonly onDismiss: () => void;
   readonly onOpen: () => void;
 }) {
+  const motion = useMotion();
   if (!open) return null;
 
   const body = (
@@ -263,7 +264,7 @@ function CitationPeek({
     <Modal
       visible
       transparent
-      animationType="slide"
+      animationType={motion ? "slide" : "none"}
       onRequestClose={onDismiss}
     >
       {body}
@@ -317,11 +318,11 @@ export function CitationChip({
         accessibilityRole="button"
         accessibilityLabel={`Source ${label}: ${displayTitle}`}
         accessibilityState={{ expanded: open }}
-        hitSlop={6}
+        hitSlop={12}
         onPress={togglePeek}
         className={cn(
           // inline-flex keeps the chip in the markdown text run on Expo web
-          "bg-muted ms-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-super active:opacity-70",
+          "bg-foreground/[0.06] dark:bg-foreground/10 ms-0.5 inline-flex min-h-5 min-w-5 items-center justify-center rounded-full px-1.5 align-middle active:opacity-70",
           open && "opacity-90",
           className,
         )}
@@ -329,7 +330,7 @@ export function CitationChip({
         <Text
           variant="caption"
           weight="medium"
-          className="leading-none tabular-nums"
+          className="tabular-nums"
         >
           {label}
         </Text>
@@ -386,20 +387,20 @@ export function MessageSources({ className }: ComponentProps<typeof View>) {
   return (
     <View
       data-slot="message-sources"
-      className={cn("flex-col pt-1", className)}
+      className={cn("flex-col", className)}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
-        hitSlop={textButtonHitSlop}
+        hitSlop={8}
         onPress={toggle}
-        className="min-h-7 flex-row items-center gap-1.5 py-1 active:opacity-70"
+        className="bg-foreground/[0.06] dark:bg-foreground/10 min-h-7 max-w-full flex-row items-center gap-1.5 self-start rounded-full px-2.5 py-1 active:opacity-70"
       >
-        <Text variant="body" weight="medium" className={threadMeta}>
+        <Text variant="secondary" weight="medium" className="shrink">
           Sources
         </Text>
-        <Text variant="body" tone="muted" className="tabular-nums opacity-70">
+        <Text variant="secondary" className="tabular-nums">
           {refs.length}
         </Text>
         <View
@@ -408,45 +409,41 @@ export function MessageSources({ className }: ComponentProps<typeof View>) {
         >
           <Icon
             as={ChevronDownIcon}
-            className="size-3.5 text-muted-foreground/55"
+            className="size-3 text-muted-foreground"
           />
         </View>
       </Pressable>
       <CollapsePanel open={open}>
-        <View className="flex-col gap-1.5 pb-0.5 pt-0.5">
+        <View className="flex-col pt-1">
           {refs.map((ref) => {
             const host = hostnameOf(ref.url);
             const displayTitle = ref.title?.trim() || host;
             return (
-              <View
+              <Pressable
                 key={ref.index}
-                className="min-w-0 flex-row items-center gap-2"
+                accessibilityRole="link"
+                accessibilityLabel={`Source ${ref.index}: ${displayTitle}`}
+                onPress={() => openWebUrl(ref.url)}
+                className="min-h-11 min-w-0 flex-row items-center gap-2 active:opacity-70"
               >
-                <View className="bg-muted h-4 min-w-4 shrink-0 items-center justify-center rounded px-1">
+                <View className="bg-muted min-h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1">
                   <Text
                     variant="caption"
                     weight="medium"
-                    className="leading-none tabular-nums"
+                    className="tabular-nums"
                   >
                     {ref.index}
                   </Text>
                 </View>
                 <FaviconMark hostname={host} size={14} />
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel={ref.title ?? ref.url}
-                  onPress={() => openWebUrl(ref.url)}
-                  className="min-w-0 flex-1 active:opacity-70"
+                <Text
+                  variant="detail"
+                  className={cn(threadMeta, "min-w-0 flex-1")}
+                  numberOfLines={2}
                 >
-                  <Text variant="body" className={threadMeta} numberOfLines={1}>
-                    {displayTitle}
-                    <Text variant="body" tone="muted" className="opacity-70">
-                      {" "}
-                      · {host}
-                    </Text>
-                  </Text>
-                </Pressable>
-              </View>
+                  {displayTitle === host ? host : `${displayTitle} · ${host}`}
+                </Text>
+              </Pressable>
             );
           })}
         </View>

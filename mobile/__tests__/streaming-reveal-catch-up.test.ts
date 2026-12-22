@@ -2,10 +2,10 @@ import { renderHook } from "@testing-library/react-native";
 import {
   __resetStreamingRevealForTests,
   advanceStreamingReveal,
-  nextStreamingTip,
+  advanceStreamFades,
   snapStreamingReveal,
   tokenize,
-  useStreamingTip,
+  useStreamFades,
 } from "../../lib/streaming-text-reveal";
 
 // Match Metro's React alias for hooks imported from the shared web tree.
@@ -16,33 +16,35 @@ beforeEach(() => {
   __resetStreamingRevealForTests();
 });
 
-describe("native streaming tip", () => {
-  it("accents one new word, not a burst, rewrite or partial-word extension", () => {
-    const previous = { text: "Hello", start: null };
-    expect(nextStreamingTip(previous, "Hello!")).toBeNull();
-    expect(nextStreamingTip(previous, "Hello  world")).toBe(7);
-    expect(nextStreamingTip(previous, "Hello there friend")).toBeNull();
-    expect(nextStreamingTip(previous, "Hallo world")).toBeNull();
-    expect(nextStreamingTip({ text: "Hello w", start: 6 }, "Hello world")).toBe(6);
+describe("native streaming arrivals", () => {
+  it("overlaps small groups without restarting a split word", () => {
+    const previous = advanceStreamFades(undefined, "Hello", 0);
+    const start = advanceStreamFades(previous, "Hello th", 70);
+    const next = advanceStreamFades(start, "Hello there my friend", 140);
+    expect(next.ranges).toEqual([
+      { start: 6, end: 12, startedAt: 70 },
+      { start: 12, end: 21, startedAt: 140 },
+    ]);
+    expect(advanceStreamFades(next, "Hallo world", 150).ranges).toEqual([]);
   });
 
   it("snaps on mount, catch-up, reduced motion and remount without replaying a tip", async () => {
     const renderTip = (text: string) => renderHook(
-      ({ value, motion }) => useStreamingTip(value, "part", motion),
+      ({ value, motion }) => useStreamFades(value, "part", motion),
       { initialProps: { value: text, motion: true } },
     );
     const first = await renderTip("Hello there");
-    expect(first.result.current).toBeNull();
+    expect(first.result.current).toEqual([]);
     await first.rerender({ value: "Hello there friend", motion: true });
-    expect(first.result.current).toBe(12);
+    expect(first.result.current[0]?.start).toBe(12);
     snapStreamingReveal();
     await first.rerender({ value: "Hello there friend again", motion: true });
-    expect(first.result.current).toBeNull();
+    expect(first.result.current).toEqual([]);
     await first.rerender({ value: "Hello there friend again now", motion: false });
-    expect(first.result.current).toBeNull();
+    expect(first.result.current).toEqual([]);
     await first.unmount();
     const second = await renderTip("Hello there friend again now here");
-    expect(second.result.current).toBeNull();
+    expect(second.result.current).toEqual([]);
   });
 });
 

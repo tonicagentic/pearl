@@ -11,7 +11,6 @@ import { File } from "@/components/assistant-ui/elements/file";
 import { AssistantThinking } from "@/components/assistant-ui/elements/assistant-thinking";
 import { ConnectionCards } from "./connection-cards";
 import {
-  SessionTimeline,
   isDrivePreviewTool,
   isTimelineCoveredPart,
   isTimelineToolCall,
@@ -50,7 +49,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { messageEnter, mono } from "@/components/assistant-ui/elements/surfaces";
+import { mono, threadText } from "@/components/assistant-ui/elements/surfaces";
+import styles from "./conversation.module.css";
 import {
   formatMessageDay,
   formatMessageTime,
@@ -323,16 +323,21 @@ export const Thread: FC<ThreadProps> = ({
   );
 };
 
+const userBubble = cn(
+  threadText,
+  "rounded-[1.25rem] bg-[#e5f5fe] px-4 py-2.5 text-foreground wrap-break-word dark:bg-sky-950",
+);
+
 const LegacyBubble: FC<Pick<LegacyTurn, "role" | "text">> = ({ role, text }) =>
   role === "user" ? (
     <div
       data-role="user"
-      className="bg-muted text-foreground ml-auto max-w-[85%] rounded-xl px-4 py-2 wrap-break-word whitespace-pre-wrap"
+      className={cn(userBubble, "ms-auto max-w-[85%] whitespace-pre-wrap")}
     >
       {text}
     </div>
   ) : (
-    <div data-role="assistant" className="text-[15px] leading-6">
+    <div data-role="assistant" className={cn(threadText, "wrap-break-word")}>
       <MarkdownContent text={text} />
     </div>
   );
@@ -397,7 +402,7 @@ const LegacyHistory: FC<{ turns: readonly LegacyTurn[]; history?: ThreadProps["h
   }, [before, failed, history?.chatId]);
   if (!remaining.length && !before) return null;
   return (
-    <div data-slot="aui_legacy-history" className="mb-6 flex flex-col gap-y-6 px-2">
+    <div data-slot="aui_legacy-history" className={cn(styles.conversation, "mb-6 flex flex-col gap-y-6 px-1 sm:px-2")}>
       <div ref={edge} hidden={!before} className="text-muted-foreground text-center text-sm">
         <button type="button" disabled={loading} onClick={() => void load()}>
           {loading ? "Loading…" : failed ? "Retry loading earlier messages" : "Load earlier messages"}
@@ -430,9 +435,11 @@ const ThreadRoot: FC<ThreadProps> = ({
       }}
     >
       <ThreadPrimitive.Viewport
-        turnAnchor="top"
+        autoScroll={false}
+        scrollToBottomOnInitialize={false}
+        scrollToBottomOnRunStart={false}
         data-slot="aui_thread-viewport"
-        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll scroll-smooth"
+        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-scroll bg-[#fdfdfd] dark:bg-background"
       >
         <div className="mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-[var(--chat-chrome-height)]">
           {Welcome && !legacyTurns?.length ? (
@@ -448,14 +455,7 @@ const ThreadRoot: FC<ThreadProps> = ({
             <LegacyHistory key={history?.chatId} turns={legacyTurns ?? []} history={history} />
           ) : null}
 
-          <div
-            data-slot="aui_message-group"
-            className="mb-14 flex flex-col gap-y-6 empty:hidden"
-          >
-            <ThreadPrimitive.Messages>
-              {() => <ThreadMessage />}
-            </ThreadPrimitive.Messages>
-          </div>
+          <ThreadMessages />
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
@@ -488,6 +488,79 @@ const ThreadRoot: FC<ThreadProps> = ({
         </div>
       </ThreadPrimitive.Viewport>
     </ThreadPrimitive.Root>
+  );
+};
+
+// The built-in top anchor smooth-scrolls *any* running turn, including
+// resumed history. Only a local eve submission should move this viewport.
+const ThreadMessages: FC = () => {
+  const group = useRef<HTMLDivElement>(null);
+  const hasMessages = useAuiState((s) => s.thread.messages.length > 0);
+  useLayoutEffect(() => {
+    // The library's initial scroll intent persists until the viewport first
+    // overflows. Position history once so a short first turn is free to grow
+    // without dragging its prompt off screen when a gallery arrives.
+    const viewport = group.current?.closest('[data-slot="aui_thread-viewport"]');
+    if (hasMessages && viewport) viewport.scrollTop = viewport.scrollHeight;
+  }, [hasMessages]);
+  const userId = useAuiState((s) => {
+    const messages = s.thread.messages;
+    const user = messages.at(messages.at(-1)?.role === "assistant" ? -2 : -1);
+    return user?.role === "user" ? user.id : undefined;
+  });
+  const aui = useAui();
+  useLayoutEffect(() => {
+    const list = group.current;
+    const column = list?.parentElement;
+    const viewport = column?.parentElement;
+    const footer = list?.nextElementSibling;
+    if (!userId || !list || !column || !viewport || !footer) return;
+    const user = aui.thread.getState().messages.findLast((m) => m.id === userId);
+    if (!user?.metadata.custom.optimistic || user.metadata.custom.status !== "submitted") return;
+    const anchor = list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(userId)}"]`);
+    if (!anchor) return;
+
+    // Reserve the viewport below the prompt, not below the growing answer.
+    // Changes to status, prose and media consume this space without scrolling.
+    const reserve = () => {
+      const inset = parseFloat(getComputedStyle(column).paddingTop);
+      const bottom = footer.clientHeight + parseFloat(getComputedStyle(list).marginBottom);
+      const em = parseFloat(getComputedStyle(anchor).fontSize);
+      const clamp = anchor.offsetHeight > 10 * em ? anchor.offsetHeight - 6 * em : 0;
+      const top = anchor.offsetTop + clamp - inset;
+      list.style.minHeight = `${Math.max(0, top + viewport.clientHeight - bottom)}px`;
+      return list.offsetTop + top;
+    };
+    const top = reserve();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(viewport.scrollTop - top) > 1) {
+      viewport.scrollTo({ top, behavior: reduced ? "instant" : "smooth" });
+    } else if (!reduced) {
+      anchor.animate([{ transform: "translateY(14px)" }, { transform: "none" }], {
+        duration: 220,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      });
+    }
+    const observer = new ResizeObserver(reserve);
+    observer.observe(viewport);
+    observer.observe(footer);
+    observer.observe(anchor);
+    return () => {
+      observer.disconnect();
+      list.style.removeProperty("min-height");
+    };
+  }, [aui, userId]);
+
+  return (
+    <div
+      ref={group}
+      data-slot="aui_message-group"
+      className={cn(styles.conversation, "relative mb-14 flex flex-col gap-y-6 px-1 empty:hidden sm:px-2")}
+    >
+      <ThreadPrimitive.Messages>
+        {() => <ThreadMessage />}
+      </ThreadPrimitive.Messages>
+    </div>
   );
 };
 
@@ -1094,10 +1167,6 @@ const AssistantMessage: FC = () => {
   const isTimelineCovered = (index: number) =>
     isTimelineCoveredPart(messageParts[index]);
 
-  const ACTION_BAR_PT = "pt-1.5";
-  // Keep the action bar inside the contained root's paint box, then cancel its reserved space in flow.
-  const ACTION_BAR_HEIGHT = `min-h-7.5 ${ACTION_BAR_PT}`;
-
   const messageId = useAuiState((s) => s.message.id);
 
   return (
@@ -1105,18 +1174,14 @@ const AssistantMessage: FC = () => {
       id={messageId ? `quote-${messageId}` : undefined}
       data-slot="aui_assistant-message-root"
       data-role="assistant"
-      className={cn(
-        messageEnter,
-        "group relative -mb-7.5 pb-7.5 [contain-intrinsic-size:auto_200px] [content-visibility:auto]",
-      )}
+      className="group relative [contain-intrinsic-size:auto_200px] [content-visibility:auto]"
     >
       <CitationInteractionProvider>
         <div
           data-slot="aui_assistant-message-content"
-          className="text-foreground flex flex-col gap-3 px-2 text-[15px] leading-6 wrap-break-word"
+          className={cn(threadText, "text-foreground flex flex-col gap-4 wrap-break-word")}
         >
           <AssistantThinking />
-          <SessionTimeline />
           <SessionTodoList />
           <SaveQuoteSelection>
             <MessagePrimitive.GroupedParts
@@ -1219,11 +1284,11 @@ const AssistantMessage: FC = () => {
 
       <div
         data-slot="aui_assistant-message-footer"
-        className={cn("ms-2 flex items-center gap-2", ACTION_BAR_HEIGHT)}
+        className="flex min-h-10 items-center gap-2 pt-1 pointer-coarse:min-h-12"
       >
-        <MessageTime />
         <BranchPicker />
         <AssistantActionBar />
+        <MessageTime />
       </div>
     </MessagePrimitive.Root>
   );
@@ -1253,20 +1318,38 @@ const AssistantProseCopy: FC = () => {
       }}
     >
       {copied ? (
-        <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out" />
+        <CheckIcon />
       ) : (
-        <CopyIcon className="animate-in zoom-in-75 fade-in duration-150" />
+        <CopyIcon />
       )}
     </TooltipIconButton>
   );
 };
 
 const AssistantActionBar: FC = () => {
+  const status = useAuiState((s) =>
+    s.message.isLast && !s.thread.isLoading ? s.message.status?.type : undefined,
+  );
+  // Keep this wrapper mounted. CSS can only fade from a previous running
+  // paint, never on hydration or when the primitive reappears on hover.
+  return (
+    <div
+      className={cn(
+        status === "running" && "opacity-0",
+        status === "complete" && "motion-safe:transition-opacity motion-safe:duration-200",
+      )}
+    >
+      <AssistantActionButtons />
+    </div>
+  );
+};
+
+const AssistantActionButtons: FC = () => {
   return (
     <ActionBarPrimitive.Root
       hideWhenRunning
       autohide="not-last"
-      className="aui-assistant-action-bar-root text-muted-foreground animate-in fade-in slide-in-from-bottom-1 zoom-in-95 fill-mode-both col-start-3 row-start-2 -ms-1 flex gap-1 duration-200 [animation-delay:60ms]"
+      className="aui-assistant-action-bar-root text-muted-foreground flex items-center [&_button]:size-9 [&_button]:rounded-full pointer-coarse:[&_button]:size-11"
     >
       <AssistantProseCopy />
       <ActionBarPrimitive.Reload asChild>
@@ -1458,18 +1541,15 @@ const UserMessage: FC = () => {
   return (
     <MessagePrimitive.Root
       data-slot="aui_user-message-root"
-      className={cn(
-        messageEnter,
-        "group grid auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 [contain-intrinsic-size:auto_200px] [content-visibility:auto] [&:where(>*)]:col-start-2",
-      )}
+      className="group grid auto-rows-auto grid-cols-[minmax(15%,1fr)_auto] content-start gap-y-2 [&:where(>*)]:col-start-2"
       data-role="user"
     >
-      <MessageTime className="!col-start-1 row-start-1 self-end justify-self-end pe-2" />
+      <MessageTime className="!col-start-1 row-start-1 max-w-full self-end justify-self-end truncate pe-2" />
 
       <UserMessageAttachments />
 
       <div className="aui-user-message-content-wrapper relative col-start-2 min-w-0">
-        <div className="aui-user-message-content peer bg-muted text-foreground rounded-xl px-4 py-2 wrap-break-word empty:hidden">
+        <div className={cn("aui-user-message-content peer empty:hidden", userBubble)}>
           <MessagePrimitive.Parts
             components={{ File: UserFilePart, Image: UserImagePart, Text: UserTextPart }}
           />

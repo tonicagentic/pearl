@@ -12,9 +12,12 @@ import {
 
 import { THREAD_SAMPLES, type ThreadSampleId } from "./thread-samples";
 import { eventsFromThreadSample } from "./sample-stream-replay";
+import { REFERENCE_REPLAYS } from "../../lib/sample-stream-replay";
 
 export type StreamPlayScenarioId =
+  | (typeof REFERENCE_REPLAYS)[number]["id"]
   | "reasoning-tools"
+  | "friendly-labels"
   | "live-prose"
   | "reconnect"
   | "compaction-retry-subagent"
@@ -65,7 +68,9 @@ function stamp(
   }));
 }
 
-function turnPrelude(): { atMs: number; raw: RawEvent }[] {
+function turnPrelude(
+  prompt = "Look into this for me.",
+): { atMs: number; raw: RawEvent }[] {
   return [
     { atMs: 0, raw: { type: "session.started", data: {} } },
     {
@@ -80,7 +85,7 @@ function turnPrelude(): { atMs: number; raw: RawEvent }[] {
         data: {
           deliveryId: "d1",
           turnId: TURN,
-          parts: [{ kind: "text", text: "Look into this for me." }],
+          parts: [{ kind: "text", text: prompt }],
         },
       },
     },
@@ -247,6 +252,212 @@ function reasoningToolsScript(): TimedStreamEvent[] {
     },
     {
       atMs: 4200,
+      raw: {
+        type: "turn.settled",
+        scope: turnScope,
+        data: { turnId: TURN, outcome: "completed" },
+      },
+    },
+  ]);
+}
+
+function friendlyLabelsScript(): TimedStreamEvent[] {
+  return stamp([
+    ...turnPrelude("What's in my inbox and on my calendar this week?"),
+    {
+      atMs: 400,
+      raw: {
+        type: "call.requested",
+        scope: runScope,
+        data: {
+          callId: "c_mail",
+          capability: { kind: "tool", name: "search_gmail_threads" },
+          owner: { runId: RUN },
+          input: { query: "is:unread" },
+        },
+      },
+    },
+    {
+      atMs: 500,
+      raw: { type: "call.started", scope: runScope, data: { callId: "c_mail" } },
+    },
+    {
+      atMs: 700,
+      raw: {
+        type: "call.progress",
+        scope: runScope,
+        data: {
+          callId: "c_mail",
+          label: "Checking your mail",
+          output: { status: "running" },
+        },
+      },
+    },
+    {
+      atMs: 1400,
+      raw: {
+        type: "call.settled",
+        scope: runScope,
+        data: {
+          callId: "c_mail",
+          outcome: "completed",
+          output: { threads: [] },
+          label: "Checked your mail",
+        },
+      },
+    },
+    {
+      atMs: 1500,
+      raw: {
+        type: "call.requested",
+        scope: runScope,
+        data: {
+          callId: "c_cal",
+          capability: { kind: "tool", name: "list_calendar_events" },
+          owner: { runId: RUN },
+          input: {},
+        },
+      },
+    },
+    {
+      atMs: 1600,
+      raw: { type: "call.started", scope: runScope, data: { callId: "c_cal" } },
+    },
+    {
+      atMs: 1750,
+      raw: {
+        type: "call.progress",
+        scope: runScope,
+        data: {
+          callId: "c_cal",
+          label: "Checking your calendar",
+          output: { status: "running" },
+        },
+      },
+    },
+    {
+      atMs: 2400,
+      raw: {
+        type: "call.settled",
+        scope: runScope,
+        data: {
+          callId: "c_cal",
+          outcome: "completed",
+          output: { events: [] },
+          label: "Checked your calendar",
+        },
+      },
+    },
+    {
+      atMs: 2500,
+      raw: {
+        type: "call.requested",
+        scope: runScope,
+        data: {
+          callId: "c_drive",
+          capability: { kind: "tool", name: "read_drive_file" },
+          owner: { runId: RUN },
+          input: { fileId: "1a2b3c4d5e6f7g8h9i0j" },
+        },
+      },
+    },
+    {
+      atMs: 2600,
+      raw: { type: "call.started", scope: runScope, data: { callId: "c_drive" } },
+    },
+    {
+      atMs: 3300,
+      raw: {
+        type: "call.settled",
+        scope: runScope,
+        data: {
+          callId: "c_drive",
+          outcome: "completed",
+          output: { title: "Notes" },
+          label: "Read a Drive file",
+        },
+      },
+    },
+    {
+      atMs: 3400,
+      raw: {
+        type: "call.requested",
+        scope: runScope,
+        data: {
+          callId: "c_grep",
+          capability: { kind: "tool", name: "grep" },
+          owner: { runId: RUN },
+          input: { pattern: "inbox" },
+        },
+      },
+    },
+    {
+      atMs: 3500,
+      raw: { type: "call.started", scope: runScope, data: { callId: "c_grep" } },
+    },
+    {
+      atMs: 4100,
+      raw: {
+        type: "call.settled",
+        scope: runScope,
+        data: { callId: "c_grep", outcome: "completed", output: {} },
+      },
+    },
+    {
+      atMs: 4200,
+      raw: {
+        type: "call.requested",
+        scope: runScope,
+        data: {
+          callId: "c_bash",
+          capability: { kind: "tool", name: "bash" },
+          owner: { runId: RUN },
+          input: { command: "pnpm exec jest --silent" },
+        },
+      },
+    },
+    {
+      atMs: 4300,
+      raw: { type: "call.started", scope: runScope, data: { callId: "c_bash" } },
+    },
+    {
+      atMs: 5000,
+      raw: {
+        type: "call.settled",
+        scope: runScope,
+        data: { callId: "c_bash", outcome: "completed", output: { code: 0 } },
+      },
+    },
+    {
+      atMs: 5200,
+      raw: {
+        type: "content.delta",
+        scope: runScope,
+        data: {
+          partId: "t1",
+          kind: "text",
+          delta:
+            "You have no unread mail. Your calendar is clear for the week.",
+        },
+      },
+    },
+    {
+      atMs: 5600,
+      raw: {
+        type: "content.completed",
+        scope: runScope,
+        data: {
+          partId: "t1",
+          kind: "text",
+          phase: "reply",
+          runId: RUN,
+          value:
+            "You have no unread mail. Your calendar is clear for the week.",
+        },
+      },
+    },
+    {
+      atMs: 5800,
       raw: {
         type: "turn.settled",
         scope: turnScope,
@@ -1126,6 +1337,7 @@ const CORE_STREAM_PLAY_SCENARIOS: readonly StreamPlayScenario[] = [
     description: "Tool → long reply, short fragments, bursts and 480 ms pauses.",
     events: liveProseScript(),
   },
+  ...REFERENCE_REPLAYS,
   {
     id: "reconnect",
     title: "Reconnect",
@@ -1138,6 +1350,12 @@ const CORE_STREAM_PLAY_SCENARIOS: readonly StreamPlayScenario[] = [
     description:
       "Reasoning headings, streaming tool args, progress, then a reply.",
     events: reasoningToolsScript(),
+  },
+  {
+    id: "friendly-labels",
+    title: "Friendly labels",
+    description: "Mail, calendar, Drive, search and command tool copy.",
+    events: friendlyLabelsScript(),
   },
   {
     id: "compaction-retry-subagent",

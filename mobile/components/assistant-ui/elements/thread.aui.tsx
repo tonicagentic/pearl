@@ -49,9 +49,13 @@ import {
   UserMessageDropIn,
   actionBarEnter,
   bootRiseEnter,
-  inkButton,
+  threadActionButton,
+  threadBubble,
+  threadPaper,
+  threadUserType,
   useAnnounce,
   useMotion,
+  useScrollMotion,
   webLiveRegion,
 } from "@/components/assistant-ui/elements/surfaces";
 import {
@@ -77,6 +81,7 @@ import {
 import { type WaitingAction } from "@/components/assistant-ui/elements/waiting-action-card";
 import { ConnectionState } from "@/components/assistant-ui/elements/connection-state";
 import { ConnectionCards } from "./connection-cards";
+import { hasPaintedAnswer, isNewThreadSend } from "./thread-presentation";
 import type { ChatOpenAnchor } from "@/src/chat/context-value";
 import { ErrorState } from "@/components/assistant-ui/elements/error-state";
 import { isAssistantFooterVisible } from "@/src/chat/chat-presentation";
@@ -160,6 +165,7 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  Text as NativeText,
   useColorScheme,
   View,
   type ViewProps,
@@ -251,7 +257,8 @@ const NEAR_BOTTOM_PX = 48;
 const SCROLL_TO_BOTTOM_SIZE = 34;
 
 type ThreadLiveTurnContextValue = {
-  readonly isHydratedUserId: (id: string) => boolean;
+  readonly liveUserIndex: number | null;
+  readonly firstSend: boolean;
   readonly anchoredUserIndex: number | null;
   readonly reportAnchoredRowHeight: (
     role: "user" | "assistant",
@@ -260,7 +267,8 @@ type ThreadLiveTurnContextValue = {
 };
 
 const ThreadLiveTurnContext = createContext<ThreadLiveTurnContextValue>({
-  isHydratedUserId: () => false,
+  liveUserIndex: null,
+  firstSend: false,
   anchoredUserIndex: null,
   reportAnchoredRowHeight: () => {},
 });
@@ -571,24 +579,21 @@ export const Thread: FC<ThreadProps> = ({
   // Resolve Reduce Motion before the first assistant text part mounts.
   const motion = useMotion();
   const boot = useBootEntrance();
-  const animateScroll = Platform.OS !== "ios" || motion;
+  const animateScroll = useScrollMotion();
   const insets = useSafeAreaInsets();
   const followsKeyboard = Platform.OS === "ios" && !Platform.isPad;
   const floatsComposer = Platform.OS === "ios";
   const dockedJump = floatsComposer;
-  const liveFollow = dockedJump && isRunning;
+  const liveFollow = Platform.OS !== "web" && isRunning;
   // Rest under the transparent nav; scroll may fade behind it.
   // 44 ≈ native stack bar height below the status bar inset.
   const topInset =
-    contentPaddingTop ?? (floatsComposer ? insets.top + 44 + 16 : 0);
+    contentPaddingTop ?? (floatsComposer ? insets.top + 44 + 16 : 16);
   // Only bottom-docked iPhone keyboards use the spacer; keep other layouts unchanged.
   const viewportRef = useRef<ComponentRef<typeof View>>(null);
   const [viewportTop, setViewportTop] = useState(0);
   const [composerOverlayHeight, setComposerOverlayHeight] = useState(
     insets.bottom + COMPOSER_EDGE + 116,
-  );
-  const [anchoredUserIndex, setAnchoredUserIndex] = useState<number | null>(
-    null,
   );
   const anchoredTurnHeights = useRef({ user: 0, assistant: 0 });
   const runwayRef = useRef(0);
@@ -603,45 +608,33 @@ export const Thread: FC<ThreadProps> = ({
   const pendingAnchorScrollRef = useRef(false);
   const anchorFrameRef = useRef<number | null>(null);
   const initialOpenPositionedRef = useRef<string | null | undefined>(undefined);
-  // Track which message IDs arrived via thread hydration vs. live sends in this
-  // session so historical bubbles never replay drop-in animations.
-  const hydratedIdsRef = useRef<Set<string>>(new Set());
-  const hydratedForConvRef = useRef(conversationId == null);
-  const prevConversationIdRef = useRef<string | null | undefined>(
+  const preparing = useAuiState((s) =>
+    s.thread.messages[trailingUserIndex]?.metadata.custom?.mobileSendState === "preparing",
+  );
+  const tail = useMemo(() => ({
     conversationId,
-  );
-  const prevMessageCountRef = useRef(messageCount);
-
-  // Detect true conversation switch (ignoring first-send null -> chatId bind
-  // while messages are already on screen).
-  if (conversationId !== prevConversationIdRef.current) {
-    const boundNewChatInPlace =
-      prevConversationIdRef.current == null &&
-      conversationId != null &&
-      messageCount > 0;
-    prevConversationIdRef.current = conversationId;
-    if (!boundNewChatInPlace) {
-      hydratedIdsRef.current = new Set();
-      hydratedForConvRef.current = conversationId == null;
-      initialOpenPositionedRef.current = undefined;
-    }
+    messageCount,
+    userId: trailingUserId,
+    userIndex: trailingUserIndex,
+    preparing,
+    running: isRunning,
+  }), [conversationId, messageCount, trailingUserId, trailingUserIndex, preparing, isRunning]);
+  // Record only discrete tail changes, never deltas. A new mount starts
+  // settled even if the restored transcript contains a running turn.
+  const [turn, setTurn] = useState({ tail, freshSend: false, live: false });
+  if (turn.tail !== tail) {
+    const freshSend = isNewThreadSend(turn.tail, tail);
+    const sameTurn = turn.live && turn.tail.userId === tail.userId &&
+      (turn.tail.conversationId == null || turn.tail.conversationId === conversationId);
+    setTurn({ tail, freshSend, live: freshSend || sameTurn });
   }
-  if (!hydratedForConvRef.current && messageCount > 0) {
-    const looksLikeFreshFirstSend =
-      isRunning && prevMessageCountRef.current === 0 && messageCount <= 2;
-    if (!looksLikeFreshFirstSend) {
-      for (const message of aui.thread.getState().messages) {
-        hydratedIdsRef.current.add(message.id);
-      }
-    }
-    hydratedForConvRef.current = true;
-  }
-  prevMessageCountRef.current = messageCount;
-
-  const isHydratedUserId = useCallback(
-    (id: string) => hydratedIdsRef.current.has(id),
-    [],
-  );
+  const { freshSend } = turn;
+  const liveUserIndex = turn.live ? trailingUserIndex : null;
+  const firstSend = freshSend && trailingUserIndex === 0;
+  const anchoredUserIndex =
+    Platform.OS !== "web" && liveUserIndex !== null && isTurnAnchorEligible(liveUserIndex)
+      ? liveUserIndex
+      : null;
 
   const bottomInset = (floatsComposer ? composerOverlayHeight : 0) + COMPOSER_CLEARANCE;
   const bottomFrostSolid = floatsComposer
@@ -683,11 +676,12 @@ export const Thread: FC<ThreadProps> = ({
 
   const liveTurn = useMemo<ThreadLiveTurnContextValue>(
     () => ({
-      isHydratedUserId,
+      liveUserIndex,
+      firstSend,
       anchoredUserIndex,
       reportAnchoredRowHeight,
     }),
-    [anchoredUserIndex, isHydratedUserId, reportAnchoredRowHeight],
+    [anchoredUserIndex, firstSend, liveUserIndex, reportAnchoredRowHeight],
   );
 
   const jumpRef = useRef<
@@ -705,38 +699,34 @@ export const Thread: FC<ThreadProps> = ({
     follow.detach();
     if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
   }, [follow]);
-  const lastResetConvRef = useRef<string | null | undefined>(conversationId);
+  const lastConversation = useRef(conversationId);
   useLayoutEffect(() => {
-    const prev = lastResetConvRef.current;
-    lastResetConvRef.current = conversationId;
-    const boundNewChatInPlace =
-      prev == null && conversationId != null && messageCount > 0;
-    if (boundNewChatInPlace) return;
+    const previous = lastConversation.current;
+    lastConversation.current = conversationId;
+    if (freshSend) {
+      clearTimeout(jumpRef.current?.timer);
+      jumpRef.current = undefined;
+      anchoredTurnHeights.current = { user: 0, assistant: 0 };
+      pendingAnchorScrollRef.current = anchoredUserIndex !== null;
+      initialOpenPositionedRef.current = conversationId;
+      return;
+    }
+    if (previous === conversationId) return;
+    if (previous == null && liveUserIndex !== null) {
+      // Binding the optimistic chat must not snap to the end of a live reply.
+      initialOpenPositionedRef.current = conversationId;
+      return;
+    }
     pendingAnchorScrollRef.current = false;
     initialOpenPositionedRef.current = undefined;
-    setAnchoredUserIndex(null);
+    clearTimeout(jumpRef.current?.timer);
+    jumpRef.current = undefined;
     anchoredTurnHeights.current = { user: 0, assistant: 0 };
     metricsRef.current = { ...metricsRef.current, contentHeight: 0, scrollY: 0 };
     if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
     anchorFrameRef.current = null;
     store.publish({ nearBottom: true, descent: 1 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only reset on conversationId switch
-  }, [conversationId, store]);
-
-  // ChatGPT-style turn-top anchoring: when a live follow-up turn starts in a
-  // multi-turn thread, reserve a dynamic bottom runway and smoothly glide the
-  // newly sent user bubble right beneath the top header so the reply streams
-  // into calm open space without pushing the user's prompt off-screen.
-  useLayoutEffect(() => {
-    if (Platform.OS === "web") return;
-    if (!isRunning || trailingUserIndex < 0 || !trailingUserId) return;
-    if (hydratedIdsRef.current.has(trailingUserId)) return;
-    if (!isTurnAnchorEligible(trailingUserIndex)) return;
-    if (anchoredUserIndex === trailingUserIndex) return;
-    setAnchoredUserIndex(trailingUserIndex);
-    anchoredTurnHeights.current = { user: 0, assistant: 0 };
-    pendingAnchorScrollRef.current = true;
-  }, [anchoredUserIndex, isRunning, trailingUserId, trailingUserIndex]);
+  }, [anchoredUserIndex, conversationId, freshSend, liveUserIndex, store]);
 
   useLayoutEffect(updateRunway, [updateRunway]);
 
@@ -757,6 +747,7 @@ export const Thread: FC<ThreadProps> = ({
 
   const scrollToMessage = useCallback(
     (id: string) => {
+      pendingAnchorScrollRef.current = false;
       follow.detach();
       clearTimeout(jumpRef.current?.timer);
       jumpRef.current = { id, retried: false, timer: undefined };
@@ -766,20 +757,12 @@ export const Thread: FC<ThreadProps> = ({
   );
 
   const scrollToBottom = useCallback(() => {
-    const { contentHeight, viewportHeight } = metricsRef.current;
     pendingAnchorScrollRef.current = false;
-    if (dockedJump) {
-      clearTimeout(jumpRef.current?.timer);
-      jumpRef.current = undefined;
-      follow.jump(metricsRef.current, animateScroll);
-    } else {
-      listRef.current?.scrollToOffset({
-        offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
-        animated: animateScroll,
-      });
-    }
+    clearTimeout(jumpRef.current?.timer);
+    jumpRef.current = undefined;
+    follow.jump(metricsRef.current, animateScroll);
     store.publish({ nearBottom: true, descent: 1 });
-  }, [animateScroll, dockedJump, follow, listRef, store, topInset]);
+  }, [animateScroll, follow, store]);
 
   // The list cannot scroll to a row it has not laid out yet: an instant jump
   // to the estimated offset gets it rendering near the row, and one retry,
@@ -793,16 +776,26 @@ export const Thread: FC<ThreadProps> = ({
       index: number;
       averageItemLength: number;
     }) => {
+      const jump = jumpRef.current;
+      if (!jump && index === anchoredUserIndex) {
+        // The new row may be outside the virtualized window after reading
+        // older messages. The runway already puts the prompt at the end.
+        const { contentHeight, viewportHeight } = metricsRef.current;
+        listRef.current?.scrollToOffset({
+          offset: Math.max(0, contentHeight - viewportHeight),
+          animated: animateScroll,
+        });
+        return;
+      }
       listRef.current?.scrollToOffset({
         offset: index * averageItemLength,
         animated: false,
       });
-      const jump = jumpRef.current;
       if (!jump || jump.retried) return;
       jump.retried = true;
       jump.timer = setTimeout(() => jumpTo(jump.id), SCROLL_RETRY_DELAY);
     },
-    [jumpTo, listRef],
+    [anchoredUserIndex, animateScroll, jumpTo, listRef],
   );
 
   const publishDescent = useCallback(() => {
@@ -891,14 +884,14 @@ export const Thread: FC<ThreadProps> = ({
       const { contentOffset, contentSize, layoutMeasurement } =
         event.nativeEvent;
       // A throttled scroll echo can predate the latest content/keyboard layout.
-      if (!dockedJump) {
+      if (Platform.OS === "web") {
         metricsRef.current.contentHeight = contentSize.height;
         metricsRef.current.viewportHeight = layoutMeasurement.height;
       }
       metricsRef.current.scrollY = contentOffset.y;
       publishDescent();
     },
-    [dockedJump, publishDescent],
+    [publishDescent],
   );
 
   const onListContentSizeChange = useCallback(
@@ -906,10 +899,8 @@ export const Thread: FC<ThreadProps> = ({
       metricsRef.current.contentHeight = height;
       follow.resize(metricsRef.current);
       publishDescent();
-      // ChatGPT-style turn-top glide: fire one smooth animated scroll when a
-      // newly sent follow-up turn and its bottom runway finish laying out,
-      // then keep the viewport calm while the assistant streams into the
-      // open space (never force-chasing every wrapped line).
+      // Glide once. A long answer arriving in this frame must not move the
+      // target past the prompt, and later layout changes must not chase it.
       if (
         !pendingAnchorScrollRef.current ||
         metricsRef.current.viewportHeight <= 0 ||
@@ -922,20 +913,26 @@ export const Thread: FC<ThreadProps> = ({
         anchorFrameRef.current = null;
         if (!pendingAnchorScrollRef.current) return;
         pendingAnchorScrollRef.current = false;
-        const { contentHeight, viewportHeight } = metricsRef.current;
-        listRef.current?.scrollToOffset({
-          offset: followEndOffset({ contentHeight, viewportHeight, topInset }),
+        if (anchoredUserIndex === null ||
+          aui.thread.getState().messages[anchoredUserIndex]?.id !== trailingUserId) return;
+        listRef.current?.scrollToIndex({
+          index: anchoredUserIndex,
+          viewOffset: topInset,
           animated: animateScroll,
         });
-        runInitialOpenPosition();
       });
     },
-    [animateScroll, follow, listRef, publishDescent, runInitialOpenPosition, topInset],
+    [
+      anchoredUserIndex, animateScroll, aui, follow, listRef, publishDescent,
+      runInitialOpenPosition, topInset, trailingUserId,
+    ],
   );
 
   const onManualScrollStart = useCallback(() => {
     follow.detach();
     pendingAnchorScrollRef.current = false;
+    clearTimeout(jumpRef.current?.timer);
+    jumpRef.current = undefined;
     if (anchorFrameRef.current !== null) cancelAnimationFrame(anchorFrameRef.current);
     anchorFrameRef.current = null;
   }, [follow]);
@@ -1031,41 +1028,24 @@ export const Thread: FC<ThreadProps> = ({
             className="aui-message-group flex-1"
             contentContainerClassName={cn(
               // 12px between turns; assistant internals use gap-2 (8px).
-              "gap-3 px-4",
-              !floatsComposer && "pt-4 pb-6",
+              "gap-3 px-5",
               Rail && "pl-10",
             )}
-            contentContainerStyle={
-              floatsComposer
-                ? {
-                    paddingTop: topInset,
-                    // Resting messages clear the floating composer, but can scroll behind it.
-                    paddingBottom: bottomInset,
-                  }
-                : undefined
-            }
+            contentContainerStyle={{
+              paddingTop: topInset,
+              // Padding doesn't introduce a second row gap when runway hits 0.
+              paddingBottom: bottomInset + runwayHeight,
+            }}
             showsVerticalScrollIndicator={false}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            ListFooterComponent={
-              listNotice || runwayHeight > 0 ? (
-                <>
-                  {listNotice ? <ThreadNotice {...listNotice} /> : null}
-                  {runwayHeight > 0 ? (
-                    <View
-                      pointerEvents="none"
-                      style={{ height: runwayHeight }}
-                    />
-                  ) : null}
-                </>
-              ) : undefined
-            }
+            ListFooterComponent={listNotice ? <ThreadNotice {...listNotice} /> : undefined}
             onContentSizeChange={onListContentSizeChange}
             onLayout={onListLayout}
             onScroll={onListScroll}
+            onScrollToIndexFailed={onScrollToIndexFailed}
             scrollEventThrottle={16}
             {...(Rail ? {
-              onScrollToIndexFailed,
               onViewableItemsChanged,
               viewabilityConfig: MESSAGE_VIEWABILITY,
             } : {})}
@@ -1111,7 +1091,7 @@ export const Thread: FC<ThreadProps> = ({
             {composerNotice ??
               (statusNotice ? null : <ThreadFollowupSuggestions />)}
             <View className="relative" pointerEvents="box-none">
-              {!dockedJump && <ThreadScrollToBottom />}
+              {!dockedJump && <ThreadScrollToBottom live={liveFollow} />}
               <ComposerDock
                 floats={floatsComposer}
                 waitingAction={waitingAction}
@@ -1145,7 +1125,10 @@ export const Thread: FC<ThreadProps> = ({
             <SelectionBookmarkBridge />
             <SeedMessageBridge />
             <QuoteScrollBridge />
-            <ThreadPrimitive.Root className="aui-root aui-thread-root bg-background flex-1">
+            <ThreadPrimitive.Root className={cn(
+              "aui-root aui-thread-root flex-1",
+              messageCount > 0 ? threadPaper : "bg-background",
+            )}>
               {followsKeyboard ? (
                 <IosKeyboardLayout seedAtZero={conversationId == null}>
                   {threadViewport}
@@ -1457,7 +1440,7 @@ const HistoryEdge: FC<{ overlay?: boolean }> = ({ overlay = false }) => {
 
 const ThreadHistorySkeleton: FC = () => (
   <View
-    className="aui-thread-history-skeleton gap-6 px-4 pt-4"
+    className="aui-thread-history-skeleton gap-6 px-5 pt-4"
     accessible
     accessibilityRole="progressbar"
     accessibilityLabel="Loading conversation"
@@ -1528,26 +1511,26 @@ const UserText: TextMessagePartComponent = ({ text, status }) => {
           if (segment.kind === "text") {
             if (!segment.text) return null;
             return (
-              <Text
+              <NativeText
                 key={`t-${index}`}
-                variant="label"
+                style={threadUserType}
                 className="text-foreground"
                 onLongPress={copyVisible}
               >
                 {segment.text}
-              </Text>
+              </NativeText>
             );
           }
           if (segment.type !== "project") {
             return (
-              <Text
+              <NativeText
                 key={`m-${index}`}
-                variant="label"
+                style={threadUserType}
                 className="text-foreground"
                 onLongPress={copyVisible}
               >
                 {segment.label}
-              </Text>
+              </NativeText>
             );
           }
           return (
@@ -1574,13 +1557,13 @@ const UserText: TextMessagePartComponent = ({ text, status }) => {
     );
   }
   return (
-    <Text
-      variant="label"
-      className="aui-user-message-text"
+    <NativeText
+      style={threadUserType}
+      className="aui-user-message-text text-foreground"
       onLongPress={copyVisible}
     >
       {text}
-    </Text>
+    </NativeText>
   );
 };
 
@@ -1640,12 +1623,11 @@ export const AssistantMessage: FC = () => {
   const statusType = useAuiState((s) => s.message.status?.type);
   // Keep timeline live until the answer has painted a finished word — otherwise
   // chrome dies as soon as a text part mounts and the body is still blank.
-  const answerHasPaintedWord = messageParts.some(
-    (part) =>
-      part.type === "text" &&
-      typeof part.text === "string" &&
-      (/\S+\s/.test(part.text) ||
-        (statusType !== "running" && part.text.trim().length > 0)),
+  const answerPainted = hasPaintedAnswer(
+    messageParts,
+    blocks,
+    lastTimeline,
+    statusType === "running",
   );
   return (
     <MessagePrimitive.Root className="aui-assistant-message-root gap-2">
@@ -1663,10 +1645,7 @@ export const AssistantMessage: FC = () => {
                   key={`timeline-${block.indices[0] ?? blockIndex}`}
                   indices={block.indices}
                   isLast={blockIndex === lastTimeline}
-                  live={
-                    blockIndex === lastTimeline &&
-                    (lastTimeline === blocks.length - 1 || !answerHasPaintedWord)
-                  }
+                  live={blockIndex === lastTimeline && !answerPainted}
                 />
               );
             }
@@ -1684,7 +1663,10 @@ export const AssistantMessage: FC = () => {
               </ContentIndex.Provider>
             ));
           })}
-          <AssistantThinking />
+          <AssistantThinking
+            answerPainted={answerPainted}
+            hasTimeline={lastTimeline >= 0}
+          />
           <ConnectionCards />
         </View>
         <AssistantMessageFooter />
@@ -1702,32 +1684,28 @@ const AssistantMessageFooter: FC = () => {
       custom: s.message.metadata?.custom as Record<string, unknown> | undefined,
     }),
   );
-  // Only enter-animate Sources/copy/timestamp after an in-session settle — not
-  // when opening a previous thread that already finished.
-  const sawRunningRef = useRef(false);
-  if (!settled) sawRunningRef.current = true;
-  const enterFromLiveSettle = sawRunningRef.current && settled;
+  const { liveUserIndex } = useContext(ThreadLiveTurnContext);
+  const index = useAuiState((s) => s.message.index);
+  const status = useAuiState((s) => s.message.status?.type);
+  const liveReply = liveUserIndex !== null && index === liveUserIndex + 1;
+  const [mountedLive] = useState(liveReply && status === "running");
+  const enterFromLiveSettle = mountedLive && liveReply && status === "complete";
   // Defer sources, branch picker, and copy/quote until the assistant message
   // finishes loading/streaming.
   if (!settled) return null;
   return (
     <Animated.View
       entering={motion && enterFromLiveSettle ? actionBarEnter : undefined}
-      className="aui-assistant-message-footer gap-2"
+      className="aui-assistant-message-footer"
     >
       <MessageSources />
-      <View className="flex-row items-center gap-2">
+      <View className="flex-row flex-wrap items-center gap-x-2">
         <BranchPicker />
         <AssistantActionBar />
       </View>
     </Animated.View>
   );
 };
-
-// Compact action glyphs (~16px) in a 28px visual button; hitSlop keeps ~44pt.
-const assistantActionButtonClassName =
-  "aui-assistant-action-button active:bg-muted size-7 items-center justify-center rounded-md";
-const assistantActionHitSlop = { top: 8, bottom: 8, left: 8, right: 8 };
 
 const AssistantActionBar: FC = () => {
   const markdown = useAuiState((s) =>
@@ -1739,11 +1717,10 @@ const AssistantActionBar: FC = () => {
     ),
   );
   return (
-    <View className="aui-assistant-action-bar-root flex-row gap-1">
+    <View className="aui-assistant-action-bar-root -ms-3 flex-row">
       <ActionBarPrimitive.Copy
         copyToClipboard={copyToClipboard}
-        className={assistantActionButtonClassName}
-        hitSlop={assistantActionHitSlop}
+        className={threadActionButton}
         accessibilityLabel="Copy"
       >
         {({ isCopied }) => (
@@ -1760,7 +1737,6 @@ const AssistantActionBar: FC = () => {
 
 const UserMessage: FC = () => {
   const motion = useMotion();
-  const messageId = useAuiState((s) => s.message.id);
   const index = useAuiState((s) => s.message.index);
   const branchCount = useAuiState((s) => s.message.branchCount);
   const threadRunning = useAuiState((s) => s.thread.isRunning);
@@ -1768,20 +1744,18 @@ const UserMessage: FC = () => {
   const lastRole = useAuiState(
     (s) => s.thread.messages[s.thread.messages.length - 1]?.role,
   );
-  const { isHydratedUserId } = useContext(ThreadLiveTurnContext);
+  const { firstSend } = useContext(ThreadLiveTurnContext);
   const internalMessage = useAuiState((s) =>
     s.message.role === "user" && s.message.parts.some((part) =>
       part.type === "text" && isTaskNotification(part.text ?? ""),
     ),
   );
   if (internalMessage) return null;
-  // Enter only for a just-sent trailing user bubble during a live turn —
-  // including when the pending assistant row mounted in the same batch — and
-  // never when hydrating an existing thread.
+  // Follow-ups already glide via the list. Only the first turn rises in place.
   const enterFromLiveSend =
+    firstSend &&
     motion &&
     Platform.OS !== "web" &&
-    !isHydratedUserId(messageId) &&
     isLiveTrailingUserMessage({
       role: "user",
       index,
@@ -1798,7 +1772,10 @@ const UserMessage: FC = () => {
         )}
       >
         <UserMessageAttachments />
-        <View className="aui-user-message-content bg-muted max-w-[85%] min-w-0 shrink rounded-2xl px-4 py-2">
+        <View className={cn(
+          "aui-user-message-content max-w-[85%] min-w-0 shrink rounded-[22px] px-4 py-2.5",
+          threadBubble,
+        )}>
           <MessagePrimitive.Parts
             components={{ Text: UserText, Image, File }}
           />

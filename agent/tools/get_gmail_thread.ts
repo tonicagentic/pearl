@@ -10,6 +10,10 @@ const tool = defineTool({
     "Read one Gmail thread by id. Default format is full (includes plain-text " +
     "bodies, capped). Use metadata when you only need headers. Pass accountId " +
     "when multiple mailboxes are connected.",
+  label: {
+    start: () => "Reading a thread",
+    complete: () => "Read a thread",
+  },
   inputSchema: z.object({
     accountId: z.string().nullish(),
     threadId: z.string().min(1),

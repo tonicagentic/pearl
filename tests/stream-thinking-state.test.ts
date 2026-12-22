@@ -34,6 +34,23 @@ describe("extractReasoningHeading", () => {
   });
 });
 
+describe("statusLabelForTool / mail tools", () => {
+  it("uses checking mail instead of tool ids", () => {
+    assert.equal(
+      statusLabelForTool(
+        {
+          type: "tool-call",
+          toolName: "search_gmail_threads",
+          args: { query: "is:unread" },
+          status: { type: "running" },
+        },
+        { live: true },
+      ),
+      "Checking unread",
+    );
+  });
+});
+
 describe("extractPartialArgString / chipForTool streaming", () => {
   it("pulls string fields from partial JSON", () => {
     const argsText = '{"filePath":"/repo/notes.md","offset":';
@@ -232,7 +249,7 @@ describe("deriveLiveThinkingState", () => {
         statusType: "running",
         events: [{ type: "context.started" }],
       }).label,
-      "Summarizing earlier context",
+      "Catching up on earlier messages",
     );
     assert.equal(
       deriveLiveThinkingState({

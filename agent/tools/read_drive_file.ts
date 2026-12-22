@@ -11,6 +11,10 @@ const tool = defineTool({
     "Read metadata and text content of a Google Drive file by fileId (read-only). " +
     "Exports Google Docs, Sheets, and Slides as plain text or CSV. Extracts text from PDFs. " +
     "Audio files return metadata only; call transcribe_drive_audio to transcribe lyrics or speech.",
+  label: {
+    start: () => "Reading a Drive file",
+    complete: () => "Read a Drive file",
+  },
   inputSchema: z.object({
     accountId: z
       .string()

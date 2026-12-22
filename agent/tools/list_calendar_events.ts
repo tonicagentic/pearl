@@ -10,6 +10,10 @@ const tool = defineTool({
   description:
     "List or search events in the signed-in user's Google Calendar. " +
     "Pass ISO-8601 timeMin/timeMax to scope the window. Defaults to the primary calendar.",
+  label: {
+    start: () => "Checking your calendar",
+    complete: () => "Checked your calendar",
+  },
   inputSchema: z.object({
     accountId: z
       .string()

@@ -1,6 +1,4 @@
 import {
-  STREAM_EASE,
-  STREAM_FADE_MS,
   useHydrated,
   useMotion,
 } from "@/components/assistant-ui/elements/surfaces";
@@ -24,7 +22,12 @@ import {
   splitClosedAndOpen,
   stabilizeStreamingMarkdown,
 } from "../../../../lib/markdown-tail";
-import { useStreamingTip } from "../../../../lib/streaming-text-reveal";
+import {
+  fadeLeaf,
+  STREAM_FADE_MS,
+  type StreamFade,
+  useStreamFades,
+} from "../../../../lib/streaming-text-reveal";
 import type { TextMessagePartProps } from "@assistant-ui/react-native";
 import {
   Component,
@@ -36,6 +39,7 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 import {
   Platform,
@@ -62,6 +66,7 @@ import { findQuoteSpan } from "../../../../lib/library/quote-text";
 import { useAuiState } from "@assistant-ui/react-native";
 import { useQuery } from "@tanstack/react-query";
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -88,7 +93,10 @@ const MONOSPACE = Platform.select({
 });
 
 const BODY_SIZE = TEXT_METRICS.label.fontSize;
-const BODY_LINE = TEXT_METRICS.label.lineHeight;
+const BODY_LINE = 24;
+// At 17/24, UITextView draws its baseline 5 pixels lower on a 3x iPhone.
+// Align only prose that hands off to UITextView, without moving lists/media.
+const liveBaseline = Platform.OS === "ios" ? { top: 5 / 3 } : undefined;
 const MUTED_SIZE = TEXT_METRICS.body.fontSize;
 const MUTED_LINE = TEXT_METRICS.body.lineHeight;
 
@@ -98,9 +106,8 @@ const SELECTION_COLOR = "rgba(127, 127, 127, 0.35)";
 /** Match web `ms-5` / ChatGPT-style hanging lists (marker gutter + wrap align). */
 const LIST_INDENT = 12;
 const LIST_MARKER_SLOT = 20;
-const LIST_ITEM_GAP = 4;
-/** Space between paragraphs / lists — tighter than a full blank `\n\n` line. */
-const BLOCK_GAP = 8;
+const LIST_ITEM_GAP = 0;
+const BLOCK_GAP = 16;
 /** U+25CF BLACK CIRCLE — fuller than U+2022 • at the same point size. */
 const LIST_BULLET = "\u25CF";
 const INLINE_FILE_PATH_RE =
@@ -663,44 +670,54 @@ function useMarkdownTypeStyle(variant: MarkdownTextVariant | undefined) {
   return { fallbackClass, typeStyle } as const;
 }
 
-/** Only the newest word owns animation state. It is readable on frame one. */
-function StreamingTip({ word }: { readonly word: string }) {
-  const progress = useSharedValue(0.72);
+/** Resume from the original arrival even if Marked rebuilds the leaf. */
+function StreamingRun({ text, startedAt }: { text: string; startedAt: number }) {
+  const [elapsed] = useState(() => Math.max(0, performance.now() - startedAt));
+  const progress = useSharedValue(Math.min(1, elapsed / STREAM_FADE_MS));
   useEffect(() => {
     progress.value = withTiming(1, {
-      duration: STREAM_FADE_MS,
-      easing: STREAM_EASE,
+      duration: Math.max(0, STREAM_FADE_MS - elapsed),
+      easing: Easing.linear,
     });
-  }, [progress]);
+  }, [elapsed, progress]);
   const animatedStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
+    opacity: 1 - (1 - progress.value) ** 3,
   }));
-  return <Animated.Text style={animatedStyle}>{word}</Animated.Text>;
+  return <Animated.Text style={animatedStyle}>{text}</Animated.Text>;
 }
 
-/** Match a literal final Marked leaf, never guess offsets inside transformed
- * links, citations, code or other markup. Keep whitespace in the static run. */
+/** Only decorate literal Marked leaves, never replace links or code. */
 class StreamingMarkdownRenderer extends MarkdownRenderer {
   private position = 0;
-  constructor(private readonly source: string, private readonly tip: number | null) {
+  constructor(
+    private readonly source: string,
+    private readonly base: number,
+    private readonly fades: readonly StreamFade[],
+  ) {
     super(source);
   }
 
   override text(text: string | ReactNode[], styles?: TextStyle): ReactNode {
-    if (typeof text !== "string" || !text || this.tip === null) {
+    if (typeof text !== "string" || !text || !this.fades.length) {
       return super.text(text, styles);
     }
     const offset = this.source.indexOf(text, this.position);
     if (offset < 0) return super.text(text, styles);
     this.position = offset + text.length;
-    if (this.position !== this.source.length || this.tip < offset || this.tip >= this.position) {
+    if (this.base + this.position <= this.fades[0]!.start) {
       return super.text(text, styles);
     }
-    const index = this.tip - offset;
     return (
       <RNText key={this.getKey()} style={styles}>
-        {text.slice(0, index)}
-        <StreamingTip key={this.tip} word={text.slice(index)} />
+        {fadeLeaf(text, this.base + offset, this.fades).map((part) =>
+          part.startedAt === undefined ? part.text : (
+            <StreamingRun
+              key={`${part.start}:${part.startedAt}`}
+              text={part.text}
+              startedAt={part.startedAt}
+            />
+          ),
+        )}
       </RNText>
     );
   }
@@ -708,22 +725,23 @@ class StreamingMarkdownRenderer extends MarkdownRenderer {
 
 // The closed subtree keeps its element identities while the open tail grows.
 const LiveMarkdownBlock = memo(function LiveMarkdownBlock({
-  source, variant, tip = null,
+  source, variant, base = 0, fades,
 }: {
   source: string;
   variant?: MarkdownTextVariant;
-  tip?: number | null;
+  base?: number;
+  fades?: readonly StreamFade[];
 }) {
   const { typeStyle } = useMarkdownTypeStyle(variant);
   const baseOptions = useMarkdownOptions(variant);
   const options = useMemo(
-    () => ({ ...baseOptions, renderer: new StreamingMarkdownRenderer(source, tip) }),
-    [baseOptions, source, tip],
+    () => ({ ...baseOptions, renderer: new StreamingMarkdownRenderer(source, base, fades ?? []) }),
+    [baseOptions, source, base, fades],
   );
   const elements = useMarkdown(source, options);
   return elements.map((element, index) => isViewHost(element)
     ? <Fragment key={`v-${index}`}>{element}</Fragment>
-    : <RNText key={`t-${index}`} style={typeStyle}>{element}</RNText>);
+    : <RNText key={`t-${index}`} style={[typeStyle, !variant && liveBaseline]}>{element}</RNText>);
 });
 
 const StreamingMarkdownText: FC<MarkdownTextProps> = ({ text, variant, revealKey }) => {
@@ -731,16 +749,14 @@ const StreamingMarkdownText: FC<MarkdownTextProps> = ({ text, variant, revealKey
     traceStream("paint", text.length);
   }, [text.length]);
   const motion = useMotion();
-  const tip = useStreamingTip(text, revealKey, motion);
+  const fades = useStreamFades(text, revealKey, motion);
   const { closed, open } = useMemo(() => splitClosedAndOpen(text), [text]);
   const display = stabilizeStreamingMarkdown(open);
-  const openTip = tip !== null && tip >= closed.length && display === open
-    ? tip - closed.length : null;
 
   return (
     <View className="aui-md-root" style={{ gap: BLOCK_GAP }} accessibilityState={{ busy: true }}>
       {closed ? <LiveMarkdownBlock source={closed} variant={variant} /> : null}
-      {display ? <LiveMarkdownBlock source={display} variant={variant} tip={openTip} /> : null}
+      {display ? <LiveMarkdownBlock source={display} variant={variant} base={closed.length} fades={fades} /> : null}
     </View>
   );
 };

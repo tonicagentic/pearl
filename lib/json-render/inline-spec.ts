@@ -4,6 +4,7 @@ import {
   type JsonPatch,
   type Spec,
 } from "@json-render/core";
+import { mediaItems } from "./sourced-media.ts";
 
 export type InlineTextSegment = {
   readonly type: "text";
@@ -23,6 +24,44 @@ export type InlineSegment =
   | InlineTextSegment
   | InlineSpecSegment
   | InlineSpecPendingSegment;
+
+/** Keep the same first Markdown child (and reveal cursor) when a fence arrives. */
+export function inlineSegments(text: string, running: boolean): readonly InlineSegment[] {
+  if (!text.includes("```") && !text.includes("{") && !(running && text.endsWith("`"))) {
+    return [{ type: "text", text }];
+  }
+  // Always use the parser's filtered text, even for interrupted fences with
+  // no /root and for split openers that aren't yet a recognizable spec.
+  const { segments } = parseInlineSpec(text, { complete: !running });
+  return segments.flatMap<InlineSegment>((segment) => {
+    if (segment.type !== "spec") return [segment];
+    const { elements, root } = segment.spec;
+    const card = elements[root];
+    // Don't mount an empty card between the /root and first child patches.
+    const emptyCard = card?.type === "Card" && !card.props?.title && !card.props?.description &&
+      !(Array.isArray(card.children) && card.children.some((id) => elements[id]));
+    if (!card || emptyCard) return running ? [{ type: "spec-pending" }] : [];
+    return [segment];
+  });
+}
+
+export function segmentRevealKey(revealKey: string, index: number): string {
+  return index === 0 ? revealKey : `${revealKey}:${index}`;
+}
+
+// Only the outermost surface of a decision needs a frame. Informational cards
+// and linked photos share the conversation's background.
+const actionComponents = new Set([
+  "Button", "CreateEvent", "GoalDefinition", "Booking", "EmailMessage",
+  "EmailList", "EmailDraft", "EmailBatch", "PhotoEditSettings",
+  "MusicProdSettings", "ChessBoard",
+]);
+
+export function hasCardActions(spec: Spec): boolean {
+  return Object.values(spec.elements).some((element) =>
+    element && (actionComponents.has(element.type) || Boolean(element.on?.press)),
+  );
+}
 
 export type InlineSpecParseResult = {
   /** Ordered layout: prose slices interspersed with compiled or pending specs. */
@@ -59,7 +98,7 @@ function looksLikePendingSpecLine(line: string): boolean {
   if (!trimmed) return false;
   if (/^`{1,3}(?:s(?:p(?:e(?:c)?)?)?)?$/i.test(trimmed)) return true;
   if (/^```spec\b/i.test(trimmed)) return true;
-  if (trimmed.startsWith("{")) return true;
+  if (/^\{\s*(?:"(?:o(?:p)?)?)?$/.test(trimmed) || /^\{\s*"op"/.test(trimmed)) return true;
   return false;
 }
 
@@ -222,7 +261,7 @@ export function parseInlineSpec(
     } else if (looksLikePendingSpecLine(trailingLine)) {
       // Likely start of a ```spec fence or bare JSONL patch — keep buffered so
       // raw JSON/fence syntax never flashes in markdown.
-      if (/^```spec\b/i.test(trailingLine.trimStart()) || trailingLine.trimStart().startsWith('{"op"')) {
+      if (/^```spec\b/i.test(trailingLine.trimStart()) || /^\s*\{\s*"op"/.test(trailingLine)) {
         flushText();
         if (!activeSpec) {
           specPending = true;
@@ -349,6 +388,17 @@ export function specToReadableText(spec: Spec): string {
           }
         }
         break;
+      case "PhotoStrip":
+      case "IllustratedRows": {
+        const title = nonempty(props.title);
+        const items = mediaItems(el.type, props.items);
+        if (title && items.length) lines.push(title);
+        for (const { label, description, imageCredit, imageSource } of items) {
+          const detail = description ? `${label}: ${description}` : label;
+          lines.push(`- ${[detail, imageCredit, imageSource].filter(Boolean).join(" — ")}`);
+        }
+        break;
+      }
       case "Encyclopedia": {
         const title = nonempty(props.title);
         const lead = nonempty(props.lead);

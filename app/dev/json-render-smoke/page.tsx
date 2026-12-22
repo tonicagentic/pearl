@@ -107,7 +107,7 @@ export default function JsonRenderSmokePage() {
   }
 
   const entries = ANSWER_THREAD_SAMPLES.filter(
-    ({ id }) => id === "answer-entry-portrait" || id === "answer-entry",
+    ({ id }) => id === "answer-entry-portrait" || id === "answer-entry" || id === "answer-illustrated",
   );
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-10 p-6">

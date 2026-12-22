@@ -14,6 +14,7 @@ export type AnswerThreadSample = {
     | "answer-brief"
     | "answer-entry"
     | "answer-entry-portrait"
+    | "answer-illustrated"
     | "answer-pronounce"
     | "answer-phrase"
     | "answer-chord"
@@ -100,13 +101,18 @@ function specBlock(
   const lines = [
     "```spec",
     patch("/root", rootId),
-    ...Object.entries(elements).map(([id, element]) =>
-      patch(`/elements/${id}`, {
-        type: element.type,
-        props: element.props,
-        children: element.children ?? [],
-      }),
-    ),
+    ...Object.entries(elements).flatMap(([id, element]) => {
+      const { type, props, children = [] } = element;
+      const path = `/elements/${id}`;
+      if ((type === "PhotoStrip" || type === "IllustratedRows") && Array.isArray(props.items)) {
+        const [first, ...rest] = props.items;
+        return [
+          patch(path, { type, props: { ...props, items: [first] }, children }),
+          ...rest.map((item) => patch(`${path}/props/items/-`, item)),
+        ];
+      }
+      return [patch(path, { type, props, children })];
+    }),
     "```",
   ];
   return lines.join("\n");
@@ -431,6 +437,76 @@ export const ANSWER_THREAD_SAMPLES: readonly AnswerThreadSample[] = [
           ],
           sections: [
             { heading: "Where to start", body: "Try “Roommates” or “Chest Pain (I Love).”" },
+          ],
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-illustrated",
+    "Jupiter · photos and missions",
+    "Show me Jupiter’s four big moons and a couple of missions studying them.",
+    "Jupiter’s four largest moons are the Galilean moons. From nearest to farthest, they’re Io, Europa, Ganymede and Callisto.",
+    "card",
+    {
+      card: { type: "Card", props: {}, children: ["photos", "facts", "missions"] },
+      photos: {
+        type: "PhotoStrip",
+        props: {
+          items: [
+            {
+              alt: "Io’s volcanic surface",
+              image: "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/2023/07/carousel_io_4.jpg?w=800&h=600&fit=clip",
+              imageSource: "https://science.nasa.gov/jupiter/moons/io/",
+              imageCredit: "NASA",
+            },
+            {
+              alt: "Europa’s fractured ice",
+              image: "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/2023/09/e/EuropaStunningSurface1200w.jpg?w=1024&h=614&fit=clip",
+              imageSource: "https://science.nasa.gov/jupiter/moons/europa/",
+              imageCredit: "NASA",
+            },
+            {
+              alt: "Ganymede seen by Juno",
+              image: "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/2023/09/p/i/a/2/PIA24681_Juno_Ganymede_Close-Up.jpg?w=659&h=1024&fit=clip",
+              imageSource: "https://science.nasa.gov/jupiter/moons/ganymede/",
+              imageCredit: "NASA",
+            },
+            {
+              alt: "Callisto’s impact craters",
+              image: "https://images-assets.nasa.gov/image/PIA03456/PIA03456~orig.jpg",
+              imageSource: "https://science.nasa.gov/jupiter/moons/callisto/",
+              imageCredit: "NASA",
+            },
+          ],
+        },
+      },
+      facts: {
+        type: "Text",
+        props: {
+          text: "Io’s volcanoes keep resurfacing it, while Callisto still bears the scars of ancient impacts. Europa may hide an ocean, and Ganymede is larger than Mercury.",
+          muted: false,
+        },
+      },
+      missions: {
+        type: "IllustratedRows",
+        props: {
+          title: "Two missions to know",
+          items: [
+            {
+              title: "Juno",
+              description: "Juno has flown close enough to photograph individual craters and ridges on Ganymede.",
+              image: "https://assets.science.nasa.gov/dynamicimage/assets/science/cds/general/images/2024/03/pia21770large.jpg?w=1024&h=682&fit=clip",
+              imageSource: "https://science.nasa.gov/mission/juno/",
+              imageCredit: "NASA",
+            },
+            {
+              title: "Europa Clipper",
+              description: "Launched in 2024, it will investigate whether conditions beneath Europa’s ice could support life.",
+              image: "https://science.nasa.gov/wp-content/uploads/2017/12/europa-clipper-liftoff-hi-res-1920x640-1.jpg",
+              imageSource: "https://science.nasa.gov/mission/europa-clipper/",
+              imageCredit: "NASA",
+            },
           ],
         },
       },

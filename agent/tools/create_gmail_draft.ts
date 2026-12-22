@@ -11,6 +11,10 @@ const tool = defineTool({
   description:
     "Create a Gmail draft in a connected mailbox. Does not send. Pass accountId " +
     "when multiple mailboxes are connected.",
+  label: {
+    start: () => "Creating a draft",
+    complete: () => "Created a draft",
+  },
   inputSchema: z.object({
     accountId: z.string().nullish(),
     to: z.string().min(1),

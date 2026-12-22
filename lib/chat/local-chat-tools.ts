@@ -142,6 +142,7 @@ import {
   readProjectFileBySlug,
 } from "@/lib/project-files";
 
+/** Quick-path waiting strings. Full eve sessions use `lib/tool-display-catalog.ts`. */
 export const LOCAL_CHAT_TOOL_LABELS: Readonly<Record<string, string>> = {
   escalate: "Opening full agent",
   propose_job_handoff: "Preparing Job proposal",

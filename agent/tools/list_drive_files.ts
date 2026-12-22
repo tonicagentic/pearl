@@ -10,6 +10,10 @@ const tool = defineTool({
   description:
     "List recent files or search files in the signed-in user's Google Drive (read-only). " +
     "Pass folderId to list the children of a folder. Returns file names, IDs, MIME types, modified times, and links.",
+  label: {
+    start: () => "Searching Google Drive",
+    complete: () => "Searched Google Drive",
+  },
   inputSchema: z.object({
     accountId: z
       .string()

@@ -102,15 +102,13 @@ function toTimelineSteps(
 // per tool step, with line diffs on edit rows and the header (docs:
 // elements/tool-timeline). Rendered beside the message parts; the covered
 // tool parts render null so nothing shows twice.
-export function SessionTimeline() {
+export function SessionTimeline({ answering }: { answering: boolean }) {
   const { openPath } = useCanvas();
   // Always start collapsed — the header shows the most recent live state.
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
-  const streaming = useAuiState((s) => s.message.status?.type === "running");
-  const turnId = useAuiState(
-    (s) =>
-      (s.message.metadata as { turnId?: string } | undefined)?.turnId,
-  );
+  const running = useAuiState((s) => s.message.status?.type === "running");
+  const streaming = running && !answering;
+  const turnId = useAuiState((s) => s.message.metadata.custom.turnId);
   const toolCalls = (
     useAuiState((s) => s.message.parts) as readonly unknown[]
   ).filter((part): part is TimelinePart => {
@@ -129,7 +127,7 @@ export function SessionTimeline() {
   // meta.at and data.turnId). Survives reloads — no wall clock at render.
   const events = useEveEvents();
   const settledDuration = useMemo(() => {
-    if (streaming || !turnId) return undefined;
+    if (running || !turnId) return undefined;
     let start: number | undefined;
     let end: number | undefined;
     for (const event of events) {
@@ -150,7 +148,7 @@ export function SessionTimeline() {
     const ms = end - start;
     if (ms < SETTLED_DURATION_MIN_MS) return undefined;
     return formatDuration(ms);
-  }, [events, streaming, turnId]);
+  }, [events, running, turnId]);
 
   const steps = toTimelineSteps(toolCalls, streaming);
   const header = useMemo(

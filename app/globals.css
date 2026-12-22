@@ -361,21 +361,17 @@ html[data-eve-chat-sidebar="closed"] [data-desktop-sidebar] {
   }
 }
 
-/* Inline streaming dot attached to the trailing text block while writing —
-   keeps the generation indicator on the active line like ChatGPT instead of
-   dropping onto a detached paragraph below. */
-.aui-streaming-md[data-writing="true"] > div:last-child > :last-child:is(p, h1, h2, h3, h4, h5, h6, blockquote)::after,
-.aui-streaming-md[data-writing="true"] > div:last-child > :is(ul, ol):last-child > li:last-child::after {
-  content: "";
-  display: inline-block;
-  width: 0.45em;
-  height: 0.45em;
-  margin-left: 0.3em;
-  border-radius: 9999px;
-  background: currentColor;
-  vertical-align: 0.08em;
-  opacity: 0.65;
-  animation: st-pulse 1.2s ease-in-out infinite;
+@keyframes aui-arrival {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .aui-arrival {
+    animation-name: aui-arrival;
+    /* x(t) = t, y(t) = 1 - (1 - t)^3 */
+    animation-timing-function: cubic-bezier(0.333333, 1, 0.666667, 1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -26,7 +26,7 @@ import {
 import { useOptionalCanvas } from "@/components/assistant-ui/elements/canvas-context";
 import { cn } from "@/lib/utils";
 import { ChevronDownIcon } from "@/components/ui/icons";
-import { collapsePanel, stepEnter, threadMeta, threadText } from "./surfaces";
+import { collapsePanel, threadMeta, threadText } from "./surfaces";
 
 function useOpenInCanvasBrowser() {
   const canvas = useOptionalCanvas();
@@ -334,6 +334,9 @@ export function CitationPreviewCard({
   );
 }
 
+const sourceChip =
+  "bg-muted text-muted-foreground inline-flex min-h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs leading-none font-medium tabular-nums";
+
 export function CitationChip({
   index,
   href,
@@ -370,7 +373,8 @@ export function CitationChip({
           data-citation-index={label}
           aria-label={`Source ${label}: ${displayTitle}`}
           className={cn(
-            "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground data-[state=open]:bg-muted/80 data-[state=open]:text-foreground ms-0.5 inline-flex h-4 min-w-4 translate-y-[-1px] items-center justify-center rounded px-1 align-super text-[11px] leading-none font-medium tabular-nums no-underline transition-colors",
+            sourceChip,
+            "hover:bg-accent hover:text-foreground data-[state=open]:text-foreground focus-visible:ring-ring ms-1 min-w-6 align-middle no-underline transition-colors focus-visible:ring-2",
             className,
           )}
           onClick={(event) => {
@@ -423,18 +427,18 @@ export function MessageSources({ className }: ComponentProps<"div">) {
       data-slot="message-sources"
       open={open}
       onOpenChange={setOpen}
-      className={cn(stepEnter, "flex flex-col pt-1", className)}
+      className={cn("flex flex-col", className)}
     >
       <CollapsibleTrigger
         aria-expanded={open}
         className={cn(
-          "group/trigger hover:text-foreground/70 flex w-fit items-center gap-1.5 py-1 transition-colors outline-none",
+          "hover:text-foreground focus-visible:ring-ring flex min-h-8 w-fit items-center gap-1.5 rounded-md transition-colors outline-none focus-visible:ring-2 pointer-coarse:min-h-11",
           threadMeta,
           "font-medium",
         )}
       >
         Sources
-        <span className="text-muted-foreground/70 font-normal tabular-nums">
+        <span className={sourceChip}>
           {refs.length}
         </span>
         <ChevronDownIcon
@@ -453,11 +457,7 @@ export function MessageSources({ className }: ComponentProps<"div">) {
             const displayTitle = ref.title?.trim() || host;
             return (
               <li key={ref.index} className="flex min-w-0 items-center gap-2">
-                <span
-                  className={cn(
-                    "bg-muted text-muted-foreground inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[11px] leading-none font-medium tabular-nums",
-                  )}
-                >
+                <span className={sourceChip}>
                   {ref.index}
                 </span>
                 <FaviconMark hostname={host} size={14} />
@@ -467,7 +467,7 @@ export function MessageSources({ className }: ComponentProps<"div">) {
                   rel="noreferrer"
                   className={cn(
                     threadMeta,
-                    "hover:text-foreground min-w-0 truncate transition-colors",
+                    "hover:text-foreground min-w-0 truncate py-1 transition-colors pointer-coarse:py-2.5",
                   )}
                   title={ref.title ?? ref.url}
                   onClick={(event) => {
@@ -475,7 +475,7 @@ export function MessageSources({ className }: ComponentProps<"div">) {
                   }}
                 >
                   {displayTitle}
-                  <span className="text-muted-foreground/70"> · {host}</span>
+                  {displayTitle !== host && <span> · {host}</span>}
                 </a>
               </li>
             );
@@ -508,9 +508,7 @@ export function SourcePart() {
     return (
       <span
         data-slot="source-document"
-        className={cn(
-          "bg-muted text-muted-foreground ms-0.5 inline-flex h-4 items-center rounded px-1.5 align-super text-[11px] leading-none font-medium",
-        )}
+        className={cn(sourceChip, "ms-1 align-middle")}
         title={part.title}
       >
         {part.title}

@@ -3,12 +3,10 @@ import { ChevronDownIcon } from "@/components/ui/icons";
 import { SymbolView } from "expo-symbols";
 import { Platform, Pressable, View } from "react-native";
 import Animated, {
-  Easing,
   FadeIn,
   FadeOut,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useCSSVariable } from "uniwind";
@@ -22,8 +20,6 @@ import {
   ShimmerLabel,
   ThinkingStatesLabel,
   layoutTransition,
-  stepEnter,
-  thinkSwapEnter,
   threadDiffAdd,
   threadDiffRemove,
   threadMetaCall,
@@ -31,7 +27,7 @@ import {
   useMotion,
 } from "./surfaces";
 
-const CHEVRON_SIZE = 16;
+const CHEVRON_SIZE = 13;
 
 // RN port of the web tool-timeline: quiet meta rows, activity header,
 // and inline edit diffs on the edit row — no Editing footer.
@@ -69,7 +65,7 @@ export interface ToolTimelineProps {
   readonly activeLabel: string;
   readonly headerAdded?: number;
   readonly headerRemoved?: number;
-  /** Elapsed badge: live while streaming, the settled duration after. */
+  /** Recorded duration, only after the final segment settles. */
   readonly elapsed?: string;
   /** Open a file path from a timeline chip (mobile file canvas / Computer). */
   readonly onOpenFile?: (path: string) => void;
@@ -91,7 +87,7 @@ export function ActivityPhrase({
   if (bits.length === 0 && prefix == null) return null;
   const verbClass = emphasis === "call" ? threadMetaCall : threadMetaDetail;
   return (
-    <Text variant="body" numberOfLines={numberOfLines}>
+    <Text variant="body" numberOfLines={numberOfLines} className="min-w-0 shrink">
       {prefix}
       {bits.map((bit, index) => (
         <Fragment key={`${bit.verb}-${index}`}>
@@ -118,48 +114,21 @@ export function ActivityPhrase({
 function MetaChevron({ open }: { readonly open: boolean }) {
   const motion = useMotion();
   const rotation = useSharedValue(open ? 0 : -90);
-  const scale = useSharedValue(1);
   const tint =
     (useCSSVariable("--color-muted-foreground") as string | undefined) ??
     "#8a8a8a";
 
   useEffect(() => {
-    if (!motion) {
-      rotation.value = open ? 0 : -90;
-      scale.value = 1;
-      return;
-    }
-    rotation.value = withSpring(open ? 0 : -90, {
-      damping: 18,
-      stiffness: 220,
-      mass: 0.6,
-    });
-    scale.value = withTiming(
-      0.86,
-      {
-        duration: 90,
-        easing: Easing.out(Easing.quad),
-      },
-      (finished) => {
-        if (finished) {
-          scale.value = withSpring(1, { damping: 14, stiffness: 280 });
-        }
-      },
-    );
-  }, [open, motion, rotation, scale]);
+    const next = open ? 0 : -90;
+    rotation.value = motion ? withTiming(next, { duration: DETAIL_MS }) : next;
+  }, [open, motion, rotation]);
 
   const style = useAnimatedStyle(() => ({
-    transform: [
-      { rotate: `${rotation.value}deg` },
-      { scale: scale.value },
-    ],
+    transform: [{ rotate: `${rotation.value}deg` }],
   }));
-
-  const nativeMotion = motion && Platform.OS !== "web";
 
   return (
     <Animated.View
-      entering={nativeMotion ? FadeIn.duration(160) : undefined}
       className="items-center justify-center"
       style={[{ width: CHEVRON_SIZE, height: CHEVRON_SIZE }, style]}
     >
@@ -176,7 +145,7 @@ function MetaChevron({ open }: { readonly open: boolean }) {
           <Icon
             as={ChevronDownIcon}
             size={CHEVRON_SIZE}
-            className="text-muted-foreground/55"
+            className="text-muted-foreground"
           />
         }
       />
@@ -211,24 +180,17 @@ function DiffCounts({
   );
 }
 
-function isReasoningVerb(verb: string): boolean {
-  return verb === "Thought" || verb === "Thinking…" || verb === "Thinking";
-}
-
 function StepRow({
   step,
   active,
   expanded,
   onToggle,
-  elapsed,
   onOpenFile,
 }: {
   readonly step: TimelineStep;
   readonly active: boolean;
   readonly expanded: boolean;
   readonly onToggle: () => void;
-  /** Shown beside Thought/Thinking on single-step turns. */
-  readonly elapsed?: string;
   readonly onOpenFile?: (path: string) => void;
 }) {
   const motion = useMotion();
@@ -241,53 +203,29 @@ function StepRow({
   const fileOpenable = Boolean(step.filePath && onOpenFile);
 
   return (
-    <Animated.View
-      entering={nativeMotion ? stepEnter : undefined}
-      layout={nativeMotion ? layoutTransition : undefined}
-    >
+    <Animated.View layout={nativeMotion && expanded ? layoutTransition : undefined}>
       <Pressable
         className={cn(
           "min-h-6 flex-row items-center gap-1.5 py-0.5",
           expandable && "active:opacity-70",
         )}
         disabled={!expandable}
+        accessibilityRole={expandable ? "button" : undefined}
         onPress={onToggle}
         accessibilityState={{ expanded }}
         hitSlop={
           expandable ? { top: 8, bottom: 8, left: 4, right: 4 } : undefined
         }
       >
-        {elapsed !== undefined && !isReasoningVerb(verb) ? (
-          <Text
-            variant="body"
-            className={cn(threadMetaCall, "shrink-0 tabular-nums")}
-          >
-            {formatWorkedFor(elapsed)}
-          </Text>
-        ) : null}
         {active ? (
           <ThinkingStatesLabel
             label={verb}
-            textClassName={cn(
-              elapsed !== undefined ? threadMetaDetail : threadMetaCall,
-              "shrink-0",
-            )}
+            textClassName={threadMetaCall}
           />
         ) : (
-          <ShimmerLabel
-            active={false}
-            variant="body"
-            className={cn(
-              elapsed !== undefined && !isReasoningVerb(verb)
-                ? threadMetaDetail
-                : threadMetaCall,
-              "shrink-0",
-            )}
-          >
-            {elapsed !== undefined && isReasoningVerb(verb)
-              ? `Thought for ${elapsed}`
-              : verb}
-          </ShimmerLabel>
+          <Text variant="body" className={cn(threadMetaCall, "shrink")} numberOfLines={1}>
+            {verb}
+          </Text>
         )}
         {showChip ? (
           step.kind === "skill" ? (
@@ -335,7 +273,7 @@ function StepRow({
           )
         ) : null}
         <DiffCounts added={step.added} removed={step.removed} />
-        {expandable && expanded ? <MetaChevron open /> : null}
+        {expandable ? <MetaChevron open={expanded} /> : null}
       </Pressable>
       {expandable && expanded ? (
         <Animated.View
@@ -387,38 +325,28 @@ export function ToolTimeline({
     Math.max(0, Math.min(visibleSteps, steps.length)),
   );
 
-  const rootEntering =
-    motion && Platform.OS !== "web" ? thinkSwapEnter : undefined;
-
-  // A single step needs no collapse chrome: render it inline.
-  if (steps.length === 1) {
+  // Keep short calls inline. Longer turns use a single elapsed disclosure,
+  // leaving the original steps and file actions available underneath.
+  if (steps.length === 1 && !elapsed) {
     const step = steps[0]!;
     return (
-      <Animated.View
-        entering={rootEntering}
-        data-slot="tool-timeline"
-        className="w-full"
-      >
+      <View data-slot="tool-timeline" className="w-full">
         <StepRow
           step={step}
           active={streaming}
           expanded={expandedSteps.has(0)}
           onToggle={() => toggleStep(0)}
-          elapsed={isReasoningVerb(step.verb) ? elapsed : undefined}
           onOpenFile={onOpenFile}
         />
-      </Animated.View>
+      </View>
     );
   }
 
   return (
-    <Animated.View
-      entering={rootEntering}
-      data-slot="tool-timeline"
-      className="w-full"
-    >
+    <View data-slot="tool-timeline" className="w-full">
       <Pressable
-        className="min-h-6 w-full flex-row items-center gap-1.5 py-0.5"
+        className="min-h-7 w-full flex-row items-center gap-1.5 py-0.5 active:opacity-70"
+        accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => onOpenChange(!open)}
         hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
@@ -427,12 +355,11 @@ export function ToolTimeline({
           {elapsed ? (
             <Text
               variant="body"
-              className={cn(threadMetaCall, "shrink-0 tabular-nums")}
+              className={cn(threadMetaCall, "shrink tabular-nums")}
             >
               {formatWorkedFor(elapsed)}
             </Text>
-          ) : null}
-          {streaming ? (
+          ) : streaming ? (
             // While expanded, the last StepRow owns the live label — keep the
             // header on the activity summary so the same "Searching…" line
             // does not appear twice.
@@ -441,7 +368,7 @@ export function ToolTimeline({
                 <ShimmerLabel
                   active
                   variant="body"
-                  className={elapsed ? threadMetaDetail : threadMetaCall}
+                  className={threadMetaCall}
                   numberOfLines={1}
                 >
                   {restingLabel}
@@ -452,7 +379,7 @@ export function ToolTimeline({
             ) : (
               <ThinkingStatesLabel
                 label={activeLabel}
-                textClassName={elapsed ? threadMetaDetail : threadMetaCall}
+                textClassName={threadMetaCall}
                 className="min-w-0"
               />
             )
@@ -460,13 +387,13 @@ export function ToolTimeline({
             <ThinkingStatesLabel
               label={restingLabel}
               shimmer={false}
-              textClassName={elapsed ? threadMetaDetail : threadMetaCall}
+              textClassName={threadMetaCall}
             />
           ) : (
             restingLabel
           )}
           <DiffCounts added={headerAdded} removed={headerRemoved} />
-          {open ? <MetaChevron open /> : null}
+          <MetaChevron open={open} />
         </View>
       </Pressable>
       <CollapsePanel open={open}>
@@ -478,7 +405,7 @@ export function ToolTimeline({
         >
           {shown.map((step, index) => (
             <StepRow
-              key={`step-${index}-${step.verb}-${step.chip}`}
+              key={`step-${index}`}
               step={step}
               active={streaming && index === shown.length - 1}
               expanded={expandedSteps.has(index)}
@@ -488,6 +415,6 @@ export function ToolTimeline({
           ))}
         </Animated.View>
       </CollapsePanel>
-    </Animated.View>
+    </View>
   );
 }

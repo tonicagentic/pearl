@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { conversationOf, type SessionStoreSnapshot } from "eve/client";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -87,7 +87,7 @@ const ScenarioPicker = memo(function ScenarioPicker({ id, select }: {
 
 /**
  * Dev stream playback — open from Settings (__DEV__ / unlocked) or
- * pearl:///stream-playground. Replays timed v27 fixtures through
+ * pearl:///stream-playground?replay=reference-media. Replays timed v27 fixtures through
  * conversationOf + toThreadMessages into the real Thread.
  */
 export default function StreamPlaygroundScreen() {
@@ -98,8 +98,10 @@ export default function StreamPlaygroundScreen() {
     | string
     | undefined;
 
+  const { replay: requested } = useLocalSearchParams<{ replay?: string }>();
+  const initial = STREAM_PLAY_SCENARIOS.find(({ id }) => id === requested);
   const [scenarioId, setScenarioId] =
-    useState<StreamPlayScenarioId>("reasoning-tools");
+    useState<StreamPlayScenarioId>(initial?.id ?? "reasoning-tools");
   const scenario = streamPlayScenario(scenarioId);
   const [conversation, setConversation] = useState(emptyReplay);
   const index = conversation.events.length;
@@ -107,7 +109,7 @@ export default function StreamPlaygroundScreen() {
   const cursor = useRef(0);
   const held = useRef<HeldDelta[]>([]);
   const [summary, setSummary] = useState<ReturnType<typeof finishLiveTrace>>();
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(Boolean(initial));
   const [speed, setSpeed] = useState<Speed>(1);
   const [replayEpochMs, setReplayEpochMs] = useState<number>(() => Date.now());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,8 +150,10 @@ export default function StreamPlaygroundScreen() {
     }
     cursor.current++;
     const { event } = entry;
-    if ((scenario.id === "live-prose" || scenario.id === "reconnect") &&
-        event.type === "content.delta" && event.data.partId === "t1") {
+    if (event.type === "content.delta" && (
+      scenario.id.startsWith("reference-") ||
+      ((scenario.id === "live-prose" || scenario.id === "reconnect") && event.data.partId === "t1")
+    )) {
       const { partId, delta } = event.data;
       traceLiveDelta(replay, partId, delta.length);
       const fragment = { turnId: event.scope?.turnId, partId, delta };

@@ -4,6 +4,8 @@ import { registerHooks } from "node:module";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { WORK_MODES, isWorkMode } from "../lib/work-mode.ts";
+import { QUICK_PATH_SYSTEM_PROMPT } from "../lib/chat/quick-path-prompt.ts";
+import { chatJsonRenderPrompt } from "../lib/json-render/catalog.ts";
 import { BUILTIN_SPECIALISTS } from "../lib/builtin-specialists/catalog.ts";
 import { workProfile, codeModeEnabled } from "../agent/lib/work-mode.ts";
 import { currentToolNames } from "../agent/lib/lane-tools.ts";
@@ -256,4 +258,17 @@ test("encyclopedia and appearance turns load photo guidance, not unrelated turns
     assert.match(guide, /private people/);
   }
   assert.doesNotMatch(playbooks.relevantGuides("Help me write a note", [], "auto"), /## Encyclopedia/);
+});
+
+test("both chat paths teach progressive, sourced visual answers", () => {
+  const illustrated = playbooks.relevantGuides("Show me her best films with posters", [], "auto");
+  for (const prompt of [illustrated, QUICK_PATH_SYSTEM_PROMPT, chatJsonRenderPrompt()]) {
+    assert.match(prompt, /PhotoStrip/);
+    assert.match(prompt, /IllustratedRows/);
+    assert.match(prompt, /\/props\/items\/-/);
+    assert.match(prompt, /imageSource/);
+    assert.match(prompt, /imageCredit/);
+    assert.match(prompt, /HTTPS/);
+  }
+  assert.doesNotMatch(playbooks.relevantGuides("Help me write a note", [], "auto"), /PhotoStrip/);
 });

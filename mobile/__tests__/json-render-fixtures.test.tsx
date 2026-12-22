@@ -11,6 +11,7 @@ import { SubagentRunsProvider, TaskGroup } from "@/components/assistant-ui/eleme
 import { chatRegistry } from "@/components/json-render/registry";
 import { parseInlineSpec } from "@/lib/json-render/inline-spec";
 import { EveEventsProvider } from "@/src/chat/eve-events";
+import * as web from "@/src/open-web-url";
 import { threadSample } from "@/src/thread-samples";
 import {
   ANSWER_THREAD_SAMPLES,
@@ -71,6 +72,7 @@ const visibleText: Record<AnswerThreadSample["id"], string> = {
   "answer-brief": "West Coast port talks extend overnight",
   "answer-entry": "Roman pasta",
   "answer-entry-portrait": "Los Angeles singer-songwriter",
+  "answer-illustrated": "Europa Clipper",
   "answer-pronounce": "KAH-cho eh PEH-peh",
   "answer-phrase": "ありがとうございます",
   "answer-chord": "G major",
@@ -171,7 +173,6 @@ test("the completed coder task renders its handoff without loading a live previe
 });
 
 test("every answer fixture is reachable by ID and has a content assertion", () => {
-  expect(ANSWER_THREAD_SAMPLES).toHaveLength(70);
   expect(ANSWER_THREAD_SAMPLES.map(({ id }) => id).sort()).toEqual(
     Object.keys(visibleText).sort(),
   );
@@ -180,10 +181,10 @@ test("every answer fixture is reachable by ID and has a content assertion", () =
   }
 });
 
-function encyclopediaCard(id: "answer-entry" | "answer-entry-portrait", running = false) {
+function answerCard(id: AnswerThreadSample["id"], running = false, prefix?: string) {
   const text = threadSample(id).messages[1]!.content[0]!.text;
-  const { spec } = parseInlineSpec(running ? text.slice(0, -3) : text, { complete: !running });
-  if (!spec) throw new Error(`Missing encyclopedia spec: ${id}`);
+  const { spec } = parseInlineSpec(prefix ?? (running ? text.slice(0, -3) : text), { complete: !running });
+  if (!spec) throw new Error(`Missing answer spec: ${id}`);
   return (
     <StateProvider initialState={{}}>
       <VisibilityProvider>
@@ -195,8 +196,36 @@ function encyclopediaCard(id: "answer-entry" | "answer-entry-portrait", running 
   );
 }
 
+test("the strip and rows keep their size and source actions through append, failure and settle", async () => {
+  const open = jest.spyOn(web, "openWebUrl").mockImplementation(() => {});
+  const id = "answer-illustrated";
+  const text = threadSample(id).messages[1]!.content[0]!.text;
+  const firstItem = text.slice(0, text.indexOf('{"op":"add","path":"/elements/photos/props/items/-"'));
+  const { rerender } = await render(answerCard(id, true, firstItem));
+  const io = () => screen.getByRole("link", { name: /Io’s volcanic surface.*NASA.*science\.nasa\.gov/ });
+  const stripSize = { width: 105, height: 140, borderRadius: 16 };
+  expect(io()).toHaveStyle(stripSize);
+  expect(screen.getByTestId("answer-photo")).toHaveStyle(stripSize);
+  await fireEvent(screen.getByTestId("answer-photo"), "error", {});
+  await rerender(answerCard(id, true));
+  expect(screen.getByText("Io’s volcanic surface")).toBeVisible();
+  expect(io()).toHaveStyle(stripSize);
+  await fireEvent.press(io());
+  expect(open).toHaveBeenCalledWith("https://science.nasa.gov/jupiter/moons/io/");
+  const images = screen.getAllByTestId("answer-photo");
+  expect(images).toHaveLength(5);
+  const posterSize = { width: 84, height: 126, borderRadius: 12 };
+  expect(images[3]).toHaveStyle(posterSize);
+  await fireEvent(images[3]!, "error", {});
+  await rerender(answerCard(id));
+  expect(screen.getByText("Image unavailable")).toBeVisible();
+  expect(screen.getByRole("link", { name: /^Juno · Photo source/ })).toHaveStyle(posterSize);
+  expect(screen.getByText(/Juno has flown/)).toHaveStyle({ fontSize: 17, lineHeight: 24 });
+  expect(screen.getByText("Europa Clipper")).toBeVisible();
+});
+
 test("the portrait entry keeps its layout from streaming through reopening and hides a failed photo", async () => {
-  const { rerender, unmount } = await render(encyclopediaCard("answer-entry-portrait", true));
+  const { rerender, unmount } = await render(answerCard("answer-entry-portrait", true));
   const photo = () => screen.getByRole("image", { name: "Photo of Malcolm Todd" });
   const credit = () => screen.getByRole("link", { name: /Apwcow.*Wikimedia Commons/ });
   const measure = async () => {
@@ -209,11 +238,11 @@ test("the portrait entry keeps its layout from streaming through reopening and h
   await measure();
   expect(photo()).toHaveStyle({ width: 320 * 351 / 410, height: 320 });
   expect(credit()).toBeVisible();
-  await rerender(encyclopediaCard("answer-entry-portrait"));
+  await rerender(answerCard("answer-entry-portrait"));
   expect(photo()).toHaveStyle({ height: 320 });
   await unmount();
 
-  await render(encyclopediaCard("answer-entry-portrait"));
+  await render(answerCard("answer-entry-portrait"));
   await measure();
   expect(photo()).toHaveStyle({ height: 320 });
   await fireEvent(photo(), "error", { error: "Photo unavailable" });
@@ -224,7 +253,7 @@ test("the portrait entry keeps its layout from streaming through reopening and h
 });
 
 test("a landscape entry stays within the message column without cropping", async () => {
-  await render(encyclopediaCard("answer-entry"));
+  await render(answerCard("answer-entry"));
   const photo = screen.getByRole("image", { name: "Photo of Cacio e pepe" });
   await fireEvent(screen.getByTestId("chat-photo-frame"), "layout", {
     nativeEvent: { layout: { width: 300 } },

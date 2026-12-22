@@ -41,7 +41,16 @@ function countOccurrences(haystack: string, needle: string): number {
 // canvas stays in sync.
 export default defineTool({
   label: {
-    start: (input: { filePath: string }) => `Edit ${input.filePath}`,
+    start: (input: { filePath: string }) => {
+      const path = input.filePath.trim();
+      const name = path.split("/").pop() ?? path;
+      return `Editing ${name}`;
+    },
+    complete: (input: { filePath: string }) => {
+      const path = input.filePath.trim();
+      const name = path.split("/").pop() ?? path;
+      return `Edited ${name}`;
+    },
   },
   description: [
     "Make a targeted edit to an existing file: replace one exact span of text and leave everything else untouched.",

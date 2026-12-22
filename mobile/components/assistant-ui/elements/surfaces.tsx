@@ -27,6 +27,7 @@ const MaskedView = MaskedViewOrigin as unknown as FC<{
 }>;
 import Reanimated, {
   Easing,
+  FadeIn,
   FadeInDown,
   FadeOutUp,
   LinearTransition,
@@ -49,18 +50,18 @@ export const inkButton = "bg-foreground active:opacity-90";
 /** Mono tracking only — pair with `Text variant="caption"` (or `text-caption`). */
 export const mono = "tracking-tight";
 
-/**
- * Thinking / tool chrome — Cursor-like muted status (softer than answer copy).
- * Pair with `Text variant="body"` (15px) so meta sits slightly under message
- * `label` (17px); mute via tone / these color classes.
- */
-export const threadMeta = "text-muted-foreground/75";
+export const threadPaper = "bg-[#fcfcfc] dark:bg-background";
+export const threadBubble = "bg-[#e5f5fe] dark:bg-[#173449]";
+export const threadUserType = { fontSize: 17, lineHeight: 24 } as const;
+export const threadActionButton =
+  "aui-assistant-action-button active:bg-muted size-11 items-center justify-center rounded-full";
+export const threadMeta = "text-muted-foreground";
 
 /** Tool call verb — secondary text (stronger than detail chips). */
-export const threadMetaCall = "text-muted-foreground";
+export const threadMetaCall = threadMeta;
 
 /** Tool paths / counts — lighter muted than the verb. */
-export const threadMetaDetail = "text-muted-foreground/55";
+export const threadMetaDetail = "text-muted-foreground/90";
 
 /** Cursor-style green/red line deltas on edit summaries. */
 export const threadDiffAdd = "text-emerald-600/90 dark:text-emerald-400/90";
@@ -143,6 +144,12 @@ const getMotion = () => reduceMotion !== true;
 export const useMotion = () =>
   useSyncExternalStore(subscribeMotion, getMotion, getMotion);
 
+// Native scrollToOffset doesn't check the system preference like Reanimated.
+// Until the preference resolves, position the list without motion.
+const getScrollMotion = () => reduceMotion === false;
+export const useScrollMotion = () =>
+  useSyncExternalStore(subscribeMotion, getScrollMotion, getServerHydrated);
+
 // ---------------------------------------------------------------------------
 // transitions.dev motion tokens
 // shimmer-text / thinking-states / streaming-text
@@ -160,8 +167,6 @@ export const THINK_SWAP_Y = 8;
 export const THINK_SWAP_BLUR = 2;
 /** streaming-text `--stream-gap` */
 export const STREAM_GAP_MS = 60;
-/** A light accent on a single new word, never a delay before showing text. */
-export const STREAM_FADE_MS = 110;
 /** streaming-text `--stream-blur` */
 export const STREAM_BLUR = 1;
 /** streaming-text `--stream-ease` */
@@ -214,7 +219,7 @@ export const UserMessageDropIn: FC<{
   readonly animate: boolean;
   readonly children: ReactNode;
 }> = ({ animate, children }) => {
-  const shouldAnimate = useRef(animate).current;
+  const [shouldAnimate] = useState(animate);
   const progress = useSharedValue(shouldAnimate ? 0 : 1);
 
   useEffect(() => {
@@ -273,16 +278,8 @@ export function bootRiseEnter(delayMs: number, risePx: number) {
     });
 }
 
-/** Copy / share bar after the assistant message settles. */
-export const ACTION_BAR_ENTER_MS = 240;
-export const ACTION_BAR_ENTER_Y = 5;
-export const actionBarEnter = FadeInDown.duration(ACTION_BAR_ENTER_MS)
-  .delay(60)
-  .easing(STREAM_EASE)
-  .withInitialValues({
-    opacity: 0,
-    transform: [{ translateY: ACTION_BAR_ENTER_Y }],
-  });
+/** Sources and actions fade in together without moving the reading line. */
+export const actionBarEnter = FadeIn.duration(200).easing(Easing.out(Easing.cubic));
 
 export const layoutTransition = LinearTransition.duration(COLLAPSE_MS).easing(
   collapseEase,
@@ -598,6 +595,8 @@ export function CollapsePanel({
   return (
     <Reanimated.View style={animatedStyle} className={className}>
       <View
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? "auto" : "no-hide-descendants"}
         style={
           open
             ? undefined
@@ -639,10 +638,9 @@ export function ThinkingStatesLabel({
   const [slots, setSlots] = useState<[string, string]>([label, label]);
   const currentRef = useRef(label);
 
-  // First paint starts planted below (same as a swap enter) so the initial
-  // Thinking status rises in instead of popping.
-  const opacity0 = useSharedValue(motion ? 0 : 1);
-  const y0 = useSharedValue(motion ? THINK_SWAP_Y : 0);
+  // First paint is immediate, including a resumed tool. Only changes swap.
+  const opacity0 = useSharedValue(1);
+  const y0 = useSharedValue(0);
   const opacity1 = useSharedValue(0);
   const y1 = useSharedValue(THINK_SWAP_Y);
 
@@ -677,17 +675,6 @@ export function ThinkingStatesLabel({
     },
     [opacity0, opacity1, runEnter, y0, y1],
   );
-
-  useEffect(() => {
-    if (!motion) {
-      opacity0.value = 1;
-      y0.value = 0;
-      return;
-    }
-    // Only animate first paint while still planted; later swaps own motion.
-    if (opacity0.value !== 0 || y0.value !== THINK_SWAP_Y) return;
-    runEnter(0);
-  }, [motion, opacity0, runEnter, y0]);
 
   useEffect(() => {
     if (label === currentRef.current) return;
@@ -726,11 +713,9 @@ export function ThinkingStatesLabel({
       return copy;
     });
     runSwap(from, to);
-    const timer = setTimeout(() => {
-      activeRef.current = to;
-      setActive(to);
-    }, THINK_GAP_MS);
-    return () => clearTimeout(timer);
+    // A refining delta during the delay belongs to the incoming slot.
+    activeRef.current = to;
+    setActive(to);
   }, [label, motion, opacity0, opacity1, runSwap, y0, y1]);
 
   const layer0Style = useAnimatedStyle(() => ({

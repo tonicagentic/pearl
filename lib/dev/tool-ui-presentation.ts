@@ -1,4 +1,5 @@
 import { toActivityStep } from "@/lib/thread-activity";
+import { getFallbackLabel } from "@/lib/tool-display-catalog";
 
 /**
  * How a tool call appears in Pearl chat (web). Keep in sync with
@@ -196,7 +197,11 @@ export function resolveToolUiPresentation(
     };
   }
 
-  return defaultTimeline(toolName);
+  const presentation = defaultTimeline(toolName);
+  return {
+    ...presentation,
+    summary: `${presentation.summary} Fallback label: “${getFallbackLabel(toolName)}”.`,
+  };
 }
 
 export function toolUiSurfaceLabel(surface: ToolUiSurface): string {

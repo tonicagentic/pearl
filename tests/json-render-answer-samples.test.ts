@@ -1,7 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { parseInlineSpec } from "../lib/json-render/inline-spec.ts";
+import {
+  copyableTextFromMessageText,
+  hasCardActions,
+  inlineSegments,
+  parseInlineSpec,
+  segmentRevealKey,
+} from "../lib/json-render/inline-spec.ts";
 import { ANSWER_THREAD_SAMPLES } from "../mobile/src/thread-samples-answers.ts";
 
 const EXPECTED_ROOT_CHILD: Record<string, string> = {
@@ -12,6 +18,7 @@ const EXPECTED_ROOT_CHILD: Record<string, string> = {
   "answer-brief": "NewsBrief",
   "answer-entry": "Encyclopedia",
   "answer-entry-portrait": "Encyclopedia",
+  "answer-illustrated": "PhotoStrip",
   "answer-pronounce": "Pronounce",
   "answer-phrase": "Phrase",
   "answer-chord": "GuitarChord",
@@ -99,8 +106,57 @@ function assistantText(sample: (typeof ANSWER_THREAD_SAMPLES)[number]): string {
 }
 
 describe("answer thread samples", () => {
-  it("includes seventy answer fixtures", () => {
-    assert.equal(ANSWER_THREAD_SAMPLES.length, 70);
+  it("includes every expected answer fixture exactly once", () => {
+    assert.deepEqual(ANSWER_THREAD_SAMPLES.map((sample) => sample.id).sort(), Object.keys(EXPECTED_ROOT_CHILD).sort());
+  });
+
+  it("holds the prose key and paints each complete photo and row before the fence closes", () => {
+    const text = assistantText(ANSWER_THREAD_SAMPLES.find(({ id }) => id === "answer-illustrated")!);
+    const [lead, body] = text.split("\n\n```spec\n");
+    assert.ok(lead && body);
+    const snapshots = [];
+    let prefix = `${lead}\n\n`;
+    for (const opening of ["", "`", "``", "```", "```s", "```sp", "```spe", "```spec"]) {
+      const [first] = inlineSegments(prefix + opening, true);
+      assert.equal(first?.type === "text" && first.text.trim(), lead);
+    }
+    prefix += "```spec\n";
+    for (const line of body.split("\n").slice(0, -1)) {
+      const partial = inlineSegments(prefix + line.slice(0, -1), true);
+      assert.deepEqual(partial, inlineSegments(prefix, true));
+      prefix += `${line}\n`;
+      const segments = inlineSegments(prefix, true);
+      const [first, card] = segments;
+      assert.equal(first?.type === "text" && first.text.trim(), lead);
+      assert.equal(segmentRevealKey("reply:part", segments.indexOf(first!)), "reply:part");
+      assert.equal(segments.length, 2);
+      if (card?.type !== "spec") continue;
+      const { photos, facts, missions } = card.spec.elements;
+      snapshots.push([
+        (photos?.props.items as unknown[]).length,
+        Boolean(facts),
+        (missions?.props.items as unknown[] | undefined)?.length ?? 0,
+      ]);
+    }
+    assert.deepEqual(snapshots, [
+      [1, false, 0], [2, false, 0], [3, false, 0], [4, false, 0],
+      [4, true, 0], [4, true, 1], [4, true, 2],
+    ]);
+    assert.deepEqual(inlineSegments(prefix, true), inlineSegments(text, false));
+    assert.equal(segmentRevealKey("reply:part", 2), "reply:part:2");
+  });
+
+  it("keeps a single lead, captions, facts, rows and credited source pages in copy/share", () => {
+    const text = assistantText(ANSWER_THREAD_SAMPLES.find(({ id }) => id === "answer-illustrated")!);
+    const copy = copyableTextFromMessageText(text);
+    assert.equal(copy.match(/Galilean moons/g)?.length, 1);
+    assert.match(copy, /Io’s volcanic surface — NASA — https:\/\/science\.nasa\.gov\/jupiter\/moons\/io\//);
+    assert.match(copy, /larger than Mercury\.\nTwo missions to know\n- Juno: Juno has flown/);
+    assert.match(copy, /Europa Clipper: Launched in 2024.*NASA — https:\/\/science\.nasa\.gov\/mission\/europa-clipper\//);
+    assert.doesNotMatch(copy, /```|\/elements\/|\.jpg/);
+    assert.equal(hasCardActions(parseInlineSpec(text).spec!), false);
+    const draft = assistantText(ANSWER_THREAD_SAMPLES.find(({ id }) => id === "answer-email-draft")!);
+    assert.equal(hasCardActions(parseInlineSpec(draft).spec!), true);
   });
 
   for (const sample of ANSWER_THREAD_SAMPLES) {

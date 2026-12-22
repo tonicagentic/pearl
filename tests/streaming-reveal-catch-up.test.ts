@@ -2,11 +2,37 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   __resetStreamingRevealForTests,
+  advanceStreamFades,
   advanceStreamingReveal,
+  fadeLeaf,
   snapStreamingReveal,
+  STREAM_FADE_MS,
   tokenize,
 } from "../lib/streaming-text-reveal.ts";
 import { stabilizeStreamingMarkdown } from "../lib/markdown-tail.ts";
+
+test("only newly arrived prose fades; clocks survive split words and expire independently", () => {
+  const initial = advanceStreamFades(undefined, "Old\n\nHello", 0);
+  assert.deepEqual(initial.ranges, []);
+  const first = advanceStreamFades(initial, "Old\n\nHello fr", 70);
+  const second = advanceStreamFades(first, "Old\n\nHello friend and welcome", 140);
+  assert.deepEqual(fadeLeaf(second.text.slice(5), 5, second.ranges), [
+    { start: 5, text: "Hello " },
+    { start: 11, text: "friend ", startedAt: 70 },
+    { start: 18, text: "and welcome", startedAt: 140 },
+  ]);
+  const next = advanceStreamFades(second, second.text, 70 + STREAM_FADE_MS);
+  assert.deepEqual(next.ranges, [second.ranges[1]]);
+  assert.deepEqual(advanceStreamFades(next, next.text + " word".repeat(13), 550).ranges, []);
+  assert.deepEqual(advanceStreamFades(next, "replacement", 550).ranges, []);
+});
+
+test("literal leaves can start or end inside a group without emitting Markdown delimiters", () => {
+  const first = advanceStreamFades(undefined, "Say ", 0);
+  const next = advanceStreamFades(first, "Say **hi** now", 100);
+  assert.deepEqual(fadeLeaf("hi", 6, next.ranges), [{ start: 6, text: "hi", startedAt: 100 }]);
+  assert.deepEqual(fadeLeaf(" now", 10, next.ranges), [{ start: 10, text: " now", startedAt: 100 }]);
+});
 
 test("snapStreamingReveal shows the buffered catch-up text immediately with no fade", () => {
   __resetStreamingRevealForTests();

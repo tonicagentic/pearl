@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, memo, useMemo, type FC, type ReactNode } from "react";
+import { Component, memo, useLayoutEffect, useMemo, useRef, type FC, type ReactNode } from "react";
 import {
   ActionProvider,
   Renderer,
@@ -11,10 +11,9 @@ import type { Spec } from "@json-render/core";
 import { useAui, useAuiState } from "@assistant-ui/react";
 import {
   StreamingMarkdownBody,
-  StreamingMarkdownText,
   useLivePartText,
 } from "@/components/assistant-ui/elements/streaming-markdown-text";
-import { parseInlineSpec } from "@/lib/json-render/inline-spec";
+import { hasCardActions, inlineSegments, segmentRevealKey } from "@/lib/json-render/inline-spec";
 import { chatRegistry } from "@/components/json-render/registry";
 
 class SpecErrorBoundary extends Component<
@@ -46,7 +45,7 @@ const SpecSkeleton: FC = () => (
   <div
     role="status"
     aria-label="Loading card"
-    className="border-border/50 bg-muted/20 my-1 flex flex-col gap-2.5 rounded-xl border px-3.5 py-3"
+    className="flex flex-col gap-2.5 py-3"
   >
     <div className="bg-muted-foreground/15 h-4 w-1/3 animate-pulse rounded motion-reduce:animate-none" />
     <div className="bg-muted-foreground/10 h-3 w-3/4 animate-pulse rounded motion-reduce:animate-none" />
@@ -59,30 +58,31 @@ const SpecBlock: FC<{
   readonly loading: boolean;
   readonly onReply: (message: string) => void;
 }> = ({ spec, loading, onReply }) => {
+  // ActionProvider captures its initial handlers. Keep the loading guard live
+  // so a card mounted during streaming becomes actionable without remounting.
+  const reply = useRef(loading ? null : onReply);
+  useLayoutEffect(() => {
+    reply.current = loading ? null : onReply;
+  }, [loading, onReply]);
   const handlers = useMemo(
     () => ({
       reply: async (params: Record<string, unknown>) => {
-        if (loading) return;
         const message =
           typeof params.message === "string" ? params.message.trim() : "";
-        if (message) onReply(message);
+        if (message) reply.current?.(message);
       },
     }),
-    [loading, onReply],
+    [],
   );
 
-  // While streaming, `/root` may arrive one patch before `/elements/<root>`.
-  // Show the quiet skeleton instead of collapsing to 0px and jumping.
-  const hasRootElement = Boolean(spec.root && spec.elements[spec.root]);
-  if (!hasRootElement) {
-    return loading ? <SpecSkeleton /> : null;
-  }
-
+  const interactive = hasCardActions(spec);
   return (
     <div
       data-slot="aui_json-render"
       aria-busy={loading || undefined}
-      className="my-1 max-w-full"
+      className={interactive
+        ? "border-border/60 bg-muted/20 min-w-0 max-w-full rounded-xl border px-3.5 py-3"
+        : "min-w-0 max-w-full"}
     >
       <SpecErrorBoundary>
         <StateProvider initialState={spec.state ?? {}}>
@@ -119,37 +119,24 @@ export const InlineSpecMarkdown: FC<{
   revealKey,
   onReply,
 }) {
-  const parsed = useMemo(
-    () => parseInlineSpec(text, { complete: !running }),
-    [text, running],
-  );
-
-  if (!parsed.hasSpec && !parsed.specPending) {
-    return (
-      <StreamingMarkdownBody
-        text={text}
-        streaming={streaming}
-        revealKey={revealKey}
-      />
-    );
-  }
+  const segments = useMemo(() => inlineSegments(text, running), [text, running]);
 
   return (
-    <div className="flex flex-col gap-3">
-      {parsed.segments.map((segment, index) => {
+    <div className="flex min-w-0 flex-col gap-4">
+      {segments.map((segment, index) => {
         if (segment.type === "text") {
           if (!segment.text.trim()) return null;
           return (
             <StreamingMarkdownBody
               key={`text-${index}`}
               text={segment.text}
-              streaming={streaming && index === parsed.segments.length - 1}
-              revealKey={`${revealKey}:${index}`}
+              streaming={streaming}
+              revealKey={segmentRevealKey(revealKey, index)}
             />
           );
         }
         if (segment.type === "spec-pending") {
-          return <SpecSkeleton key={`spec-pending-${index}`} />;
+          return index === 0 ? <SpecSkeleton key="pending" /> : null;
         }
         return (
           <SpecBlock
@@ -206,15 +193,6 @@ export const AssistantInlineText: FC = memo(function AssistantInlineText() {
 
   const liveText = useLivePartText(partId);
   const text = liveText.length > partText.length ? liveText : partText;
-
-  const parsed = useMemo(
-    () => parseInlineSpec(text, { complete: !running }),
-    [text, running],
-  );
-
-  if (!parsed.hasSpec && !parsed.specPending) {
-    return <StreamingMarkdownText />;
-  }
 
   return (
     <InlineSpecMarkdown

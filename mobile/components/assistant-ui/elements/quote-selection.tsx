@@ -31,6 +31,7 @@ import { queryKeys } from "@/src/query-client";
 import { MAX_QUOTE_LENGTH } from "../../../../lib/library/quote-text";
 import { createQuote, type QuoteDto } from "@/src/quotes-client";
 import { subscribeSelectionBookmark } from "@/modules/text-selection-menu";
+import { threadActionButton, useMotion } from "./surfaces";
 
 type QuoteSelectionContextValue = {
   readonly selectedText: string | null;
@@ -166,10 +167,6 @@ export function useQuoteSelection(): QuoteSelectionContextValue | null {
   return useContext(QuoteSelectionContext);
 }
 
-const actionButtonClassName =
-  "aui-assistant-action-button active:bg-muted size-7 items-center justify-center rounded-md";
-const actionHitSlop = { top: 8, bottom: 8, left: 8, right: 8 };
-
 /**
  * Action-bar bookmark fallback (Android / no native menu). With a live
  * selection, one tap saves; otherwise opens an editor for the full reply.
@@ -179,6 +176,7 @@ export function SaveQuoteAction({
 }: {
   readonly markdown: string;
 }) {
+  const motion = useMotion();
   const selection = useQuoteSelection();
   const { activeChatId } = useActiveChat();
   const messageId = useAuiState((s) => s.message.id);
@@ -240,8 +238,7 @@ export function SaveQuoteAction({
             ? "Save selected text as quote"
             : "Save quote to profile"
         }
-        className={actionButtonClassName}
-        hitSlop={actionHitSlop}
+        className={threadActionButton}
         disabled={saving}
         onPress={() => {
           if (hasSelection) {
@@ -268,7 +265,7 @@ export function SaveQuoteAction({
 
       <Modal
         visible={open}
-        animationType="slide"
+        animationType={motion ? "slide" : "none"}
         presentationStyle="pageSheet"
         onRequestClose={() => setOpen(false)}
       >

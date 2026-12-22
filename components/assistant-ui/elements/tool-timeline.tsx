@@ -12,8 +12,6 @@ import { cn } from "@/lib/utils";
 import { formatWorkedFor } from "@/lib/thread-activity";
 import {
   collapsePanel,
-  ShimmerLabel,
-  stepEnter,
   ThinkingStatesLabel,
   threadDiffAdd,
   threadDiffRemove,
@@ -52,8 +50,7 @@ export interface ToolTimelineProps {
 }
 
 const rowClasses = cn(
-  stepEnter,
-  "flex min-h-6 items-center gap-1.5 py-0.5",
+  "flex min-h-7 items-center gap-1.5",
   threadMeta,
 );
 
@@ -83,7 +80,6 @@ function isReasoningVerb(verb: string): boolean {
 
 function StepRow({
   step,
-  index,
   active,
   expanded,
   onToggle,
@@ -91,7 +87,6 @@ function StepRow({
   elapsed,
 }: {
   step: TimelineStep;
-  index: number;
   active: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -107,11 +102,10 @@ function StepRow({
 
   const row = (
     <div
-      key={`step-${index}-${step.verb}-${step.chip}`}
       className={cn(
         rowClasses,
         expandable &&
-          "cursor-pointer rounded-md outline-none hover:text-foreground/70 focus-visible:text-foreground/70",
+          "cursor-pointer rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
       )}
       {...(expandable
         ? {
@@ -128,35 +122,14 @@ function StepRow({
           }
         : {})}
     >
-      {elapsed !== undefined && !isReasoningVerb(verb) ? (
-        <span className="text-muted-foreground shrink-0 tabular-nums">
-          {formatWorkedFor(elapsed)}
-        </span>
-      ) : null}
       {active ? (
-        <ThinkingStatesLabel
-          label={verb}
-          className={cn(
-            "relative inline-block shrink-0",
-            elapsed !== undefined
-              ? "text-muted-foreground/55"
-              : "text-muted-foreground",
-          )}
-        />
+        <ThinkingStatesLabel label={verb} className="shrink-0" />
       ) : (
-        <ShimmerLabel
-          active={false}
-          className={cn(
-            "relative inline-block shrink-0",
-            elapsed !== undefined && !isReasoningVerb(verb)
-              ? "text-muted-foreground/55"
-              : "text-muted-foreground",
-          )}
-        >
+        <span className="shrink-0 tabular-nums">
           {elapsed !== undefined && isReasoningVerb(verb)
             ? `Thought for ${elapsed}`
             : verb}
-        </ShimmerLabel>
+        </span>
       )}
       {/* File chips open the canvas; long commands/patterns truncate. */}
       {showChip && step.filePath && onOpenFile ? (
@@ -172,11 +145,11 @@ function StepRow({
         <span className="text-muted-foreground min-w-0 truncate">{step.chip}</span>
       ) : null}
       <DiffCounts added={step.added} removed={step.removed} />
-      {expandable && expanded ? (
+      {expandable ? (
         <ChevronDownIcon
           aria-hidden
           strokeWidth={2.25}
-          className="size-4 shrink-0 opacity-55 fade-in zoom-in-75 animate-in duration-150 motion-reduce:animate-none"
+          className={cn("size-3.5 shrink-0 motion-safe:transition-transform", !expanded && "-rotate-90")}
         />
       ) : null}
     </div>
@@ -240,7 +213,6 @@ export function ToolTimeline({
       <div data-slot="tool-timeline" className={cn("w-full", className)}>
         <StepRow
           step={step}
-          index={0}
           active={streaming}
           expanded={expandedSteps.has(0)}
           onToggle={() => toggleStep(0)}
@@ -260,44 +232,26 @@ export function ToolTimeline({
     >
       <CollapsibleTrigger
         className={cn(
-          "group/trigger hover:text-foreground/70 flex items-center gap-1.5 rounded-md py-0.5 transition-colors outline-none",
+          "hover:text-foreground flex min-h-7 max-w-full items-center gap-1.5 rounded-md text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
           threadMeta,
         )}
       >
-        <span
-          className={cn(
-            "inline-flex max-w-full items-center gap-1.5 text-start",
-            threadMeta,
-          )}
-        >
-          {elapsed !== undefined ? (
-            <span className="text-muted-foreground shrink-0 tabular-nums">
-              {formatWorkedFor(elapsed)}
-            </span>
-          ) : null}
+        {streaming ? (
           <ThinkingStatesLabel
-            label={
-              streaming
-                ? open
-                  ? restingLabel
-                  : activeLabel
-                : restingLabel
-            }
-            shimmer={streaming && !open}
-            className={cn(
-              "min-w-0",
-              elapsed !== undefined && "text-muted-foreground/55",
-            )}
+            label={open ? restingLabel : activeLabel}
+            shimmer={!open}
           />
-          <DiffCounts added={headerAdded} removed={headerRemoved} />
-          {open ? (
-            <ChevronDownIcon
-              aria-hidden
-              strokeWidth={2.25}
-              className="size-4 shrink-0 opacity-55 fade-in zoom-in-75 animate-in duration-150 motion-reduce:animate-none"
-            />
-          ) : null}
-        </span>
+        ) : (
+          <span className="truncate tabular-nums" title={restingLabel}>
+            {elapsed ? formatWorkedFor(elapsed) : restingLabel}
+          </span>
+        )}
+        <DiffCounts added={headerAdded} removed={headerRemoved} />
+        <ChevronDownIcon
+          aria-hidden
+          strokeWidth={2.25}
+          className={cn("size-3.5 shrink-0 motion-safe:transition-transform", !open && "-rotate-90")}
+        />
       </CollapsibleTrigger>
       <CollapsibleContent className={cn(collapsePanel, "outline-none")}>
         <div className="flex flex-col gap-1 ps-3 pt-1.5">
@@ -305,9 +259,8 @@ export function ToolTimeline({
             .slice(0, Math.max(0, Math.min(visibleSteps, steps.length)))
             .map((step, index, shown) => (
               <StepRow
-                key={`step-${index}-${step.verb}-${step.chip}`}
+                key={index}
                 step={step}
-                index={index}
                 active={streaming && index === shown.length - 1}
                 expanded={expandedSteps.has(index)}
                 onToggle={() => toggleStep(index)}

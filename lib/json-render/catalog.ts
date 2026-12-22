@@ -57,6 +57,13 @@ const encyclopediaSection = z.object({
   body: z.string(),
 });
 
+const mediaUrl = z.string().url().regex(/^https:\/\//i);
+const sourcedPhoto = z.object({
+  image: mediaUrl,
+  imageSource: mediaUrl,
+  imageCredit: z.string().nullish(),
+});
+
 const infoboxPair = z.object({
   label: z.string(),
   value: z.string(),
@@ -445,6 +452,24 @@ export const chatCatalog = defineCatalog(schema, {
         sources: z.array(z.string()).nullable(),
       }),
       description: "News story or situation brief with headline, dek, bullets, and sources",
+    },
+    PhotoStrip: {
+      props: z.object({
+        items: z.array(sourcedPhoto.extend({ alt: z.string().min(1) })).min(1),
+      }),
+      description:
+        "Horizontal gallery of distinct tool-verified photos with descriptive alt text, direct HTTPS image, HTTPS source page and supplied credit",
+    },
+    IllustratedRows: {
+      props: z.object({
+        title: z.string().min(1),
+        items: z.array(sourcedPhoto.extend({
+          title: z.string().min(1),
+          description: z.string().min(1),
+        })).min(1),
+      }),
+      description:
+        "Titled list of works, places or other public subjects with a short description and sourced photo or poster per row",
     },
     Encyclopedia: {
       props: z.object({
@@ -1149,7 +1174,8 @@ export type ChatCatalog = typeof chatCatalog;
 
 export const JSON_RENDER_CUSTOM_RULES = [
   "Emit a UI spec for structured answers of these kinds: web/product search, purchase-ready shopping offers, location or place maps, news briefs, daily multi-story briefs, cross-surface morning/action briefs, encyclopedia entries, pronunciation, foreign-language phrases, guitar chords, music theory, vote or regional charts, sparkline charts, spec sheets, Mermaid diagrams, tables, explainers, recipes, flight tracking, calendar events, table bookings, email messages/lists/drafts/batches, surf/snow reports and picks, video, Vercel/GitHub/Neon status, photo/music settings, storyboards, OWID/census indicators, slides, PDF artifacts, document/contract reviews, prospect/vendor shortlists, chess, terminal output, audio clips, 3D models, sandboxed web previews, event timelines, option comparisons, math derivations, and score breakdowns. Ordinary replies and exploratory thinking-together turns stay prose with no spec.",
-  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized component (SearchResults, ProductOffers, PlaceMap, NewsBrief, DailyBrief, ActionBrief, Encyclopedia, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, DocumentReview, Shortlist, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
+  "At most one spec per reply. Prefer a ```spec fence. Always use Card as the root element; put the specialized components (SearchResults, ProductOffers, PlaceMap, NewsBrief, DailyBrief, ActionBrief, Encyclopedia, PhotoStrip, IllustratedRows, Pronounce, Phrase, GuitarChord, TheoryBoard, RegionChart, Chart, SpecSheet, MermaidDiagram, Table, Explainer, Recipe, ComparisonBar, FlightTracker, CalendarEvent, CreateEvent, GoalDefinition, GoalList, Booking, EmailMessage, EmailList, EmailDraft, EmailBatch, SurfReport, SurfSpotPick, SnowReport, MountainPick, Video, VercelProject, VercelProjectList, DeploymentStatus, DeploymentList, PullRequest, PullRequestList, Issue, IssueList, NeonProject, NeonBranch, SchemaOverview, ShipStatus, EnvVarList, DomainList, SlowQueryList, RepoPick, ProjectPick, NeonBranchPick, PhotoEditSettings, MusicProdSettings, VideoStoryboard, IndicatorCard, Slides, PdfArtifact, DocumentReview, Shortlist, ChessBoard, TerminalBlock, AudioPlayback, Model3D, WebPreview, Timeline, ComparisonCard, MathBlock, ScoreBreakdown) inside it.",
+  "For a richer public-subject gallery or illustrated list, give a short prose lead once. Inside one untitled Card add PhotoStrip, Text for new facts and/or IllustratedRows in reading order. Start each list with its first complete item; append each next item with add at /elements/<id>/props/items/-. Only use distinct direct HTTPS images paired with their HTTPS source pages verified in tool results, including supplied credits. Skip missing media; never hold up prose to fill a gallery.",
   "For shopping offers with buy links, prefer ProductOffers over SearchResults and include merchant, price, https URL, and stock. For apparel/shoes, call get_profile first when relevant and include size-fit context when available: recommendedSize, sizeAvailability, and fitNote/sizeConfidence. If profile sizing is missing or product sizing evidence is weak, say so explicitly in fitNote (for example: verify at checkout). For two-way % races prefer ComparisonBar; for multi-region shares use RegionChart; for a single metric series use Chart; for OWID/census use IndicatorCard. Use ActionBrief for prioritized daily/morning catch-ups across mail, calendar, projects, or GitHub (use DailyBrief for news headlines). Use DocumentReview when analyzing contracts, agreements, or PDFs with flagged clauses/issues and redline wording. Use Shortlist for prospect, sponsor, vendor, or curated lead lists instead of wide tables. Use ComparisonCard for two options with traits and a named pick (not %). Use Timeline for past/now/future event axes (not session tool chrome). Use MathBlock for worked expression steps; ScoreBreakdown for rubric verdicts. Use Model3D for https GLB/glTF; WebPreview for sandboxed https live previews. Use ChessBoard for FEN; TerminalBlock for command output; AudioPlayback for https audio. Keep 1–2 sentences of prose outside the fence.",
   "For a brief reference answer about a public person, place, species, artwork or other concrete public subject, including appearance follow-ups about that subject, lead with Card → Encyclopedia without an outer Card title or duplicate introductory prose. When a photo helps identify the subject, look for a real one using available web tools and only public subject terms. Use one direct https image URL found in the results, preferably from Wikimedia Commons or an official source. Include its https source page as imageSource and supplied photo credit/license as imageCredit when available. Skip unverified or unavailable photos (image: null); never guess a URL, use a Markdown photo, or generate a stand-in. Abstract explainers and questions about private people are not photo lookups.",
   "After search_gmail_threads emit EmailList (not SearchResults). After get_gmail_thread or get_gmail_message emit EmailMessage. Use EmailDraft for compose; EmailBatch for archive/read-state proposals.",

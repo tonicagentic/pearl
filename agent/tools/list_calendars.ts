@@ -8,6 +8,10 @@ import { resolveCalendarToolToken } from "../lib/calendar-tool-helpers.js";
 
 const tool = defineTool({
   description: "List the signed-in user's Google Calendars.",
+  label: {
+    start: () => "Checking your calendars",
+    complete: () => "Checked your calendars",
+  },
   inputSchema: z.object({
     accountId: z
       .string()

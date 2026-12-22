@@ -8,9 +8,12 @@ import {
 } from "../lib/json-render/table.ts";
 import {
   copyableTextFromMessageText,
+  inlineSegments,
   parseInlineSpec,
   proseFromMessageText,
+  specToReadableText,
 } from "../lib/json-render/inline-spec.ts";
+import { mediaItems } from "../lib/json-render/sourced-media.ts";
 
 const ROOT_PATCH = '{"op":"add","path":"/root","value":"main"}';
 const CARD_PATCH =
@@ -21,6 +24,23 @@ const CARD_WITH_BAR_PATCH =
   '{"op":"add","path":"/elements/main","value":{"type":"Card","props":{"title":"Prop 40"},"children":["bar"]}}';
 
 describe("parseInlineSpec", () => {
+  it("does not render raw patches or empty cards on an interrupted stream", () => {
+    const emptyCard = '{"op":"add","path":"/elements/main","value":{"type":"Card","props":{},"children":["photos"]}}';
+    for (const end of ['{"op":"a', ROOT_PATCH, `${ROOT_PATCH}\n${emptyCard}`]) {
+      assert.deepEqual(inlineSegments(`A lead.\n\`\`\`spec\n${end}`, false), [
+        { type: "text", text: "A lead." },
+      ]);
+    }
+    const partial = `A lead.\n\`\`\`spec\n${ROOT_PATCH}\n${CARD_PATCH}\n{"op":"add","path":"/elements/`;
+    for (const running of [true, false]) {
+      const [lead, card] = inlineSegments(partial, running);
+      assert.deepEqual(lead, { type: "text", text: "A lead." });
+      assert.equal(card?.type, "spec");
+    }
+    const code = "Example:\n```json\n{\"key\":1}\n```";
+    assert.deepEqual(inlineSegments(code, true), [{ type: "text", text: code }]);
+  });
+
   it("returns prose-only for ordinary replies", () => {
     const result = parseInlineSpec("Just a normal answer.\n\nSecond paragraph.");
     assert.equal(result.hasSpec, false);
@@ -171,6 +191,33 @@ describe("parseInlineSpec", () => {
     assert.equal(specs.length, 2);
     assert.equal(specs[0]?.spec.elements.main?.props?.title, "Revenue");
     assert.equal(specs[1]?.spec.elements.main?.props?.title, "Prop 40");
+  });
+});
+
+describe("sourced media", () => {
+  it("requires both HTTPS URLs before loading, preserving readable text on failure", () => {
+    const image = "https://cdn.example.com/poster.jpg";
+    const imageSource = "https://example.com/film";
+    const item = { title: "Film", description: "A debut.", image, imageSource };
+    const items = [
+      null, {}, "bad", { ...item, imageSource: undefined },
+      { ...item, imageSource: "javascript:alert(1)" },
+      { ...item, image: "http://example.com/poster.jpg" },
+      { ...item, image: "https://user:pass@example.com/x" },
+      { ...item, image: undefined }, item,
+    ];
+    assert.deepEqual(mediaItems("IllustratedRows", items).map((row) => row.image),
+      [null, null, null, null, null, image]);
+    assert.deepEqual(mediaItems("PhotoStrip", [item, { ...item, alt: "" }]), []);
+    assert.deepEqual(mediaItems("PhotoStrip", null), []);
+    const copy = specToReadableText({
+      root: "rows",
+      elements: {
+        rows: { type: "IllustratedRows", props: { title: "Films", items: items.slice(0, 5) } },
+      },
+    });
+    assert.match(copy, /^Films\n- Film: A debut\./);
+    assert.doesNotMatch(copy, /javascript:|poster\.jpg/);
   });
 });
 

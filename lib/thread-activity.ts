@@ -22,6 +22,16 @@
  * waits, stalls, and uncovered tools (write_file, etc.).
  */
 
+import { getDefaultChip, getVerbPair } from "./tool-display-catalog.ts";
+import {
+  formatCommandChip,
+  formatFileIdChip,
+  formatGmailQueryChip,
+  formatSkillChip,
+  humanizeSnake,
+  isProgrammaticProgressLabel,
+} from "./tool-display-format.ts";
+
 export type ActivityStatusType =
   | "running"
   | "complete"
@@ -72,145 +82,6 @@ export type ActivityHeader = {
   readonly removed?: number;
 };
 
-type VerbPair = {
-  readonly live: string;
-  readonly settled: string;
-  readonly infinitive: string;
-};
-
-const VERB_PAIRS: Record<string, VerbPair> = {
-  read_file: { live: "Reading", settled: "Read", infinitive: "read" },
-  read_attachment: { live: "Reading", settled: "Read", infinitive: "read" },
-  glob: { live: "Listing", settled: "Listed", infinitive: "list" },
-  list_issues: { live: "Listing", settled: "Listed", infinitive: "list" },
-  list_goals: { live: "Listing", settled: "Listed", infinitive: "list" },
-  list_expo_projects: { live: "Listing", settled: "Listed", infinitive: "list" },
-  ensure_ship_access: {
-    live: "Checking",
-    settled: "Checked",
-    infinitive: "check",
-  },
-  grep: { live: "Searching", settled: "Searched", infinitive: "search" },
-  web_search: { live: "Searching", settled: "Searched", infinitive: "search" },
-  list_drive_files: { live: "Searching", settled: "Searched", infinitive: "search" },
-  read_drive_file: { live: "Reading", settled: "Read", infinitive: "read" },
-  transcribe_drive_audio: {
-    live: "Transcribing",
-    settled: "Transcribed",
-    infinitive: "transcribe",
-  },
-  web_fetch: { live: "Opening", settled: "Opened", infinitive: "open" },
-  deployment_logs: { live: "Opening", settled: "Opened", infinitive: "open" },
-  browser: { live: "Browsing", settled: "Browsed", infinitive: "browse" },
-  exa_agent_run: {
-    live: "Researching",
-    settled: "Researched",
-    infinitive: "research",
-  },
-  bash: { live: "Running", settled: "Ran", infinitive: "run" },
-  run_with_env: { live: "Running", settled: "Ran", infinitive: "run" },
-  edit_file: { live: "Editing", settled: "Edited", infinitive: "edit" },
-  write_file: { live: "Writing", settled: "Wrote", infinitive: "write" },
-  generate_svg: { live: "Writing", settled: "Wrote", infinitive: "write" },
-  load_skill: { live: "Loading", settled: "Loaded", infinitive: "load" },
-  get_profile: { live: "Loading", settled: "Loaded", infinitive: "load" },
-  list_capabilities: {
-    live: "Loading",
-    settled: "Loaded",
-    infinitive: "load",
-  },
-  save_capability: {
-    live: "Saving",
-    settled: "Saved",
-    infinitive: "save",
-  },
-  archive_capability: {
-    live: "Archiving",
-    settled: "Archived",
-    infinitive: "archive",
-  },
-  profile__save_memory: { live: "Remembering", settled: "Remembered", infinitive: "remember" },
-  profile__remove_memory: { live: "Forgetting", settled: "Forgot", infinitive: "forget" },
-  profile__search_memory: { live: "Recalling", settled: "Recalled", infinitive: "recall" },
-  update_profile: { live: "Updating", settled: "Updated", infinitive: "update" },
-  file__save_memory: {
-    live: "Remembering",
-    settled: "Remembered",
-    infinitive: "remember",
-  },
-  file__remove_memory: {
-    live: "Forgetting",
-    settled: "Forgot",
-    infinitive: "forget",
-  },
-  get_weather: { live: "Checking", settled: "Checked", infinitive: "check" },
-  preview_check: { live: "Checking", settled: "Checked", infinitive: "check" },
-  send_notification: {
-    live: "Notifying",
-    settled: "Notified",
-    infinitive: "notify",
-  },
-  task_cancel: { live: "Cancelling", settled: "Cancelled", infinitive: "cancel" },
-  repo_create: { live: "Creating", settled: "Created", infinitive: "create" },
-  repo_checkout: { live: "Opening", settled: "Opened", infinitive: "open" },
-  repo_read: { live: "Reading", settled: "Read", infinitive: "read" },
-  repo_edit: { live: "Editing", settled: "Edited", infinitive: "edit" },
-  repo_shell: { live: "Running", settled: "Ran", infinitive: "run" },
-  repo_sync: { live: "Syncing", settled: "Synced", infinitive: "sync" },
-  repo_push: { live: "Pushing", settled: "Pushed", infinitive: "push" },
-  repo_draft_pr: { live: "Opening", settled: "Opened", infinitive: "open" },
-  report_handoff: { live: "Preparing", settled: "Prepared", infinitive: "prepare" },
-  publish_dev_server: { live: "Publishing", settled: "Published", infinitive: "publish" },
-  deploy_vercel: { live: "Deploying", settled: "Deployed", infinitive: "deploy" },
-  create_deployment: { live: "Deploying", settled: "Deployed", infinitive: "deploy" },
-  merge_pr: { live: "Merging", settled: "Merged", infinitive: "merge" },
-  build_run: { live: "Starting", settled: "Started", infinitive: "start" },
-  simulator_start: { live: "Starting", settled: "Started", infinitive: "start" },
-  build_submit: {
-    live: "Submitting",
-    settled: "Submitted",
-    infinitive: "submit",
-  },
-  pin_expo_preview: { live: "Pinning", settled: "Pinned", infinitive: "pin" },
-  create_issue: { live: "Creating", settled: "Created", infinitive: "create" },
-  resolve_issue: {
-    live: "Resolving",
-    settled: "Resolved",
-    infinitive: "resolve",
-  },
-  create_goal: { live: "Creating", settled: "Created", infinitive: "create" },
-  update_goal: { live: "Updating", settled: "Updated", infinitive: "update" },
-};
-
-const DEFAULT_CHIPS: Record<string, string> = {
-  get_profile: "profile",
-  list_capabilities: "capabilities",
-  save_capability: "capability",
-  archive_capability: "capability",
-  build_run: "EAS build",
-  build_submit: "EAS submit",
-  simulator_start: "Expo simulator",
-  pin_expo_preview: "Expo preview",
-  list_expo_projects: "Expo projects",
-  ensure_ship_access: "ship access",
-  preview_check: "preview",
-  deployment_logs: "logs",
-  repo_create: "private repository",
-  repo_checkout: "repository",
-  repo_read: "file",
-  repo_edit: "file",
-  repo_shell: "command",
-  repo_sync: "branch",
-  repo_push: "branch",
-  repo_draft_pr: "draft pull request",
-  report_handoff: "code summary",
-  publish_dev_server: "development preview",
-  deploy_vercel: "Vercel",
-  create_deployment: "Vercel",
-  merge_pr: "pull request",
-  get_weather: "weather",
-};
-
 const EXPLORED_TOOLS = new Set([
   "read_file",
   "glob",
@@ -220,12 +91,7 @@ const SEARCHED_TOOLS = new Set(["grep", "web_search", "exa_agent_run"]);
 const RAN_TOOLS = new Set(["bash", "run_with_env"]);
 
 export function humanizeToolName(toolName: string): string {
-  const bare = toolName.includes("__")
-    ? (toolName.split("__").pop() ?? toolName)
-    : toolName;
-  const spaced = bare.replace(/[_-]+/g, " ").trim();
-  if (!spaced) return toolName;
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+  return humanizeSnake(toolName);
 }
 
 export function basename(path: string): string {
@@ -252,14 +118,8 @@ function siteChip(raw: string): string {
   }
 }
 
-function pairFor(toolName: string): VerbPair {
-  return (
-    VERB_PAIRS[toolName] ?? {
-      live: "Using",
-      settled: "Used",
-      infinitive: "use",
-    }
-  );
+function pairFor(toolName: string) {
+  return getVerbPair(toolName);
 }
 
 const PARTIAL_ARG_KEYS = [
@@ -334,7 +194,7 @@ export function lineSpanLabel(args: Record<string, unknown>): string {
 
 export function chipForTool(part: ActivityToolPart): string {
   const args = argsOf(part);
-  if (part.toolName === "get_profile") return DEFAULT_CHIPS.get_profile;
+  const preset = getDefaultChip(part.toolName);
   if (typeof args.filePath === "string") {
     const name = basename(args.filePath);
     if (part.toolName === "read_file") {
@@ -344,13 +204,23 @@ export function chipForTool(part: ActivityToolPart): string {
     return name;
   }
   if (typeof args.command === "string") {
-    return args.command.split("\n")[0]!.slice(0, 200);
+    return formatCommandChip(args.command);
   }
   if (typeof args.pattern === "string") return args.pattern;
-  if (typeof args.query === "string") return args.query;
+  if (typeof args.query === "string") {
+    if (
+      part.toolName === "search_gmail_threads" ||
+      part.toolName === "scan_gmail_mailbox"
+    ) {
+      return formatGmailQueryChip(args.query);
+    }
+    return args.query;
+  }
   if (typeof args.folderId === "string") return "folder";
-  if (typeof args.fileId === "string") return args.fileId;
-  if (typeof args.skill === "string") return args.skill;
+  if (typeof args.fileId === "string") {
+    return formatFileIdChip(part.toolName, args.fileId);
+  }
+  if (typeof args.skill === "string") return formatSkillChip(args.skill);
   if (typeof args.recipient === "string") return args.recipient;
   if (typeof args.attachmentId === "string") return args.attachmentId;
   if (typeof args.taskId === "string") return args.taskId;
@@ -363,7 +233,6 @@ export function chipForTool(part: ActivityToolPart): string {
   }
   if (typeof args.title === "string") return args.title;
   if (typeof args.name === "string") return args.name;
-  const preset = DEFAULT_CHIPS[part.toolName];
   if (preset) return preset;
   return humanizeToolName(part.toolName);
 }
@@ -455,11 +324,12 @@ export function toActivityStep(
   }
 
   if (part.toolName === "load_skill") {
-    const skillName =
+    const rawSkill =
       typeof argsOf(part).skill === "string" &&
       String(argsOf(part).skill).trim()
         ? String(argsOf(part).skill).trim()
         : chip;
+    const skillName = formatSkillChip(rawSkill);
     return {
       verb,
       chip: skillName.slice(0, 200),
@@ -692,6 +562,7 @@ export function statusLabelForTool(
     typeof part.label === "string" ? part.label.trim() : "";
   if (
     customLabel &&
+    !isProgrammaticProgressLabel(customLabel, part.toolName) &&
     customLabel.toLowerCase() !== humanizeToolName(part.toolName).toLowerCase()
   ) {
     return customLabel;

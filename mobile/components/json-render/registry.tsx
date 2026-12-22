@@ -18,6 +18,13 @@ import {
   inferChartTrend } from "../../../lib/json-render/chart";
 import { comparisonBarShares } from "../../../lib/json-render/comparison-bar";
 import {
+  mediaItems,
+  mediaSize,
+  photoSourceLabel,
+  type MediaItem,
+  type MediaKind,
+} from "../../../lib/json-render/sourced-media";
+import {
   isCompactTableColumn,
   isNumericTableColumn } from "../../../lib/json-render/table";
 import {
@@ -55,13 +62,13 @@ import {
   snowTrailLevelMeta } from "../../../lib/json-render/snow";
 import { resolveVideoEmbed } from "../../../lib/json-render/video-embed";
 import { Icon } from "@/components/ui/icon";
-import { Text } from "@/components/ui/text";
+import { Text, textVariants } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { AGENT_URL, getAuthCookie } from "@/src/eve-transport";
 import { ChatActionContext } from "@/src/chat/paid-action";
 import { createAudioPlayer, useAudioPlayer } from "expo-audio";
 import { MailIcon, Volume2Icon } from "@/components/ui/icons";
-import { Pressable, View, ScrollView, StyleSheet, TextInput } from "react-native";
+import { Pressable, View, ScrollView, StyleSheet, Text as RNText, TextInput } from "react-native";
 import { Image as RNImage } from "@/components/ui/image";
 import Svg, {
   Circle,
@@ -119,6 +126,63 @@ function SourceRow({ url, children }: { url: unknown; children: ReactNode }) {
     >
       {children}
     </Pressable>
+  );
+}
+
+// The shared Text primitive locks its variant metrics; match chat prose here.
+function AnswerText({ children, heading, muted, selectable }: {
+  children: ReactNode;
+  heading?: boolean;
+  muted?: boolean;
+  selectable?: boolean;
+}) {
+  return (
+    <RNText
+      className={textVariants({
+        includeSize: false,
+        tone: muted ? "muted" : "default",
+        weight: heading ? "semibold" : "regular",
+      })}
+      style={{ fontSize: 17, lineHeight: 24 }}
+      accessibilityRole={heading ? "header" : undefined}
+      selectable={selectable}
+    >
+      {children}
+    </RNText>
+  );
+}
+
+function SourcedPhoto({ item, kind }: { item: MediaItem; kind: MediaKind }) {
+  const [failed, setFailed] = useState(false);
+  const { image, imageSource } = item;
+  const size = mediaSize[kind];
+  const content = image && !failed ? (
+    <RNImage
+      testID="answer-photo"
+      source={{ uri: image }}
+      style={size}
+      contentFit="cover"
+      accessible={false}
+      onError={() => setFailed(true)}
+    />
+  ) : (
+    <Text variant="caption" className="px-2 text-center" numberOfLines={5}>
+      {kind === "PhotoStrip" ? item.label : "Image unavailable"}
+    </Text>
+  );
+  const frame = "bg-muted shrink-0 items-center justify-center overflow-hidden";
+  return imageSource ? (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={photoSourceLabel(item)}
+      onPress={() => openWebUrl(imageSource)}
+      className={`${frame} active:opacity-70`}
+      style={size}
+    >
+      {content}
+    </Pressable>
+  ) : (
+    <View style={size} className={frame}>{content}</View>
   );
 }
 
@@ -613,16 +677,14 @@ export const chatRegistry: ComponentRegistry = {
     );
   },
   Card: ({ element, children }) => (
-    <View className="border-border bg-card gap-3 rounded-2xl p-4" style={{ borderWidth: StyleSheet.hairlineWidth }}>
+    <View className="min-w-0 gap-4">
       {(element.props.title || element.props.description) && (
  <View className="flex-col gap-0.5">
           {element.props.title ? (
-            <Text variant="detail" weight="semibold">
-              {asString(element.props.title)}
-            </Text>
+            <AnswerText heading>{asString(element.props.title)}</AnswerText>
           ) : null}
           {element.props.description ? (
- <Text variant="secondary" className="leading-relaxed">
+            <Text variant="detail" tone="muted">
               {asString(element.props.description)}
             </Text>
           ) : null}
@@ -632,28 +694,17 @@ export const chatRegistry: ComponentRegistry = {
     </View>
   ),
   Divider: () => <View className="bg-border my-1 w-full" style={{ height: StyleSheet.hairlineWidth }} />,
-  Heading: ({ element }) => (
-    <Text
-      variant={
-        element.props.level === "1"
-          ? "label"
-          : element.props.level === "3"
-            ? "secondary"
-            : "body"
-      }
-      weight="medium"
-      tone="default"
-    >
+  Heading: ({ element }) => element.props.level === "3" ? (
+    <Text variant="secondary" weight="semibold" tone="default" accessibilityRole="header">
       {asString(element.props.text)}
     </Text>
+  ) : (
+    <AnswerText heading>{asString(element.props.text)}</AnswerText>
   ),
   Text: ({ element }) => (
-    <Text
-      variant="body"
-      tone={element.props.muted ? "muted" : "default"}
-    >
+    <AnswerText muted={Boolean(element.props.muted)}>
       {asString(element.props.text)}
-    </Text>
+    </AnswerText>
   ),
   Metric: ({ element }) => (
  <View className="min-w-[7rem] flex-col gap-0.5">
@@ -1082,6 +1133,41 @@ export const chatRegistry: ComponentRegistry = {
       </View>
     );
   },
+  PhotoStrip: ({ element }) => {
+    const items = mediaItems("PhotoStrip", element.props.items);
+    if (!items.length) return null;
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0, height: mediaSize.PhotoStrip.height }}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        {items.map((item, index) => (
+          <SourcedPhoto key={`${index}:${item.image}`} item={item} kind="PhotoStrip" />
+        ))}
+      </ScrollView>
+    );
+  },
+  IllustratedRows: ({ element }) => {
+    const items = mediaItems("IllustratedRows", element.props.items);
+    if (!items.length) return null;
+    const title = typeof element.props.title === "string" ? element.props.title.trim() : "";
+    return (
+      <View className="gap-4">
+        {title ? <AnswerText heading>{title}</AnswerText> : null}
+        {items.map((item, index) => (
+          <View key={`${index}:${item.label}`} className="flex-row items-start gap-2">
+            <SourcedPhoto key={item.image} item={item} kind="IllustratedRows" />
+            <View className="min-w-0 flex-1">
+              <AnswerText heading>{item.label}</AnswerText>
+              {item.description ? <AnswerText selectable>{item.description}</AnswerText> : null}
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  },
   Encyclopedia: ({ element }) => {
     const infobox = asObjectArray(element.props.infobox);
     const sections = asObjectArray(element.props.sections);
@@ -1090,7 +1176,7 @@ export const chatRegistry: ComponentRegistry = {
     const imageCredit = asString(element.props.imageCredit).trim();
     const title = asString(element.props.title);
     return (
- <View className="flex-col gap-3">
+      <View className="flex-col gap-4">
         {image ? (
           <ChatPhoto
             uri={image}
@@ -1111,18 +1197,16 @@ export const chatRegistry: ComponentRegistry = {
           <Text variant="title" accessibilityRole="header">
             {title}
           </Text>
-          <Text variant="body">
-            {asString(element.props.lead)}
-          </Text>
+          <AnswerText>{asString(element.props.lead)}</AnswerText>
         </View>
         {infobox.length > 0 ? (
- <View className="border-border/60 bg-muted/30 flex-col gap-1.5 rounded-lg border px-2.5 py-2">
+          <View className="flex-col gap-1.5">
             {infobox.map((pair, index) => (
  <View key={index} className="flex-row justify-between gap-3">
-                <Text variant="caption" weight="medium">
+                <Text variant="detail" tone="muted" weight="medium" className="shrink">
                   {asString(pair.label)}
                 </Text>
- <Text variant="caption" className="flex-1 text-right">
+                <Text variant="detail" className="flex-1 text-right">
                   {asString(pair.value)}
                 </Text>
               </View>
@@ -1131,12 +1215,8 @@ export const chatRegistry: ComponentRegistry = {
         ) : null}
         {sections.map((section, index) => (
  <View key={index} className="flex-col gap-0.5">
-            <Text variant="body" weight="medium">
-              {asString(section.heading)}
-            </Text>
- <Text variant="secondary" className="leading-relaxed">
-              {asString(section.body)}
-            </Text>
+            <AnswerText heading>{asString(section.heading)}</AnswerText>
+            <AnswerText>{asString(section.body)}</AnswerText>
           </View>
         ))}
       </View>
@@ -1953,6 +2033,8 @@ export const chatRegistry: ComponentRegistry = {
   },
   EmailDraft: ({ element }) => {
     const actions = useActions();
+    const ownsDecision = useComposerOwnsHitl();
+    const busy = useContext(CardBusyContext);
     const [to, setTo] = useState(asString(element.props.to));
     const [cc, setCc] = useState(
       element.props.cc == null ? "" : asString(element.props.cc),
@@ -1980,9 +2062,21 @@ export const chatRegistry: ComponentRegistry = {
           ? null
           : asString(element.props.threadId) };
     const canSubmit =
+      !busy &&
       draft.to.length > 0 &&
       draft.subject.length > 0 &&
       draft.body.trim().length > 0;
+    if (ownsDecision) {
+      return (
+        <View className="gap-2">
+          <AnswerText heading>{draft.subject}</AnswerText>
+          <Text variant="detail" tone="muted">To: {draft.to}</Text>
+          {draft.cc ? <Text variant="detail" tone="muted">Cc: {draft.cc}</Text> : null}
+          {draft.bcc ? <Text variant="detail" tone="muted">Bcc: {draft.bcc}</Text> : null}
+          <AnswerText selectable>{draft.body}</AnswerText>
+        </View>
+      );
+    }
     return (
  <View className="flex-col gap-3">
         <View className="gap-2">

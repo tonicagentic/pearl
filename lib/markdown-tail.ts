@@ -10,8 +10,8 @@ export type MarkdownTailSplit = {
 };
 
 /**
- * Prefer keeping an unclosed fence entirely in the open tail. Otherwise split
- * on the last blank line, then the last newline, else the whole string is open.
+ * Keep fences intact. A single newline can continue a paragraph, table or
+ * list; splitting there adds a spurious block gap that vanishes on settle.
  */
 export function splitClosedAndOpen(src: string): MarkdownTailSplit {
   if (!src) return { closed: "", open: "" };
@@ -38,19 +38,19 @@ export function splitClosedAndOpen(src: string): MarkdownTailSplit {
     }
   }
 
+  // A blank line inside a completed code block is not a paragraph boundary.
   const blank = src.lastIndexOf("\n\n");
-  if (blank >= 0) {
+  const close = src.lastIndexOf(fence);
+  if (blank > close) {
     return {
       closed: src.slice(0, blank + 2),
       open: src.slice(blank + 2),
     };
   }
-  const newline = src.lastIndexOf("\n");
-  if (newline >= 0) {
-    return {
-      closed: src.slice(0, newline + 1),
-      open: src.slice(newline + 1),
-    };
+  if (close >= 0) {
+    const boundary = src.indexOf("\n", close + fence.length);
+    const end = boundary < 0 ? src.length : boundary + 1;
+    return { closed: src.slice(0, end), open: src.slice(end) };
   }
   return { closed: "", open: src };
 }

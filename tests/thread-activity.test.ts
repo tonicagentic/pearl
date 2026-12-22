@@ -136,7 +136,7 @@ describe("toActivityStep", () => {
       ),
     );
     assert.equal(skill.verb, "Couldn't load");
-    assert.equal(skill.chip, "eas-update");
+    assert.equal(skill.chip, "Eas Update");
   });
 
   it("never uses Couldn't while a call is still live", () => {
@@ -152,13 +152,13 @@ describe("toActivityStep", () => {
     assert.equal(step.verb, "Running");
   });
 
-  it("falls back to Using / Used for unknown tools", () => {
+  it("uses catalog inference for uncommon tools", () => {
     const live = toActivityStep(tool("deploy_something"), { live: true });
-    assert.equal(live.verb, "Using");
+    assert.equal(live.verb, "Handling");
     assert.equal(live.chip, "Deploy something");
 
     const settled = toActivityStep(tool("deploy_something"));
-    assert.equal(settled.verb, "Used");
+    assert.equal(settled.verb, "Handled");
   });
 
   it("writes SVGs as Writing / Wrote", () => {
@@ -182,7 +182,7 @@ describe("toActivityStep", () => {
   it("creates issues in the past tense", () => {
     assert.equal(
       toActivityStep(tool("create_issue", { title: "Bug" })).verb,
-      "Created",
+      "Added",
     );
   });
 
@@ -336,11 +336,11 @@ describe("composeActivityHeader", () => {
       composeActivityHeader([
         tool("load_skill", { skill: "eas-update" }),
       ]).text,
-      "Loaded eas-update",
+      "Loaded Eas Update",
     );
     assert.equal(
       composeActivityHeader([tool("deploy_something")], { live: true }).text,
-      "Using Deploy something",
+      "Handling Deploy something",
     );
   });
 

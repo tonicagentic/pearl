@@ -16,6 +16,8 @@ const gmailCard =
   cardSections.find((section) => section.startsWith("## Gmail")) ?? "";
 const encyclopediaCard =
   cardSections.find((section) => section.startsWith("## Encyclopedia")) ?? "";
+const illustratedCard =
+  cardSections.find((section) => section.startsWith("## Illustrated answers")) ?? "";
 const deploymentCard =
   cardSections.find((section) =>
     section.startsWith("## Vercel / GitHub / Neon"),
@@ -42,6 +44,9 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
     (!narrowFact &&
       /\b(?:who\s+was|(?:who|what|where)(?:\s+is|['’]s)|what\s+was|tell\s+me\s+about|encyclop(?:a?e|æ)dia|biography|(?:looks?|looked)\s+like|(?:photos?|pictures?)\s+of)\b/iu.test(text)) ||
     /\b(?:show|let)\s+me\s+(?:(?:see|a\s+(?:photo|picture)\s+of)\s+)?(?:him|her|them|it)\b/i.test(text);
+  const illustrated =
+    /\b(?:illustrated|gallery|photos|pictures|posters|filmography|discography|visual guide|photo strip|album covers)\b/i.test(text) ||
+    /\b(?:show|recommend|best|top|list)\b.*\b(?:films|movies|albums|works|landmarks|attractions)\b/i.test(text);
   const list = mode === "list-builder";
   add("Open loops", /\b(?:issues?|open loops?|needs (?:my )?attention|unresolved)\b/i.test(cues));
   add("Wiki", /\b(?:wiki|configured?|setup|how (?:do|did) (?:i|we))\b/i.test(cues));
@@ -59,9 +64,10 @@ export function relevantGuides(text: string, tools: readonly string[], mode: Wor
   add("Live collaborative browser", /\b(?:browser|browse|saved sites?|open the page)\b/i.test(cues));
   if (mode === "designer" || /\b(?:generate image|generate svg|render design|mockups?|design|3d scene)\b/i.test(cues)) result.push(design);
   if (list || /\b(?:gtm|go.to.market|positioning|outreach|pipeline|prospecting|offers?|pricing|proposals?)\b/i.test(cues)) result.push(gtm);
-  if (encyclopedia || mail || devops || shopping || goals || list || mode === "updates" ||
+  if (encyclopedia || illustrated || mail || devops || shopping || goals || list || mode === "updates" ||
       /\b(?:table|chart|compare|scoreboard|metrics?|shortlist|contract review)\b/i.test(text)) {
     result.push(baseCard);
+    if (illustrated || encyclopedia) result.push(illustratedCard);
     if (encyclopedia) result.push(encyclopediaCard);
     if (mail && mode !== "updates") result.push(gmailCard);
     if (devops) result.push(deploymentCard);
