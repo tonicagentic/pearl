@@ -279,6 +279,8 @@ export function parseInlineSpec(
 export function specToReadableText(spec: Spec): string {
   const lines: string[] = [];
   const visited = new Set<string>();
+  const nonempty = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
 
   const walk = (key: string) => {
     if (!key || visited.has(key)) return;
@@ -347,6 +349,28 @@ export function specToReadableText(spec: Spec): string {
           }
         }
         break;
+      case "Encyclopedia": {
+        const title = nonempty(props.title);
+        const lead = nonempty(props.lead);
+        if (title) lines.push(title);
+        if (lead) lines.push(lead);
+        if (Array.isArray(props.infobox)) {
+          for (const pair of props.infobox) {
+            const label = nonempty(pair?.label);
+            const value = nonempty(pair?.value);
+            if (label && value) lines.push(`${label}: ${value}`);
+          }
+        }
+        if (Array.isArray(props.sections)) {
+          for (const section of props.sections) {
+            const heading = nonempty(section?.heading);
+            const body = nonempty(section?.body);
+            if (heading) lines.push(heading);
+            if (body) lines.push(body);
+          }
+        }
+        break;
+      }
       case "DailyBrief":
         if (Array.isArray(props.stories)) {
           for (const story of props.stories) {

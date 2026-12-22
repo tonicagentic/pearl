@@ -394,7 +394,7 @@ export async function runQuickPathTurn(
         if ("toolChoice" in policy && policy.toolChoice === "none") {
           return {
             toolChoice: "none" as const,
-            system: `${quickPathSystemPrompt}\n\nYou have already gathered the tool results you need. Answer the user directly in plain prose using those results — never output raw JSON or tool call syntax.`,
+            system: `${quickPathSystemPrompt}\n\nYou have already gathered the tool results you need. Answer directly using those results. If a catalog card applies, use its spec fence; never print raw tool-call syntax.`,
           };
         }
         return policy;

@@ -4,7 +4,7 @@ import {
   StateProvider,
   VisibilityProvider,
 } from "@json-render/react-native";
-import { render } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { WebView } from "react-native-webview";
 
 import { SubagentRunsProvider, TaskGroup } from "@/components/assistant-ui/elements/task-card.aui";
@@ -42,6 +42,9 @@ jest.mock("@/src/eve-transport", () => ({
   AGENT_URL: "https://agent.invalid",
   getAuthCookie: () => null,
 }));
+jest.mock("@/src/workspace-context", () => ({
+  useWorkspaceOptional: () => null,
+}));
 
 // Supply only the message/store inputs to the production delegation lane.
 const mockCoderSample = threadSample("coder-handoff");
@@ -67,6 +70,7 @@ const visibleText: Record<AnswerThreadSample["id"], string> = {
   "answer-products": "Nike Pegasus 41",
   "answer-brief": "West Coast port talks extend overnight",
   "answer-entry": "Roman pasta",
+  "answer-entry-portrait": "Los Angeles singer-songwriter",
   "answer-pronounce": "KAH-cho eh PEH-peh",
   "answer-phrase": "ありがとうございます",
   "answer-chord": "G major",
@@ -167,13 +171,67 @@ test("the completed coder task renders its handoff without loading a live previe
 });
 
 test("every answer fixture is reachable by ID and has a content assertion", () => {
-  expect(ANSWER_THREAD_SAMPLES).toHaveLength(69);
+  expect(ANSWER_THREAD_SAMPLES).toHaveLength(70);
   expect(ANSWER_THREAD_SAMPLES.map(({ id }) => id).sort()).toEqual(
     Object.keys(visibleText).sort(),
   );
   for (const sample of ANSWER_THREAD_SAMPLES) {
     expect(threadSample(sample.id)).toBe(sample);
   }
+});
+
+function encyclopediaCard(id: "answer-entry" | "answer-entry-portrait", running = false) {
+  const text = threadSample(id).messages[1]!.content[0]!.text;
+  const { spec } = parseInlineSpec(running ? text.slice(0, -3) : text, { complete: !running });
+  if (!spec) throw new Error(`Missing encyclopedia spec: ${id}`);
+  return (
+    <StateProvider initialState={{}}>
+      <VisibilityProvider>
+        <ActionProvider handlers={{ reply: jest.fn() }}>
+          <Renderer spec={spec} registry={chatRegistry} includeStandard={false} loading={running} />
+        </ActionProvider>
+      </VisibilityProvider>
+    </StateProvider>
+  );
+}
+
+test("the portrait entry keeps its layout from streaming through reopening and hides a failed photo", async () => {
+  const { rerender, unmount } = await render(encyclopediaCard("answer-entry-portrait", true));
+  const photo = () => screen.getByRole("image", { name: "Photo of Malcolm Todd" });
+  const credit = () => screen.getByRole("link", { name: /Apwcow.*Wikimedia Commons/ });
+  const measure = async () => {
+    await fireEvent(screen.getByTestId("chat-photo-frame"), "layout", {
+      nativeEvent: { layout: { width: 310 } },
+    });
+    await fireEvent(photo(), "load", { source: { width: 351, height: 410 } });
+  };
+
+  await measure();
+  expect(photo()).toHaveStyle({ width: 320 * 351 / 410, height: 320 });
+  expect(credit()).toBeVisible();
+  await rerender(encyclopediaCard("answer-entry-portrait"));
+  expect(photo()).toHaveStyle({ height: 320 });
+  await unmount();
+
+  await render(encyclopediaCard("answer-entry-portrait"));
+  await measure();
+  expect(photo()).toHaveStyle({ height: 320 });
+  await fireEvent(photo(), "error", { error: "Photo unavailable" });
+  expect(screen.queryByRole("image", { name: "Photo of Malcolm Todd" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Apwcow/ })).toBeNull();
+  expect(screen.getByText("Malcolm Todd")).toBeVisible();
+  expect(screen.getByText(/Los Angeles singer-songwriter/)).toBeVisible();
+});
+
+test("a landscape entry stays within the message column without cropping", async () => {
+  await render(encyclopediaCard("answer-entry"));
+  const photo = screen.getByRole("image", { name: "Photo of Cacio e pepe" });
+  await fireEvent(screen.getByTestId("chat-photo-frame"), "layout", {
+    nativeEvent: { layout: { width: 300 } },
+  });
+  await fireEvent(photo, "load", { source: { width: 1200, height: 800 } });
+  expect(photo).toHaveStyle({ width: 300, height: 200 });
+  expect(photo.props.contentFit).toBe("contain");
 });
 
 test.each(ANSWER_THREAD_SAMPLES)(
@@ -186,7 +244,7 @@ test.each(ANSWER_THREAD_SAMPLES)(
       expect(chatRegistry).toHaveProperty(element.type);
     }
 
-    const { getAllByText } = await render(
+    const { getAllByText, getByDisplayValue } = await render(
       <StateProvider initialState={spec.state ?? {}}>
         <VisibilityProvider>
           <ActionProvider handlers={{ reply: jest.fn() }}>
@@ -200,6 +258,10 @@ test.each(ANSWER_THREAD_SAMPLES)(
         </VisibilityProvider>
       </StateProvider>,
     );
-    expect(getAllByText(visibleText[id], { exact: false })[0]).toBeVisible();
+    if (id === "answer-email-draft") {
+      expect(getByDisplayValue(visibleText[id])).toBeVisible();
+    } else {
+      expect(getAllByText(visibleText[id], { exact: false })[0]).toBeVisible();
+    }
   },
 );

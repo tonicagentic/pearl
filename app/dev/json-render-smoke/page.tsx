@@ -10,6 +10,7 @@ import type { Spec } from "@json-render/core";
 import { chatRegistry } from "@/components/json-render/registry";
 import { parseInlineSpec } from "@/lib/json-render/inline-spec";
 import { MarkdownContent } from "@/components/assistant-ui/elements/markdown-content";
+import { ANSWER_THREAD_SAMPLES } from "@/mobile/src/thread-samples-answers";
 
 const SAMPLE = [
   "No is leading on Prop 40 with most of the expected vote counted.",
@@ -105,12 +106,22 @@ export default function JsonRenderSmokePage() {
     return <p className="p-6 text-sm">Not available in production.</p>;
   }
 
+  const entries = ANSWER_THREAD_SAMPLES.filter(
+    ({ id }) => id === "answer-entry-portrait" || id === "answer-entry",
+  );
   return (
     <main className="mx-auto flex max-w-xl flex-col gap-10 p-6">
       <h1 className="text-lg font-medium">json-render smoke</h1>
       <SmokeSpec title="Comparison card" sample={SAMPLE} />
       <SmokeSpec title="Short table" sample={SHORT_TABLE_SAMPLE} />
       <SmokeSpec title="Wide shortlist table" sample={WIDE_TABLE_SAMPLE} />
+      {entries.map(({ id, label, messages }) => (
+        <SmokeSpec
+          key={id}
+          title={label}
+          sample={messages.find(({ role }) => role === "assistant")?.content[0]?.text ?? ""}
+        />
+      ))}
     </main>
   );
 }

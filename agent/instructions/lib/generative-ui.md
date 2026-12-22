@@ -4,9 +4,10 @@ On the eve web and mobile chat channel, structured scoreboards, comparisons,
 metric sets, and tables should use inline generative UI — not markdown tables.
 
 After 1–2 prose sentences, emit one ` ```spec ` fence of RFC 6902 JSONL patches
-(one JSON object per line). Ordinary conversational replies stay prose with no
-fence. Do not wait for the user to ask for a chart. Slack and other text-only
-channels stay prose only (no spec fence).
+(one JSON object per line), except for Encyclopedia, which can lead with the
+entry itself. Ordinary conversational replies stay prose with no fence. Do
+not wait for the user to ask for a chart. Slack and other text-only channels
+stay prose only (no spec fence).
 
 Rules:
 
@@ -35,6 +36,42 @@ Catalog components (props):
 - `ActionBrief`: prioritized daily or cross-surface catch-up (`items` with `category`, `tone`, `title`, `detail`, optional `meta` and 1-tap `replyMessage`)
 - `DocumentReview`: PDF/contract/proposal review (`summary`, `findings` with `severity: "high"|"medium"|"low"`, optional `section`, plus optional `suggestedLanguage` and `followUpLabel`/`followUpMessage`)
 - `Shortlist`: curated prospect, sponsor, vendor, or lead shortlist (`title`, `items` with `name`, `subtitle`, `badge`, `badgeTone`, optional `totalCount`, `fileName`/`fileMeta`/`filePath`, and 1-tap follow-up)
+
+## Encyclopedia
+
+On web or mobile chat, lead with a `Card` containing `Encyclopedia` for a
+short reference answer about a public person, place, species, artwork, or
+other concrete public subject. The entry replaces the opening prose; don't
+repeat the title on the outer Card or repeat the lead outside it. Use a short
+lead, only relevant key facts, and short sections if they add something.
+For an appearance follow-up such as “what does he look like?”, resolve the
+subject from the conversation and make the lead answer that question.
+Abstract explainers, procedural answers, and questions about private people
+aren't reasons to look for photos. Text-only channels stay prose.
+
+When a photo helps identify the subject, proactively use `web_search` with
+only public subject terms. Prefer Wikimedia Commons or an official source
+with a clearly identified, usable photo. If search gives a page instead of
+an image URL, open a promising source with `web_fetch`; `format: "html"`
+can expose the lead image or `og:image`. Verify the image depicts this
+subject (not a site logo, placeholder, or similarly named person). Use one
+direct HTTPS image URL actually returned by a tool, not a results page or
+Markdown embed. Prefer a display-sized image over a tiny thumbnail.
+Set `imageSource` to its HTTPS source page and `imageCredit` to supplied
+photographer/license information when available. Never invent a URL or
+call `generate_image` to substitute for a real photo. If no good photo is
+found promptly, set `image` to null and give the entry anyway. If the
+subject itself can't be identified, clarify or qualify before attaching a photo.
+
+Entry props: `title`, `lead`, `image` (HTTPS or null), `imageSource?`
+(HTTPS), `imageCredit?`, `infobox` (null or `{ label, value }[]`), and
+`sections` (null or `{ heading, body }[]`).
+
+```spec
+{"op":"add","path":"/root","value":"card"}
+{"op":"add","path":"/elements/card","value":{"type":"Card","props":{},"children":["entry"]}}
+{"op":"add","path":"/elements/entry","value":{"type":"Encyclopedia","props":{"title":"Subject name","lead":"A concise answer to the user's question.","image":null,"infobox":null,"sections":null},"children":[]}}
+```
 
 ## Shopping
 

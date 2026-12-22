@@ -190,6 +190,40 @@ describe("proseFromMessageText & copyableTextFromMessageText", () => {
     );
     assert.equal(copied, "Revenue");
   });
+
+  it("keeps the full readable entry when there is no surrounding prose or photo", () => {
+    const text = [
+      "```spec",
+      ROOT_PATCH,
+      JSON.stringify({
+        op: "add", path: "/elements/main",
+        value: { type: "Card", props: {}, children: ["entry"] },
+      }),
+      JSON.stringify({
+        op: "add", path: "/elements/entry",
+        value: {
+          type: "Encyclopedia",
+          props: {
+            title: "Malcolm Todd",
+            lead: "Los Angeles singer-songwriter.",
+            image: null,
+            infobox: [{ label: "Breakout single", value: "Roommates" }],
+            sections: [{ heading: "Where to start", body: "Try “Roommates.”" }],
+          },
+          children: [],
+        },
+      }),
+      "```",
+    ].join("\n");
+    const streaming = parseInlineSpec(text.slice(0, -3), { complete: false });
+    const settled = parseInlineSpec(text);
+    assert.deepEqual(streaming.segments.map((segment) => segment.type), ["spec"]);
+    assert.deepEqual(streaming.spec, settled.spec);
+    assert.equal(
+      copyableTextFromMessageText(text),
+      "Malcolm Todd\nLos Angeles singer-songwriter.\nBreakout single: Roommates\nWhere to start\nTry “Roommates.”",
+    );
+  });
 });
 
 describe("comparisonBarShares", () => {

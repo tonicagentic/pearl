@@ -11,6 +11,7 @@ const EXPECTED_ROOT_CHILD: Record<string, string> = {
   "answer-products": "ProductOffers",
   "answer-brief": "NewsBrief",
   "answer-entry": "Encyclopedia",
+  "answer-entry-portrait": "Encyclopedia",
   "answer-pronounce": "Pronounce",
   "answer-phrase": "Phrase",
   "answer-chord": "GuitarChord",
@@ -98,8 +99,8 @@ function assistantText(sample: (typeof ANSWER_THREAD_SAMPLES)[number]): string {
 }
 
 describe("answer thread samples", () => {
-  it("includes sixty-nine answer fixtures", () => {
-    assert.equal(ANSWER_THREAD_SAMPLES.length, 69);
+  it("includes seventy answer fixtures", () => {
+    assert.equal(ANSWER_THREAD_SAMPLES.length, 70);
   });
 
   for (const sample of ANSWER_THREAD_SAMPLES) {

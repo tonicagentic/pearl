@@ -17,7 +17,7 @@ import {
   WorkspaceSvgPreview,
   isWorkspaceSvgPath,
 } from "@/components/assistant-ui/elements/workspace-svg-preview";
-import { Image } from "@/components/ui/image";
+import { ChatPhoto } from "@/components/assistant-ui/elements/chat-photo";
 import { openWebUrl } from "@/src/open-web-url";
 import { traceStream } from "@/src/stream-trace";
 import {
@@ -36,10 +36,8 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
-  useState,
 } from "react";
 import {
-  Dimensions,
   Platform,
   Pressable,
   ScrollView,
@@ -107,8 +105,6 @@ const BLOCK_GAP = 8;
 const LIST_BULLET = "\u25CF";
 const INLINE_FILE_PATH_RE =
   /^[\w@.-]+(\/[\w@.-]+)*\.(mdx?|txt|tsx?|jsx?|json|csv|html?|svg|mmd|scene\.json)$/i;
-const WINDOW_WIDTH = Dimensions.get("window").width;
-const MARKDOWN_IMAGE_MAX_HEIGHT = 320;
 
 /** View hosts (lists, file cards) cannot nest inside the selectable Text tree. */
 function isViewHost(node: ReactNode): node is ReactElement {
@@ -216,41 +212,20 @@ function MarkdownRemoteImage({
   readonly href?: string;
   readonly style?: object;
 }) {
-  const [failed, setFailed] = useState(false);
-  const image = (
-    <Image
-      source={{ uri }}
-      contentFit="contain"
-      accessibilityRole="image"
-      accessibilityLabel={label}
-      style={[
-        {
-          width: WINDOW_WIDTH - 72,
-          maxWidth: "100%",
-          minHeight: 56,
-          maxHeight: MARKDOWN_IMAGE_MAX_HEIGHT,
-          borderRadius: 12,
-        },
-        style,
-      ]}
-      onError={() => setFailed(true)}
+  const onPress = href ? () => openWebUrl(href) : undefined;
+  return (
+    <ChatPhoto
+      uri={uri}
+      label={label}
+      style={style}
+      onPress={onPress}
+      fallback={
+        <RNText accessibilityRole={href ? "link" : "text"} onPress={onPress}>
+          {`[${label}]`}
+        </RNText>
+      }
     />
   );
-
-  if (failed) {
-    return (
-      <RNText
-        accessibilityRole={href ? "link" : "text"}
-        onPress={href ? () => openWebUrl(href) : undefined}
-      >
-        {`[${label}]`}
-      </RNText>
-    );
-  }
-  if (href) {
-    return <Pressable onPress={() => openWebUrl(href)}>{image}</Pressable>;
-  }
-  return image;
 }
 
 /**

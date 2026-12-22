@@ -1,5 +1,11 @@
-import { render, screen } from "@testing-library/react-native";
-import { Text, View } from "react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { openWebUrl } from "@/src/open-web-url";
+
+jest.mock("expo-image", () => ({ Image: "Image" }));
+jest.mock("@/src/open-web-url", () => ({ openWebUrl: jest.fn() }));
+jest.mock("@/components/assistant-ui/elements/drive-file-card", () => ({
+  DriveFileCard: () => null,
+}));
 
 jest.mock("uniwind", () => ({
   withUniwind: (component: unknown) => component,
@@ -80,6 +86,8 @@ jest.mock("react-native-marked", () => {
       if (/^\|.+\|\s*$/m.test(source) && /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/m.test(source)) {
         return [renderer.table([], [])];
       }
+      const linkedImage = source.match(/\[!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)\]\((https?:\/\/[^)\s]+)\)/);
+      if (linkedImage) return [renderer.linkImage(linkedImage[3], linkedImage[2], linkedImage[1])];
       const image = source.match(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/);
       if (image) {
         return [renderer.image(image[2], image[1])];
@@ -159,6 +167,27 @@ describe("MarkdownText (mobile)", () => {
     const text = "![hero](https://example.com/hero.png)";
     await render(<MarkdownText text={text} status={{ type: "complete" }} />);
 
+    expect(screen.getByRole("image", { name: "hero" })).toBeVisible();
     expect(screen.queryByText("[hero]")).toBeNull();
+  });
+
+  it("fits a linked portrait to the measured column and keeps its fallback link", async () => {
+    const text = "[![portrait](https://example.com/portrait.png)](https://example.com/source)";
+    await render(<MarkdownText text={text} status={{ type: "complete" }} />);
+    const image = screen.getAllByLabelText("portrait").find(
+      (node) => node.props.accessibilityRole === "image",
+    )!;
+    await fireEvent(screen.getByTestId("chat-photo-frame"), "layout", {
+      nativeEvent: { layout: { width: 310 } },
+    });
+    await fireEvent(image, "load", { source: { width: 45, height: 67 } });
+    expect(image).toHaveStyle({ width: 320 * 45 / 67, height: 320 });
+
+    await fireEvent.press(screen.getByRole("link", { name: "portrait" }));
+    expect(openWebUrl).toHaveBeenLastCalledWith("https://example.com/source");
+    await fireEvent(image, "error", { error: "Photo unavailable" });
+    expect(screen.queryByLabelText("portrait")).toBeNull();
+    await fireEvent.press(screen.getByRole("link", { name: "[portrait]" }));
+    expect(openWebUrl).toHaveBeenCalledTimes(2);
   });
 });

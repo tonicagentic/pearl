@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { isInAppWebUrl, openWebUrl } from "@/src/open-web-url";
 import { VideoPlayer } from "@/components/assistant-ui/elements/media-player";
 import { MermaidPreview } from "@/components/assistant-ui/elements/mermaid-preview";
+import { ChatPhoto } from "@/components/assistant-ui/elements/chat-photo";
 import { creativeMobileCards } from "@/components/json-render/creative-cards";
 import { devopsMobileCards } from "@/components/json-render/devops-cards";
 import { structuredMobileCards } from "@/components/json-render/structured-cards";
@@ -1085,24 +1086,35 @@ export const chatRegistry: ComponentRegistry = {
     const infobox = asObjectArray(element.props.infobox);
     const sections = asObjectArray(element.props.sections);
     const image = httpsSrc(element.props.image);
+    const imageSource = httpsSrc(element.props.imageSource);
+    const imageCredit = asString(element.props.imageCredit).trim();
+    const title = asString(element.props.title);
     return (
  <View className="flex-col gap-3">
+        {image ? (
+          <ChatPhoto
+            uri={image}
+            label={title ? `Photo of ${title}` : "Subject photo"}
+            caption={imageSource ? (
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={imageCredit ? `Photo source: ${imageCredit}` : "Photo source"}
+                hitSlop={8}
+                onPress={() => openWebUrl(imageSource)}
+              >
+                <Text variant="caption" className="underline">{imageCredit || "Photo source"}</Text>
+              </Pressable>
+            ) : imageCredit ? <Text variant="caption">{imageCredit}</Text> : null}
+          />
+        ) : null}
  <View className="flex-col gap-1">
-          <Text variant="label" weight="medium">
-            {asString(element.props.title)}
+          <Text variant="title" accessibilityRole="header">
+            {title}
           </Text>
- <Text variant="secondary" className="leading-relaxed">
+          <Text variant="body">
             {asString(element.props.lead)}
           </Text>
         </View>
-        {image ? (
-          <RNImage
-            source={{ uri: image }}
-            accessibilityLabel={asString(element.props.title)}
- className="border-border/50 h-40 w-full rounded-lg border"
-            contentFit="cover"
-          />
-        ) : null}
         {infobox.length > 0 ? (
  <View className="border-border/60 bg-muted/30 flex-col gap-1.5 rounded-lg border px-2.5 py-2">
             {infobox.map((pair, index) => (

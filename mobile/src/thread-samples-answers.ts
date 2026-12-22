@@ -13,6 +13,7 @@ export type AnswerThreadSample = {
     | "answer-products"
     | "answer-brief"
     | "answer-entry"
+    | "answer-entry-portrait"
     | "answer-pronounce"
     | "answer-phrase"
     | "answer-chord"
@@ -164,7 +165,7 @@ function answerSample(
     messages: turn(
       turnId,
       userText,
-      `${prose}\n\n${specBlock(rootId, elements)}`,
+      prose ? `${prose}\n\n${specBlock(rootId, elements)}` : specBlock(rootId, elements),
     ),
   };
 }
@@ -386,8 +387,9 @@ export const ANSWER_THREAD_SAMPLES: readonly AnswerThreadSample[] = [
         props: {
           title: "Cacio e pepe",
           lead: "Roman pasta finished with pecorino Romano and black pepper; the cheese and pasta water emulsify into a glossy sauce without cream.",
-          image:
-            "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=1200&h=800&q=80",
+          image: "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/Cacio_e_pepe.jpg/1280px-Cacio_e_pepe.jpg",
+          imageSource: "https://commons.wikimedia.org/wiki/File:Cacio_e_pepe.jpg",
+          imageCredit: "Popo le Chien · Wikimedia Commons (CC BY-SA 3.0)",
           infobox: [
             { label: "Origin", value: "Rome, Lazio" },
             { label: "Course", value: "Primo" },
@@ -402,6 +404,33 @@ export const ANSWER_THREAD_SAMPLES: readonly AnswerThreadSample[] = [
               heading: "Variants",
               body: "Some cooks add a knob of butter or a spoon of olive oil; purists keep it to cheese, pepper, and pasta water only.",
             },
+          ],
+        },
+      },
+    },
+  ),
+  answerSample(
+    "answer-entry-portrait",
+    "Entry · portrait",
+    "Who is Malcolm Todd?",
+    "",
+    "card",
+    {
+      card: { type: "Card", props: {}, children: ["entry"] },
+      entry: {
+        type: "Encyclopedia",
+        props: {
+          title: "Malcolm Todd",
+          lead: "Los Angeles singer-songwriter and producer who blends indie pop and alternative R&B.",
+          image: "https://upload.wikimedia.org/wikipedia/commons/b/b7/Malcolm_Todd_4-2-26_%28cropped%29.png",
+          imageSource: "https://commons.wikimedia.org/wiki/File:Malcolm_Todd_4-2-26_(cropped).png",
+          imageCredit: "Apwcow · Wikimedia Commons (CC0)",
+          infobox: [
+            { label: "From", value: "Los Angeles, California" },
+            { label: "Breakout single", value: "Roommates" },
+          ],
+          sections: [
+            { heading: "Where to start", body: "Try “Roommates” or “Chest Pain (I Love).”" },
           ],
         },
       },

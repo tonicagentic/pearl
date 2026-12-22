@@ -241,3 +241,19 @@ test("shopping cues and search_shopping tool load ProductOffers guidance", () =>
   );
   assert.match(fromText, /ProductOffers/);
 });
+
+test("encyclopedia and appearance turns load photo guidance, not unrelated turns", () => {
+  for (const text of [
+    "who's malcolm todd",
+    "What is a pangolin?",
+    "Tell me about Angkor Wat",
+    "what does he look like",
+    "show me her",
+  ]) {
+    const guide = playbooks.relevantGuides(text, [], "auto");
+    assert.match(guide, /## Encyclopedia/);
+    assert.match(guide, /imageSource/);
+    assert.match(guide, /private people/);
+  }
+  assert.doesNotMatch(playbooks.relevantGuides("Help me write a note", [], "auto"), /## Encyclopedia/);
+});

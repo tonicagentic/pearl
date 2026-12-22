@@ -56,7 +56,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { creativeWebCards } from "@/components/json-render/creative-cards";
 import { devopsWebCards } from "@/components/json-render/devops-cards";
 import { structuredWebCards } from "@/components/json-render/structured-cards";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 /** Light fretboard panel so dots stay readable in dark mode. */
 const CHORD_BOARD = {
@@ -111,6 +111,58 @@ function httpsSrc(src: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+const ENCYCLOPEDIA_PHOTO_MAX_HEIGHT = 320;
+
+function EncyclopediaPhoto({
+  src,
+  title,
+  source,
+  credit,
+}: {
+  readonly src: string;
+  readonly title: string;
+  readonly source: string | null;
+  readonly credit?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [maxWidth, setMaxWidth] = useState<number>();
+  const sizePhoto = useCallback((image: HTMLImageElement) => {
+    const ratio = image.naturalWidth / image.naturalHeight;
+    if (Number.isFinite(ratio) && ratio > 0) setMaxWidth(ENCYCLOPEDIA_PHOTO_MAX_HEIGHT * ratio);
+    else setFailed(true);
+  }, []);
+  const photoRef = useCallback((image: HTMLImageElement | null) => {
+    // A cached image or an early load error can settle before hydration.
+    if (image?.complete) sizePhoto(image);
+  }, [sizePhoto]);
+  if (failed) return null;
+
+  return (
+    <figure className="flex flex-col items-start gap-1.5">
+      {/* eslint-disable-next-line @next/next/no-img-element -- direct, tool-sourced https photos */}
+      <img
+        ref={photoRef}
+        src={src}
+        alt={title ? `Photo of ${title}` : "Subject photo"}
+        className="block h-auto w-full max-w-full rounded-xl object-contain object-left"
+        style={{ maxHeight: ENCYCLOPEDIA_PHOTO_MAX_HEIGHT, width: maxWidth }}
+        referrerPolicy="no-referrer"
+        onLoad={({ currentTarget }) => sizePhoto(currentTarget)}
+        onError={() => setFailed(true)}
+      />
+      {source || credit ? (
+        <figcaption className="text-muted-foreground text-xs">
+          {source ? (
+            <a href={source} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+              {credit || "Photo source"}
+            </a>
+          ) : credit}
+        </figcaption>
+      ) : null}
+    </figure>
+  );
 }
 
 function GuitarChordDiagram({
@@ -844,20 +896,19 @@ export const { registry: chatRegistry } = defineRegistry(chatCatalog, {
       const image = httpsSrc(props.image);
       return (
  <div className="flex flex-col gap-3">
+          {image ? (
+            <EncyclopediaPhoto
+              key={image}
+              src={image}
+              title={props.title}
+              source={httpsSrc(props.imageSource)}
+              credit={typeof props.imageCredit === "string" ? props.imageCredit.trim() : undefined}
+            />
+          ) : null}
  <div className="flex flex-col gap-1">
- <div className="text-foreground text-base font-medium">{props.title}</div>
- <div className="text-muted-foreground text-[13.5px] leading-relaxed">
-            {props.lead}
+            <h2 className="text-foreground text-xl font-semibold">{props.title}</h2>
+            <div className="text-foreground text-sm leading-relaxed">{props.lead}</div>
           </div>
-        </div>
-        {image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- generative UI URLs are dynamic https sources
-          <img
-            src={image}
-            alt={props.title}
- className="border-border/50 h-40 w-full rounded-lg border object-cover"
-          />
-        ) : null}
         {props.infobox && props.infobox.length > 0 ? (
  <div className="border-border/60 bg-muted/30 flex flex-col gap-1.5 rounded-lg border px-2.5 py-2">
             {props.infobox.map((pair) => (
