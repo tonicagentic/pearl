@@ -22,7 +22,7 @@ function PearlDrawerNavigator() {
   const { width: windowWidth } = useWindowDimensions();
   const panelWidth = Math.min(MAX_PANEL_WIDTH, Math.round(windowWidth * 0.82));
   const drawerBackground = usePearlDrawerBackground();
-  const { swipeEnabled } = usePearlDrawerState();
+  const { swipeEnabled, swipeEdgeFullWidth } = usePearlDrawerState();
 
   return (
     <Drawer
@@ -35,9 +35,13 @@ function PearlDrawerNavigator() {
         drawerType: "back",
         overlayColor: "transparent",
         swipeEnabled,
-        // Keep drawer gestures at the edge so tab and native stack gestures
-        // own the rest of the screen. Zero while a nested stack can go back.
-        swipeEdgeWidth: swipeEnabled ? 36 : 0,
+        // Tab-root overviews use the full scene; elsewhere keep a narrow edge
+        // so stack back and horizontal lists win. Zero while a stack can go back.
+        swipeEdgeWidth: swipeEnabled
+          ? swipeEdgeFullWidth
+            ? windowWidth
+            : 36
+          : 0,
         drawerStyle: {
           width: panelWidth,
           backgroundColor: drawerBackground,

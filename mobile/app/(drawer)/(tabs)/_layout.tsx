@@ -3,6 +3,7 @@ import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
 import { HOME_OVERVIEW_PAGES } from "@/components/home/home-overview-pages";
 import { PersistentTabBar } from "@/components/home/home-tab-bar";
 import { DrawerOpenSync } from "@/components/navigation/drawer-context";
+import { DrawerRootSwipeSync } from "@/components/navigation/drawer-root-swipe-sync";
 import { DrawerScene } from "@/components/navigation/drawer-scene";
 
 export const unstable_settings = {
@@ -19,6 +20,7 @@ export default function AppTabsLayout() {
   return (
     <DrawerScene>
       <DrawerOpenSync />
+      <DrawerRootSwipeSync />
       <Tabs
         backBehavior="initialRoute"
         tabBar={renderTabBar}

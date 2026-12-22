@@ -44,6 +44,9 @@ type PearlDrawerContextValue = {
   /** False while a nested stack screen that can go back is focused. */
   readonly swipeEnabled: boolean;
   readonly setSwipeEnabled: (enabled: boolean) => void;
+  /** True on Home / Projects / Feed / Workspace tab roots — full-width drawer pan. */
+  readonly swipeEdgeFullWidth: boolean;
+  readonly setSwipeEdgeFullWidth: (enabled: boolean) => void;
 };
 
 const PearlDrawerContext = createContext<PearlDrawerContextValue | null>(null);
@@ -59,16 +62,20 @@ export function PearlDrawerProvider({
 }) {
   const [open, setOpen] = useState(false);
   const [swipeEnabled, setSwipeEnabled] = useState(true);
+  const [swipeEdgeFullWidth, setSwipeEdgeFullWidth] = useState(false);
   const value = useMemo(
     () => ({
       open,
       setOpen,
       swipeEnabled,
       setSwipeEnabled,
+      swipeEdgeFullWidth,
+      setSwipeEdgeFullWidth,
     }),
     [
       open,
       swipeEnabled,
+      swipeEdgeFullWidth,
     ],
   );
 
