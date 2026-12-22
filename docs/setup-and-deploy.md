@@ -417,6 +417,14 @@ before `pnpm build`. Preview and development skip this step. The runner uses
 or `POSTGRES_URL_NON_POOLING`. The owner URL must target the same database
 as `FINANCE_DATABASE_URL`; keep the app on its restricted `finance_app` role.
 
+For a consolidated deployment the main runtime and both finance URLs must
+identify the same database and Neon endpoint (direct and pooled forms are
+equivalent). Keep `finance_app` distinct: its transaction-local user setting
+and RLS require the `pg` transaction in `withUserDb`, not the main HTTP driver.
+Use a separate owner for migrations and restrict the main runtime's access to
+the ledger. Do not ship the production target check before verifying the
+deployment configuration and, if necessary, completing the move below.
+
 The finance schema must already be provisioned through `0010`. Add consecutive
 `NNNN_description.sql` files under `lib/finance/db/migrations/` starting at
 `0011`. Never edit recorded files. The runner locks and applies pending SQL
@@ -428,6 +436,50 @@ the upgraded schema. Redeploying skips recorded migrations.
 Plaid webhooks and `/api/cron/finance-daily` resolve each item’s owner via the
 `plaid_item_index` table (written on link / cleared on remove), then run under
 that user’s finance RLS.
+
+#### Consolidating an existing finance database
+
+Use a trusted job with actual deployment secrets, not `vercel env run` when it
+reports local fallbacks. Never print URLs or tokens. Run
+`node scripts/verify-finance-consolidation.mjs`. It reports whether the
+configured endpoints match and performs read-only checks on a shared target.
+If already co-located and checks pass, **do not copy**. If endpoints differ,
+verify projects, branches, database names and writer roles in the provider
+console before treating them as different databases. Stop on mismatched
+identities, insufficient capacity, missing backups, or an existing target
+`finance` schema. Do not drop or overwrite it.
+
+1. Rehearse on isolated, access-restricted restores of both databases with
+   jobs, external callbacks and Plaid disabled. Provision the restricted
+   `finance_app` role without ownership or `BYPASSRLS`. Use direct owner
+   connections and matching Postgres client versions. With `PGSERVICE`
+   entries `finance_source` and `pearl_target` verified for that environment,
+   use a protected pipe (`set -o pipefail`):
+   `PGSERVICE=finance_source pg_dump -Fc --schema=finance | PGSERVICE=pearl_target pg_restore --no-owner --single-transaction -d service=pearl_target`.
+   Preserve grants and migration history. Never replay the original setup SQL.
+2. In an isolated job, set `FINANCE_SOURCE_ADMIN_URL` to the source owner,
+   `FINANCE_DATABASE_ADMIN_URL` to the target owner, and both runtime URLs to
+   the target with their distinct roles. Run the verifier again and require
+   `comparedSource: true` and `verified: true`. It checks row digests, per-user
+   totals, constraints, grants, RLS, migration history, and Plaid item routing.
+   Review failures without logging sensitive data. Confirm the existing
+   encryption key remains configured. Measure the window using a realistic
+   copy. A synthetic smoke test is also available:
+   `PEARL_TEST_FINANCE_PG=1 node --import ./scripts/register-at-alias.mjs --test tests/finance-consolidation.test.ts`.
+3. Schedule the production window separately from feature rollout. Take
+   restorable backups of both databases. Pause deployments, disable all finance
+   writers (web, mobile replay, agent tools, automation, cron and bank imports),
+   return retryable responses for webhooks, drain in-flight work and fence the
+   old runtime against writes. Repeat the rehearsed transfer and checks against
+   the frozen source. Do not expose source-owner credentials to the app.
+4. Switch runtime and migration settings together, retire old deployments,
+   invalidate finance caches, and smoke-test reads under distinct accounts
+   before permitting writes. If checks fail, revert routing to the original
+   unchanged source before lifting its fence. Otherwise leave the old database
+   read-only. Resume webhooks, sync from existing cursors, then resume other
+   writers. Monitor sync failures, queue depth, pool use and query latency.
+   After any new writes, **never switch back directly**: freeze again, reconcile
+   changes into a separate recovery copy and verify parity first.
 
 For **local** bank linking, set `PLAID_ENV=sandbox` and the **Sandbox** secret
 from the Plaid Dashboard Keys page (not the Production secret). Leave

@@ -38,6 +38,7 @@ import {
 } from "@/src/finances-client";
 import { useNetworkStatus } from "@/src/network-status";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
+import { plaidLinkIssue, plaidRecoveryAction } from "@/lib/finance/plaid-freshness";
 import { bankProgress, bankTimestamp } from "@/src/bank-progress";
 import { useBankProgress } from "@/src/use-bank-progress";
 import { openPlaidLink } from "@/src/plaid-link";
@@ -55,7 +56,7 @@ export function FinancesConnectionsPanel({
   hideHeader = false,
 }: {
   readonly onReconcileAccount?: (accountId: string) => void;
-  /** Fired after a successful new bank link (not reconnect/remove). */
+  /** Advance onboarding after a successful link or retry. */
   readonly onLinked?: () => void;
   readonly hideHeader?: boolean;
 } = {}) {
@@ -149,9 +150,11 @@ export function FinancesConnectionsPanel({
     setError(null);
     try {
       const targetEntityId = await ensureEntityId();
-      await sandboxLinkFinanceBank(targetEntityId);
+      const result = await sandboxLinkFinanceBank(targetEntityId);
       await reload();
-      onLinked?.();
+      const issue = plaidLinkIssue(result);
+      if (issue) setError(issue);
+      else onLinked?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sandbox link failed.");
     } finally {
@@ -177,13 +180,9 @@ export function FinancesConnectionsPanel({
                 ? { plaidItemId }
                 : { publicToken, entityId: targetEntityId, institutionName, relinkAccountId: archive?.id });
               await reload();
-              const linked = result.feeds.find(feed => feed.id === result.itemId);
-              if (result.syncError || result.sync?.syncError || result.sync?.ok === false ||
-                  linked?.status === "error" || linked?.status === "login_required") {
-                setError("Bank linked, but the import failed. Retry the update below.");
-              } else if (!plaidItemId) {
-                onLinked?.();
-              }
+              const issue = plaidLinkIssue(result);
+              if (issue) setError(issue);
+              else onLinked?.();
             } catch (err) {
               void reload();
               setError(
@@ -198,6 +197,33 @@ export function FinancesConnectionsPanel({
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start Link.");
+      setBusy(null);
+    }
+  };
+
+  const onSync = async (id: string) => {
+    setError(null);
+    setBusy(`sync:${id}`);
+    try {
+      const result: {
+        ok?: boolean;
+        feeds?: { id: string; status: string }[];
+        refreshSkipped?: string | null;
+      } = await syncFinancePlaidItem(id);
+      const issue = result.feeds && plaidLinkIssue({ itemId: id, feeds: result.feeds });
+      if (issue || result.ok === false) {
+        setError(issue || "Bank sync failed. Retry sync below.");
+      } else {
+        if (result.refreshSkipped) {
+          Alert.alert("Bank refresh unavailable", "Pearl checked the data already available.");
+        }
+        onLinked?.();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bank sync failed. Retry sync below.");
+    } finally {
+      // Even a failed request can move the bank to reconnect-required.
+      await reload().catch(() => setError("Could not reload bank status."));
       setBusy(null);
     }
   };
@@ -249,6 +275,12 @@ export function FinancesConnectionsPanel({
                 "Could not load connections.",
               )}
           </Text>
+          <Button label="Reload connections" variant="ghost" size="sm"
+            disabled={offline || busy !== null || accountsFetching || entitiesFetching}
+            onPress={() => {
+              setError(null);
+              void Promise.all([refetchAccounts(), refetchEntities()]);
+            }} />
         </View>
       ) : null}
 
@@ -260,7 +292,7 @@ export function FinancesConnectionsPanel({
             {offline ? "Connect to the internet to manage banks." : `New accounts belong to ${selectedEntityObj?.name}.`}
           </Text>
         ) : null}
-        {hideHeader && feeds.length && onLinked ? (
+        {hideHeader && feeds.some(feed => ["Connected", "Waiting for bank", "Linked"].includes(bankProgress(feed))) && onLinked ? (
           <Pressable accessibilityRole="button" onPress={onLinked} className="py-3">
             <Text variant="body" weight="medium">Continue with linked accounts</Text>
           </Pressable>
@@ -317,7 +349,8 @@ export function FinancesConnectionsPanel({
               const syncing = busy === `sync:${feed.id}`;
               const removing = busy === `remove:${feed.id}`;
               const statusLabel = bankProgress(feed);
-              const needsLogin = statusLabel === "Reconnect required";
+              const action = plaidRecoveryAction(feed);
+              const needsLogin = action === "Reconnect";
 
               return (
                 <View key={feed.id}>
@@ -365,15 +398,18 @@ export function FinancesConnectionsPanel({
                         <Text variant="caption" tone="muted">
                           Imported: {feed.lastSyncedAt ? bankTimestamp(feed.lastSyncedAt) : "Not yet"}
                         </Text>
+                        {feed.reviewCount ? <Text variant="caption" weight="medium">
+                          {feed.reviewCount} bank {feed.reviewCount === 1 ? "change" : "changes"} to review
+                        </Text> : null}
                         {feed.newAccountsAvailable && <Text variant="caption" weight="medium">New accounts available</Text>}
                       </View>
                     </View>
 
-                    <View className="flex-row items-center gap-2">
+                    <View className="flex-row flex-wrap items-center gap-2">
                         <Pressable
                           accessibilityRole="button"
                           accessibilityLabel={needsLogin ? "Reconnect" : "Manage bank accounts"}
-                          disabled={offline || busy !== null}
+                          disabled={offline || busy !== null || statusLabel === "Importing"}
                           onPress={() => void onLink(feed.id)}
                           className="rounded-full bg-muted px-3 py-2.5 active:opacity-75"
                         >
@@ -385,26 +421,13 @@ export function FinancesConnectionsPanel({
                           </Text>
                         </Pressable>
 
-                      <Pressable
+                      {!needsLogin && <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Retry update for ${feed.institutionName}`}
-                        disabled={offline || needsLogin || busy !== null}
-                        onPress={() => {
-                          setError(null);
-                          setBusy(`sync:${feed.id}`);
-                          void syncFinancePlaidItem(feed.id)
-                            .catch((err) =>
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Sync failed.",
-                              ),
-                            )
-                            .then(reload)
-                            .finally(() => setBusy(null));
-                        }}
+                        disabled={offline || busy !== null}
+                        onPress={() => void onSync(feed.id)}
                         hitSlop={4}
-                        className="bg-muted size-9 items-center justify-center rounded-full active:opacity-70"
+                        className="bg-muted flex-row gap-1.5 px-3 py-2.5 items-center justify-center rounded-full active:opacity-70"
                         style={{ opacity: busy !== null && !syncing ? 0.5 : 1 }}
                       >
                         {syncing ? (
@@ -415,7 +438,8 @@ export function FinancesConnectionsPanel({
                             className="text-foreground size-4"
                           />
                         )}
-                      </Pressable>
+                        <Text variant="caption" weight="semibold">{syncing ? "Syncing…" : action}</Text>
+                      </Pressable>}
 
                       <Pressable
                         accessibilityRole="button"

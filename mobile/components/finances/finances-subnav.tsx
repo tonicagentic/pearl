@@ -3,14 +3,15 @@ import {
   type PillSubnavTab,
 } from "@/components/ui/horizontal-pill-subnav";
 
-export type FinancesTab = "overview" | "taxes";
+export type FinancesTab = "overview" | "budget" | "taxes";
 
 export const FINANCES_TABS: readonly PillSubnavTab<FinancesTab>[] = [
   { key: "overview", label: "Overview" },
+  { key: "budget", label: "Budget" },
   { key: "taxes", label: "Taxes" },
 ] as const;
 
-/** In-view Finances tabs — clean 2-pill Overview | Taxes switcher. */
+/** In-view Finances tabs. */
 export function FinancesSubnav({
   tab,
   onTabChange,

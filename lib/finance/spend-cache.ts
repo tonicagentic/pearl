@@ -26,7 +26,7 @@ export function financeSpendAccountTag(
 }
 
 function yearMonthKey(d: Date) {
-  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 };
 }
 
 /**

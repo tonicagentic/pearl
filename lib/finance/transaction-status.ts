@@ -22,10 +22,12 @@ export function normalizeRegisterStatus(
 export function isInboxCategory(opts: {
   categoryId: string | null;
   categorySlug: string | null;
+  groupKind?: string | null;
   uncategorizedId: string | null;
 }) {
   return (
     !opts.categoryId ||
+    opts.groupKind === "inbox" ||
     opts.categoryId === opts.uncategorizedId ||
     opts.categorySlug === "uncategorized"
   );
@@ -34,6 +36,7 @@ export function isInboxCategory(opts: {
 export function reviewBlocker(row: {
   pending: boolean;
   plaidReviewReason?: string | null;
+  groupKind?: string | null;
   categoryId: string | null;
   categorySlug: string | null;
   uncategorizedId: string | null;
@@ -46,19 +49,14 @@ export function reviewBlocker(row: {
 
 export function resolveStatus(opts: {
   pending: boolean;
+  groupKind?: string | null;
   categoryId: string | null;
   categorySlug: string | null;
   reconciledAt: Date | null;
   uncategorizedId: string | null;
 }): RegisterStatus {
   if (opts.pending) return "pending";
-  if (
-    isInboxCategory({
-      categoryId: opts.categoryId,
-      categorySlug: opts.categorySlug,
-      uncategorizedId: opts.uncategorizedId,
-    })
-  ) {
+  if (isInboxCategory(opts)) {
     return "inbox";
   }
   if (opts.reconciledAt) return "cleared";

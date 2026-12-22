@@ -11,6 +11,7 @@ const mockPatch = jest.fn();
 const mockAccounts = jest.fn();
 const mockCatchUp = jest.fn();
 const mockNetwork = { offline: true, reportNetworkFailure: jest.fn(), reportNetworkSuccess: jest.fn() };
+jest.mock("@/src/posthog", () => ({ captureMobileEvent: jest.fn(), captureMobileException: jest.fn() }));
 jest.mock("expo-router", () => ({ useFocusEffect: jest.requireActual("react").useEffect }));
 jest.mock("@/src/network-status", () => ({ useNetworkStatus: () => mockNetwork }));
 jest.mock("@/src/finances-client", () => ({

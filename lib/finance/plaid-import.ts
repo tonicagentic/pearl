@@ -17,6 +17,20 @@ export async function applyPlaidBatch(
   const db = getDb();
   const user = getUserId();
   const ids = batch.changes.flatMap((r) => [r.transaction_id, r.pending_transaction_id].filter(Boolean));
+  // Lock held facts before reading the ledger: an explicit import may have
+  // just moved a row from the review queue into transactions. A bank date
+  // correction (or posting a held authorization) must not bypass that queue.
+  const heldIds = new Set<string>();
+  if (ids.length && [...accounts.values()].some(a => a.through)) {
+    const pending = await db.execute<{ id: string; account: string }>(sql`
+      SELECT h.plaid_txn_id AS id, h.account_id AS account
+      FROM finance.plaid_import_conflicts h JOIN finance.accounts a ON a.id = h.account_id
+      WHERE h.user_id = ${user} AND a.user_id = ${user} AND a.plaid_item_id = ${itemId}
+        AND h.plaid_txn_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))
+      ORDER BY h.account_id, h.plaid_txn_id FOR UPDATE OF h
+    `);
+    for (const row of pending.rows) heldIds.add(`${row.account}:${row.id}`);
+  }
   const existing = await db.execute<ExistingTransaction>(sql`
     SELECT id, account_id AS "accountId", plaid_txn_id AS "providerId", pending
     FROM finance.transactions WHERE user_id = ${user}
@@ -24,6 +38,12 @@ export async function applyPlaidBatch(
     ORDER BY id FOR UPDATE
   `);
   const ops = planPlaidBatch(batch, accounts, existing.rows);
+  for (const op of ops) {
+    if (!op.id && !op.hold && (heldIds.has(`${op.account_id}:${op.provider_id}`) ||
+        (op.pending_id && heldIds.has(`${op.account_id}:${op.pending_id}`)))) {
+      op.hold = "relink_overlap";
+    }
+  }
   const held = ops.filter((o) => o.hold);
   if (held.length) {
     await db.execute(sql`

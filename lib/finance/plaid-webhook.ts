@@ -32,12 +32,9 @@ export async function ensurePlaidItemWebhook(accessToken: string) {
     await client.item.updateWebhook({
       access_token: accessToken,
       webhook,
-    });
-  } catch (err) {
-    console.warn(
-      "[plaid] item.updateWebhook failed",
-      err instanceof Error ? err.message : err,
-    );
+    }, { timeoutInSeconds: 10, maxRetries: 0 });
+  } catch {
+    console.warn("[plaid] item.updateWebhook failed");
   }
 }
 

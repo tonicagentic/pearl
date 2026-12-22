@@ -40,6 +40,47 @@ export function resolveItemSyncedAt(item: PlaidFeedFreshnessInput): Date | null 
   return toDate(item.lastSyncedAt);
 }
 
+/** Manual checks also let the server reclaim an abandoned import lease. */
+export function plaidRecoveryAction(item: PlaidFeedFreshnessInput) {
+  switch (item.status) {
+    case "login_required":
+    case "reconnect":
+      return "Reconnect";
+    case "error":
+    case "retry":
+      return "Retry sync";
+    case "syncing":
+    case "importing":
+    case "awaiting_bank":
+    case "linked":
+      return "Check status";
+    default: {
+      const requested = toDate(item.lastRefreshedAt);
+      const checked = resolveItemAsOf(item);
+      return requested && (!checked || requested > checked) ? "Check status" : "Sync";
+    }
+  }
+}
+
+/** A successful token exchange may still have a failed import. */
+export function plaidLinkIssue(result: {
+  itemId: string;
+  feeds: { id: string; status: string }[];
+  sync?: { ok?: boolean; error?: string; syncError?: string };
+  syncError?: string;
+}) {
+  const feed = result.feeds.find(f => f.id === result.itemId);
+  if (!feed) return "Bank connection not found. Reload connections.";
+  if (feed.status === "login_required" || feed.status === "reconnect") {
+    return result.sync?.error || "Reconnect this bank to resume imports.";
+  }
+  if (result.syncError || result.sync?.syncError || result.sync?.ok === false ||
+      feed.status === "error" || feed.status === "retry") {
+    return result.sync?.error || "Bank linked, but the import failed. Retry sync below.";
+  }
+  return null;
+}
+
 export function buildPlaidFeedsFreshness(
   items: PlaidFeedFreshnessInput[],
 ): PlaidFeedsFreshness {
@@ -152,18 +193,4 @@ export function plaidErrorCode(err: unknown): string {
   };
   const code = e.body?.error_code ?? e.error_code ?? e.response?.data?.error_code;
   return typeof code === "string" ? code.toUpperCase() : "";
-}
-
-/** Errors where we skip Refresh and continue with sync-only. */
-export function isSkippableRefreshError(err: unknown): boolean {
-  const code = plaidErrorCode(err);
-  const msg = (err instanceof Error ? err.message : String(err)).toUpperCase();
-  const haystack = `${code} ${msg}`;
-  return (
-    haystack.includes("PRODUCTS_NOT_SUPPORTED") ||
-    haystack.includes("PRODUCT_NOT_READY") ||
-    haystack.includes("INVALID_PRODUCT") ||
-    haystack.includes("PRODUCT_NOT_ENABLED") ||
-    haystack.includes("NOT_AUTHORIZED")
-  );
 }

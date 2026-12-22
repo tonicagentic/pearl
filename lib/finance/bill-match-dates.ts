@@ -2,22 +2,19 @@
 
 export function advanceBillNextDate(from: Date, cadence: string): Date {
   const next = new Date(from);
-  switch (cadence) {
-    case "weekly":
-      next.setDate(next.getDate() + 7);
-      break;
-    case "semi_annual":
-      next.setMonth(next.getMonth() + 6);
-      break;
-    case "annual":
-      next.setFullYear(next.getFullYear() + 1);
-      break;
-    case "one_time":
-      break;
-    case "monthly":
-    default:
-      next.setMonth(next.getMonth() + 1);
-      break;
+  if (cadence === "one_time") return next;
+  if (cadence === "weekly") {
+    next.setUTCDate(next.getUTCDate() + 7);
+    return next;
   }
+  const months = cadence === "annual" ? 12 : cadence === "semi_annual" ? 6 : cadence === "quarterly" ? 3 : 1;
+  next.setUTCMonth(next.getUTCMonth() + months + 1, 0);
+  next.setUTCDate(Math.min(from.getUTCDate(), next.getUTCDate()));
   return next;
+}
+
+export function billDateLabel(date: Date) {
+  return date.toLocaleDateString("en-US", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
+  });
 }

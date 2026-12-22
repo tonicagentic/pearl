@@ -11,7 +11,9 @@ import {
 import { getDb, getUserId } from "@/lib/finance/db";
 import { reviewBlocker } from "@/lib/finance/transaction-status";
 import { formatMoney } from "@/lib/finance/money";
-import { formatReportMoney, reportMonth } from "@/lib/finance/report-policy";
+import { formatReportMoney, reportMonth, sumMoney, validBillDate } from "@/lib/finance/report-policy";
+import { validateBillFields } from "./bill-input";
+import { billDateLabel } from "./bill-match-dates";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prisma } from "@/lib/finance/prisma";
 import { setTransactionsReconciled } from "@/lib/finance/reconcile-clear";
@@ -256,6 +258,7 @@ export async function buildTransactionDetailPayload(id: string) {
       reconciledAt: t.reconciledAt,
       categoryId: t.categoryId,
       categorySlug: t.category?.slug ?? null,
+      groupKind: t.category?.group?.kind,
       uncategorizedId: null,
     }),
   };
@@ -280,7 +283,9 @@ export async function createManualTransaction(input: CreateTransactionInput) {
   });
   if (!account.isActive) throw new Error("Relink this archived account before adding transactions.");
   const type = input.type.trim();
-  if (!type) throw new Error("type is required");
+  if (!["income", "expense", "refund", "distribution", "contribution", "transfer", "tax_payment"].includes(type)) {
+    throw new Error("Choose a valid transaction type.");
+  }
 
   const amount = Number(input.amount);
   if (!amount || !Number.isSafeInteger(Math.round(amount * 100)) ||
@@ -289,14 +294,14 @@ export async function createManualTransaction(input: CreateTransactionInput) {
   }
 
   const signed =
-    type === "income" || type === "distribution" || type === "contribution"
+    type === "income" || type === "refund" || type === "distribution" || type === "contribution"
       ? Math.abs(amount)
       : type === "transfer"
         ? amount
         : -Math.abs(amount);
 
+  if (!input.date || !validBillDate(input.date)) throw new Error("Enter a valid date (YYYY-MM-DD).");
   const date = new Date(input.date);
-  if (Number.isNaN(date.getTime())) throw new Error("Invalid date");
 
   const txn = await prisma.transaction.create({
     data: {
@@ -317,7 +322,7 @@ export async function createManualTransaction(input: CreateTransactionInput) {
     const liability = account.type === "credit" || account.type === "loan";
     await prisma.account.update({
       where: { id: input.accountId },
-      data: { balance: account.balance + (liability ? -signed : signed), balanceAsOf: new Date() },
+      data: { balance: sumMoney([account.balance, liability ? -signed : signed]), balanceAsOf: new Date() },
     });
   }
 
@@ -327,6 +332,8 @@ export async function createManualTransaction(input: CreateTransactionInput) {
 }
 
 export type PatchTransactionInput = {
+  expectedRevision?: string;
+  learnMerchant?: boolean;
   categoryId?: string | null;
   contactId?: string | null;
   merchantId?: string | null;
@@ -356,6 +363,8 @@ async function transferCategoryIdForCounterparty(
   return cat?.id ?? null;
 }
 
+export class TransactionConflict extends Error {}
+
 export async function patchTransaction(id: string, input: PatchTransactionInput) {
   let categoryId =
     input.categoryId === undefined ? undefined : input.categoryId?.trim() || null;
@@ -374,22 +383,12 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
   await getDb().execute(sql`select id from finance.transactions where id = ${id} and user_id = ${getUserId()} for update`);
   const existing = await prisma.transaction.findUnique({
     where: { id },
-    select: {
-      id: true,
-      memo: true,
-      date: true,
-      accountId: true,
-      amount: true,
-      type: true,
-      transferPairId: true,
-      counterpartyAccountId: true,
-      plaidReviewReason: true,
-      pending: true,
-      reconciledAt: true,
-      categoryId: true,
-      category: { select: { slug: true } },
-    },
+    include: { category: { select: { slug: true, group: { select: { kind: true } } } } },
   });
+  if (input.expectedRevision !== undefined &&
+      (!existing || transactionRevision(existing) !== input.expectedRevision)) {
+    throw new TransactionConflict("This transaction changed or was removed. Reload the register and check the latest entry before trying again.");
+  }
   if (!existing) throw new Error("Transaction not found");
 
   if (
@@ -432,7 +431,7 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
 
   const effectiveCategory = categoryId === undefined ? existing.category :
     categoryId ? await prisma.category.findUnique({
-      where: { id: categoryId }, select: { slug: true },
+      where: { id: categoryId }, select: { slug: true, group: { select: { kind: true } } },
     }) : null;
   if (categoryId && !effectiveCategory) throw new Error("Category not found");
   const blocker = reviewBlocker({
@@ -440,6 +439,7 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     plaidReviewReason: existing.plaidReviewReason,
     categoryId: categoryId === undefined ? existing.categoryId : categoryId,
     categorySlug: effectiveCategory?.slug ?? null,
+    groupKind: effectiveCategory?.group?.kind,
     uncategorizedId: null,
   });
   if (input.reconcile === true && blocker) throw new Error(blocker);
@@ -463,18 +463,23 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     if (coerced) nextType = coerced;
   }
 
-  if (categoryId || contactId || merchantId) {
+  // A normal edit (including offline replay) must not change future imports.
+  if (input.learnMerchant === true) {
+    if (!categoryId || merchantId === null || nextType === "transfer" ||
+        effectiveCategory?.slug === "uncategorized" || effectiveCategory?.group?.kind === "inbox") {
+      throw new Error("Choose a non-transfer category and a merchant to set a default.");
+    }
     const { learnMerchantFromTxn } = await import(
       "@/lib/finance/api-v1-classify"
     );
     const learned = await learnMerchantFromTxn({
       memo: existing.memo,
-      categoryId: categoryId ?? undefined,
-      contactId: contactId ?? undefined,
-      merchantId: merchantId ?? undefined,
-      forceDefaults: false,
+      categoryId,
+      merchantId: merchantId ?? existing.merchantId,
+      forceDefaults: true,
     });
-    if (learned) merchantId = learned;
+    if (!learned) throw new Error("Choose a merchant to set a default category.");
+    merchantId = learned;
   }
 
   const updated = await prisma.transaction.update({
@@ -499,10 +504,10 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     select: { id: true, accountId: true, date: true, memo: true, categoryId: true },
   });
 
-  if (categoryId) {
+  if (input.learnMerchant === true && categoryId) {
     const { fingerprintMemo } = await import("@/lib/finance/merchant-categorize");
     const fp = fingerprintMemo(updated.memo);
-    await prisma.agentCategoryMemory.upsert({
+    if (fp && fp !== "unknown") await prisma.agentCategoryMemory.upsert({
       where: { fingerprint: fp },
       create: {
         fingerprint: fp,
@@ -520,9 +525,10 @@ export async function patchTransaction(id: string, input: PatchTransactionInput)
     });
   }
 
-  // Category / type / counterparty changes affect spend rollups.
+  // Bill links change paid totals even when the category stays the same.
   if (
     categoryId !== undefined ||
+    input.billId !== undefined ||
     Boolean(nextType) ||
     counterpartyAccountId !== undefined
   ) {
@@ -563,7 +569,7 @@ export async function buildUnclearedTransactionsPayload(accountId: string, curso
       take: 101,
       include: {
         account: { select: { currency: true } },
-        category: { select: { id: true, name: true, slug: true } },
+        category: { select: { id: true, name: true, slug: true, group: { select: { kind: true } } } },
         contact: { select: { id: true, name: true, kind: true } },
         merchant: { select: { id: true, name: true } },
         bill: { select: { id: true, name: true } },
@@ -609,7 +615,7 @@ export async function buildUnclearedTransactionsPayload(accountId: string, curso
         why: t.why ?? null,
         merchantKey: fingerprintMemo(t.memo),
         category: t.category
-          ? { id: t.category.id, name: t.category.name, slug: t.category.slug }
+          ? { id: t.category.id, name: t.category.name, slug: t.category.slug, groupKind: t.category.group?.kind }
           : null,
         contact: t.contact
           ? { id: t.contact.id, name: t.contact.name, kind: t.contact.kind }
@@ -646,7 +652,7 @@ export async function reconcileAccountTransactions(
     where: { id: { in: transactionIds }, accountId },
     select: {
       id: true, pending: true, categoryId: true, reconciledAt: true, plaidReviewReason: true,
-      category: { select: { slug: true } },
+      category: { select: { slug: true, group: { select: { kind: true } } } },
     },
   });
   const byId = new Map(owned.map(t => [t.id, t]));
@@ -659,7 +665,7 @@ export async function reconcileAccountTransactions(
     if (!t) reason = "Not in this account";
     else if (reconciled) {
       reason = t.reconciledAt ? "Already reviewed" : reviewBlocker({
-        ...t, categorySlug: t.category?.slug ?? null, uncategorizedId: null,
+        ...t, categorySlug: t.category?.slug ?? null, groupKind: t.category?.group?.kind, uncategorizedId: null,
       });
     }
     if (reason) {
@@ -964,7 +970,7 @@ export async function buildBillsPayload(includeInactive = false) {
       cadence: b.cadence,
       notes: b.notes,
       nextDate: b.nextDate?.toISOString() ?? null,
-      nextDateLabel: b.nextDate ? format(b.nextDate, "MMM d, yyyy") : null,
+      nextDateLabel: b.nextDate ? billDateLabel(b.nextDate) : null,
       isActive: b.isActive,
       category: {
         id: b.category.id,
@@ -989,12 +995,16 @@ export type CreateBillInput = {
 };
 
 export async function createBillRecord(input: CreateBillInput) {
+  validateBillFields(input);
   const name = input.name.trim();
   const categoryId = input.categoryId.trim();
   if (!name || !categoryId) throw new Error("name and categoryId are required");
 
-  const amount = Number(input.amount);
-  if (!Number.isFinite(amount)) throw new Error("amount is required");
+  const amount = input.amount;
+  if (!amount) throw new Error("amount is required");
+  if (!await prisma.category.count({ where: { id: categoryId, isArchived: false } })) {
+    throw new Error("Choose an active bill category.");
+  }
 
   const bill = await prisma.bill.create({
     data: {
@@ -1007,6 +1017,7 @@ export async function createBillRecord(input: CreateBillInput) {
     },
     select: { id: true },
   });
+  await revalidateFinanceSpendLazy(getUserId());
   return bill;
 }
 
@@ -1021,6 +1032,11 @@ export type PatchBillInput = {
 };
 
 export async function patchBillRecord(id: string, input: PatchBillInput) {
+  validateBillFields(input);
+  if (input.categoryId && !await prisma.category.count({ where: { id: input.categoryId.trim(), isArchived: false } })) {
+    throw new Error("Choose an active bill category.");
+  }
+  if (input.isActive !== undefined && typeof input.isActive !== "boolean") throw new Error("Invalid bill status.");
   const data: {
     name?: string;
     categoryId?: string;
@@ -1042,6 +1058,7 @@ export async function patchBillRecord(id: string, input: PatchBillInput) {
   if (input.isActive !== undefined) data.isActive = input.isActive;
 
   await prisma.bill.update({ where: { id }, data });
+  await revalidateFinanceSpendLazy(getUserId());
   return { id };
 }
 

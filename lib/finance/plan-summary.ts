@@ -1,4 +1,5 @@
 import { listPendingBillSuggestions } from "@/lib/finance/bill-suggestions";
+import { budgetChangeSchema, saveBudgetChange } from "@/lib/finance/budget";
 import { buildFuturePayload } from "@/lib/finance/future";
 import {
   computeMonthLifestyle,
@@ -29,11 +30,7 @@ export type PlanSummaryPayload = {
   upcomingNext30Days: Awaited<
     ReturnType<typeof buildFuturePayload>
   >["upcomingNext30Days"];
-  upcomingNext90Days: {
-    count: number;
-    total: number;
-    totalLabel: string;
-  };
+  upcomingNext90Days: Awaited<ReturnType<typeof buildFuturePayload>>["upcomingNext90Days"];
   envelopes: PlanEnvelopeRow[];
   envelopeTotals: {
     planned: number;
@@ -73,12 +70,15 @@ export async function buildPlanSummaryPayload(opts?: {
   const { start, end } = reportMonth(year, month);
   const scope = { entityId: opts?.entityId?.trim() || undefined, accountId: opts?.accountId?.trim() || undefined };
 
+  // The controls and forecast must reflect the very same detection pass.
+  const suggestions = listPendingBillSuggestions();
   const [future, lifestyle, goals, billSuggestions, recentLinked] =
     await Promise.all([
-      buildFuturePayload(),
-      computeMonthLifestyle(year, month, scope),
+      buildFuturePayload(suggestions),
+      // Targets have no account or entity dimension; never compare them to a subset.
+      computeMonthLifestyle(year, month),
       listMoneyGoals({ activeOnly: true }),
-      listPendingBillSuggestions(),
+      suggestions,
       prisma.transaction.findMany({
         where: {
           ...postedCashWhere,
@@ -175,30 +175,7 @@ export async function upsertBudgetLineCashPlan(input: {
   categoryId: string;
   cashPlan: number;
 }) {
-  reportMonth(input.year, input.month);
-  const cashPlan = input.cashPlan;
-  if (!Number.isFinite(cashPlan) || cashPlan < 0 || sumMoney([cashPlan]) !== cashPlan) {
-    throw new Error("Enter a non-negative cash plan in dollars and cents.");
-  }
-  const categoryId = input.categoryId.trim();
-  if (!categoryId) throw new Error("categoryId required");
-
-  const budget = await prisma.budget.upsert({
-    where: { year_month: { year: input.year, month: input.month } },
-    create: { year: input.year, month: input.month },
-    update: {},
-  });
-  await prisma.budgetLine.upsert({
-    where: {
-      budgetId_categoryId: { budgetId: budget.id, categoryId },
-    },
-    create: {
-      budgetId: budget.id,
-      categoryId,
-      cashPlan,
-      reviewed: true,
-    },
-    update: { cashPlan, reviewed: true },
-  });
-  return { budgetId: budget.id, categoryId, cashPlan };
+  const change = budgetChangeSchema.parse({ ...input, action: "set_target" });
+  const { budgetId } = await saveBudgetChange(change);
+  return { budgetId, categoryId: input.categoryId.trim(), cashPlan: input.cashPlan };
 }

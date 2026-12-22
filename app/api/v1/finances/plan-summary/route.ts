@@ -1,4 +1,5 @@
-import { runWeeklyBudgetReview } from "@/lib/finance/agent-coach";
+import { BudgetError } from "@/lib/finance/budget";
+import { ZodError } from "zod";
 import { currentYearMonth } from "@/lib/finance/money";
 import {
   buildPlanSummaryPayload,
@@ -44,45 +45,22 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const session = await requirePearlSession(request);
   if (!isPearlSession(session)) return session;
-  return withUserDb(session.user.id, async () => {
-    try {
-      const body = (await request.json()) as {
-        action?: string;
-        year?: number;
-        month?: number;
-        categoryId?: string;
-        cashPlan?: number;
-      };
-      const now = currentYearMonth();
-      const year = body.year ?? now.year;
-      const month = body.month ?? now.month;
-
-      if (body.action === "apply_median_budget") {
-        const review = await runWeeklyBudgetReview();
-        const payload = await buildPlanSummaryPayload({ year, month });
-        return Response.json({ ...payload, review });
-      }
-
-      if (body.action === "upsert_envelope") {
-        if (!body.categoryId || body.cashPlan == null) {
-          throw new Error("categoryId and cashPlan required");
-        }
-        await upsertBudgetLineCashPlan({
-          year,
-          month,
-          categoryId: body.categoryId,
-          cashPlan: body.cashPlan,
-        });
-        const payload = await buildPlanSummaryPayload({ year, month });
-        return Response.json(payload);
-      }
-
-      throw new Error("Unknown action");
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : "Update failed" },
-        { status: 400 },
-      );
+  const body = await request.json().catch(() => null);
+  // Older clients must not run a current-month automation for the displayed month.
+  if (body?.action !== "upsert_envelope") {
+    return Response.json({ error: "Review and select suggestions in Budget." }, { status: 400 });
+  }
+  const { year, month, categoryId, cashPlan } = body;
+  try {
+    return await withUserDb(session.user.id, async () => {
+      await upsertBudgetLineCashPlan({ year, month, categoryId, cashPlan });
+      return Response.json(await buildPlanSummaryPayload({ year, month }));
+    });
+  } catch (err) {
+    if (err instanceof BudgetError || err instanceof ZodError) {
+      return Response.json({ error: "Invalid month, category or target." }, { status: 400 });
     }
-  });
+    console.error("[plan-summary]", err);
+    return Response.json({ error: "Update failed." }, { status: 500 });
+  }
 }

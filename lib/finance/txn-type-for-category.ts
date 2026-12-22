@@ -14,7 +14,7 @@ export function txnTypeForCategoryMeta(opts: {
   if (slug === "transfers" || slug === "credit-card-payments") {
     return "transfer";
   }
-  if (groupSlug === "taxes" || slug.includes("tax")) {
+  if (groupSlug === "taxes") {
     return "tax_payment";
   }
   if (groupSlug === "income") return "income";

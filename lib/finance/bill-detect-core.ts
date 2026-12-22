@@ -6,18 +6,22 @@ const AMOUNT_BUCKET = 0.05; // ±5% within cluster
 
 export type DetectedBillCluster = {
   fingerprint: string;
+  merchant: string;
+  accountId: string;
   name: string;
   amount: number;
-  cadence: "weekly" | "monthly" | "semi_annual" | "annual";
+  cadence: "weekly" | "monthly" | "quarterly" | "semi_annual" | "annual";
+  regular: boolean;
   categoryId: string | null;
   sampleTxnIds: string[];
   hitCount: number;
   lastSeenAt: Date;
-  nextDate: Date | null;
+  nextDate: Date;
 };
 
 export type BillDetectTxn = {
   id: string;
+  accountId?: string;
   date: Date;
   amount: number;
   memo: string | null;
@@ -26,10 +30,10 @@ export type BillDetectTxn = {
 };
 
 function startOfDay(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
-function daysBetween(a: Date, b: Date) {
+export function daysBetween(a: Date, b: Date) {
   return Math.round(
     (startOfDay(a).getTime() - startOfDay(b).getTime()) /
       (1000 * 60 * 60 * 24),
@@ -70,12 +74,13 @@ function inferCadence(
   const med = median(gaps);
   if (med >= 5 && med <= 10) return "weekly";
   if (med >= 25 && med <= 40) return "monthly";
+  if (med >= 80 && med <= 100) return "quarterly";
   if (med >= 150 && med <= 220) return "semi_annual";
   if (med >= 300 && med <= 400) return "annual";
   return null;
 }
 
-function amountsCompatible(a: number, b: number) {
+export function amountsCompatible(a: number, b: number) {
   const x = Math.abs(a);
   const y = Math.abs(b);
   if (x < 0.01 || y < 0.01) return false;
@@ -94,19 +99,18 @@ export function detectBillClustersFromTxns(
   const byFp = new Map<string, BillDetectTxn[]>();
 
   for (const t of txns) {
-    if (t.billId) continue;
-    const paid = Math.abs(t.amount);
-    if (paid < 1) continue;
+    if (t.billId || !Number.isFinite(t.amount) || t.amount >= 0) continue;
     const fp = fingerprintMemo(t.memo);
-    if (!fp || fp.length < 2) continue;
-    const list = byFp.get(fp) ?? [];
+    if (fp === "unknown" || fp.length < 2) continue;
+    const key = JSON.stringify([fp, t.accountId ?? ""]);
+    const list = byFp.get(key) ?? [];
     list.push(t);
-    byFp.set(fp, list);
+    byFp.set(key, list);
   }
 
   const out: DetectedBillCluster[] = [];
 
-  for (const [fingerprint, rows] of byFp) {
+  for (const rows of byFp.values()) {
     const sortedByAmt = [...rows].sort(
       (a, b) => Math.abs(a.amount) - Math.abs(b.amount),
     );
@@ -150,16 +154,28 @@ export function detectBillClustersFromTxns(
       const amountKey = `*:${amount.toFixed(2)}:${cadence}`;
       if (existing.has(amountKey)) continue;
 
-      const lastSeenAt = dates[dates.length - 1]!;
+      const lastSeenAt = startOfDay(dates[dates.length - 1]!);
       const nextDate = advanceBillNextDate(lastSeenAt, cadence);
       const sample = group
         .slice()
         .sort((a, b) => b.date.getTime() - a.date.getTime())
         .slice(0, 5);
 
+      const merchant = fingerprintMemo(seed.memo);
+      const accountId = seed.accountId ?? "";
+      // A plausible median alone can hide missed cycles and one-off purchases.
+      const tolerance = cadence === "weekly" ? 1 : cadence === "monthly" ? 3 : 5;
+      const regular = sample.every((row, i) => {
+        const previous = sample[i + 1];
+        return Math.abs(-row.amount - amount) <= Math.max(0.01, amount * 0.03) &&
+          (!previous || Math.abs(daysBetween(row.date, advanceBillNextDate(previous.date, cadence))) <= tolerance);
+      });
       out.push({
-        fingerprint,
-        name: titleFromFingerprint(fingerprint, sample[0]?.memo ?? null),
+        fingerprint: JSON.stringify([merchant, accountId, cadence, Math.round(amount * 100)]),
+        merchant,
+        accountId,
+        regular,
+        name: titleFromFingerprint(merchant, sample[0]?.memo ?? null),
         amount,
         cadence,
         categoryId,

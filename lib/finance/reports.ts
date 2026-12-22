@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { getDb, getUserId, serial } from "./db";
 import { prisma } from "./prisma";
 import {
   formatReportMoney as formatMoney,
@@ -81,6 +83,12 @@ export function parseReportPeriod(sp: {
   return { kind: "month", year, month: Number(sp.month ?? now.getMonth() + 1) };
 }
 
+type IncomeGroup = {
+  categoryId: string | null;
+  type: string;
+  _sum: { amount: number | null };
+};
+
 /** Income statement (cash-basis P&L from categorized bank feed). */
 export async function incomeStatement(opts: {
   from: Date;
@@ -95,12 +103,16 @@ export async function incomeStatement(opts: {
     ...(opts.accountId ? { accountId: opts.accountId } : {}),
   };
 
-  const rows = await prisma.transaction.groupBy({
+  const rows: IncomeGroup[] = await prisma.transaction.groupBy({
     by: ["categoryId", "type"],
     where: whereBase,
     _sum: { amount: true },
   });
 
+  return summarizeIncome(rows, await incomeCategories(rows));
+}
+
+async function incomeCategories(rows: readonly Pick<IncomeGroup, "categoryId">[]) {
   const categoryIds = [
     ...new Set(rows.map((r) => r.categoryId).filter((id): id is string => Boolean(id))),
   ];
@@ -123,8 +135,13 @@ export async function incomeStatement(opts: {
       },
     },
   });
-  const catById = new Map(categories.map((c) => [c.id, c]));
+  return new Map(categories.map((c) => [c.id, c]));
+}
 
+function summarizeIncome(
+  rows: readonly IncomeGroup[],
+  catById: Awaited<ReturnType<typeof incomeCategories>>,
+) {
   type Line = {
     categoryId: string | null;
     name: string;
@@ -193,35 +210,51 @@ export async function incomeMonthsForYear(
   entityId?: string,
   accountId?: string,
 ) {
-  const cutoff = periodBounds({ kind: "ytd", year }).to;
-  const months = await Promise.all(
-    Array.from({ length: 12 }, async (_, i) => {
-      const month = i + 1;
-      const { start, end } = monthBounds(year, month);
-      const pnl = await incomeStatement({
-        from: start,
-        to: end < cutoff ? end : cutoff,
-        entityId,
-        accountId,
-      });
-      return {
-        month,
-        label: MONTH_SHORT[i]!,
-        totalIncome: pnl.totalIncome,
-        totalTaxes: pnl.totalTaxes,
-        operatingNet: pnl.operatingNet,
-        netAfterTax: pnl.netAfterTax,
-      };
-    }),
-  );
+  const { start } = monthBounds(year, 1);
+  const { to } = periodBounds({ kind: "ytd", year });
+  const policy = postedCashWhere;
+  // The Prisma facade groups by columns only. Bucket the UTC timestamps in
+  // Postgres and reuse the single-statement category and rounding rules below.
+  const { rows } = await serial(() => getDb().execute<{
+    month: number; categoryId: string | null; type: string; amount: string;
+  }>(sql`
+    select date_part('month', t.date)::int as month, t.category_id as "categoryId",
+      t.type, sum(t.amount) as amount
+    from finance.transactions t
+    where t.user_id = ${getUserId()}
+      and t.date >= ${start.toISOString()}::timestamp and t.date < ${to.toISOString()}::timestamp
+      ${entityId ? sql`and t.entity_id = ${entityId}` : sql``}
+      ${accountId ? sql`and t.account_id = ${accountId}` : sql``}
+      and t.pending = ${policy.pending}
+      and t.transfer_pair_id is null and t.counterparty_account_id is null
+      and t.type in ${policy.type.in}
+      and t.account_id in (
+        select id from finance.accounts where user_id = ${getUserId()} and currency = ${policy.account.currency}
+      )
+      and (t.category_id is null or t.category_id not in (
+        select id from finance.categories where user_id = ${getUserId()} and slug in ${policy.category.isNot.slug.in}
+      ))
+    group by 1, t.category_id, t.type
+  `));
+  const catById = await incomeCategories(rows);
+  const byMonth = MONTH_SHORT.map((): IncomeGroup[] => []);
+  for (const { month, categoryId, type, amount } of rows) {
+    byMonth[month - 1]!.push({ categoryId, type, _sum: { amount: Number(amount) } });
+  }
 
   let ytdIncome = 0;
   let ytdTaxes = 0;
-  return months.map((m) => {
+  return byMonth.map((groups, index) => {
+    const m = summarizeIncome(groups, catById);
     ytdIncome = sumMoney([ytdIncome, m.totalIncome]);
     ytdTaxes = sumMoney([ytdTaxes, m.totalTaxes]);
     return {
-      ...m,
+      month: index + 1,
+      label: MONTH_SHORT[index]!,
+      totalIncome: m.totalIncome,
+      totalTaxes: m.totalTaxes,
+      operatingNet: m.operatingNet,
+      netAfterTax: m.netAfterTax,
       ytdIncome,
       ytdTaxes,
       totalIncomeLabel: formatMoney(m.totalIncome),

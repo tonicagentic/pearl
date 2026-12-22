@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { getDb, getUserId, serial } from "./db";
 import { inboxWhere, postedRunningBalances, spendWhere } from "./report-policy";
 import { prisma, type ModelRow, type WhereInput } from "./prisma";
 import {
@@ -50,22 +52,40 @@ export type TransactionListItem = ModelRow<"transaction"> & {
   balanceAfter: number;
 };
 
-/** Chronological running balance per txn for one account (tip = statement balance). */
-async function computeAccountRunningBalances(
+/** Reverse the posted ledger from the statement balance, stopping at the page boundary. */
+async function pageBalances(
   accountId: string,
+  page: readonly { id: string }[],
 ): Promise<Map<string, number>> {
-  const [account, rows] = await Promise.all([
-    prisma.account.findUnique({
-      where: { id: accountId },
-      select: { balance: true, type: true },
-    }),
-    prisma.transaction.findMany({
-      where: { accountId },
-      select: { id: true, amount: true, pending: true },
-      orderBy: [{ date: "desc" }, { id: "desc" }],
-    }),
-  ]);
-  return account ? postedRunningBalances(account, rows) : new Map();
+  if (!page.length) return new Map();
+  const userId = getUserId();
+  const ledger = sql`user_id = ${userId} and account_id = ${accountId}`;
+  // Use the database's exact timestamps and id collation. Aggregate newer activity
+  // once; only the page's span needs ordering. Filter to visible ids *after* the
+  // window so hidden purchases, transfers, etc. still move the balance.
+  const { rows } = await serial(() => getDb().execute<{ id: string; balance: string }>(sql`
+    with newest as (
+      select date, id from finance.transactions where ${ledger} and id = ${page[0]!.id}
+    ), newer as (
+      select coalesce(sum(amount), 0) as posted
+      from finance.transactions
+      where ${ledger} and not pending and (date, id) > (select date, id from newest)
+    ), span as (
+      select id, sum(amount) filter (where not pending) over (
+        order by date desc, id desc rows between unbounded preceding and 1 preceding
+      ) as posted
+      from finance.transactions
+      where ${ledger} and (date, id) <= (select date, id from newest)
+        and (date, id) >= (
+          select date, id from finance.transactions where ${ledger} and id = ${page[page.length - 1]!.id}
+        )
+    )
+    select span.id, a.balance - (case when a.type in ('credit', 'loan') then -1 else 1 end)
+      * (newer.posted + coalesce(span.posted, 0)) as balance
+    from span cross join newer cross join finance.accounts a
+    where a.user_id = ${userId} and a.id = ${accountId} and span.id in ${page.map(r => r.id)}
+  `));
+  return new Map(rows.map(row => [row.id, Number(row.balance)]));
 }
 
 function decodeCursor(cursor?: string): { date: Date; id: string } | null {
@@ -110,6 +130,8 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
 
   if (cursor) {
     conditions.push({
+      // Give the date index a range bound even with the id tiebreaker below.
+      date: { lte: cursor.date },
       OR: [
         { date: { lt: cursor.date } },
         { date: cursor.date, id: { lt: cursor.id } },
@@ -149,7 +171,7 @@ export async function listTransactions(filters: TransactionListFilters = {}) {
       : null;
 
   const balanceAfterById = filters.accountId
-    ? await computeAccountRunningBalances(filters.accountId)
+    ? await pageBalances(filters.accountId, page)
     : null;
 
   const items: TransactionListItem[] = page.map((row) => ({

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
 import { founder } from "./fixtures/finance-founder.ts";
+import { buildBudgetSummary } from "../lib/finance/budget.ts";
+import { budgetTransactionsQuery } from "../lib/finance/budget-contract.ts";
 import { computeMonthLifestyle } from "../lib/finance/lifestyle.ts";
 import { incomeStatement } from "../lib/finance/reports.ts";
 import { planActuals } from "../lib/finance/plan-summary.ts";
@@ -18,6 +20,8 @@ import {
   validBillDate,
 } from "../lib/finance/report-policy.ts";
 import { advanceBillNextDate, runBillMatchPass } from "../lib/finance/bill-match.ts";
+import { txnTypeForCategoryMeta } from "../lib/finance/txn-type-for-category.ts";
+import { isSettledForAutoClear } from "../lib/finance/reconcile-clear.ts";
 
 const group = { id: "food", slug: "food", name: "Food", kind: "lifestyle" };
 const cafe = { id: "cafe", name: "Cafe", slug: "cafe", group, isArchived: true };
@@ -59,7 +63,9 @@ function matches(value: any, where: any): boolean {
       case "AND": return arg.every((w: unknown) => matches(value, w));
       case "NOT": case "isNot": case "not": return !matches(value, arg);
       case "in": return arg.includes(value);
+      case "notIn": return !arg.includes(value);
       case "gte": return value >= arg;
+      case "lte": return value <= arg;
       case "lt": return value < arg;
       default: return matches(value?.[key], arg);
     }
@@ -91,6 +97,26 @@ function stubLedger(t: TestContext, rows = ledger) {
     ].map((bill) => ({ ...bill, name: bill.id, category: cafe, categoryId: cafe.id })));
 }
 
+test("Budget matches Spend and the exact all-account category register", async (t) => {
+  stubLedger(t);
+  const spend = await computeMonthSpendSummary(2026, 1);
+  const budget = await buildBudgetSummary({ year: 2026, month: 1 });
+  assert.equal(budget.planned, 20);
+  assert.equal(budget.actual, spend.totalSpent);
+  assert.equal(budget.remaining, 9);
+  assert.equal(budget.inboxSpent, spend.inboxSpent);
+  assert.equal(budget.rows[0].archived, true);
+  const query = new URLSearchParams(budgetTransactionsQuery(budget, { categoryId: cafe.id }));
+  assert.deepEqual(Object.fromEntries(query), {
+    from: "2026-01-01", to: "2026-02-01", year: "2026", month: "1", categoryId: cafe.id, spendOnly: "1",
+  });
+  const drilldown = await listTransactions({
+    from: new Date(query.get("from")!), to: new Date(query.get("to")!),
+    categoryId: query.get("categoryId")!, spendOnly: query.get("spendOnly") === "1",
+  });
+  assert.equal(sumMoney(drilldown.items.map(r => -r.amount)), budget.rows[0].actual);
+});
+
 test("posted January totals agree across Spend, Income, Plan, bills and a paginated drilldown", async (t) => {
   stubLedger(t);
   const { start: from, end: to } = reportMonth(2026, 1);
@@ -113,7 +139,9 @@ test("posted January totals agree across Spend, Income, Plan, bills and a pagina
     lifestyle.lifestyleCost, plan.envelopeTotals.actual, spend.groups[0].amount]) {
     assert.equal(actual, 11);
   }
-  const filters = { from, to, accountId: "card", categoryId: cafe.id, spendOnly: true, limit: 2 };
+  // This mock covers category pagination. Account-scoped windows run against
+  // real Postgres in finance-query-parity.test.ts.
+  const filters = { from, to, categoryId: cafe.id, spendOnly: true, limit: 2 };
   const page = await listTransactions(filters);
   const next = await listTransactions({ ...filters, cursor: page.nextCursor! });
   assert.deepEqual([...page.items, ...next.items].map((r) => r.amount), [5, -8, -8]);
@@ -138,6 +166,10 @@ test("refund-only categories remain negative; Inbox expense excludes deposits", 
   assert.equal(spend.totalSpentLabel, "-$1.12");
   assert.equal(spend.billsMonthPaid, -1.12);
   assert.equal(spend.inboxSpent, 8);
+  const budget = await buildBudgetSummary({ year: 2026, month: 1 });
+  assert.equal(budget.actual, -1.12);
+  assert.equal(budget.remaining, 21.12);
+  assert.equal(budget.inboxSpent, 8);
   assert.equal(lifestyle.incomeCash, 100);
   assert.equal(planActuals(lifestyle, []).envelopeTotals.actual, -1.12);
   const inbox = await listTransactions({ spendOnly: true, inboxOnly: true });
@@ -149,6 +181,14 @@ test("posted balances walk back from credit owed; pending holds have no effect",
   assert.deepEqual([...postedRunningBalances(card, rows).values()], [61, 61, 66, 58, 50]);
   assert.deepEqual([...postedRunningBalances({ type: "bank", balance: 89 }, rows).values()],
     [89, 89, 84, 92, 100]);
+});
+
+test("taxable investments and taxi fares are not tax payments; settlement uses UTC calendar days", () => {
+  assert.equal(txnTypeForCategoryMeta({ categorySlug: "taxable-brokerage", groupSlug: "savings-investments", groupKind: "cash_only" }), null);
+  assert.equal(txnTypeForCategoryMeta({ categorySlug: "taxi", groupSlug: "travel", groupKind: "lifestyle" }), "expense");
+  assert.equal(txnTypeForCategoryMeta({ categorySlug: "federal-estimates", groupSlug: "taxes", groupKind: "cash_only" }), "tax_payment");
+  assert.equal(isSettledForAutoClear(new Date("2026-03-08T23:00Z"), new Date("2026-03-10T00:00Z")), true);
+  assert.equal(isSettledForAutoClear(new Date("2026-03-09T00:00Z"), new Date("2026-03-10T23:59Z")), false);
 });
 
 test("both windows count the full set before slicing; undated is never due", () => {

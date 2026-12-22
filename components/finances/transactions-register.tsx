@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { isTransferCategory, patchRegisterRows, stillInRegister } from "@/lib/finance/transaction-edit";
+import { formatPlaidFreshnessLabel } from "@/lib/finance/plaid-freshness";
 import { ChevronLeftIcon, ChevronRightIcon, Loader2Icon } from "@/components/ui/icons";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +19,8 @@ import {
   fetchMerchants,
   fetchTransactions,
   patchTransaction,
+  refreshRegister,
+  RegisterConflict,
   reviewBlockReason,
   type ArchivedAccount,
   type FilterOptions,
@@ -88,6 +93,7 @@ export function TransactionsRegister({
   readonly refreshKey?: number;
   readonly onFiltersChange?: (next: TransactionFilters) => void;
 } = {}) {
+  const router = useRouter();
   const [items, setItems] = useState<RegisterTransaction[]>([]);
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(
     null,
@@ -100,6 +106,15 @@ export function TransactionsRegister({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const requestVersion = useRef(0);
+  const loaded = useRef({ key: "", count: 0 });
+  const [revision, setRevision] = useState(0);
+  const [offline, setOffline] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [bankNotice, setBankNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [learnMerchant, setLearnMerchant] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RegisterTransaction | null>(null);
@@ -143,6 +158,17 @@ export function TransactionsRegister({
       filters.to,
   );
   const showAccountPicker = !accountId && !isDrilldown;
+
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
 
   useEffect(() => {
     setLocalFilters({});
@@ -309,33 +335,44 @@ export function TransactionsRegister({
     return () => {
       cancelled = true;
     };
-  }, [showAccountPicker, accountId, refreshKey]);
+  }, [showAccountPicker, accountId, refreshKey, revision]);
 
   useEffect(() => {
     requestVersion.current++;
     setLoadingMore(false);
-    setNextCursor(null);
-    setHasMore(false);
-    setItems([]);
-    if (showAccountPicker) {
+    const keepRows = loaded.current.key === queryKey && loaded.current.count > 0;
+    if (!keepRows) {
+      loaded.current = { key: queryKey, count: 0 };
+      setNextCursor(null);
+      setHasMore(false);
+      setItems([]);
+    }
+    if (showAccountPicker || offline) {
       setLoading(false);
+      setRefreshing(false);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
-      setLoading(true);
+      setLoading(!keepRows);
+      setRefreshing(true);
       setError(null);
       try {
-        const payload = await fetchTransactions(buildParams(), {
-          includeMeta: true,
-        });
-        if (cancelled) return;
+        const payload = await refreshRegister(buildParams(), Math.max(50, loaded.current.count), signal);
+        if (signal.aborted) return;
+        loaded.current.count = payload.items.length;
+        setStale(false);
+        setBankNotice(payload.freshness?.staleItemCount
+          ? formatPlaidFreshnessLabel(payload.freshness, { formatDistance: date => date.toLocaleDateString() })
+          : null);
         setItems(payload.items);
         if (payload.filterOptions) setFilterOptions(payload.filterOptions);
         setNextCursor(payload.nextCursor);
         setHasMore(Boolean(payload.hasMore));
       } catch (err) {
-        if (!cancelled) {
+        if (!signal.aborted) {
+          setStale(true);
           setError(
             err instanceof Error
               ? err.message
@@ -343,15 +380,18 @@ export function TransactionsRegister({
           );
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [buildParams, queryKey, showAccountPicker, refreshKey]);
+    return () => controller.abort();
+  }, [buildParams, queryKey, showAccountPicker, refreshKey, revision, offline]);
 
   useEffect(() => {
+    setLearnMerchant(false);
+    setConflict(false);
     if (!detail) return;
     setDetailCategoryId(detail.category?.id ?? "");
     setDetailMerchantId(detail.merchant?.id ?? "");
@@ -407,6 +447,7 @@ export function TransactionsRegister({
         includeMeta: false,
       });
       if (version !== requestVersion.current) return;
+      loaded.current.count += payload.items.length;
       setItems((prev) => [...prev, ...payload.items]);
       setNextCursor(payload.nextCursor);
       setHasMore(Boolean(payload.hasMore));
@@ -419,37 +460,50 @@ export function TransactionsRegister({
     }
   };
 
-  const applyLocalPatch = (item: RegisterTransaction) => {
-    // Classification edits do not change the register's currency-aware amounts.
-    const merge = (row: RegisterTransaction) => row.id === item.id
-      ? { ...row, ...item, amountLabel: row.amountLabel }
-      : row;
-    setItems((prev) => prev.map(merge));
-    setDetail((prev) => prev ? merge(prev) : null);
-  };
+  const selectedCategory = filterOptions?.categories.find(c => c.id === detailCategoryId);
+  const canLearn = Boolean(detail && selectedCategory && detailCategoryId !== detail.category?.id &&
+    selectedCategory.slug !== "uncategorized" && !isTransferCategory(selectedCategory.slug) &&
+    !detailCounterpartyId && (detailMerchantId || (!detail.merchant && detail.memo?.trim())));
+  const saveBlocked = offline || stale || conflict || busyId !== null || !detail?.revision;
 
-  const onSaveDetail = async () => {
-    if (!detail) return;
-    setBusyId(detail.id);
+  const saveEdit = async (row: RegisterTransaction, changes: Parameters<typeof patchTransaction>[1]) => {
+    if (saveBlocked) return;
+    setBusyId(row.id);
     setError(null);
+    setNotice("");
     try {
-      const changes: Parameters<typeof patchTransaction>[1] = {};
-      if (detailCategoryId !== (detail.category?.id ?? "")) changes.categoryId = detailCategoryId || null;
-      if (detailMerchantId !== (detail.merchant?.id ?? "")) changes.merchantId = detailMerchantId || null;
-      if (detailBillId !== (detail.billId ?? detail.bill?.id ?? "")) changes.billId = detailBillId || null;
-      if (detailWhy.trim() !== (detail.why ?? "").trim()) changes.why = detailWhy.trim() || null;
-      if (detailCounterpartyId !== (detail.counterpartyAccount?.id ?? "")) {
-        changes.counterpartyAccountId = detailCounterpartyId || null;
+      const { item } = await patchTransaction(row.id, { ...changes, expectedRevision: row.revision });
+      const updated = { ...row, ...item, amountLabel: row.amountLabel };
+      const params = buildParams();
+      if (loaded.current.key === queryKey) {
+        setItems(prev => patchRegisterRows(prev, updated, params));
+        setNotice(!stillInRegister(updated, params) ? "Saved. This transaction no longer matches these filters."
+          : changes.learnMerchant ? "Saved and updated the merchant default." : "Saved.");
       }
-      const { item } = await patchTransaction(detail.id, changes);
-      applyLocalPatch(item);
+      setDetail(prev => prev?.id === row.id ? updated : prev);
+      if (changes.learnMerchant) setMerchantsLoaded(false);
+      setRevision(value => value + 1);
+      router.refresh();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not update classification.",
-      );
+      if (err instanceof RegisterConflict) setConflict(true);
+      setError(err instanceof Error ? err.message : "Could not update this transaction.");
     } finally {
       setBusyId(null);
     }
+  };
+
+  const onSaveDetail = async () => {
+    if (!detail || !detailDirty) return;
+    const changes: Parameters<typeof patchTransaction>[1] = {};
+    if (detailCategoryId !== (detail.category?.id ?? "")) changes.categoryId = detailCategoryId || null;
+    if (detailMerchantId !== (detail.merchant?.id ?? "")) changes.merchantId = detailMerchantId || null;
+    if (detailBillId !== (detail.billId ?? detail.bill?.id ?? "")) changes.billId = detailBillId || null;
+    if (detailWhy.trim() !== (detail.why ?? "").trim()) changes.why = detailWhy.trim() || null;
+    if (detailCounterpartyId !== (detail.counterpartyAccount?.id ?? "")) {
+      changes.counterpartyAccountId = detailCounterpartyId || null;
+    }
+    if (canLearn && learnMerchant) changes.learnMerchant = true;
+    await saveEdit(detail, changes);
   };
 
   const detailDirty =
@@ -460,21 +514,15 @@ export function TransactionsRegister({
       detailWhy.trim() !== (detail.why ?? "").trim() ||
       detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
 
-  const onReviewToggle = async (row: RegisterTransaction) => {
-    const review = row.status !== "cleared";
-    if (detailDirty || (review && reviewBlockReason(row))) return;
-    setBusyId(row.id);
-    setError(null);
-    try {
-      const { item } = await patchTransaction(row.id, { reconcile: review });
-      applyLocalPatch(item);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not update review status.",
-      );
-    } finally {
-      setBusyId(null);
-    }
+  const reviewReason = offline ? "Reconnect to edit or review this transaction."
+    : stale || conflict || !detail?.revision ? "Reload the register before editing or reviewing."
+    : detailDirty ? "Save changes before reviewing."
+    : detail.status !== "cleared" ? reviewBlockReason(detail) : null;
+  const reload = () => {
+    setDetail(null);
+    setNotice("");
+    setRevision(value => value + 1);
+    router.refresh();
   };
 
   if (showAccountPicker) {
@@ -526,7 +574,7 @@ export function TransactionsRegister({
                         {account.balanceLabel}
                       </div>
  <div className="text-[10px] text-muted-foreground">
-                        Bal
+                        {account.balanceWarning ?? "Balance"}
                       </div>
                     </div>
                   </div>
@@ -573,7 +621,8 @@ export function TransactionsRegister({
           </h1>
  <p className="text-sm text-muted-foreground">
             {archivedAccount ? "Archived · history only" : selectedAccount
-              ? `${selectedAccount.balanceLabel} · ${selectedAccount.institutionName ?? selectedAccount.sourceLabel}`
+              ? [selectedAccount.balanceLabel, selectedAccount.institutionName ?? selectedAccount.sourceLabel,
+                  selectedAccount.balanceWarning].filter(Boolean).join(" · ")
               : "Search and filter this register."}
           </p>
           {spendOnly ? (
@@ -659,13 +708,20 @@ export function TransactionsRegister({
           {error}
         </p>
       ) : null}
+      {bankNotice && !offline && !loading && <p className="text-xs text-muted-foreground">{bankNotice}</p>}
+      {offline || stale ? (
+        <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          {offline ? "Offline. Reconnect for current transactions." : "The register may be out of date."}
+          {!offline && <Button variant="outline" size="sm" disabled={refreshing} onClick={reload}>Retry</Button>}
+        </div>
+      ) : null}
 
       {loading ? (
  <div className="flex items-center gap-2 text-sm text-muted-foreground">
  <Loader2Icon className="size-3.5 animate-spin" aria-hidden />
           Loading transactions…
         </div>
-      ) : items.length === 0 && !error ? (
+      ) : items.length === 0 && !error && !offline && !stale ? (
  <p className="text-sm text-muted-foreground">No transactions match.</p>
       ) : (
  <div className="flex flex-col gap-4">
@@ -680,7 +736,7 @@ export function TransactionsRegister({
                     <button
                       type="button"
  className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-muted/30"
-                      onClick={() => setDetail(row)}
+                      onClick={() => { setNotice(""); setDetail(row); }}
                     >
  <div className="min-w-0 flex-1">
  <div className="truncate text-sm font-medium">
@@ -738,7 +794,7 @@ export function TransactionsRegister({
       {hasMore ? (
         <Button
           variant="outline"
-          disabled={loadingMore}
+          disabled={loadingMore || refreshing || offline || stale || busyId !== null}
           onClick={() => void loadMore()}
         >
           {loadingMore ? "Loading…" : "Load more"}
@@ -748,7 +804,10 @@ export function TransactionsRegister({
       <Sheet
         open={detail !== null}
         onOpenChange={(open) => {
-          if (!open) setDetail(null);
+          if (!open && !busyId) {
+            if (conflict) reload();
+            else setDetail(null);
+          }
         }}
       >
  <SheetContent side="right" className="sm:max-w-md">
@@ -766,7 +825,7 @@ export function TransactionsRegister({
                   {detail.account?.name ? ` · ${detail.account.name}` : ""}
                 </SheetDescription>
               </SheetHeader>
- <div className="flex flex-1 flex-col gap-4 px-4">
+ <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4">
                 <div>
  <div className="text-xs text-muted-foreground">Amount</div>
                   <div
@@ -792,7 +851,7 @@ export function TransactionsRegister({
  className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailMerchantId}
                     disabled={busyId === detail.id}
-                    onChange={(e) => setDetailMerchantId(e.target.value)}
+                    onChange={(e) => { setLearnMerchant(false); setDetailMerchantId(e.target.value); }}
                   >
                     <option value="">No merchant</option>
                     {merchants.map((m) => (
@@ -803,12 +862,19 @@ export function TransactionsRegister({
                   </select>
                 </label>
  <label className="flex flex-col gap-1.5">
- <span className="text-xs text-muted-foreground">What</span>
+ <span className="text-xs text-muted-foreground">Category</span>
                   <select
  className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailCategoryId}
                     disabled={busyId === detail.id}
-                    onChange={(e) => setDetailCategoryId(e.target.value)}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setDetailCategoryId(id);
+                      setLearnMerchant(false);
+                      if (!isTransferCategory(filterOptions?.categories.find(c => c.id === id)?.slug)) {
+                        setDetailCounterpartyId("");
+                      }
+                    }}
                   >
                     <option value="">Uncategorized</option>
                     {categoriesByGroup.map(([groupName, cats]) => (
@@ -822,6 +888,13 @@ export function TransactionsRegister({
                     ))}
                   </select>
                 </label>
+                {canLearn && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" checked={learnMerchant} className="mt-1"
+                      disabled={saveBlocked} onChange={e => setLearnMerchant(e.target.checked)} />
+                    <span>Also set this as the default for future purchases from {merchants.find(m => m.id === detailMerchantId)?.name ?? detail.memo}.</span>
+                  </label>
+                )}
  <label className="flex flex-col gap-1.5">
  <span className="text-xs text-muted-foreground">Bill</span>
                   <select
@@ -846,7 +919,14 @@ export function TransactionsRegister({
  className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={detailCounterpartyId}
                     disabled={busyId === detail.id}
-                    onChange={(e) => setDetailCounterpartyId(e.target.value)}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setDetailCounterpartyId(id);
+                      setLearnMerchant(false);
+                      const target = filterOptions?.accounts.find(a => a.id === id);
+                      const slug = target?.type === "credit" ? "credit-card-payments" : "transfers";
+                      setDetailCategoryId(id ? filterOptions?.categories.find(c => c.slug === slug)?.id ?? "" : "");
+                    }}
                   >
                     <option value="">Not a transfer</option>
                     {(filterOptions?.accounts ?? [])
@@ -879,25 +959,27 @@ export function TransactionsRegister({
               </div>
               <SheetFooter>
                 {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+                {notice && !detailDirty && <p role="status" className="text-sm">{notice}</p>}
+                {!offline && (conflict || stale || !detail.revision) && (
+                  <Button variant="outline" onClick={reload}>Discard draft and reload</Button>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  {detailDirty ? "Save changes before reviewing." :
-                    reviewBlockReason(detail) ?? "Review does not verify a bank statement."}
+                  {reviewReason ?? "Review does not verify a bank statement."}
                 </p>
                 <Button
                   variant={
                     detail.status === "cleared" ? "secondary" : "outline"
                   }
-                  disabled={busyId === detail.id || detailDirty ||
-                    (detail.status !== "cleared" && Boolean(reviewBlockReason(detail)))}
-                  onClick={() => void onReviewToggle(detail)}
+                  disabled={saveBlocked || Boolean(reviewReason)}
+                  onClick={() => void saveEdit(detail, { reconcile: detail.status !== "cleared" })}
                 >
                   {detail.status === "cleared" ? "Undo review" : "Mark reviewed"}
                 </Button>
                 <Button
-                  disabled={busyId === detail.id || !detailDirty}
+                  disabled={saveBlocked || !detailDirty}
                   onClick={() => void onSaveDetail()}
                 >
-                  {busyId === detail.id ? "Saving…" : "Save"}
+                  {busyId === detail.id ? "Saving…" : canLearn && learnMerchant ? "Save and update default" : "Save transaction"}
                 </Button>
               </SheetFooter>
             </>

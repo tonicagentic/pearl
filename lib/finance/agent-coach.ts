@@ -9,8 +9,9 @@ import {
 } from "@/lib/finance/classification-review";
 import { prisma } from "@/lib/finance/prisma";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
+import { budgetMedians, setAutomaticTarget } from "@/lib/finance/budget";
 import { currentYearMonth } from "@/lib/finance/money";
-import { formatReportMoney, reportMonth, spendWhere } from "@/lib/finance/report-policy";
+import { formatReportMoney } from "@/lib/finance/report-policy";
 import { money, moneyOf, moneyFields, toolPayload } from "@/lib/finance/agent-money";
 import type { Money } from "@/lib/finance/agent-money";
 import {
@@ -43,23 +44,6 @@ export function redactMemoForAgent(memo: string | null | undefined): string {
     .trim()
     .slice(0, 24);
   return alnum ? `${fp} · ${alnum}` : fp;
-}
-
-function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1]! + sorted[mid]!) / 2
-    : sorted[mid]!;
-}
-
-function variance(values: number[]): number {
-  if (values.length < 2) return 0;
-  const mean = values.reduce((s, v) => s + v, 0) / values.length;
-  return (
-    values.reduce((s, v) => s + (v - mean) ** 2, 0) / (values.length - 1)
-  );
 }
 
 export async function createInsight(input: {
@@ -121,6 +105,8 @@ export async function undoBudgetApply(insightId: string) {
     categoryId?: string;
     previousCashPlan?: number;
     previousCashPlanCents?: number;
+    cashPlan?: number;
+    cashPlanCents?: number;
   };
   const previous =
     payload.previousCashPlanCents != null
@@ -137,28 +123,16 @@ export async function undoBudgetApply(insightId: string) {
     return { ok: false as const, error: "Missing previous plan in insight" };
   }
 
-  const budget = await prisma.budget.upsert({
-    where: {
-      year_month: { year: payload.year, month: payload.month },
-    },
-    create: { year: payload.year, month: payload.month },
-    update: {},
+  const applied = payload.cashPlanCents != null ? payload.cashPlanCents / 100 : payload.cashPlan;
+  const budget = await prisma.budget.findUnique({
+    where: { year_month: { year: payload.year, month: payload.month } },
   });
-  await prisma.budgetLine.upsert({
-    where: {
-      budgetId_categoryId: {
-        budgetId: budget.id,
-        categoryId: payload.categoryId,
-      },
-    },
-    create: {
-      budgetId: budget.id,
-      categoryId: payload.categoryId,
-      cashPlan: previous,
-      reviewed: false,
-    },
-    update: { cashPlan: previous },
+  if (!budget || applied == null) return { ok: false as const, error: "Nothing to undo" };
+  const restored = await prisma.budgetLine.updateMany({
+    where: { budgetId: budget.id, categoryId: payload.categoryId, reviewed: false, cashPlan: applied },
+    data: { cashPlan: previous },
   });
+  if (!restored.count) return { ok: false as const, error: "Budget target has changed" };
   await prisma.agentInsight.update({
     where: { id: insightId },
     data: { status: "dismissed" },
@@ -720,7 +694,7 @@ export async function upsertBudgetPlanWithConfidence(input: {
   runId?: string;
 }) {
   const cat = await prisma.category.findUnique({
-    where: { id: input.categoryId },
+    where: { id: input.categoryId, isArchived: false },
     select: { id: true, name: true },
   });
   if (!cat) return { ok: false as const, error: "Unknown category" };
@@ -741,32 +715,13 @@ export async function upsertBudgetPlanWithConfidence(input: {
     },
   });
   const previousCashPlan = money(existing?.cashPlan ?? 0);
-  const apply = input.confidence >= CONFIDENCE_AUTO;
-
-  let persistedCashPlan = previousCashPlan;
-  if (apply) {
-    const line = await prisma.budgetLine.upsert({
-      where: {
-        budgetId_categoryId: {
-          budgetId: budget.id,
-          categoryId: input.categoryId,
-        },
-      },
-      create: {
-        budgetId: budget.id,
-        categoryId: input.categoryId,
-        cashPlan,
-        reviewed: true,
-      },
-      update: { cashPlan, reviewed: true },
-    });
-    persistedCashPlan = money(line.cashPlan);
-  }
+  const apply = !existing?.reviewed && input.confidence >= CONFIDENCE_AUTO &&
+    await setAutomaticTarget(budget.id, input.categoryId, cashPlan);
 
   const insight = await createInsight({
     kind: "budget_gap",
     title: apply
-      ? `Updated ${cat.name} plan to $${Math.round(persistedCashPlan)}`
+      ? `Updated ${cat.name} plan to $${Math.round(cashPlan)}`
       : `Suggested ${cat.name} plan $${Math.round(cashPlan)}`,
     body: input.reason,
     categoryId: cat.id,
@@ -790,7 +745,7 @@ export async function upsertBudgetPlanWithConfidence(input: {
     applied: apply,
     insightId: insight.id,
     previousCashPlan: moneyOf(previousCashPlan),
-    cashPlan: moneyOf(apply ? persistedCashPlan : cashPlan),
+    cashPlan: moneyOf(cashPlan),
   });
 }
 
@@ -1173,50 +1128,24 @@ export async function runDailyCategorizePass(
 /** 3-month median spend → cashPlan for lifestyle categories with low variance. */
 export async function runWeeklyBudgetReview(runId?: string) {
   const { year, month } = currentYearMonth();
-  const months: { year: number; month: number }[] = [];
-  for (let i = 1; i <= 3; i++) {
-    const d = new Date(year, month - 1 - i, 1);
-    months.push({ year: d.getFullYear(), month: d.getMonth() + 1 });
-  }
-
-  const monthlyByCat = new Map<string, number[]>();
-
-  for (const m of months) {
-    const { start, end } = reportMonth(m.year, m.month);
-    const totals = await prisma.transaction.groupBy({
-      by: ["categoryId"],
-      where: { ...spendWhere(), date: { gte: start, lt: end } },
-      _sum: { amount: true },
-    });
-    for (const { categoryId, _sum } of totals) {
-      if (!categoryId) continue;
-      const list = monthlyByCat.get(categoryId) ?? [];
-      list.push(-Number(_sum.amount ?? 0));
-      monthlyByCat.set(categoryId, list);
-    }
-  }
-
+  const { months, byCategory } = await budgetMedians({ year, month });
   const lifestyle = await computeMonthLifestyle(year, month);
 
   let applied = 0;
   let proposed = 0;
   const details: string[] = [];
 
-  for (const { categoryId, categoryName: name, cashPlan } of lifestyle.rows) {
-    const amounts = monthlyByCat.get(categoryId);
-    if (!amounts || amounts.length < 3) continue;
-    const med = median(amounts);
-    if (med <= 0) continue;
-    const cv = Math.sqrt(variance(amounts)) / med;
-    const confidence =
-      cv <= 0.25 ? 0.92 : cv <= 0.4 ? 0.8 : 0.65;
+  for (const { categoryId, categoryName: name, cashPlan, reviewed } of lifestyle.rows) {
+    const history = byCategory.get(categoryId);
+    if (!history || reviewed) continue;
+    const { amounts, median: med, confidence } = history;
     const rounded = money(Math.round(med));
     const current = money(cashPlan);
     if (Math.abs(current - rounded) < 5) continue;
 
     const reason = `3-month median spend ${formatReportMoney(med)} (months: ${amounts
       .map((a) => formatReportMoney(a))
-      .join(", ")}). Coefficient of variation ${cv.toFixed(2)}.`;
+      .join(", ")}).`;
 
     const result = await upsertBudgetPlanWithConfidence({
       categoryId,

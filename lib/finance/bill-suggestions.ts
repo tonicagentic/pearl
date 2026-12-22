@@ -1,108 +1,97 @@
-import { format } from "date-fns";
-
-import { parseSampleIds } from "@/lib/finance/bill-detect-core";
+import { createHash } from "node:crypto";
+import { scanBillSeries } from "./bill-detect";
+import { billDateLabel } from "./bill-match-dates";
+import { validatePredictionEdit, type BillSuggestionAction, type BillSuggestionPayload } from "./bill-input";
 import { getDb } from "@/lib/finance/db";
 import { billPaymentWhere, formatReportMoney as formatMoney } from "@/lib/finance/report-policy";
 import { prisma } from "@/lib/finance/prisma";
 
-export type BillSuggestionPayload = {
-  id: string;
-  fingerprint: string;
-  name: string;
-  amount: number;
-  amountLabel: string;
-  cadence: string;
-  categoryId: string | null;
-  categoryName: string | null;
-  hitCount: number;
-  sampleTxnIds: string[];
-  lastSeenAt: string | null;
-  lastSeenLabel: string | null;
-  nextDate: string | null;
-  nextDateLabel: string | null;
-  status: string;
-};
+export type { BillSuggestionPayload } from "./bill-input";
 
-function toPayload(row: {
-  id: string;
-  fingerprint: string;
-  name: string;
-  amount: number;
-  cadence: string;
-  categoryId: string | null;
-  hitCount: number;
-  sampleTxnIds: string;
-  lastSeenAt: Date | null;
-  nextDate: Date | null;
-  status: string;
-  category?: { name: string } | null;
-}): BillSuggestionPayload {
-  const sampleTxnIds = parseSampleIds(row.sampleTxnIds);
-  return {
-    id: row.id,
-    fingerprint: row.fingerprint,
-    name: row.name,
-    amount: row.amount,
-    amountLabel: formatMoney(row.amount),
-    cadence: row.cadence,
-    categoryId: row.categoryId,
-    categoryName: row.category?.name ?? null,
-    hitCount: row.hitCount,
-    sampleTxnIds,
-    lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
-    lastSeenLabel: row.lastSeenAt
-      ? format(row.lastSeenAt, "MMM d, yyyy")
-      : null,
-    nextDate: row.nextDate?.toISOString() ?? null,
-    nextDateLabel: row.nextDate ? format(row.nextDate, "MMM d, yyyy") : null,
-    status: row.status,
-  };
+type Candidate = Awaited<ReturnType<typeof scanBillSeries>>["series"][number];
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const candidateId = (s: Candidate) => `forecast-${digest(s.fingerprint)}`;
+const revision = (s: Candidate) => digest([s.evidence, s.forecast]);
+
+/** Reading Plan is side-effect free, including before the first scheduled scan. */
+export async function listPendingBillSuggestions(): Promise<BillSuggestionPayload[]> {
+  const { series } = await scanBillSeries();
+  if (!series.length) return [];
+  const categories = await prisma.category.findMany({
+    where: { id: { in: series.flatMap((s) => s.forecast.categoryId ? [s.forecast.categoryId] : []) } },
+    select: { id: true, name: true },
+  });
+  const names = new Map(categories.map((c) => [c.id, c.name]));
+  return series.map((s) => {
+    const { row, forecast, evidence, samples } = s;
+    return {
+      ...forecast,
+      id: row?.id ?? candidateId(s),
+      revision: revision(s),
+      fingerprint: s.fingerprint,
+      name: evidence.name,
+      amountLabel: formatMoney(forecast.amount),
+      categoryName: names.get(forecast.categoryId ?? "") ?? null,
+      hitCount: evidence.hitCount,
+      sampleTxnIds: samples.map((t) => t.id),
+      samples: samples.map((t) => ({ id: t.id, dateLabel: billDateLabel(t.date), amountLabel: formatMoney(-t.amount) })),
+      lastSeenAt: evidence.lastSeenAt.toISOString(),
+      lastSeenLabel: billDateLabel(evidence.lastSeenAt),
+      nextDate: forecast.nextDate.toISOString(),
+      nextDateLabel: billDateLabel(forecast.nextDate),
+      status: "pending",
+    };
+  });
 }
 
-export async function listPendingBillSuggestions() {
-  const rows = await prisma.billSuggestion.findMany({
-    where: { status: "pending" },
-    include: { category: true },
-    orderBy: [{ hitCount: "desc" }, { lastSeenAt: "desc" }],
-  });
-  const suggestions = rows.map(toPayload);
-  const ids = suggestions.flatMap((s) => s.sampleTxnIds);
-  if (!ids.length) return [];
-  const eligible = await prisma.transaction.findMany({
-    where: { ...billPaymentWhere, billId: null, id: { in: ids } },
-    select: { id: true },
-  });
-  const eligibleIds = new Set(eligible.map((t) => t.id));
-  return suggestions.filter((s) =>
-    s.amount > 0 && s.sampleTxnIds.length > 0 && s.sampleTxnIds.every((id) => eligibleIds.has(id)),
-  ).slice(0, 40);
+export function resolveBillSuggestion(id: string, action: BillSuggestionAction) {
+  // The API reports validation errors inside withUserDb. Keep materialization,
+  // the decision and any explicit confirmation in one rollback boundary.
+  return getDb().transaction(() => applyDecision(id, action));
 }
 
-/** Accept a suggestion: create bill, link sample txns, mark accepted. */
-export async function acceptBillSuggestion(id: string) {
-  // The API catches errors inside withUserDb. Roll back the entire acceptance
-  // to a savepoint before that catch can commit a partially linked bill.
-  return getDb().transaction(() => acceptPendingSuggestion(id));
-}
-
-async function acceptPendingSuggestion(id: string) {
-  const { createBillRecord } = await import("@/lib/finance/api-v1-ledger");
-  const row = await prisma.billSuggestion.findUnique({
-    where: { id },
-    include: { category: true },
-  });
-  if (!row) throw new Error("Suggestion not found");
-  if (row.status !== "pending") throw new Error("Suggestion is not pending");
-  const sampleIds = [...new Set(parseSampleIds(row.sampleTxnIds))];
-  const eligible = { ...billPaymentWhere, id: { in: sampleIds }, billId: null };
-  if (
-    !(row.amount > 0) || !sampleIds.length ||
-    (await prisma.transaction.count({ where: eligible })) !== sampleIds.length
-  ) {
-    throw new Error("The suggested charges changed. Refresh and review them again.");
+async function applyDecision(id: string, action: BillSuggestionAction) {
+  const { series } = await scanBillSeries();
+  const s = series.find((item) => item.row?.id === id || candidateId(item) === id);
+  const stale = "The suggested charges changed. Refresh and review them again.";
+  if (!s || (action.revision !== undefined && revision(s) !== action.revision)) throw new Error(stale);
+  const { evidence, forecast, fingerprint } = s;
+  if (!s.row) {
+    const created = await prisma.billSuggestion.createMany({
+      data: [{ fingerprint, ...evidence }], skipDuplicates: true,
+    });
+    if (!created.count) throw new Error(stale);
   }
-
-  let categoryId = row.categoryId;
+  const where = {
+    fingerprint, status: "pending", overrideNextDate: s.row?.overrideNextDate ?? null,
+    overrideAmount: s.row?.overrideAmount ?? null, overrideCadence: s.row?.overrideCadence ?? null,
+    overrideCategoryId: s.row?.overrideCategoryId ?? null, skippedThrough: s.row?.skippedThrough ?? null,
+  };
+  if (action.action === "dismiss") {
+    return prisma.billSuggestion.update({ where, data: { status: "dismissed" }, select: { id: true } });
+  }
+  if (action.action === "skip") {
+    return prisma.billSuggestion.update({
+      where, data: { ...evidence, skippedThrough: forecast.nextDate }, select: { id: true },
+    });
+  }
+  if (action.action === "edit") {
+    validatePredictionEdit(action.changes, new Date());
+    const { amount, cadence, nextDate, categoryId } = action.changes;
+    if (categoryId && categoryId !== forecast.categoryId &&
+      !(await prisma.category.count({ where: { id: categoryId, isArchived: false, group: { kind: "lifestyle" } } }))) {
+      throw new Error("Choose an active bill category.");
+    }
+    return prisma.billSuggestion.update({
+      where, data: {
+        ...evidence, overrideAmount: amount, overrideCadence: cadence, overrideCategoryId: categoryId,
+        overrideNextDate: new Date(nextDate), skippedThrough: null,
+      }, select: { id: true },
+    });
+  }
+  if (action.action !== "accept") throw new Error("Unknown suggestion action.");
+  const { createBillRecord } = await import("@/lib/finance/api-v1-ledger");
+  let categoryId = forecast.categoryId;
   if (!categoryId) {
     const fallback = await prisma.category.findFirst({
       where: {
@@ -116,40 +105,36 @@ async function acceptPendingSuggestion(id: string) {
   }
   if (!categoryId) throw new Error("No category available for bill");
 
-  const claimed = await prisma.billSuggestion.updateMany({
-    where: { id, status: "pending" },
-    data: { status: "accepted" },
+  const claimed = await prisma.billSuggestion.update({
+    where, data: { ...evidence, status: "accepted" }, select: { id: true },
   });
-  if (!claimed.count) throw new Error("Suggestion is not pending");
   const bill = await createBillRecord({
-    name: row.name,
+    name: evidence.name,
     categoryId,
-    amount: row.amount,
-    cadence: row.cadence,
-    nextDate: row.nextDate?.toISOString() ?? null,
-    notes: `Detected from recurring charges (${row.hitCount} hits)`,
+    amount: forecast.amount,
+    cadence: forecast.cadence,
+    nextDate: forecast.nextDate.toISOString().slice(0, 10),
+    notes: `Detected from recurring charges (${evidence.hitCount} hits)`,
   });
 
+  const sampleIds = s.samples.map((t) => t.id);
   const linked = await prisma.transaction.updateMany({
-    where: eligible,
+    where: {
+      ...billPaymentWhere, type: "expense", billId: null,
+      account: { currency: "USD", isActive: true },
+      OR: s.samples.map(({ id, amount, date, memo, accountId }) => ({ id, amount, date, memo, accountId })),
+    },
     data: { billId: bill.id },
   });
-  if (linked.count !== sampleIds.length) throw new Error("The suggested charges changed.");
+  if (linked.count !== sampleIds.length) throw new Error(stale);
 
   await prisma.billSuggestion.update({
-    where: { id },
+    where: { id: claimed.id },
     data: { billId: bill.id },
   });
 
-  return { billId: bill.id, suggestionId: id, linkedCount: linked.count };
+  return { billId: bill.id, suggestionId: claimed.id, linkedCount: linked.count };
 }
 
-export async function dismissBillSuggestion(id: string) {
-  const row = await prisma.billSuggestion.findUnique({ where: { id } });
-  if (!row) throw new Error("Suggestion not found");
-  await prisma.billSuggestion.update({
-    where: { id, status: "pending" },
-    data: { status: "dismissed" },
-  });
-  return { id };
-}
+export const acceptBillSuggestion = (id: string) => resolveBillSuggestion(id, { action: "accept" });
+export const dismissBillSuggestion = (id: string) => resolveBillSuggestion(id, { action: "dismiss" });

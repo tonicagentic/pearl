@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { postedCashWhere, sumMoney } from "./report-policy";
 
 export type EntitySnapshot = {
   id: string;
@@ -42,11 +43,12 @@ export async function computeNetWorth(asOfYear?: number) {
   const { syncAllOwnedAssets } = await import("@/lib/finance/owned-assets");
   await syncAllOwnedAssets();
 
-  const year = asOfYear ?? new Date().getFullYear();
+  const year = asOfYear ?? new Date().getUTCFullYear();
   const entities = await prisma.entity.findMany({
     include: {
-      assets: true,
-      liabilities: true,
+      // Linked records mirror accounts, not additional holdings.
+      assets: { where: { accountId: null } },
+      liabilities: { where: { accountId: null } },
       // Disconnected accounts remain in historical cash flows, not live equity.
       accounts: { where: { isActive: true, currency: "USD" } },
       ownedStakes: true,
@@ -83,36 +85,20 @@ export async function computeNetWorth(asOfYear?: number) {
     return entityId === youId ? 100 : stakePercent(youId, entityId);
   }
 
-  const equityById = new Map<string, number>();
-  for (const e of entities) {
-    const accountAssets = e.accounts
-      .filter((a) => a.type === "bank" || a.type === "brokerage")
-      .reduce((s, a) => s + a.balance, 0);
-    const accountLiabilities = e.accounts
-      .filter((a) => a.type === "credit" || a.type === "loan")
-      .reduce((s, a) => s + a.balance, 0);
-    const manualAssets = e.assets.reduce((s, a) => s + a.value, 0);
-    const manualLiabilities = e.liabilities.reduce((s, a) => s + a.balance, 0);
-    const assets = accountAssets + manualAssets;
-    const liabilities = accountLiabilities + manualLiabilities;
-    equityById.set(e.id, assets - liabilities);
-  }
-
   const snapshots: EntitySnapshot[] = entities.map((e) => {
-    const equity = equityById.get(e.id) ?? 0;
-    const assets =
-      e.accounts
-        .filter((a) => a.type === "bank" || a.type === "brokerage")
-        .reduce((s, a) => s + a.balance, 0) + e.assets.reduce((s, a) => s + a.value, 0);
-    const liabilities =
-      e.accounts
-        .filter((a) => a.type === "credit" || a.type === "loan")
-        .reduce((s, a) => s + a.balance, 0) + e.liabilities.reduce((s, a) => s + a.balance, 0);
-
+    const assets = sumMoney([
+      ...e.accounts.filter(a => a.type === "bank" || a.type === "brokerage").map(a => a.balance),
+      ...e.assets.map(a => a.value),
+    ]);
+    const liabilities = sumMoney([
+      ...e.accounts.filter(a => a.type === "credit" || a.type === "loan").map(a => a.balance),
+      ...e.liabilities.map(a => a.balance),
+    ]);
+    const equity = sumMoney([assets, -liabilities]);
     const stake = stakeFromYou(e.id);
-    const lookThroughEquity = e.id === you.id ? equity : equity * (stake / 100);
+    const lookThroughEquity = sumMoney([equity * (stake / 100)]);
 
-    const taxableIncome = e.taxActivities.reduce((s, a) => s + a.profit, 0);
+    const taxableIncome = sumMoney(e.taxActivities.map(a => a.profit));
 
     return {
       id: e.id,
@@ -131,25 +117,23 @@ export async function computeNetWorth(asOfYear?: number) {
   });
 
   // Cash to you: distributions/income into your personal accounts this year
-  const yearStart = new Date(year, 0, 1);
-  const yearEnd = new Date(year + 1, 0, 1);
-  const cashRows = await prisma.transaction.findMany({
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+  const cashRows = await prisma.transaction.aggregate({
     where: {
+      ...postedCashWhere,
       entityId: you.id,
       date: { gte: yearStart, lt: yearEnd },
       type: { in: ["distribution", "income"] },
+      NOT: { category: { group: { kind: "lifestyle" } } },
       amount: { gt: 0 },
     },
+    _sum: { amount: true },
   });
-  const cashToYou = cashRows.reduce((s, t) => s + t.amount, 0);
+  const cashToYou = Number(cashRows._sum.amount ?? 0);
   for (const s of snapshots) {
     if (s.id === you.id) s.cashToYou = cashToYou;
   }
-
-  const youSnap = snapshots.find((s) => s.id === you.id)!;
-  const children = snapshots.filter((s) => s.id !== you.id && s.stakeFromYou > 0);
-  const netWorth =
-    youSnap.equity + children.reduce((s, c) => s + c.lookThroughEquity, 0);
 
   const holdings: NetWorthHolding[] = [];
   let cash = 0;
@@ -163,7 +147,7 @@ export async function computeNetWorth(asOfYear?: number) {
     const weight = stake / 100;
 
     for (const a of e.accounts) {
-      const lookThrough = a.balance * weight;
+      const lookThrough = sumMoney([a.balance * weight]);
       if (a.type === "bank") {
         cash += lookThrough;
         holdings.push({
@@ -204,9 +188,7 @@ export async function computeNetWorth(asOfYear?: number) {
     }
 
     for (const asset of e.assets) {
-      // Skip assets that mirror a linked account balance to avoid double-counting display.
-      if (asset.accountId) continue;
-      const lookThrough = asset.value * weight;
+      const lookThrough = sumMoney([asset.value * weight]);
       if (asset.type === "cash") {
         cash += lookThrough;
       } else if (asset.type === "investment") {
@@ -227,8 +209,7 @@ export async function computeNetWorth(asOfYear?: number) {
     }
 
     for (const liab of e.liabilities) {
-      if (liab.accountId) continue;
-      const lookThrough = liab.balance * weight;
+      const lookThrough = sumMoney([liab.balance * weight]);
       liabilitiesLt += lookThrough;
       holdings.push({
         id: liab.id,
@@ -246,12 +227,13 @@ export async function computeNetWorth(asOfYear?: number) {
   holdings.sort((a, b) => b.lookThrough - a.lookThrough);
 
   const composition: NetWorthComposition = {
-    cash,
-    investments,
-    otherAssets,
-    liabilities: liabilitiesLt,
-    totalAssets: cash + investments + otherAssets,
+    cash: sumMoney([cash]),
+    investments: sumMoney([investments]),
+    otherAssets: sumMoney([otherAssets]),
+    liabilities: sumMoney([liabilitiesLt]),
+    totalAssets: sumMoney([cash, investments, otherAssets]),
   };
+  const netWorth = sumMoney([composition.totalAssets, -composition.liabilities]);
 
   return { netWorth, snapshots, youId: you.id, composition, holdings };
 }

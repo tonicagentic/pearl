@@ -24,7 +24,9 @@ import {
   type FinanceAccount,
   type FinanceEntity,
 } from "@/components/finances/api";
-import { formatFeedCheckedLabel, resolveItemSyncedAt } from "@/lib/finance/plaid-freshness";
+import {
+  formatFeedCheckedLabel, plaidLinkIssue, plaidRecoveryAction, resolveItemSyncedAt,
+} from "@/lib/finance/plaid-freshness";
 
 /** Mount per token: the Plaid hook can retain the previous instance's ready flag. */
 function BankLink({
@@ -80,6 +82,7 @@ export function ConnectionsPanel({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [newEntityName, setNewEntityName] = useState("");
 
   const showAccounts = useCallback((acc: Awaited<ReturnType<typeof fetchAccounts>>) => {
@@ -178,12 +181,12 @@ export function ConnectionsPanel({
         setRelinkAccountId("");
         setReconnectItemId(null);
         await reload();
-        if (!result.sync.ok) {
-          setError(result.sync.error ?? "Bank linked, but the import failed. Retry sync.");
-        } else {
-          onLinked?.();
-        }
+        const issue = plaidLinkIssue(result);
+        if (issue) setError(issue);
+        else onLinked?.();
       } catch (err) {
+        // A lost exchange response can still leave a committed connection.
+        await reload().catch(() => {});
         setError(err instanceof Error ? err.message : "Could not link bank.");
       } finally {
         setBusy(null);
@@ -196,6 +199,7 @@ export function ConnectionsPanel({
     async (plaidItemId?: string) => {
       setBusy("token");
       setError(null);
+      setNotice(null);
       try {
         const token = await createLinkToken(plaidItemId);
         setSandbox(Boolean(token.sandbox) || token.env === "sandbox");
@@ -221,13 +225,15 @@ export function ConnectionsPanel({
     }
     setBusy("sandbox");
     setError(null);
+    setNotice(null);
     try {
       const result = await sandboxLinkBank(entityId, relinkAccountId || undefined);
       setFeeds(result.feeds);
       setRelinkAccountId("");
       await reload();
-      if (result.sync.ok) onLinked?.();
-      else setError(result.sync.error ?? "Bank linked, but the import failed. Retry sync.");
+      const issue = plaidLinkIssue(result);
+      if (issue) setError(issue);
+      else onLinked?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sandbox link failed.");
     } finally {
@@ -238,11 +244,17 @@ export function ConnectionsPanel({
   const onSync = async (id: string) => {
     setBusy(`sync:${id}`);
     setError(null);
+    setNotice(null);
     try {
       const result = await syncPlaidItem(id);
       setFeeds(result.feeds);
+      const issue = plaidLinkIssue({ itemId: id, feeds: result.feeds });
+      if (issue) {
+        setError(issue);
+        return;
+      }
       if (result.refreshSkipped) {
-        setError("The bank could not refresh on demand. Pearl imported only the data already available.");
+        setNotice("The bank couldn’t refresh on demand. Pearl checked the data already available.");
       }
       onLinked?.();
     } catch (err) {
@@ -260,6 +272,7 @@ export function ConnectionsPanel({
     }
     setBusy(`remove:${id}`);
     setError(null);
+    setNotice(null);
     try {
       const result = await removePlaidItem(id);
       await reload();
@@ -340,10 +353,23 @@ export function ConnectionsPanel({
       )}
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
-        </p>
-      ) : null}
+          <Button size="xs" variant="ghost" disabled={busy !== null} onClick={async () => {
+            setBusy("reload");
+            try {
+              await reload();
+              setError(null);
+            } catch {
+              setError("Could not load connections.");
+            } finally {
+              setBusy(null);
+            }
+          }}>
+            {busy === "reload" ? "Reloading…" : "Reload connections"}
+          </Button>
+        </div>
+      ) : notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
 
       <section className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-medium">Entity for new links</h2>
@@ -436,7 +462,10 @@ export function ConnectionsPanel({
           <p className="mt-4 text-sm text-muted-foreground">No banks linked yet.</p>
         ) : (
           <ul className="mt-4 divide-y">
-            {feeds.map((feed) => (
+            {feeds.map((feed) => {
+              const action = plaidRecoveryAction(feed);
+              const state = bankFeedState(feed);
+              return (
               <li
                 key={feed.id}
                 className="flex flex-wrap items-center justify-between gap-3 py-3"
@@ -445,7 +474,7 @@ export function ConnectionsPanel({
                   <div className="text-sm font-medium">{feed.institutionName}</div>
                   <div className="text-xs text-muted-foreground">
                     {feed.accountCount} account{feed.accountCount === 1 ? "" : "s"} ·{" "}
-                    {bankFeedState(feed)}
+                    {state}
                     {feed.newAccountsAvailable ? " · New accounts available" : null}
                     {feed.reviewCount ? ` · ${feed.reviewCount} import issues to review` : null}
                     {(() => {
@@ -460,24 +489,24 @@ export function ConnectionsPanel({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {(bankFeedState(feed) === "Reconnect required" || feed.newAccountsAvailable) && (
+                  {(action === "Reconnect" || feed.newAccountsAvailable) && (
                     <Button
                       size="xs"
                       variant="outline"
-                      disabled={busy !== null || bankFeedState(feed) === "Importing"}
+                      disabled={busy !== null || state === "Importing"}
                       onClick={() => void startLink(feed.id)}
                     >
-                      {bankFeedState(feed) === "Reconnect required" ? "Reconnect" : "Choose accounts"}
+                      {action === "Reconnect" ? "Reconnect" : "Choose accounts"}
                     </Button>
                   )}
-                  {bankFeedState(feed) !== "Reconnect required" && (
+                  {action !== "Reconnect" && (
                     <Button
                       size="xs"
                       variant="outline"
-                      disabled={busy !== null || bankFeedState(feed) === "Importing"}
+                      disabled={busy !== null}
                       onClick={() => void onSync(feed.id)}
                     >
-                      {busy === `sync:${feed.id}` ? "Syncing…" : bankFeedState(feed) === "Update failed" ? "Retry sync" : "Sync"}
+                      {busy === `sync:${feed.id}` ? "Syncing…" : action}
                     </Button>
                   )}
                   <Button
@@ -490,7 +519,8 @@ export function ConnectionsPanel({
                   </Button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>

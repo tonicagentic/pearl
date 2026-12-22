@@ -1,7 +1,7 @@
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { executeAction, queuedActions, replaceReference } from "@/src/offline/actions";
 import { financeReady, localFinanceQuery, localTransactions, saveFinance, syncFinance } from "@/src/offline/finance";
-import { createFinanceCategory, createFinanceCategoryGroup, patchFinanceTransaction, type MonthSpendSummary } from "@/src/finances-client";
+import { createFinanceCategory, createFinanceCategoryGroup, patchFinanceTransaction, reviewFinanceTransaction, type MonthSpendSummary } from "@/src/finances-client";
 import { saveTaxInputs, type TaxInputs } from "@/src/finance-tax-inputs";
 import type { FilingReview } from "@/src/finance-tax-documents";
 
@@ -163,6 +163,29 @@ test("tax edits are revision chained, and financial finalization is never a manu
   expect(() => saveFinance("transaction.patch", { reconcile: true }, "old")).toThrow();
   await expect(patchFinanceTransaction("old", { reconcile: true })).rejects.toMatchObject({ status: 409 });
   expect(queuedActions()).toHaveLength(3);
+});
+
+test("offline reclassification moves a row out of Inbox without queuing review or defaults", async () => {
+  await sync();
+  const online = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  try {
+    const edit = await patchFinanceTransaction("old", { categoryId: "food", learnMerchant: false }, older);
+    expect(edit.item.localPending).toBe(true);
+    expect(rows("inboxOnly=1&q=coffee")).toEqual([]);
+    expect(rows("categoryId=food&spendOnly=1")).toMatchObject([{ id: "old" }]);
+    expect(readSpend()).toMatchObject({ inboxSpent: 0, totalSpent: 12.34 });
+    await expect(reviewFinanceTransaction("old", true, older)).rejects.toThrow(/Reconnect/);
+    await expect(patchFinanceTransaction("old", { categoryId: "food", learnMerchant: true }, older)).rejects.toThrow(/Reconnect/);
+    expect(queuedActions()).toHaveLength(1);
+    expect(queuedActions()[0].op).toMatchObject({ payload: { version: "r", change: { data: { categoryId: "food" } } } });
+    onlineManager.setOnline(true);
+    await expect(reviewFinanceTransaction("old", false, older)).rejects.toMatchObject({ status: 409 });
+    await expect(patchFinanceTransaction("old", { categoryId: "food", learnMerchant: true }, older)).rejects.toMatchObject({ status: 409 });
+    expect(queuedActions()).toHaveLength(1);
+  } finally {
+    onlineManager.setOnline(online);
+  }
 });
 
 test("a new account cannot receive an in-flight download", async () => {

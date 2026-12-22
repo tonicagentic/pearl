@@ -27,6 +27,13 @@ export const inboxWhere = {
   ],
 };
 
+// Keep the category checks together so each statement needs only one
+// category lookup. A lifestyle group cannot also be an Inbox group.
+export const budgetCategories = {
+  group: { kind: "lifestyle", slug: { not: "taxes" } },
+  slug: { notIn: [...postedCashWhere.category.isNot.slug.in, "uncategorized"] },
+};
+
 /** Lifestyle credits reduce spend. An uncategorized deposit isn't a refund. */
 export function spendWhere(inboxOnly = false) {
   return {
@@ -35,10 +42,7 @@ export function spendWhere(inboxOnly = false) {
       ? { ...inboxWhere, type: "expense" }
       : {
           type: { in: ["expense", "income", "refund"] },
-          AND: [
-            { category: { group: { kind: "lifestyle", slug: { not: "taxes" } } } },
-            { NOT: inboxWhere },
-          ],
+          category: budgetCategories,
         }),
   };
 }

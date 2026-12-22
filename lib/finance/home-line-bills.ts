@@ -1,3 +1,4 @@
+import { setAutomaticTarget } from "@/lib/finance/budget";
 import { prisma } from "@/lib/finance/prisma";
 import { monthlyFromPeriodic } from "@/lib/finance/vehicles";
 
@@ -92,19 +93,5 @@ export async function syncHomeLineBudget(opts: {
     create: { year: opts.year, month: opts.month },
     update: {},
   });
-  await prisma.budgetLine.upsert({
-    where: {
-      budgetId_categoryId: {
-        budgetId: budget.id,
-        categoryId: opts.categoryId,
-      },
-    },
-    create: {
-      budgetId: budget.id,
-      categoryId: opts.categoryId,
-      cashPlan,
-      reviewed: true,
-    },
-    update: { cashPlan, reviewed: true },
-  });
+  await setAutomaticTarget(budget.id, opts.categoryId, cashPlan);
 }

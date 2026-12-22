@@ -10,6 +10,7 @@ export type AutoClearEligibilityInput = {
   reconciledAt: Date | null;
   categoryId: string | null;
   categorySlug: string | null;
+  groupKind?: string | null;
   uncategorizedId: string | null;
   type: string;
   plaidTxnId: string | null;
@@ -23,7 +24,7 @@ export type AutoClearEligibilityInput = {
 };
 
 function calendarDay(d: Date): number {
-  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
 /** True when txn date is on or before today − settleDays (calendar). */
@@ -32,10 +33,7 @@ export function isSettledForAutoClear(
   now: Date = new Date(),
   settleDays: number = AUTO_CLEAR_SETTLE_DAYS,
 ): boolean {
-  const cutoff = new Date(now);
-  cutoff.setHours(12, 0, 0, 0);
-  cutoff.setDate(cutoff.getDate() - settleDays);
-  return calendarDay(date) <= calendarDay(cutoff);
+  return calendarDay(date) <= calendarDay(now) - settleDays * 86_400_000;
 }
 
 export function hasAutoClearTrustSignal(input: {
@@ -105,7 +103,7 @@ export async function setTransactionsReconciled(
       select: {
         id: true,
         categoryId: true,
-        category: { select: { slug: true } },
+        category: { select: { slug: true, group: { select: { kind: true } } } },
       },
     });
     const uncategorizedId = uncategorized?.id ?? null;
@@ -116,6 +114,7 @@ export async function setTransactionsReconciled(
             pending: false,
             categoryId: r.categoryId,
             categorySlug: r.category?.slug ?? null,
+            groupKind: r.category?.group?.kind,
             uncategorizedId,
           }),
       )
@@ -140,6 +139,7 @@ export async function setTransactionsReconciled(
         plaidReviewReason: null,
         reconciledAt: null,
         categoryId: uncategorized ? { not: uncategorized.id } : { not: null },
+        category: { group: { kind: { not: "inbox" } } },
       } : {}),
     },
     data: { reconciledAt: reconciled ? new Date() : null },

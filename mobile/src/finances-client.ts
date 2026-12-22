@@ -1,7 +1,7 @@
 import { AGENT_URL, getAuthCookie } from "./eve-transport";
 import { HttpError } from "./http";
 import { sessionInvalid } from "./session-store";
-import { financeId, financeReady, localFinanceQuery, saveFinance } from "./offline/finance";
+import { financeId, financeReady, financeStamp, localFinanceQuery, saveFinance } from "./offline/finance";
 import { rowById } from "./offline/finance-book";
 import { onlineManager } from "@tanstack/react-query";
 
@@ -134,6 +134,7 @@ export type FinanceBankRule = {
 
 export type FinancesTransactionsPayload = {
   items: FinancesTransaction[];
+  freshness?: PlaidFeedsFreshness;
   nextCursor: string | null;
   hasMore?: boolean;
   filterOptions?: {
@@ -161,6 +162,7 @@ export type FinanceAccount = {
   sourceLabel: string;
   balance?: number;
   balanceLabel: string;
+  balanceWarning?: string | null;
   entityId?: string;
   entityName: string;
   inboxCount: number;
@@ -344,6 +346,7 @@ export type PlanSummaryPayload = {
   upcoming: Array<{
     id: string;
     kind: string;
+    estimated?: boolean;
     title: string;
     detail: string;
     date: string | null;
@@ -352,8 +355,8 @@ export type PlanSummaryPayload = {
     amountLabel: string | null;
     href: string;
   }>;
-  upcomingNext30Days: { count: number; total: number; totalLabel: string };
-  upcomingNext90Days: { count: number; total: number; totalLabel: string };
+  upcomingNext30Days: { count: number; total: number; totalLabel: string; estimatedTotalLabel?: string; estimatedCount?: number };
+  upcomingNext90Days: { count: number; total: number; totalLabel: string; estimatedTotalLabel?: string; estimatedCount?: number };
   envelopes: Array<{
     categoryId: string;
     label: string;
@@ -388,15 +391,8 @@ export type PlanSummaryPayload = {
     monthlySetAsideLabel: string;
     isActive: boolean;
   }>;
-  billSuggestions: Array<{
-    id: string;
-    name: string;
-    amountLabel: string;
-    cadence: string;
-    categoryName: string | null;
-    hitCount: number;
-    nextDateLabel: string | null;
-  }>;
+  billSuggestions: import("@/lib/finance/bill-input").BillSuggestionPayload[];
+  lifestyle?: { rows: Array<{ categoryId: string; categoryName: string; groupKind: string; groupName: string }> };
   recentBillLinks: Array<{
     transactionId: string;
     memo: string | null;
@@ -434,19 +430,21 @@ export async function fetchPlanSummary(year: number, month: number) {
   return readJson<PlanSummaryPayload>(response);
 }
 
-export async function postPlanSummaryAction(input: {
-  action: "apply_median_budget" | "upsert_envelope";
-  year: number;
-  month: number;
-  categoryId?: string;
-  cashPlan?: number;
-}) {
-  const response = await fetch(`${AGENT_URL}/api/v1/finances/plan-summary`, {
+export async function fetchBudget(year: number, month: number) {
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget?year=${year}&month=${month}`, {
+    headers: authHeaders(),
+  });
+  return readJson<import("@/lib/finance/budget-contract").BudgetSummary>(response);
+}
+
+export async function saveBudget(input: import("@/lib/finance/budget-contract").BudgetChange) {
+  requireConnection();
+  const response = await fetch(`${AGENT_URL}/api/v1/finances/budget`, {
     method: "POST",
     headers: authHeaders(),
     body: JSON.stringify(input),
   });
-  return readJson<PlanSummaryPayload>(response);
+  return readJson<import("@/lib/finance/budget-contract").BudgetSummary>(response);
 }
 
 export async function createMoneyGoal(input: {
@@ -492,12 +490,13 @@ export async function patchMoneyGoal(
 
 export async function resolveBillSuggestion(
   id: string,
-  action: "accept" | "dismiss",
+  action: import("@/lib/finance/bill-input").BillSuggestionAction,
 ) {
+  requireConnection();
   const response = await fetch(`${AGENT_URL}/api/v1/bill-suggestions/${id}`, {
     method: "POST",
     headers: authHeaders(),
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(action),
   });
   return readJson<Record<string, unknown>>(response);
 }
@@ -529,6 +528,7 @@ export async function fetchFinancesTransactions(
   );
   const payload = await readJson<{
     items?: FinancesTransaction[];
+    freshness?: PlaidFeedsFreshness;
     nextCursor?: string | null;
     hasMore?: boolean;
     filterOptions?: FinancesTransactionsPayload["filterOptions"];
@@ -555,6 +555,7 @@ export async function fetchFinancesTransactions(
     })),
     nextCursor: payload.nextCursor ?? null,
     hasMore: payload.hasMore,
+    freshness: payload.freshness,
     filterOptions: payload.filterOptions,
   };
 }
@@ -562,6 +563,7 @@ export async function fetchFinancesTransactions(
 export async function patchFinanceTransaction(
   id: string,
   input: {
+    learnMerchant?: boolean;
     categoryId?: string | null;
     contactId?: string | null;
     merchantId?: string | null;
@@ -576,19 +578,33 @@ export async function patchFinanceTransaction(
   if (input.reconcile !== undefined) {
     throw new HttpError("Confirm this review again while connected.", 409, null);
   }
-  if (financeReady() && original) {
-    return { item: saveFinance("transaction.patch", input, id, original).row! };
+  const { learnMerchant, ...fields } = input;
+  if (learnMerchant) {
+    const expectedRevision = confirmedRevision(original);
+    return sendTransactionPatch(id, { ...fields, learnMerchant, expectedRevision });
   }
-  return sendTransactionPatch(id, input);
+  if (financeReady() && original) {
+    return { item: saveFinance("transaction.patch", fields, id, original).row! };
+  }
+  requireConnection();
+  return sendTransactionPatch(id, { ...fields, expectedRevision: original?.revision });
 }
 
-export function reviewFinanceTransaction(id: string, reconcile: boolean) {
+// Neither review nor changing a merchant default belongs in the offline outbox.
+function confirmedRevision(original?: FinancesTransaction) {
   requireConnection();
-  return sendTransactionPatch(id, { reconcile });
+  if (!original?.revision || original.localPending || !financeStamp().endsWith("/")) {
+    throw new HttpError("Sync changes and reopen this transaction before confirming.", 409, null);
+  }
+  return original.revision;
+}
+
+export async function reviewFinanceTransaction(id: string, reconcile: boolean, original: FinancesTransaction) {
+  return sendTransactionPatch(id, { reconcile, expectedRevision: confirmedRevision(original) });
 }
 
 async function sendTransactionPatch(id: string, input: object) {
-  const response = await fetch(`${AGENT_URL}/api/v1/transactions/${id}`, {
+  const response = await fetch(`${AGENT_URL}/api/v1/transactions/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: authHeaders(),
     body: JSON.stringify(input),
@@ -906,7 +922,7 @@ export type UnclearedItem = {
   type?: string;
   why?: string | null;
   merchantKey?: string;
-  category: { id: string; name: string; slug: string } | null;
+  category: { id: string; name: string; slug: string; groupKind?: string } | null;
   contact?: { id: string; name: string; kind?: string } | null;
   merchant?: { id: string; name: string } | null;
   billId?: string | null;

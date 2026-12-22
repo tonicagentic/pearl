@@ -25,18 +25,25 @@ export function financeMigrations() {
   return migrations;
 }
 
+// Normalize Neon direct / pooled endpoints without logging connection details.
+export function databaseTarget(value) {
+  const url = new URL(value);
+  const host = url.hostname.replace(/-pooler(?=\..*\.neon\.tech$)/, "");
+  return [host, url.port || "5432", url.pathname].join("/");
+}
+
 export function financeOwnerUrl(env) {
   const owner = env.FINANCE_DATABASE_ADMIN_URL || env.DATABASE_URL_UNPOOLED || env.POSTGRES_URL_NON_POOLING;
   if (!owner || !env.FINANCE_DATABASE_URL) {
     throw new Error("Finance migrations require FINANCE_DATABASE_URL and a finance owner connection");
   }
-  // The Neon integration supplies a direct owner URL and a pooled app URL.
-  function target(value) {
-    const url = new URL(value);
-    return [url.hostname.replace(/-pooler(?=\..*\.neon\.tech$)/, ""), url.port || "5432", url.pathname].join("/");
-  }
-  if (target(owner) !== target(env.FINANCE_DATABASE_URL) || new URL(owner).username === "finance_app") {
+  if (databaseTarget(owner) !== databaseTarget(env.FINANCE_DATABASE_URL) ||
+      new URL(owner).username === "finance_app" || new URL(env.FINANCE_DATABASE_URL).username !== "finance_app") {
     throw new Error("Expected an owner connection to the same database as FINANCE_DATABASE_URL");
+  }
+  if (env.VERCEL_ENV === "production" &&
+      (!env.DATABASE_URL || databaseTarget(env.DATABASE_URL) !== databaseTarget(owner))) {
+    throw new Error("Main and finance production targets differ; verify consolidation before migrating");
   }
   return owner;
 }
@@ -102,7 +109,8 @@ async function main() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   main().catch(error => {
     // Do not print connection details or database values to build logs.
-    console.error("Finance migration failed:", error.code || (error instanceof TypeError ? "invalid configuration" : error.message));
+    console.error("Finance migration failed:", error.code === "ERR_INVALID_URL" ? "invalid configuration" :
+      error.code || (error instanceof TypeError ? "invalid configuration" : error.message));
     process.exitCode = 1;
   });
 }

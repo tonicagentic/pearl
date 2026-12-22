@@ -6,8 +6,12 @@ import {
 } from "@/lib/finance/documents";
 import { computeMonthLifestyle } from "@/lib/finance/lifestyle";
 import { currentYearMonth, formatPercent } from "@/lib/finance/money";
-import { formatReportMoney as formatMoney, sumMoney } from "@/lib/finance/report-policy";
+import { billPaymentWhere, formatReportMoney as formatMoney, sumMoney } from "@/lib/finance/report-policy";
 import { summarizeUpcoming } from "@/lib/finance/upcoming-summary";
+import { listPendingBillSuggestions } from "./bill-suggestions";
+import { upcomingBillEstimates } from "./bill-forecast";
+import { billDateLabel } from "./bill-match-dates";
+import { daysBetween } from "./bill-detect-core";
 import { computeNetWorth } from "@/lib/finance/net-worth";
 import { prisma } from "@/lib/finance/prisma";
 import { loadTaxPlanning } from "@/lib/finance/tax-estimator";
@@ -220,9 +224,13 @@ function milestoneIndexes(horizon: number, crossoverYearIndex: number | null) {
     .sort((a, b) => a - b);
 }
 
-export async function buildFuturePayload(): Promise<FuturePayload & {
-  upcomingNext90Days: FuturePayload["upcomingNext30Days"];
-}> {
+type ForecastItem = FutureUpcomingItem & { estimated?: boolean; suggestionId?: string };
+type ForecastPayload = Omit<FuturePayload, "upcoming" | "upcomingNext30Days"> &
+  ReturnType<typeof summarizeUpcoming<ForecastItem>>;
+
+export async function buildFuturePayload(
+  suggestions = listPendingBillSuggestions(),
+): Promise<ForecastPayload> {
   const now = new Date();
   const { year, month } = currentYearMonth(now);
   const startOfToday = new Date(now);
@@ -233,6 +241,8 @@ export async function buildFuturePayload(): Promise<FuturePayload & {
     netWorth,
     lifestyle,
     bills,
+    predictions,
+    recentPayments,
     trips,
     prescriptions,
     appointments,
@@ -248,6 +258,14 @@ export async function buildFuturePayload(): Promise<FuturePayload & {
       where: { isActive: true, amount: { gt: 0 } },
       include: { category: { select: { name: true } } },
       orderBy: [{ nextDate: "asc" }, { name: "asc" }],
+    }),
+    suggestions,
+    prisma.transaction.findMany({
+      where: {
+        ...billPaymentWhere, billId: { not: null },
+        date: { gte: new Date(startOfToday.getTime() - 7 * 86_400_000), lte: now },
+      },
+      select: { billId: true, date: true },
     }),
     prisma.trip.findMany({
       where: { startDate: { gte: startOfToday }, status: { notIn: ["done", "cancelled"] } },
@@ -350,7 +368,7 @@ export async function buildFuturePayload(): Promise<FuturePayload & {
       coversLifestyle: p.coversLifestyle,
     }));
 
-  const upcoming: FutureUpcomingItem[] = [];
+  const upcoming: ForecastItem[] = upcomingBillEstimates(predictions);
   // A health reminder and its synced bill describe the same obligation.
   const reminderKey = (id: string | null | undefined, date: Date | null) =>
     id && date ? `${id}:${date.toISOString().slice(0, 10)}` : null;
@@ -362,9 +380,10 @@ export async function buildFuturePayload(): Promise<FuturePayload & {
 
   for (const b of bills) {
     if (!b.nextDate || b.nextDate < startOfToday || reminderBills.has(reminderKey(b.id, b.nextDate))) continue;
-    const dateLabel = b.nextDate.toLocaleDateString("en-US", {
-      timeZone: "UTC", month: "short", day: "numeric", year: "numeric",
-    });
+    const due = b.nextDate;
+    if (recentPayments.some((payment) => payment.billId === b.id &&
+      Math.abs(daysBetween(payment.date, due)) <= (b.cadence === "weekly" ? 2 : 7))) continue;
+    const dateLabel = billDateLabel(due);
     upcoming.push({
       id: `bill-${b.id}`,
       kind: "bill",
@@ -606,7 +625,7 @@ export async function buildFuturePayload(): Promise<FuturePayload & {
         cadence: b.cadence,
         monthlyEquivalent: monthly,
         monthlyEquivalentLabel: formatMoney(monthly),
-        nextDateLabel: b.nextDate ? format(b.nextDate, "MMM d, yyyy") : null,
+        nextDateLabel: b.nextDate ? billDateLabel(b.nextDate) : null,
         categoryName: b.category.name,
       };
     }),

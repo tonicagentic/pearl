@@ -3,13 +3,13 @@ import { getDb, getUserId, inUserDb, withUserDb } from "./db";
 import { prisma } from "./prisma";
 import { decryptSecret } from "./crypto";
 import { getPlaidClient } from "./plaid";
-import { isSkippableRefreshError, plaidErrorCode, shouldRefreshPlaidItem } from "./plaid-freshness";
+import { plaidErrorCode, shouldRefreshPlaidItem } from "./plaid-freshness";
 import { ensurePlaidItemWebhook } from "./plaid-webhook";
 import { ensureDefaultChartOfAccounts } from "./default-chart";
 import { revalidateFinanceSpend } from "./spend-cache";
 import { collectPlaidBatch } from "./plaid-batch";
 import { applyPlaidBatch } from "./plaid-import";
-import { savePlaidAccounts } from "./plaid-accounts";
+import { lockPlaidLinks, PlaidAccountError, savePlaidAccounts } from "./plaid-accounts";
 
 export type EnsurePlaidFreshOptions = {
   forceRefresh?: boolean;
@@ -19,7 +19,8 @@ export type EnsurePlaidFreshOptions = {
 
 export function plaidItemStatusFromError(err: unknown) {
   const text = `${plaidErrorCode(err)} ${String(err)}`.toUpperCase();
-  if (/ITEM_LOGIN_REQUIRED|PENDING_EXPIRATION|PENDING_DISCONNECT|USER_PERMISSION_REVOKED|USER_ACCOUNT_REVOKED|ADDITIONAL_CONSENT_REQUIRED|ITEM_LOCKED|INVALID_ACCESS_TOKEN/.test(text)) {
+  if (err instanceof PlaidAccountError ||
+      /ITEM_LOGIN_REQUIRED|PENDING_EXPIRATION|PENDING_DISCONNECT|USER_PERMISSION_REVOKED|USER_ACCOUNT_REVOKED|ADDITIONAL_CONSENT_REQUIRED|ITEM_LOCKED|INVALID_ACCESS_TOKEN|ITEM_NOT_FOUND|ACCESS_NOT_GRANTED/.test(text)) {
     return "login_required";
   }
   return text.includes("PRODUCT_NOT_READY") ? "awaiting_bank" : "error";
@@ -37,6 +38,23 @@ function stage<T>(userId: string, work: () => Promise<T>) {
   return withUserDb(userId, (tx) => nested ? tx.transaction(work) : work());
 }
 
+// A disconnect or login webhook may have cancelled the lease during bank I/O.
+// Never report an obsolete worker's failure as the current connection state.
+async function currentStatus(id: string) {
+  const item = await prisma.plaidItem.findUnique({ where: { id }, select: { status: true } });
+  return item?.status ?? "archived";
+}
+
+function withoutImport(status: string) {
+  const coalesced = status === "importing";
+  const ok = coalesced || status === "active" || status === "awaiting_bank";
+  return {
+    ...empty, status, coalesced, ok,
+    error: ok ? undefined : status === "archived" ? "Bank not connected" :
+      status === "login_required" ? "Reconnect this bank" : "Bank sync failed. Retry.",
+  };
+}
+
 async function claim(id: string, run: string, reconnected: boolean) {
   const user = getUserId();
   const item = await prisma.plaidItem.findUnique({ where: { id } });
@@ -44,17 +62,21 @@ async function claim(id: string, run: string, reconnected: boolean) {
   if (!reconnected && item.status === "login_required") return { status: "login_required" } as const;
   // The lease is visible across serverless instances. A superseded worker
   // cannot publish, even if the request outlives the route's 300s limit.
-  const claimed = await getDb().execute(sql`
-    UPDATE finance.plaid_items SET status = 'importing', sync_run_id = ${run}, updated_at = now()
+  const claimed = await getDb().execute<{ started: string }>(sql`
+    UPDATE finance.plaid_items SET status = 'importing', sync_run_id = ${run}, updated_at = clock_timestamp()
     WHERE id IN (SELECT id FROM finance.plaid_items
       WHERE id = ${id} AND user_id = ${user} AND item_id = ${item.itemId}
       AND status = ${item.status} AND cursor IS NOT DISTINCT FROM ${item.cursor}
-      AND (sync_run_id IS NULL OR updated_at < now() - interval '5 minutes')
+      AND (sync_run_id IS NULL OR updated_at < clock_timestamp() - interval '5 minutes')
       FOR UPDATE SKIP LOCKED)
-    RETURNING id
+    RETURNING updated_at::text AS started
   `);
-  if (!claimed.rowCount) return { status: "importing" } as const;
-  return { status: "claimed", item } as const;
+  if (!claimed.rowCount) {
+    const status = await currentStatus(id);
+    // A locked row may not have published its lease yet.
+    return { status: status === item.status ? "importing" : status } as const;
+  }
+  return { status: "claimed", item, started: claimed.rows[0].started } as const;
 }
 
 /** Import the complete cursor batch, or leave the last good ledger untouched. */
@@ -64,14 +86,13 @@ export async function ensurePlaidItemFresh(
   userId = getUserId(),
 ) {
   const run = crypto.randomUUID();
-  const lease = await stage(userId, () => claim(id, run, !!opts.recovery));
-  if (lease.status !== "claimed") {
-    const coalesced = lease.status === "importing";
-    return {
-      ...empty, status: lease.status, coalesced, ok: coalesced,
-      error: coalesced ? undefined : lease.status === "archived" ? "Bank not connected" : "Reconnect this bank",
-    };
-  }
+  // Nested callers retain the claim's row lock until the outer commit.
+  const nested = inUserDb();
+  const lease = await stage(userId, async () => {
+    if (nested) await lockPlaidLinks();
+    return claim(id, run, !!opts.recovery);
+  });
+  if (!("item" in lease) || !lease.item) return withoutImport(lease.status);
   const { item } = lease;
   let refreshed = false;
   let refreshSkipped: string | null = null;
@@ -87,18 +108,24 @@ export async function ensurePlaidItemFresh(
       try {
         await ensurePlaidItemWebhook(auth.access_token);
         const sent = new Date();
-        await client.transactions.refresh(auth, { timeoutInSeconds: 20 });
+        await client.transactions.refresh(auth, { timeoutInSeconds: 20, maxRetries: 0 });
         refreshed = true;
         requested = sent;
+      } catch (err) {
+        // On-demand refresh is optional. A throttle or timeout must not
+        // prevent importing transactions Plaid has already made available.
+        if (plaidItemStatusFromError(err) === "login_required") throw err;
+        refreshSkipped = plaidErrorCode(err) || "REFRESH_SKIPPED";
+      }
+      if (refreshed && requested) {
+        const sent = requested.toISOString();
         await stage(userId, async () => {
-          await getDb().execute(sql`
-            UPDATE finance.plaid_items SET last_refreshed_at = ${sent.toISOString()}::timestamp
+          const updated = await getDb().execute(sql`
+            UPDATE finance.plaid_items SET last_refreshed_at = ${sent}::timestamp
             WHERE id = ${id} AND user_id = ${userId} AND sync_run_id = ${run}
           `);
+          if (!updated.rowCount) throw new Error("Superseded import");
         });
-      } catch (err) {
-        if (plaidItemStatusFromError(err) === "login_required" || !isSkippableRefreshError(err)) throw err;
-        refreshSkipped = plaidErrorCode(err) || "REFRESH_SKIPPED";
       }
     }
 
@@ -115,13 +142,26 @@ export async function ensurePlaidItemFresh(
     const checked = observed && Number.isFinite(observed.getTime()) &&
       (!item.lastSuccessfulUpdate || observed > item.lastSuccessfulUpdate)
       ? observed : item.lastSuccessfulUpdate;
-    const bank = await client.accounts.get(auth, readOptions);
+    let bank = await client.accounts.get(auth, readOptions);
     if (bank.item?.error) throw bank.item.error;
     const batch = await collectPlaidBatch(item.cursor, async (cursor) =>
       client.transactions.sync({ ...auth, cursor, count: 500 }, readOptions));
+    // Account selection can change between /accounts/get and the last page.
+    const known = new Set(bank.accounts.map(a => a.account_id));
+    if (batch.changes.some(row => !known.has(row.account_id))) {
+      bank = await client.accounts.get(auth, readOptions);
+      if (bank.item?.error) throw bank.item.error;
+      const available = new Set(bank.accounts.map(a => a.account_id));
+      if (batch.changes.some(row => !available.has(row.account_id))) {
+        throw new PlaidAccountError("Reconnect to check missing bank accounts.");
+      }
+    }
     const waiting = batch.updateStatus !== "HISTORICAL_UPDATE_COMPLETE" ||
       !!(requested && (!checked || checked < requested));
     result = await stage(userId, async () => {
+      // Use the same lock order as link/archive. Only the short publication
+      // transaction is serialized; different banks can still fetch in parallel.
+      await lockPlaidLinks();
       const locked = await getDb().execute(sql`
         SELECT id FROM finance.plaid_items WHERE id = ${id} AND user_id = ${userId}
           AND status = 'importing' AND sync_run_id = ${run}
@@ -136,7 +176,8 @@ export async function ensurePlaidItemFresh(
       await getDb().execute(sql`
         UPDATE finance.plaid_items SET sync_run_id = NULL, status = ${status},
           cursor = ${batch.cursor}, updated_at = clock_timestamp(),
-          new_accounts_available = CASE WHEN ${opts.recovery === "link" && !missing} THEN false ELSE new_accounts_available END,
+          new_accounts_available = CASE WHEN ${opts.recovery === "link" && !missing}
+            AND updated_at = ${lease.started}::timestamp THEN false ELSE new_accounts_available END,
           institution_id = coalesce(${bank.item?.institution_id ?? null}, institution_id),
           last_synced_at = CASE WHEN ${synced} THEN clock_timestamp() ELSE last_synced_at END,
           last_successful_update = ${checked?.toISOString() ?? null}::timestamp
@@ -147,18 +188,27 @@ export async function ensurePlaidItemFresh(
     });
   } catch (err) {
     const status = plaidItemStatusFromError(err);
-    await stage(userId, async () => {
-      await getDb().execute(sql`
+    const released = await stage(userId, async () => {
+      const update = await getDb().execute(sql`
         UPDATE finance.plaid_items SET sync_run_id = NULL, status = ${status}, updated_at = clock_timestamp()
         WHERE id = ${id} AND user_id = ${userId} AND sync_run_id = ${run}
       `);
+      return update.rowCount ? null : currentStatus(id);
     });
+    if (released) return withoutImport(released);
     return { ...empty, ok: status === "awaiting_bank", status, refreshed, refreshSkipped,
       error: status === "awaiting_bank" ? undefined :
+        err instanceof PlaidAccountError ? err.message :
         status === "login_required" ? "Reconnect this bank" : "Bank sync failed. Retry." };
   }
   if (result.added || result.modified || result.flagged) {
-    revalidateFinanceSpend(userId);
+    try {
+      revalidateFinanceSpend(userId);
+    } catch {
+      // Cache invalidation cannot undo the ledger commit or suppress the
+      // caller's classification job.
+      console.warn("[plaid] Could not invalidate finance reports after import");
+    }
   }
   return { ...result, refreshed, refreshSkipped };
 }

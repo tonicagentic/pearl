@@ -5,6 +5,7 @@ import { useCSSVariable } from "uniwind";
 import { TextField } from "@/components/ui/text-field";
 import { Text } from "@/components/ui/text";
 import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
+import { billCadences } from "@/lib/finance/bill-input";
 import { useFinanceState } from "@/src/offline/finance-query";
 import {
   createFinanceBill,
@@ -12,14 +13,41 @@ import {
   type MonthSpendSummary,
 } from "@/src/finances-client";
 
-const CADENCES = [
-  { value: "monthly", label: "Monthly" },
-  { value: "weekly", label: "Weekly" },
-  { value: "quarterly", label: "Quarterly" },
-  { value: "semi_annual", label: "Semi-annual" },
-  { value: "annual", label: "Annual" },
-  { value: "one_time", label: "One-time" },
-] as const;
+export function BillFields({
+  amount, setAmount, nextDate, setNextDate, cadence, setCadence, categoryId, setCategoryId, options, recurring,
+}: {
+  amount: string; setAmount: (v: string) => void;
+  nextDate: string; setNextDate: (v: string) => void;
+  cadence: string; setCadence: (v: string) => void;
+  categoryId: string; setCategoryId: (v: string) => void;
+  options: { id: string; label: string }[];
+  recurring?: boolean;
+}) {
+  return <>
+    <TextField label="Amount" size="compact" value={amount} onChangeText={setAmount}
+      placeholder="0.00" keyboardType="decimal-pad" />
+    <TextField label={recurring ? "Next due" : "Next due (optional)"} size="compact"
+      value={nextDate} onChangeText={setNextDate} placeholder="YYYY-MM-DD" />
+    <Text variant="caption" tone="muted">Frequency</Text>
+    <View className="flex-row flex-wrap gap-2">
+      {billCadences.filter((c) => !recurring || c.value !== "one_time").map((c) => (
+        <Pressable key={c.value} accessibilityRole="radio" accessibilityState={{ checked: cadence === c.value }}
+          className="justify-center rounded-xl border border-border px-3 py-2" onPress={() => setCadence(c.value)}>
+          <Text variant="caption" weight="medium">{cadence === c.value ? "✓ " : ""}{c.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+    <Text variant="caption" tone="muted">Category</Text>
+    <View className="flex-row flex-wrap gap-2">
+      {options.map((c) => (
+        <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: categoryId === c.id }}
+          className="justify-center rounded-xl border border-border px-3 py-2" onPress={() => setCategoryId(c.id)}>
+          <Text variant="caption" weight="medium">{categoryId === c.id ? "✓ " : ""}{c.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  </>;
+}
 
 /** Bills planned vs paid this month under Spend. */
 export function SpendBillsSection({
@@ -51,6 +79,7 @@ export function SpendBillsSection({
   const [editing, setEditing] = useState<string | null>(null);
 
   function closeForm() {
+    setError(null);
     setName("");
     setAmount("");
     setCategoryId("");
@@ -177,7 +206,7 @@ export function SpendBillsSection({
                   {b.monthPaidLabel}
                 </Text>
                 <Text variant="caption" style={{ color: mutedColor }}>
-                  {b.cadence === "one_time" ? `${b.amountLabel} once` : `${b.monthlyExpectedLabel}/mo`}
+                  {b.amountLabel} {billCadences.find((c) => c.value === b.cadence)?.label.toLowerCase()}
                 </Text>
               </View>
             </View>
@@ -200,49 +229,16 @@ export function SpendBillsSection({
             paddingTop: 12,
           }}
         >
+          {editing ? <Text variant="caption" tone="muted">Past payments won’t change.</Text> : null}
           <TextField
             size="compact"
             value={name}
             onChangeText={setName}
             placeholder="Bill name"
           />
-          <TextField
-            size="compact"
-            value={amount}
-            onChangeText={setAmount}
-            placeholder="Amount"
-            keyboardType="decimal-pad"
-          />
-          <TextField
-            size="compact"
-            value={nextDate}
-            onChangeText={setNextDate}
-            placeholder="Next due YYYY-MM-DD"
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {CADENCES.map((c) => (
-              <Pressable
-                key={c.value}
-                onPress={() => setCadence(c.value)}
-              >
-                <Text variant="caption" weight="medium">
-                  {cadence === c.value ? "✓ " : ""}{c.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {options.map((c) => (
-              <Pressable
-                key={c.id}
-                onPress={() => setCategoryId(c.id)}
-              >
-                <Text variant="caption" weight="medium">
-                  {categoryId === c.id ? "✓ " : ""}{c.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <BillFields amount={amount} setAmount={setAmount} nextDate={nextDate} setNextDate={setNextDate}
+            cadence={cadence} setCadence={setCadence} categoryId={categoryId} setCategoryId={setCategoryId}
+            options={options} />
           <Pressable
             onPress={() => void onAdd()}
             disabled={busy || unavailable}

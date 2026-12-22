@@ -41,6 +41,10 @@ const IncomePanel = dynamic(
     import("@/components/finances/income-panel").then((m) => m.IncomePanel),
   { ssr: false },
 );
+const BudgetPanel = dynamic(
+  () => import("@/components/finances/budget-panel").then((m) => m.BudgetPanel),
+  { ssr: false },
+);
 const PlanPanel = dynamic(
   () => import("@/components/finances/plan-panel").then((m) => m.PlanPanel),
   { ssr: false },
@@ -62,6 +66,7 @@ const ReconcilePanel = dynamic(
 
 export type FinancesTab =
   | "spend"
+  | "budget"
   | "income"
   | "plan"
   | "accounts"
@@ -69,6 +74,7 @@ export type FinancesTab =
 
 const TABS: readonly { readonly key: FinancesTab; readonly label: string }[] = [
   { key: "spend", label: "Spend" },
+  { key: "budget", label: "Budget" },
   { key: "income", label: "Income" },
   { key: "plan", label: "Plan" },
   { key: "accounts", label: "Accounts" },
@@ -556,15 +562,20 @@ export function FinancesHub({
     );
   }
 
-  if (!hasHistory) {
+  if (!hasHistory && tab !== "budget") {
     return (
-      <FinancesOnboarding
-        onComplete={() => {
-          skipInitialSpendFetchRef.current = false;
-          setHasHistory(true);
-          void refreshAccounts();
-        }}
-      />
+      <div className="flex flex-col gap-4">
+        <Link className="self-start text-sm underline" href={`/finances?tab=budget&year=${year}&month=${month}`}>
+          Set a budget
+        </Link>
+        <FinancesOnboarding
+          onComplete={() => {
+            skipInitialSpendFetchRef.current = false;
+            setHasHistory(true);
+            void refreshAccounts();
+          }}
+        />
+      </div>
     );
   }
 
@@ -754,6 +765,20 @@ export function FinancesHub({
             </>
           ) : null}
         </div>
+      ) : null}
+
+      {tab === "budget" ? (
+        <BudgetPanel
+          key={`${year}-${month}`}
+          year={year}
+          month={month}
+          refreshKey={ledgerVersion}
+          onMonthChange={(period) => {
+            setYear(period.year);
+            setMonth(period.month);
+            writeHubUrl(period);
+          }}
+        />
       ) : null}
 
       {tab === "income" ? (

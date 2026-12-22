@@ -2,20 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Loader2Icon } from "@/components/ui/icons";
+import { billCadences, type BillSuggestionAction, type BillSuggestionPayload } from "@/lib/finance/bill-input";
 import { formatReportMoney, parseDollarInput, sumMoney } from "@/lib/finance/report-policy";
 
 import {
   createMoneyGoal,
   fetchPlanSummary,
   patchMoneyGoal,
-  postPlanSummaryAction,
   resolveBillSuggestion,
   upsertFuturePlan,
   type PlanSummaryPayload,
 } from "@/components/finances/api";
-import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -27,16 +26,87 @@ const STRATEGY_OPTIONS = [
   "custom",
 ] as const;
 
-/** Forward-looking cash plan: dues, envelopes, goals, nest egg. */
+function BillPrediction({ suggestion: s, categories, disabled, save }: {
+  suggestion: BillSuggestionPayload;
+  categories: PlanSummaryPayload["lifestyle"]["rows"];
+  disabled: boolean;
+  save: (id: string, action: BillSuggestionAction) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState(String(s.amount));
+  const [nextDate, setNextDate] = useState(s.nextDate.slice(0, 10));
+  const [cadence, setCadence] = useState(s.cadence);
+  const [categoryId, setCategoryId] = useState(s.categoryId ?? "");
+  const options = categories.filter((c) => c.groupKind === "lifestyle");
+  const dollars = parseDollarInput(amount);
+  const inputClass = "block h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground";
+  const submit = async () => {
+    if (!dollars || !nextDate) return;
+    const ok = await save(s.id, {
+      action: "edit", revision: s.revision, changes: { amount: dollars, nextDate, cadence, categoryId: categoryId || null },
+    });
+    if (ok) setEditing(false);
+  };
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <div className="min-w-0">
+        <p className="font-medium">{s.name} · {s.amountLabel} {s.cadence.replace("_", "-")}</p>
+        <p className="text-muted-foreground">
+          {s.estimated ? "Estimate" : "Suggestion only · not forecast"} · next {s.nextDateLabel}
+          {s.categoryName ? ` · ${s.categoryName}` : ""}
+        </p>
+        <details className="mt-1 text-xs text-muted-foreground">
+          <summary className="cursor-pointer hover:text-foreground">{s.hitCount} charges · last {s.lastSeenLabel}</summary>
+          {s.samples.map((t) => <p className="mt-1 tabular-nums" key={t.id}>{t.dateLabel} · {t.amountLabel}</p>)}
+        </details>
+      </div>
+      {editing ? (
+        <div className="flex w-full flex-wrap items-end gap-2 text-xs text-muted-foreground">
+          <label className="w-24">Amount
+            <input className={inputClass} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </label>
+          <label>Next due
+            <input className={inputClass} type="date" value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
+          </label>
+          <label>Frequency
+            <select className={inputClass} value={cadence} onChange={(e) => setCadence(e.target.value)}>
+              {billCadences.filter((c) => c.value !== "one_time").map((c) =>
+                <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+          <label className="min-w-36 flex-1">Category
+            <select className={inputClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              {!options.some((c) => c.categoryId === s.categoryId) ?
+                <option value={s.categoryId ?? ""}>{s.categoryName ?? "Automatic"}</option> : null}
+              {options.map((c) => <option key={c.categoryId} value={c.categoryId}>{c.groupName} · {c.categoryName}</option>)}
+            </select>
+          </label>
+          <Button size="sm" disabled={disabled || !dollars || !nextDate} onClick={() => void submit()}>Save estimate</Button>
+          <Button size="sm" variant="ghost" disabled={disabled} onClick={() => setEditing(false)}>Cancel</Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1">
+          <Button size="sm" disabled={disabled} onClick={() => void save(s.id, { action: "accept", revision: s.revision })}>Confirm</Button>
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => {
+            setAmount(String(s.amount)); setNextDate(s.nextDate.slice(0, 10)); setCadence(s.cadence);
+            setCategoryId(s.categoryId ?? ""); setEditing(true);
+          }}>Edit</Button>
+          <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void save(s.id, { action: "skip", revision: s.revision })}>Skip once</Button>
+          <Button size="sm" variant="ghost" disabled={disabled} onClick={() => void save(s.id, { action: "dismiss", revision: s.revision })}>Dismiss</Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Forward-looking cash plan: dues, goals, nest egg. */
 export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const now = new Date();
   const params = useSearchParams();
-  const router = useRouter();
   const y = Number(params.get("year"));
   const m = Number(params.get("month"));
   const year = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : now.getFullYear();
   const month = Number.isInteger(m) && m >= 1 && m <= 12 ? m : now.getMonth() + 1;
-  const currentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
   const [horizon, setHorizon] = useState<"30" | "90">("30");
   const [data, setData] = useState<PlanSummaryPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,33 +146,15 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
     void load(year, month, seq);
   }, [year, month, load, refreshKey]);
 
-  const shiftMonth = (delta: number) => {
-    const d = new Date(year, month - 1 + delta, 1);
-    const next = new URLSearchParams(params);
-    next.set("year", String(d.getFullYear()));
-    next.set("month", String(d.getMonth() + 1));
-    router.replace(`/finances?${next}`, { scroll: false });
-  };
-
-  const onAcceptSuggestion = async (id: string) => {
+  const savePrediction = async (id: string, action: BillSuggestionAction) => {
     setBusy(true);
     try {
-      await resolveBillSuggestion(id, "accept");
+      await resolveBillSuggestion(id, action);
       await load(year, month, ++loadSeq.current);
+      return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not accept");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onDismissSuggestion = async (id: string) => {
-    setBusy(true);
-    try {
-      await resolveBillSuggestion(id, "dismiss");
-      await load(year, month, ++loadSeq.current);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not dismiss");
+      setError(err instanceof Error ? err.message : "Could not update this prediction.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -142,22 +194,6 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       await load(year, month, ++loadSeq.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update goal");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onApplyMedian = async () => {
-    setBusy(true);
-    try {
-      const payload = await postPlanSummaryAction({
-        action: "apply_median_budget",
-        year,
-        month,
-      });
-      setData(payload);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not apply budget");
     } finally {
       setBusy(false);
     }
@@ -221,10 +257,13 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
             <p className="text-2xl font-semibold tabular-nums tracking-tight">
               {dueTotal.totalLabel}
               <span className="ml-2 text-sm font-normal text-muted-foreground">
-                next {horizon} days · {dueTotal.count} items
+                next {horizon} days · {dueTotal.count} {dueTotal.count === 1 ? "item" : "items"}
                 {dueTotal.count > upcomingItems.length ? ` · showing first ${upcomingItems.length}` : ""}
               </span>
             </p>
+            {dueTotal.estimatedCount > 0 ? (
+              <p className="text-sm text-muted-foreground">Includes {dueTotal.estimatedTotalLabel} in estimated bills</p>
+            ) : null}
           </div>
           <div className="flex gap-1 rounded-md border p-0.5">
             {(["30", "90"] as const).map((h) => (
@@ -262,7 +301,7 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
                   ) : <span className="font-medium">{item.title}</span>}
                   <span className="text-muted-foreground">
                     {" "}
-                    · {item.kind}
+                    · {item.estimated ? "Estimated bill" : item.kind}
                     {item.dateLabel ? ` · ${item.dateLabel}` : ""}
                   </span>
                 </span>
@@ -278,43 +317,12 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       {data.billSuggestions.length > 0 ? (
         <section className="flex flex-col gap-3 border-t pt-4">
           <h2 className="text-sm font-medium text-muted-foreground">
-            Suggested bills
+            Recurring charges
           </h2>
           <ul className="flex flex-col gap-3">
             {data.billSuggestions.map((s) => (
-              <li
-                key={s.id}
-                className="flex flex-wrap items-center justify-between gap-2 text-sm"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium">{s.name}</p>
-                  <p className="text-muted-foreground">
-                    {s.amountLabel}/{s.cadence}
-                    {s.categoryName ? ` · ${s.categoryName}` : ""}
-                    {` · ${s.hitCount} charges`}
-                    {s.nextDateLabel ? ` · next ${s.nextDateLabel}` : ""}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => void onDismissSuggestion(s.id)}
-                  >
-                    Dismiss
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void onAcceptSuggestion(s.id)}
-                  >
-                    Add bill
-                  </Button>
-                </div>
-              </li>
+              <BillPrediction key={s.revision} suggestion={s} categories={data.lifestyle.rows}
+                disabled={busy || loading} save={savePrediction} />
             ))}
           </ul>
         </section>
@@ -322,84 +330,15 @@ export function PlanPanel({ refreshKey = 0 }: { refreshKey?: number }) {
 
       <section className="flex flex-col gap-3 border-t pt-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="text-muted-foreground hover:text-foreground"
-              onClick={() => shiftMonth(-1)}
-              disabled={busy}
-              aria-label="Previous month"
-            >
-              ‹
-            </button>
-            <h2 className="text-sm font-medium">{data.monthLabel}</h2>
-            <button
-              type="button"
-              className="text-muted-foreground hover:text-foreground"
-              onClick={() => shiftMonth(1)}
-              disabled={busy}
-              aria-label="Next month"
-            >
-              ›
-            </button>
-          </div>
-          {currentMonth ? <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void onApplyMedian()}
-          >
-            Apply from recent median
-          </Button> : null}
+          <h2 className="text-sm font-medium">{data.monthLabel}</h2>
+          <Link className="text-sm underline" href={`/finances?tab=budget&year=${year}&month=${month}`}>
+            Open budget
+          </Link>
         </div>
         <p className="text-sm text-muted-foreground">
           Posted USD across all accounts · planned {data.envelopeTotals.plannedLabel}
           {" · "}spent {data.envelopeTotals.actualLabel}
           {" · "}goals set aside {data.envelopeTotals.goalsSetAsideLabel}
-        </p>
-        <HorizontalBarList
-          empty="No envelope spend or plans this month."
-          items={data.envelopes.map((e) => ({
-            id: e.categoryId,
-            label: `${e.groupName} · ${e.label}`,
-            value: Math.max(e.cashPlan, Math.abs(e.cashActual)),
-            valueLabel: `${e.cashActualLabel} / ${e.cashPlanLabel}`,
-            color:
-              e.cashActual > e.cashPlan && e.cashPlan > 0
-                ? "#ef4444"
-                : "var(--chart-2, #5a7d6a)",
-            onSelect: () => {
-              const raw = window.prompt(
-                `Cash plan for ${e.label}`,
-                String(e.cashPlan || ""),
-              );
-              if (raw == null) return;
-              const cashPlan = parseDollarInput(raw);
-              if (cashPlan == null) {
-                setError("Enter a non-negative cash plan in dollars and cents.");
-                return;
-              }
-              setBusy(true);
-              void postPlanSummaryAction({
-                action: "upsert_envelope",
-                year,
-                month,
-                categoryId: e.categoryId,
-                cashPlan,
-              })
-                .then((payload) => setData(payload))
-                .catch((err) =>
-                  setError(
-                    err instanceof Error ? err.message : "Could not update",
-                  ),
-                )
-                .finally(() => setBusy(false));
-            },
-          }))}
-        />
-        <p className="text-[11px] text-muted-foreground">
-          Tap a category to edit its cash plan.
         </p>
       </section>
 

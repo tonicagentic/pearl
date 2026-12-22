@@ -4,13 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/finance-query";
 import { useCSSVariable } from "uniwind";
 
-import { HorizontalBarList } from "@/components/finances/horizontal-bar-list";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/error-state";
 import { useFinancePush } from "@/components/finances/finance-navigation";
+import { BillFields } from "@/components/finances/spend-bills-section";
+import type { BillSuggestionAction, BillSuggestionPayload } from "@/lib/finance/bill-input";
 import { formatReportMoney, parseDollarInput, sumMoney } from "@/lib/finance/report-policy";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
-import { financesCategoryHref } from "@/src/spend-sankey";
 import { RetryBanner } from "@/components/ui/retry-banner";
 import { Text } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
@@ -18,7 +18,6 @@ import {
   createMoneyGoal,
   fetchPlanSummary,
   patchMoneyGoal,
-  postPlanSummaryAction,
   resolveBillSuggestion,
   upsertFuturePlan,
 } from "@/src/finances-client";
@@ -29,12 +28,68 @@ import {
   showQueryErrorBanner,
 } from "@/src/query-client";
 
+function BillPrediction({ suggestion: s, categories, disabled, save }: {
+  suggestion: BillSuggestionPayload;
+  categories: { id: string; label: string }[];
+  disabled: boolean;
+  save: (write: () => Promise<unknown>) => Promise<void>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState(String(s.amount));
+  const [nextDate, setNextDate] = useState(s.nextDate?.slice(0, 10) ?? "");
+  const [cadence, setCadence] = useState(s.cadence);
+  const [categoryId, setCategoryId] = useState(s.categoryId ?? "");
+  const dollars = parseDollarInput(amount);
+  const act = (action: BillSuggestionAction) => save(async () => {
+    await resolveBillSuggestion(s.id, { ...action, revision: s.revision });
+    setEditing(false);
+  });
+  return (
+    <View className="gap-2">
+      <Text variant="body" weight="medium">{s.name} · {s.amountLabel} {s.cadence.replace("_", "-")}</Text>
+      <Text variant="caption" tone="muted">
+        {s.estimated ? "Estimate" : "Suggestion only · not forecast"}
+        {s.nextDateLabel ? ` · next ${s.nextDateLabel}` : ""}
+        {s.categoryName ? ` · ${s.categoryName}` : ""}
+      </Text>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}>
+        <Text variant="caption" tone="muted">
+          {s.hitCount} charges{s.lastSeenLabel ? ` · last ${s.lastSeenLabel}` : ""} · {expanded ? "Hide" : "View"}
+        </Text>
+      </Pressable>
+      {expanded ? s.samples?.map((t) => (
+        <Text key={t.id} variant="caption" tone="muted">{t.dateLabel} · {t.amountLabel}</Text>
+      )) : null}
+      {editing ? <>
+        <BillFields amount={amount} setAmount={setAmount} nextDate={nextDate} setNextDate={setNextDate}
+          cadence={cadence} setCadence={setCadence} categoryId={categoryId} setCategoryId={setCategoryId}
+          options={categories} recurring />
+        <View className="flex-row flex-wrap gap-2">
+          <Button size="sm" label="Save estimate" disabled={disabled || !dollars || !nextDate}
+            onPress={() => dollars && void act({ action: "edit",
+              changes: { amount: dollars, nextDate, cadence, categoryId: categoryId || null } })} />
+          <Button size="sm" label="Cancel" variant="ghost" onPress={() => setEditing(false)} />
+        </View>
+      </> : (
+        <View className="flex-row flex-wrap gap-1">
+          <Button size="sm" label="Confirm" disabled={disabled} onPress={() => void act({ action: "accept" })} />
+          <Button size="sm" label="Edit" variant="secondary" disabled={disabled} onPress={() => {
+            setAmount(String(s.amount)); setNextDate(s.nextDate.slice(0, 10)); setCadence(s.cadence);
+            setCategoryId(s.categoryId ?? ""); setEditing(true);
+          }} />
+          <Button size="sm" label="Skip once" variant="ghost" disabled={disabled} onPress={() => void act({ action: "skip" })} />
+          <Button size="sm" label="Dismiss" variant="ghost" disabled={disabled} onPress={() => void act({ action: "dismiss" })} />
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** Forward-looking cash plan for mobile Finances. */
 export function FinancesPlanPanel({ year, month }: { year: number; month: number }) {
   const queryClient = useQueryClient();
   const openFinance = useFinancePush();
-  const now = new Date();
-  const currentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
   const [horizon, setHorizon] = useState<"30" | "90">("30");
   const [busy, setBusy] = useState(false);
   const [goalName, setGoalName] = useState("");
@@ -42,7 +97,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
   const [goalSetAside, setGoalSetAside] = useState("");
   const [contribution, setContribution] = useState<string | null>(null);
   const { offline } = useNetworkStatus();
-  const { ready } = useFinanceState();
+  const { ready, pending } = useFinanceState();
   const manualUnavailable = offline && !ready;
   const mutedColor = useCSSVariable("--color-muted-foreground") as
     | string
@@ -116,6 +171,8 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
   const due =
     horizon === "30" ? data.upcomingNext30Days : data.upcomingNext90Days;
   const upcomingItems = data.upcoming.filter((item) => item.date).slice(0, due.count);
+  const billCategories = (data.lifestyle?.rows ?? []).filter((r) => r.groupKind === "lifestyle")
+    .map((r) => ({ id: r.categoryId, label: `${r.groupName} · ${r.categoryName}` }));
 
   return (
     <View style={{ gap: 20 }}>
@@ -133,9 +190,12 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
           {due.totalLabel}
         </Text>
         <Text variant="caption" style={{ color: mutedColor }}>
-          next {horizon} days · {due.count} items
+          next {horizon} days · {due.count} {due.count === 1 ? "item" : "items"}
           {due.count > upcomingItems.length ? ` · showing first ${upcomingItems.length}` : ""}
         </Text>
+        {due.estimatedCount ? (
+          <Text variant="caption" tone="muted">Includes {due.estimatedTotalLabel} in estimated bills</Text>
+        ) : null}
         <View style={{ flexDirection: "row", gap: 8 }}>
           {(["30", "90"] as const).map((h) => (
             <Pressable
@@ -178,7 +238,7 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
               {item.title}
               <Text variant="caption" style={{ color: mutedColor }}>
                 {" "}
-                · {item.kind}
+                · {item.estimated ? "Estimated bill" : item.kind}
                 {item.dateLabel ? ` · ${item.dateLabel}` : ""}
               </Text>
             </Text>
@@ -195,35 +255,14 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
       {data.billSuggestions.length > 0 ? (
         <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: borderColor, paddingTop: 16 }}>
           <Text variant="secondary" style={{ color: mutedColor }}>
-            Suggested bills
+            Recurring charges
           </Text>
+          {offline || (ready && pending) ? (
+            <Text variant="caption" tone="muted">Review predictions once your transactions have synced.</Text>
+          ) : null}
           {data.billSuggestions.map((s) => (
-            <View key={s.id} style={{ gap: 6 }}>
-              <Text variant="body" style={{ color: foregroundColor }}>
-                {s.name}
-              </Text>
-              <Text variant="caption" style={{ color: mutedColor }}>
-                {s.amountLabel}/{s.cadence}
-                {s.categoryName ? ` · ${s.categoryName}` : ""} · {s.hitCount}{" "}
-                charges
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <Button
-                  label="Dismiss"
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || offline}
-                  onPress={() => void save(() => resolveBillSuggestion(s.id, "dismiss"))}
-                />
-                <Button
-                  label="Add bill"
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy || offline}
-                  onPress={() => void save(() => resolveBillSuggestion(s.id, "accept"))}
-                />
-              </View>
-            </View>
+            <BillPrediction key={s.revision ?? s.id} suggestion={s} categories={billCategories}
+              disabled={busy || offline || (ready && pending) || !s.revision} save={save} />
           ))}
         </View>
       ) : null}
@@ -239,31 +278,18 @@ export function FinancesPlanPanel({ year, month }: { year: number; month: number
           <Text variant="body" style={{ color: foregroundColor }}>
             {data.monthLabel}
           </Text>
-          {currentMonth ? <Button
-            label="Apply median"
+          <Button
+            label="Open budget"
             variant="ghost"
             size="sm"
-            disabled={busy || offline}
-            onPress={() => void save(() => postPlanSummaryAction({ action: "apply_median_budget", year, month }))}
-          /> : null}
+            onPress={() => openFinance(`/finances?tab=budget&year=${year}&month=${month}`)}
+          />
         </View>
         <Text variant="caption" style={{ color: mutedColor }}>
           Planned {data.envelopeTotals.plannedLabel} · spent{" "}
           {data.envelopeTotals.actualLabel} · goals{" "}
           {data.envelopeTotals.goalsSetAsideLabel}
         </Text>
-        <HorizontalBarList
-          mutedColor={mutedColor}
-          foregroundColor={foregroundColor}
-          empty="No envelopes this month."
-          items={data.envelopes.map((e) => ({
-            id: e.categoryId,
-            label: `${e.groupName} · ${e.label}`,
-            value: Math.max(e.cashPlan, Math.abs(e.cashActual)),
-            valueLabel: `${e.cashActualLabel} / ${e.cashPlanLabel}`,
-            onSelect: () => openFinance(financesCategoryHref({ year, month, categoryId: e.categoryId })),
-          }))}
-        />
       </View>
 
       <View style={{ gap: 10, borderTopWidth: 1, borderTopColor: borderColor, paddingTop: 16 }}>

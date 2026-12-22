@@ -1,20 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { createBill, patchBill } from "@/components/finances/api";
 import type { MonthSpendSummary } from "@/lib/finance/spend-summary";
 import { parseDollarInput, validBillDate } from "@/lib/finance/report-policy";
 
-const CADENCES = [
-  { value: "monthly", label: "Monthly" },
-  { value: "weekly", label: "Weekly" },
-  { value: "quarterly", label: "Quarterly" },
-  { value: "semi_annual", label: "Semi-annual" },
-  { value: "annual", label: "Annual" },
-  { value: "one_time", label: "One-time" },
-] as const;
+import { billCadences } from "@/lib/finance/bill-input";
 
 /** Bills planned vs paid this month under Spend. */
 export function SpendBillsSection({
@@ -32,9 +25,20 @@ export function SpendBillsSection({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editNextDate, setEditNextDate] = useState("");
+  const nameField = useRef<HTMLInputElement>(null);
+  const editing = summary.bills.find((b) => b.id === editingId);
 
-  const onAdd = async () => {
+  function clearForm() {
+    setName("");
+    setAmount("");
+    setCategoryId("");
+    setNextDate("");
+    setCadence("monthly");
+    setEditingId(null);
+    setError(null);
+  }
+
+  const onSave = async () => {
     const trimmed = name.trim();
     const amt = parseDollarInput(amount);
     if (!trimmed || !categoryId || !amt || !validBillDate(nextDate)) {
@@ -44,20 +48,19 @@ export function SpendBillsSection({
     setBusy(true);
     setError(null);
     try {
-      await createBill({
+      const values = {
         name: trimmed,
         categoryId,
         amount: amt,
         cadence,
         nextDate: nextDate || null,
-      });
-      setName("");
-      setAmount("");
-      setCategoryId("");
-      setNextDate("");
+      };
+      if (editingId) await patchBill(editingId, values);
+      else await createBill(values);
+      clearForm();
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add bill.");
+      setError(err instanceof Error ? err.message : "Could not save bill.");
     } finally {
       setBusy(false);
     }
@@ -71,21 +74,6 @@ export function SpendBillsSection({
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not archive bill.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const onSaveNextDate = async (id: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await patchBill(id, { nextDate: editNextDate || null });
-      setEditingId(null);
-      setEditNextDate("");
-      onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update due date.");
     } finally {
       setBusy(false);
     }
@@ -119,50 +107,29 @@ export function SpendBillsSection({
                   {b.groupName} · {b.categoryName}
                   {b.nextDateLabel ? ` · due ${b.nextDateLabel}` : " · no due date"}
                 </span>
-                {!b.isActive ? <span className="text-xs text-muted-foreground">Archived</span> : editingId === b.id ? (
-                  <span className="mt-1 flex items-center gap-2">
-                    <input
-                      type="date"
-                      className="h-7 rounded-md border bg-background px-2 text-xs"
-                      value={editNextDate}
-                      onChange={(e) => setEditNextDate(e.target.value)}
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void onSaveNextDate(b.id)}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditingId(null)}
-                    >
-                      Cancel
-                    </Button>
-                  </span>
-                ) : (
+                {!b.isActive ? <span className="text-xs text-muted-foreground">Archived</span> : (
                   <span className="mt-1 flex gap-2">
                     <button
                       type="button"
                       className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      disabled={busy || !!editingId}
                       onClick={() => {
                         setEditingId(b.id);
-                        setEditNextDate(
-                          b.nextDate ? b.nextDate.slice(0, 10) : "",
-                        );
+                        setName(b.name);
+                        setAmount(String(b.amount));
+                        setNextDate(b.nextDate?.slice(0, 10) ?? "");
+                        setCadence(b.cadence);
+                        setCategoryId(b.categoryId);
+                        setError(null);
+                        nameField.current?.focus();
                       }}
                     >
-                      Edit due
+                      Edit
                     </button>
                     <button
                       type="button"
                       className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      disabled={busy}
+                      disabled={busy || !!editingId}
                       onClick={() => void onArchive(b.id)}
                     >
                       Archive
@@ -173,7 +140,7 @@ export function SpendBillsSection({
               <span className="shrink-0 text-right tabular-nums">
                 <span className="block font-medium">{b.monthPaidLabel}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {b.cadence === "one_time" ? `${b.amountLabel} once` : `${b.monthlyExpectedLabel}/mo`}
+                  {b.amountLabel} {billCadences.find((c) => c.value === b.cadence)?.label.toLowerCase()}
                 </span>
               </span>
             </li>
@@ -182,11 +149,13 @@ export function SpendBillsSection({
       )}
 
       {error ? <p className="mb-2 text-sm text-destructive">{error}</p> : null}
+      {editing ? <p className="mb-2 text-sm">Editing {editing.name} · Past payments won’t change.</p> : null}
 
       <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:flex-wrap sm:items-end">
         <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-sm">
           <span className="text-xs text-muted-foreground">Name</span>
           <input
+            ref={nameField}
             className="h-8 rounded-md border bg-background px-2 text-sm"
             placeholder="Bill name"
             value={name}
@@ -210,7 +179,7 @@ export function SpendBillsSection({
             value={cadence}
             onChange={(e) => setCadence(e.target.value)}
           >
-            {CADENCES.map((c) => (
+            {billCadences.map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}
               </option>
@@ -234,6 +203,9 @@ export function SpendBillsSection({
             onChange={(e) => setCategoryId(e.target.value)}
           >
             <option value="">{summary.billCategoryOptions.length ? "Select a category" : "No categories"}</option>
+            {editing && !summary.billCategoryOptions.some((c) => c.id === editing.categoryId) ? (
+              <option value={editing.categoryId}>{editing.categoryName}</option>
+            ) : null}
             {summary.billCategoryOptions.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
@@ -245,10 +217,11 @@ export function SpendBillsSection({
           type="button"
           size="sm"
           disabled={busy}
-          onClick={() => void onAdd()}
+          onClick={() => void onSave()}
         >
-          {busy ? "Adding…" : "Add bill"}
+          {busy ? "Saving…" : editingId ? "Save bill" : "Add bill"}
         </Button>
+        {editingId ? <Button size="sm" variant="ghost" disabled={busy} onClick={clearForm}>Cancel</Button> : null}
       </div>
     </section>
   );

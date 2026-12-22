@@ -5,6 +5,7 @@ import { openPlaidLink } from "@/src/plaid-link";
 const mockOpen = jest.fn();
 const mockCreatePlaidLinkSession = jest.fn();
 
+jest.mock("@/src/posthog", () => ({ pauseMobileReplay: jest.fn(), resumeMobileReplay: jest.fn() }));
 jest.mock("react-native-plaid-link-sdk", () => ({
   createPlaidLinkSession: (...args: unknown[]) =>
     mockCreatePlaidLinkSession(...args),

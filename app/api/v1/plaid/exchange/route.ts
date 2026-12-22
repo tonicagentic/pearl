@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     void flushPearlTracing();
   });
   return Response.json({
-    ...link, ...(reconnect ? { reconnected: sync.ok } : {}),
+    ...link, ...(reconnect ? { reconnected: sync.ok && sync.status !== "importing" } : {}),
     sync, feeds, classify: null, classificationQueued,
   });
 }

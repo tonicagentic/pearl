@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { getDb, getUserId, serial } from "./db";
 import { prisma } from "./prisma";
 import { isInboxCategory } from "./transaction-status";
+import { PLAID_SYNC_STALE_MS } from "./plaid-freshness";
+import { sumMoney } from "./report-policy";
 
 export type AccountRegisterRow = {
   id: string;
@@ -13,6 +15,7 @@ export type AccountRegisterRow = {
   /** Bank/statement balance (Plaid current or manual override). */
   balance: number;
   balanceAsOf: string;
+  balanceWarning: string | null;
   entityId: string;
   entityName: string;
   /** Uncleared lines (reconciledAt null, excluding pending). */
@@ -83,7 +86,7 @@ export async function listAccountsForRegister(): Promise<{
   entities: { id: string; name: string }[];
   feeds: BankFeedItem[];
 }> {
-  const [accounts, unclearedTxns, feeds, uncategorized] = await Promise.all([
+  const [accounts, totals, feeds] = await Promise.all([
     prisma.account.findMany({
       where: { isActive: true },
       include: {
@@ -94,57 +97,35 @@ export async function listAccountsForRegister(): Promise<{
             institutionName: true,
             status: true,
             updatedAt: true,
+            lastSuccessfulUpdate: true,
           },
         },
       },
       orderBy: [{ entity: { name: "asc" } }, { name: "asc" }],
     }),
-    prisma.transaction.findMany({
-      where: {
-        reconciledAt: null,
-        pending: false,
-        account: { isActive: true },
-      },
-      select: {
-        accountId: true,
-        amount: true,
-        categoryId: true,
-        category: { select: { slug: true } },
-      },
-    }),
+    serial(() => getDb().execute<{ accountId: string; count: number; inbox: number; sum: string }>(sql`
+      SELECT t.account_id AS "accountId", count(*)::int AS count,
+        count(*) FILTER (WHERE t.category_id IS NULL OR c.slug = 'uncategorized' OR g.kind = 'inbox')::int AS inbox,
+        sum(t.amount) AS sum
+      FROM finance.transactions t
+      JOIN finance.accounts a ON a.id = t.account_id AND a.user_id = t.user_id AND a.is_active
+      LEFT JOIN finance.categories c ON c.id = t.category_id AND c.user_id = t.user_id
+      LEFT JOIN finance.category_groups g ON g.id = c.group_id AND g.user_id = t.user_id
+      WHERE t.user_id = ${getUserId()} AND t.reconciled_at IS NULL AND NOT t.pending
+      GROUP BY t.account_id
+    `)),
     listPlaidFeeds(),
-    prisma.category.findUnique({
-      where: { slug: "uncategorized" },
-      select: { id: true },
-    }),
   ]);
 
-  const uncategorizedId = uncategorized?.id ?? null;
-  const statsByAccount = new Map<
-    string,
-    { count: number; inbox: number; sum: number }
-  >();
-  for (const t of unclearedTxns) {
-    const cur = statsByAccount.get(t.accountId) ?? {
-      count: 0,
-      inbox: 0,
-      sum: 0,
-    };
-    cur.count += 1;
-    cur.sum += t.amount;
-    if (
-      isInboxCategory({
-        categoryId: t.categoryId,
-        categorySlug: t.category?.slug ?? null,
-        uncategorizedId,
-      })
-    ) {
-      cur.inbox += 1;
-    }
-    statsByAccount.set(t.accountId, cur);
-  }
+  const statsByAccount = new Map(totals.rows.map(row => [row.accountId, row]));
+  const staleBefore = Date.now() - PLAID_SYNC_STALE_MS;
 
   const rows: AccountRegisterRow[] = accounts.map((a) => {
+    const checked = a.plaidItem?.lastSuccessfulUpdate;
+    const balanceWarning = a.source !== "plaid" ? null :
+      !checked ? "Bank check unavailable" :
+      a.plaidItem?.status !== "active" || checked.getTime() < staleBefore ||
+      !a.balanceAsOf || a.balanceAsOf.getTime() < staleBefore ? "Balance may be stale" : null;
     const stats = statsByAccount.get(a.id) ?? {
       count: 0,
       inbox: 0,
@@ -158,12 +139,13 @@ export async function listAccountsForRegister(): Promise<{
       sourceLabel: sourceLabel(a.source),
       currency: a.currency,
       balance: a.balance,
+      balanceWarning,
       balanceAsOf: (a.balanceAsOf ?? a.updatedAt).toISOString(),
       entityId: a.entityId,
       entityName: a.entity.name,
       unclearedCount: stats.count,
       inboxCount: stats.inbox,
-      unclearedSum: stats.sum,
+      unclearedSum: Number(stats.sum),
       needsReconcile: stats.count > 0,
       plaidItemId: a.plaidItemId,
       institutionName: a.plaidItem?.institutionName ?? null,
@@ -255,7 +237,7 @@ export async function getAccountReconcileView(accountId: string): Promise<{
       },
       orderBy: [{ date: "desc" }, { id: "desc" }],
       include: {
-        category: { select: { id: true, name: true, slug: true } },
+        category: { select: { id: true, name: true, slug: true, group: { select: { kind: true } } } },
       },
     }),
     prisma.transaction.count({
@@ -266,12 +248,13 @@ export async function getAccountReconcileView(accountId: string): Promise<{
     }),
   ]);
 
-  const unclearedSum = unclearedRows.reduce((s, t) => s + t.amount, 0);
+  const unclearedSum = sumMoney(unclearedRows.map(t => t.amount));
   let inboxCount = 0;
   const uncleared: AccountReconcileLine[] = unclearedRows.map((t) => {
     const inbox = isInboxCategory({
       categoryId: t.categoryId,
       categorySlug: t.category?.slug ?? null,
+      groupKind: t.category?.group?.kind,
       uncategorizedId,
     });
     if (inbox) inboxCount += 1;

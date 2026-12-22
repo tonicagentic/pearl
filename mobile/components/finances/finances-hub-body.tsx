@@ -6,6 +6,7 @@ import { useFinanceQuery as useQuery, useFinanceState } from "@/src/offline/fina
 import { useCSSVariable } from "uniwind";
 
 import { FinancesIncomePanel } from "@/components/finances/finances-income-panel";
+import { FinancesBudgetPanel } from "@/components/finances/finances-budget-panel";
 import { useFinancePush } from "@/components/finances/finance-navigation";
 import { FinancesOnboarding } from "@/components/finances/finances-onboarding";
 import {
@@ -60,7 +61,7 @@ function currentYearMonth(d = new Date()) {
 }
 
 /**
- * Finances hub: calm 2-tab Overview | Taxes view with native stack pushes
+ * Finances hub: Overview | Budget | Taxes with native stack pushes
  * into Spending, Bills & Plan, Accounts, Transactions, and Reconcile.
  */
 export function FinancesHubBody({
@@ -81,12 +82,19 @@ export function FinancesHubBody({
     to?: string | string[];
     accountId?: string | string[];
     entityId?: string | string[];
+    categoryId?: string | string[];
+    spendOnly?: string | string[];
+    inboxOnly?: string | string[];
     year?: string | string[];
     month?: string | string[];
   }>();
-  const [tab, setTab] = useState<FinancesTab>(() =>
-    ["taxes", "tax", "income"].includes(paramOne(params.tab) ?? "") ? "taxes" : initialTab,
-  );
+  const tabParam = paramOne(params.tab);
+  const tab: FinancesTab = tabParam === "budget" || tabParam === "overview" ? tabParam :
+    ["taxes", "tax", "income"].includes(tabParam ?? "") ? "taxes" : initialTab;
+  const year = Number(paramOne(params.year));
+  const month = Number(paramOne(params.month));
+  const budgetYear = Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : now.year;
+  const budgetMonth = Number.isInteger(month) && month >= 1 && month <= 12 ? month : now.month;
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [onboarding, setOnboarding] = useState(false);
@@ -109,7 +117,7 @@ export function FinancesHubBody({
     if (!tabParam && !from && !to && !accountId && !entityId) return;
     appliedDeepLink.current = true;
 
-    if (tabParam === "taxes" || tabParam === "tax" || tabParam === "income") {
+    if (tabParam === "budget" || tabParam === "overview" || tabParam === "taxes" || tabParam === "tax" || tabParam === "income") {
       return;
     }
     if (tabParam === "plan") {
@@ -128,12 +136,16 @@ export function FinancesHubBody({
       openFinance(`/finances/spend${query ? `?${query}` : ""}`, accountId, entityId);
       return;
     }
-    if (tabParam === "accounts" || from || to || accountId || entityId) {
+    if (tabParam === "accounts" || tabParam === "transactions" || from || to || accountId || entityId) {
       const qs = new URLSearchParams();
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
       if (accountId) qs.set("accountId", accountId);
       if (entityId) qs.set("entityId", entityId);
+      for (const key of ["categoryId", "spendOnly", "inboxOnly"] as const) {
+        const value = paramOne(params[key]);
+        if (value) qs.set(key, value);
+      }
       if (yearParam) qs.set("year", yearParam);
       if (monthParam) qs.set("month", monthParam);
       const query = qs.toString();
@@ -249,7 +261,7 @@ export function FinancesHubBody({
   const showError =
     showQueryErrorBanner(offline, summaryQuery.error) && !summary;
 
-  const subnav = <FinancesSubnav tab={tab} onTabChange={setTab} />;
+  const subnav = <FinancesSubnav tab={tab} onTabChange={next => router.setParams({ tab: next })} />;
   const horizontalPad = scrollable ? 20 : 0;
   const bottomPad = hubListContentBottom({ withFab: false });
 
@@ -283,20 +295,23 @@ export function FinancesHubBody({
 
   if (tab === "overview" && !offline && (onboarding || !hasLedger)) {
     const onboard = (
-      <FinancesOnboarding
-        onStart={() => setOnboarding(true)}
-        onComplete={() => {
-          setOnboarding(false);
-          void accountsQuery.refetch().then((result) => {
-            const nextFeeds = result.data?.feeds ?? [];
-            if (nextFeeds.length > 0) {
-              scheduleOpenSync(nextFeeds);
-            }
-            void summaryQuery.refetch();
-            void recentTxnsQuery.refetch();
-          });
-        }}
-      />
+      <View style={{ gap: 16 }}>
+        {!onboarding && subnav}
+        <FinancesOnboarding
+          onStart={() => setOnboarding(true)}
+          onComplete={() => {
+            setOnboarding(false);
+            void accountsQuery.refetch().then((result) => {
+              const nextFeeds = result.data?.feeds ?? [];
+              if (nextFeeds.length > 0) {
+                scheduleOpenSync(nextFeeds);
+              }
+              void summaryQuery.refetch();
+              void recentTxnsQuery.refetch();
+            });
+          }}
+        />
+      </View>
     );
     if (scrollable) {
       return (
@@ -320,7 +335,9 @@ export function FinancesHubBody({
   const panels = (
     <>
       <OfflineBanner compact className="px-0" />
-      {pending && <Text variant="secondary">Totals include local edits waiting to sync.</Text>}
+      {pending && <Text variant="secondary">{tab === "budget"
+        ? "Budget excludes local edits waiting to sync."
+        : "Totals include local edits waiting to sync."}</Text>}
       {subnav}
 
       {tab === "overview" ? (
@@ -402,6 +419,13 @@ export function FinancesHubBody({
             <FinancesOverviewSkeleton />
           )}
         </View>
+      ) : tab === "budget" ? (
+        <FinancesBudgetPanel
+          key={`${budgetYear}-${budgetMonth}`}
+          year={budgetYear}
+          month={budgetMonth}
+          onMonthChange={next => router.setParams({ year: String(next.year), month: String(next.month) })}
+        />
       ) : (
         <FinancesIncomePanel
           initialYear={Number(paramOne(params.year))}
@@ -416,6 +440,7 @@ export function FinancesHubBody({
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor }}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: horizontalPad,

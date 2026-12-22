@@ -10,6 +10,15 @@ test("only production builds require matching finance owner and app targets", ()
     DATABASE_URL_UNPOOLED: "postgresql://owner@ep-test.us-east-1.aws.neon.tech/neondb",
   };
   assert.equal(financeOwnerUrl(env), env.DATABASE_URL_UNPOOLED);
+  const production = { ...env, VERCEL_ENV: "production", DATABASE_URL: env.FINANCE_DATABASE_URL.replace("finance_app", "pearl_app") };
+  assert.equal(financeOwnerUrl(production), env.DATABASE_URL_UNPOOLED);
+  assert.throws(() => execFileSync(process.execPath, ["scripts/verify-finance-consolidation.mjs"], {
+    env: { ...production, FINANCE_SOURCE_ADMIN_URL: production.DATABASE_URL },
+    stdio: "pipe",
+  }), /cannot verify a copy against itself/);
+  assert.throws(() => financeOwnerUrl({ ...production, DATABASE_URL: production.DATABASE_URL + "_other" }), /targets differ/);
+  assert.throws(() => financeOwnerUrl({ ...production, DATABASE_URL: production.DATABASE_URL.replace("ep-test", "ep-other") }), /targets differ/);
+  assert.throws(() => financeOwnerUrl({ ...production, FINANCE_DATABASE_URL: env.DATABASE_URL_UNPOOLED }));
   for (const owner of ["", env.FINANCE_DATABASE_URL, env.DATABASE_URL_UNPOOLED + "2",
     env.DATABASE_URL_UNPOOLED.replace("ep-test", "ep-other")]) {
     assert.throws(() => financeOwnerUrl({ ...env, DATABASE_URL_UNPOOLED: owner }));

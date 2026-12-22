@@ -17,8 +17,7 @@ import {
   type ViewStyle } from "react-native";
 import {
   useInfiniteQuery,
-  useQueryClient,
-  type InfiniteData } from "@tanstack/react-query";
+  useQueryClient } from "@tanstack/react-query";
 import { useCSSVariable } from "uniwind";
 
 import { TextField } from "@/components/ui/text-field";
@@ -39,12 +38,14 @@ import {
   patchFinanceTransaction,
   reviewFinanceTransaction,
   type FinanceMerchant,
-  type FinancesTransaction,
-  type FinancesTransactionsPayload } from "@/src/finances-client";
-import { useNetworkStatus } from "@/src/network-status";
+  type FinancesTransaction } from "@/src/finances-client";
+import { HttpError } from "@/src/http";
 import { invalidateFinanceQueries } from "@/src/finance-invalidation";
+import { isTransferCategory, stillInRegister } from "@/lib/finance/transaction-edit";
+import { reviewBlocker } from "@/lib/finance/transaction-status";
+import { formatPlaidFreshnessLabel } from "@/lib/finance/plaid-freshness";
 import { validBillDate } from "@/lib/finance/report-policy";
-import { useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
+import { patchFinanceRegisters, useFinanceQuery as useQuery, useFinanceRegister, useFinanceState } from "@/src/offline/finance-query";
 import {
   queryErrorMessage,
   queryKeys,
@@ -120,8 +121,7 @@ export function FinancesTransactionList({
   readonly style?: StyleProp<ViewStyle>;
 }) {
   const queryClient = useQueryClient();
-  const { offline } = useNetworkStatus();
-  const { ready, pending } = useFinanceState();
+  const { ready, pending, offline } = useFinanceState();
   const [adding, setAdding] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -131,6 +131,9 @@ export function FinancesTransactionList({
   const [detailBillId, setDetailBillId] = useState("");
   const [detailWhy, setDetailWhy] = useState("");
   const [detailCounterpartyId, setDetailCounterpartyId] = useState("");
+  const [learnMerchant, setLearnMerchant] = useState(false);
+  const [saveConflict, setConflict] = useState("");
+  const [notice, setNotice] = useState("");
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState("");
   const [localOverridesFilters, setLocalOverridesFilters] = useState<{
@@ -202,6 +205,9 @@ export function FinancesTransactionList({
 
   const openDetail = useCallback((item: FinancesTransaction) => {
     setCorrecting(false);
+    setLearnMerchant(false);
+    setConflict("");
+    setNotice("");
     setDetail(item);
     setDetailCategoryId(item.category?.id ?? "");
     setDetailMerchantId(item.merchant?.id ?? "");
@@ -243,10 +249,9 @@ export function FinancesTransactionList({
   const invalidDates = !validBillDate(from ?? "") || !validBillDate(to ?? "") ||
     !!(from && to && from >= to);
 
-  const local = useFinanceRegister(paramsKey);
   const transactionsQuery = useInfiniteQuery({
     queryKey: queryKeys.financesTransactions(paramsKey),
-    enabled: !invalidDates && !offline,
+    enabled: !invalidDates && !offline && !pending,
     queryFn: ({ pageParam }) =>
       fetchFinancesTransactions(buildParams(pageParam), {
         includeMeta: pageParam == null,
@@ -255,6 +260,11 @@ export function FinancesTransactionList({
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 30_000,
   });
+  const local = useFinanceRegister(paramsKey, invalidDates ? undefined : transactionsQuery);
+  const freshness = transactionsQuery.data?.pages[0]?.freshness;
+  const bankNotice = !local && freshness?.staleItemCount
+    ? formatPlaidFreshnessLabel(freshness, { formatDistance: date => date.toLocaleDateString() })
+    : null;
 
   const items = useMemo(() => {
     if (invalidDates) return [];
@@ -351,52 +361,78 @@ export function FinancesTransactionList({
       ...(value ? { [key]: value } : { [key]: undefined }) });
   };
 
-  const applyTransactionPatch = useCallback(
-    (id: string, patch: Partial<FinancesTransaction>) => {
-      setDetail((prev) => (prev?.id === id ? { ...prev, ...patch } : prev));
-      // Overview stores one page, whereas the register stores an infinite query.
-      const patchPage = (page: FinancesTransactionsPayload) => {
-        if (!page.items.some((item) => item.id === id)) return page;
-        return {
-          ...page,
-          items: page.items.map((item) => item.id === id ? { ...item, ...patch } : item),
-        };
-      };
-      queryClient.setQueriesData<InfiniteData<FinancesTransactionsPayload> | FinancesTransactionsPayload>(
-        { queryKey: ["finances-transactions"] },
-        (current) => {
-          if (!current) return current;
-          if ("items" in current) return patchPage(current);
-          return { ...current, pages: current.pages.map(patchPage) };
-        },
-      );
-    },
-    [queryClient],
-  );
+  const detailDirty =
+    detail !== null &&
+    (detailCategoryId !== (detail.category?.id ?? "") ||
+      detailMerchantId !== (detail.merchant?.id ?? "") ||
+      detailBillId !== (detail.billId ?? detail.bill?.id ?? "") ||
+      detailWhy.trim() !== (detail.why ?? "").trim() ||
+      detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
+  const canLearn = Boolean(detail && selectedCategory && detailCategoryId !== detail.category?.id &&
+    selectedCategory.slug !== "uncategorized" && !isTransferCategory(selectedCategory.slug) &&
+    !detailCounterpartyId && (detailMerchantId || (!detail.merchant && detail.memo?.trim())));
+  const conflict = saveConflict || (detail?.localPending && !pending
+    ? "Sync finished while this entry was open. Reopen the latest version before editing." : "");
+  const syncReason = offline ? "Reconnect to review or change merchant defaults."
+    : pending ? "Wait for changes to sync before reviewing or setting a default."
+    : transactionsQuery.isError ? "Refresh the register before reviewing or setting a default."
+    : local ? "Refreshing transactions…"
+    : !detail?.revision ? "Reopen this transaction after refreshing."
+    : null;
+  const reviewReason = conflict || syncReason || (correcting ? "Finish correcting the entry first."
+    : detailDirty ? "Save changes before reviewing."
+    : detail && detail.status !== "cleared" ? reviewBlocker({
+      pending: Boolean(detail.pending || detail.status === "pending"),
+      plaidReviewReason: detail.plaidReviewReason,
+      categoryId: detail.status === "inbox" ? null : detail.category?.id ?? null,
+      categorySlug: detail.category?.slug ?? null,
+      uncategorizedId: null,
+    }) : null);
+  const saveBlocked = Boolean(correcting || busyId || conflict || !detailDirty ||
+    (offline && !ready) || (learnMerchant && canLearn && syncReason) ||
+    (!detail?.revision && !detail?.localPending));
+
+  const handleEditError = (cause: unknown, title: string) => {
+    if (cause instanceof HttpError && cause.status === 409) {
+      setConflict(cause.message);
+      void invalidateFinanceQueries(queryClient);
+    } else {
+      Alert.alert(title, queryErrorMessage(cause, "Refresh this transaction and try again."));
+    }
+  };
+
+  const applyConfirmed = (row: FinancesTransaction, item: FinancesTransaction) => {
+    const updated = { ...row, ...item, amountLabel: row.amountLabel ?? item.amountLabel };
+    patchFinanceRegisters(queryClient, item);
+    openDetail(updated);
+    setNotice(stillInRegister(updated, new URLSearchParams(paramsKey))
+      ? "Saved." : "Saved. This transaction no longer matches these filters.");
+    void invalidateFinanceQueries(queryClient);
+  };
 
   const onClear = async (row: FinancesTransaction) => {
-    if (offline || pending) return;
-    if (row.status !== "categorized" && row.status !== "cleared") return;
+    if (reviewReason || busyId) return;
     const clear = row.status !== "cleared";
     setBusyId(row.id);
     try {
-      const { item } = await reviewFinanceTransaction(row.id, clear);
-      applyTransactionPatch(row.id, item);
-      void invalidateFinanceQueries(queryClient);
+      const { item } = await reviewFinanceTransaction(row.id, clear, row);
+      applyConfirmed(row, item);
     } catch (cause) {
-      Alert.alert("Review not saved", queryErrorMessage(cause, "Check this transaction and try again."));
+      handleEditError(cause, "Review not saved");
     } finally {
       setBusyId(null);
     }
   };
 
   const onSaveClassify = async (row: FinancesTransaction) => {
+    if (saveBlocked) return;
     // Never replay a stale copy of every field for a single offline edit.
     const payload = {
       ...(detailCategoryId !== (row.category?.id ?? "") && { categoryId: detailCategoryId || null }),
       ...(detailMerchantId !== (row.merchant?.id ?? "") && { merchantId: detailMerchantId || null }),
       ...(detailBillId !== (row.billId ?? row.bill?.id ?? "") && { billId: detailBillId || null }),
-      ...(detailWhy.trim() !== (row.why ?? "") && { why: detailWhy.trim() || null }),
+      ...(detailWhy.trim() !== (row.why ?? "").trim() && { why: detailWhy.trim() || null }),
+      ...(canLearn && learnMerchant && { learnMerchant: true }),
       ...(detailCounterpartyId !== (row.counterpartyAccount?.id ?? "") &&
         { counterpartyAccountId: detailCounterpartyId || null }),
     };
@@ -404,15 +440,13 @@ export function FinancesTransactionList({
     setBusyId(row.id);
     try {
       const result = await patchFinanceTransaction(row.id, payload, row);
-      if (result.item.localPending) setDetail(null);
-      else applyTransactionPatch(row.id, result.item);
-      void invalidateFinanceQueries(queryClient);
-      setDetailCategoryId(result.item.category?.id ?? "");
-      setDetailMerchantId(result.item.merchant?.id ?? "");
-      setDetailBillId(result.item.billId ?? result.item.bill?.id ?? "");
-      setDetailCounterpartyId(result.item.counterpartyAccount?.id ?? "");
+      if (result.item.localPending) {
+        // Never put the projection in a server cache. Discarding a conflict
+        // must restore the original row, including its filter membership.
+        setDetail(null);
+      } else applyConfirmed(row, result.item);
     } catch (cause) {
-      Alert.alert("Changes not saved", queryErrorMessage(cause, "Refresh this transaction and try again."));
+      handleEditError(cause, "Changes not saved");
     } finally {
       setBusyId(null);
     }
@@ -475,7 +509,7 @@ export function FinancesTransactionList({
           </Text>
           {hasAccountFilter && item.balanceAfterLabel ? (
             <Text variant="caption" tone="muted" className="tabular-nums">
-              Bal {item.balanceAfterLabel}
+              Est. balance {item.balanceAfterLabel}
             </Text>
           ) : null}
         </View>
@@ -485,17 +519,12 @@ export function FinancesTransactionList({
     [borderColor, foregroundColor, hasAccountFilter, openDetail],
   );
 
-  const detailDirty =
-    detail !== null &&
-    (detailCategoryId !== (detail.category?.id ?? "") ||
-      detailMerchantId !== (detail.merchant?.id ?? "") ||
-      detailBillId !== (detail.billId ?? detail.bill?.id ?? "") ||
-      detailWhy.trim() !== (detail.why ?? "").trim() ||
-      detailCounterpartyId !== (detail.counterpartyAccount?.id ?? ""));
-
   const filterBar = (
     <View style={{ gap: 10, paddingBottom: 8 }}>
       {transactionsQuery.data || local ? <OfflineBanner compact /> : null}
+      {bankNotice ? <Text variant="caption" tone="muted">{bankNotice}</Text> : null}
+      {local && !offline && !pending && !transactionsQuery.isError ?
+        <Text variant="caption" tone="muted">Refreshing saved transactions…</Text> : null}
       {ready && onFiltersChange && (adding ? (
         <ManualTransaction accounts={accounts} groups={categoryGroups} initialAccount={effectiveFilters.accountId}
           onDone={() => setAdding(false)} />
@@ -563,16 +592,7 @@ export function FinancesTransactionList({
     </View>
   );
 
-  const detailModal = (
-    <Modal
-      visible={detail !== null}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => {
-        setCategoryPickerOpen(false);
-        setDetail(null);
-      }}
-    >
+  const detailContent = (
       <View
         style={{
           flex: 1,
@@ -594,6 +614,7 @@ export function FinancesTransactionList({
                 Transaction
               </Text>
               <Pressable
+                disabled={Boolean(busyId)}
                 onPress={() => {
                   setCategoryPickerOpen(false);
                   setDetail(null);
@@ -635,7 +656,7 @@ export function FinancesTransactionList({
                 </Text>
                 {effectiveFilters.accountId && detail.balanceAfterLabel ? (
                   <Text variant="secondary" tone="muted">
-                    Bal {detail.balanceAfterLabel}
+                    Estimated balance {detail.balanceAfterLabel}
                   </Text>
                 ) : null}
               </View>
@@ -645,19 +666,19 @@ export function FinancesTransactionList({
                 </Text>
                 <Text variant="body">{statusLabel(detail.status)}</Text>
               </View>
-              {ready && detail.manual && !detail.pending && !detail.reconciledAt && !detail.transferPairId &&
+              {ready && detail.manual && !detail.pending && !detail.plaidReviewReason && !detail.reconciledAt && !detail.transferPairId &&
                 !detail.counterpartyAccount && ["income", "expense"].includes(detail.type) &&
                 (correcting ? <ManualTransaction row={detail} accounts={accounts} groups={categoryGroups} onDone={() => setDetail(null)} />
                   : <Button label="Correct or delete entry" variant="secondary" onPress={() => setCorrecting(true)} />)}
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  Merchant
+                  Merchant · {merchants.find(m => m.id === detailMerchantId)?.name ?? (detailMerchantId ? detail.merchant?.name : "None")}
                 </Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     <Pressable
                       disabled={busyId === detail.id}
-                      onPress={() => setDetailMerchantId("")}
+                      onPress={() => { setDetailMerchantId(""); setLearnMerchant(false); }}
                     >
                       <Text variant="caption">No merchant</Text>
                     </Pressable>
@@ -665,7 +686,7 @@ export function FinancesTransactionList({
                       <Pressable
                         key={m.id}
                         disabled={busyId === detail.id}
-                        onPress={() => setDetailMerchantId(m.id)}
+                        onPress={() => { setDetailMerchantId(m.id); setLearnMerchant(false); }}
                       >
                         <Text variant="caption">{m.name}</Text>
                       </Pressable>
@@ -675,7 +696,7 @@ export function FinancesTransactionList({
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  What
+                  Category
                 </Text>
                 <Pressable
                   disabled={busyId === detail.id}
@@ -686,7 +707,7 @@ export function FinancesTransactionList({
                       ? selectedCategory.code
                         ? `${selectedCategory.code} · ${selectedCategory.name}`
                         : selectedCategory.name
-                      : "Uncategorized"}
+                      : detailCategoryId ? detail.category?.name : "Uncategorized"}
                   </Text>
                   {selectedCategory ? (
                     <Text variant="caption" tone="muted">
@@ -695,9 +716,22 @@ export function FinancesTransactionList({
                   ) : null}
                 </Pressable>
               </View>
+              {canLearn && (
+                <Pressable
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: learnMerchant, disabled: Boolean(syncReason || busyId) && !learnMerchant }}
+                  disabled={Boolean(busyId || (syncReason && !learnMerchant))}
+                  onPress={() => setLearnMerchant(value => !value)}
+                  style={{ paddingVertical: 6 }}
+                >
+                  <Text variant="secondary" tone={syncReason ? "muted" : "default"}>
+                    {learnMerchant ? "☑" : "☐"} Also set this as the default for future purchases from {merchants.find(m => m.id === detailMerchantId)?.name ?? detail.memo}.
+                  </Text>
+                </Pressable>
+              )}
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  Bill
+                  Bill · {bills.find(b => b.id === detailBillId)?.name ?? (detailBillId ? detail.bill?.name : "None")}
                 </Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: "row", gap: 8 }}>
@@ -721,13 +755,17 @@ export function FinancesTransactionList({
               </View>
               <View style={{ gap: 8 }}>
                 <Text variant="caption" tone="muted">
-                  Transfer to…
+                  Transfer to · {accounts.find(a => a.id === detailCounterpartyId)?.name ?? (detailCounterpartyId ? detail.counterpartyAccount?.name : "None")}
                 </Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     <Pressable
                       disabled={busyId === detail.id}
-                      onPress={() => setDetailCounterpartyId("")}
+                      onPress={() => {
+                        if (detailCounterpartyId) setDetailCategoryId("");
+                        setDetailCounterpartyId("");
+                        setLearnMerchant(false);
+                      }}
                     >
                       <Text variant="caption">Not a transfer</Text>
                     </Pressable>
@@ -737,7 +775,13 @@ export function FinancesTransactionList({
                         <Pressable
                           key={a.id}
                           disabled={busyId === detail.id}
-                          onPress={() => setDetailCounterpartyId(a.id)}
+                          onPress={() => {
+                            if (a.id === detailCounterpartyId) return;
+                            setDetailCounterpartyId(a.id);
+                            setLearnMerchant(false);
+                            const slug = a.type === "credit" ? "credit-card-payments" : "transfers";
+                            setDetailCategoryId(categoryGroups.flatMap(g => g.categories).find(c => c.slug === slug)?.id ?? "");
+                          }}
                         >
                           <Text variant="caption">{a.name}</Text>
                         </Pressable>
@@ -757,26 +801,29 @@ export function FinancesTransactionList({
                 <TextField
             size="compact"
                   value={detailWhy}
+                  editable={!busyId}
                   onChangeText={setDetailWhy}
                   placeholder="Short note"
                   multiline
                 />
               </View>
             </ScrollView>
-            {detail.plaidReviewReason ? (
-              <Text variant="caption" tone="muted">Resolve this change in Connected banks before review.</Text>
-            ) : detail.status === "pending" || detail.status === "inbox" ? (
-              <Text variant="caption" tone="muted">
-                {detail.status === "pending" ? "Review after this transaction posts." : "Save a category before marking this reviewed."}
-              </Text>
+            {pending && <OfflineBanner compact />}
+            {notice && !detailDirty && !conflict && !detail.localPending ? <Text variant="caption" tone="muted">{notice}</Text> : null}
+            <Text variant="caption" tone={conflict ? "destructive" : "muted"}>
+              {offline && !ready ? "Reconnect to edit or review. This register isn’t downloaded."
+                : reviewReason || "Review does not verify a bank statement."}
+            </Text>
+            {conflict ? (
+              <Button label="Discard draft and reload" variant="secondary" disabled={offline}
+                onPress={() => { setDetail(null); void transactionsQuery.refetch(); }} />
             ) : null}
             <View style={{ flexDirection: "row", gap: 10 }}>
               <Pressable
-                disabled={offline || pending || correcting || busyId === detail.id || detailDirty || !!detail.plaidReviewReason ||
-                  (detail.status !== "categorized" && detail.status !== "cleared")}
+                disabled={Boolean(busyId || reviewReason)}
                 onPress={() => void onClear(detail)}
                 style={{
-                  opacity: offline || pending || correcting || detailDirty || detail.plaidReviewReason || detail.status === "pending" || detail.status === "inbox" ? 0.45 : 1,
+                  opacity: busyId || reviewReason ? 0.45 : 1,
                   flex: 1,
                   borderWidth: 1,
                   borderColor,
@@ -789,7 +836,7 @@ export function FinancesTransactionList({
                 </Text>
               </Pressable>
               <Pressable
-                disabled={correcting || busyId === detail.id || !detailDirty}
+                disabled={saveBlocked}
                 onPress={() => void onSaveClassify(detail)}
                 style={{
                   flex: 1,
@@ -798,26 +845,20 @@ export function FinancesTransactionList({
                   borderRadius: 10,
                   paddingVertical: 12,
                   alignItems: "center",
-                  opacity: detailDirty ? 1 : 0.5 }}
+                  opacity: saveBlocked ? 0.5 : 1 }}
               >
                 <Text variant="body" weight="medium">
-                  {busyId === detail.id ? "Saving…" : "Save"}
+                  {busyId === detail.id ? "Saving…" : canLearn && learnMerchant ? "Save and set default"
+                    : offline ? "Queue edit" : "Save transaction"}
                 </Text>
               </Pressable>
             </View>
           </>
         ) : null}
       </View>
-    </Modal>
   );
 
-  const categoryPickerModal = (
-    <Modal
-      visible={categoryPickerOpen}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={() => setCategoryPickerOpen(false)}
-    >
+  const categoryPicker = (
       <View
         style={{
           flex: 1,
@@ -853,6 +894,8 @@ export function FinancesTransactionList({
           <Pressable
             onPress={() => {
               setDetailCategoryId("");
+              setDetailCounterpartyId("");
+              setLearnMerchant(false);
               setCategoryPickerOpen(false);
             }}
           >
@@ -874,6 +917,8 @@ export function FinancesTransactionList({
                   key={c.id}
                   onPress={() => {
                     setDetailCategoryId(c.id);
+                    if (!isTransferCategory(c.slug)) setDetailCounterpartyId("");
+                    setLearnMerchant(false);
                     setCategoryPickerOpen(false);
                   }}
                 >
@@ -891,7 +936,6 @@ export function FinancesTransactionList({
           ) : null}
         </ScrollView>
       </View>
-    </Modal>
   );
 
   return (
@@ -913,7 +957,7 @@ export function FinancesTransactionList({
               <Text variant="caption" tone="muted">Spend · posted USD activity only</Text>
             )}
             {filterBar}
-            {transactionsQuery.data && transactionsQuery.isError && !offline && (
+            {(transactionsQuery.data || local) && transactionsQuery.isError && !offline && (
               <RetryBanner message="Transactions may be incomplete." onPress={() => void transactionsQuery.refetch()} />
             )}
           </>
@@ -972,8 +1016,18 @@ export function FinancesTransactionList({
         renderItem={renderTransactionItem}
         stickySectionHeadersEnabled
       />
-      {detailModal}
-      {categoryPickerModal}
+      <Modal
+        visible={detail !== null}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          if (busyId) return;
+          if (categoryPickerOpen) setCategoryPickerOpen(false);
+          else setDetail(null);
+        }}
+      >
+        {categoryPickerOpen ? categoryPicker : detailContent}
+      </Modal>
     </>
   );
 }

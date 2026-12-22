@@ -1,7 +1,5 @@
-import {
-  acceptBillSuggestion,
-  dismissBillSuggestion,
-} from "@/lib/finance/bill-suggestions";
+import { resolveBillSuggestion } from "@/lib/finance/bill-suggestions";
+import type { BillSuggestionAction } from "@/lib/finance/bill-input";
 import { isPearlSession, requirePearlSession } from "@/lib/finance/session";
 import { withUserDb } from "@/lib/finance/db";
 
@@ -14,15 +12,10 @@ export async function POST(
   const { id } = await ctx.params;
   return withUserDb(session.user.id, async () => {
     try {
-      const body = (await request.json().catch(() => ({}))) as {
-        action?: string;
-      };
-      const action = body.action ?? "accept";
-      if (action === "dismiss") {
-        const result = await dismissBillSuggestion(id);
-        return Response.json(result);
-      }
-      const result = await acceptBillSuggestion(id);
+      const body = await request.json() as BillSuggestionAction;
+      if (!body || !["accept", "dismiss", "skip", "edit"].includes(body.action) ||
+        (body.action === "edit" && !body.changes)) throw new Error("Choose a valid bill action.");
+      const result = await resolveBillSuggestion(id, body);
       return Response.json(result);
     } catch (err) {
       return Response.json(

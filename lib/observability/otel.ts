@@ -20,7 +20,11 @@ const SENSITIVE_ATTR =
   /(sql|statement|query|token|authorization|cookie|email|ssn|account|password|secret|finance)/i;
 
 class ScrubbingSpanProcessor implements SpanProcessor {
-  constructor(private readonly inner: SpanProcessor) {}
+  private readonly inner: SpanProcessor;
+
+  constructor(inner: SpanProcessor) {
+    this.inner = inner;
+  }
 
   onStart(
     span: Parameters<SpanProcessor["onStart"]>[0],

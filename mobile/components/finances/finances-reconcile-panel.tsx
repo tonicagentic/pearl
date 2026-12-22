@@ -30,6 +30,7 @@ function blocker(row: UnclearedItem) {
     plaidReviewReason: row.plaidReviewReason,
     categoryId: row.category?.id ?? null,
     categorySlug: row.category?.slug ?? null,
+    groupKind: row.category?.groupKind,
     uncategorizedId: null,
   });
 }

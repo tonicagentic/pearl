@@ -15,7 +15,6 @@ import {
   overviewBusinessHref,
   type BusinessEntryFrom,
 } from "@/src/overview-ui";
-import { useStackSearch } from "@/src/use-stack-search";
 
 export function BusinessesScreen() {
   return <BusinessesScreenShell entryFrom="drawer" />;
@@ -30,7 +29,6 @@ export function BusinessesScreenShell({
 }) {
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
-  const search = useStackSearch();
   const href =
     entryFrom === "drawer" ? drawerBusinessHref : overviewBusinessHref;
   const openCreate = useCallback(() => setCreateOpen(true), []);
@@ -49,18 +47,9 @@ export function BusinessesScreenShell({
             onPress: openCreate,
           },
         ]}
-        search={{
-          placeholder: "Search businesses",
-          hideWhenScrolling: true,
-          autoCapitalize: "none",
-          onChangeText: search.onChangeText,
-          onCancelButtonPress: search.onCancelButtonPress,
-        }}
       >
         <BusinessesHubBody
           scrollable
-          searchActive={search.active}
-          searchQuery={search.query}
           businessHref={href}
           contentBottom={hubListContentBottom({ withFab: false })}
           onCreateBusiness={openCreate}

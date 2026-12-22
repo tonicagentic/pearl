@@ -42,8 +42,13 @@ export async function collectPlaidBatch(
       for (;;) {
         if (cursor) seen.add(cursor);
         const page = await fetchPage(cursor);
+        if (typeof page.has_more !== "boolean" || typeof page.next_cursor !== "string" ||
+            !Array.isArray(page.added) || !Array.isArray(page.modified) || !Array.isArray(page.removed)) {
+          throw new Error("Incomplete bank page");
+        }
         for (const row of [...page.added, ...page.modified]) {
-          if (!row.transaction_id || !row.account_id || !Number.isFinite(row.amount) ||
+          if (!row.transaction_id || !row.account_id || typeof row.pending !== "boolean" ||
+              !Number.isFinite(row.amount) ||
               !/^\d{4}-\d\d-\d\d$/.test(row.date)) {
             throw new Error("Invalid bank transaction");
           }
@@ -59,8 +64,11 @@ export async function collectPlaidBatch(
           removed.set(row.transaction_id, row);
         }
         if (!page.has_more) {
-          if (!page.next_cursor && (changes.size || removed.size)) {
+          if (!page.next_cursor && (changes.size || removed.size || cursor !== (start || undefined))) {
             throw new Error("Missing bank cursor");
+          }
+          if (seen.has(page.next_cursor) && (changes.size || removed.size || page.next_cursor !== cursor)) {
+            throw new Error("Invalid bank cursor");
           }
           return {
             changes: [...changes.values()],
@@ -125,8 +133,11 @@ export function planPlaidBatch(
     );
     // A newly-observed pending row may already be posted in this very batch.
     const replacement = replacements.get(key);
-    if (row.pending && replacement?.account_id === row.account_id &&
-        !rows.has(replacement.transaction_id)) continue;
+    if (row.pending && replacement?.account_id === row.account_id) {
+      const posted = rows.get(replacement.transaction_id);
+      // A replay after promotion must not recreate the old pending entry.
+      if (!posted || (!same && !posted.pending && posted.accountId === account.id)) continue;
+    }
     const target = same ?? (conflict ? undefined : prior);
     const hold = target && target.accountId !== account.id
       ? "account_conflict"

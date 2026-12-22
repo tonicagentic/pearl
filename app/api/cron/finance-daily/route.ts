@@ -27,17 +27,23 @@ async function handle(request: Request) {
   }
 
   const results = [];
+  let retryable = false;
 
   for (const userId of userIds) {
     let sync;
+    let committed;
     try {
       // Publish each bank's cursor and ledger independently before classification.
       const imports = await syncAllPlaidItems({ allowRefresh: true }, userId);
       sync = imports;
       const result = await withUserDb(userId, () => runDailyBooksPass(imports));
-      revalidateFinanceSpend(userId);
-      results.push({ userId, ok: imports.failCount === 0, ...result });
+      const ok = imports.failCount === 0 && imports.pendingCount === 0;
+      // Waiting for a bank or the user's login isn't a failed job. Preserve
+      // those partial results without asking the scheduler to refresh again.
+      retryable ||= imports.results.some(row => row.status === "error");
+      committed = { userId, ok, ...result };
     } catch (err) {
+      retryable = true;
       reportAppError(err, { source: "cron/finance-daily" });
       results.push({
         userId,
@@ -45,14 +51,25 @@ async function handle(request: Request) {
         sync,
         error: sync ? "Daily books failed after bank sync" : "Bank sync failed",
       });
+      continue;
+    }
+    try {
+      revalidateFinanceSpend(userId);
+      results.push(committed);
+    } catch (err) {
+      // The books transaction already committed; keep its run id and totals.
+      retryable = true;
+      reportAppError(err, { source: "cron/finance-daily" });
+      results.push({ ...committed, ok: false, error: "Could not refresh finance reports" });
     }
   }
 
   return Response.json({
     ok: results.every((r) => r.ok),
+    retryable,
     users: userIds.length,
     results,
-  });
+  }, { status: retryable ? 503 : 200 });
 }
 
 export async function GET(request: Request) {

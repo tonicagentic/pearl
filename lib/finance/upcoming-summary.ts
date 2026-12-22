@@ -1,6 +1,6 @@
 import { formatReportMoney, sumMoney } from "./report-policy";
 
-type Upcoming = { date: string | null; amount: number | null };
+type Upcoming = { date: string | null; amount: number | null; estimated?: boolean };
 
 /** The display is a prefix of the same dated rows counted by both windows. */
 export function summarizeUpcoming<T extends Upcoming>(items: T[], now: Date, limit = 24) {
@@ -15,11 +15,16 @@ export function summarizeUpcoming<T extends Upcoming>(items: T[], now: Date, lim
     const rows = dated.filter((row) => Date.parse(row.date!) < today + (days + 1) * day);
     const amounts = rows.flatMap((row) => row.amount === null ? [] : [row.amount]);
     const total = sumMoney(amounts);
+    const estimates = rows.filter((row) => row.estimated);
+    const estimatedTotal = sumMoney(estimates.map((row) => row.amount ?? 0));
     const missing = rows.length - amounts.length;
     return {
       count: rows.length,
       total,
       totalLabel: missing ? `${formatReportMoney(total)} + ${missing} unpriced` : formatReportMoney(total),
+      estimatedCount: estimates.length,
+      estimatedTotal,
+      estimatedTotalLabel: formatReportMoney(estimatedTotal),
     };
   }
 

@@ -5,6 +5,9 @@ import {
   type BillDetectTxn,
 } from "@/lib/finance/bill-detect-core";
 import { prisma } from "@/lib/finance/prisma";
+import { billPaymentWhere } from "@/lib/finance/report-policy";
+import { coveredByBill, matchSeries, resolveForecast } from "./bill-forecast";
+import { fingerprintMemo } from "./merchant-categorize";
 
 export {
   detectBillClustersFromTxns,
@@ -13,102 +16,90 @@ export {
   type BillDetectTxn,
 };
 
-const LOOKBACK_MONTHS = 12;
+const LOOKBACK_MONTHS = 37; // Three annual charges, including the next due month.
 
-/** Scan recent expenses and upsert pending bill suggestions. */
-export async function runBillDetectPass(opts?: { lookbackMonths?: number }) {
+/** Read current evidence on demand; Plan does not depend on a coach job having run. */
+export async function scanBillSeries(opts?: { lookbackMonths?: number; now?: Date }) {
   const lookback = opts?.lookbackMonths ?? LOOKBACK_MONTHS;
-  const since = new Date();
-  since.setMonth(since.getMonth() - lookback);
+  const now = opts?.now ?? new Date();
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - lookback, 1));
 
   const [txns, bills, existingSuggestions] = await Promise.all([
     prisma.transaction.findMany({
       where: {
-        pending: false,
-        type: { in: ["expense", "tax_payment"] },
-        date: { gte: since },
+        ...billPaymentWhere,
+        type: "expense",
+        account: { currency: "USD", isActive: true },
+        date: { gte: since, lte: now },
       },
       select: {
         id: true,
+        accountId: true,
         date: true,
         amount: true,
         memo: true,
         categoryId: true,
         billId: true,
       },
-      orderBy: [{ date: "desc" }],
+      orderBy: [{ date: "desc" }, { id: "desc" }],
       take: 5000,
     }),
     prisma.bill.findMany({
       where: { isActive: true },
-      select: { amount: true, cadence: true, categoryId: true },
+      select: { id: true, name: true, nextDate: true, amount: true, cadence: true, categoryId: true },
     }),
     prisma.billSuggestion.findMany({
       where: { status: { in: ["pending", "accepted", "dismissed"] } },
-      select: { fingerprint: true, status: true },
     }),
   ]);
 
-  const existingBillKeys = new Set<string>();
-  for (const b of bills) {
-    const amt = Number(b.amount).toFixed(2);
-    existingBillKeys.add(`${b.categoryId}:${amt}:${b.cadence}`);
-    existingBillKeys.add(`*:${amt}:${b.cadence}`);
+  const payments = new Map<string, BillDetectTxn[]>();
+  for (const txn of txns) {
+    const merchant = fingerprintMemo(txn.memo);
+    const matches = payments.get(merchant) ?? [];
+    matches.push(txn);
+    payments.set(merchant, matches);
   }
+  const byId = new Map(txns.map((t) => [t.id, t]));
+  const series = detectBillClustersFromTxns(txns).flatMap((cluster) => {
+    const row = matchSeries(cluster, existingSuggestions);
+    if (row && row.status !== "pending") return [];
+    const forecast = resolveForecast(cluster, row ?? {
+      overrideAmount: null, overrideCadence: null, overrideNextDate: null,
+      overrideCategoryId: null, skippedThrough: null,
+    }, now);
+    const charges = payments.get(cluster.merchant) ?? [];
+    if (!forecast || coveredByBill(cluster, bills, charges) ||
+      (row && coveredByBill({ ...cluster, ...forecast }, bills, charges))) return [];
+    const { name, amount, cadence, categoryId, hitCount, lastSeenAt, nextDate } = cluster;
+    const evidence = {
+      name, amount, cadence, categoryId, hitCount, lastSeenAt, nextDate,
+      sampleTxnIds: JSON.stringify(cluster.sampleTxnIds),
+    };
+    return [{
+      row, forecast, evidence, fingerprint: row?.fingerprint ?? cluster.fingerprint,
+      samples: cluster.sampleTxnIds.map((id) => byId.get(id)!),
+    }];
+  });
+  return { checked: txns.length, series };
+}
 
-  const dismissed = new Set(
-    existingSuggestions
-      .filter((s) => s.status === "dismissed" || s.status === "accepted")
-      .map((s) => s.fingerprint),
-  );
-
-  const clusters = detectBillClustersFromTxns(txns, { existingBillKeys }).filter(
-    (c) => !dismissed.has(c.fingerprint),
-  );
-
-  let upserted = 0;
-  for (const c of clusters) {
-    const sampleTxnIds = JSON.stringify(c.sampleTxnIds);
-    const existing = await prisma.billSuggestion.findFirst({
-      where: { fingerprint: c.fingerprint },
-    });
-    if (existing) {
-      if (existing.status !== "pending") continue;
-      await prisma.billSuggestion.update({
-        where: { id: existing.id },
-        data: {
-          name: c.name,
-          amount: c.amount,
-          cadence: c.cadence,
-          categoryId: c.categoryId,
-          sampleTxnIds,
-          hitCount: c.hitCount,
-          lastSeenAt: c.lastSeenAt,
-          nextDate: c.nextDate,
-        },
-      });
-    } else {
-      await prisma.billSuggestion.create({
-        data: {
-          fingerprint: c.fingerprint,
-          name: c.name,
-          amount: c.amount,
-          cadence: c.cadence,
-          categoryId: c.categoryId,
-          sampleTxnIds,
-          hitCount: c.hitCount,
-          lastSeenAt: c.lastSeenAt,
-          nextDate: c.nextDate,
-          status: "pending",
-        },
-      });
-    }
-    upserted += 1;
+/** Persist only detection fields. Never overwrite a decision on a concurrent scan. */
+export async function runBillDetectPass(opts?: { lookbackMonths?: number }) {
+  const { checked, series } = await scanBillSeries(opts);
+  const fresh = series.filter((s) => !s.row);
+  let suggestedCount = 0;
+  if (fresh.length) {
+    suggestedCount = (await prisma.billSuggestion.createMany({
+      data: fresh.map(({ fingerprint, evidence }) => ({ fingerprint, ...evidence })),
+      skipDuplicates: true,
+    })).count;
   }
-
-  return {
-    checked: txns.length,
-    suggestedCount: upserted,
-    clusterCount: clusters.length,
-  };
+  for (const { row, evidence } of series) {
+    if (!row) continue;
+    suggestedCount += (await prisma.billSuggestion.updateMany({
+      where: { id: row.id, status: "pending" }, data: evidence,
+    })).count;
+  }
+  return { checked, suggestedCount, clusterCount: series.length };
 }

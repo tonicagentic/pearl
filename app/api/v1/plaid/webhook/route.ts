@@ -38,9 +38,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const webhookType = (body.webhook_type ?? "").toUpperCase();
-  const webhookCode = (body.webhook_code ?? "").toUpperCase();
-  const plaidItemId = body.item_id?.trim();
+  if (typeof body?.webhook_type !== "string" || typeof body.webhook_code !== "string") {
+    return Response.json({ error: "Invalid webhook" }, { status: 400 });
+  }
+  const webhookType = body.webhook_type.toUpperCase();
+  const webhookCode = body.webhook_code.toUpperCase();
+  const plaidItemId = typeof body.item_id === "string" ? body.item_id.trim() : null;
 
   const itemEvent = webhookType === "ITEM" && [
     "ERROR", "PENDING_EXPIRATION", "PENDING_DISCONNECT", "USER_PERMISSION_REVOKED",
@@ -69,13 +72,13 @@ export async function POST(request: Request) {
         where: { itemId: plaidItemId },
         select: { id: true, status: true, institutionName: true },
       });
-      if (!item) {
+      if (!item || item.status === "archived") {
         return { found: false as const };
       }
       if (itemEvent && webhookCode === "NEW_ACCOUNTS_AVAILABLE") {
         // Account selection is optional: existing access remains valid.
         await tx.execute(sql`
-          UPDATE finance.plaid_items SET new_accounts_available = true
+          UPDATE finance.plaid_items SET new_accounts_available = true, updated_at = clock_timestamp()
           WHERE id = ${item.id} AND user_id = ${userId}
         `);
         return {
@@ -87,14 +90,20 @@ export async function POST(request: Request) {
       }
       if (itemEvent && webhookCode !== "LOGIN_REPAIRED") {
         const status = plaidItemStatusFromError(webhookCode === "ERROR" ? body.error : webhookCode);
-        await tx.execute(sql`
-          UPDATE finance.plaid_items SET status = ${status}, updated_at = now(), sync_run_id = NULL
+        // An unrelated transient failure is not evidence of a repaired login.
+        const update = await tx.execute<{ status: string }>(sql`
+          UPDATE finance.plaid_items SET status = CASE
+              WHEN status = 'login_required' THEN status ELSE ${status} END,
+            updated_at = clock_timestamp(), sync_run_id = NULL
           WHERE id = ${item.id} AND user_id = ${userId}
+          RETURNING status
         `);
+        if (!update.rowCount) return { found: false as const };
         return {
           found: true as const,
           id: item.id,
-          status,
+          status: update.rows[0].status,
+          notify: status === "login_required",
           institutionName: item.institutionName,
         };
       }
@@ -106,9 +115,7 @@ export async function POST(request: Request) {
     });
     if (!result.found) return Response.json({ ok: true, webhookCode, ...result });
     if (result.status) {
-      if (
-        ["login_required", "disconnected", "error"].includes(result.status)
-      ) {
+      if (result.notify) {
         try {
           await sendUserAlert({
             userId,

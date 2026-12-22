@@ -11,6 +11,7 @@ export type FinanceAccount = {
   balance: number;
   balanceLabel: string;
   balanceAsOf: string | null;
+  balanceWarning?: string | null;
   entityId?: string;
   entityName: string;
   inboxCount: number;
@@ -128,6 +129,7 @@ export type CategoryGroup = {
 
 export type RegisterTransaction = {
   id: string;
+  revision: string;
   plaidReviewReason?: string | null;
   date: string;
   memo: string | null;
@@ -147,6 +149,9 @@ export type RegisterTransaction = {
     code: string | null;
     slug?: string;
     groupName: string | null;
+    groupId?: string;
+    groupSlug?: string;
+    groupKind?: string;
   } | null;
   contact?: { id: string; name: string; kind: string } | null;
   merchant?: { id: string; name: string } | null;
@@ -383,15 +388,15 @@ export async function fetchPlanSummary(year: number, month: number) {
   );
 }
 
-export async function postPlanSummaryAction(input: {
-  action: "apply_median_budget" | "upsert_envelope";
-  year: number;
-  month: number;
-  categoryId?: string;
-  cashPlan?: number;
-}) {
-  return readJson<PlanSummaryPayload>(
-    await fetch("/api/v1/finances/plan-summary", {
+export async function fetchBudget(year: number, month: number) {
+  return readJson<import("@/lib/finance/budget-contract").BudgetSummary>(
+    await fetch(`/api/v1/finances/budget?year=${year}&month=${month}`, { cache: "no-store" }),
+  );
+}
+
+export async function saveBudget(input: import("@/lib/finance/budget-contract").BudgetChange) {
+  return readJson<import("@/lib/finance/budget-contract").BudgetSummary>(
+    await fetch("/api/v1/finances/budget", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
@@ -446,13 +451,13 @@ export async function patchMoneyGoal(
 
 export async function resolveBillSuggestion(
   id: string,
-  action: "accept" | "dismiss",
+  action: import("@/lib/finance/bill-input").BillSuggestionAction,
 ) {
   return readJson<Record<string, unknown>>(
     await fetch(`/api/v1/bill-suggestions/${id}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(action),
     }),
   );
 }
@@ -536,7 +541,7 @@ export async function patchBill(
 
 export async function fetchTransactions(
   params: URLSearchParams,
-  opts?: { includeMeta?: boolean },
+  opts?: { includeMeta?: boolean; signal?: AbortSignal },
 ) {
   const requestParams = new URLSearchParams(params.toString());
   if (opts?.includeMeta !== undefined) {
@@ -551,13 +556,35 @@ export async function fetchTransactions(
   }>(
     await fetch(`/api/v1/finances/transactions?${requestParams.toString()}`, {
       cache: "no-store",
+      signal: opts?.signal,
     }),
   );
 }
 
+/** Rebuild the loaded window using fresh cursors, including both transfer legs. */
+export async function refreshRegister(params: URLSearchParams, count: number, signal: AbortSignal) {
+  const request = new URLSearchParams(params.toString());
+  request.set("limit", String(Math.min(count, 100)));
+  const first = await fetchTransactions(request, { includeMeta: true, signal });
+  const items = [...first.items];
+  let page = first;
+  while (items.length < count && page.nextCursor) {
+    request.set("cursor", page.nextCursor);
+    request.set("limit", String(Math.min(count - items.length, 100)));
+    page = await fetchTransactions(request, { includeMeta: false, signal });
+    if (!page.items.length) break;
+    items.push(...page.items);
+  }
+  return { ...first, items, nextCursor: page.nextCursor, hasMore: page.hasMore };
+}
+
+export class RegisterConflict extends Error {}
+
 export async function patchTransaction(
   id: string,
   input: {
+    expectedRevision?: string;
+    learnMerchant?: boolean;
     categoryId?: string | null;
     contactId?: string | null;
     merchantId?: string | null;
@@ -568,15 +595,16 @@ export async function patchTransaction(
     reconcile?: boolean;
   },
 ) {
-  return readJson<{
-    item: RegisterTransaction;
-  }>(
-    await fetch(`/api/v1/transactions/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-    }),
-  );
+  const response = await fetch(`/api/v1/transactions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (response.status === 409) {
+    const body = await response.json().catch(() => null);
+    throw new RegisterConflict(body?.error ?? "This transaction changed. Reload the register.");
+  }
+  return readJson<{ item: RegisterTransaction }>(response);
 }
 
 export async function fetchContacts() {
@@ -738,7 +766,7 @@ export type UnclearedItem = {
   type: string;
   why?: string | null;
   merchantKey?: string;
-  category: { id: string; name: string; slug: string } | null;
+  category: { id: string; name: string; slug: string; groupKind?: string } | null;
   contact?: { id: string; name: string; kind: string } | null;
   merchant?: { id: string; name: string } | null;
   billId?: string | null;
@@ -751,13 +779,14 @@ export function reviewBlockReason(row: {
   pending?: boolean;
   plaidReviewReason?: string | null;
   status?: RegisterTransaction["status"];
-  category: { id: string; slug?: string } | null;
+  category: { id: string; slug?: string; groupKind?: string } | null;
 }): string | null {
   return reviewBlocker({
     pending: Boolean(row.pending || row.status === "pending"),
     plaidReviewReason: row.plaidReviewReason,
     categoryId: row.status === "inbox" ? null : row.category?.id ?? null,
     categorySlug: row.category?.slug ?? null,
+    groupKind: row.category?.groupKind,
     uncategorizedId: null,
   });
 }

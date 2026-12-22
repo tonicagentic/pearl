@@ -335,4 +335,119 @@ test("finance on private Postgres", { skip: process.env.PEARL_TEST_FINANCE_PG !=
       assert.equal(Number(line.cashPlan), 11);
     });
   });
+
+  await t.test("the register, review queue and Spend agree on non-default Inbox categories", async () => {
+    const { patchTransaction, reconcileAccountTransactions, buildTransactionDetailPayload } =
+      await import("../lib/finance/api-v1-ledger.ts");
+    const { listAccountsForRegister } = await import("../lib/finance/accounts.ts");
+    const { computeMonthSpendSummary } = await import("../lib/finance/spend-summary.ts");
+    await withUserDb(userId, async tx => {
+      await tx.insert(schema.financeCategoryGroups).values({
+        id: "queue", userId, kind: "inbox", slug: "queue", name: "Inbox",
+      });
+      await tx.insert(schema.financeCategories).values({
+        id: "unknown", userId, slug: "unassigned", name: "Unassigned", groupId: "queue",
+      });
+      await tx.insert(schema.financeAccounts).values({
+        id: "stale", userId, name: "Stale", entityId: "me", type: "bank", source: "plaid",
+      });
+      await tx.insert(schema.financeTransactions).values({
+        id: "needs-category", userId, accountId: "stale", entityId: "me", date: new Date("2025-12-31"),
+        amount: "-9.97", type: "expense", categoryId: "unknown",
+      });
+      const account = (await listAccountsForRegister()).rows.find(a => a.id === "stale")!;
+      assert.equal(account.inboxCount, 1);
+      assert.equal(account.unclearedSum, -9.97);
+      assert.equal(account.balanceWarning, "Bank check unavailable");
+      assert.equal((await buildTransactionDetailPayload("needs-category"))?.status, "inbox");
+      assert.equal((await computeMonthSpendSummary(2025, 12, "stale")).inboxSpent, 9.97);
+      const review = await reconcileAccountTransactions("stale", ["needs-category"], true);
+      assert.equal(review.updated, 0);
+      assert.match(review.skippedRows[0].reason, /category/);
+    });
+    await assert.rejects(withUserDb(userId, () => patchTransaction("needs-category", { reconcile: true })), /category/);
+  });
+
+  await t.test("manual refunds, account mirrors, currencies and calendar boundaries reconcile to cents", async () => {
+    const { createManualTransaction } = await import("../lib/finance/api-v1-ledger.ts");
+    const { computeNetWorth } = await import("../lib/finance/net-worth.ts");
+    const { computeMonthSpendSummary } = await import("../lib/finance/spend-summary.ts");
+    const userId = "balance-test";
+    const entityId = "owner";
+    const entry = { accountId: "usd", amount: 0.29, date: "2026-01-01", type: "refund", categoryId: "test-food" };
+    await withUserDb(userId, async tx => {
+      await tx.insert(schema.financeEntities).values({ id: entityId, name: "Owner", userId, slug: "you", taxClass: "individual" });
+      await tx.insert(schema.financeAccounts).values([
+        { id: "usd", type: "bank", balance: "10.01" }, { id: "debt", type: "credit", balance: "2.51" },
+        { id: "foreign", type: "bank", balance: "1500", currency: "CAD" },
+        { id: "archived", type: "bank", balance: "300", isActive: false },
+      ].map(a => ({ ...a, userId, entityId, name: a.id })));
+      await tx.insert(schema.financeAssets).values({ userId, entityId, name: "Mirror", accountId: "usd", type: "cash", value: "10.01" });
+      await tx.insert(schema.financeLiabilities).values({ userId, entityId, name: "Mirror", accountId: "debt", type: "credit_card", balance: "2.51" });
+      await tx.insert(schema.financeCategoryGroups).values({ id: "test-daily", userId, kind: "lifestyle", name: "Daily", slug: "test-daily" });
+      await tx.insert(schema.financeCategories).values({ id: "test-food", userId, groupId: "test-daily", name: "Food", slug: "test-food" });
+      await tx.insert(schema.financeTransactions).values([
+        { accountId: "usd", amount: "20.99" }, { accountId: "usd", amount: "100", pending: true },
+        { accountId: "foreign", amount: "700" }, { accountId: "usd", amount: "250", transferPairId: "pair" },
+        { accountId: "usd", amount: "1", categoryId: "test-food" },
+        { accountId: "usd", amount: "300", date: new Date("2027-01-01") },
+        { accountId: "archived", amount: "-5.07", type: "expense", categoryId: "test-food" },
+      ].map(row => ({ userId, entityId, date: new Date(entry.date), type: "income", ...row })));
+      await createManualTransaction(entry);
+      const result = await computeNetWorth(2026);
+      assert.equal(result.snapshots[0].cashToYou, 20.99);
+      assert.equal(result.composition.totalAssets, 10.30);
+      assert.equal(result.composition.liabilities, 2.51);
+      assert.equal(result.netWorth, 7.79);
+      assert.equal(result.snapshots[0].equity, 7.79);
+      assert.equal((await computeMonthSpendSummary(2026, 1)).totalSpent, 3.78);
+    });
+    await assert.rejects(withUserDb(userId, () => createManualTransaction({ ...entry, date: "2026-02-29" })), /valid date/);
+  });
+
+  await t.test("bill decisions survive rescans without changing posted spend or duplicating confirmations", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-22") });
+    const { listPendingBillSuggestions, resolveBillSuggestion } = await import("../lib/finance/bill-suggestions.ts");
+    const { runBillDetectPass } = await import("../lib/finance/bill-detect.ts");
+    const { buildBudgetSummary } = await import("../lib/finance/budget.ts");
+    await withUserDb(userId, async tx => {
+      await tx.insert(schema.financeTransactions).values(["Radio", "Gym"].flatMap(memo =>
+        [9, 10, 11, 12].map(month => ({
+          userId, accountId: "personal", entityId: "me", type: "expense", categoryId: "food", memo,
+          date: new Date(Date.UTC(2026, month - 1, 5)), amount: memo === "Radio" ? "-15.50" : "-27.23",
+        }))));
+    });
+    const list = () => withUserDb(userId, listPendingBillSuggestions);
+    const spent = () => withUserDb(userId, async () => (await buildBudgetSummary({ year: 2026, month: 12 })).actual);
+    const initial = await list();
+    const radio = initial.find(s => s.amount === 15.50)!;
+    const gym = initial.find(s => s.amount === 27.23)!;
+    assert.ok(radio.estimated && gym.estimated);
+    assert.equal(await spent(), 42.73);
+    await withUserDb(userId, () => resolveBillSuggestion(gym.id, { action: "dismiss", revision: gym.revision }));
+    await withUserDb(userId, () => resolveBillSuggestion(radio.id, {
+      action: "edit", revision: radio.revision,
+      changes: { amount: 16.25, cadence: "monthly", nextDate: "2027-01-08", categoryId: "food" },
+    }));
+    await withUserDb(userId, () => runBillDetectPass());
+    const [edited] = await list();
+    assert.equal(edited?.amount, 16.25);
+    await assert.rejects(withUserDb(userId, () => resolveBillSuggestion(edited!.id, {
+      action: "accept", revision: radio.revision,
+    })), /changed/);
+    await withUserDb(userId, () => resolveBillSuggestion(edited!.id, { action: "skip", revision: edited!.revision }));
+    const [skipped] = await list();
+    assert.equal(skipped?.nextDate.slice(0, 10), "2027-02-08");
+    assert.equal(await spent(), 42.73);
+    const confirm = () => withUserDb(userId, () => resolveBillSuggestion(skipped!.id, {
+      action: "accept", revision: skipped!.revision,
+    }));
+    await confirm();
+    await assert.rejects(confirm(), /changed/);
+    await withUserDb(userId, () => runBillDetectPass());
+    assert.deepEqual(await list(), []);
+    assert.equal(await spent(), 42.73);
+    assert.deepEqual((await owner.query(`SELECT amount, next_date::date::text AS due FROM finance.bills
+      WHERE user_id = $1 AND amount = 16.25`, [userId])).rows, [{ amount: "16.25", due: "2027-02-08" }]);
+  });
 });

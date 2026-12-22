@@ -520,6 +520,14 @@ export const financeBillSuggestions = finance.table(
     hitCount: integer("hit_count").notNull().default(0),
     lastSeenAt: timestamp("last_seen_at"),
     nextDate: timestamp("next_date"),
+    // Keep user decisions separate from the evidence refreshed by detection.
+    overrideAmount: money("override_amount"),
+    overrideNextDate: timestamp("override_next_date"),
+    overrideCadence: text("override_cadence"),
+    overrideCategoryId: text("override_category_id").references(() => financeCategories.id, {
+      onDelete: "set null",
+    }),
+    skippedThrough: timestamp("skipped_through"),
     status: text("status").notNull().default("pending"), // pending | accepted | dismissed
     billId: text("bill_id").references(() => financeBills.id, {
       onDelete: "set null",

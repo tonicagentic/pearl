@@ -1,20 +1,9 @@
 import { fingerprintMemo } from "@/lib/finance/merchant-categorize";
 import { prisma } from "@/lib/finance/prisma";
 import { billPaymentWhere, cents } from "@/lib/finance/report-policy";
+import { advanceBillNextDate } from "@/lib/finance/bill-match-dates";
 
-/** Preserve the due day where possible and clamp to the last day of short months. */
-export function advanceBillNextDate(from: Date, cadence: string) {
-  const next = new Date(from);
-  if (cadence === "one_time") return next;
-  if (cadence === "weekly") {
-    next.setUTCDate(next.getUTCDate() + 7);
-    return next;
-  }
-  const months = cadence === "annual" ? 12 : cadence === "semi_annual" ? 6 : cadence === "quarterly" ? 3 : 1;
-  next.setUTCMonth(next.getUTCMonth() + months + 1, 0);
-  next.setUTCDate(Math.min(from.getUTCDate(), next.getUTCDate()));
-  return next;
-}
+export { advanceBillNextDate };
 
 const AMOUNT_TOLERANCE = 0.05;
 const DATE_WINDOW_DAYS = 7;
@@ -39,9 +28,9 @@ function amountsClose(txnAmount: number, billAmount: number) {
   return Math.abs(paid - expected) <= Math.max(1, expected * AMOUNT_TOLERANCE);
 }
 
-function dateMatches(txnDate: Date, nextDate: Date | null) {
+function dateMatches(txnDate: Date, nextDate: Date | null, cadence: string) {
   if (!nextDate) return false;
-  return daysBetween(txnDate, nextDate) <= DATE_WINDOW_DAYS;
+  return daysBetween(txnDate, nextDate) <= (cadence === "weekly" ? 2 : DATE_WINDOW_DAYS);
 }
 
 type BillRow = {
@@ -144,7 +133,7 @@ export async function runBillMatchPass(opts?: { limit?: number }) {
       (b) =>
         !usedBillIds.has(b.id) &&
         amountsClose(txn.amount, b.amount) &&
-        dateMatches(txn.date, b.nextDate),
+        dateMatches(txn.date, b.nextDate, b.cadence),
     );
     if (pool.length === 0) continue;
 

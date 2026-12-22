@@ -123,7 +123,7 @@ function editTransaction(book: FinanceBook, rows: Map<string, FinancesTransactio
         row.transferPairId = null;
       }
       row.type = data.type ?? (!row.category ? (row.type === "transfer" ? row.amount > 0 ? "income" : "expense" : row.type)
-        : transfer ? "transfer" : cat?.groupSlug === "taxes" || cat?.slug?.includes("tax") ? "tax_payment"
+        : transfer ? "transfer" : cat?.groupSlug === "taxes" ? "tax_payment"
           : cat?.groupSlug === "income" ? "income" : cat?.groupKind === "lifestyle" || cat?.groupKind === "inbox" ? "expense" : row.type);
     }
   }

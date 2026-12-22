@@ -306,6 +306,9 @@ export function FinancesAccountsListScreen() {
                                     {subtitleParts.join(" · ")}
                                   </Text>
                                 ) : null}
+                                {account.balanceWarning ? (
+                                  <Text variant="caption" tone="muted">{account.balanceWarning}</Text>
+                                ) : null}
                                   <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={`Review transactions and statements for ${account.name}`}
