@@ -18,8 +18,8 @@ import {
 } from "@/components/navigation/frosted-edge";
 import {
   ProjectsNavIcon,
-  HomeIcon,
   LayoutGridIcon,
+  MessageCircleIcon,
   NewspaperIcon,
   type LucideIcon,
 } from "@/components/ui/icons";
@@ -113,12 +113,11 @@ export type TabSelectSource = "tap" | "scrub";
 type TabDef = {
   readonly key: HomeOverviewPage;
   readonly label: string;
-  readonly shortLabel: string;
   readonly Icon: LucideIcon;
 };
 
 const TAB_ICONS = {
-  chat: HomeIcon,
+  chat: MessageCircleIcon,
   jobs: ProjectsNavIcon,
   feed: NewspaperIcon,
   more: LayoutGridIcon,
@@ -126,8 +125,6 @@ const TAB_ICONS = {
 
 export const HOME_TAB_DEFS = HOME_OVERVIEW_PAGES.map((tab) => ({
   ...tab,
-  label: tab.key === "chat" ? "New chat" : tab.label,
-  shortLabel: tab.label,
   Icon: TAB_ICONS[tab.key],
 }));
 
@@ -707,7 +704,7 @@ function HomeTabBar({
   const highlightedPage = scrub.hoveredPage ?? page;
   const tooltipLabel = tabDefForKey(
     scrub.hoveredPage ?? scrub.lastHoveredPage,
-  ).shortLabel;
+  ).label;
 
   return (
     <Animated.View
@@ -812,7 +809,7 @@ function HomeTabBar({
 /**
  * Route-backed tab bar for every drawer scene. Hidden on editors and while
  * the keyboard is up. Switching tabs preserves each native stack and the
- * current chat; re-tapping Home starts a new chat when a thread is open.
+ * current chat; re-tapping Chat starts a new chat when a thread is open.
  */
 export function PersistentTabBar({
   state,
