@@ -5,28 +5,35 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  useColorScheme,
   View,
   type LayoutChangeEvent,
   type TextInputInstance,
 } from "react-native";
-import * as AppleAuthentication from "expo-apple-authentication";
 import { router, Stack, useNavigation } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { ChevronLeftIcon } from "@/components/ui/icons";
 import { useCSSVariable } from "uniwind";
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
-import { PearlIcon } from "@/components/pearl-icon";
+import { WelcomeHero } from "@/components/auth/welcome-hero";
+import { useBootHandoffStarted } from "@/components/shell/boot-fade-overlay";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Text, TEXT_METRICS } from "@/components/ui/text";
 import { TextField } from "@/components/ui/text-field";
 import { useAuth, type AuthCtaFrame } from "@/src/auth";
 import {
-  usePearlCardBackground,
   usePearlScreenBackground,
 } from "@/src/navigation-theme";
 import { openWebUrlExternally } from "@/src/open-web-url";
@@ -37,6 +44,9 @@ import {
 
 const PRIVACY_URL = "https://pearl.diy/privacy";
 const TERMS_URL = "https://pearl.diy/terms";
+const GATE_BACKGROUND = "#000000";
+const GATE_FOREGROUND = "#FFFFFF";
+const GATE_CONTROL_BACKGROUND = "#212020";
 
 type GatePhase = "gate" | "email";
 type AuthFlow = "sign-up" | "sign-in" | "forgot";
@@ -88,13 +98,13 @@ export function SignInScreen({
   const [appleAvailable, setAppleAvailable] = useState(false);
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === "dark";
+  const bootHandoffStarted = useBootHandoffStarted();
+  const reduceMotion = useReducedMotion();
+  const gateReveal = useSharedValue(bootHandoffStarted ? 1 : 0);
   /** Pushed `/sign-in/email` route — native liquid-glass back + swipe-to-pop. */
   const isStackEmail = variant === "email";
 
   const backgroundColor = usePearlScreenBackground();
-  const cardBackground = usePearlCardBackground();
   const foregroundColor = useCSSVariable("--color-foreground") as
     | string
     | undefined;
@@ -136,6 +146,28 @@ export function SignInScreen({
         : password.length >= 8 &&
           confirmPassword.length > 0 &&
           password === confirmPassword);
+
+  useEffect(() => {
+    gateReveal.set(
+      reduceMotion
+        ? bootHandoffStarted
+          ? 1
+          : 0
+        : withTiming(bootHandoffStarted ? 1 : 0, {
+            duration: 420,
+            easing: Easing.out(Easing.cubic),
+          }),
+    );
+  }, [bootHandoffStarted, gateReveal, reduceMotion]);
+
+  const gateChromeStyle = useAnimatedStyle(() => ({
+    opacity: gateReveal.value,
+    transform: [
+      {
+        translateY: interpolate(gateReveal.value, [0, 1], [12, 0]),
+      },
+    ],
+  }));
 
   useEffect(() => {
     let cancelled = false;
@@ -395,11 +427,9 @@ export function SignInScreen({
   } as const;
 
   if (showingGate) {
-    const showSocial = appleAvailable || googleAvailable;
     return (
-      <SafeAreaView
-        style={{ flex: 1, backgroundColor }}
-        edges={["top", "left", "right", "bottom"]}
+      <View
+        style={{ flex: 1, backgroundColor: GATE_BACKGROUND }}
         pointerEvents={handOffActive ? "none" : "auto"}
       >
         <KeyboardAvoidingView
@@ -408,181 +438,178 @@ export function SignInScreen({
         >
           <ScrollView
             className="flex-1"
+            bounces={false}
             keyboardShouldPersistTaps="handled"
+            scrollEnabled={false}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               flexGrow: 1,
-              justifyContent: "space-between",
               opacity: handOffActive ? 0 : 1,
+              backgroundColor: GATE_BACKGROUND,
             }}
           >
-            {onBack && !handOffActive ? (
-              <View className="min-h-11 flex-row items-center px-6 pt-1">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Back"
-                  hitSlop={12}
-                  onPress={onGateBack}
-                  className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
-                >
-                  <Icon
-                    as={ChevronLeftIcon}
-                    className="size-5 text-foreground"
-                  />
-                  <Text variant="body" weight="medium">
-                    Back
-                  </Text>
-                </Pressable>
+            <View style={styles.gateRoot}>
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                <WelcomeHero
+                  appearance="launch"
+                  busy={busy || handOffActive}
+                />
               </View>
-            ) : (
-              <View className="h-4" />
-            )}
 
-            <View className="flex-1 items-center justify-center gap-4 px-8 py-6">
-              <View
-                accessible
-                accessibilityLabel="Pearl"
-                className="items-center justify-center"
+              <Animated.View
+                pointerEvents={
+                  bootHandoffStarted && !handOffActive ? "auto" : "none"
+                }
+                style={[styles.gateChrome, gateChromeStyle]}
               >
-                <PearlIcon
-                  size={56}
-                  color={foregroundColor ?? (isDark ? "#FFFFFF" : "#111111")}
-                />
-              </View>
-              <View className="items-center gap-1.5">
-                <Text
-                  variant="title"
-                  weight="semibold"
-                  className="text-center tracking-tight"
-                >
-                  Continue to Pearl
-                </Text>
-                <Text variant="body" tone="muted" className="text-center">
-                  Sign in or create an account in one step
-                </Text>
-              </View>
-            </View>
-
-            <View className="w-full max-w-md self-center gap-3 px-6 pb-6 pt-2">
-              {appleAvailable ? (
-                <AppleAuthentication.AppleAuthenticationButton
-                  testID="e2e-apple-sign-in"
-                  accessibilityLabel="Continue with Apple"
-                  buttonType={
-                    AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
-                  }
-                  buttonStyle={
-                    isDark
-                      ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                      : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-                  }
-                  cornerRadius={27}
-                  style={{ width: "100%", height: 54 }}
-                  onPress={() => {
-                    if (busy || handOffActive) return;
-                    void signInWithApple(ctaFrameRef.current);
-                  }}
-                />
-              ) : null}
-              {googleAvailable ? (
-                <Button
-                  label="Continue with Google"
-                  variant="secondary"
-                  style={{ backgroundColor: cardBackground }}
-                  loading={busy && !checkingEmail}
-                  disabled={busy || handOffActive}
-                  onPress={() => void signInWithGoogle(ctaFrameRef.current)}
-                />
-              ) : null}
-              {showSocial ? (
-                <View className="my-1 flex-row items-center gap-3">
+                {onBack && !handOffActive ? (
                   <View
-                    className="flex-1 bg-border"
-                    style={{ height: StyleSheet.hairlineWidth }}
-                  />
-                  <Text
-                    variant="caption"
-                    tone="muted"
-                    weight="medium"
-                    className="uppercase tracking-wider"
+                    className="min-h-11 flex-row items-center px-6"
+                    style={{ paddingTop: insets.top + 4 }}
                   >
-                    or
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Back"
+                      hitSlop={12}
+                      onPress={onGateBack}
+                      className="-ml-1.5 min-h-11 flex-row items-center justify-center gap-0.5"
+                    >
+                      <Icon
+                        as={ChevronLeftIcon}
+                        className="size-5 text-white"
+                      />
+                      <Text
+                        variant="body"
+                        weight="medium"
+                        style={{ color: GATE_FOREGROUND }}
+                      >
+                        Back
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={{ height: insets.top + 16 }} />
+                )}
+
+                <View className="flex-1" />
+
+                <View
+                  className="w-full max-w-md self-center gap-3 px-6 pt-2"
+                  style={{ paddingBottom: Math.max(insets.bottom, 20) }}
+                >
+                  <View onLayout={onCtaLayout}>
+                    <Button
+                      label="Continue with Email"
+                      variant="quiet"
+                      style={{ backgroundColor: GATE_CONTROL_BACKGROUND }}
+                      textColor={GATE_FOREGROUND}
+                      disabled={busy || handOffActive}
+                      onPress={() => {
+                        clearMessages();
+                        setPhase("email");
+                        setStep("email");
+                      }}
+                    />
+                  </View>
+                  {appleAvailable || googleAvailable ? (
+                    <View className="flex-row gap-3">
+                      {appleAvailable ? (
+                        <Pressable
+                          testID="e2e-apple-sign-in"
+                          accessibilityRole="button"
+                          accessibilityLabel="Continue with Apple"
+                          disabled={busy || handOffActive}
+                          onPress={() => {
+                            if (busy || handOffActive) return;
+                            void signInWithApple(ctaFrameRef.current);
+                          }}
+                          style={({ pressed }) => [
+                            styles.socialButton,
+                            pressed && styles.socialButtonPressed,
+                            (busy || handOffActive) && styles.controlDisabled,
+                          ]}
+                        >
+                          <SymbolView
+                            name="apple.logo"
+                            size={21}
+                            tintColor={GATE_FOREGROUND}
+                            weight="medium"
+                          />
+                        </Pressable>
+                      ) : null}
+                      {googleAvailable ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Continue with Google"
+                          disabled={busy || handOffActive}
+                          onPress={() =>
+                            void signInWithGoogle(ctaFrameRef.current)
+                          }
+                          style={({ pressed }) => [
+                            styles.socialButton,
+                            pressed && styles.socialButtonPressed,
+                            (busy || handOffActive) && styles.controlDisabled,
+                          ]}
+                        >
+                          <Text
+                            variant="title"
+                            weight="semibold"
+                            style={{ color: GATE_FOREGROUND }}
+                          >
+                            G
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+                  {error && !handOffActive ? (
+                    <Text
+                      accessibilityRole="alert"
+                      variant="secondary"
+                      tone="destructive"
+                      className="pt-1 text-center"
+                    >
+                      {error}
+                    </Text>
+                  ) : null}
+                  <Text
+                    adjustsFontSizeToFit
+                    variant="caption"
+                    className="mt-2 text-center"
+                    minimumFontScale={0.85}
+                    numberOfLines={1}
+                    style={{ color: "rgba(255,255,255,0.55)" }}
+                  >
+                    By continuing, you agree to our{" "}
+                    <Text
+                      accessibilityRole="link"
+                      accessibilityLabel="Terms of service"
+                      variant="caption"
+                      weight="medium"
+                      style={{ color: GATE_FOREGROUND }}
+                      onPress={() => openWebUrlExternally(TERMS_URL)}
+                    >
+                      Terms
+                    </Text>{" "}
+                    and{" "}
+                    <Text
+                      accessibilityRole="link"
+                      accessibilityLabel="Privacy policy"
+                      variant="caption"
+                      weight="medium"
+                      style={{ color: GATE_FOREGROUND }}
+                      onPress={() => openWebUrlExternally(PRIVACY_URL)}
+                    >
+                      Privacy Policy
+                    </Text>
+                    .
                   </Text>
-                  <View
-                    className="flex-1 bg-border"
-                    style={{ height: StyleSheet.hairlineWidth }}
-                  />
                 </View>
-              ) : null}
-              <TextField
-                value={email}
-                onChangeText={(value) => {
-                  setEmail(value);
-                  clearMessages();
-                }}
-                placeholder="Enter your email"
-                accessibilityLabel="Email address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="email"
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                returnKeyType="next"
-                editable={!busy && !handOffActive}
-                submitBehavior="submit"
-                onSubmitEditing={() => void goToPassword()}
-              />
-              <View onLayout={onCtaLayout}>
-                <Button
-                  label={checkingEmail ? "Checking…" : "Continue with Email"}
-                  variant={emailOk || !showSocial ? "primary" : "secondary"}
-                  style={
-                    !emailOk && showSocial
-                      ? { backgroundColor: cardBackground }
-                      : undefined
-                  }
-                  loading={checkingEmail}
-                  disabled={!emailOk || busy || handOffActive}
-                  onPress={() => void goToPassword()}
-                />
-              </View>
-              {error && !handOffActive ? (
-                <Text
-                  accessibilityRole="alert"
-                  variant="secondary"
-                  tone="destructive"
-                  className="pt-1 text-center"
-                >
-                  {error}
-                </Text>
-              ) : null}
-              <View className="mt-2 flex-row items-center justify-center gap-3">
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="Privacy policy"
-                  onPress={() => openWebUrlExternally(PRIVACY_URL)}
-                >
-                  <Text variant="caption" className="opacity-70 underline">
-                    Privacy
-                  </Text>
-                </Pressable>
-                <Text variant="caption" className="opacity-40">
-                  ·
-                </Text>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="Terms of service"
-                  onPress={() => openWebUrlExternally(TERMS_URL)}
-                >
-                  <Text variant="caption" className="opacity-70 underline">
-                    Terms
-                  </Text>
-                </Pressable>
-              </View>
+              </Animated.View>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -834,3 +861,27 @@ export function SignInScreen({
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  gateRoot: {
+    flex: 1,
+    minHeight: "100%",
+  },
+  gateChrome: {
+    flex: 1,
+  },
+  socialButton: {
+    flex: 1,
+    minHeight: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 27,
+    backgroundColor: GATE_CONTROL_BACKGROUND,
+  },
+  socialButtonPressed: {
+    opacity: 0.82,
+  },
+  controlDisabled: {
+    opacity: 0.5,
+  },
+});

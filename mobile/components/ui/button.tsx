@@ -40,6 +40,7 @@ export type ButtonProps = Omit<PressableProps, "children" | "style"> & {
   /** full = stadium CTA; inline = hug-content pill; sm = compact pill. */
   readonly size?: ButtonSize;
   readonly style?: StyleProp<ViewStyle>;
+  readonly textColor?: string;
   readonly className?: string;
 };
 
@@ -55,6 +56,7 @@ export function Button({
   onPressIn,
   onPressOut,
   style,
+  textColor: textColorOverride,
   className,
   ...props
 }: ButtonProps) {
@@ -96,6 +98,7 @@ export function Button({
     : quiet || secondary || ghost
       ? foregroundColor
       : buttonTextColor;
+  const resolvedTextColor = textColorOverride ?? textColor;
 
   const accessibleLabel = loading ? (loadingLabel ?? label) : label;
   const motion = useMotion();
@@ -143,14 +146,18 @@ export function Button({
       {...props}
     >
       {loading && icon ? (
-        <ActivityIndicator size="small" color={textColor} />
+        <ActivityIndicator size="small" color={resolvedTextColor} />
       ) : icon ? (
-        <Icon as={icon} size={small ? 15 : 17} color={textColor} />
+        <Icon as={icon} size={small ? 15 : 17} color={resolvedTextColor} />
       ) : null}
       <Text
         variant={small ? "secondary" : "label"}
         weight={quiet || ghost ? "medium" : "semibold"}
-        style={{ color: textColor, flexShrink: 1, textAlign: "center" }}
+        style={{
+          color: resolvedTextColor,
+          flexShrink: 1,
+          textAlign: "center",
+        }}
       >
         {loading ? (loadingLabel ?? label) : label}
       </Text>
