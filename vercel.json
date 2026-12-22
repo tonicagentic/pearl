@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm db:migrate && node scripts/migrate-finance.mjs && pnpm build",
+  "buildCommand": "node scripts/verify-finance-consolidation.mjs --production-only && pnpm db:migrate && node scripts/migrate-finance.mjs && pnpm build",
   "crons": [
     {
       "path": "/api/cron/chat-presence",

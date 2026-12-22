@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { mainRuntimeUrl } from "../lib/db/runtime-url.mjs";
 import { databaseTarget, financeMigrations, financeOwnerUrl } from "./migrate-finance.mjs";
 
 // Only run on trusted, direct owner connections. Never log connection strings,
@@ -10,7 +11,7 @@ function requireCheck(ok, message) {
 }
 class CheckFailed extends Error {}
 
-async function inventory(db) {
+export async function inventory(db) {
   const { rows: history } = await db.query(
     "SELECT version, name, checksum FROM finance.schema_migrations ORDER BY version",
   );
@@ -96,8 +97,11 @@ export async function verifyConsolidation({ source, target, app, main }) {
       SELECT bool_and(NOT has_any_column_privilege(current_user, c.oid, 'SELECT,INSERT,UPDATE')
         AND NOT has_table_privilege(current_user, c.oid, 'DELETE,TRUNCATE')) AS restricted
       FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid
-      WHERE n.nspname = 'finance' AND c.relkind IN ('r','p')`);
+      WHERE n.nspname IN ('finance', 'finance_quarantine') AND c.relkind IN ('r','p')`);
     requireCheck(runtime.rows[0]?.restricted, "Main runtime has direct ledger privileges");
+    const archive = await app.query(`SELECT 1 FROM pg_namespace WHERE nspname='finance_quarantine'
+      AND has_schema_privilege(current_user, oid, 'USAGE')`);
+    requireCheck(!archive.rowCount, "Quarantine accessible to finance runtime");
     const counts = new Map(expected.data.get("transactions").map(r => [r.principal, r.records]));
     for (const user of ["", ...users]) {
       await app.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -125,7 +129,7 @@ async function run(env) {
   const connect = connectionString => new pg.Client({ connectionString, connectionTimeoutMillis: 15000 });
   const target = connect(owner);
   const clients = {
-    target, main: connect(env.DATABASE_URL), app: connect(env.FINANCE_DATABASE_URL),
+    target, main: connect(mainRuntimeUrl(env)), app: connect(env.FINANCE_DATABASE_URL),
     source: env.FINANCE_SOURCE_ADMIN_URL ? connect(env.FINANCE_SOURCE_ADMIN_URL) : target,
   };
   const unique = [...new Set(Object.values(clients))];
@@ -138,7 +142,9 @@ async function run(env) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  run(process.env).catch(error => {
+  if (process.argv.includes("--production-only") && process.env.VERCEL_ENV !== "production") {
+    console.log("Skipping hosted finance verification outside production");
+  } else run(process.env).catch(error => {
     console.error(error instanceof CheckFailed ? error.message : "Finance verification could not complete");
     process.exitCode = 1;
   });

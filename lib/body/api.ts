@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
-import { db } from "@/lib/db/client";
 import {
   bodyExercises,
   bodyFoods,
@@ -18,7 +17,7 @@ import {
   bodyTargets,
   bodyWeighIns,
 } from "@/lib/db/body-schema";
-import { getUserId } from "./context";
+import { bodyTransaction as tx, getUserId } from "./context";
 import {
   EMPTY_MACROS,
   macrosFromNumeric,
@@ -53,10 +52,6 @@ import {
   serializeTrainingDays,
   weekdayFromDate,
 } from "./training";
-
-function tx() {
-  return db;
-}
 
 function uid(): string {
   return getUserId();

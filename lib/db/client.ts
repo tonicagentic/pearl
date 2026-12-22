@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { wrapAsyncQuery } from "@/lib/observability/db-error";
 import * as schema from "./schema.ts";
 import * as bodySchema from "./body-schema.ts";
+import { mainRuntimeUrl } from "./runtime-url.mjs";
 
 const fullSchema = { ...schema, ...bodySchema };
 
@@ -61,11 +62,7 @@ function instrumentNeon<T extends { query: (...args: never[]) => Promise<unknown
 
 export function getDb() {
   if (!database) {
-    const url = process.env.DATABASE_URL?.trim();
-
-    if (!url) {
-      throw new Error("DATABASE_URL is required. Add Neon to this Vercel project first.");
-    }
+    const url = mainRuntimeUrl(process.env);
 
     database = (
       isLocalDatabaseUrl(url)
@@ -89,8 +86,8 @@ let schemaProbe: { url: string; expires: number; ready: Promise<boolean> } | und
 // concurrent readiness probes, and briefly reuse only successful schema
 // checks. This never caches viewer, ownership, allowance or usage data.
 export async function isDatabaseSchemaReady(): Promise<boolean> {
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) return false;
+  if (!isDatabaseConfigured()) return false;
+  const url = mainRuntimeUrl(process.env);
   if (schemaProbe && schemaProbe.url === url && schemaProbe.expires > performance.now()) return schemaProbe.ready;
   const probe = { url, expires: performance.now() + 30_000, ready: checkSchema(url) };
   schemaProbe = probe;

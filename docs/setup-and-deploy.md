@@ -411,8 +411,10 @@ Spend, balances, and chat finance tools read the **Pearl Finances** ledger
 the **Transactions Refresh** add-on (paid). Staging smoke: Link → exchange →
 sync → webhook/classify → cron dry-run (`curl -H "Authorization: Bearer $CRON_SECRET" https://<host>/api/cron/finance-daily`).
 
-Production builds run `node scripts/migrate-finance.mjs` after Drizzle and
-before `pnpm build`. Preview and development skip this step. The runner uses
+Production builds first check account ownership, Plaid routes, role separation
+and migration history with `scripts/verify-finance-consolidation.mjs`. They
+run `node scripts/migrate-finance.mjs` after Drizzle and before `pnpm build`.
+Preview and development skip the finance checks and migrations. The runner uses
 `FINANCE_DATABASE_ADMIN_URL` or the Neon integration's `DATABASE_URL_UNPOOLED`
 or `POSTGRES_URL_NON_POOLING`. The owner URL must target the same database
 as `FINANCE_DATABASE_URL`; keep the app on its restricted `finance_app` role.
@@ -421,9 +423,24 @@ For a consolidated deployment the main runtime and both finance URLs must
 identify the same database and Neon endpoint (direct and pooled forms are
 equivalent). Keep `finance_app` distinct: its transaction-local user setting
 and RLS require the `pg` transaction in `withUserDb`, not the main HTTP driver.
-Use a separate owner for migrations and restrict the main runtime's access to
-the ledger. Do not ship the production target check before verifying the
-deployment configuration and, if necessary, completing the move below.
+The main app uses `pearl_main_runtime` with the production-only secret
+`PEARL_MAIN_RUNTIME_PASSWORD` and the endpoint from `DATABASE_URL`. The
+provider-managed owner connection is used for migrations. Runtime grants cover
+`public` and `body` only; Body sets its user ID transaction-locally for RLS.
+Preserve default grants for new tables created by the migration owner. Do not
+fall back to the owner if the runtime secret is missing.
+
+`scripts/recover-finance-owners.mjs` is a one-time operation, **not** a
+deployment step. It requires an approved `PEARL_RECOVERY_EXPECTED` inventory
+(`users`, `routes`, `tables` with counts), rolls back unless explicitly
+committed, and refuses to reuse an existing role or quarantine. Its private
+`finance_quarantine` schema retains typed copies under original IDs. Include
+that schema in restricted backups. Do not expose it to either app role,
+route its Plaid items, or reassign records without verified identity evidence.
+For recovery, rehearse on a private restore first: reconcile schema changes
+and conflicts, import explicit columns in parent-first order under verified
+ownership, compare counts, amounts and row digests, and verify routing and
+RLS before enabling any bank sync.
 
 The finance schema must already be provisioned through `0010`. Add consecutive
 `NNNN_description.sql` files under `lib/finance/db/migrations/` starting at
