@@ -132,6 +132,7 @@
       "./plugins/with-live-audio-session.js",
       "expo-apple-authentication",
       "expo-iap",
+      "./plugins/with-ios-iap-module-map.js",
       "expo-asset",
       "expo-font",
       "expo-sharing",
